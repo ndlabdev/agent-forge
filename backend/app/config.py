@@ -1,0 +1,20 @@
+from pydantic_settings import BaseSettings
+from functools import lru_cache
+
+class Settings(BaseSettings):
+    APP_ENV: str = "development"
+    DEBUG: bool = True
+    SECRET_KEY: str
+    DATABASE_URL: str
+    REDIS_URL: str
+    JWT_SECRET_KEY: str
+    JWT_ACCESS_TOKEN_EXPIRES: int = 900
+    JWT_REFRESH_TOKEN_EXPIRES: int = 604800
+
+    class Config:
+        env_file = ".env"
+        extra = "ignore"
+
+@lru_cache()
+def get_settings() -> Settings:
+    return Settings()

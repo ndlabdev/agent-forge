@@ -1,0 +1,21 @@
+services:
+  backend:
+    # Hot reload
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+
+  postgres:
+    # Expose port for local DB tools (TablePlus, DBeaver, ...)
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  chromadb:
+    ports:
+      - "8001:8000"
