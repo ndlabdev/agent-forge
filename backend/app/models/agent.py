@@ -1,0 +1,30 @@
+from sqlalchemy import String, Boolean, Integer, Text, ForeignKey, DECIMAL, TIMESTAMP, Index
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import func
+import uuid
+
+from app.core.database import Base
+
+
+class Agent(Base):
+    __tablename__ = "agents"
+    __table_args__ = (
+        Index("idx_agents_user_active", "user_id", postgresql_where="is_active = true"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    model_preference: Mapped[str] = mapped_column(String(50), default="auto")
+    tools: Mapped[dict] = mapped_column(JSONB, default=list)
+    max_steps: Mapped[int] = mapped_column(Integer, default=10)
+    max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    total_runs: Mapped[int] = mapped_column(Integer, default=0)
+    success_rate: Mapped[float] = mapped_column(DECIMAL(5, 2), default=0)
+    created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

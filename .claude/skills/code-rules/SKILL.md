@@ -47,3 +47,9 @@ description: Coding conventions, security rules, naming standards, and dependenc
 - Do not code features that are not needed yet
 - When creating files: use terminal commands only (mkdir, touch), show code separately
 - Briefly explain what each step does and why
+
+## Language
+- All code, comments, docstrings, variable names, error messages, and log messages must be in English
+- No Vietnamese or any other language in source code
+- Git commit messages must be in English
+- Only user-facing content (UI text, email templates) may be multilingual

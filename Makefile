@@ -1,4 +1,5 @@
 .PHONY: dev up down build logs restart ps shell \
+        migrate migrate-create migrate-downgrade \
         prod-up prod-down prod-build prod-logs
 
 # ─── Local (no Docker) ────────────────────────────────────────────────────────
@@ -28,6 +29,21 @@ ps:
 
 shell:
 	docker compose exec backend bash
+
+# ─── Migrations (chạy bên trong Docker) ─────────────────────────────────────
+# Usage:
+#   make migrate                    → apply tất cả migrations pending
+#   make migrate-create msg="..."   → tạo migration mới từ model changes
+#   make migrate-downgrade          → rollback 1 bước
+
+migrate:
+	docker compose exec backend alembic upgrade head
+
+migrate-create:
+	docker compose exec backend alembic revision --autogenerate -m "$(msg)"
+
+migrate-downgrade:
+	docker compose exec backend alembic downgrade -1
 
 # ─── Production (docker-compose.yml + docker-compose.prod.yml) ───────────────
 

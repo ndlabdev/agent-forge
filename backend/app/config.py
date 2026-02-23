@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
 
     class Config:
-        env_file = ".env"
+        env_file = ("../.env", ".env")  # project root (local) hoặc workdir (Docker)
         extra = "ignore"
 
 @lru_cache()
