@@ -36,6 +36,7 @@ async def call_llm(
     model: str,
     system_prompt: str,
     messages: list[dict],
+    tools: list[dict] | None = None,
     max_tokens: int = 4096,
 ) -> anthropic.types.Message:
     """Call Anthropic API and return the raw Message object."""
@@ -43,12 +44,17 @@ async def call_llm(
         return _mock_response(messages)
 
     client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-    return await client.messages.create(
-        model=model,
-        max_tokens=max_tokens,
-        system=system_prompt,
-        messages=messages,
-    )
+    kwargs: dict = {
+        "model": model,
+        "max_tokens": max_tokens,
+        "system": system_prompt,
+        "messages": messages,
+    }
+    if tools:
+        kwargs["tools"] = tools
+        kwargs["tool_choice"] = {"type": "auto"}
+
+    return await client.messages.create(**kwargs)
 
 
 def _mock_response(messages: list[dict]) -> anthropic.types.Message:

@@ -1,5 +1,4 @@
 import asyncio
-import time
 from typing import Any
 
 import anthropic
@@ -8,8 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import llm_router
 from app.models.agent import Agent
 from app.models.run import Run
+from app.tools.base import Tool
+from app.tools.registry import get_tools
 
 MAX_STEPS = 15
+MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
 
 
@@ -22,34 +24,41 @@ class AgentEngine:
         db: AsyncSession,
     ) -> tuple[str, list[dict[str, Any]], int, float, str]:
         """
-        Execute agent core loop.
+        Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
         Returns: (result, steps, total_tokens, total_cost, model_used)
         Raises: TimeoutError, RuntimeError
         """
         model = llm_router.select_model(user_tier, agent.model_preference, run.task)
+        tools = get_tools(agent.tools or [])
+        tool_schemas = [t.to_anthropic_schema() for t in tools] or None
+
         messages: list[dict] = [{"role": "user", "content": run.task}]
         steps: list[dict[str, Any]] = []
         total_tokens = 0
         total_cost = 0.0
+        tool_call_count = 0
 
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
-            nonlocal total_tokens, total_cost
+            nonlocal total_tokens, total_cost, tool_call_count
+
+            last_text = ""
 
             for step_num in range(1, MAX_STEPS + 1):
                 response: anthropic.types.Message = await llm_router.call_llm(
                     model=model,
                     system_prompt=agent.system_prompt,
                     messages=messages,
+                    tools=tool_schemas,
                 )
 
                 # Track usage
-                usage = response.usage
-                step_tokens = usage.input_tokens + usage.output_tokens
+                step_tokens = response.usage.input_tokens + response.usage.output_tokens
                 total_tokens += step_tokens
-                total_cost += _estimate_cost(model, usage.input_tokens, usage.output_tokens)
+                total_cost += _estimate_cost(model, response.usage.input_tokens, response.usage.output_tokens)
 
-                # Extract text content from response
                 text_content = _extract_text(response)
+                if text_content:
+                    last_text = text_content
 
                 step_record: dict[str, Any] = {
                     "step": step_num,
@@ -57,39 +66,77 @@ class AgentEngine:
                     "stop_reason": response.stop_reason,
                     "tokens": step_tokens,
                     "output": text_content,
+                    "tool_calls": [],
                 }
 
-                # If model wants to use tools → Phase 2
+                # ── Tool use ──────────────────────────────────────────────
                 if response.stop_reason == "tool_use":
                     tool_uses = [b for b in response.content if b.type == "tool_use"]
-                    step_record["tool_calls"] = [{"name": t.name, "input": t.input} for t in tool_uses]
-                    steps.append(step_record)
-                    # TODO: execute tools in Phase 2
-                    # For now, treat as done
-                    return text_content, steps, total_tokens, total_cost
+                    tool_call_count += len(tool_uses)
 
-                # Normal end — done
+                    if tool_call_count > MAX_TOOL_CALLS:
+                        steps.append(step_record)
+                        raise RuntimeError(f"Exceeded MAX_TOOL_CALLS ({MAX_TOOL_CALLS})")
+
+                    # Execute each tool and collect results
+                    tool_results = []
+                    for tool_use in tool_uses:
+                        tool = _find_tool(tools, tool_use.name)
+                        if tool is None:
+                            result_content = f"Unknown tool: {tool_use.name}"
+                            is_error = True
+                        else:
+                            result = await tool.execute(**tool_use.input)
+                            result_content = result.content
+                            is_error = result.is_error
+
+                        step_record["tool_calls"].append({
+                            "id": tool_use.id,
+                            "name": tool_use.name,
+                            "input": tool_use.input,
+                            "result": result_content,
+                            "is_error": is_error,
+                        })
+
+                        tool_results.append({
+                            "type": "tool_result",
+                            "tool_use_id": tool_use.id,
+                            "content": result_content,
+                            "is_error": is_error,
+                        })
+
+                    steps.append(step_record)
+
+                    # Feed results back to LLM and continue loop
+                    messages.append({"role": "assistant", "content": response.content})
+                    messages.append({"role": "user", "content": tool_results})
+                    continue
+
+                # ── Normal end ────────────────────────────────────────────
                 steps.append(step_record)
-                if response.stop_reason == "end_turn":
-                    return text_content, steps, total_tokens, total_cost
 
-                # Model hit max_tokens mid-response → ask it to continue
+                if response.stop_reason == "end_turn":
+                    return last_text, steps, total_tokens, total_cost
+
+                # Model hit token limit mid-response → ask it to continue
                 if response.stop_reason == "max_tokens":
-                    steps.append(step_record)
                     messages.append({"role": "assistant", "content": text_content})
                     messages.append({"role": "user", "content": "Continue."})
                     continue
 
-                # Unexpected stop reason
-                steps.append(step_record)
-                return text_content, steps, total_tokens, total_cost
+                # Unexpected stop reason — return what we have
+                return last_text, steps, total_tokens, total_cost
 
-            raise RuntimeError("MAX_STEPS reached without completing task")
+            raise RuntimeError(f"MAX_STEPS ({MAX_STEPS}) reached without completing task")
 
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS
         )
         return result_text, result_steps, tokens, cost, model
+
+
+def _find_tool(tools: list[Tool], name: str) -> Tool | None:
+    return next((t for t in tools if t.name == name), None)
 
 
 def _extract_text(response: anthropic.types.Message) -> str:
@@ -98,9 +145,9 @@ def _extract_text(response: anthropic.types.Message) -> str:
 
 
 def _estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Rough cost estimate in USD based on public pricing."""
+    """Approximate cost in USD based on public Anthropic pricing."""
     pricing: dict[str, tuple[float, float]] = {
-        # (input per 1M tokens, output per 1M tokens)
+        # ($ per 1M input tokens, $ per 1M output tokens)
         llm_router.HAIKU: (0.80, 4.00),
         llm_router.SONNET: (3.00, 15.00),
     }
