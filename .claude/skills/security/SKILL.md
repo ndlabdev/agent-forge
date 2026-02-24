@@ -8,9 +8,16 @@ description: Security hardening, authentication, encryption, Docker security, se
 ## Authentication
 - JWT Access Token: 15 min expiry
 - JWT Refresh Token: 7 days, rotate after each use
-- Password: bcrypt 12 rounds
+- Password: bcrypt 12 rounds (use `bcrypt` library directly — passlib is incompatible with bcrypt >= 4.x)
 - Rate limit login: 5 attempts / 15 min / IP
 - Rate limit register: 3 accounts / hour / IP
+
+### Refresh Token Security (TODO — Phase 2)
+Current Phase 1 returns both tokens in response body. Planned upgrade:
+- Refresh token → set as HttpOnly + Secure + SameSite=Strict cookie (XSS-safe)
+- Refresh token → also store in Redis with TTL for revocation support
+- Refresh endpoint accepts both cookie and body (supports web + mobile/API clients)
+- Access token stays in response body (used in Authorization header, 15min acceptable)
 
 ## Encryption
 - Transit: TLS 1.3 (HTTPS everywhere)
