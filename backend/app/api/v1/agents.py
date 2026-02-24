@@ -1,6 +1,9 @@
+import base64
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, or_
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -18,6 +21,17 @@ def _agent_response(agent: Agent) -> dict:
     }
 
 
+def _encode_cursor(created_at: datetime, record_id: str) -> str:
+    raw = f"{created_at.isoformat()}|{record_id}"
+    return base64.b64encode(raw.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    raw = base64.b64decode(cursor.encode()).decode()
+    ts_str, record_id = raw.split("|", 1)
+    return datetime.fromisoformat(ts_str), record_id
+
+
 @router.get("")
 async def list_agents(
     cursor: str | None = Query(default=None),
@@ -28,19 +42,25 @@ async def list_agents(
     query = (
         select(Agent)
         .where(and_(Agent.user_id == current_user.id, Agent.is_active == True))  # noqa: E712
-        .order_by(Agent.created_at.desc())
+        .order_by(Agent.created_at.desc(), Agent.id.desc())
         .limit(limit + 1)
     )
 
     if cursor:
-        query = query.where(Agent.created_at < cursor)
+        cursor_ts, cursor_id = _decode_cursor(cursor)
+        query = query.where(
+            or_(
+                Agent.created_at < cursor_ts,
+                and_(Agent.created_at == cursor_ts, Agent.id < cursor_id),
+            )
+        )
 
     result = await db.execute(query)
     agents = result.scalars().all()
 
     has_more = len(agents) > limit
     items = agents[:limit]
-    next_cursor = str(items[-1].created_at.isoformat()) if has_more else None
+    next_cursor = _encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
 
     return {
         "status": "success",

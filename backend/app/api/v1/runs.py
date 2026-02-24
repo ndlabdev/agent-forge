@@ -1,6 +1,9 @@
+import base64
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, or_
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -8,6 +11,7 @@ from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
 from app.schemas.run import RunCreate, RunOut
+from app.workers.tasks import run_agent_task
 
 agents_router = APIRouter()
 runs_router = APIRouter()
@@ -18,6 +22,17 @@ def _run_response(run: Run) -> dict:
         "status": "success",
         "data": RunOut.model_validate(run).model_dump(),
     }
+
+
+def _encode_cursor(created_at: datetime, record_id: str) -> str:
+    raw = f"{created_at.isoformat()}|{record_id}"
+    return base64.b64encode(raw.encode()).decode()
+
+
+def _decode_cursor(cursor: str) -> tuple[datetime, str]:
+    raw = base64.b64decode(cursor.encode()).decode()
+    ts_str, record_id = raw.split("|", 1)
+    return datetime.fromisoformat(ts_str), record_id
 
 
 @agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED)
@@ -55,7 +70,6 @@ async def create_run(
     await db.commit()
     await db.refresh(run)
 
-    from app.workers.tasks import run_agent_task
     run_agent_task.delay(run.id)
 
     return _run_response(run)
@@ -72,7 +86,7 @@ async def list_runs(
     query = (
         select(Run)
         .where(Run.user_id == current_user.id)
-        .order_by(Run.created_at.desc())
+        .order_by(Run.created_at.desc(), Run.id.desc())
         .limit(limit + 1)
     )
 
@@ -80,14 +94,20 @@ async def list_runs(
         query = query.where(Run.agent_id == agent_id)
 
     if cursor:
-        query = query.where(Run.created_at < cursor)
+        cursor_ts, cursor_id = _decode_cursor(cursor)
+        query = query.where(
+            or_(
+                Run.created_at < cursor_ts,
+                and_(Run.created_at == cursor_ts, Run.id < cursor_id),
+            )
+        )
 
     result = await db.execute(query)
     runs = result.scalars().all()
 
     has_more = len(runs) > limit
     items = runs[:limit]
-    next_cursor = str(items[-1].created_at.isoformat()) if has_more else None
+    next_cursor = _encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
 
     return {
         "status": "success",

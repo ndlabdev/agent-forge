@@ -7,23 +7,34 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from app.config import get_settings
 from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.models.agent import Agent
+from app.models.credit_transaction import CreditTransaction
 from app.models.run import Run
 from app.models.user import User
 from app.workers.celery_app import celery_app
 
 settings = get_settings()
 
-_engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
-_session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
+# Lazy init — engine created after Celery fork, not in parent process.
+# SQLAlchemy async engine must NOT be shared across forked processes.
+_engine = None
+_session_factory = None
 
 
-@celery_app.task(name="run_agent", bind=True, max_retries=0)
-def run_agent_task(self, run_id: str) -> None:
+def _get_session_factory() -> async_sessionmaker:
+    global _engine, _session_factory
+    if _session_factory is None:
+        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
+        _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
+    return _session_factory
+
+
+@celery_app.task(name="run_agent")
+def run_agent_task(run_id: str) -> None:
     asyncio.run(_execute(run_id))
 
 
 async def _execute(run_id: str) -> None:
-    async with _session_factory() as db:
+    async with _get_session_factory()() as db:
         # Load run
         result = await db.execute(select(Run).where(Run.id == run_id))
         run = result.scalar_one_or_none()
@@ -41,16 +52,33 @@ async def _execute(run_id: str) -> None:
             await _fail(db, run, "SETUP_ERROR", "Agent or user not found")
             return
 
-        # Check + deduct credits atomically (prevent race conditions)
+        # Deduct credit atomically — WHERE credits >= 1 prevents race conditions
         updated = await db.execute(
             update(User)
             .where(User.id == user.id, User.credits >= 1)
             .values(credits=User.credits - 1)
+            .returning(User.credits)
         )
         await db.commit()
-        if updated.rowcount == 0:
+
+        row = updated.fetchone()
+        if row is None:
             await _fail(db, run, "INSUFFICIENT_CREDITS", "Not enough credits")
             return
+
+        balance_after = row[0]  # credits value after deduction
+
+        # Audit trail
+        db.add(CreditTransaction(
+            user_id=user.id,
+            type="deduction",
+            amount=-1,
+            balance_after=balance_after,
+            description=f"Agent run: {agent.name}",
+            run_id=run.id,
+            reference_id=run.id,  # idempotency key — one transaction per run
+        ))
+        await db.commit()
 
         # Mark run as running
         run.status = "running"
@@ -81,33 +109,36 @@ async def _execute(run_id: str) -> None:
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
 
-            # Update agent stats
-            agent.total_runs += 1
-            current_successes = round(agent.success_rate * (agent.total_runs - 1) / 100)
-            agent.success_rate = round((current_successes + 1) / agent.total_runs * 100, 2)
+            _update_agent_stats(agent, success=True)
 
         except TimeoutError:
             run.status = "timeout"
             run.error_message = "Task exceeded time limit"
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            if agent:
-                agent.total_runs += 1
-                # success_rate stays the same (timeout not counted as success)
-                current_successes = round(agent.success_rate * (agent.total_runs - 1) / 100)
-                agent.success_rate = round(current_successes / agent.total_runs * 100, 2)
+            _update_agent_stats(agent, success=False)
 
         except Exception as exc:
             run.status = "error"
             run.error_message = str(exc)[:500]
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            if agent:
-                agent.total_runs += 1
-                current_successes = round(agent.success_rate * (agent.total_runs - 1) / 100)
-                agent.success_rate = round(current_successes / agent.total_runs * 100, 2)
+            _update_agent_stats(agent, success=False)
 
         await db.commit()
+
+
+def _update_agent_stats(agent: Agent, success: bool) -> None:
+    """Update total_runs and success_rate.
+
+    Reconstructs success_count from the stored rate to avoid a separate DB column.
+    Floating-point drift is bounded by `round(..., 2)` and acceptable for stats display.
+    """
+    prev_runs = agent.total_runs
+    agent.total_runs = prev_runs + 1
+    prev_successes = round(agent.success_rate * prev_runs / 100)
+    new_successes = prev_successes + (1 if success else 0)
+    agent.success_rate = round(new_successes / agent.total_runs * 100, 2)
 
 
 async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
