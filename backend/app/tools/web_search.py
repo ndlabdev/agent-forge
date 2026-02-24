@@ -37,7 +37,7 @@ class WebSearchTool(Tool):
             with DDGS() as ddgs:
                 return list(ddgs.text(query, max_results=n))
 
-        results: list[dict] = await asyncio.get_event_loop().run_in_executor(None, _search)
+        results: list[dict] = await asyncio.get_running_loop().run_in_executor(None, _search)
 
         if not results:
             return f"No results found for: {query}"

@@ -4,7 +4,7 @@ from typing import Any
 import anthropic
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import llm_router
+from app.core import llm_router, memory
 from app.models.agent import Agent
 from app.models.run import Run
 from app.tools.base import Tool
@@ -32,21 +32,30 @@ class AgentEngine:
         tools = get_tools(agent.tools or [])
         tool_schemas = [t.to_anthropic_schema() for t in tools] or None
 
+        # Recall relevant past memories and inject into system prompt
+        memories = await memory.recall(agent.id, run.task)
+        memory_context = memory.format_for_prompt(memories)
+        effective_system = (
+            f"{agent.system_prompt}\n\n{memory_context}" if memory_context else agent.system_prompt
+        )
+
         messages: list[dict] = [{"role": "user", "content": run.task}]
         steps: list[dict[str, Any]] = []
         total_tokens = 0
         total_cost = 0.0
         tool_call_count = 0
+        effective_max_steps = min(agent.max_steps, MAX_STEPS)
+        effective_max_budget = float(agent.max_budget)
 
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
             nonlocal total_tokens, total_cost, tool_call_count
 
             last_text = ""
 
-            for step_num in range(1, MAX_STEPS + 1):
+            for step_num in range(1, effective_max_steps + 1):
                 response: anthropic.types.Message = await llm_router.call_llm(
                     model=model,
-                    system_prompt=agent.system_prompt,
+                    system_prompt=effective_system,
                     messages=messages,
                     tools=tool_schemas,
                 )
@@ -55,6 +64,11 @@ class AgentEngine:
                 step_tokens = response.usage.input_tokens + response.usage.output_tokens
                 total_tokens += step_tokens
                 total_cost += _estimate_cost(model, response.usage.input_tokens, response.usage.output_tokens)
+
+                if total_cost > effective_max_budget:
+                    raise RuntimeError(
+                        f"Budget limit exceeded: ${total_cost:.4f} > ${effective_max_budget:.4f}"
+                    )
 
                 text_content = _extract_text(response)
                 if text_content:
@@ -127,7 +141,7 @@ class AgentEngine:
                 # Unexpected stop reason — return what we have
                 return last_text, steps, total_tokens, total_cost
 
-            raise RuntimeError(f"MAX_STEPS ({MAX_STEPS}) reached without completing task")
+            raise RuntimeError(f"Max steps ({effective_max_steps}) reached without completing task")
 
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS

@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 import httpx
 from bs4 import BeautifulSoup
 
+from app.tools._ssrf import check_ssrf
 from app.tools.base import Tool
 
 # Tags that never contain useful readable content
@@ -33,6 +34,7 @@ class WebScrapeTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
+        await check_ssrf(url)
 
         headers = {
             "User-Agent": "Mozilla/5.0 (compatible; AgentForge/1.0; +https://agentforge.dev)",
@@ -51,9 +53,8 @@ class WebScrapeTool(Tool):
         soup = BeautifulSoup(resp.text, "lxml")
 
         # Remove noise tags
-        for tag in soup(tags := _NOISE_TAGS):  # noqa: F841
-            for el in soup.find_all(tag):
-                el.decompose()
+        for el in soup(_NOISE_TAGS):
+            el.decompose()
 
         # Extract title
         title = soup.title.get_text(strip=True) if soup.title else ""

@@ -27,9 +27,15 @@ def _encode_cursor(created_at: datetime, record_id: str) -> str:
 
 
 def _decode_cursor(cursor: str) -> tuple[datetime, str]:
-    raw = base64.b64decode(cursor.encode()).decode()
-    ts_str, record_id = raw.split("|", 1)
-    return datetime.fromisoformat(ts_str), record_id
+    try:
+        raw = base64.b64decode(cursor.encode()).decode()
+        ts_str, record_id = raw.split("|", 1)
+        return datetime.fromisoformat(ts_str), record_id
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_CURSOR", "message": "Invalid pagination cursor"},
+        )
 
 
 @router.get("")

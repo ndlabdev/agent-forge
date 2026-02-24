@@ -1,0 +1,118 @@
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from typing import Any
+
+import chromadb
+
+from app.config import get_settings
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
+
+_COLLECTION_PREFIX = "agent_"
+_MAX_RECALL = 3
+
+_chroma_client: chromadb.HttpClient | None = None
+
+
+@dataclass
+class Memory:
+    content: str
+    run_id: str
+    distance: float
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+
+def _get_client() -> chromadb.HttpClient:
+    global _chroma_client
+    if _chroma_client is None:
+        _chroma_client = chromadb.HttpClient(
+            host=settings.CHROMA_HOST,
+            port=settings.CHROMA_PORT,
+        )
+    return _chroma_client
+
+
+def _collection_name(agent_id: str) -> str:
+    # ChromaDB collection names: 3-63 chars, alphanumeric + underscore/hyphen
+    return f"{_COLLECTION_PREFIX}{agent_id.replace('-', '_')}"
+
+
+async def recall(agent_id: str, query: str, n: int = _MAX_RECALL) -> list[Memory]:
+    """
+    Retrieve the most relevant past memories for this agent based on query.
+    Returns [] if no memories exist or ChromaDB is unavailable.
+    """
+    def _query() -> list[Memory]:
+        try:
+            client = _get_client()
+            col_name = _collection_name(agent_id)
+
+            try:
+                col = client.get_collection(col_name)
+            except Exception:
+                return []  # No memories stored yet
+
+            count = col.count()
+            if count == 0:
+                return []
+
+            results = col.query(
+                query_texts=[query],
+                n_results=min(n, count),
+            )
+
+            memories = []
+            docs = results.get("documents", [[]])[0]
+            metas = results.get("metadatas", [[]])[0]
+            dists = results.get("distances", [[]])[0]
+
+            for doc, meta, dist in zip(docs, metas, dists):
+                memories.append(Memory(
+                    content=doc,
+                    run_id=meta.get("run_id", ""),
+                    distance=dist,
+                    metadata=meta,
+                ))
+            return memories
+
+        except Exception as exc:
+            logger.warning("ChromaDB recall failed: %s", exc)
+            return []
+
+    return await asyncio.get_running_loop().run_in_executor(None, _query)
+
+
+async def store(agent_id: str, run_id: str, task: str, result: str) -> str | None:
+    """
+    Store a run's task + result as a searchable memory.
+    Returns the embedding_id (= run_id) on success, None on failure.
+    """
+    content = f"Task: {task}\n\nResult: {result}"
+
+    def _store() -> str | None:
+        try:
+            client = _get_client()
+            col = client.get_or_create_collection(_collection_name(agent_id))
+            col.add(
+                documents=[content],
+                ids=[run_id],
+                metadatas=[{"run_id": run_id, "agent_id": agent_id}],
+            )
+            return run_id
+        except Exception as exc:
+            logger.warning("ChromaDB store failed: %s", exc)
+            return None
+
+    return await asyncio.get_running_loop().run_in_executor(None, _store)
+
+
+def format_for_prompt(memories: list[Memory]) -> str:
+    """Format recalled memories to inject into system prompt."""
+    if not memories:
+        return ""
+    lines = ["## Relevant Past Experience\n"]
+    for i, m in enumerate(memories, 1):
+        lines.append(f"{i}. {m.content}")
+    return "\n\n".join(lines)

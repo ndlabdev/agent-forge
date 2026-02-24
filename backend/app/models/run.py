@@ -25,7 +25,7 @@ class Run(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     result: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
-    steps: Mapped[dict] = mapped_column(JSONB, default=list)
+    steps: Mapped[list] = mapped_column(JSONB, default=list)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_cost: Mapped[float] = mapped_column(DECIMAL(10, 6), default=0)
     credits_used: Mapped[int] = mapped_column(Integer, default=0)

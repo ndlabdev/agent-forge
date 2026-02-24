@@ -19,7 +19,7 @@ class Agent(Base):
     description: Mapped[str | None] = mapped_column(Text)
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     model_preference: Mapped[str] = mapped_column(String(50), default="auto")
-    tools: Mapped[dict] = mapped_column(JSONB, default=list)
+    tools: Mapped[list] = mapped_column(JSONB, default=list)
     max_steps: Mapped[int] = mapped_column(Integer, default=10)
     max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

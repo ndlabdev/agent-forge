@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.tools._ssrf import check_ssrf
 from app.tools.base import Tool
 
 _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
@@ -62,6 +63,7 @@ class HttpRequestTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
+        await check_ssrf(url)
 
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as client:
             resp = await client.request(

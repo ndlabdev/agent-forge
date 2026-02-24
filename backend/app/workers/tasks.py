@@ -5,8 +5,10 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
+from app.core import memory
 from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.models.agent import Agent
+from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
 from app.models.run import Run
 from app.models.user import User
@@ -110,6 +112,16 @@ async def _execute(run_id: str) -> None:
             run.completed_at = datetime.now(timezone.utc)
 
             _update_agent_stats(agent, success=True)
+
+            # Store run as long-term memory (ChromaDB + PostgreSQL audit)
+            embedding_id = await memory.store(agent.id, run.id, run.task, result_text)
+            db.add(AgentMemory(
+                agent_id=agent.id,
+                run_id=run.id,
+                content=f"Task: {run.task[:300]}\n\nResult: {result_text[:500]}",
+                memory_type="run",
+                embedding_id=embedding_id,
+            ))
 
         except TimeoutError:
             run.status = "timeout"
