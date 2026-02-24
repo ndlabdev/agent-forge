@@ -1,0 +1,125 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_
+
+from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.models.agent import Agent
+from app.models.user import User
+from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
+
+router = APIRouter()
+
+
+def _agent_response(agent: Agent) -> dict:
+    return {
+        "status": "success",
+        "data": AgentOut.model_validate(agent).model_dump(),
+    }
+
+
+@router.get("")
+async def list_agents(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = (
+        select(Agent)
+        .where(and_(Agent.user_id == current_user.id, Agent.is_active == True))  # noqa: E712
+        .order_by(Agent.created_at.desc())
+        .limit(limit + 1)
+    )
+
+    if cursor:
+        query = query.where(Agent.created_at < cursor)
+
+    result = await db.execute(query)
+    agents = result.scalars().all()
+
+    has_more = len(agents) > limit
+    items = agents[:limit]
+    next_cursor = str(items[-1].created_at.isoformat()) if has_more else None
+
+    return {
+        "status": "success",
+        "data": [AgentOut.model_validate(a).model_dump() for a in items],
+        "meta": {"next_cursor": next_cursor},
+    }
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_agent(
+    body: AgentCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    agent = Agent(
+        user_id=current_user.id,
+        name=body.name,
+        description=body.description,
+        system_prompt=body.system_prompt,
+        model_preference=body.model_preference,
+        tools=body.tools,
+        max_steps=body.max_steps,
+        max_budget=body.max_budget,
+        is_public=body.is_public,
+    )
+    db.add(agent)
+    await db.commit()
+    await db.refresh(agent)
+    return _agent_response(agent)
+
+
+@router.get("/{agent_id}")
+async def get_agent(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    return _agent_response(agent)
+
+
+@router.put("/{agent_id}")
+async def update_agent(
+    agent_id: str,
+    body: AgentUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(agent, field, value)
+
+    await db.commit()
+    await db.refresh(agent)
+    return _agent_response(agent)
+
+
+@router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_agent(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    agent.is_active = False
+    await db.commit()
+
+
+async def _get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
+    result = await db.execute(
+        select(Agent).where(
+            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
+        )
+    )
+    agent = result.scalar_one_or_none()
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
+    return agent
