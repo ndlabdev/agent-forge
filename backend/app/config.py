@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     JWT_ACCESS_TOKEN_EXPIRES: int = 900
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
+    ANTHROPIC_API_KEY: str = ""
+    MOCK_LLM: bool = False
 
     class Config:
         env_file = ("../.env", ".env")  # project root (local) hoặc workdir (Docker)

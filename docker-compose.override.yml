@@ -7,6 +7,18 @@ services:
     ports:
       - "8000:8000"
 
+  worker:
+    build: ./backend
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
+    env_file: .env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   postgres:
     # Expose port for local DB tools (TablePlus, DBeaver, ...)
     ports:

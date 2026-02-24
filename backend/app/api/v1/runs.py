@@ -1,0 +1,116 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_
+
+from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.models.agent import Agent
+from app.models.run import Run
+from app.models.user import User
+from app.schemas.run import RunCreate, RunOut
+
+agents_router = APIRouter()
+runs_router = APIRouter()
+
+
+def _run_response(run: Run) -> dict:
+    return {
+        "status": "success",
+        "data": RunOut.model_validate(run).model_dump(),
+    }
+
+
+@agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED)
+async def create_run(
+    agent_id: str,
+    body: RunCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(Agent).where(
+            and_(Agent.id == agent_id, Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
+        )
+    )
+    agent = result.scalar_one_or_none()
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
+
+    if current_user.credits < 1:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={"code": "INSUFFICIENT_CREDITS", "message": "Not enough credits to run agent"},
+        )
+
+    run = Run(
+        agent_id=agent_id,
+        user_id=current_user.id,
+        task=body.task,
+        status="pending",
+    )
+    db.add(run)
+    await db.commit()
+    await db.refresh(run)
+
+    from app.workers.tasks import run_agent_task
+    run_agent_task.delay(run.id)
+
+    return _run_response(run)
+
+
+@runs_router.get("")
+async def list_runs(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    agent_id: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = (
+        select(Run)
+        .where(Run.user_id == current_user.id)
+        .order_by(Run.created_at.desc())
+        .limit(limit + 1)
+    )
+
+    if agent_id:
+        query = query.where(Run.agent_id == agent_id)
+
+    if cursor:
+        query = query.where(Run.created_at < cursor)
+
+    result = await db.execute(query)
+    runs = result.scalars().all()
+
+    has_more = len(runs) > limit
+    items = runs[:limit]
+    next_cursor = str(items[-1].created_at.isoformat()) if has_more else None
+
+    return {
+        "status": "success",
+        "data": [RunOut.model_validate(r).model_dump() for r in items],
+        "meta": {"next_cursor": next_cursor},
+    }
+
+
+@runs_router.get("/{run_id}")
+async def get_run(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(Run).where(
+            and_(Run.id == run_id, Run.user_id == current_user.id)
+        )
+    )
+    run = result.scalar_one_or_none()
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+    return _run_response(run)

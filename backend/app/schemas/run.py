@@ -1,0 +1,30 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class RunCreate(BaseModel):
+    task: str = Field(min_length=1, max_length=10000)
+
+
+class RunOut(BaseModel):
+    id: str
+    agent_id: str
+    user_id: str
+    task: str
+    status: str
+    result: str | None
+    error_message: str | None
+    steps: list[Any]
+    total_tokens: int
+    total_cost: float
+    credits_used: int
+    model_used: str | None
+    duration_ms: int | None
+    timeout_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

@@ -21,8 +21,14 @@ build:
 logs:
 	docker compose logs -f backend
 
+worker-logs:
+	docker compose logs -f worker
+
 restart:
-	docker compose restart backend
+	docker compose up -d backend
+
+worker-restart:
+	docker compose up -d worker
 
 ps:
 	docker compose ps
