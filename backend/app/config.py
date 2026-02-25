@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     JWT_ACCESS_TOKEN_EXPIRES: int = 900
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
     ANTHROPIC_API_KEY: str
+    RESEND_API_KEY: str = ""  # optional — email_send tool
     CHROMA_HOST: str = "chromadb"
     CHROMA_PORT: int = 8000
 

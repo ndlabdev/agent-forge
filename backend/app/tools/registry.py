@@ -1,4 +1,6 @@
 from app.tools.base import Tool
+from app.tools.email_send import EmailSendTool
+from app.tools.file_create import FileCreateTool
 from app.tools.http_request import HttpRequestTool
 from app.tools.web_scrape import WebScrapeTool
 from app.tools.web_search import WebSearchTool
@@ -8,6 +10,8 @@ _REGISTRY: dict[str, Tool] = {
     "web_search": WebSearchTool(),
     "web_scrape": WebScrapeTool(),
     "http_request": HttpRequestTool(),
+    "email_send": EmailSendTool(),
+    "file_create": FileCreateTool(),
 }
 
 ALL_TOOL_NAMES: list[str] = list(_REGISTRY.keys())
