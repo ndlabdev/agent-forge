@@ -1,10 +1,18 @@
+import hashlib
+import json
+import logging
+
 import anthropic
 
 from app.config import get_settings
+from app.core.redis_client import get_redis
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _client: anthropic.AsyncAnthropic | None = None
+
+LLM_CACHE_TTL = 3600  # 1 hour
 
 
 def _get_client() -> anthropic.AsyncAnthropic:
@@ -38,6 +46,12 @@ def select_model(tier: str, agent_model_preference: str, task: str) -> str:
     return SONNET if is_complex else HAIKU
 
 
+def _cache_key(model: str, system_prompt: str, messages: list[dict], tools: list[dict] | None) -> str:
+    payload = {"model": model, "system": system_prompt, "messages": messages, "tools": tools or []}
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=True)
+    return f"llm:{hashlib.sha256(raw.encode()).hexdigest()}"
+
+
 async def call_llm(
     model: str,
     system_prompt: str,
@@ -45,7 +59,19 @@ async def call_llm(
     tools: list[dict] | None = None,
     max_tokens: int = 4096,
 ) -> anthropic.types.Message:
-    """Call Anthropic API and return the raw Message object."""
+    """Call Anthropic API with Redis caching (TTL 1h). Falls back to live call on cache error."""
+    cache_key = _cache_key(model, system_prompt, messages, tools)
+
+    try:
+        redis = await get_redis()
+        cached = await redis.get(cache_key)
+        if cached:
+            logger.debug("LLM cache hit: %s", cache_key)
+            return anthropic.types.Message.model_validate(json.loads(cached))
+    except Exception as exc:
+        # Deserialization or Redis error — fall through to live API call
+        logger.warning("LLM cache read failed (falling back to API): %s", exc)
+
     kwargs: dict = {
         "model": model,
         "max_tokens": max_tokens,
@@ -56,4 +82,12 @@ async def call_llm(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = {"type": "auto"}
 
-    return await _get_client().messages.create(**kwargs)
+    response = await _get_client().messages.create(**kwargs)
+
+    try:
+        redis = await get_redis()
+        await redis.setex(cache_key, LLM_CACHE_TTL, json.dumps(response.model_dump()))
+    except Exception as exc:
+        logger.warning("LLM cache write failed: %s", exc)
+
+    return response
