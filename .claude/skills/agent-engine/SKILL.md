@@ -27,31 +27,33 @@ Plan → Execute → Observe → Evaluate → Repeat
 - MAX_OUTPUT_SIZE = 50KB per tool result
 
 ## LLM Smart Router
-| Complexity | Model | Cost/run |
-|-----------|-------|----------|
-| Simple | GPT-4o-mini | $0.002 |
-| Medium | Claude Haiku | $0.015 |
-| Complex | Claude Sonnet | $0.046 |
+| Complexity | Model | Cost/1M tokens (in/out) |
+|-----------|-------|--------------------------|
+| Simple | Claude Haiku 4.5 | $0.80 / $4.00 |
+| Complex | Claude Sonnet 4.6 | $3.00 / $15.00 |
 
-- Free tier → cheapest model only
-- BYOK → user's own API key, $0 cost for platform
-- Cache LLM responses in Redis (TTL 1 hour)
+- Free tier → Haiku only
+- Paid tier → Haiku for simple tasks, Sonnet for complex (keyword + length heuristic)
+- agent.model_preference can override routing ("auto" = use router)
+- Cache LLM responses in Redis (TTL 1h) — planned Phase 2
 
 ## Memory System
 - Short-term: Redis (per-run context)
 - Long-term: ChromaDB vectors (per-agent knowledge)
 - Working: in-memory dict (temp variables during task)
 
-## Built-in Tools (first 5)
-1. **web_search** — Serper API / DuckDuckGo
-2. **web_scrape** — httpx + BeautifulSoup
-3. **email_send** — Resend API
-4. **file_create** — text, markdown, CSV
-5. **http_request** — call external APIs
+## Built-in Tools
+### Implemented (Phase 1)
+1. **web_search** — DuckDuckGo (duckduckgo-search, free, no API key)
+2. **web_scrape** — httpx + BeautifulSoup lxml, SSRF-protected
+3. **http_request** — GET/POST/PUT/PATCH/DELETE, SSRF-protected
+
+### Planned (Phase 2)
+4. **email_send** — Resend API
+5. **file_create** — text, markdown, CSV
 
 ## Tool Security
-- Each tool runs in sandbox
-- Whitelist allowed tools per agent
-- User confirmation for destructive actions (email, delete)
-- Rate limit + timeout per tool call
-- Audit log all tool executions
+- Timeout: 30s per tool call, output capped at 50KB
+- SSRF protection: resolves hostname, blocks private/reserved IP ranges
+- Whitelist: agent.tools controls which tools are available
+- Tool base class catches all exceptions — never crashes the engine

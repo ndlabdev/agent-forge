@@ -42,16 +42,33 @@ agentforge/
 ```
 
 ## Current Progress
+
+### Phase 1 — Done ✅
 - [x] Project structure + folders
 - [x] FastAPI setup + health endpoint
-- [x] Config from .env (pydantic-settings, no default for secrets)
-- [ ] Docker + Docker Compose
-- [ ] Database models + Alembic migration
-- [ ] Auth system (register/login/JWT)
-- [ ] Agent Engine core
-- [ ] Tools system
+- [x] Config from .env (pydantic-settings, required secrets)
+- [x] Docker + Docker Compose (dev override + prod)
+- [x] Database models + Alembic migrations (users, agents, runs, credit_transactions, agent_memories)
+- [x] Auth system (register / login / refresh token — JWT HS256)
+- [x] Agent CRUD endpoints (cursor pagination)
+- [x] Runs API (POST /agents/{id}/run, GET /runs, GET /runs/{id})
+- [x] Celery worker (async task queue, lazy DB init after fork)
+- [x] Agent Engine core loop (Plan → Execute → Observe → Repeat)
+- [x] LLM Smart Router (Haiku vs Sonnet based on tier + task complexity)
+- [x] Tools system (web_search, web_scrape, http_request + SSRF protection)
+- [x] Memory system (ChromaDB recall + store, injected into system prompt)
+- [x] Credit system (atomic deduction, audit trail via CreditTransaction)
+
+### Phase 2 — Next
+- [ ] Rate limiting (Redis, slowapi) on auth + run endpoints
+- [ ] Concurrent runs limit per user
+- [ ] Refresh token rotation + HttpOnly cookie
+- [ ] email_send tool (Resend API)
+- [ ] file_create tool (text/markdown/CSV)
+- [ ] LLM response caching (Redis, TTL 1h)
+- [ ] WebSocket streaming for run status
 - [ ] Frontend
-- [ ] Billing
+- [ ] Billing (Stripe)
 
 ## Target Users
 1. Developers & tech-savvy users (giai đoạn đầu)
