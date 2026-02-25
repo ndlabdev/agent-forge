@@ -1,7 +1,7 @@
 import asyncio
 from typing import Any
 
-from duckduckgo_search import DDGS
+from ddgs import DDGS
 
 from app.tools.base import Tool
 

@@ -44,7 +44,7 @@ Plan → Execute → Observe → Evaluate → Repeat
 
 ## Built-in Tools
 ### Implemented (Phase 1)
-1. **web_search** — DuckDuckGo (duckduckgo-search, free, no API key)
+1. **web_search** — DuckDuckGo via ddgs package (free, no API key)
 2. **web_scrape** — httpx + BeautifulSoup lxml, SSRF-protected
 3. **http_request** — GET/POST/PUT/PATCH/DELETE, SSRF-protected
 

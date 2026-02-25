@@ -13,7 +13,7 @@ settings = get_settings()
 _COLLECTION_PREFIX = "agent_"
 _MAX_RECALL = 3
 
-_chroma_client: chromadb.HttpClient | None = None
+_chroma_client = None  # chromadb.ClientAPI singleton, lazy-init
 
 
 @dataclass
@@ -24,7 +24,7 @@ class Memory:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _get_client() -> chromadb.HttpClient:
+def _get_client():
     global _chroma_client
     if _chroma_client is None:
         _chroma_client = chromadb.HttpClient(
