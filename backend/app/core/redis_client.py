@@ -1,6 +1,7 @@
 from redis.asyncio import Redis
 
 from app.config import get_settings
+from app.utils.security import hash_token
 
 settings = get_settings()
 
@@ -12,3 +13,19 @@ async def get_redis() -> Redis:
     if _redis is None:
         _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
     return _redis
+
+
+async def store_refresh_token(user_id: str, token: str) -> None:
+    redis = await get_redis()
+    await redis.setex(f"rt:{user_id}", settings.JWT_REFRESH_TOKEN_EXPIRES, hash_token(token))
+
+
+async def verify_refresh_token(user_id: str, token: str) -> bool:
+    redis = await get_redis()
+    stored = await redis.get(f"rt:{user_id}")
+    return stored == hash_token(token)
+
+
+async def revoke_refresh_token(user_id: str) -> None:
+    redis = await get_redis()
+    await redis.delete(f"rt:{user_id}")

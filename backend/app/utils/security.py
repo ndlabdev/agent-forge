@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import hashlib
 
 import bcrypt
 from jose import JWTError, jwt
@@ -7,6 +8,10 @@ from fastapi import HTTPException, status
 from app.config import get_settings
 
 settings = get_settings()
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def hash_password(password: str) -> str:
