@@ -1,5 +1,6 @@
 .PHONY: dev up down build logs restart ps shell \
         migrate migrate-create migrate-downgrade \
+        frontend-logs \
         prod-up prod-down prod-build prod-logs
 
 # ─── Local (no Docker) ────────────────────────────────────────────────────────
@@ -23,6 +24,9 @@ logs:
 
 worker-logs:
 	docker compose logs -f worker
+
+frontend-logs:
+	docker compose logs -f frontend
 
 restart:
 	docker compose up -d backend

@@ -6,39 +6,61 @@ description: Security hardening, authentication, encryption, Docker security, se
 # AgentForge — Security & Performance
 
 ## Authentication
-- JWT Access Token: 15 min expiry
-- JWT Refresh Token: 7 days, rotate after each use
-- Password: bcrypt 12 rounds (use `bcrypt` library directly — passlib is incompatible with bcrypt >= 4.x)
-- Rate limit login: 5 attempts / 15 min / IP
-- Rate limit register: 3 accounts / hour / IP
 
-### Refresh Token Security (TODO — Phase 2)
-Current Phase 1 returns both tokens in response body. Planned upgrade:
-- Refresh token → set as HttpOnly + Secure + SameSite=Strict cookie (XSS-safe)
-- Refresh token → also store in Redis with TTL for revocation support
-- Refresh endpoint accepts both cookie and body (supports web + mobile/API clients)
-- Access token stays in response body (used in Authorization header, 15min acceptable)
+### JWT Tokens
+- Access Token: 15 min expiry, returned in response body (used in `Authorization: Bearer` header)
+- Refresh Token: 7 days expiry, rotated after every use
+- Both created via `create_access_token()` / `create_refresh_token()` in `app/utils/security.py`
 
-## Encryption
-- Transit: TLS 1.3 (HTTPS everywhere)
-- BYOK API keys: AES-256-GCM in database
-- Secrets: .env only, no hardcode, no defaults for sensitive values
+### Refresh Token Security (Implemented)
+- Refresh token stored as **HttpOnly + Secure + SameSite=Strict cookie** (XSS-safe)
+- Token hash `SHA256(refresh_token)` stored in Redis with key `rt:{user_id}`, TTL 7 days
+- Rotation: every `/auth/refresh` call issues new token + invalidates old one
+- Token reuse detection: hash mismatch → revoke all tokens for user → 401
+- Endpoint accepts both cookie (web) and body `refresh_token` (mobile/API clients)
+
+### Password Hashing
+- bcrypt 12 rounds via `bcrypt` library directly (NOT passlib — incompatible with bcrypt >= 4.x)
+- `hash_password()` / `verify_password()` in `app/utils/security.py`
+
+### Rate Limiting
+- Login: 5 attempts / 15 min / IP
+- Register: 3 accounts / hour / IP
+- Run creation: 10 / min / user_id
+- WebSocket connections: 20 / min / user_id
+- Implementation: atomic Lua script `INCR + EXPIRE` in Redis (no race conditions)
+- Real client IP from `X-Forwarded-For` header (nginx proxy-aware)
+
+## Input Validation
+- All request bodies validated via Pydantic schemas
+- Agent `system_prompt`: max 50,000 chars
+- Agent `description`: max 5,000 chars
+- Run `task`: max 10,000 chars
 
 ## API Security
-- CORS whitelist specific domains
-- Pydantic validation on all endpoints
-- SQLAlchemy ORM only (no raw SQL)
-- Rate limiting: per-user + per-IP via Redis
-- Request size limit: 10MB
+- CORS: origins configured via `ALLOWED_ORIGINS` env var (no wildcard in production)
+- Security headers on all responses (via `_SecurityHeadersMiddleware` in `app/__init__.py`):
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `X-XSS-Protection: 1; mode=block`
+  - `Referrer-Policy: strict-origin-when-cross-origin`
+- Swagger docs (`/docs`) hidden in production (`DEBUG=false`)
+- SQLAlchemy ORM only — no raw SQL
+- SSRF protection on `web_scrape` and `http_request` tools (private IP blocklist)
 
-## Docker
+## Encryption
+- Transit: TLS 1.3 (HTTPS everywhere in production)
+- BYOK API keys: AES-256-GCM before database storage
+- Secrets: `.env` only, no hardcoded values, no defaults for sensitive fields
+
+## Docker Security
 - Non-root user (appuser)
 - Read-only filesystem + tmpfs /tmp
 - CPU/memory limits
-- no-new-privileges
+- `no-new-privileges`
 
 ## Server (Production VPS)
-- SSH key only, custom port, disable root
+- SSH key only, custom port, disable root login
 - UFW firewall (80, 443, SSH only)
 - Fail2ban
 - Auto security updates
@@ -46,20 +68,16 @@ Current Phase 1 returns both tokens in response body. Planned upgrade:
 ## Performance
 
 ### Database
-- Connection pool: pool_size=10, max_overflow=20, pool_pre_ping=True
-- Indexes on all FKs and frequent queries
-- Cursor-based pagination
+- Connection pool: `pool_size=10`, `max_overflow=20`, `pool_pre_ping=True`
+- Indexes on all FKs and frequent WHERE/ORDER BY columns
+- Cursor-based pagination (never offset)
 
 ### Redis Caching
-- User profile: TTL 5 min
-- Agent config: TTL 10 min
-- Credit balance: TTL 1 min
-- LLM responses: TTL 1 hour
-- Tool results: TTL 30 min
+- LLM responses: TTL 1 hour (key = SHA256 of model+system+messages+tools)
+- Refresh tokens: TTL 7 days
+- Rate limit counters: TTL = window_seconds
 
 ### LLM Optimization
-- Smart routing (70% cheapest model)
-- Response caching
-- Prompt compression
-- Parallel tool execution (asyncio.gather)
-- Streaming responses
+- Smart router: free tier → Haiku always; paid tier → Haiku for simple, Sonnet for complex
+- Response caching in Redis (TTL 1h) — skip API call on cache hit
+- Parallel tool execution via `asyncio.gather` where applicable
