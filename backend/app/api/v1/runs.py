@@ -7,6 +7,7 @@ from sqlalchemy import select, and_, or_
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import run_rate_limit
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
@@ -47,6 +48,7 @@ async def create_run(
     body: RunCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
 ) -> dict:
     result = await db.execute(
         select(Agent).where(

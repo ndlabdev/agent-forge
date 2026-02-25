@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.database import get_db
+from app.core.rate_limit import login_rate_limit, register_rate_limit
 from app.models.user import User
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData
 from app.utils.security import (
@@ -29,7 +30,7 @@ def _token_response(user: User) -> dict:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)) -> dict:
+async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db), _: None = Depends(register_rate_limit)) -> dict:
     result = await db.execute(select(User).where(User.email == body.email))
     if result.scalar_one_or_none():
         raise HTTPException(
@@ -50,7 +51,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)) ->
 
 
 @router.post("/login")
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)) -> dict:
+async def login(body: LoginRequest, db: AsyncSession = Depends(get_db), _: None = Depends(login_rate_limit)) -> dict:
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
