@@ -1,8 +1,12 @@
 import asyncio
 import json
+import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone, timedelta
 
 import redis.asyncio as aioredis
+
+logger = logging.getLogger(__name__)
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
@@ -36,7 +40,7 @@ async def _publish(conn: aioredis.Redis, channel: str, event: str, data: dict) -
     await conn.publish(channel, json.dumps({"event": event, "data": data}))
 
 
-def _make_emit(conn: aioredis.Redis, run_id: str):
+def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Awaitable[None]]:
     async def emit(event: str, data: dict) -> None:
         await _publish(conn, f"run:{run_id}", event, data)
     return emit

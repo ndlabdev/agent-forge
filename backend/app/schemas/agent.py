@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    description: str | None = None
-    system_prompt: str = Field(min_length=1)
+    description: str | None = Field(default=None, max_length=5000)
+    system_prompt: str = Field(min_length=1, max_length=50000)
     model_preference: str = "auto"
     tools: list[Any] = []
     max_steps: int = Field(default=10, ge=1, le=50)
@@ -17,8 +17,8 @@ class AgentCreate(BaseModel):
 
 class AgentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
-    description: str | None = None
-    system_prompt: str | None = Field(default=None, min_length=1)
+    description: str | None = Field(default=None, max_length=5000)
+    system_prompt: str | None = Field(default=None, min_length=1, max_length=50000)
     model_preference: str | None = None
     tools: list[Any] | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)

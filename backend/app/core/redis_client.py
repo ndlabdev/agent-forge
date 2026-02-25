@@ -12,6 +12,12 @@ async def get_redis() -> Redis:
     global _redis
     if _redis is None:
         _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    else:
+        try:
+            await _redis.ping()
+        except Exception:
+            # Redis disconnected — reconnect
+            _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
     return _redis
 
 

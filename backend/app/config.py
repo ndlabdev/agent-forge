@@ -3,7 +3,8 @@ from functools import lru_cache
 
 class Settings(BaseSettings):
     APP_ENV: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
+    ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
     SECRET_KEY: str
     DATABASE_URL: str
     REDIS_URL: str

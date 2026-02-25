@@ -1,4 +1,4 @@
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, status
 
 from app.api.deps import get_current_user
 from app.core.redis_client import get_redis
@@ -29,7 +29,7 @@ async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:
     if count > limit:
         ttl = await redis.ttl(key)
         raise HTTPException(
-            status_code=429,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": str(ttl)},
             detail={
                 "status": "error",

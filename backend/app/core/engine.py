@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -6,6 +7,8 @@ import anthropic
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm_router, memory
+
+logger = logging.getLogger(__name__)
 from app.models.agent import Agent
 from app.models.run import Run
 from app.tools.base import Tool
@@ -45,8 +48,8 @@ class AgentEngine:
             if emit:
                 try:
                     await emit(event, data)
-                except Exception:
-                    pass  # streaming failure never blocks agent
+                except Exception as exc:
+                    logger.warning("Streaming emit failed (non-blocking): %s", exc)
 
         messages: list[dict] = [{"role": "user", "content": run.task}]
         steps: list[dict[str, Any]] = []

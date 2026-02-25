@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
@@ -10,7 +11,7 @@ from sqlalchemy import func, select, and_, or_
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.engine import TIMEOUT_SECONDS
-from app.core.rate_limit import run_rate_limit
+from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
 from app.models.run import Run
@@ -18,6 +19,8 @@ from app.models.user import User
 from app.schemas.run import RunCreate, RunOut
 from app.utils.security import decode_token
 from app.workers.tasks import run_agent_task
+
+logger = logging.getLogger(__name__)
 
 agents_router = APIRouter()
 runs_router = APIRouter()
@@ -186,6 +189,13 @@ async def run_ws(
 
     user_id: str = payload["sub"]
 
+    # Rate limit: 20 WebSocket connections per minute per user
+    try:
+        await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
+    except HTTPException:
+        await websocket.close(code=4429)
+        return
+
     # Verify user owns this run
     result = await db.execute(
         select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))
@@ -216,7 +226,11 @@ async def run_ws(
                         if message["type"] != "message":
                             continue
                         await websocket.send_text(message["data"])
-                        event_payload = json.loads(message["data"])
+                        try:
+                            event_payload = json.loads(message["data"])
+                        except json.JSONDecodeError:
+                            logger.warning("Malformed JSON from Redis pubsub: %s", message["data"][:200])
+                            continue
                         if event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:
