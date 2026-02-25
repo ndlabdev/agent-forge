@@ -1,6 +1,8 @@
 import asyncio
+import json
 from datetime import datetime, timezone, timedelta
 
+import redis.asyncio as aioredis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
@@ -30,12 +32,32 @@ def _get_session_factory() -> async_sessionmaker:
     return _session_factory
 
 
+async def _publish(conn: aioredis.Redis, channel: str, event: str, data: dict) -> None:
+    await conn.publish(channel, json.dumps({"event": event, "data": data}))
+
+
+def _make_emit(conn: aioredis.Redis, run_id: str):
+    async def emit(event: str, data: dict) -> None:
+        await _publish(conn, f"run:{run_id}", event, data)
+    return emit
+
+
 @celery_app.task(name="run_agent")
 def run_agent_task(run_id: str) -> None:
     asyncio.run(_execute(run_id))
 
 
 async def _execute(run_id: str) -> None:
+    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        await _execute_inner(run_id, redis_conn)
+    finally:
+        await redis_conn.aclose()
+
+
+async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
+    emit = _make_emit(redis_conn, run_id)
+
     async with _get_session_factory()() as db:
         # Load run
         result = await db.execute(select(Run).where(Run.id == run_id))
@@ -52,6 +74,7 @@ async def _execute(run_id: str) -> None:
 
         if not agent or not user:
             await _fail(db, run, "SETUP_ERROR", "Agent or user not found")
+            await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
         # Deduct credit atomically — WHERE credits >= 1 prevents race conditions
@@ -66,6 +89,7 @@ async def _execute(run_id: str) -> None:
         row = updated.fetchone()
         if row is None:
             await _fail(db, run, "INSUFFICIENT_CREDITS", "Not enough credits")
+            await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
             return
 
         balance_after = row[0]  # credits value after deduction
@@ -86,6 +110,7 @@ async def _execute(run_id: str) -> None:
         run.status = "running"
         run.started_at = datetime.now(timezone.utc)
         run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
+        await emit("status_change", {"status": "running"})
         await db.commit()
 
         # Execute engine
@@ -97,6 +122,7 @@ async def _execute(run_id: str) -> None:
                 run=run,
                 user_tier=user.tier,
                 db=db,
+                emit=emit,
             )
 
             credits_used = max(1, round(total_cost * 100))  # 1 credit ≈ $0.01
@@ -123,12 +149,15 @@ async def _execute(run_id: str) -> None:
                 embedding_id=embedding_id,
             ))
 
+            await emit("done", {"status": "success", "result": result_text})
+
         except TimeoutError:
             run.status = "timeout"
             run.error_message = "Task exceeded time limit"
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             _update_agent_stats(agent, success=False)
+            await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
 
         except Exception as exc:
             run.status = "error"
@@ -136,6 +165,7 @@ async def _execute(run_id: str) -> None:
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             _update_agent_stats(agent, success=False)
+            await emit("done", {"status": "error", "result": str(exc)[:500]})
 
         await db.commit()
 

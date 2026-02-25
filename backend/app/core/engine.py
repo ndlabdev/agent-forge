@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import anthropic
@@ -22,6 +23,7 @@ class AgentEngine:
         run: Run,
         user_tier: str,
         db: AsyncSession,
+        emit: Callable[[str, dict], Awaitable[None]] | None = None,
     ) -> tuple[str, list[dict[str, Any]], int, float, str]:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -39,6 +41,13 @@ class AgentEngine:
             f"{agent.system_prompt}\n\n{memory_context}" if memory_context else agent.system_prompt
         )
 
+        async def _emit(event: str, data: dict) -> None:
+            if emit:
+                try:
+                    await emit(event, data)
+                except Exception:
+                    pass  # streaming failure never blocks agent
+
         messages: list[dict] = [{"role": "user", "content": run.task}]
         steps: list[dict[str, Any]] = []
         total_tokens = 0
@@ -53,6 +62,7 @@ class AgentEngine:
             last_text = ""
 
             for step_num in range(1, effective_max_steps + 1):
+                await _emit("step_start", {"step": step_num, "model": model})
                 response: anthropic.types.Message = await llm_router.call_llm(
                     model=model,
                     system_prompt=effective_system,
@@ -95,6 +105,7 @@ class AgentEngine:
                     # Execute each tool and collect results
                     tool_results = []
                     for tool_use in tool_uses:
+                        await _emit("tool_call", {"step": step_num, "tool": tool_use.name})
                         tool = _find_tool(tools, tool_use.name)
                         if tool is None:
                             result_content = f"Unknown tool: {tool_use.name}"
@@ -103,6 +114,8 @@ class AgentEngine:
                             result = await tool.execute(**tool_use.input)
                             result_content = result.content
                             is_error = result.is_error
+
+                        await _emit("tool_result", {"step": step_num, "tool": tool_use.name, "ok": not is_error})
 
                         step_record["tool_calls"].append({
                             "id": tool_use.id,

@@ -1,17 +1,22 @@
+import asyncio
 import base64
+import json
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.engine import TIMEOUT_SECONDS
 from app.core.rate_limit import run_rate_limit
+from app.core.redis_client import get_redis
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
 from app.schemas.run import RunCreate, RunOut
+from app.utils.security import decode_token
 from app.workers.tasks import run_agent_task
 
 agents_router = APIRouter()
@@ -158,3 +163,65 @@ async def get_run(
             detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
         )
     return _run_response(run)
+
+
+_DONE_STATUSES = {"success", "error", "timeout"}
+
+
+@runs_router.websocket("/{run_id}/ws")
+async def run_ws(
+    run_id: str,
+    websocket: WebSocket,
+    token: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await websocket.accept()
+
+    # Auth: decode JWT token from query param
+    try:
+        payload = decode_token(token)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    user_id: str = payload["sub"]
+
+    # Verify user owns this run
+    result = await db.execute(
+        select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))
+    )
+    run = result.scalar_one_or_none()
+    if not run:
+        await websocket.close(code=4404)
+        return
+
+    # If run already completed, send done immediately and close
+    if run.status in _DONE_STATUSES:
+        msg = json.dumps({
+            "event": "done",
+            "data": {"status": run.status, "result": run.result or run.error_message or ""},
+        })
+        await websocket.send_text(msg)
+        await websocket.close()
+        return
+
+    # Subscribe to Redis Pub/Sub and forward events to client
+    try:
+        redis = await get_redis()
+        async with asyncio.timeout(TIMEOUT_SECONDS + 30):
+            async with redis.pubsub() as ps:
+                await ps.subscribe(f"run:{run_id}")
+                try:
+                    async for message in ps.listen():
+                        if message["type"] != "message":
+                            continue
+                        await websocket.send_text(message["data"])
+                        event_payload = json.loads(message["data"])
+                        if event_payload.get("event") == "done":
+                            break
+                except WebSocketDisconnect:
+                    pass
+    except TimeoutError:
+        await websocket.close(code=1001)
+    except Exception:
+        await websocket.close(code=1011)
