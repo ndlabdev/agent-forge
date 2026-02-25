@@ -4,12 +4,28 @@ from app.api.deps import get_current_user
 from app.core.redis_client import get_redis
 from app.models.user import User
 
+# Atomic INCR + conditional EXPIRE via Lua — prevents permanent-ban if app crashes
+# between INCR and EXPIRE
+_INCR_EXPIRE_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+"""
+
+
+def _get_client_ip(request: Request) -> str:
+    """Return real client IP, respecting X-Forwarded-For set by nginx/proxy."""
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host
+
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:
     redis = await get_redis()
-    count = await redis.incr(key)
-    if count == 1:
-        await redis.expire(key, window_seconds)
+    count = await redis.eval(_INCR_EXPIRE_SCRIPT, 1, key, window_seconds)
     if count > limit:
         ttl = await redis.ttl(key)
         raise HTTPException(
@@ -26,12 +42,12 @@ async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:
 
 
 async def register_rate_limit(request: Request) -> None:
-    ip = request.client.host
+    ip = _get_client_ip(request)
     await check_rate_limit(f"rl:register:{ip}", limit=3, window_seconds=3600)
 
 
 async def login_rate_limit(request: Request) -> None:
-    ip = request.client.host
+    ip = _get_client_ip(request)
     await check_rate_limit(f"rl:login:{ip}", limit=5, window_seconds=900)
 
 

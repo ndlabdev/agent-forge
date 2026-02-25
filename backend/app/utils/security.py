@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-import hashlib
+from hashlib import sha256
 
 import bcrypt
 from jose import JWTError, jwt
@@ -11,7 +11,7 @@ settings = get_settings()
 
 
 def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    return sha256(token.encode()).hexdigest()
 
 
 def hash_password(password: str) -> str:
