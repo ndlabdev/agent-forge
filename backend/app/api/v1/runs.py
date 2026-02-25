@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_
+from sqlalchemy import func, select, and_, or_
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -16,6 +16,8 @@ from app.workers.tasks import run_agent_task
 
 agents_router = APIRouter()
 runs_router = APIRouter()
+
+MAX_CONCURRENT_RUNS = 3
 
 
 def _run_response(run: Run) -> dict:
@@ -66,6 +68,20 @@ async def create_run(
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={"code": "INSUFFICIENT_CREDITS", "message": "Not enough credits to run agent"},
+        )
+
+    active_count_result = await db.execute(
+        select(func.count()).select_from(Run).where(
+            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
+        )
+    )
+    if active_count_result.scalar() >= MAX_CONCURRENT_RUNS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "CONCURRENT_LIMIT_EXCEEDED",
+                "message": f"Maximum {MAX_CONCURRENT_RUNS} concurrent runs allowed",
+            },
         )
 
     run = Run(
