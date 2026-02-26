@@ -21,7 +21,22 @@ async function onCreate(data: AgentForm) {
 </script>
 
 <template>
-  <div class="max-w-2xl">
-    <AgentForm :loading="createAgent.isPending.value" @submit="onCreate" />
-  </div>
+  <UDashboardPanel id="agents-new">
+    <template #header>
+      <UDashboardNavbar title="New Agent">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <div class="max-w-2xl">
+        <AgentForm
+          :loading="createAgent.isPending.value"
+          @submit="onCreate"
+        />
+      </div>
+    </template>
+  </UDashboardPanel>
 </template>

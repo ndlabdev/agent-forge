@@ -19,7 +19,7 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
-      apiBase: 'http://localhost:8000'  // overridden by NUXT_PUBLIC_API_BASE env var
+      apiBase: 'http://localhost:8000/api/v1'  // overridden by NUXT_PUBLIC_API_BASE env var
     }
   },
 

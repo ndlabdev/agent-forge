@@ -7,7 +7,7 @@ export function useCreditsQuery() {
   return useQuery({
     queryKey: queryKeys.credits.balance,
     queryFn: async () => {
-      const res = await api<{ status: string; data: UserOut }>('/api/v1/users/me')
+      const res = await api<{ status: string; data: UserOut }>('/users/me')
       return res.data.credits
     }
   })

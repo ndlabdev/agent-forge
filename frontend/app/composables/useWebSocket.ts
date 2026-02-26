@@ -12,7 +12,7 @@ export function useWebSocket(runId: string) {
   function connect() {
     const token = useCookie('access_token').value
     if (!token) return
-    ws = new WebSocket(`${wsBase}/api/v1/runs/${runId}/ws?token=${token}`)
+    ws = new WebSocket(`${wsBase}/runs/${runId}/ws?token=${token}`)
 
     ws.onopen = () => { isConnected.value = true }
 

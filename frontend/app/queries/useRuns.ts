@@ -14,7 +14,7 @@ export function useRunsQuery(agentId?: MaybeRef<string | undefined>) {
       const id = toValue(agentId)
       const params = new URLSearchParams({ limit: '50' })
       if (id) params.set('agent_id', id)
-      return api<ApiResponse<RunOut[]>>(`/api/v1/runs?${params}`)
+      return api<ApiResponse<RunOut[]>>(`/runs?${params}`)
     }
   })
 }
@@ -24,7 +24,7 @@ export function useRunQuery(id: MaybeRef<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.runs.detail(toValue(id))),
-    queryFn: () => api<ApiResponse<RunOut>>(`/api/v1/runs/${toValue(id)}`),
+    queryFn: () => api<ApiResponse<RunOut>>(`/runs/${toValue(id)}`),
     refetchInterval: (query) => {
       const status = query.state.data?.data?.status
       return status === 'pending' || status === 'running' ? 2000 : false
@@ -38,7 +38,7 @@ export function useStartRunMutation(agentId: MaybeRef<string>) {
 
   return useMutation({
     mutationFn: (task: string) =>
-      api<ApiResponse<RunOut>>(`/api/v1/agents/${toValue(agentId)}/run`, {
+      api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
         method: 'POST',
         body: { task }
       }),

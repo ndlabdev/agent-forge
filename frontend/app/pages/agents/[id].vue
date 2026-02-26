@@ -42,37 +42,60 @@ async function onRun() {
 </script>
 
 <template>
-  <div class="max-w-2xl space-y-8">
-    <div v-if="isLoading" class="space-y-4">
-      <USkeleton class="h-10 w-full rounded-lg" />
-      <USkeleton class="h-32 w-full rounded-lg" />
-    </div>
+  <UDashboardPanel id="agent-detail">
+    <template #header>
+      <UDashboardNavbar :title="agent?.name ?? 'Agent Detail'">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+      </UDashboardNavbar>
+    </template>
 
-    <!-- Edit form -->
-    <div v-else-if="agent">
-      <AgentForm :initial="agent" :loading="updateAgent.isPending.value" @submit="onSave" />
-    </div>
+    <template #body>
+      <div class="max-w-2xl space-y-8">
+        <div
+          v-if="isLoading"
+          class="space-y-4"
+        >
+          <USkeleton class="h-10 w-full rounded-lg" />
+          <USkeleton class="h-32 w-full rounded-lg" />
+        </div>
 
-    <USeparator />
+        <!-- Edit form -->
+        <div v-else-if="agent">
+          <AgentForm
+            :initial="agent"
+            :loading="updateAgent.isPending.value"
+            @submit="onSave"
+          />
+        </div>
 
-    <!-- Run task -->
-    <div class="space-y-3">
-      <h3 class="text-base font-semibold">Run Agent</h3>
-      <p class="text-sm text-muted">Describe the task you want this agent to perform.</p>
-      <UTextarea
-        v-model="task"
-        placeholder="Research the latest trends in AI agents and summarize them..."
-        :rows="4"
-        class="w-full"
-      />
-      <UButton
-        icon="i-lucide-play"
-        :loading="startRun.isPending.value"
-        :disabled="!task.trim()"
-        @click="onRun"
-      >
-        Run Agent
-      </UButton>
-    </div>
-  </div>
+        <USeparator />
+
+        <!-- Run task -->
+        <div class="space-y-3">
+          <h3 class="text-base font-semibold">
+            Run Agent
+          </h3>
+          <p class="text-sm text-muted">
+            Describe the task you want this agent to perform.
+          </p>
+          <UTextarea
+            v-model="task"
+            placeholder="Research the latest trends in AI agents and summarize them..."
+            :rows="4"
+            class="w-full"
+          />
+          <UButton
+            icon="i-lucide-play"
+            :loading="startRun.isPending.value"
+            :disabled="!task.trim()"
+            @click="onRun"
+          >
+            Run Agent
+          </UButton>
+        </div>
+      </div>
+    </template>
+  </UDashboardPanel>
 </template>

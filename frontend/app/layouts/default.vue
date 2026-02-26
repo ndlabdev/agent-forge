@@ -1,26 +1,103 @@
 <script setup lang="ts">
-const route = useRoute()
+import type { NavigationMenuItem } from '@nuxt/ui'
 
-const pageTitle = computed(() => {
-  const path = route.path
-  if (path === '/') return 'Dashboard'
-  if (path.startsWith('/agents/new')) return 'New Agent'
-  if (path.match(/^\/agents\/[^/]+$/)) return 'Edit Agent'
-  if (path === '/agents') return 'Agents'
-  if (path.match(/^\/runs\/[^/]+$/)) return 'Run Detail'
-  if (path === '/runs') return 'Run History'
-  return 'Dashboard'
-})
+const open = ref(false)
+
+const links = [[{
+  label: 'Dashboard',
+  icon: 'i-lucide-house',
+  to: '/',
+  onSelect: () => {
+    open.value = false
+  }
+}, {
+  label: 'Agents',
+  icon: 'i-lucide-bot',
+  to: '/agents',
+  onSelect: () => {
+    open.value = false
+  }
+}, {
+  label: 'Runs',
+  icon: 'i-lucide-play-circle',
+  to: '/runs',
+  onSelect: () => {
+    open.value = false
+  }
+}], [{
+  label: 'Settings',
+  icon: 'i-lucide-settings',
+  to: '/settings',
+  onSelect: () => {
+    open.value = false
+  }
+}]] satisfies NavigationMenuItem[][]
+
+const groups = computed(() => [{
+  id: 'links',
+  label: 'Go to',
+  items: links.flat()
+}])
 </script>
 
 <template>
-  <div class="flex h-screen overflow-hidden">
-    <LayoutAppSidebar />
-    <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
-      <LayoutAppHeader :title="pageTitle" />
-      <main class="flex-1 overflow-y-auto p-6">
-        <slot />
-      </main>
-    </div>
-  </div>
+  <UDashboardGroup>
+    <UDashboardSidebar
+      id="default"
+      v-model:open="open"
+      collapsible
+      resizable
+      class="bg-elevated/25"
+      :ui="{ footer: 'lg:border-t lg:border-default' }"
+    >
+      <template #header="{ collapsed }">
+        <div class="flex items-center gap-2.5">
+          <div
+            class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 text-white shrink-0"
+          >
+            <UIcon
+              name="i-lucide-zap"
+              class="w-4.5 h-4.5"
+            />
+          </div>
+          <span
+            v-if="!collapsed"
+            class="text-base font-bold tracking-tight"
+          >
+            AgentForge
+          </span>
+        </div>
+      </template>
+
+      <template #default="{ collapsed }">
+        <UDashboardSearchButton
+          :collapsed="collapsed"
+          class="bg-transparent ring-default"
+        />
+
+        <UNavigationMenu
+          :collapsed="collapsed"
+          :items="links[0]"
+          orientation="vertical"
+          tooltip
+        />
+
+        <UNavigationMenu
+          :collapsed="collapsed"
+          :items="links[1]"
+          orientation="vertical"
+          tooltip
+          class="mt-auto"
+        />
+      </template>
+
+      <template #footer="{ collapsed }">
+        <UserMenu :collapsed="collapsed" />
+      </template>
+    </UDashboardSidebar>
+
+    <UDashboardSearch :groups="groups" />
+
+    <slot />
+  </UDashboardGroup>
 </template>

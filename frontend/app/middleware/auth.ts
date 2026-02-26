@@ -1,6 +1,15 @@
-export default defineNuxtRouteMiddleware(() => {
-  const token = useCookie('access_token')
-  if (!token.value) {
+export default defineNuxtRouteMiddleware(async () => {
+  const { accessToken, user, fetchMe } = useAuth()
+
+  if (!accessToken.value) {
     return navigateTo('/login')
+  }
+
+  if (!user.value) {
+    try {
+      await fetchMe()
+    } catch {
+      return navigateTo('/login')
+    }
   }
 })

@@ -11,28 +11,59 @@ const runs = computed(() => runsData.value?.data ?? [])
 </script>
 
 <template>
-  <div class="space-y-4">
-    <div class="flex items-center justify-between">
-      <p class="text-sm text-muted">{{ runs.length }} run{{ runs.length !== 1 ? 's' : '' }}</p>
-    </div>
+  <UDashboardPanel id="runs">
+    <template #header>
+      <UDashboardNavbar title="Run History">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+      </UDashboardNavbar>
+    </template>
 
-    <div v-if="isLoading" class="space-y-3">
-      <USkeleton v-for="i in 5" :key="i" class="h-20 rounded-lg" />
-    </div>
+    <template #body>
+      <div class="space-y-4">
+        <p class="text-sm text-muted">
+          {{ runs.length }} run{{ runs.length !== 1 ? 's' : '' }}
+        </p>
 
-    <CommonEmptyState
-      v-else-if="runs.length === 0"
-      icon="i-lucide-play-circle"
-      title="No runs yet"
-      description="Run an agent to see results here."
-    >
-      <UButton to="/agents" icon="i-lucide-bot" color="neutral" variant="outline">
-        Go to Agents
-      </UButton>
-    </CommonEmptyState>
+        <div
+          v-if="isLoading"
+          class="space-y-3"
+        >
+          <USkeleton
+            v-for="i in 5"
+            :key="i"
+            class="h-20 rounded-lg"
+          />
+        </div>
 
-    <div v-else class="space-y-3">
-      <RunCard v-for="run in runs" :key="run.id" :run="run" />
-    </div>
-  </div>
+        <CommonEmptyState
+          v-else-if="runs.length === 0"
+          icon="i-lucide-play-circle"
+          title="No runs yet"
+          description="Run an agent to see results here."
+        >
+          <UButton
+            to="/agents"
+            icon="i-lucide-bot"
+            color="neutral"
+            variant="outline"
+          >
+            Go to Agents
+          </UButton>
+        </CommonEmptyState>
+
+        <div
+          v-else
+          class="space-y-3"
+        >
+          <RunCard
+            v-for="run in runs"
+            :key="run.id"
+            :run="run"
+          />
+        </div>
+      </div>
+    </template>
+  </UDashboardPanel>
 </template>
