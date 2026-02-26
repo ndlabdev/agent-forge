@@ -1,15 +1,15 @@
-export default defineNuxtRouteMiddleware(async () => {
-  const { accessToken, user, fetchMe } = useAuth()
+const publicPaths = ['/login', '/register']
 
-  if (!accessToken.value) {
-    return navigateTo('/login')
+export default defineNuxtRouteMiddleware(async (to) => {
+  if (publicPaths.includes(to.path)) {
+    return
   }
 
-  if (!user.value) {
-    try {
-      await fetchMe()
-    } catch {
-      return navigateTo('/login')
-    }
+  const { ensureToken } = useApi()
+
+  try {
+    await ensureToken()
+  } catch {
+    return navigateTo('/login')
   }
 })

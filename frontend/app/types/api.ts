@@ -6,5 +6,4 @@ export interface ApiResponse<T> {
 
 export interface AuthTokens {
   access_token: string
-  refresh_token: string
 }

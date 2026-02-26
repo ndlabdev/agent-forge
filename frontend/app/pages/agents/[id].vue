@@ -20,8 +20,7 @@ async function onSave(data: AgentForm) {
     await updateAgent.mutateAsync(data)
     toast.add({ title: 'Agent saved', color: 'success' })
   } catch (err: unknown) {
-    const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
-      ?? 'Failed to save agent.'
+    const msg = getErrorMessage(err, 'Failed to save agent.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
@@ -34,8 +33,7 @@ async function onRun() {
     const res = await startRun.mutateAsync(task.value.trim())
     await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
-    const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
-      ?? 'Failed to start run.'
+    const msg = getErrorMessage(err, 'Failed to start run.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }

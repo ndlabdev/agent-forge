@@ -7,6 +7,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import login_rate_limit, register_rate_limit
+from app.api.deps import get_current_user
 from app.core.redis_client import revoke_refresh_token, store_refresh_token, verify_refresh_token
 from app.models.user import User
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData
@@ -137,3 +138,16 @@ async def refresh(
         )
 
     return await _issue_tokens(user, response)
+
+
+@router.post("/logout")
+async def logout(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    await revoke_refresh_token(str(current_user.id))
+    response.delete_cookie(
+        key="refresh_token",
+        path="/api/v1/auth/refresh",
+    )
+    return {"status": "success", "data": None}

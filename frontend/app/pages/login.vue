@@ -1,27 +1,32 @@
 <script setup lang="ts">
+import type { FormSubmitEvent } from '@nuxt/ui'
 import { loginSchema, type LoginForm } from '~/validations/auth'
+import { useLoginMutation } from '~/queries/useAuth'
 
 definePageMeta({ layout: 'auth' })
 
-const { isLoggedIn, login } = useAuth()
+const { mutateAsync: login, isPending: loading } = useLoginMutation()
 const toast = useToast()
 
-if (isLoggedIn.value) {
-  await navigateTo('/', { replace: true })
-}
+const fields = [{
+  name: 'email',
+  type: 'text' as const,
+  label: 'Email',
+  placeholder: 'Enter your email'
+}, {
+  name: 'password',
+  label: 'Password',
+  type: 'password' as const,
+  placeholder: 'Enter your password'
+}]
 
-const loading = ref(false)
-const showPassword = ref(false)
-const form = reactive<LoginForm>({ email: '', password: '' })
-
-async function onSubmit() {
+async function onSubmit(payload: FormSubmitEvent<LoginForm>) {
   loading.value = true
   try {
-    await login(form.email, form.password)
+    await login({ email: payload.data.email, password: payload.data.password })
     await navigateTo('/', { replace: true })
   } catch (err: unknown) {
-    const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
-      ?? 'Login failed. Please check your credentials.'
+    const msg = getErrorMessage(err, 'Login failed. Please check your credentials.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   } finally {
     loading.value = false
@@ -30,79 +35,32 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div>
-    <!-- Header -->
-    <div class="mb-8">
-      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
-        Welcome back
-      </h1>
-      <p class="text-sm text-muted mt-1.5">
-        Sign in to your account to continue
-      </p>
-    </div>
-
-    <!-- Form -->
-    <UForm
-      :schema="loginSchema"
-      :state="form"
-      class="space-y-5"
-      @submit="onSubmit"
-    >
-      <UFormField label="Email address" name="email">
-        <UInput
-          v-model="form.email"
-          type="email"
-          placeholder="you@example.com"
-          autocomplete="email"
-          icon="i-lucide-mail"
-          size="lg"
-          class="w-full"
-        />
-      </UFormField>
-
-      <UFormField label="Password" name="password">
-        <UInput
-          v-model="form.password"
-          :type="showPassword ? 'text' : 'password'"
-          placeholder="Enter your password"
-          autocomplete="current-password"
-          icon="i-lucide-lock"
-          size="lg"
-          class="w-full"
-        >
-          <template #trailing>
-            <UButton
-              :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
-              color="neutral"
-              variant="link"
-              size="sm"
-              :padded="false"
-              @click="showPassword = !showPassword"
-            />
-          </template>
-        </UInput>
-      </UFormField>
-
-      <UButton
-        type="submit"
-        icon="i-lucide-log-in"
-        size="lg"
-        class="w-full"
-        :loading="loading"
-      >
-        Sign in
-      </UButton>
-    </UForm>
-
-    <!-- Divider -->
-    <USeparator label="or" class="my-6" />
-
-    <!-- Footer -->
-    <p class="text-center text-sm text-muted">
+  <UAuthForm
+    :fields="fields"
+    :schema="loginSchema"
+    title="Welcome back"
+    icon="i-lucide-lock"
+    :loading="loading"
+    @submit="onSubmit"
+  >
+    <template #description>
       Don't have an account?
-      <NuxtLink to="/register" class="text-primary font-semibold hover:underline">
-        Create one for free
-      </NuxtLink>
-    </p>
-  </div>
+      <ULink
+        to="/register"
+        class="text-primary font-medium"
+      >
+        Sign up
+      </ULink>.
+    </template>
+
+    <template #footer>
+      By signing in, you agree to our
+      <ULink
+        to="/"
+        class="text-primary font-medium"
+      >
+        Terms of Service
+      </ULink>.
+    </template>
+  </UAuthForm>
 </template>

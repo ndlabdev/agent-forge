@@ -2,10 +2,12 @@
 import { useAgentsQuery } from '~/queries/useAgents'
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useRunsQuery } from '~/queries/useRuns'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
 
-const { user } = useAuth()
+const { data: userData } = useUserQuery()
+const user = computed(() => userData.value?.data)
 const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
 const { data: runsData, isLoading: runsLoading } = useRunsQuery()
 const { data: credits } = useCreditsQuery()

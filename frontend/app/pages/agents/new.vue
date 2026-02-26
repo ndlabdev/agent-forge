@@ -13,8 +13,7 @@ async function onCreate(data: AgentForm) {
     toast.add({ title: 'Agent created', color: 'success' })
     await navigateTo('/agents')
   } catch (err: unknown) {
-    const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
-      ?? 'Failed to create agent.'
+    const msg = getErrorMessage(err, 'Failed to create agent.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
