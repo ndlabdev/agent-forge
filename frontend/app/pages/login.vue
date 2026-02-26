@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import * as v from 'valibot'
+import { loginSchema, type LoginForm } from '~/validations/auth'
 
 definePageMeta({ layout: 'auth' })
 
@@ -10,14 +10,9 @@ if (isLoggedIn.value) {
   await navigateTo('/', { replace: true })
 }
 
-const schema = v.object({
-  email: v.pipe(v.string(), v.email('Invalid email')),
-  password: v.pipe(v.string(), v.minLength(1, 'Password is required'))
-})
-
 const loading = ref(false)
 const showPassword = ref(false)
-const form = reactive({ email: '', password: '' })
+const form = reactive<LoginForm>({ email: '', password: '' })
 
 async function onSubmit() {
   loading.value = true
@@ -47,7 +42,12 @@ async function onSubmit() {
     </div>
 
     <!-- Form -->
-    <UForm :schema="schema" :state="form" class="space-y-5" @submit="onSubmit">
+    <UForm
+      :schema="loginSchema"
+      :state="form"
+      class="space-y-5"
+      @submit="onSubmit"
+    >
       <UFormField label="Email address" name="email">
         <UInput
           v-model="form.email"

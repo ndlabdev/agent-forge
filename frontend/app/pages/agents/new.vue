@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentCreate } from '~/types/agent'
+import type { AgentForm } from '~/validations/agent'
 import { useCreateAgentMutation } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth' })
@@ -7,7 +7,7 @@ definePageMeta({ middleware: 'auth' })
 const toast = useToast()
 const createAgent = useCreateAgentMutation()
 
-async function onCreate(data: AgentCreate) {
+async function onCreate(data: AgentForm) {
   try {
     await createAgent.mutateAsync(data)
     toast.add({ title: 'Agent created', color: 'success' })

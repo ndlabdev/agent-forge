@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import * as v from 'valibot'
+import { registerSchema, type RegisterForm } from '~/validations/auth'
 
 definePageMeta({ layout: 'auth' })
 
@@ -10,15 +10,9 @@ if (isLoggedIn.value) {
   await navigateTo('/', { replace: true })
 }
 
-const schema = v.object({
-  name: v.optional(v.string()),
-  email: v.pipe(v.string(), v.email('Invalid email')),
-  password: v.pipe(v.string(), v.minLength(8, 'Min 8 characters'))
-})
-
 const loading = ref(false)
 const showPassword = ref(false)
-const form = reactive({ name: '', email: '', password: '' })
+const form = reactive<RegisterForm>({ name: '', email: '', password: '' })
 
 async function onSubmit() {
   loading.value = true
@@ -49,7 +43,7 @@ async function onSubmit() {
 
     <!-- Form -->
     <UForm
-      :schema="schema"
+      :schema="registerSchema"
       :state="form"
       class="space-y-5"
       @submit="onSubmit"

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import * as v from 'valibot'
-import type { AgentOut, AgentCreate } from '~/types/agent'
+import type { AgentOut } from '~/types/agent'
+import { agentSchema, type AgentForm } from '~/validations/agent'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
@@ -8,28 +8,17 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submit: [data: AgentCreate]
+  submit: [data: AgentForm]
 }>()
 
-const schema = v.object({
-  name: v.pipe(v.string(), v.minLength(1, 'Name is required')),
-  description: v.string(),
-  system_prompt: v.pipe(v.string(), v.minLength(10, 'System prompt must be at least 10 characters')),
-  model_preference: v.string(),
-  tools: v.array(v.string()),
-  max_steps: v.pipe(v.number(), v.minValue(1), v.maxValue(15)),
-  max_budget: v.pipe(v.number(), v.minValue(1), v.maxValue(100)),
-  is_public: v.boolean()
-})
-
-const form = reactive<AgentCreate>({
+const form = reactive<AgentForm>({
   name: props.initial?.name ?? '',
   description: props.initial?.description ?? '',
   system_prompt: props.initial?.system_prompt ?? '',
   model_preference: props.initial?.model_preference ?? 'auto',
   tools: props.initial?.tools ?? ['web_search'],
   max_steps: props.initial?.max_steps ?? 10,
-  max_budget: props.initial?.max_budget ?? 5,
+  max_budget: props.initial?.max_budget ?? 0.50,
   is_public: props.initial?.is_public ?? false
 })
 
@@ -41,7 +30,7 @@ function toggleTool(tool: string) {
 </script>
 
 <template>
-  <UForm :schema="schema" :state="form" class="space-y-5" @submit="emit('submit', { ...form })">
+  <UForm :schema="agentSchema" :state="form" class="space-y-5" @submit="emit('submit', { ...form })">
     <UFormField label="Agent Name" name="name" required>
       <UInput v-model="form.name" placeholder="My Research Agent" class="w-full" />
     </UFormField>
@@ -97,10 +86,10 @@ function toggleTool(tool: string) {
 
     <div class="grid grid-cols-2 gap-4">
       <UFormField label="Max Steps" name="max_steps">
-        <UInput v-model.number="form.max_steps" type="number" :min="1" :max="15" class="w-full" />
+        <UInput v-model.number="form.max_steps" type="number" :min="1" :max="50" class="w-full" />
       </UFormField>
-      <UFormField label="Max Budget (credits)" name="max_budget">
-        <UInput v-model.number="form.max_budget" type="number" :min="1" :max="100" class="w-full" />
+      <UFormField label="Max Budget ($)" name="max_budget">
+        <UInput v-model.number="form.max_budget" type="number" :min="0.01" :max="10" :step="0.01" class="w-full" />
       </UFormField>
     </div>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AgentCreate } from '~/types/agent'
+import type { AgentForm } from '~/validations/agent'
 import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
 import { useStartRunMutation } from '~/queries/useRuns'
 
@@ -15,7 +15,7 @@ const startRun = useStartRunMutation(agentId)
 
 const agent = computed(() => agentData.value?.data)
 
-async function onSave(data: AgentCreate) {
+async function onSave(data: AgentForm) {
   try {
     await updateAgent.mutateAsync(data)
     toast.add({ title: 'Agent saved', color: 'success' })
