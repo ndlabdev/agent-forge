@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import type { AgentOut } from '~/types/api'
+import type { AgentOut } from '~/types/agent'
 
 defineProps<{ agent: AgentOut }>()
 defineEmits<{ delete: [id: string] }>()
-
-const modelLabel: Record<string, string> = {
-  'auto': 'Auto',
-  'claude-haiku-4-5-20251001': 'Haiku',
-  'claude-sonnet-4-6': 'Sonnet'
-}
 </script>
 
 <template>
@@ -18,7 +12,7 @@ const modelLabel: Record<string, string> = {
         <div class="flex items-center gap-2 flex-wrap">
           <h3 class="text-base font-semibold truncate">{{ agent.name }}</h3>
           <UBadge size="xs" color="neutral" variant="subtle">
-            {{ modelLabel[agent.model_preference] ?? agent.model_preference }}
+            {{ MODEL_LABELS[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
           <UBadge v-if="agent.is_public" size="xs" color="primary" variant="subtle">
             Public
@@ -30,7 +24,7 @@ const modelLabel: Record<string, string> = {
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <UButton
-          :to="`/dashboard/agents/${agent.id}`"
+          :to="`/agents/${agent.id}`"
           icon="i-lucide-pencil"
           size="xs"
           color="neutral"

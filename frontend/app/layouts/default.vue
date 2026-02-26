@@ -3,12 +3,12 @@ const route = useRoute()
 
 const pageTitle = computed(() => {
   const path = route.path
-  if (path === '/dashboard') return 'Dashboard'
-  if (path.startsWith('/dashboard/agents/new')) return 'New Agent'
-  if (path.match(/^\/dashboard\/agents\/[^/]+$/)) return 'Edit Agent'
-  if (path === '/dashboard/agents') return 'Agents'
-  if (path.match(/^\/dashboard\/runs\/[^/]+$/)) return 'Run Detail'
-  if (path === '/dashboard/runs') return 'Run History'
+  if (path === '/') return 'Dashboard'
+  if (path.startsWith('/agents/new')) return 'New Agent'
+  if (path.match(/^\/agents\/[^/]+$/)) return 'Edit Agent'
+  if (path === '/agents') return 'Agents'
+  if (path.match(/^\/runs\/[^/]+$/)) return 'Run Detail'
+  if (path === '/runs') return 'Run History'
   return 'Dashboard'
 })
 </script>

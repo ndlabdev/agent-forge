@@ -1,7 +1,6 @@
-import type { RunEvent } from '~/types/events'
+import type { RunEvent } from '~/types/run'
 
-export function useRunStream(runId: string) {
-  const auth = useAuthStore()
+export function useWebSocket(runId: string) {
   const config = useRuntimeConfig()
   const events = ref<RunEvent[]>([])
   const isDone = ref(false)
@@ -11,8 +10,9 @@ export function useRunStream(runId: string) {
   let ws: WebSocket | null = null
 
   function connect() {
-    if (!auth.accessToken) return
-    ws = new WebSocket(`${wsBase}/api/v1/runs/${runId}/ws?token=${auth.accessToken}`)
+    const token = useCookie('access_token').value
+    if (!token) return
+    ws = new WebSocket(`${wsBase}/api/v1/runs/${runId}/ws?token=${token}`)
 
     ws.onopen = () => { isConnected.value = true }
 

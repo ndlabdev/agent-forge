@@ -1,27 +1,22 @@
 <script setup lang="ts">
-const credits = useCreditsStore()
-const loading = ref(false)
+import { useCreditsQuery } from '~/queries/useCredits'
 
-async function onRefresh() {
-  loading.value = true
-  await credits.refresh()
-  loading.value = false
-}
+const { data: balance, refetch, isFetching } = useCreditsQuery()
 </script>
 
 <template>
   <div class="flex items-center gap-1.5">
     <UBadge color="primary" variant="subtle" class="font-mono tabular-nums">
-      {{ credits.balance }} credits
+      {{ balance ?? 0 }} credits
     </UBadge>
     <UButton
       icon="i-lucide-refresh-cw"
       size="xs"
       color="neutral"
       variant="ghost"
-      :loading="loading"
+      :loading="isFetching"
       aria-label="Refresh credits"
-      @click="onRefresh"
+      @click="() => { refetch() }"
     />
   </div>
 </template>

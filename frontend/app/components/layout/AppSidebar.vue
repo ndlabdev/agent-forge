@@ -1,15 +1,15 @@
 <script setup lang="ts">
-const auth = useAuthStore()
+const { user, logout } = useAuth()
 const route = useRoute()
 
 const navItems = [
-  { label: 'Dashboard', to: '/dashboard', icon: 'i-lucide-layout-dashboard' },
-  { label: 'Agents', to: '/dashboard/agents', icon: 'i-lucide-bot' },
-  { label: 'Runs', to: '/dashboard/runs', icon: 'i-lucide-play-circle' }
+  { label: 'Dashboard', to: '/', icon: 'i-lucide-layout-dashboard' },
+  { label: 'Agents', to: '/agents', icon: 'i-lucide-bot' },
+  { label: 'Runs', to: '/runs', icon: 'i-lucide-play-circle' }
 ]
 
 function isActive(path: string) {
-  if (path === '/dashboard') return route.path === '/dashboard'
+  if (path === '/') return route.path === '/'
   return route.path.startsWith(path)
 }
 </script>
@@ -41,10 +41,10 @@ function isActive(path: string) {
     <!-- User section -->
     <div class="p-3 border-t border-gray-200 dark:border-gray-800">
       <div class="flex items-center gap-3 px-3 py-2">
-        <UAvatar :alt="auth.user?.name ?? auth.user?.email ?? 'U'" size="sm" />
+        <UAvatar :alt="user?.name ?? user?.email ?? 'U'" size="sm" />
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium truncate">{{ auth.user?.name ?? 'User' }}</p>
-          <p class="text-xs text-muted truncate">{{ auth.user?.email }}</p>
+          <p class="text-sm font-medium truncate">{{ user?.name ?? 'User' }}</p>
+          <p class="text-xs text-muted truncate">{{ user?.email }}</p>
         </div>
         <UButton
           icon="i-lucide-log-out"
@@ -52,7 +52,7 @@ function isActive(path: string) {
           color="neutral"
           variant="ghost"
           aria-label="Sign out"
-          @click="auth.logout"
+          @click="logout"
         />
       </div>
     </div>

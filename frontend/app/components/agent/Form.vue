@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { AgentOut } from '~/types/api'
+import * as v from 'valibot'
+import type { AgentOut, AgentCreate } from '~/types/agent'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
@@ -7,35 +8,21 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submit: [data: AgentFormData]
+  submit: [data: AgentCreate]
 }>()
 
-export interface AgentFormData {
-  name: string
-  description: string
-  system_prompt: string
-  model_preference: string
-  tools: string[]
-  max_steps: number
-  max_budget: number
-  is_public: boolean
-}
+const schema = v.object({
+  name: v.pipe(v.string(), v.minLength(1, 'Name is required')),
+  description: v.string(),
+  system_prompt: v.pipe(v.string(), v.minLength(10, 'System prompt must be at least 10 characters')),
+  model_preference: v.string(),
+  tools: v.array(v.string()),
+  max_steps: v.pipe(v.number(), v.minValue(1), v.maxValue(15)),
+  max_budget: v.pipe(v.number(), v.minValue(1), v.maxValue(100)),
+  is_public: v.boolean()
+})
 
-const modelOptions = [
-  { label: 'Auto (smart router)', value: 'auto' },
-  { label: 'Claude Haiku (fast, cheap)', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Claude Sonnet (smart)', value: 'claude-sonnet-4-6' }
-]
-
-const allTools = [
-  { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
-  { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },
-  { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
-  { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
-  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' }
-]
-
-const form = reactive<AgentFormData>({
+const form = reactive<AgentCreate>({
   name: props.initial?.name ?? '',
   description: props.initial?.description ?? '',
   system_prompt: props.initial?.system_prompt ?? '',
@@ -54,7 +41,7 @@ function toggleTool(tool: string) {
 </script>
 
 <template>
-  <UForm :state="form" class="space-y-5" @submit="emit('submit', { ...form })">
+  <UForm :schema="schema" :state="form" class="space-y-5" @submit="emit('submit', { ...form })">
     <UFormField label="Agent Name" name="name" required>
       <UInput v-model="form.name" placeholder="My Research Agent" class="w-full" />
     </UFormField>
@@ -80,7 +67,7 @@ function toggleTool(tool: string) {
     <UFormField label="Model" name="model_preference">
       <USelect
         v-model="form.model_preference"
-        :items="modelOptions"
+        :items="MODEL_OPTIONS"
         value-key="value"
         label-key="label"
         class="w-full"
@@ -90,7 +77,7 @@ function toggleTool(tool: string) {
     <UFormField label="Tools" name="tools">
       <div class="space-y-2">
         <label
-          v-for="tool in allTools"
+          v-for="tool in AVAILABLE_TOOLS"
           :key="tool.value"
           class="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
           :class="{ 'border-primary bg-primary-50 dark:bg-primary-950': form.tools.includes(tool.value) }"

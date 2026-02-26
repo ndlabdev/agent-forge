@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { RunEvent } from '~/types/events'
+import type { RunEvent } from '~/types/run'
 
 defineProps<{ events: RunEvent[] }>()
 

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { RunOut } from '~/types/api'
+import type { RunStatus } from '~/types/run'
 
-const props = defineProps<{ status: RunOut['status'] }>()
+const props = defineProps<{ status: RunStatus }>()
 
-const config = computed(() => {
+const statusConfig = computed(() => {
   switch (props.status) {
     case 'pending': return { color: 'neutral' as const, icon: 'i-lucide-clock', label: 'Pending' }
     case 'running': return { color: 'info' as const, icon: 'i-lucide-loader-circle', label: 'Running' }
@@ -16,12 +16,12 @@ const config = computed(() => {
 </script>
 
 <template>
-  <UBadge :color="config.color" variant="subtle" class="gap-1">
+  <UBadge :color="statusConfig.color" variant="subtle" class="gap-1">
     <UIcon
-      :name="config.icon"
+      :name="statusConfig.icon"
       class="w-3.5 h-3.5"
       :class="{ 'animate-spin': status === 'running' }"
     />
-    {{ config.label }}
+    {{ statusConfig.label }}
   </UBadge>
 </template>

@@ -1,18 +1,19 @@
-import type { UserOut } from '~/types/api'
+import type { UserOut } from '~/types/user'
 
-export const useAuthStore = defineStore('auth', () => {
-  const accessToken = ref<string | null>(null)
-  const user = ref<UserOut | null>(null)
+type AuthResponse = { status: string; data: { access_token: string; refresh_token: string } }
+
+export function useAuth() {
+  const config = useRuntimeConfig()
+  const accessToken = useCookie('access_token')
+  const user = useState<UserOut | null>('auth-user', () => null)
   const isLoggedIn = computed(() => !!accessToken.value)
-
-  type AuthResponse = { status: string; data: { access_token: string; refresh_token: string } }
 
   async function login(email: string, password: string): Promise<void> {
     const res = await $fetch<AuthResponse>(
       '/api/v1/auth/login',
       {
         method: 'POST',
-        baseURL: useRuntimeConfig().public.apiBase,
+        baseURL: config.public.apiBase,
         credentials: 'include',
         body: { email, password }
       }
@@ -26,7 +27,7 @@ export const useAuthStore = defineStore('auth', () => {
       '/api/v1/auth/register',
       {
         method: 'POST',
-        baseURL: useRuntimeConfig().public.apiBase,
+        baseURL: config.public.apiBase,
         credentials: 'include',
         body: { email, password, name }
       }
@@ -41,7 +42,7 @@ export const useAuthStore = defineStore('auth', () => {
         '/api/v1/auth/refresh',
         {
           method: 'POST',
-          baseURL: useRuntimeConfig().public.apiBase,
+          baseURL: config.public.apiBase,
           credentials: 'include'
         }
       )
@@ -56,7 +57,7 @@ export const useAuthStore = defineStore('auth', () => {
     const res = await $fetch<{ status: string; data: UserOut }>(
       '/api/v1/users/me',
       {
-        baseURL: useRuntimeConfig().public.apiBase,
+        baseURL: config.public.apiBase,
         headers: { Authorization: `Bearer ${accessToken.value}` }
       }
     )
@@ -70,4 +71,4 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   return { accessToken, user, isLoggedIn, login, register, refresh, fetchMe, logout }
-})
+}

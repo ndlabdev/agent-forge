@@ -2,8 +2,7 @@
 export default defineNuxtConfig({
   modules: [
     '@nuxt/ui',
-    '@pinia/nuxt',
-    '@pinia-plugin-persistedstate/nuxt',
+    '@peterbud/nuxt-query',
     '@vueuse/nuxt',
     '@nuxt/eslint'
   ],
@@ -21,6 +20,19 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: 'http://localhost:8000'  // overridden by NUXT_PUBLIC_API_BASE env var
+    }
+  },
+
+  nuxtQuery: {
+    autoImports: ['useQuery', 'useMutation', 'useQueryClient', 'useInfiniteQuery'],
+    queryClientOptions: {
+      defaultOptions: {
+        queries: {
+          staleTime: 60_000,
+          retry: 1,
+          refetchOnWindowFocus: false
+        }
+      }
     }
   },
 

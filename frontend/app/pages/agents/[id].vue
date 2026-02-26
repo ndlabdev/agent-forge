@@ -1,74 +1,56 @@
 <script setup lang="ts">
-import type { AgentOut, RunOut } from '~/types/api'
-import type { AgentFormData } from '~/components/agent/AgentForm.vue'
+import type { AgentCreate } from '~/types/agent'
+import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
+import { useStartRunMutation } from '~/queries/useRuns'
 
-definePageMeta({ middleware: 'auth', layout: 'dashboard' })
+definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
-const { $api } = useApi()
 const toast = useToast()
-
 const agentId = route.params.id as string
 
-const { data: agentRes, error } = await useAsyncData(`agent-${agentId}`, () =>
-  $api<{ data: AgentOut }>(`/api/v1/agents/${agentId}`)
-)
+const { data: agentData, isLoading } = useAgentQuery(agentId)
+const updateAgent = useUpdateAgentMutation(agentId)
+const startRun = useStartRunMutation(agentId)
 
-if (error.value) {
-  await navigateTo('/dashboard/agents')
-}
+const agent = computed(() => agentData.value?.data)
 
-const agent = computed(() => agentRes.value?.data)
-
-// Edit form
-const saveLoading = ref(false)
-
-async function onSave(data: AgentFormData) {
-  saveLoading.value = true
+async function onSave(data: AgentCreate) {
   try {
-    const res = await $api<{ data: AgentOut }>(`/api/v1/agents/${agentId}`, {
-      method: 'PUT',
-      body: data
-    })
-    if (agentRes.value) agentRes.value.data = res.data
+    await updateAgent.mutateAsync(data)
     toast.add({ title: 'Agent saved', color: 'success' })
   } catch (err: unknown) {
     const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
       ?? 'Failed to save agent.'
     toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    saveLoading.value = false
   }
 }
 
-// Run task
 const task = ref('')
-const runLoading = ref(false)
 
 async function onRun() {
   if (!task.value.trim()) return
-  runLoading.value = true
   try {
-    const res = await $api<{ data: RunOut }>(`/api/v1/agents/${agentId}/run`, {
-      method: 'POST',
-      body: { task: task.value.trim() }
-    })
-    await navigateTo(`/dashboard/runs/${res.data.id}`)
+    const res = await startRun.mutateAsync(task.value.trim())
+    await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
     const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
       ?? 'Failed to start run.'
     toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    runLoading.value = false
   }
 }
 </script>
 
 <template>
   <div class="max-w-2xl space-y-8">
+    <div v-if="isLoading" class="space-y-4">
+      <USkeleton class="h-10 w-full rounded-lg" />
+      <USkeleton class="h-32 w-full rounded-lg" />
+    </div>
+
     <!-- Edit form -->
-    <div v-if="agent">
-      <AgentAgentForm :initial="agent" :loading="saveLoading" @submit="onSave" />
+    <div v-else-if="agent">
+      <AgentForm :initial="agent" :loading="updateAgent.isPending.value" @submit="onSave" />
     </div>
 
     <USeparator />
@@ -85,7 +67,7 @@ async function onRun() {
       />
       <UButton
         icon="i-lucide-play"
-        :loading="runLoading"
+        :loading="startRun.isPending.value"
         :disabled="!task.trim()"
         @click="onRun"
       >

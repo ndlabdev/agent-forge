@@ -1,0 +1,19 @@
+export const MODEL_OPTIONS = [
+  { label: 'Auto (smart router)', value: 'auto' },
+  { label: 'Claude Haiku (fast, cheap)', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Claude Sonnet (smart)', value: 'claude-sonnet-4-6' }
+]
+
+export const MODEL_LABELS: Record<string, string> = {
+  auto: 'Auto',
+  'claude-haiku-4-5-20251001': 'Haiku',
+  'claude-sonnet-4-6': 'Sonnet'
+}
+
+export const AVAILABLE_TOOLS = [
+  { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
+  { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },
+  { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
+  { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
+  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' }
+] as const

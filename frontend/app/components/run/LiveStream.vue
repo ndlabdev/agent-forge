@@ -2,7 +2,7 @@
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ done: [] }>()
 
-const { events, isDone, isConnected } = useRunStream(props.runId)
+const { events, isDone, isConnected } = useWebSocket(props.runId)
 const containerRef = ref<HTMLElement | null>(null)
 
 watch(isDone, (val) => { if (val) emit('done') })
@@ -30,7 +30,7 @@ watch(events, async () => {
       ref="containerRef"
       class="max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-4"
     >
-      <RunRunTimeline :events="events" />
+      <RunTimeline :events="events" />
       <p v-if="events.length === 0" class="text-sm text-muted italic">
         Waiting for events…
       </p>

@@ -1,23 +1,23 @@
 export function useApi() {
   const config = useRuntimeConfig()
-  const auth = useAuthStore()
 
-  const $api = $fetch.create({
+  const api = $fetch.create({
     baseURL: config.public.apiBase,
     credentials: 'include',
     onRequest({ options }) {
-      if (auth.accessToken) {
+      const token = useCookie('access_token').value
+      if (token) {
         const headers = new Headers(options.headers as HeadersInit | undefined)
-        headers.set('Authorization', `Bearer ${auth.accessToken}`)
+        headers.set('Authorization', `Bearer ${token}`)
         options.headers = headers
       }
     },
-    async onResponseError({ response }) {
+    onResponseError({ response }) {
       if (response.status === 401) {
-        await auth.refresh()
+        navigateTo('/login')
       }
     }
   })
 
-  return { $api }
+  return { api }
 }

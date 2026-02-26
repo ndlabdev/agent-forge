@@ -1,21 +1,30 @@
 <script setup lang="ts">
-definePageMeta({ layout: false })
+import * as v from 'valibot'
 
-const auth = useAuthStore()
+definePageMeta({ layout: 'auth' })
+
+const { isLoggedIn, register } = useAuth()
 const toast = useToast()
 
-if (auth.isLoggedIn) {
-  await navigateTo('/dashboard', { replace: true })
+if (isLoggedIn.value) {
+  await navigateTo('/', { replace: true })
 }
 
+const schema = v.object({
+  name: v.optional(v.string()),
+  email: v.pipe(v.string(), v.email('Invalid email')),
+  password: v.pipe(v.string(), v.minLength(8, 'Min 8 characters'))
+})
+
 const loading = ref(false)
+const showPassword = ref(false)
 const form = reactive({ name: '', email: '', password: '' })
 
 async function onSubmit() {
   loading.value = true
   try {
-    await auth.register(form.email, form.password, form.name || undefined)
-    await navigateTo('/dashboard', { replace: true })
+    await register(form.email, form.password, form.name || undefined)
+    await navigateTo('/', { replace: true })
   } catch (err: unknown) {
     const msg = (err as { data?: { error?: { message?: string } } })?.data?.error?.message
       ?? 'Registration failed. Please try again.'
@@ -27,59 +36,91 @@ async function onSubmit() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950">
-    <UCard class="w-full max-w-sm">
-      <template #header>
-        <div class="text-center">
-          <h1 class="text-2xl font-bold">Create your account</h1>
-          <p class="text-sm text-muted mt-1">Start building AI agents today</p>
-        </div>
-      </template>
+  <div>
+    <!-- Header -->
+    <div class="mb-8">
+      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-white">
+        Create your account
+      </h1>
+      <p class="text-sm text-muted mt-1.5">
+        Start building AI agents in minutes
+      </p>
+    </div>
 
-      <UForm :state="form" class="space-y-4" @submit="onSubmit">
-        <UFormField label="Name" name="name">
-          <UInput
-            v-model="form.name"
-            type="text"
-            placeholder="Your name"
-            autocomplete="name"
-            class="w-full"
-          />
-        </UFormField>
+    <!-- Form -->
+    <UForm
+      :schema="schema"
+      :state="form"
+      class="space-y-5"
+      @submit="onSubmit"
+    >
+      <UFormField label="Name" name="name">
+        <UInput
+          v-model="form.name"
+          type="text"
+          placeholder="Your name"
+          autocomplete="name"
+          icon="i-lucide-user"
+          size="lg"
+          class="w-full"
+        />
+      </UFormField>
 
-        <UFormField label="Email" name="email">
-          <UInput
-            v-model="form.email"
-            type="email"
-            placeholder="you@example.com"
-            autocomplete="email"
-            class="w-full"
-          />
-        </UFormField>
+      <UFormField label="Email address" name="email">
+        <UInput
+          v-model="form.email"
+          type="email"
+          placeholder="you@example.com"
+          autocomplete="email"
+          icon="i-lucide-mail"
+          size="lg"
+          class="w-full"
+        />
+      </UFormField>
 
-        <UFormField label="Password" name="password">
-          <UInput
-            v-model="form.password"
-            type="password"
-            placeholder="Min. 8 characters"
-            autocomplete="new-password"
-            class="w-full"
-          />
-        </UFormField>
+      <UFormField label="Password" name="password" hint="Min. 8 characters">
+        <UInput
+          v-model="form.password"
+          :type="showPassword ? 'text' : 'password'"
+          placeholder="Create a strong password"
+          autocomplete="new-password"
+          icon="i-lucide-lock"
+          size="lg"
+          class="w-full"
+        >
+          <template #trailing>
+            <UButton
+              :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              color="neutral"
+              variant="link"
+              size="sm"
+              :padded="false"
+              @click="showPassword = !showPassword"
+            />
+          </template>
+        </UInput>
+      </UFormField>
 
-        <UButton type="submit" class="w-full" :loading="loading">
-          Create account
-        </UButton>
-      </UForm>
+      <UButton
+        type="submit"
+        icon="i-lucide-user-plus"
+        size="lg"
+        class="w-full"
+        :loading="loading"
+      >
+        Create account
+      </UButton>
+    </UForm>
 
-      <template #footer>
-        <p class="text-center text-sm text-muted">
-          Already have an account?
-          <NuxtLink to="/login" class="text-primary font-medium hover:underline">
-            Sign in
-          </NuxtLink>
-        </p>
-      </template>
-    </UCard>
+    <!-- Divider -->
+    <USeparator label="or" class="my-6" />
+
+    <!-- Footer -->
+    <p class="text-center text-sm text-muted">
+      Already have an account?
+      <NuxtLink to="/login" class="text-primary font-semibold hover:underline">
+        Sign in
+      </NuxtLink>
+    </p>
   </div>
 </template>
