@@ -208,6 +208,8 @@ const quickActions = [
                     {{ run.task }}
                   </p>
                   <div class="flex items-center gap-2 mt-1 text-xs text-muted">
+                    <span v-if="run.agent_name">{{ run.agent_name }}</span>
+                    <span>&middot;</span>
                     <span>{{ new Date(run.created_at).toLocaleDateString() }}</span>
                     <span v-if="run.duration_ms">&middot; {{ formatDuration(run.duration_ms) }}</span>
                   </div>

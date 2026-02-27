@@ -5,7 +5,7 @@ export const MODEL_OPTIONS = [
 ]
 
 export const MODEL_LABELS: Record<string, string> = {
-  auto: 'Auto',
+  'auto': 'Auto',
   'claude-haiku-4-5-20251001': 'Haiku',
   'claude-sonnet-4-6': 'Sonnet'
 }
@@ -16,4 +16,4 @@ export const AVAILABLE_TOOLS = [
   { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
   { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
   { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' }
-] as const
+]

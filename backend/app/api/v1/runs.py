@@ -28,11 +28,10 @@ runs_router = APIRouter()
 MAX_CONCURRENT_RUNS = 3
 
 
-def _run_response(run: Run) -> dict:
-    return {
-        "status": "success",
-        "data": RunOut.model_validate(run).model_dump(),
-    }
+def _run_response(run: Run, agent_name: str | None = None) -> dict:
+    data = RunOut.model_validate(run).model_dump()
+    data["agent_name"] = agent_name
+    return {"status": "success", "data": data}
 
 
 def _encode_cursor(created_at: datetime, record_id: str) -> str:
@@ -116,7 +115,8 @@ async def list_runs(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     query = (
-        select(Run)
+        select(Run, Agent.name.label("agent_name"))
+        .outerjoin(Agent, Run.agent_id == Agent.id)
         .where(Run.user_id == current_user.id)
         .order_by(Run.created_at.desc(), Run.id.desc())
         .limit(limit + 1)
@@ -135,15 +135,21 @@ async def list_runs(
         )
 
     result = await db.execute(query)
-    runs = result.scalars().all()
+    rows = result.all()
 
-    has_more = len(runs) > limit
-    items = runs[:limit]
-    next_cursor = _encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor = _encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more else None
+
+    data = []
+    for run, agent_name in items:
+        d = RunOut.model_validate(run).model_dump()
+        d["agent_name"] = agent_name
+        data.append(d)
 
     return {
         "status": "success",
-        "data": [RunOut.model_validate(r).model_dump() for r in items],
+        "data": data,
         "meta": {"next_cursor": next_cursor},
     }
 
@@ -155,17 +161,18 @@ async def get_run(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
-        select(Run).where(
-            and_(Run.id == run_id, Run.user_id == current_user.id)
-        )
+        select(Run, Agent.name.label("agent_name"))
+        .outerjoin(Agent, Run.agent_id == Agent.id)
+        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
     )
-    run = result.scalar_one_or_none()
-    if not run:
+    row = result.one_or_none()
+    if not row:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
         )
-    return _run_response(run)
+    run, agent_name = row
+    return _run_response(run, agent_name)
 
 
 _DONE_STATUSES = {"success", "error", "timeout"}

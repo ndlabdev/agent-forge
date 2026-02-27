@@ -125,14 +125,25 @@ async function onStreamDone() {
           :description="run.error_message"
         />
 
-        <UButton
-          :to="`/agents/${run.agent_id}`"
-          color="neutral"
-          variant="outline"
-          icon="i-lucide-bot"
-        >
-          View Agent
-        </UButton>
+        <div class="flex items-center gap-2">
+          <UButton
+            v-if="run.agent_name"
+            :to="`/agents/${run.agent_id}`"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-bot"
+          >
+            {{ run.agent_name }}
+          </UButton>
+          <UBadge
+            v-else
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-bot-off"
+          >
+            Deleted agent
+          </UBadge>
+        </div>
       </div>
     </template>
   </UDashboardPanel>

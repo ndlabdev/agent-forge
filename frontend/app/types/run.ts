@@ -3,6 +3,7 @@ export type RunStatus = 'pending' | 'running' | 'success' | 'error' | 'timeout'
 export interface RunOut {
   id: string
   agent_id: string
+  agent_name: string | null
   status: RunStatus
   task: string
   result: string | null
