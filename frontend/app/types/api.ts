@@ -3,6 +3,7 @@ export interface ApiResponse<T> {
   data: T
   meta?: {
     next_cursor?: string | null
+    total?: number
     counts?: Record<string, number>
   }
 }

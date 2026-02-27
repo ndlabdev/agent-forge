@@ -14,6 +14,12 @@ export interface AgentOut {
   updated_at: string
 }
 
+export interface AgentFilters {
+  search?: string
+  model?: string
+  tool?: string
+}
+
 export interface AgentCreate {
   name: string
   description: string

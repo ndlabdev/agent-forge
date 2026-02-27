@@ -1,6 +1,7 @@
 import type { RunOut, RunFilters } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
+import { keepPreviousData } from '@tanstack/vue-query'
 
 function resolveDatePreset(preset?: string) {
   if (!preset) return { from: undefined, to: undefined }
@@ -35,7 +36,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       return api<ApiResponse<RunOut[]>>(`/runs?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
+    placeholderData: keepPreviousData
   })
 }
 

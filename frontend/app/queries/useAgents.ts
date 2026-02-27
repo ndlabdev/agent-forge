@@ -1,19 +1,25 @@
-import type { AgentOut, AgentCreate } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentFilters } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
+import { keepPreviousData } from '@tanstack/vue-query'
 
-export function useAgentsQuery() {
+export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
   const { api } = useApi()
 
   return useInfiniteQuery({
-    queryKey: queryKeys.agents.all,
+    queryKey: computed(() => queryKeys.agents.filtered(toValue(filters))),
     queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const f = toValue(filters)
       const params = new URLSearchParams({ limit: '20' })
+      if (f.search) params.set('search', f.search)
+      if (f.model) params.set('model', f.model)
+      if (f.tool) params.set('tool', f.tool)
       if (pageParam) params.set('cursor', pageParam)
       return api<ApiResponse<AgentOut[]>>(`/agents?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined
+    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
+    placeholderData: keepPreviousData
   })
 }
 

@@ -21,6 +21,20 @@ export const DATE_FILTER_OPTIONS = [
   { label: 'Last 30 days', value: '30d' }
 ]
 
+export const AGENT_MODEL_FILTER_OPTIONS = [
+  { label: 'Auto', value: 'auto' },
+  { label: 'Haiku', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Sonnet', value: 'claude-sonnet-4-6' }
+]
+
+export const TOOL_FILTER_OPTIONS = [
+  { label: 'Web Search', value: 'web_search' },
+  { label: 'Web Scrape', value: 'web_scrape' },
+  { label: 'HTTP Request', value: 'http_request' },
+  { label: 'Email Send', value: 'email_send' },
+  { label: 'File Create', value: 'file_create' }
+]
+
 export const AVAILABLE_TOOLS = [
   { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
   { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },

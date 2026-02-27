@@ -4,6 +4,7 @@ export const queryKeys = {
   },
   agents: {
     all: ['agents'] as const,
+    filtered: (filters: object) => ['agents', filters] as const,
     detail: (id: string) => ['agents', id] as const
   },
   runs: {

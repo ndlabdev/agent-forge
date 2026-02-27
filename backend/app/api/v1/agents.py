@@ -3,7 +3,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_
+from sqlalchemy import select, and_, or_, func
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -42,15 +42,27 @@ def _decode_cursor(cursor: str) -> tuple[datetime, str]:
 async def list_agents(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
+    search: str | None = Query(default=None),
+    model: str | None = Query(default=None),
+    tool: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    base_filter = and_(Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
+
     query = (
         select(Agent)
-        .where(and_(Agent.user_id == current_user.id, Agent.is_active == True))  # noqa: E712
+        .where(base_filter)
         .order_by(Agent.created_at.desc(), Agent.id.desc())
         .limit(limit + 1)
     )
+
+    if search:
+        query = query.where(Agent.name.ilike(f"%{search}%"))
+    if model:
+        query = query.where(Agent.model_preference == model)
+    if tool:
+        query = query.where(Agent.tools.contains([tool]))
 
     if cursor:
         cursor_ts, cursor_id = _decode_cursor(cursor)
@@ -60,6 +72,16 @@ async def list_agents(
                 and_(Agent.created_at == cursor_ts, Agent.id < cursor_id),
             )
         )
+
+    # Total count (with same filters, without pagination)
+    count_query = select(func.count()).select_from(Agent).where(base_filter)
+    if search:
+        count_query = count_query.where(Agent.name.ilike(f"%{search}%"))
+    if model:
+        count_query = count_query.where(Agent.model_preference == model)
+    if tool:
+        count_query = count_query.where(Agent.tools.contains([tool]))
+    total = (await db.execute(count_query)).scalar() or 0
 
     result = await db.execute(query)
     agents = result.scalars().all()
@@ -71,7 +93,7 @@ async def list_agents(
     return {
         "status": "success",
         "data": [AgentOut.model_validate(a).model_dump() for a in items],
-        "meta": {"next_cursor": next_cursor},
+        "meta": {"next_cursor": next_cursor, "total": total},
     }
 
 
