@@ -6,10 +6,16 @@ definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
 
-const { data: agentsData, isLoading } = useAgentsQuery()
+const {
+  data: agentsData,
+  isLoading,
+  hasNextPage,
+  isFetchingNextPage,
+  fetchNextPage
+} = useAgentsQuery()
 const deleteAgent = useDeleteAgentMutation()
 
-const agents = computed(() => agentsData.value?.data ?? [])
+const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 
 const deleteTarget = ref<AgentOut | null>(null)
 
@@ -75,17 +81,31 @@ async function confirmDelete() {
           </UButton>
         </CommonEmptyState>
 
-        <div
-          v-else
-          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
-        >
-          <AgentCard
-            v-for="agent in agents"
-            :key="agent.id"
-            :agent="agent"
-            @delete="deleteTarget = agents.find(a => a.id === $event) ?? null"
-          />
-        </div>
+        <template v-else>
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            <AgentCard
+              v-for="agent in agents"
+              :key="agent.id"
+              :agent="agent"
+              @delete="deleteTarget = agents.find(a => a.id === $event) ?? null"
+            />
+          </div>
+
+          <div
+            v-if="hasNextPage"
+            class="flex justify-center pt-2"
+          >
+            <UButton
+              variant="outline"
+              color="neutral"
+              :loading="isFetchingNextPage"
+              icon="i-lucide-chevrons-down"
+              @click="fetchNextPage()"
+            >
+              Load more
+            </UButton>
+          </div>
+        </template>
       </div>
     </template>
   </UDashboardPanel>

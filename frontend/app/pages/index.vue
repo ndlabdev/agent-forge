@@ -12,7 +12,7 @@ const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
 const { data: runsData, isLoading: runsLoading } = useRunsQuery()
 const { data: credits } = useCreditsQuery()
 
-const agents = computed(() => agentsData.value?.data ?? [])
+const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 const runs = computed(() => runsData.value?.data ?? [])
 const recentRuns = computed(() => runs.value.slice(0, 5))
 

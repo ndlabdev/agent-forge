@@ -22,11 +22,11 @@ const form = reactive<AgentForm>({
   is_public: props.initial?.is_public ?? false
 })
 
-function toggleTool(tool: string) {
-  const idx = form.tools.indexOf(tool)
-  if (idx === -1) form.tools.push(tool)
-  else form.tools.splice(idx, 1)
-}
+const toolItems = AVAILABLE_TOOLS.map(t => ({
+  label: t.label,
+  description: t.description,
+  value: t.value
+}))
 </script>
 
 <template>
@@ -49,7 +49,7 @@ function toggleTool(tool: string) {
         v-model="form.system_prompt"
         placeholder="You are a helpful assistant that..."
         :rows="6"
-        class="w-full font-mono text-sm"
+        class="w-full text-sm"
       />
     </UFormField>
 
@@ -64,24 +64,11 @@ function toggleTool(tool: string) {
     </UFormField>
 
     <UFormField label="Tools" name="tools">
-      <div class="space-y-2">
-        <label
-          v-for="tool in AVAILABLE_TOOLS"
-          :key="tool.value"
-          class="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-700 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-          :class="{ 'border-primary bg-primary-50 dark:bg-primary-950': form.tools.includes(tool.value) }"
-        >
-          <UCheckbox
-            :model-value="form.tools.includes(tool.value)"
-            class="mt-0.5"
-            @update:model-value="toggleTool(tool.value)"
-          />
-          <div>
-            <p class="text-sm font-medium">{{ tool.label }}</p>
-            <p class="text-xs text-muted">{{ tool.description }}</p>
-          </div>
-        </label>
-      </div>
+      <UCheckboxGroup
+        v-model="form.tools"
+        :items="toolItems"
+        variant="card"
+      />
     </UFormField>
 
     <div class="grid grid-cols-2 gap-4">

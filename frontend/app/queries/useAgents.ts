@@ -5,9 +5,15 @@ import { queryKeys } from '~/queries/keys'
 export function useAgentsQuery() {
   const { api } = useApi()
 
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: queryKeys.agents.all,
-    queryFn: () => api<ApiResponse<AgentOut[]>>('/agents?limit=50')
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const params = new URLSearchParams({ limit: '20' })
+      if (pageParam) params.set('cursor', pageParam)
+      return api<ApiResponse<AgentOut[]>>(`/agents?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined
   })
 }
 
