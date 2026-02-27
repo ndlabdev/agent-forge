@@ -111,19 +111,37 @@ async def list_runs(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     agent_id: str | None = Query(default=None),
+    run_status: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    base_filter = Run.user_id == current_user.id
+
+    # Status counts query
+    counts_query = (
+        select(Run.status, func.count().label("count"))
+        .where(base_filter)
+        .group_by(Run.status)
+    )
+    if agent_id:
+        counts_query = counts_query.where(Run.agent_id == agent_id)
+    counts_result = await db.execute(counts_query)
+    counts = {row.status: row.count for row in counts_result.all()}
+
+    # Main query
     query = (
         select(Run, Agent.name.label("agent_name"))
         .outerjoin(Agent, Run.agent_id == Agent.id)
-        .where(Run.user_id == current_user.id)
+        .where(base_filter)
         .order_by(Run.created_at.desc(), Run.id.desc())
         .limit(limit + 1)
     )
 
     if agent_id:
         query = query.where(Run.agent_id == agent_id)
+
+    if run_status:
+        query = query.where(Run.status == run_status)
 
     if cursor:
         cursor_ts, cursor_id = _decode_cursor(cursor)
@@ -150,7 +168,10 @@ async def list_runs(
     return {
         "status": "success",
         "data": data,
-        "meta": {"next_cursor": next_cursor},
+        "meta": {
+            "next_cursor": next_cursor,
+            "counts": counts,
+        },
     }
 
 

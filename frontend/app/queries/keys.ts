@@ -8,6 +8,7 @@ export const queryKeys = {
   },
   runs: {
     all: ['runs'] as const,
+    filtered: (status?: string, agentId?: string) => ['runs', { status, agentId }] as const,
     byAgent: (agentId: string) => ['runs', 'agent', agentId] as const,
     detail: (id: string) => ['runs', id] as const
   },

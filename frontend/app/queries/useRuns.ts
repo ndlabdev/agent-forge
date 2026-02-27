@@ -2,20 +2,31 @@ import type { RunOut } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-export function useRunsQuery(agentId?: MaybeRef<string | undefined>) {
+interface RunsQueryOptions {
+  agentId?: MaybeRef<string | undefined>
+  status?: MaybeRef<string | undefined>
+}
+
+export function useRunsQuery(options: RunsQueryOptions = {}) {
   const { api } = useApi()
 
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: computed(() => {
-      const id = toValue(agentId)
-      return id ? queryKeys.runs.byAgent(id) : queryKeys.runs.all
+      const agentId = toValue(options.agentId)
+      const status = toValue(options.status)
+      return queryKeys.runs.filtered(status, agentId)
     }),
-    queryFn: () => {
-      const id = toValue(agentId)
-      const params = new URLSearchParams({ limit: '50' })
-      if (id) params.set('agent_id', id)
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const agentId = toValue(options.agentId)
+      const status = toValue(options.status)
+      const params = new URLSearchParams({ limit: '20' })
+      if (agentId) params.set('agent_id', agentId)
+      if (status) params.set('status', status)
+      if (pageParam) params.set('cursor', pageParam)
       return api<ApiResponse<RunOut[]>>(`/runs?${params}`)
-    }
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
   })
 }
 
