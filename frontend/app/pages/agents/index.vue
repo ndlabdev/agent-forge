@@ -2,7 +2,7 @@
 import type { AgentOut } from '~/types/agent'
 import { useAgentsQuery } from '~/queries/useAgents'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', keepalive: true })
 
 const {
   data: agentsData,

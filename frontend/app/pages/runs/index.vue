@@ -1,31 +1,33 @@
 <script setup lang="ts">
+import type { RunFilters } from '~/types/run'
 import { useRunsQuery } from '~/queries/useRuns'
 
-definePageMeta({ middleware: 'auth' })
+definePageMeta({ middleware: 'auth', keepalive: true })
 
-const route = useRoute()
-const agentFilter = computed(() => (route.query.agent_id as string) || undefined)
-const statusFilter = ref<string | undefined>(undefined)
+// Single reactive filters object
+const filters = ref<RunFilters>({})
 
-const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery({
-  agentId: agentFilter,
-  status: statusFilter,
-})
+const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 
+// Status counts from backend
 const counts = computed(() => {
   const c = runsData.value?.pages[0]?.meta?.counts ?? {}
   const total = Object.values(c).reduce((sum, v) => sum + v, 0)
   return { total, success: 0, error: 0, running: 0, pending: 0, timeout: 0, ...c }
 })
 
-const filterOptions = computed(() => [
+const statusOptions = computed(() => [
   { label: 'All', value: undefined, count: counts.value.total },
   { label: 'Success', value: 'success', count: counts.value.success },
   { label: 'Error', value: 'error', count: counts.value.error },
   { label: 'Running', value: 'running', count: counts.value.running },
-  { label: 'Timeout', value: 'timeout', count: counts.value.timeout },
+  { label: 'Timeout', value: 'timeout', count: counts.value.timeout }
 ])
+
+function clearFilters() {
+  filters.value = {}
+}
 </script>
 
 <template>
@@ -39,7 +41,7 @@ const filterOptions = computed(() => [
     </template>
 
     <template #body>
-      <div class="space-y-6">
+      <div class="space-y-5">
         <!-- Loading -->
         <div
           v-if="isLoading"
@@ -59,9 +61,9 @@ const filterOptions = computed(() => [
           />
         </div>
 
-        <!-- Empty (no runs at all) -->
+        <!-- Empty (no runs at all, no filters active) -->
         <CommonEmptyState
-          v-else-if="counts.total === 0"
+          v-else-if="counts.total === 0 && !filters.agent && !filters.model && !filters.datePreset"
           icon="i-lucide-play-circle"
           title="No runs yet"
           description="Run an agent to see results here."
@@ -78,29 +80,10 @@ const filterOptions = computed(() => [
 
         <!-- Content -->
         <template v-else>
-          <!-- Status filter tabs -->
-          <div class="flex items-center gap-2 flex-wrap">
-            <button
-              v-for="opt in filterOptions"
-              :key="opt.label"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all"
-              :class="statusFilter === opt.value
-                ? 'bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400 ring-1 ring-primary-200 dark:ring-primary-800'
-                : 'bg-gray-100 dark:bg-gray-800 text-muted hover:bg-gray-200 dark:hover:bg-gray-700'"
-              @click="statusFilter = opt.value"
-            >
-              {{ opt.label }}
-              <span
-                v-if="opt.count > 0"
-                class="px-1.5 py-0.5 rounded-full text-[10px] leading-none"
-                :class="statusFilter === opt.value
-                  ? 'bg-primary-100 dark:bg-primary-900 text-primary-700 dark:text-primary-300'
-                  : 'bg-gray-200 dark:bg-gray-700'"
-              >
-                {{ opt.count }}
-              </span>
-            </button>
-          </div>
+          <RunFilterBar
+            v-model="filters"
+            :status-options="statusOptions"
+          />
 
           <!-- Runs list -->
           <div
@@ -115,24 +98,26 @@ const filterOptions = computed(() => [
           </div>
 
           <!-- No results for filter -->
-          <p
+          <RunEmptyFilter
             v-if="runs.length === 0 && !isLoading"
-            class="text-sm text-muted text-center py-8"
-          >
-            No runs with this status.
-          </p>
+            @clear="clearFilters"
+          />
 
           <!-- Load more -->
-          <UButton
+          <div
             v-if="hasNextPage"
-            variant="outline"
-            color="neutral"
-            :loading="isFetchingNextPage"
-            block
-            @click="fetchNextPage()"
+            class="flex justify-center pt-2"
           >
-            Load more
-          </UButton>
+            <UButton
+              variant="outline"
+              color="neutral"
+              :loading="isFetchingNextPage"
+              icon="i-lucide-chevrons-down"
+              @click="fetchNextPage()"
+            >
+              Load more
+            </UButton>
+          </div>
         </template>
       </div>
     </template>

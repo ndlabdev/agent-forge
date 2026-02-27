@@ -10,6 +10,17 @@ export const MODEL_LABELS: Record<string, string> = {
   'claude-sonnet-4-6': 'Sonnet'
 }
 
+export const MODEL_FILTER_OPTIONS = [
+  { label: 'Haiku', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Sonnet', value: 'claude-sonnet-4-6' }
+]
+
+export const DATE_FILTER_OPTIONS = [
+  { label: 'Today', value: 'today' },
+  { label: 'Last 7 days', value: '7d' },
+  { label: 'Last 30 days', value: '30d' }
+]
+
 export const AVAILABLE_TOOLS = [
   { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
   { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },

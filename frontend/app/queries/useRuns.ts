@@ -1,32 +1,41 @@
-import type { RunOut } from '~/types/run'
+import type { RunOut, RunFilters } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-interface RunsQueryOptions {
-  agentId?: MaybeRef<string | undefined>
-  status?: MaybeRef<string | undefined>
+function resolveDatePreset(preset?: string) {
+  if (!preset) return { from: undefined, to: undefined }
+  const now = new Date()
+  switch (preset) {
+    case 'today':
+      return { from: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(), to: undefined }
+    case '7d':
+      return { from: new Date(now.getTime() - 7 * 86400000).toISOString(), to: undefined }
+    case '30d':
+      return { from: new Date(now.getTime() - 30 * 86400000).toISOString(), to: undefined }
+    default:
+      return { from: undefined, to: undefined }
+  }
 }
 
-export function useRunsQuery(options: RunsQueryOptions = {}) {
+export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
   const { api } = useApi()
 
   return useInfiniteQuery({
-    queryKey: computed(() => {
-      const agentId = toValue(options.agentId)
-      const status = toValue(options.status)
-      return queryKeys.runs.filtered(status, agentId)
-    }),
+    queryKey: computed(() => queryKeys.runs.filtered(toValue(filters))),
     queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
-      const agentId = toValue(options.agentId)
-      const status = toValue(options.status)
+      const f = toValue(filters)
+      const { from, to } = resolveDatePreset(f.datePreset)
       const params = new URLSearchParams({ limit: '20' })
-      if (agentId) params.set('agent_id', agentId)
-      if (status) params.set('status', status)
+      if (f.agent) params.set('agent_id', f.agent)
+      if (f.status) params.set('status', f.status)
+      if (f.model) params.set('model', f.model)
+      if (from) params.set('date_from', from)
+      if (to) params.set('date_to', to)
       if (pageParam) params.set('cursor', pageParam)
       return api<ApiResponse<RunOut[]>>(`/runs?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
+    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined
   })
 }
 

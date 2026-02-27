@@ -18,6 +18,13 @@ export interface RunOut {
   completed_at: string | null
 }
 
+export interface RunFilters {
+  status?: string
+  agent?: string
+  model?: string
+  datePreset?: string
+}
+
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'done'
 
 export interface RunEvent {

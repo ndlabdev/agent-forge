@@ -112,10 +112,30 @@ async def list_runs(
     limit: int = Query(default=20, ge=1, le=100),
     agent_id: str | None = Query(default=None),
     run_status: str | None = Query(default=None, alias="status"),
+    model: str | None = Query(default=None),
+    date_from: str | None = Query(default=None),
+    date_to: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     base_filter = Run.user_id == current_user.id
+
+    # Shared filters (applied to both counts and main query)
+    shared_filters = []
+    if agent_id:
+        shared_filters.append(Run.agent_id == agent_id)
+    if model:
+        shared_filters.append(Run.model_used == model)
+    if date_from:
+        try:
+            shared_filters.append(Run.created_at >= datetime.fromisoformat(date_from))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            shared_filters.append(Run.created_at <= datetime.fromisoformat(date_to))
+        except ValueError:
+            pass
 
     # Status counts query
     counts_query = (
@@ -123,8 +143,8 @@ async def list_runs(
         .where(base_filter)
         .group_by(Run.status)
     )
-    if agent_id:
-        counts_query = counts_query.where(Run.agent_id == agent_id)
+    for f in shared_filters:
+        counts_query = counts_query.where(f)
     counts_result = await db.execute(counts_query)
     counts = {row.status: row.count for row in counts_result.all()}
 
@@ -137,8 +157,8 @@ async def list_runs(
         .limit(limit + 1)
     )
 
-    if agent_id:
-        query = query.where(Run.agent_id == agent_id)
+    for f in shared_filters:
+        query = query.where(f)
 
     if run_status:
         query = query.where(Run.status == run_status)
