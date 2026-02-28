@@ -8,6 +8,7 @@ const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 
 const modelColor = computed(() => {
   switch (props.agent.model_preference) {
+    case 'claude-opus-4-6': return 'warning'
     case 'claude-sonnet-4-6': return 'primary'
     case 'claude-haiku-4-5-20251001': return 'success'
     default: return 'neutral'

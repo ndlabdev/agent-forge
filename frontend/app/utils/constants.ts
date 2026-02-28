@@ -1,18 +1,21 @@
 export const MODEL_OPTIONS = [
   { label: 'Auto (smart router)', value: 'auto' },
-  { label: 'Claude Haiku (fast, cheap)', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Claude Sonnet (smart)', value: 'claude-sonnet-4-6' }
+  { label: 'Claude Haiku 4.5 (fastest, $1/$5)', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Claude Sonnet 4.6 (fast, $3/$15)', value: 'claude-sonnet-4-6' },
+  { label: 'Claude Opus 4.6 (smartest, $5/$25)', value: 'claude-opus-4-6' }
 ]
 
 export const MODEL_LABELS: Record<string, string> = {
   'auto': 'Auto',
-  'claude-haiku-4-5-20251001': 'Haiku',
-  'claude-sonnet-4-6': 'Sonnet'
+  'claude-haiku-4-5-20251001': 'Haiku 4.5',
+  'claude-sonnet-4-6': 'Sonnet 4.6',
+  'claude-opus-4-6': 'Opus 4.6'
 }
 
 export const MODEL_FILTER_OPTIONS = [
-  { label: 'Haiku', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Sonnet', value: 'claude-sonnet-4-6' }
+  { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
+  { label: 'Opus 4.6', value: 'claude-opus-4-6' }
 ]
 
 export const DATE_FILTER_OPTIONS = [
@@ -23,8 +26,9 @@ export const DATE_FILTER_OPTIONS = [
 
 export const AGENT_MODEL_FILTER_OPTIONS = [
   { label: 'Auto', value: 'auto' },
-  { label: 'Haiku', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Sonnet', value: 'claude-sonnet-4-6' }
+  { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
+  { label: 'Opus 4.6', value: 'claude-opus-4-6' }
 ]
 
 export const TOOL_FILTER_OPTIONS = [

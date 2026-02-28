@@ -25,6 +25,7 @@ def _get_client() -> anthropic.AsyncAnthropic:
 # Model IDs
 HAIKU = "claude-haiku-4-5-20251001"
 SONNET = "claude-sonnet-4-6"
+OPUS = "claude-opus-4-6"
 
 # Heuristic thresholds
 _COMPLEX_KEYWORDS = {"analyze", "research", "compare", "summarize", "write", "generate", "create"}
@@ -43,6 +44,9 @@ def select_model(tier: str, agent_model_preference: str, task: str) -> str:
     # Simple heuristic for paid tiers
     task_lower = task.lower()
     is_complex = len(task) > _COMPLEX_TASK_LEN or any(kw in task_lower for kw in _COMPLEX_KEYWORDS)
+
+    if tier == "business" and is_complex:
+        return OPUS
     return SONNET if is_complex else HAIKU
 
 
