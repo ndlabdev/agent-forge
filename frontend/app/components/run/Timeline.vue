@@ -14,34 +14,102 @@ function iconFor(event: RunEvent['event']): string {
   }
 }
 
+function colorFor(ev: RunEvent): string {
+  switch (ev.event) {
+    case 'status_change': return 'bg-blue-500'
+    case 'step_start': return 'bg-indigo-500'
+    case 'tool_call': return 'bg-amber-500'
+    case 'tool_result': return ev.data.ok ? 'bg-green-500' : 'bg-red-500'
+    case 'done': return ev.data.status === 'success' ? 'bg-green-500' : 'bg-red-500'
+    default: return 'bg-gray-400'
+  }
+}
+
+function iconColorFor(ev: RunEvent): string {
+  switch (ev.event) {
+    case 'status_change': return 'text-blue-500'
+    case 'step_start': return 'text-indigo-500'
+    case 'tool_call': return 'text-amber-500'
+    case 'tool_result': return ev.data.ok ? 'text-green-500' : 'text-red-500'
+    case 'done': return ev.data.status === 'success' ? 'text-green-500' : 'text-red-500'
+    default: return 'text-muted'
+  }
+}
+
 function labelFor(ev: RunEvent): string {
   switch (ev.event) {
     case 'status_change': return `Status → ${ev.data.status}`
-    case 'step_start': return `Step ${ev.data.step} — ${ev.data.model}`
+    case 'step_start': return `Step ${ev.data.step}`
     case 'tool_call': return `Calling ${ev.data.tool}`
     case 'tool_result': return `${ev.data.tool} → ${ev.data.ok ? 'OK' : 'Failed'}`
     case 'done': return `Done — ${ev.data.status}`
     default: return ev.event
   }
 }
+
+function subtitleFor(ev: RunEvent): string | null {
+  if (ev.event === 'step_start' && ev.data.model) {
+    return MODEL_LABELS[ev.data.model as string] ?? (ev.data.model as string)
+  }
+  return null
+}
 </script>
 
 <template>
-  <ol class="space-y-2">
-    <li v-for="(ev, idx) in events" :key="idx" class="flex items-start gap-2.5 text-sm">
-      <UIcon
-        :name="iconFor(ev.event)"
-        class="w-4 h-4 mt-0.5 shrink-0"
-        :class="{
-          'text-primary': ev.event === 'done',
-          'text-green-500': ev.event === 'tool_result' && ev.data.ok,
-          'text-red-500': ev.event === 'tool_result' && !ev.data.ok,
-          'text-muted': !['done', 'tool_result'].includes(ev.event)
-        }"
-      />
-      <span :class="ev.event === 'done' ? 'font-medium' : 'text-muted'">
-        {{ labelFor(ev) }}
-      </span>
-    </li>
+  <ol class="relative">
+    <TransitionGroup name="timeline">
+      <li
+        v-for="(ev, idx) in events"
+        :key="idx"
+        class="relative pl-7 pb-4 last:pb-0"
+      >
+        <!-- Vertical line -->
+        <span
+          v-if="idx < events.length - 1"
+          class="absolute left-2.25 top-5 bottom-0 w-px bg-gray-200 dark:bg-gray-700"
+        />
+
+        <!-- Dot -->
+        <span
+          class="absolute left-0 top-1 flex items-center justify-center w-4.75 h-4.75 rounded-full bg-white dark:bg-gray-900 ring-2 ring-gray-200 dark:ring-gray-700"
+        >
+          <span
+            class="w-2 h-2 rounded-full"
+            :class="colorFor(ev)"
+          />
+        </span>
+
+        <!-- Content -->
+        <div class="flex items-center gap-2 min-h-4.75">
+          <UIcon
+            :name="iconFor(ev.event)"
+            class="w-3.5 h-3.5 shrink-0"
+            :class="iconColorFor(ev)"
+          />
+          <span
+            class="text-sm"
+            :class="ev.event === 'done' ? 'font-semibold' : 'text-muted'"
+          >
+            {{ labelFor(ev) }}
+          </span>
+          <span
+            v-if="subtitleFor(ev)"
+            class="text-xs text-muted"
+          >
+            · {{ subtitleFor(ev) }}
+          </span>
+        </div>
+      </li>
+    </TransitionGroup>
   </ol>
 </template>
+
+<style scoped>
+.timeline-enter-active {
+  transition: all 0.3s ease-out;
+}
+.timeline-enter-from {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+</style>

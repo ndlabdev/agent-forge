@@ -8,6 +8,7 @@ definePageMeta({ middleware: 'auth', keepalive: true })
 const filters = ref<RunFilters>({})
 
 const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
+const showRunModal = ref(false)
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 
 // Status counts from backend
@@ -36,6 +37,14 @@ function clearFilters() {
       <UDashboardNavbar title="Run History">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UButton
+            icon="i-lucide-play"
+            @click="showRunModal = true"
+          >
+            New Run
+          </UButton>
         </template>
       </UDashboardNavbar>
     </template>
@@ -120,6 +129,8 @@ function clearFilters() {
           </div>
         </template>
       </div>
+
+      <RunCreateModal v-model:open="showRunModal" />
     </template>
   </UDashboardPanel>
 </template>

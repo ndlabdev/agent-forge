@@ -18,6 +18,13 @@ const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? []
 const total = computed(() => agentsData.value?.pages[0]?.meta?.total ?? 0)
 
 const deleteTarget = ref<AgentOut | null>(null)
+const runAgentId = ref<string | null>(null)
+const showRunModal = ref(false)
+
+function openRunModal(agentId: string) {
+  runAgentId.value = agentId
+  showRunModal.value = true
+}
 
 const hasFilters = computed(() =>
   !!(filters.value.search || filters.value.model || filters.value.tool)
@@ -100,6 +107,7 @@ function clearFilters() {
               :key="agent.id"
               :agent="agent"
               @delete="deleteTarget = agents.find(a => a.id === $event) ?? null"
+              @run="openRunModal"
             />
           </div>
 
@@ -150,6 +158,12 @@ function clearFilters() {
       <AgentDeleteModal
         :agent="deleteTarget"
         @close="deleteTarget = null"
+      />
+
+      <RunCreateModal
+        v-model:open="showRunModal"
+        :agent-id="runAgentId"
+        @close="runAgentId = null"
       />
     </template>
   </UDashboardPanel>

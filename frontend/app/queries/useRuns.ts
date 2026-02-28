@@ -41,6 +41,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
   })
 }
 
+const RUN_POLL_TIMEOUT_MS = 150_000 // 2.5 minutes (backend timeout 120s + buffer)
+
 export function useRunQuery(id: MaybeRef<string>) {
   const { api } = useApi()
 
@@ -48,8 +50,15 @@ export function useRunQuery(id: MaybeRef<string>) {
     queryKey: computed(() => queryKeys.runs.detail(toValue(id))),
     queryFn: () => api<ApiResponse<RunOut>>(`/runs/${toValue(id)}`),
     refetchInterval: (query) => {
-      const status = query.state.data?.data?.status
-      return status === 'pending' || status === 'running' ? 2000 : false
+      const run = query.state.data?.data
+      if (!run) return false
+      if (run.status !== 'pending' && run.status !== 'running') return false
+
+      // Stop polling if run has been active too long
+      const elapsed = Date.now() - new Date(run.created_at).getTime()
+      if (elapsed > RUN_POLL_TIMEOUT_MS) return false
+
+      return 2000
     }
   })
 }

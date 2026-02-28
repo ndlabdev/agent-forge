@@ -2,7 +2,7 @@
 import type { AgentOut } from '~/types/agent'
 
 const props = defineProps<{ agent: AgentOut }>()
-defineEmits<{ delete: [id: string] }>()
+defineEmits<{ delete: [id: string], run: [id: string] }>()
 
 const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 
@@ -61,6 +61,16 @@ const successColor = computed(() => {
 
       <!-- Actions -->
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        <UTooltip arrow text="Run">
+          <UButton
+            icon="i-lucide-play"
+            size="xs"
+            color="primary"
+            variant="ghost"
+            aria-label="Run agent"
+            @click="$emit('run', agent.id)"
+          />
+        </UTooltip>
         <UTooltip arrow text="Edit">
           <UButton
             :to="`/agents/${agent.id}`"

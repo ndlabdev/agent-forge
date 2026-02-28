@@ -1,0 +1,155 @@
+<script setup lang="ts">
+interface ToolCall {
+  id: string
+  name: string
+  input: Record<string, unknown>
+  result: string
+  is_error: boolean
+}
+
+interface Step {
+  step: number
+  model: string
+  stop_reason: string
+  tokens: number
+  output: string
+  tool_calls: ToolCall[]
+}
+
+const props = defineProps<{ steps: Step[] }>()
+const expandedSteps = ref<Set<number>>(new Set())
+
+function toggle(stepNum: number) {
+  if (expandedSteps.value.has(stepNum)) {
+    expandedSteps.value.delete(stepNum)
+  } else {
+    expandedSteps.value.add(stepNum)
+  }
+}
+
+function isExpanded(stepNum: number) {
+  return expandedSteps.value.has(stepNum)
+}
+
+function toolLabel(name: string): string {
+  return TOOL_FILTER_OPTIONS.find(t => t.value === name)?.label ?? name
+}
+</script>
+
+<template>
+  <div class="space-y-0">
+    <div
+      v-for="(step, idx) in steps"
+      :key="step.step"
+      class="relative pl-7"
+      :class="idx < steps.length - 1 ? 'pb-4' : ''"
+    >
+      <!-- Vertical line -->
+      <span
+        v-if="idx < steps.length - 1"
+        class="absolute left-2.25 top-5 bottom-0 w-px bg-gray-200 dark:bg-gray-700"
+      />
+
+      <!-- Dot -->
+      <span class="absolute left-0 top-1 flex items-center justify-center w-4.75 h-4.75 rounded-full bg-white dark:bg-gray-900 ring-2 ring-gray-200 dark:ring-gray-700">
+        <span class="w-2 h-2 rounded-full bg-indigo-500" />
+      </span>
+
+      <!-- Step header -->
+      <button
+        class="flex items-center gap-2 min-h-4.75 w-full text-left group"
+        @click="toggle(step.step)"
+      >
+        <UIcon name="i-lucide-cpu" class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+        <span class="text-sm font-medium">
+          Step {{ step.step }}
+        </span>
+        <span class="text-xs text-muted">
+          · {{ MODEL_LABELS[step.model] ?? step.model }}
+        </span>
+        <span class="text-xs text-muted">
+          · {{ step.tokens.toLocaleString() }} tokens
+        </span>
+
+        <!-- Tool badges -->
+        <span
+          v-for="tc in step.tool_calls"
+          :key="tc.id"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium"
+          :class="tc.is_error
+            ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
+            : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
+        >
+          <UIcon name="i-lucide-wrench" class="w-2.5 h-2.5" />
+          {{ toolLabel(tc.name) }}
+        </span>
+
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="w-3.5 h-3.5 text-muted ml-auto shrink-0 transition-transform"
+          :class="{ 'rotate-180': isExpanded(step.step) }"
+        />
+      </button>
+
+      <!-- Expanded content -->
+      <div
+        v-if="isExpanded(step.step)"
+        class="mt-2 space-y-3"
+      >
+        <!-- Output -->
+        <div
+          v-if="step.output"
+          class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-3"
+        >
+          <p class="text-xs font-medium text-muted mb-1">Output</p>
+          <p class="text-sm whitespace-pre-wrap leading-relaxed">
+            {{ step.output }}
+          </p>
+        </div>
+
+        <!-- Tool calls -->
+        <div
+          v-for="tc in step.tool_calls"
+          :key="tc.id"
+          class="rounded-lg border p-3"
+          :class="tc.is_error
+            ? 'border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20'
+            : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50'"
+        >
+          <div class="flex items-center gap-1.5 mb-2">
+            <UIcon
+              name="i-lucide-wrench"
+              class="w-3.5 h-3.5"
+              :class="tc.is_error ? 'text-red-500' : 'text-green-500'"
+            />
+            <span class="text-xs font-semibold">
+              {{ toolLabel(tc.name) }}
+            </span>
+            <UBadge
+              size="xs"
+              :color="tc.is_error ? 'error' : 'success'"
+              variant="subtle"
+            >
+              {{ tc.is_error ? 'Error' : 'OK' }}
+            </UBadge>
+          </div>
+
+          <!-- Input -->
+          <div
+            v-if="Object.keys(tc.input).length > 0"
+            class="mb-2"
+          >
+            <p class="text-[11px] font-medium text-muted mb-1">Input</p>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto">{{ JSON.stringify(tc.input, null, 2) }}</pre>
+          </div>
+
+          <!-- Result -->
+          <div v-if="tc.result">
+            <p class="text-[11px] font-medium text-muted mb-1">Result</p>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-h-40">{{ tc.result }}</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

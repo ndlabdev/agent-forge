@@ -2,7 +2,7 @@
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ done: [] }>()
 
-const { events, isDone, isConnected } = useWebSocket(props.runId)
+const { events, isDone, isConnected } = useRunWebSocket(props.runId)
 const containerRef = ref<HTMLElement | null>(null)
 
 watch(isDone, (val) => { if (val) emit('done') })
