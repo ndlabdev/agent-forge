@@ -106,7 +106,7 @@ const metaItems = computed(() => {
               </h1>
 
               <p class="text-xs text-muted mt-2">
-                {{ new Date(run.created_at).toLocaleString() }}
+                {{ formatDateTime(run.created_at) }}
               </p>
             </div>
 

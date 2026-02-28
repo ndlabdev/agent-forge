@@ -11,14 +11,3 @@ export function useUserQuery() {
     staleTime: 5 * 60_000
   })
 }
-
-export function useFetchMe() {
-  const { api } = useApi()
-  const queryClient = useQueryClient()
-
-  return () => queryClient.fetchQuery({
-    queryKey: queryKeys.user.me,
-    queryFn: () => api<ApiResponse<UserOut>>('/users/me'),
-    staleTime: 5 * 60_000
-  })
-}

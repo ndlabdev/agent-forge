@@ -1,60 +1,152 @@
 <script setup lang="ts">
 import type { AgentOut } from '~/types/agent'
 
-defineProps<{ agent: AgentOut }>()
+const props = defineProps<{ agent: AgentOut }>()
 defineEmits<{ delete: [id: string] }>()
+
+const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
+
+const modelColor = computed(() => {
+  switch (props.agent.model_preference) {
+    case 'claude-sonnet-4-6': return 'primary'
+    case 'claude-haiku-4-5-20251001': return 'success'
+    default: return 'neutral'
+  }
+})
+
+const successColor = computed(() => {
+  const rate = props.agent.success_rate * 100
+  if (rate >= 80) return 'text-green-600 dark:text-green-400'
+  if (rate >= 50) return 'text-amber-600 dark:text-amber-400'
+  return 'text-muted'
+})
 </script>
 
 <template>
-  <UCard>
-    <div class="flex items-start justify-between gap-3">
+  <div class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700">
+    <!-- Header -->
+    <div class="flex items-start gap-3 p-4 pb-3">
+      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
+        <UIcon
+          name="i-lucide-bot"
+          class="w-4.5 h-4.5 text-primary"
+        />
+      </div>
+
       <div class="flex-1 min-w-0">
-        <div class="flex items-center gap-2 flex-wrap">
-          <h3 class="text-base font-semibold truncate">{{ agent.name }}</h3>
-          <UBadge size="xs" color="neutral" variant="subtle">
+        <NuxtLink
+          :to="`/agents/${agent.id}`"
+          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
+        >
+          {{ agent.name }}
+        </NuxtLink>
+        <div class="flex items-center gap-1.5 mt-1">
+          <UBadge
+            size="xs"
+            :color="modelColor"
+            variant="subtle"
+          >
             {{ MODEL_LABELS[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
-          <UBadge v-if="agent.is_public" size="xs" color="primary" variant="subtle">
+          <UBadge
+            v-if="agent.is_public"
+            size="xs"
+            color="info"
+            variant="subtle"
+          >
             Public
           </UBadge>
         </div>
-        <p v-if="agent.description" class="text-sm text-muted mt-1 line-clamp-2">
-          {{ agent.description }}
-        </p>
       </div>
-      <div class="flex items-center gap-1 shrink-0">
-        <UButton
-          :to="`/agents/${agent.id}`"
-          icon="i-lucide-pencil"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          aria-label="Edit agent"
-        />
-        <UButton
-          icon="i-lucide-trash-2"
-          size="xs"
-          color="error"
-          variant="ghost"
-          aria-label="Delete agent"
-          @click="$emit('delete', agent.id)"
-        />
+
+      <!-- Actions -->
+      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+        <UTooltip arrow text="Edit">
+          <UButton
+            :to="`/agents/${agent.id}`"
+            icon="i-lucide-pencil"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Edit agent"
+          />
+        </UTooltip>
+        <UTooltip arrow text="Delete">
+          <UButton
+            icon="i-lucide-trash-2"
+            size="xs"
+            color="error"
+            variant="ghost"
+            aria-label="Delete agent"
+            @click="$emit('delete', agent.id)"
+          />
+        </UTooltip>
       </div>
     </div>
 
-    <div class="flex items-center gap-4 mt-3 pt-3 border-t border-gray-100 dark:border-gray-800 text-xs text-muted">
-      <span class="flex items-center gap-1">
-        <UIcon name="i-lucide-play" class="w-3.5 h-3.5" />
-        {{ agent.total_runs }} runs
+    <!-- Description -->
+    <p
+      v-if="agent.description"
+      class="text-xs text-muted px-4 pb-3 line-clamp-2"
+    >
+      {{ agent.description }}
+    </p>
+
+    <!-- Tools -->
+    <div
+      v-if="agent.tools.length > 0"
+      class="flex items-center gap-1.5 px-4 pb-3 flex-wrap"
+    >
+      <span
+        v-for="tool in agent.tools.slice(0, 3)"
+        :key="tool"
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
+      >
+        <UIcon
+          name="i-lucide-wrench"
+          class="w-2.5 h-2.5"
+        />
+        {{ TOOL_FILTER_OPTIONS.find(t => t.value === tool)?.label ?? tool }}
       </span>
-      <span class="flex items-center gap-1">
-        <UIcon name="i-lucide-check-circle" class="w-3.5 h-3.5" />
-        {{ Math.round(agent.success_rate * 100) }}% success
-      </span>
-      <span class="flex items-center gap-1">
-        <UIcon name="i-lucide-wrench" class="w-3.5 h-3.5" />
-        {{ agent.tools.length }} tools
-      </span>
+      <UTooltip
+        v-if="agent.tools.length > 3"
+        arrow
+        :text="agent.tools.slice(3).map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t).join(', ')"
+      >
+        <span class="text-[11px] text-muted cursor-default">
+          +{{ agent.tools.length - 3 }}
+        </span>
+      </UTooltip>
     </div>
-  </UCard>
+
+    <!-- Footer stats -->
+    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
+      <UTooltip arrow text="Total runs">
+        <span class="flex items-center gap-1">
+          <UIcon
+            name="i-lucide-play"
+            class="w-3.5 h-3.5"
+          />
+          {{ agent.total_runs }}
+        </span>
+      </UTooltip>
+      <UTooltip arrow text="Success rate">
+        <span
+          class="flex items-center gap-1"
+          :class="successColor"
+        >
+          <UIcon
+            name="i-lucide-check-circle"
+            class="w-3.5 h-3.5"
+          />
+          {{ Math.round(agent.success_rate * 100) }}%
+        </span>
+      </UTooltip>
+      <UTooltip arrow :text="formatDateTime(agent.created_at)">
+        <span class="ml-auto">
+          {{ timeAgo }}
+        </span>
+      </UTooltip>
+    </div>
+  </div>
 </template>

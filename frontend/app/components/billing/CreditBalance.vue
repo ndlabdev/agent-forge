@@ -12,7 +12,7 @@ const { data: balance, refetch, isFetching } = useCreditsQuery()
         {{ balance ?? 0 }}
       </span>
     </div>
-    <UTooltip text="Refresh credits">
+    <UTooltip arrow text="Refresh credits">
       <UButton
         icon="i-lucide-refresh-cw"
         size="xs"
