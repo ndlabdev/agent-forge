@@ -12,6 +12,7 @@ const toggleMutation = useToggleApiKeyMutation()
 const deleteMutation = useDeleteApiKeyMutation()
 
 const apiKeys = computed(() => data.value?.data ?? [])
+const hasActiveKey = computed(() => apiKeys.value.some(k => k.is_active))
 
 const showAddForm = ref(false)
 const newApiKey = ref('')
@@ -73,6 +74,13 @@ async function handleConfirm() {
 function formatDate(dateStr: string) {
   return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
+
+const securityFeatures = [
+  { icon: 'i-lucide-lock-keyhole', title: 'AES-256-GCM', desc: 'Encrypted before storage' },
+  { icon: 'i-lucide-eye-off', title: 'Key masked', desc: 'Only last 4 chars visible' },
+  { icon: 'i-lucide-server-off', title: 'Runtime only', desc: 'Never written to logs' },
+  { icon: 'i-lucide-trash-2', title: 'Full delete', desc: 'Permanently erased on removal' }
+]
 </script>
 
 <template>
@@ -82,79 +90,75 @@ function formatDate(dateStr: string) {
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
+        <template #right>
+          <UButton
+            to="/settings"
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+          >
+            Settings
+          </UButton>
+        </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div class="max-w-2xl space-y-6">
-        <!-- Back link -->
-        <NuxtLink
-          to="/settings"
-          class="inline-flex items-center gap-1.5 text-sm text-muted hover:text-foreground transition-colors"
-        >
-          <UIcon
-            name="i-lucide-arrow-left"
-            class="w-4 h-4"
-          />
-          Back to Settings
-        </NuxtLink>
+      <div class="max-w-3xl space-y-6 sm:space-y-8">
+        <!-- Hero -->
+        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-teal-600 dark:from-emerald-600 dark:to-teal-700 p-6 sm:p-8">
+          <div class="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
+          <div class="absolute bottom-0 left-1/3 w-32 h-32 bg-white/5 rounded-full blur-xl" />
 
-        <!-- Header -->
-        <div>
-          <h1 class="text-xl font-bold">
-            Bring Your Own Key
-          </h1>
-          <p class="text-sm text-muted mt-1">
-            Add your own Anthropic API key to use your account's quota instead of credits.
-            Your key is encrypted with AES-256-GCM and never stored in plain text.
-          </p>
-        </div>
-
-        <!-- How it works -->
-        <div class="flex items-start gap-3 rounded-xl border border-blue-200 dark:border-blue-800/50 bg-blue-50 dark:bg-blue-950/30 p-4">
-          <UIcon
-            name="i-lucide-info"
-            class="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5"
-          />
-          <div class="text-sm text-blue-800 dark:text-blue-300">
-            <p class="font-medium">
-              How it works
-            </p>
-            <ul class="mt-1.5 space-y-1 text-blue-700 dark:text-blue-400">
-              <li>When an active API key is present, agent runs use your key directly.</li>
-              <li>No credits are deducted for runs that use your own key.</li>
-              <li>You can disable or delete your key at any time to switch back to credits.</li>
-            </ul>
+          <div class="relative z-10">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <p class="text-sm font-medium text-white/70">
+                  Bring Your Own Key
+                </p>
+                <p class="text-2xl sm:text-3xl font-bold text-white mt-2">
+                  {{ hasActiveKey ? 'BYOK Active' : 'Using Credits' }}
+                </p>
+                <p class="text-sm text-white/60 mt-1">
+                  {{ hasActiveKey ? 'Agent runs use your own Anthropic API key' : 'Add your key to skip credit deductions' }}
+                </p>
+              </div>
+              <button
+                v-if="!showAddForm"
+                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/90 text-emerald-700 font-semibold text-sm hover:bg-white transition-colors cursor-pointer shrink-0"
+                @click="showAddForm = true"
+              >
+                <UIcon
+                  name="i-lucide-plus"
+                  class="w-4 h-4"
+                />
+                Add Key
+              </button>
+            </div>
           </div>
         </div>
 
-        <!-- Security Notice -->
-        <div class="rounded-xl border border-green-200 dark:border-green-800/50 bg-green-50 dark:bg-green-950/30 p-4">
-          <div class="flex items-center gap-2 mb-3">
-            <UIcon
-              name="i-lucide-shield-check"
-              class="w-5 h-5 text-green-600 dark:text-green-400"
-            />
-            <p class="text-sm font-medium text-green-800 dark:text-green-300">
-              Your key is safe with us
-            </p>
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div
-              v-for="item in [
-                { icon: 'i-lucide-lock-keyhole', text: 'Encrypted with AES-256-GCM before storage — we never store plain text' },
-                { icon: 'i-lucide-eye-off', text: 'Only the last 4 characters are visible — full key is never exposed in the UI or API' },
-                { icon: 'i-lucide-server-off', text: 'Key is decrypted only at runtime in memory — never written to logs or disk' },
-                { icon: 'i-lucide-trash-2', text: 'Delete anytime to permanently remove — the encrypted data is erased from our database' }
-              ]"
-              :key="item.icon"
-              class="flex items-start gap-2.5"
-            >
+        <!-- Security Features -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div
+            v-for="feat in securityFeatures"
+            :key="feat.icon"
+            class="flex flex-col items-center text-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-shadow hover:shadow-md"
+          >
+            <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30">
               <UIcon
-                :name="item.icon"
-                class="w-4 h-4 text-green-600 dark:text-green-400 shrink-0 mt-0.5"
+                :name="feat.icon"
+                class="w-5 h-5 text-emerald-600 dark:text-emerald-400"
               />
-              <span class="text-xs text-green-700 dark:text-green-400 leading-relaxed">{{ item.text }}</span>
+            </div>
+            <div>
+              <p class="text-xs font-semibold">
+                {{ feat.title }}
+              </p>
+              <p class="text-[11px] text-muted leading-tight mt-0.5">
+                {{ feat.desc }}
+              </p>
             </div>
           </div>
         </div>
@@ -164,142 +168,198 @@ function formatDate(dateStr: string) {
           v-if="isLoading"
           class="space-y-3"
         >
-          <USkeleton class="h-20 rounded-xl" />
-          <USkeleton class="h-20 rounded-xl" />
+          <USkeleton class="h-24 rounded-xl" />
+          <USkeleton class="h-24 rounded-xl" />
         </div>
 
         <template v-else>
-          <!-- Existing Keys -->
+          <!-- Add Key Form -->
           <div
-            v-if="apiKeys.length"
-            class="space-y-3"
+            v-if="showAddForm"
+            class="rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/20 p-5 sm:p-6"
           >
-            <div
-              v-for="key in apiKeys"
-              :key="key.id"
-              class="flex items-center justify-between gap-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
-            >
-              <div class="flex items-center gap-3 min-w-0">
-                <div class="flex items-center justify-center w-10 h-10 rounded-lg shrink-0"
-                     :class="key.is_active ? 'bg-green-100 dark:bg-green-900/30' : 'bg-gray-100 dark:bg-gray-800'"
-                >
-                  <UIcon
-                    name="i-lucide-key"
-                    class="w-5 h-5"
-                    :class="key.is_active ? 'text-green-600 dark:text-green-400' : 'text-gray-400 dark:text-gray-500'"
-                  />
-                </div>
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <span class="text-sm font-medium font-mono">
-                      {{ key.key_hint ?? '••••••' }}
-                    </span>
-                    <UBadge
-                      :color="key.is_active ? 'success' : 'neutral'"
-                      variant="subtle"
-                      size="sm"
-                    >
-                      {{ key.is_active ? 'Active' : 'Disabled' }}
-                    </UBadge>
-                  </div>
-                  <p class="text-xs text-muted mt-0.5">
-                    Added {{ formatDate(key.created_at) }}
-                    <template v-if="key.last_used_at">
-                      &middot; Last used {{ formatDate(key.last_used_at) }}
-                    </template>
-                  </p>
-                </div>
+            <div class="flex items-center gap-2.5 mb-4">
+              <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40">
+                <UIcon
+                  name="i-lucide-key-round"
+                  class="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400"
+                />
               </div>
+              <div>
+                <p class="text-sm font-semibold">
+                  Add Anthropic API Key
+                </p>
+                <p class="text-xs text-muted">
+                  Your key is encrypted before storage and never logged.
+                </p>
+              </div>
+            </div>
 
-              <div class="flex items-center gap-1.5 shrink-0">
-                <UTooltip :text="key.is_active ? 'Disable' : 'Enable'">
-                  <UButton
-                    :icon="key.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
-                    size="sm"
-                    variant="ghost"
-                    color="neutral"
-                    @click="openConfirm('toggle', key)"
-                  />
-                </UTooltip>
+            <UInput
+              v-model="newApiKey"
+              type="password"
+              placeholder="sk-ant-api03-..."
+              size="lg"
+              icon="i-lucide-key"
+              class="mb-4"
+            />
 
-                <UTooltip text="Delete">
-                  <UButton
-                    icon="i-lucide-trash-2"
-                    size="sm"
-                    variant="ghost"
-                    color="error"
-                    @click="openConfirm('delete', key)"
-                  />
-                </UTooltip>
+            <div class="flex items-center gap-2">
+              <UButton
+                label="Save Key"
+                icon="i-lucide-shield-check"
+                :loading="createMutation.isPending.value"
+                :disabled="!newApiKey.trim()"
+                @click="handleAdd"
+              />
+              <UButton
+                label="Cancel"
+                variant="ghost"
+                color="neutral"
+                @click="showAddForm = false; newApiKey = ''"
+              />
+            </div>
+          </div>
+
+          <!-- Keys List -->
+          <div v-if="apiKeys.length">
+            <h2 class="text-base font-semibold mb-3 sm:mb-4">
+              Your Keys
+            </h2>
+            <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+              <div
+                v-for="key in apiKeys"
+                :key="key.id"
+                class="flex items-center justify-between gap-4 p-4 sm:p-5"
+              >
+                <div class="flex items-center gap-3.5 min-w-0">
+                  <div
+                    class="flex items-center justify-center w-11 h-11 rounded-xl shrink-0 transition-colors"
+                    :class="key.is_active ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-gray-100 dark:bg-gray-800'"
+                  >
+                    <UIcon
+                      name="i-lucide-key"
+                      class="w-5 h-5 transition-colors"
+                      :class="key.is_active ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400 dark:text-gray-500'"
+                    />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-semibold font-mono tracking-wide">
+                        {{ key.key_hint ?? '••••••' }}
+                      </span>
+                      <UBadge
+                        :color="key.is_active ? 'success' : 'neutral'"
+                        variant="subtle"
+                        size="sm"
+                      >
+                        {{ key.is_active ? 'Active' : 'Disabled' }}
+                      </UBadge>
+                    </div>
+                    <div class="flex items-center gap-1.5 mt-1">
+                      <UIcon
+                        name="i-lucide-calendar"
+                        class="w-3 h-3 text-muted"
+                      />
+                      <span class="text-xs text-muted">
+                        Added {{ formatDate(key.created_at) }}
+                      </span>
+                      <template v-if="key.last_used_at">
+                        <span class="text-xs text-muted">&middot;</span>
+                        <UIcon
+                          name="i-lucide-activity"
+                          class="w-3 h-3 text-muted"
+                        />
+                        <span class="text-xs text-muted">
+                          Used {{ formatDate(key.last_used_at) }}
+                        </span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-1 shrink-0">
+                  <UTooltip :text="key.is_active ? 'Disable' : 'Enable'">
+                    <UButton
+                      :icon="key.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
+                      size="sm"
+                      variant="ghost"
+                      color="neutral"
+                      @click="openConfirm('toggle', key)"
+                    />
+                  </UTooltip>
+
+                  <UTooltip text="Delete">
+                    <UButton
+                      icon="i-lucide-trash-2"
+                      size="sm"
+                      variant="ghost"
+                      color="error"
+                      @click="openConfirm('delete', key)"
+                    />
+                  </UTooltip>
+                </div>
               </div>
             </div>
           </div>
 
           <!-- Empty State -->
           <div
-            v-else-if="!showAddForm"
-            class="text-center py-8 rounded-xl border border-dashed border-gray-300 dark:border-gray-700"
+            v-if="!apiKeys.length && !showAddForm"
+            class="text-center py-12 sm:py-16"
           >
-            <UIcon
-              name="i-lucide-key-round"
-              class="w-10 h-10 text-muted mx-auto"
-            />
-            <p class="text-sm text-muted mt-3">
+            <div class="flex items-center justify-center w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 mx-auto">
+              <UIcon
+                name="i-lucide-key-round"
+                class="w-8 h-8 text-muted"
+              />
+            </div>
+            <p class="text-sm font-medium mt-4">
               No API keys added yet
             </p>
+            <p class="text-xs text-muted mt-1 max-w-xs mx-auto">
+              Add your Anthropic API key to run agents using your own account without spending credits.
+            </p>
             <UButton
-              label="Add API Key"
+              label="Add Your First Key"
               icon="i-lucide-plus"
-              class="mt-4"
+              class="mt-5"
               @click="showAddForm = true"
             />
           </div>
 
-          <!-- Add Key Form -->
-          <div v-if="showAddForm || apiKeys.length">
-            <div
-              v-if="!showAddForm && apiKeys.length"
-              class="pt-2"
-            >
-              <UButton
-                label="Add Another Key"
-                icon="i-lucide-plus"
-                variant="outline"
-                @click="showAddForm = true"
-              />
-            </div>
-
-            <div
-              v-if="showAddForm"
-              class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 space-y-4"
-            >
-              <div>
-                <label class="block text-sm font-medium mb-1.5">Anthropic API Key</label>
-                <UInput
-                  v-model="newApiKey"
-                  type="password"
-                  placeholder="sk-ant-api03-..."
-                  size="lg"
-                  icon="i-lucide-key"
-                />
-                <p class="text-xs text-muted mt-1.5">
-                  Your key is encrypted before storage and never logged or exposed.
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <UButton
-                  label="Save Key"
-                  icon="i-lucide-shield-check"
-                  :loading="createMutation.isPending.value"
-                  :disabled="!newApiKey.trim()"
-                  @click="handleAdd"
-                />
-                <UButton
-                  label="Cancel"
-                  variant="ghost"
-                  color="neutral"
-                  @click="showAddForm = false; newApiKey = ''"
-                />
+          <!-- How it works -->
+          <div
+            v-if="!apiKeys.length || showAddForm"
+            class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5"
+          >
+            <h3 class="text-sm font-semibold mb-3">
+              How it works
+            </h3>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div
+                v-for="(step, i) in [
+                  { icon: 'i-lucide-key-round', title: 'Add your key', desc: 'Paste your Anthropic API key — it\'s encrypted instantly.' },
+                  { icon: 'i-lucide-play', title: 'Run agents', desc: 'Your key is used for API calls. No credits deducted.' },
+                  { icon: 'i-lucide-toggle-right', title: 'Switch anytime', desc: 'Disable or delete to go back to using credits.' }
+                ]"
+                :key="i"
+                class="flex items-start gap-3"
+              >
+                <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 shrink-0">
+                  <UIcon
+                    :name="step.icon"
+                    class="w-4 h-4 text-muted"
+                  />
+                </div>
+                <div>
+                  <p class="text-xs font-semibold">
+                    {{ step.title }}
+                  </p>
+                  <p class="text-xs text-muted leading-relaxed mt-0.5">
+                    {{ step.desc }}
+                  </p>
+                </div>
               </div>
             </div>
           </div>
