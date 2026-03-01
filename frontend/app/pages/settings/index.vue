@@ -25,6 +25,13 @@ const profileFields = computed(() => {
     { label: 'Verification', value: user.value.is_verified ? 'Verified' : 'Not verified', icon: 'i-lucide-shield-check', badgeColor: user.value.is_verified ? 'success' as const : 'warning' as const }
   ]
 })
+
+const quickLinks = [
+  { to: '/settings/profile', label: 'Edit Profile', description: 'Update your display name', icon: 'i-lucide-pencil', iconColor: 'text-primary-600 dark:text-primary-400', bg: 'bg-primary-50 dark:bg-primary-950/30', border: 'border-primary-200/60 dark:border-primary-800/50' },
+  { to: '/settings/security', label: 'Change Password', description: 'Update your password', icon: 'i-lucide-lock', iconColor: 'text-red-600 dark:text-red-400', bg: 'bg-red-50 dark:bg-red-950/30', border: 'border-red-200/60 dark:border-red-800/50' },
+  { to: '/settings/billing', label: 'Billing', description: 'Manage credits & plan', icon: 'i-lucide-credit-card', iconColor: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-950/30', border: 'border-amber-200/60 dark:border-amber-800/50' },
+  { to: '/agents', label: 'My Agents', description: 'View & manage agents', icon: 'i-lucide-bot', iconColor: 'text-blue-600 dark:text-blue-400', bg: 'bg-blue-50 dark:bg-blue-950/30', border: 'border-blue-200/60 dark:border-blue-800/50' }
+]
 </script>
 
 <template>
@@ -204,40 +211,25 @@ const profileFields = computed(() => {
             </h2>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <NuxtLink
-                to="/settings/billing"
-                class="flex items-center gap-3.5 rounded-xl border p-4 transition-all hover:shadow-md bg-amber-50 dark:bg-amber-950/30 border-amber-200/60 dark:border-amber-800/50"
+                v-for="link in quickLinks"
+                :key="link.to"
+                :to="link.to"
+                class="flex items-center gap-3.5 rounded-xl border p-4 transition-all hover:shadow-md"
+                :class="[link.bg, link.border]"
               >
                 <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-sm shrink-0">
                   <UIcon
-                    name="i-lucide-credit-card"
-                    class="w-5 h-5 text-amber-600 dark:text-amber-400"
+                    :name="link.icon"
+                    class="w-5 h-5"
+                    :class="link.iconColor"
                   />
                 </div>
                 <div>
                   <p class="text-sm font-semibold">
-                    Billing
+                    {{ link.label }}
                   </p>
                   <p class="text-xs text-muted">
-                    Manage credits & plan
-                  </p>
-                </div>
-              </NuxtLink>
-              <NuxtLink
-                to="/agents"
-                class="flex items-center gap-3.5 rounded-xl border p-4 transition-all hover:shadow-md bg-blue-50 dark:bg-blue-950/30 border-blue-200/60 dark:border-blue-800/50"
-              >
-                <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-white dark:bg-gray-800 shadow-sm shrink-0">
-                  <UIcon
-                    name="i-lucide-bot"
-                    class="w-5 h-5 text-blue-600 dark:text-blue-400"
-                  />
-                </div>
-                <div>
-                  <p class="text-sm font-semibold">
-                    My Agents
-                  </p>
-                  <p class="text-xs text-muted">
-                    View & manage agents
+                    {{ link.description }}
                   </p>
                 </div>
               </NuxtLink>

@@ -1,8 +1,11 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.database import get_db
 from app.models.user import User
-from app.schemas.user import UserOut
+from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
+from app.utils.security import hash_password, verify_password
 
 router = APIRouter()
 
@@ -13,3 +16,39 @@ async def get_me(current_user: User = Depends(get_current_user)) -> dict:
         "status": "success",
         "data": UserOut.model_validate(current_user).model_dump(),
     }
+
+
+@router.patch("/me")
+async def update_profile(
+    body: UserUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if body.name is not None:
+        current_user.name = body.name
+
+    await db.commit()
+    await db.refresh(current_user)
+
+    return {
+        "status": "success",
+        "data": UserOut.model_validate(current_user).model_dump(),
+    }
+
+
+@router.post("/me/change-password")
+async def change_password(
+    body: ChangePasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if not verify_password(body.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PASSWORD", "message": "Current password is incorrect"},
+        )
+
+    current_user.password_hash = hash_password(body.new_password)
+    await db.commit()
+
+    return {"status": "success", "message": "Password updated"}
