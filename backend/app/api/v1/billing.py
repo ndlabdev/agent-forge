@@ -1,7 +1,7 @@
 import logging
 
 import stripe
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import select, update, func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,9 +41,9 @@ async def create_checkout_session(
         raise HTTPException(status_code=400, detail="Invalid credit pack")
 
     credits, price_cents, label = pack
-    stripe.api_key = settings.STRIPE_SECRET_KEY
 
     session = stripe.checkout.Session.create(
+        api_key=settings.STRIPE_SECRET_KEY,
         mode="payment",
         line_items=[{
             "price_data": {
@@ -72,7 +72,6 @@ async def stripe_webhook(
 
     payload = await request.body()
     sig = request.headers.get("stripe-signature", "")
-    stripe.api_key = settings.STRIPE_SECRET_KEY
 
     try:
         event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
@@ -127,8 +126,8 @@ async def stripe_webhook(
 
 @router.get("/transactions")
 async def get_transactions(
-    page: int = 1,
-    limit: int = 20,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:

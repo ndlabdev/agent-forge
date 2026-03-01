@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import select, update
+from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
@@ -48,8 +48,14 @@ def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Await
     return emit
 
 
-@celery_app.task(name="run_agent")
-def run_agent_task(run_id: str) -> None:
+@celery_app.task(
+    name="run_agent",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def run_agent_task(self, run_id: str) -> None:
     asyncio.run(_execute(run_id))
 
 
@@ -167,7 +173,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
 
-            _update_agent_stats(agent, success=True)
+            await _update_agent_stats(db, agent.id, success=True)
 
             # Store run as long-term memory (ChromaDB + PostgreSQL audit)
             embedding_id = await memory.store(agent.id, run.id, run.task, result_text)
@@ -186,7 +192,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.error_message = "Task exceeded time limit"
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            _update_agent_stats(agent, success=False)
+            await _update_agent_stats(db, agent.id, success=False)
             await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
 
         except Exception as exc:
@@ -194,23 +200,29 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.error_message = str(exc)[:500]
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            _update_agent_stats(agent, success=False)
+            await _update_agent_stats(db, agent.id, success=False)
             await emit("done", {"status": "error", "result": str(exc)[:500]})
 
         await db.commit()
 
 
-def _update_agent_stats(agent: Agent, success: bool) -> None:
-    """Update total_runs and success_rate.
-
-    Reconstructs success_count from the stored rate to avoid a separate DB column.
-    Floating-point drift is bounded by `round(..., 2)` and acceptable for stats display.
-    """
-    prev_runs = agent.total_runs
-    agent.total_runs = prev_runs + 1
-    prev_successes = round(agent.success_rate * prev_runs / 100)
-    new_successes = prev_successes + (1 if success else 0)
-    agent.success_rate = round(new_successes / agent.total_runs * 100, 2)
+async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) -> None:
+    """Atomically update total_runs and success_rate using SQL expressions."""
+    success_increment = 1 if success else 0
+    await db.execute(
+        update(Agent)
+        .where(Agent.id == agent_id)
+        .values(
+            total_runs=Agent.total_runs + 1,
+            success_rate=case(
+                (Agent.total_runs == 0, 100.0 * success_increment),
+                else_=(
+                    (Agent.success_rate * Agent.total_runs / 100 + success_increment)
+                    / (Agent.total_runs + 1) * 100
+                ),
+            ),
+        )
+    )
 
 
 async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:

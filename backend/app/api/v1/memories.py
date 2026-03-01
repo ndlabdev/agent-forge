@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
-from app.core.memory import _get_client, _collection_name
+from app.core.memory import get_chroma_client, collection_name
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.user import User
@@ -93,8 +93,8 @@ async def delete_memory(
 
         def _delete_from_chroma():
             try:
-                client = _get_client()
-                col = client.get_collection(_collection_name(agent_id))
+                client = get_chroma_client()
+                col = client.get_collection(collection_name(agent_id))
                 col.delete(ids=[mem.embedding_id])
             except Exception:
                 pass  # ChromaDB failure is non-fatal
@@ -121,8 +121,8 @@ async def clear_all_memories(
 
     def _delete_collection():
         try:
-            client = _get_client()
-            client.delete_collection(_collection_name(agent_id))
+            client = get_chroma_client()
+            client.delete_collection(collection_name(agent_id))
         except Exception:
             pass
 

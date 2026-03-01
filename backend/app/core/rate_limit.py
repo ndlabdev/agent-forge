@@ -1,8 +1,11 @@
 from fastapi import Depends, HTTPException, Request, status
 
 from app.api.deps import get_current_user
+from app.config import get_settings
 from app.core.redis_client import get_redis
 from app.models.user import User
+
+settings = get_settings()
 
 # Atomic INCR + conditional EXPIRE via Lua — prevents permanent-ban if app crashes
 # between INCR and EXPIRE
@@ -16,11 +19,13 @@ return count
 
 
 def _get_client_ip(request: Request) -> str:
-    """Return real client IP, respecting X-Forwarded-For set by nginx/proxy."""
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host
+    """Return real client IP. Only trusts X-Forwarded-For from configured proxies."""
+    client_ip = request.client.host if request.client else "unknown"
+    if client_ip in settings.TRUSTED_PROXIES:
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return client_ip
 
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:

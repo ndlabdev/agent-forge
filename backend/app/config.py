@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
+    TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
 
     class Config:
         env_file = ("../.env", ".env")  # project root (local) hoặc workdir (Docker)

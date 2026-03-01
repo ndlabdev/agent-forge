@@ -24,7 +24,7 @@ class Memory:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _get_client():
+def get_chroma_client():
     global _chroma_client
     if _chroma_client is None:
         _chroma_client = chromadb.HttpClient(
@@ -34,7 +34,7 @@ def _get_client():
     return _chroma_client
 
 
-def _collection_name(agent_id: str) -> str:
+def collection_name(agent_id: str) -> str:
     # ChromaDB collection names: 3-63 chars, alphanumeric + underscore/hyphen
     return f"{_COLLECTION_PREFIX}{agent_id.replace('-', '_')}"
 
@@ -46,8 +46,8 @@ async def recall(agent_id: str, query: str, n: int = _MAX_RECALL) -> list[Memory
     """
     def _query() -> list[Memory]:
         try:
-            client = _get_client()
-            col_name = _collection_name(agent_id)
+            client = get_chroma_client()
+            col_name = collection_name(agent_id)
 
             try:
                 col = client.get_collection(col_name)
@@ -93,8 +93,8 @@ async def store(agent_id: str, run_id: str, task: str, result: str) -> str | Non
 
     def _store() -> str | None:
         try:
-            client = _get_client()
-            col = client.get_or_create_collection(_collection_name(agent_id))
+            client = get_chroma_client()
+            col = client.get_or_create_collection(collection_name(agent_id))
             col.add(
                 documents=[content],
                 ids=[run_id],

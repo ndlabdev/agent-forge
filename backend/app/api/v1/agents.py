@@ -1,6 +1,3 @@
-import base64
-from datetime import datetime
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
@@ -10,6 +7,7 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
+from app.utils.pagination import encode_cursor, decode_cursor
 
 router = APIRouter()
 
@@ -19,23 +17,6 @@ def _agent_response(agent: Agent) -> dict:
         "status": "success",
         "data": AgentOut.model_validate(agent).model_dump(),
     }
-
-
-def _encode_cursor(created_at: datetime, record_id: str) -> str:
-    raw = f"{created_at.isoformat()}|{record_id}"
-    return base64.b64encode(raw.encode()).decode()
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, str]:
-    try:
-        raw = base64.b64decode(cursor.encode()).decode()
-        ts_str, record_id = raw.split("|", 1)
-        return datetime.fromisoformat(ts_str), record_id
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "INVALID_CURSOR", "message": "Invalid pagination cursor"},
-        )
 
 
 @router.get("")
@@ -65,7 +46,7 @@ async def list_agents(
         query = query.where(Agent.tools.contains([tool]))
 
     if cursor:
-        cursor_ts, cursor_id = _decode_cursor(cursor)
+        cursor_ts, cursor_id = decode_cursor(cursor)
         query = query.where(
             or_(
                 Agent.created_at < cursor_ts,
@@ -88,7 +69,7 @@ async def list_agents(
 
     has_more = len(agents) > limit
     items = agents[:limit]
-    next_cursor = _encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
 
     return {
         "status": "success",

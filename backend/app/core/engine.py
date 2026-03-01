@@ -152,7 +152,7 @@ class AgentEngine:
 
                 # Model hit token limit mid-response → ask it to continue
                 if response.stop_reason == "max_tokens":
-                    messages.append({"role": "assistant", "content": text_content})
+                    messages.append({"role": "assistant", "content": response.content})
                     messages.append({"role": "user", "content": "Continue."})
                     continue
 

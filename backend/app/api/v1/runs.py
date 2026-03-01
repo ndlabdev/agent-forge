@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import json
 import logging
 from datetime import datetime
@@ -16,7 +15,9 @@ from app.core.redis_client import get_redis
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
+from app.models.user_api_key import UserApiKey
 from app.schemas.run import RunCreate, RunOut
+from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.workers.tasks import run_agent_task
 
@@ -26,28 +27,10 @@ agents_router = APIRouter()
 runs_router = APIRouter()
 
 
-
 def _run_response(run: Run, agent_name: str | None = None) -> dict:
     data = RunOut.model_validate(run).model_dump()
     data["agent_name"] = agent_name
     return {"status": "success", "data": data}
-
-
-def _encode_cursor(created_at: datetime, record_id: str) -> str:
-    raw = f"{created_at.isoformat()}|{record_id}"
-    return base64.b64encode(raw.encode()).decode()
-
-
-def _decode_cursor(cursor: str) -> tuple[datetime, str]:
-    try:
-        raw = base64.b64decode(cursor.encode()).decode()
-        ts_str, record_id = raw.split("|", 1)
-        return datetime.fromisoformat(ts_str), record_id
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "INVALID_CURSOR", "message": "Invalid pagination cursor"},
-        )
 
 
 @agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED)
@@ -74,7 +57,18 @@ async def create_run(
     model = select_model(current_user.tier, agent.model_preference, body.task)
     credit_cost = get_credit_cost(model)
 
-    if current_user.credits < credit_cost:
+    # Check if user has an active BYOK key (skip credit check if so)
+    byok_result = await db.execute(
+        select(UserApiKey.id).where(
+            UserApiKey.user_id == current_user.id,
+            UserApiKey.provider == "anthropic",
+            UserApiKey.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    has_byok = byok_result.scalar_one_or_none() is not None
+
+    # Fast-fail credit check — the real atomic deduction happens in tasks.py
+    if not has_byok and current_user.credits < credit_cost:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need {credit_cost} credits for this run ({model})"},
@@ -134,12 +128,18 @@ async def list_runs(
         try:
             shared_filters.append(Run.created_at >= datetime.fromisoformat(date_from))
         except ValueError:
-            pass
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_DATE", "message": "Invalid date_from format. Use ISO 8601."},
+            )
     if date_to:
         try:
             shared_filters.append(Run.created_at <= datetime.fromisoformat(date_to))
         except ValueError:
-            pass
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_DATE", "message": "Invalid date_to format. Use ISO 8601."},
+            )
 
     # Status counts query
     counts_query = (
@@ -151,6 +151,14 @@ async def list_runs(
         counts_query = counts_query.where(f)
     counts_result = await db.execute(counts_query)
     counts = {row.status: row.count for row in counts_result.all()}
+
+    # Total count
+    total_query = select(func.count()).select_from(Run).where(base_filter)
+    for f in shared_filters:
+        total_query = total_query.where(f)
+    if run_status:
+        total_query = total_query.where(Run.status == run_status)
+    total = (await db.execute(total_query)).scalar() or 0
 
     # Main query
     query = (
@@ -168,7 +176,7 @@ async def list_runs(
         query = query.where(Run.status == run_status)
 
     if cursor:
-        cursor_ts, cursor_id = _decode_cursor(cursor)
+        cursor_ts, cursor_id = decode_cursor(cursor)
         query = query.where(
             or_(
                 Run.created_at < cursor_ts,
@@ -181,7 +189,7 @@ async def list_runs(
 
     has_more = len(rows) > limit
     items = rows[:limit]
-    next_cursor = _encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more else None
+    next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more else None
 
     data = []
     for run, agent_name in items:
@@ -194,6 +202,7 @@ async def list_runs(
         "data": data,
         "meta": {
             "next_cursor": next_cursor,
+            "total": total,
             "counts": counts,
         },
     }

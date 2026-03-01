@@ -63,13 +63,19 @@ class HttpRequestTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
-        await check_ssrf(url)
+        resolved_ip = await check_ssrf(url)
 
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as client:
+        # Connect to the pre-resolved IP to prevent DNS rebinding attacks.
+        # Replace hostname with resolved IP in URL and set Host header explicitly.
+        safe_url = parsed._replace(netloc=f"{resolved_ip}:{parsed.port}" if parsed.port else resolved_ip).geturl()
+        req_headers = dict(headers or {})
+        req_headers.setdefault("Host", parsed.hostname)
+
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
             resp = await client.request(
                 method=method,
-                url=url,
-                headers=headers,
+                url=safe_url,
+                headers=req_headers,
                 json=body,
                 params=params,
             )

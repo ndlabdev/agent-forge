@@ -89,11 +89,13 @@ async def call_llm(
     max_tokens: int = 4096,
     api_key: str | None = None,
 ) -> anthropic.types.Message:
-    """Call Anthropic API with Redis caching (TTL 1h). Falls back to live call on cache error."""
-    cache_key = _cache_key(model, system_prompt, messages, tools)
+    """Call Anthropic API with Redis caching for simple (non-tool) calls."""
+    # Only cache non-BYOK, non-tool calls — tool-use responses contain unique
+    # tool_use_ids that must not be reused across different conversations
+    use_cache = not api_key and not tools
+    cache_key = _cache_key(model, system_prompt, messages, tools) if use_cache else ""
 
-    # Skip cache for BYOK requests (user-specific keys shouldn't share cache)
-    if not api_key:
+    if use_cache:
         try:
             redis = await get_redis()
             cached = await redis.get(cache_key)
@@ -116,7 +118,7 @@ async def call_llm(
     client = anthropic.AsyncAnthropic(api_key=api_key) if api_key else _get_client()
     response = await client.messages.create(**kwargs)
 
-    if not api_key:
+    if use_cache:
         try:
             redis = await get_redis()
             await redis.setex(cache_key, LLM_CACHE_TTL, json.dumps(response.model_dump()))

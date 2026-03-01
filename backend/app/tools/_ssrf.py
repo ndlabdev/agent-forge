@@ -4,11 +4,12 @@ import socket
 from urllib.parse import urlparse
 
 
-async def check_ssrf(url: str) -> None:
-    """Raise ValueError if URL resolves to a private or internal IP address.
+async def check_ssrf(url: str) -> str:
+    """Validate URL against SSRF and return a safe resolved IP address.
 
-    Protects against SSRF attacks where an agent could be used to probe
-    internal infrastructure (metadata services, databases, Redis, etc.).
+    Returns the first safe IP so callers can connect directly to it,
+    preventing DNS rebinding attacks where a second resolution could
+    return a different (private) IP.
     """
     parsed = urlparse(url)
     hostname = parsed.hostname
@@ -38,3 +39,8 @@ async def check_ssrf(url: str) -> None:
             raise ValueError(
                 f"Blocked: '{hostname}' resolves to a private/internal address ({ip})"
             )
+
+        # Return first safe IP to prevent DNS rebinding
+        return addr
+
+    raise ValueError(f"No valid addresses found for '{hostname}'")
