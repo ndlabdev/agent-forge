@@ -75,6 +75,13 @@ const groups = computed(() => [{
           class="bg-transparent ring-default"
         />
 
+        <div
+          v-if="!collapsed"
+          class="px-3 py-2"
+        >
+          <BillingCreditBalance />
+        </div>
+
         <UNavigationMenu
           :collapsed="collapsed"
           :items="links[0]"

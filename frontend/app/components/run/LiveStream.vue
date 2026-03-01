@@ -28,7 +28,7 @@ watch(events, async () => {
 
     <div
       ref="containerRef"
-      class="max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 p-4"
+      class="max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3 sm:p-4"
     >
       <RunTimeline :events="events" />
       <p v-if="events.length === 0" class="text-sm text-muted italic">

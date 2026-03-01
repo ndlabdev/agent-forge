@@ -63,7 +63,7 @@ const stats = computed(() => [
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <BillingCreditBalance />
+          <BillingCreditBalance compact />
           <UColorModeButton
             size="sm"
             variant="ghost"
@@ -74,9 +74,9 @@ const stats = computed(() => [
     </template>
 
     <template #body>
-      <div class="space-y-8">
+      <div class="space-y-6 sm:space-y-8">
         <!-- Hero greeting -->
-        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-primary-500 to-primary-700 dark:from-primary-800 dark:to-primary-950 p-8 text-white">
+        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-primary-500 to-primary-700 dark:from-primary-800 dark:to-primary-950 p-6 sm:p-8 text-white">
           <div class="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
           <div class="absolute bottom-0 left-1/3 w-32 h-32 bg-white/5 rounded-full blur-xl" />
 
@@ -96,7 +96,7 @@ const stats = computed(() => [
         <DashboardStatsGrid :stats="stats" />
 
         <!-- Two-column layout -->
-        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
           <div class="lg:col-span-2">
             <DashboardRecentRuns
               :runs="recentRuns"

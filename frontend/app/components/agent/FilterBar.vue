@@ -31,12 +31,12 @@ function clear() {
 
 <template>
   <div class="flex flex-col gap-4">
-    <div class="flex items-center gap-3 flex-wrap">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_auto_auto_auto_auto] gap-3 items-center">
       <UInput
         v-model="searchInput"
         placeholder="Search agents..."
         icon="i-lucide-search"
-        class="w-56"
+        class="w-full"
       />
 
       <USelect
@@ -45,7 +45,7 @@ function clear() {
         value-key="value"
         placeholder="All models"
         icon="i-lucide-cpu"
-        class="w-36"
+        class="w-full"
         @update:model-value="updateFilter('model', $event)"
       />
 
@@ -55,7 +55,7 @@ function clear() {
         value-key="value"
         placeholder="All tools"
         icon="i-lucide-wrench"
-        class="w-40"
+        class="w-full"
         @update:model-value="updateFilter('tool', $event)"
       />
 
@@ -65,12 +65,13 @@ function clear() {
         color="neutral"
         size="sm"
         icon="i-lucide-x"
+        class="w-fit"
         @click="clear"
       >
         Clear filters
       </UButton>
 
-      <span class="text-sm text-muted ml-auto">
+      <span class="text-sm text-muted sm:ml-auto">
         {{ total }} agent{{ total !== 1 ? 's' : '' }}
       </span>
     </div>

@@ -27,6 +27,31 @@ HAIKU = "claude-haiku-4-5-20251001"
 SONNET = "claude-sonnet-4-6"
 OPUS = "claude-opus-4-6"
 
+# Credit cost per model (pre-deducted before run starts)
+MODEL_CREDIT_COST: dict[str, int] = {
+    HAIKU: 1,
+    SONNET: 3,
+    OPUS: 15,
+}
+
+# Concurrent run limits per tier
+TIER_CONCURRENT_LIMITS: dict[str, int] = {
+    "free": 3,
+    "pro": 10,
+    "business": 100,  # effectively unlimited
+}
+
+
+def get_credit_cost(model: str) -> int:
+    """Return credit cost for a model. Defaults to 1 for unknown models."""
+    return MODEL_CREDIT_COST.get(model, 1)
+
+
+def get_concurrent_limit(tier: str) -> int:
+    """Return max concurrent runs for a tier."""
+    return TIER_CONCURRENT_LIMITS.get(tier, 3)
+
+
 # Heuristic thresholds
 _COMPLEX_KEYWORDS = {"analyze", "research", "compare", "summarize", "write", "generate", "create"}
 _COMPLEX_TASK_LEN = 500  # chars

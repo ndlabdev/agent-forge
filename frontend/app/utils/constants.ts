@@ -1,8 +1,8 @@
 export const MODEL_OPTIONS = [
   { label: 'Auto (smart router)', value: 'auto' },
-  { label: 'Claude Haiku 4.5 (fastest, $1/$5)', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Claude Sonnet 4.6 (fast, $3/$15)', value: 'claude-sonnet-4-6' },
-  { label: 'Claude Opus 4.6 (smartest, $5/$25)', value: 'claude-opus-4-6' }
+  { label: 'Claude Haiku 4.5 (fastest, 1 credit)', value: 'claude-haiku-4-5-20251001' },
+  { label: 'Claude Sonnet 4.6 (balanced, 3 credits)', value: 'claude-sonnet-4-6' },
+  { label: 'Claude Opus 4.6 (smartest, 15 credits)', value: 'claude-opus-4-6' }
 ]
 
 export const MODEL_LABELS: Record<string, string> = {

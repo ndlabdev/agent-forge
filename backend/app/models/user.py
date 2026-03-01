@@ -17,7 +17,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str | None] = mapped_column(String(100))
     tier: Mapped[str] = mapped_column(String(20), default="free")
-    credits: Mapped[int] = mapped_column(Integer, default=50)
+    credits: Mapped[int] = mapped_column(Integer, default=100)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

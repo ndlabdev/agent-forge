@@ -81,32 +81,37 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
-        # Deduct credit atomically — WHERE credits >= 1 prevents race conditions
+        # Determine model and credit cost before deducting
+        from app.core.llm_router import select_model, get_credit_cost
+        model = select_model(user.tier, agent.model_preference, run.task)
+        credit_cost = get_credit_cost(model)
+
+        # Deduct credits atomically — WHERE credits >= cost prevents race conditions
         updated = await db.execute(
             update(User)
-            .where(User.id == user.id, User.credits >= 1)
-            .values(credits=User.credits - 1)
+            .where(User.id == user.id, User.credits >= credit_cost)
+            .values(credits=User.credits - credit_cost)
             .returning(User.credits)
         )
         await db.commit()
 
         row = updated.fetchone()
         if row is None:
-            await _fail(db, run, "INSUFFICIENT_CREDITS", "Not enough credits")
+            await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
             await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
             return
 
-        balance_after = row[0]  # credits value after deduction
+        balance_after = row[0]
 
         # Audit trail
         db.add(CreditTransaction(
             user_id=user.id,
             type="deduction",
-            amount=-1,
+            amount=-credit_cost,
             balance_after=balance_after,
-            description=f"Agent run: {agent.name}",
+            description=f"Agent run: {agent.name} ({model})",
             run_id=run.id,
-            reference_id=run.id,  # idempotency key — one transaction per run
+            reference_id=run.id,
         ))
         await db.commit()
 
@@ -129,7 +134,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 emit=emit,
             )
 
-            credits_used = max(1, round(total_cost * 100))  # 1 credit ≈ $0.01
+            credits_used = credit_cost
 
             run.status = "success"
             run.result = result_text

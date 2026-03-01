@@ -57,14 +57,14 @@ function clear() {
     </div>
 
     <!-- Advanced filters -->
-    <div class="flex items-center gap-3 flex-wrap">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
       <USelect
         :model-value="filters.agent"
         :items="agentItems"
         value-key="value"
         placeholder="All agents"
         icon="i-lucide-bot"
-        class="w-48"
+        class="w-full"
         @update:model-value="updateFilter('agent', $event)"
       />
 
@@ -74,7 +74,7 @@ function clear() {
         value-key="value"
         placeholder="All models"
         icon="i-lucide-cpu"
-        class="w-40"
+        class="w-full"
         @update:model-value="updateFilter('model', $event)"
       />
 
@@ -84,7 +84,7 @@ function clear() {
         value-key="value"
         placeholder="All time"
         icon="i-lucide-calendar"
-        class="w-40"
+        class="w-full"
         @update:model-value="updateFilter('datePreset', $event)"
       />
 
@@ -94,6 +94,7 @@ function clear() {
         color="neutral"
         size="sm"
         icon="i-lucide-x"
+        class="w-fit"
         @click="clear"
       >
         Clear filters

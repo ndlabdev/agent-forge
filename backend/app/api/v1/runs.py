@@ -25,7 +25,6 @@ logger = logging.getLogger(__name__)
 agents_router = APIRouter()
 runs_router = APIRouter()
 
-MAX_CONCURRENT_RUNS = 3
 
 
 def _run_response(run: Run, agent_name: str | None = None) -> dict:
@@ -71,23 +70,28 @@ async def create_run(
             detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
 
-    if current_user.credits < 1:
+    from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit
+    model = select_model(current_user.tier, agent.model_preference, body.task)
+    credit_cost = get_credit_cost(model)
+
+    if current_user.credits < credit_cost:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={"code": "INSUFFICIENT_CREDITS", "message": "Not enough credits to run agent"},
+            detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need {credit_cost} credits for this run ({model})"},
         )
 
+    concurrent_limit = get_concurrent_limit(current_user.tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
             and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
         )
     )
-    if active_count_result.scalar() >= MAX_CONCURRENT_RUNS:
+    if active_count_result.scalar() >= concurrent_limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "code": "CONCURRENT_LIMIT_EXCEEDED",
-                "message": f"Maximum {MAX_CONCURRENT_RUNS} concurrent runs allowed",
+                "message": f"Maximum {concurrent_limit} concurrent runs allowed on {current_user.tier} plan",
             },
         )
 
