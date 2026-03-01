@@ -22,6 +22,9 @@ export const queryKeys = {
   analytics: {
     overview: (period: number) => ['analytics', 'overview', period] as const
   },
+  memories: {
+    byAgent: (agentId: string, page: number) => ['memories', agentId, page] as const
+  },
   billing: {
     transactions: (page: number) => ['billing', 'transactions', page] as const
   }

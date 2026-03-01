@@ -109,6 +109,11 @@ async function onRun() {
               Run Agent
             </UButton>
           </div>
+
+          <USeparator />
+
+          <!-- Agent Memory -->
+          <AgentMemoriesList :agent-id="agentId" />
         </template>
       </div>
     </template>
