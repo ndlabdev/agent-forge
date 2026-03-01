@@ -11,21 +11,23 @@ description: API endpoints, response format, authentication flow, and route conv
 
 ## Implemented Endpoints
 
-### Auth
+### Auth (`app/api/v1/auth.py`)
 ```
 POST /api/v1/auth/register      → 201 { access_token, refresh_token }
 POST /api/v1/auth/login         → 200 { access_token, refresh_token }
 POST /api/v1/auth/refresh       → 200 { access_token, refresh_token }
+POST /api/v1/auth/logout        → 200 { message }
 ```
 - Refresh token also set as HttpOnly cookie on `register` and `login`
 - `/refresh` reads token from cookie first, falls back to `refresh_token` in body
+- `/logout` revokes refresh token + clears cookie
 
-### Users
+### Users (`app/api/v1/users.py`)
 ```
 GET  /api/v1/users/me           → 200 { id, email, name, tier, credits, is_verified, created_at }
 ```
 
-### Agents
+### Agents (`app/api/v1/agents.py`)
 ```
 GET    /api/v1/agents           → 200 { data: [...], meta: { next_cursor } }
 POST   /api/v1/agents           → 201 { data: AgentOut }
@@ -33,14 +35,29 @@ GET    /api/v1/agents/{id}      → 200 { data: AgentOut }
 PUT    /api/v1/agents/{id}      → 200 { data: AgentOut }
 DELETE /api/v1/agents/{id}      → 204
 ```
+- Filters: `search`, `model`, `tool` query params
+- Cursor-based pagination
 
-### Runs
+### Runs (`app/api/v1/runs.py`)
 ```
 POST   /api/v1/agents/{id}/run  → 201 { data: RunOut }
-GET    /api/v1/runs             → 200 { data: [...], meta: { next_cursor } }
+GET    /api/v1/runs             → 200 { data: [...], meta: { next_cursor, counts } }
 GET    /api/v1/runs/{id}        → 200 { data: RunOut }
 WS     /api/v1/runs/{id}/ws?token=<access_token>   → WebSocket stream
 ```
+- Filters: `status`, `agent_id`, `model`, `date_from`, `date_to`
+- Run creation validates: credit balance, concurrent limit per tier, model selection
+- `meta.counts` returns status distribution for filter badges
+
+### Billing (`app/api/v1/billing.py`)
+```
+POST   /api/v1/billing/checkout      → 200 { data: { url } }
+POST   /api/v1/billing/webhook       → 200 { received: true }
+GET    /api/v1/billing/transactions   → 200 { data: [...], meta: { total, page, limit } }
+```
+- `/checkout` creates Stripe Checkout Session for credit packs (100/$5, 500/$22, 1500/$55)
+- `/webhook` receives Stripe events, verifies signature, adds credits (idempotent via `reference_id`)
+- `/transactions` returns paginated credit history (offset-based, not cursor)
 
 ### WebSocket Events (`/runs/{id}/ws`)
 Token passed as query param (browsers cannot send custom headers in WS).
@@ -77,14 +94,17 @@ If run is already complete when client connects → `done` event sent immediatel
 - Access Token: 15 min expiry
 - Refresh Token: 7 days expiry, rotated on every use
 - WebSocket: `?token=<access_token>` query param (no custom headers in WS)
+- Dependency: `Depends(get_current_user)` from `app/api/deps.py`
 
 ## Pagination
-Cursor-based (never offset):
+Cursor-based (never offset) for list endpoints:
 ```
 GET /api/v1/agents?limit=20&cursor=<opaque_base64>
 → { "data": [...], "meta": { "next_cursor": "..." } }
 ```
 `next_cursor` is `null` when no more pages.
+
+Exception: `/billing/transactions` uses offset pagination (page + limit).
 
 ## Rate Limits
 | Endpoint | Limit |
@@ -106,5 +126,5 @@ GET /api/v1/agents?limit=20&cursor=<opaque_base64>
 | `AGENT_NOT_FOUND` | 404 | Agent not found or not owned by user |
 | `RUN_NOT_FOUND` | 404 | Run not found or not owned by user |
 | `INSUFFICIENT_CREDITS` | 402 | Not enough credits to run |
-| `CONCURRENT_LIMIT_EXCEEDED` | 429 | Max 3 active runs at a time |
+| `CONCURRENT_LIMIT_EXCEEDED` | 429 | Max concurrent runs reached for tier |
 | `RATE_LIMIT_EXCEEDED` | 429 | Too many requests |
