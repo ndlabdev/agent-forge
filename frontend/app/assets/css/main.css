@@ -1,2 +1,57 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/* ── nuxt-charts / unovis tooltip theming ────────────────────────── */
+:root {
+  /* Tooltip container */
+  --vis-tooltip-background-color: white !important;
+  --vis-tooltip-border-radius: 12px !important;
+  --vis-tooltip-box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.12), 0 2px 6px -2px rgba(0, 0, 0, 0.06) !important;
+  --vis-tooltip-padding: 0 !important;
+  --vis-tooltip-border-color: rgba(0, 0, 0, 0.08) !important;
+
+  /* Tooltip title */
+  --vis-tooltip-title-color: #111827 !important;
+  --vis-tooltip-title-font-size: 0.8125rem !important;
+  --vis-tooltip-title-font-weight: 600 !important;
+  --vis-tooltip-title-padding: 0.625rem 0.75rem 0.5rem !important;
+  --vis-tooltip-title-border-bottom: 1px solid #f3f4f6 !important;
+  --vis-tooltip-title-text-transform: none !important;
+
+  /* Tooltip content (grid of dots + labels + values) */
+  --vis-tooltip-content-padding: 0.375rem 0.75rem 0.625rem !important;
+  --vis-tooltip-content-gap: 0.375rem 0.625rem !important;
+
+  /* Labels + values */
+  --vis-tooltip-label-color: #6b7280 !important;
+  --vis-tooltip-label-font-size: 0.8125rem !important;
+  --vis-tooltip-label-font-weight: 400 !important;
+  --vis-tooltip-value-color: #111827 !important;
+  --vis-tooltip-value-font-size: 0.8125rem !important;
+  --vis-tooltip-value-font-weight: 700 !important;
+
+  /* Dot */
+  --vis-tooltip-dot-border-radius: 50% !important;
+}
+
+.dark {
+  --vis-tooltip-background-color: #1f2937 !important;
+  --vis-tooltip-border-color: rgba(255, 255, 255, 0.08) !important;
+  --vis-tooltip-box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.3) !important;
+
+  --vis-tooltip-title-color: #f9fafb !important;
+  --vis-tooltip-title-border-bottom: 1px solid #374151 !important;
+
+  --vis-tooltip-label-color: #9ca3af !important;
+  --vis-tooltip-value-color: #f9fafb !important;
+}
+
+/* ── nuxt-charts / unovis color palette ──────────────────────────── */
+:root {
+  --vis-color0: #818cf8 !important;
+  --vis-color1: #34d399 !important;
+  --vis-color2: #f87171 !important;
+  --vis-color3: #fbbf24 !important;
+  --vis-color4: #60a5fa !important;
+  --vis-color5: #c084fc !important;
+}
