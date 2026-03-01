@@ -19,6 +19,9 @@ export const queryKeys = {
   apiKeys: {
     all: ['api-keys'] as const
   },
+  analytics: {
+    overview: (period: number) => ['analytics', 'overview', period] as const
+  },
   billing: {
     transactions: (page: number) => ['billing', 'transactions', page] as const
   }

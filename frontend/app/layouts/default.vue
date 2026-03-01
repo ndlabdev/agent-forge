@@ -24,6 +24,13 @@ const links = [[{
   onSelect: () => {
     open.value = false
   }
+}, {
+  label: 'Analytics',
+  icon: 'i-lucide-bar-chart-2',
+  to: '/analytics',
+  onSelect: () => {
+    open.value = false
+  }
 }], [{
   label: 'Settings',
   icon: 'i-lucide-settings',

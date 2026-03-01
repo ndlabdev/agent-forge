@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useAgentsQuery } from '~/queries/useAgents'
+import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useRunsQuery } from '~/queries/useRuns'
 import { useUserQuery } from '~/queries/useUser'
@@ -11,10 +12,12 @@ const user = computed(() => userData.value?.data)
 const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
 const { data: runsData, isLoading: runsLoading } = useRunsQuery()
 const { data: credits } = useCreditsQuery()
+const { data: analyticsData } = useAnalyticsOverviewQuery(30)
 
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 const recentRuns = computed(() => runs.value.slice(0, 5))
+const analyticsOverview = computed(() => analyticsData.value?.data)
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -33,14 +36,14 @@ const stats = computed(() => [
   },
   {
     label: 'Agents',
-    value: agents.value.length,
+    value: agentsData.value?.pages[0]?.meta?.total ?? 0,
     icon: 'i-lucide-bot',
     iconBg: 'bg-blue-100 dark:bg-blue-900/30',
     iconColor: 'text-blue-600 dark:text-blue-400'
   },
   {
     label: 'Total Runs',
-    value: runs.value.length,
+    value: analyticsOverview.value?.total_runs ?? 0,
     icon: 'i-lucide-play-circle',
     iconBg: 'bg-green-100 dark:bg-green-900/30',
     iconColor: 'text-green-600 dark:text-green-400'
