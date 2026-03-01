@@ -3,16 +3,7 @@ import type { RunOut } from '~/types/run'
 
 const props = defineProps<{ run: RunOut }>()
 
-const statusIndicator = computed(() => {
-  switch (props.run.status) {
-    case 'success': return { color: 'bg-green-500', ring: 'ring-green-500/20' }
-    case 'error': return { color: 'bg-red-500', ring: 'ring-red-500/20' }
-    case 'running': return { color: 'bg-blue-500', ring: 'ring-blue-500/20' }
-    case 'pending': return { color: 'bg-gray-400', ring: 'ring-gray-400/20' }
-    case 'timeout': return { color: 'bg-amber-500', ring: 'ring-amber-500/20' }
-    default: return { color: 'bg-gray-400', ring: 'ring-gray-400/20' }
-  }
-})
+const statusIndicator = computed(() => getStatusIndicator(props.run.status))
 
 const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
 </script>
@@ -40,7 +31,10 @@ const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
           v-if="run.agent_name"
           class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 font-medium"
         >
-          <UIcon name="i-lucide-bot" class="w-3 h-3" />
+          <UIcon
+            name="i-lucide-bot"
+            class="w-3 h-3"
+          />
           {{ run.agent_name }}
         </span>
         <span class="truncate">{{ timeAgo }}</span>
@@ -56,7 +50,10 @@ const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
     </div>
 
     <!-- Status badge -->
-    <RunStatusBadge :status="run.status" class="shrink-0" />
+    <RunStatusBadge
+      :status="run.status"
+      class="shrink-0"
+    />
 
     <!-- Arrow -->
     <UIcon

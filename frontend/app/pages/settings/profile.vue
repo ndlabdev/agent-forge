@@ -43,7 +43,10 @@ function onSubmit(event: FormSubmitEvent<ProfileForm>) {
 
     <template #body>
       <div class="max-w-xl">
-        <div v-if="isLoading" class="space-y-4">
+        <div
+          v-if="isLoading"
+          class="space-y-4"
+        >
           <USkeleton class="h-10 rounded-lg" />
           <USkeleton class="h-10 rounded-lg" />
         </div>
@@ -55,19 +58,40 @@ function onSubmit(event: FormSubmitEvent<ProfileForm>) {
           class="space-y-5"
           @submit="onSubmit"
         >
-          <UFormField label="Email" name="email">
-            <UInput :model-value="user?.email" disabled class="w-full" />
+          <UFormField
+            label="Email"
+            name="email"
+          >
+            <UInput
+              :model-value="user?.email"
+              disabled
+              class="w-full"
+            />
           </UFormField>
 
-          <UFormField label="Display Name" name="name">
-            <UInput v-model="form.name" placeholder="Your name" class="w-full" />
+          <UFormField
+            label="Display Name"
+            name="name"
+          >
+            <UInput
+              v-model="form.name"
+              placeholder="Your name"
+              class="w-full"
+            />
           </UFormField>
 
           <div class="flex justify-end gap-3 pt-2">
-            <UButton color="neutral" variant="outline" to="/settings">
+            <UButton
+              color="neutral"
+              variant="outline"
+              to="/settings"
+            >
               Cancel
             </UButton>
-            <UButton type="submit" :loading="isPending">
+            <UButton
+              type="submit"
+              :loading="isPending"
+            >
               Save Changes
             </UButton>
           </div>

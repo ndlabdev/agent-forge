@@ -26,3 +26,13 @@ export function formatDateTime(dateStr: string): string {
 export function formatDate(dateStr: string): string {
   return new Date(dateStr).toLocaleDateString()
 }
+
+export function formatNumber(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return String(n)
+}
+
+export function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}

@@ -7,6 +7,7 @@ export function useApiKeysQuery() {
   return useQuery({
     queryKey: queryKeys.apiKeys.all,
     queryFn: () => api<ApiResponse<ApiKey[]>>('/api-keys'),
+    staleTime: 2 * 60_000
   })
 }
 
@@ -18,7 +19,7 @@ export function useCreateApiKeyMutation() {
       api<ApiResponse<ApiKey>>('/api-keys', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all })
-    },
+    }
   })
 }
 
@@ -30,7 +31,7 @@ export function useToggleApiKeyMutation() {
       api<ApiResponse<ApiKey>>(`/api-keys/${id}/toggle`, { method: 'PATCH' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all })
-    },
+    }
   })
 }
 
@@ -42,6 +43,6 @@ export function useDeleteApiKeyMutation() {
       api<MessageResponse>(`/api-keys/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys.all })
-    },
+    }
   })
 }

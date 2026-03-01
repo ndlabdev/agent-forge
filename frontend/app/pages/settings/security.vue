@@ -50,7 +50,11 @@ function onSubmit(event: FormSubmitEvent<ChangePasswordForm>) {
           class="space-y-5"
           @submit="onSubmit"
         >
-          <UFormField label="Current Password" name="current_password" required>
+          <UFormField
+            label="Current Password"
+            name="current_password"
+            required
+          >
             <UInput
               v-model="form.current_password"
               type="password"
@@ -59,7 +63,11 @@ function onSubmit(event: FormSubmitEvent<ChangePasswordForm>) {
             />
           </UFormField>
 
-          <UFormField label="New Password" name="new_password" required>
+          <UFormField
+            label="New Password"
+            name="new_password"
+            required
+          >
             <UInput
               v-model="form.new_password"
               type="password"
@@ -68,7 +76,11 @@ function onSubmit(event: FormSubmitEvent<ChangePasswordForm>) {
             />
           </UFormField>
 
-          <UFormField label="Confirm New Password" name="confirm_password" required>
+          <UFormField
+            label="Confirm New Password"
+            name="confirm_password"
+            required
+          >
             <UInput
               v-model="form.confirm_password"
               type="password"
@@ -78,10 +90,17 @@ function onSubmit(event: FormSubmitEvent<ChangePasswordForm>) {
           </UFormField>
 
           <div class="flex justify-end gap-3 pt-2">
-            <UButton color="neutral" variant="outline" to="/settings">
+            <UButton
+              color="neutral"
+              variant="outline"
+              to="/settings"
+            >
               Cancel
             </UButton>
-            <UButton type="submit" :loading="isPending">
+            <UButton
+              type="submit"
+              :loading="isPending"
+            >
               Update Password
             </UButton>
           </div>

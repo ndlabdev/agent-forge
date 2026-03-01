@@ -67,7 +67,10 @@ async function onSubmit() {
         <template #header>
           <div class="flex items-center gap-2">
             <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-50 dark:bg-primary-950">
-              <UIcon name="i-lucide-play" class="w-4 h-4 text-primary" />
+              <UIcon
+                name="i-lucide-play"
+                class="w-4 h-4 text-primary"
+              />
             </div>
             <h3 class="text-base font-semibold">
               New Run

@@ -1,5 +1,22 @@
 export type RunStatus = 'pending' | 'running' | 'success' | 'error' | 'timeout'
 
+export interface ToolCall {
+  id: string
+  name: string
+  input: Record<string, unknown>
+  result: string
+  is_error: boolean
+}
+
+export interface ExecutionStep {
+  step: number
+  model: string
+  stop_reason: string
+  tokens: number
+  output: string
+  tool_calls: ToolCall[]
+}
+
 export interface RunOut {
   id: string
   agent_id: string
@@ -8,7 +25,7 @@ export interface RunOut {
   task: string
   result: string | null
   error_message: string | null
-  steps: object[] | null
+  steps: ExecutionStep[] | null
   total_tokens: number | null
   total_cost: number | null
   credits_used: number | null

@@ -29,7 +29,10 @@ function resend() {
     class="flex items-center justify-between gap-3 px-4 py-2.5 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-800/50 text-sm"
   >
     <div class="flex items-center gap-2 min-w-0">
-      <UIcon name="i-lucide-mail-warning" class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+      <UIcon
+        name="i-lucide-mail-warning"
+        class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
+      />
       <span class="text-amber-800 dark:text-amber-200 truncate">
         Please verify your email address.
       </span>

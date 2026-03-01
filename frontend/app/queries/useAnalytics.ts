@@ -10,5 +10,6 @@ export function useAnalyticsOverviewQuery(period: MaybeRef<AnalyticsPeriod> = 30
     queryFn: () =>
       api<ApiResponse<AnalyticsOverview>>(`/analytics/overview?period=${toValue(period)}`),
     staleTime: 60_000,
+    placeholderData: (prev: ApiResponse<AnalyticsOverview> | undefined) => prev
   })
 }

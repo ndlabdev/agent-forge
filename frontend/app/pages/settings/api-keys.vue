@@ -15,13 +15,12 @@ const apiKeys = computed(() => data.value?.data ?? [])
 const hasActiveKey = computed(() => apiKeys.value.some(k => k.is_active))
 
 const showAddForm = ref(false)
-const newApiKey = ref('')
 
-// Confirm dialog state — keep data until transition ends to avoid text flash
-const confirmAction = ref<{ type: 'toggle' | 'delete'; id: string; hint: string; isActive: boolean } | null>(null)
+// Confirm dialog state
+const confirmAction = ref<{ type: 'toggle' | 'delete', id: string, hint: string, isActive: boolean } | null>(null)
 const showConfirm = ref(false)
 
-function openConfirm(type: 'toggle' | 'delete', key: { id: string; key_hint: string | null; is_active: boolean }) {
+function openConfirm(type: 'toggle' | 'delete', key: { id: string, key_hint: string | null, is_active: boolean }) {
   confirmAction.value = { type, id: key.id, hint: key.key_hint ?? '••••••', isActive: key.is_active }
   showConfirm.value = true
 }
@@ -30,20 +29,12 @@ function closeConfirm() {
   showConfirm.value = false
 }
 
-function clearConfirmData() {
-  confirmAction.value = null
-}
-
-async function handleAdd() {
-  if (!newApiKey.value.trim()) return
-
+async function handleAdd(apiKey: string) {
   try {
-    await createMutation.mutateAsync({ provider: 'anthropic', api_key: newApiKey.value.trim() })
+    await createMutation.mutateAsync({ provider: 'anthropic', api_key: apiKey })
     toast.add({ title: 'API key added', description: 'Your Anthropic API key has been securely stored.', color: 'success' })
-    newApiKey.value = ''
     showAddForm.value = false
-  }
-  catch (err: unknown) {
+  } catch (err: unknown) {
     toast.add({ title: 'Failed to add key', description: getErrorMessage(err, 'Could not save API key.'), color: 'error' })
   }
 }
@@ -56,23 +47,16 @@ async function handleConfirm() {
     if (type === 'toggle') {
       await toggleMutation.mutateAsync(id)
       toast.add({ title: isActive ? 'API key disabled' : 'API key enabled', color: 'success' })
-    }
-    else {
+    } else {
       await deleteMutation.mutateAsync(id)
       toast.add({ title: 'API key deleted', color: 'success' })
     }
-  }
-  catch (err: unknown) {
+  } catch (err: unknown) {
     const action = type === 'toggle' ? 'toggle' : 'delete'
     toast.add({ title: 'Error', description: getErrorMessage(err, `Could not ${action} API key.`), color: 'error' })
-  }
-  finally {
+  } finally {
     closeConfirm()
   }
-}
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
 const securityFeatures = [
@@ -174,52 +158,12 @@ const securityFeatures = [
 
         <template v-else>
           <!-- Add Key Form -->
-          <div
+          <ApiKeyAddForm
             v-if="showAddForm"
-            class="rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/20 p-5 sm:p-6"
-          >
-            <div class="flex items-center gap-2.5 mb-4">
-              <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40">
-                <UIcon
-                  name="i-lucide-key-round"
-                  class="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400"
-                />
-              </div>
-              <div>
-                <p class="text-sm font-semibold">
-                  Add Anthropic API Key
-                </p>
-                <p class="text-xs text-muted">
-                  Your key is encrypted before storage and never logged.
-                </p>
-              </div>
-            </div>
-
-            <UInput
-              v-model="newApiKey"
-              type="password"
-              placeholder="sk-ant-api03-..."
-              size="lg"
-              icon="i-lucide-key"
-              class="mb-4"
-            />
-
-            <div class="flex items-center gap-2">
-              <UButton
-                label="Save Key"
-                icon="i-lucide-shield-check"
-                :loading="createMutation.isPending.value"
-                :disabled="!newApiKey.trim()"
-                @click="handleAdd"
-              />
-              <UButton
-                label="Cancel"
-                variant="ghost"
-                color="neutral"
-                @click="showAddForm = false; newApiKey = ''"
-              />
-            </div>
-          </div>
+            :loading="createMutation.isPending.value"
+            @save="handleAdd"
+            @cancel="showAddForm = false"
+          />
 
           <!-- Keys List -->
           <div v-if="apiKeys.length">
@@ -227,79 +171,13 @@ const securityFeatures = [
               Your Keys
             </h2>
             <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
-              <div
+              <ApiKeyCard
                 v-for="key in apiKeys"
                 :key="key.id"
-                class="flex items-center justify-between gap-4 p-4 sm:p-5"
-              >
-                <div class="flex items-center gap-3.5 min-w-0">
-                  <div
-                    class="flex items-center justify-center w-11 h-11 rounded-xl shrink-0 transition-colors"
-                    :class="key.is_active ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-gray-100 dark:bg-gray-800'"
-                  >
-                    <UIcon
-                      name="i-lucide-key"
-                      class="w-5 h-5 transition-colors"
-                      :class="key.is_active ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400 dark:text-gray-500'"
-                    />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                      <span class="text-sm font-semibold font-mono tracking-wide">
-                        {{ key.key_hint ?? '••••••' }}
-                      </span>
-                      <UBadge
-                        :color="key.is_active ? 'success' : 'neutral'"
-                        variant="subtle"
-                        size="sm"
-                      >
-                        {{ key.is_active ? 'Active' : 'Disabled' }}
-                      </UBadge>
-                    </div>
-                    <div class="flex items-center gap-1.5 mt-1">
-                      <UIcon
-                        name="i-lucide-calendar"
-                        class="w-3 h-3 text-muted"
-                      />
-                      <span class="text-xs text-muted">
-                        Added {{ formatDate(key.created_at) }}
-                      </span>
-                      <template v-if="key.last_used_at">
-                        <span class="text-xs text-muted">&middot;</span>
-                        <UIcon
-                          name="i-lucide-activity"
-                          class="w-3 h-3 text-muted"
-                        />
-                        <span class="text-xs text-muted">
-                          Used {{ formatDate(key.last_used_at) }}
-                        </span>
-                      </template>
-                    </div>
-                  </div>
-                </div>
-
-                <div class="flex items-center gap-1 shrink-0">
-                  <UTooltip :text="key.is_active ? 'Disable' : 'Enable'">
-                    <UButton
-                      :icon="key.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
-                      size="sm"
-                      variant="ghost"
-                      color="neutral"
-                      @click="openConfirm('toggle', key)"
-                    />
-                  </UTooltip>
-
-                  <UTooltip text="Delete">
-                    <UButton
-                      icon="i-lucide-trash-2"
-                      size="sm"
-                      variant="ghost"
-                      color="error"
-                      @click="openConfirm('delete', key)"
-                    />
-                  </UTooltip>
-                </div>
-              </div>
+                :api-key="key"
+                @toggle="openConfirm('toggle', key)"
+                @delete="openConfirm('delete', key)"
+              />
             </div>
           </div>
 
@@ -365,64 +243,16 @@ const securityFeatures = [
           </div>
         </template>
       </div>
+
+      <!-- Confirm Dialog -->
+      <ApiKeyConfirmModal
+        :open="showConfirm"
+        :action="confirmAction"
+        :loading="confirmAction?.type === 'delete' ? deleteMutation.isPending.value : toggleMutation.isPending.value"
+        @close="closeConfirm"
+        @confirm="handleConfirm"
+        @after:leave="confirmAction = null"
+      />
     </template>
   </UDashboardPanel>
-
-  <!-- Confirm Dialog -->
-  <UModal
-    :open="showConfirm"
-    @close="closeConfirm"
-    @after:leave="clearConfirmData"
-  >
-    <template #content>
-      <UCard>
-        <template #header>
-          <h3 class="text-base font-semibold">
-            {{ confirmAction?.type === 'delete' ? 'Delete API Key' : confirmAction?.isActive ? 'Disable API Key' : 'Enable API Key' }}
-          </h3>
-        </template>
-
-        <p
-          v-if="confirmAction?.type === 'delete'"
-          class="text-sm text-muted"
-        >
-          Are you sure you want to delete the API key <strong class="font-mono">{{ confirmAction.hint }}</strong>?
-          This action cannot be undone.
-        </p>
-        <p
-          v-else-if="confirmAction?.isActive"
-          class="text-sm text-muted"
-        >
-          Disabling <strong class="font-mono">{{ confirmAction.hint }}</strong> will switch your agent runs back to using credits.
-          You can re-enable it at any time.
-        </p>
-        <p
-          v-else
-          class="text-sm text-muted"
-        >
-          Enabling <strong class="font-mono">{{ confirmAction?.hint }}</strong> will use your own Anthropic key for agent runs.
-          No credits will be deducted while active.
-        </p>
-
-        <template #footer>
-          <div class="flex justify-end gap-3">
-            <UButton
-              color="neutral"
-              variant="outline"
-              @click="closeConfirm"
-            >
-              Cancel
-            </UButton>
-            <UButton
-              :color="confirmAction?.type === 'delete' ? 'error' : 'primary'"
-              :loading="confirmAction?.type === 'delete' ? deleteMutation.isPending.value : toggleMutation.isPending.value"
-              @click="handleConfirm"
-            >
-              {{ confirmAction?.type === 'delete' ? 'Delete' : confirmAction?.isActive ? 'Disable' : 'Enable' }}
-            </UButton>
-          </div>
-        </template>
-      </UCard>
-    </template>
-  </UModal>
 </template>

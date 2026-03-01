@@ -16,7 +16,11 @@ const statusConfig = computed(() => {
 </script>
 
 <template>
-  <UBadge :color="statusConfig.color" variant="subtle" class="gap-1">
+  <UBadge
+    :color="statusConfig.color"
+    variant="subtle"
+    class="gap-1"
+  >
     <UIcon
       :name="statusConfig.icon"
       class="w-3.5 h-3.5"

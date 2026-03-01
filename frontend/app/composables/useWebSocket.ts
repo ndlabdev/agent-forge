@@ -5,6 +5,7 @@ const BASE_DELAY = 1000
 
 export function useRunWebSocket(runId: string) {
   const config = useRuntimeConfig()
+  const { ensureToken } = useApi()
   const events = ref<RunEvent[]>([])
   const isDone = ref(false)
   const isConnected = ref(false)
@@ -14,9 +15,10 @@ export function useRunWebSocket(runId: string) {
   let retries = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
 
-  function connect() {
-    const token = useCookie('access_token').value
-    if (!token || isDone.value) return
+  async function connect() {
+    if (isDone.value) return
+    const token = await ensureToken().catch(() => null)
+    if (!token) return
 
     ws = new WebSocket(`${wsBase}/runs/${runId}/ws?token=${token}`)
 
@@ -32,8 +34,8 @@ export function useRunWebSocket(runId: string) {
         if (event.event === 'done') {
           isDone.value = true
         }
-      } catch {
-        // ignore malformed messages
+      } catch (err) {
+        console.warn('[WS] Malformed message:', err)
       }
     }
 

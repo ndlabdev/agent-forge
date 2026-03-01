@@ -26,17 +26,7 @@ export const DATE_FILTER_OPTIONS = [
 
 export const AGENT_MODEL_FILTER_OPTIONS = [
   { label: 'Auto', value: 'auto' },
-  { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
-  { label: 'Opus 4.6', value: 'claude-opus-4-6' }
-]
-
-export const TOOL_FILTER_OPTIONS = [
-  { label: 'Web Search', value: 'web_search' },
-  { label: 'Web Scrape', value: 'web_scrape' },
-  { label: 'HTTP Request', value: 'http_request' },
-  { label: 'Email Send', value: 'email_send' },
-  { label: 'File Create', value: 'file_create' }
+  ...MODEL_FILTER_OPTIONS
 ]
 
 export const AVAILABLE_TOOLS = [
@@ -46,3 +36,5 @@ export const AVAILABLE_TOOLS = [
   { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
   { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' }
 ]
+
+export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))

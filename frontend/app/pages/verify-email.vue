@@ -27,7 +27,10 @@ onMounted(() => {
     <!-- Loading -->
     <template v-if="isPending">
       <div class="flex items-center justify-center w-16 h-16 rounded-full bg-primary-100 dark:bg-primary-900/30">
-        <UIcon name="i-lucide-loader-2" class="w-8 h-8 text-primary-500 animate-spin" />
+        <UIcon
+          name="i-lucide-loader-2"
+          class="w-8 h-8 text-primary-500 animate-spin"
+        />
       </div>
       <h1 class="text-xl font-bold">
         Verifying your email...
@@ -40,7 +43,10 @@ onMounted(() => {
     <!-- Success -->
     <template v-else-if="isSuccess">
       <div class="flex items-center justify-center w-16 h-16 rounded-full bg-green-100 dark:bg-green-900/30">
-        <UIcon name="i-lucide-check-circle" class="w-8 h-8 text-green-500" />
+        <UIcon
+          name="i-lucide-check-circle"
+          class="w-8 h-8 text-green-500"
+        />
       </div>
       <h1 class="text-xl font-bold">
         Email verified!
@@ -48,7 +54,11 @@ onMounted(() => {
       <p class="text-sm text-muted">
         Your email has been verified successfully. You now have full access to AgentForge.
       </p>
-      <UButton to="/" color="primary" class="mt-2">
+      <UButton
+        to="/"
+        color="primary"
+        class="mt-2"
+      >
         Go to Dashboard
       </UButton>
     </template>
@@ -56,7 +66,10 @@ onMounted(() => {
     <!-- Error -->
     <template v-else-if="isError || errorMessage">
       <div class="flex items-center justify-center w-16 h-16 rounded-full bg-red-100 dark:bg-red-900/30">
-        <UIcon name="i-lucide-x-circle" class="w-8 h-8 text-red-500" />
+        <UIcon
+          name="i-lucide-x-circle"
+          class="w-8 h-8 text-red-500"
+        />
       </div>
       <h1 class="text-xl font-bold">
         Verification failed
@@ -65,10 +78,17 @@ onMounted(() => {
         {{ errorMessage }}
       </p>
       <div class="flex gap-3 mt-2">
-        <UButton to="/settings" color="neutral" variant="outline">
+        <UButton
+          to="/settings"
+          color="neutral"
+          variant="outline"
+        >
           Go to Settings
         </UButton>
-        <UButton to="/login" color="primary">
+        <UButton
+          to="/login"
+          color="primary"
+        >
           Log in
         </UButton>
       </div>

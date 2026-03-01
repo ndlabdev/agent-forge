@@ -28,17 +28,9 @@ function askClear() {
   showConfirm.value = true
 }
 
-function closeConfirm() {
-  showConfirm.value = false
-}
-
-function clearConfirmData() {
-  confirmAction.value = null
-}
-
 async function onConfirm() {
   if (!confirmAction.value) return
-  closeConfirm()
+  showConfirm.value = false
 
   try {
     if (confirmAction.value.type === 'delete' && confirmAction.value.memoryId) {
@@ -65,6 +57,9 @@ const confirmDescription = computed(() =>
   confirmAction.value?.type === 'clear'
     ? 'This will permanently delete all memories for this agent, including vector embeddings. This cannot be undone.'
     : 'This memory will be permanently deleted. This cannot be undone.'
+)
+const confirmLabel = computed(() =>
+  confirmAction.value?.type === 'clear' ? 'Clear All' : 'Delete'
 )
 </script>
 
@@ -199,38 +194,14 @@ const confirmDescription = computed(() =>
     </div>
 
     <!-- Confirm dialog -->
-    <UModal
+    <CommonConfirmModal
       :open="showConfirm"
-      @close="closeConfirm"
-      @after:leave="clearConfirmData"
-    >
-      <template #header>
-        <h3 class="text-base font-semibold">
-          {{ confirmTitle }}
-        </h3>
-      </template>
-      <template #body>
-        <p class="text-sm text-muted">
-          {{ confirmDescription }}
-        </p>
-      </template>
-      <template #footer>
-        <div class="flex justify-end gap-2">
-          <UButton
-            color="neutral"
-            variant="outline"
-            @click="closeConfirm"
-          >
-            Cancel
-          </UButton>
-          <UButton
-            color="error"
-            @click="onConfirm"
-          >
-            {{ confirmAction?.type === 'clear' ? 'Clear All' : 'Delete' }}
-          </UButton>
-        </div>
-      </template>
-    </UModal>
+      :title="confirmTitle"
+      :description="confirmDescription"
+      :confirm-label="confirmLabel"
+      @close="showConfirm = false"
+      @confirm="onConfirm"
+      @after:leave="confirmAction = null"
+    />
   </div>
 </template>

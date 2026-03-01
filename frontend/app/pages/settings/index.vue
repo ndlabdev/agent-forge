@@ -9,7 +9,7 @@ const { data: credits } = useCreditsQuery()
 
 const user = computed(() => userData.value?.data)
 
-const tierConfig: Record<string, { color: string; icon: string; bg: string }> = {
+const tierConfig: Record<string, { color: string, icon: string, bg: string }> = {
   free: { color: 'text-gray-600 dark:text-gray-400', icon: 'i-lucide-user', bg: 'bg-gray-100 dark:bg-gray-800' },
   pro: { color: 'text-blue-600 dark:text-blue-400', icon: 'i-lucide-crown', bg: 'bg-blue-100 dark:bg-blue-900/30' },
   business: { color: 'text-violet-600 dark:text-violet-400', icon: 'i-lucide-gem', bg: 'bg-violet-100 dark:bg-violet-900/30' }

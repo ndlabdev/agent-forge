@@ -36,8 +36,9 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       return api<ApiResponse<RunOut[]>>(`/runs?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 2 * 60_000
   })
 }
 

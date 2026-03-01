@@ -6,7 +6,7 @@ export function useLoginMutation() {
   const accessToken = useState<string | null>('access-token', () => null)
 
   return useMutation({
-    mutationFn: (data: { email: string; password: string }) =>
+    mutationFn: (data: { email: string, password: string }) =>
       api<ApiResponse<AuthTokens>>('/auth/login', {
         method: 'POST',
         body: data
@@ -22,7 +22,7 @@ export function useRegisterMutation() {
   const accessToken = useState<string | null>('access-token', () => null)
 
   return useMutation({
-    mutationFn: (data: { email: string; password: string; name?: string }) =>
+    mutationFn: (data: { email: string, password: string, name?: string }) =>
       api<ApiResponse<AuthTokens>>('/auth/register', {
         method: 'POST',
         body: data

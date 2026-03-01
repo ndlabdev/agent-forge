@@ -1,22 +1,7 @@
 <script setup lang="ts">
-interface ToolCall {
-  id: string
-  name: string
-  input: Record<string, unknown>
-  result: string
-  is_error: boolean
-}
+import type { ExecutionStep } from '~/types/run'
 
-interface Step {
-  step: number
-  model: string
-  stop_reason: string
-  tokens: number
-  output: string
-  tool_calls: ToolCall[]
-}
-
-const props = defineProps<{ steps: Step[] }>()
+defineProps<{ steps: ExecutionStep[] }>()
 const expandedSteps = ref<Set<number>>(new Set())
 
 function toggle(stepNum: number) {
@@ -60,7 +45,10 @@ function toolLabel(name: string): string {
         class="flex items-center gap-2 min-h-4.75 w-full text-left group"
         @click="toggle(step.step)"
       >
-        <UIcon name="i-lucide-cpu" class="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+        <UIcon
+          name="i-lucide-cpu"
+          class="w-3.5 h-3.5 text-indigo-500 shrink-0"
+        />
         <span class="text-sm font-medium">
           Step {{ step.step }}
         </span>
@@ -80,7 +68,10 @@ function toolLabel(name: string): string {
             ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
             : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
         >
-          <UIcon name="i-lucide-wrench" class="w-2.5 h-2.5" />
+          <UIcon
+            name="i-lucide-wrench"
+            class="w-2.5 h-2.5"
+          />
           {{ toolLabel(tc.name) }}
         </span>
 
@@ -101,7 +92,9 @@ function toolLabel(name: string): string {
           v-if="step.output"
           class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-3"
         >
-          <p class="text-xs font-medium text-muted mb-1">Output</p>
+          <p class="text-xs font-medium text-muted mb-1">
+            Output
+          </p>
           <p class="text-sm whitespace-pre-wrap leading-relaxed">
             {{ step.output }}
           </p>
@@ -139,13 +132,17 @@ function toolLabel(name: string): string {
             v-if="Object.keys(tc.input).length > 0"
             class="mb-2"
           >
-            <p class="text-[11px] font-medium text-muted mb-1">Input</p>
+            <p class="text-[11px] font-medium text-muted mb-1">
+              Input
+            </p>
             <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto">{{ JSON.stringify(tc.input, null, 2) }}</pre>
           </div>
 
           <!-- Result -->
           <div v-if="tc.result">
-            <p class="text-[11px] font-medium text-muted mb-1">Result</p>
+            <p class="text-[11px] font-medium text-muted mb-1">
+              Result
+            </p>
             <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-h-40">{{ tc.result }}</pre>
           </div>
         </div>

@@ -35,15 +35,28 @@ function formatDate(iso: string | null) {
       </div>
 
       <!-- Table -->
-      <div v-else class="overflow-x-auto">
+      <div
+        v-else
+        class="overflow-x-auto"
+      >
         <table class="w-full text-sm">
           <thead>
             <tr class="border-b border-gray-200 dark:border-gray-800 text-left text-xs text-muted uppercase tracking-wider">
-              <th class="px-4 py-3 font-medium">Date</th>
-              <th class="px-4 py-3 font-medium">Type</th>
-              <th class="px-4 py-3 font-medium">Description</th>
-              <th class="px-4 py-3 font-medium text-right">Amount</th>
-              <th class="px-4 py-3 font-medium text-right">Balance</th>
+              <th class="px-4 py-3 font-medium">
+                Date
+              </th>
+              <th class="px-4 py-3 font-medium">
+                Type
+              </th>
+              <th class="px-4 py-3 font-medium">
+                Description
+              </th>
+              <th class="px-4 py-3 font-medium text-right">
+                Amount
+              </th>
+              <th class="px-4 py-3 font-medium text-right">
+                Balance
+              </th>
             </tr>
           </thead>
           <tbody class="divide-y divide-gray-100 dark:divide-gray-800">

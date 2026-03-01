@@ -15,12 +15,7 @@ const modelColor = computed(() => {
   }
 })
 
-const successColor = computed(() => {
-  const rate = props.agent.success_rate * 100
-  if (rate >= 80) return 'text-green-600 dark:text-green-400'
-  if (rate >= 50) return 'text-amber-600 dark:text-amber-400'
-  return 'text-muted'
-})
+const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate * 100)))
 </script>
 
 <template>
@@ -62,7 +57,10 @@ const successColor = computed(() => {
 
       <!-- Actions -->
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <UTooltip arrow text="Run">
+        <UTooltip
+          arrow
+          text="Run"
+        >
           <UButton
             icon="i-lucide-play"
             size="xs"
@@ -72,7 +70,10 @@ const successColor = computed(() => {
             @click="$emit('run', agent.id)"
           />
         </UTooltip>
-        <UTooltip arrow text="Edit">
+        <UTooltip
+          arrow
+          text="Edit"
+        >
           <UButton
             :to="`/agents/${agent.id}`"
             icon="i-lucide-pencil"
@@ -82,7 +83,10 @@ const successColor = computed(() => {
             aria-label="Edit agent"
           />
         </UTooltip>
-        <UTooltip arrow text="Delete">
+        <UTooltip
+          arrow
+          text="Delete"
+        >
           <UButton
             icon="i-lucide-trash-2"
             size="xs"
@@ -132,7 +136,10 @@ const successColor = computed(() => {
 
     <!-- Footer stats -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <UTooltip arrow text="Total runs">
+      <UTooltip
+        arrow
+        text="Total runs"
+      >
         <span class="flex items-center gap-1">
           <UIcon
             name="i-lucide-play"
@@ -141,7 +148,10 @@ const successColor = computed(() => {
           {{ agent.total_runs }}
         </span>
       </UTooltip>
-      <UTooltip arrow text="Success rate">
+      <UTooltip
+        arrow
+        text="Success rate"
+      >
         <span
           class="flex items-center gap-1"
           :class="successColor"
@@ -153,7 +163,10 @@ const successColor = computed(() => {
           {{ Math.round(agent.success_rate * 100) }}%
         </span>
       </UTooltip>
-      <UTooltip arrow :text="formatDateTime(agent.created_at)">
+      <UTooltip
+        arrow
+        :text="formatDateTime(agent.created_at)"
+      >
         <span class="ml-auto">
           {{ timeAgo }}
         </span>

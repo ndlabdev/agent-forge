@@ -12,7 +12,7 @@ interface Transaction {
 interface TransactionsResponse {
   status: string
   data: Transaction[]
-  meta: { total: number; page: number; limit: number }
+  meta: { total: number, page: number, limit: number }
 }
 
 interface CheckoutResponse {
@@ -40,5 +40,6 @@ export function useTransactionsQuery(page: Ref<number>) {
     queryFn: () =>
       api<TransactionsResponse>(`/billing/transactions?page=${page.value}&limit=10`),
     placeholderData: (prev: TransactionsResponse | undefined) => prev,
+    staleTime: 60_000
   })
 }

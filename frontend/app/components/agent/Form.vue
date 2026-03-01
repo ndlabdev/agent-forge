@@ -30,12 +30,28 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
 </script>
 
 <template>
-  <UForm :schema="agentSchema" :state="form" class="space-y-5" @submit="emit('submit', { ...form })">
-    <UFormField label="Agent Name" name="name" required>
-      <UInput v-model="form.name" placeholder="My Research Agent" class="w-full" />
+  <UForm
+    :schema="agentSchema"
+    :state="form"
+    class="space-y-5"
+    @submit="emit('submit', { ...form })"
+  >
+    <UFormField
+      label="Agent Name"
+      name="name"
+      required
+    >
+      <UInput
+        v-model="form.name"
+        placeholder="My Research Agent"
+        class="w-full"
+      />
     </UFormField>
 
-    <UFormField label="Description" name="description">
+    <UFormField
+      label="Description"
+      name="description"
+    >
       <UTextarea
         v-model="form.description"
         placeholder="What does this agent do?"
@@ -44,7 +60,11 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
       />
     </UFormField>
 
-    <UFormField label="System Prompt" name="system_prompt" required>
+    <UFormField
+      label="System Prompt"
+      name="system_prompt"
+      required
+    >
       <UTextarea
         v-model="form.system_prompt"
         placeholder="You are a helpful assistant that..."
@@ -53,7 +73,10 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
       />
     </UFormField>
 
-    <UFormField label="Model" name="model_preference">
+    <UFormField
+      label="Model"
+      name="model_preference"
+    >
       <USelect
         v-model="form.model_preference"
         :items="MODEL_OPTIONS"
@@ -63,7 +86,10 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
       />
     </UFormField>
 
-    <UFormField label="Tools" name="tools">
+    <UFormField
+      label="Tools"
+      name="tools"
+    >
       <UCheckboxGroup
         v-model="form.tools"
         :items="toolItems"
@@ -72,15 +98,37 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
     </UFormField>
 
     <div class="grid grid-cols-2 gap-4">
-      <UFormField label="Max Steps" name="max_steps">
-        <UInput v-model.number="form.max_steps" type="number" :min="1" :max="50" class="w-full" />
+      <UFormField
+        label="Max Steps"
+        name="max_steps"
+      >
+        <UInput
+          v-model.number="form.max_steps"
+          type="number"
+          :min="1"
+          :max="50"
+          class="w-full"
+        />
       </UFormField>
-      <UFormField label="Max Budget ($)" name="max_budget">
-        <UInput v-model.number="form.max_budget" type="number" :min="0.01" :max="10" :step="0.01" class="w-full" />
+      <UFormField
+        label="Max Budget ($)"
+        name="max_budget"
+      >
+        <UInput
+          v-model.number="form.max_budget"
+          type="number"
+          :min="0.01"
+          :max="10"
+          :step="0.01"
+          class="w-full"
+        />
       </UFormField>
     </div>
 
-    <UFormField label="Visibility" name="is_public">
+    <UFormField
+      label="Visibility"
+      name="is_public"
+    >
       <div class="flex items-center gap-3">
         <USwitch v-model="form.is_public" />
         <span class="text-sm">{{ form.is_public ? 'Public' : 'Private' }}</span>
@@ -88,10 +136,17 @@ const toolItems = AVAILABLE_TOOLS.map(t => ({
     </UFormField>
 
     <div class="flex justify-end gap-3 pt-2">
-      <UButton color="neutral" variant="outline" @click="$router.back()">
+      <UButton
+        color="neutral"
+        variant="outline"
+        @click="$router.back()"
+      >
         Cancel
       </UButton>
-      <UButton type="submit" :loading="loading">
+      <UButton
+        type="submit"
+        :loading="loading"
+      >
         Save Agent
       </UButton>
     </div>
