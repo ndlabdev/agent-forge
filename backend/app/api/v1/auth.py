@@ -6,14 +6,23 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import login_rate_limit, register_rate_limit
+from app.core.rate_limit import login_rate_limit, register_rate_limit, resend_verification_rate_limit
 from app.api.deps import get_current_user
-from app.core.redis_client import revoke_refresh_token, store_refresh_token, verify_refresh_token
+from app.core.redis_client import (
+    revoke_refresh_token,
+    revoke_verification_token,
+    store_refresh_token,
+    store_verification_token,
+    verify_refresh_token,
+    verify_verification_token,
+)
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData
+from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData, VerifyEmailRequest
+from app.utils.email import send_email
 from app.utils.security import (
     create_access_token,
     create_refresh_token,
+    create_verification_token,
     decode_token,
     hash_password,
     verify_password,
@@ -32,6 +41,23 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         samesite="strict",
         max_age=settings.JWT_REFRESH_TOKEN_EXPIRES,
         path="/api/v1/auth/refresh",
+    )
+
+
+async def _send_verification_email(user: User) -> None:
+    token = create_verification_token(user.id, user.email)
+    await store_verification_token(user.id, token)
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
+    await send_email(
+        to=user.email,
+        subject="Verify your email — AgentForge",
+        html=(
+            f"<h2>Welcome to AgentForge!</h2>"
+            f"<p>Click the link below to verify your email address:</p>"
+            f'<p><a href="{verify_url}">Verify Email</a></p>'
+            f"<p>This link expires in 24 hours.</p>"
+            f"<p>If you didn't create an account, you can safely ignore this email.</p>"
+        ),
     )
 
 
@@ -71,6 +97,8 @@ async def register(
     db.add(user)
     await db.commit()
     await db.refresh(user)
+
+    await _send_verification_email(user)
 
     return await _issue_tokens(user, response)
 
@@ -151,3 +179,60 @@ async def logout(
         path="/api/v1/auth/refresh",
     )
     return {"status": "success", "data": None}
+
+
+@router.post("/verify-email")
+async def verify_email(
+    body: VerifyEmailRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    payload = decode_token(body.token)
+
+    if payload.get("type") != "verify":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_TOKEN", "message": "Invalid verification token"},
+        )
+
+    user_id: str = payload["sub"]
+
+    if not await verify_verification_token(user_id, body.token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "TOKEN_EXPIRED", "message": "Verification link has expired or already been used"},
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "USER_NOT_FOUND", "message": "User not found"},
+        )
+
+    if user.is_verified:
+        await revoke_verification_token(user_id)
+        return {"status": "success", "message": "Email already verified"}
+
+    user.is_verified = True
+    await db.commit()
+    await revoke_verification_token(user_id)
+
+    return {"status": "success", "message": "Email verified successfully"}
+
+
+@router.post("/resend-verification")
+async def resend_verification(
+    current_user: User = Depends(get_current_user),
+    _: None = Depends(resend_verification_rate_limit),
+) -> dict:
+    if current_user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "ALREADY_VERIFIED", "message": "Email is already verified"},
+        )
+
+    await _send_verification_email(current_user)
+
+    return {"status": "success", "message": "Verification email sent"}

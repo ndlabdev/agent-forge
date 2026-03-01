@@ -55,8 +55,8 @@ async def create_checkout_session(
         }],
         metadata={"user_id": current_user.id, "credits": str(credits)},
         client_reference_id=current_user.id,
-        success_url=settings.STRIPE_SUCCESS_URL,
-        cancel_url=settings.STRIPE_CANCEL_URL,
+        success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
+        cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
     )
 
     return {"status": "success", "data": {"url": session.url}}

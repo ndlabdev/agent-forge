@@ -16,8 +16,3 @@ export interface ChangePasswordRequest {
   current_password: string
   new_password: string
 }
-
-export interface MessageResponse {
-  status: string
-  message: string
-}

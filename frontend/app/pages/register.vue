@@ -33,6 +33,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
       password: payload.data.password,
       name: payload.data.name || undefined
     })
+    toast.add({ title: 'Account created', description: 'We sent a verification email to your inbox.', color: 'success' })
     await navigateTo('/', { replace: true })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Registration failed. Please try again.')

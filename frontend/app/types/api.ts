@@ -11,3 +11,8 @@ export interface ApiResponse<T> {
 export interface AuthTokens {
   access_token: string
 }
+
+export interface MessageResponse {
+  status: string
+  message: string
+}

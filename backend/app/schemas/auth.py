@@ -23,6 +23,10 @@ class RefreshRequest(BaseModel):
     refresh_token: str | None = None  # optional — can come from HttpOnly cookie
 
 
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
 class TokenData(BaseModel):
     access_token: str
     token_type: str = "bearer"

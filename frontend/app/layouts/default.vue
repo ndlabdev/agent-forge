@@ -105,6 +105,11 @@ const groups = computed(() => [{
 
     <UDashboardSearch :groups="groups" />
 
-    <slot />
+    <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
+      <CommonVerificationBanner />
+      <div class="flex-1 overflow-auto">
+        <slot />
+      </div>
+    </div>
   </UDashboardGroup>
 </template>

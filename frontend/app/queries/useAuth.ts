@@ -1,4 +1,5 @@
-import type { ApiResponse, AuthTokens } from '~/types/api'
+import type { ApiResponse, AuthTokens, MessageResponse } from '~/types/api'
+import { queryKeys } from '~/queries/keys'
 
 export function useLoginMutation() {
   const { api } = useApi()
@@ -44,5 +45,27 @@ export function useLogoutMutation() {
       queryClient.clear()
       navigateTo('/login')
     }
+  })
+}
+
+export function useVerifyEmailMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<MessageResponse>('/auth/verify-email', { method: 'POST', body: { token } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
+    }
+  })
+}
+
+export function useResendVerificationMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: () =>
+      api<MessageResponse>('/auth/resend-verification', { method: 'POST' })
   })
 }

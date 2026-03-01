@@ -35,3 +35,19 @@ async def verify_refresh_token(user_id: str, token: str) -> bool:
 async def revoke_refresh_token(user_id: str) -> None:
     redis = await get_redis()
     await redis.delete(f"rt:{user_id}")
+
+
+async def store_verification_token(user_id: str, token: str) -> None:
+    redis = await get_redis()
+    await redis.setex(f"vt:{user_id}", settings.VERIFICATION_TOKEN_EXPIRES, hash_token(token))
+
+
+async def verify_verification_token(user_id: str, token: str) -> bool:
+    redis = await get_redis()
+    stored = await redis.get(f"vt:{user_id}")
+    return stored == hash_token(token)
+
+
+async def revoke_verification_token(user_id: str) -> None:
+    redis = await get_redis()
+    await redis.delete(f"vt:{user_id}")

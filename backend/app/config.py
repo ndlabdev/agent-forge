@@ -15,10 +15,10 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str = ""  # optional — email_send tool
     CHROMA_HOST: str = "chromadb"
     CHROMA_PORT: int = 8000
+    FRONTEND_URL: str = "http://localhost:3000"
+    VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
-    STRIPE_SUCCESS_URL: str = "http://localhost:3000/settings/billing?checkout=success"
-    STRIPE_CANCEL_URL: str = "http://localhost:3000/settings/billing?checkout=cancel"
 
     class Config:
         env_file = ("../.env", ".env")  # project root (local) hoặc workdir (Docker)

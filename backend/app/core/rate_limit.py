@@ -56,3 +56,9 @@ async def run_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:run:{current_user.id}", limit=10, window_seconds=60)
+
+
+async def resend_verification_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:resend_verify:{current_user.id}", limit=3, window_seconds=3600)

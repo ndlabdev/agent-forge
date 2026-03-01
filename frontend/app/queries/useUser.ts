@@ -1,5 +1,5 @@
-import type { UserOut, UserUpdate, ChangePasswordRequest, MessageResponse } from '~/types/user'
-import type { ApiResponse } from '~/types/api'
+import type { UserOut, UserUpdate, ChangePasswordRequest } from '~/types/user'
+import type { ApiResponse, MessageResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
 export function useUserQuery() {
