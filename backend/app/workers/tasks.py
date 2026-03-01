@@ -18,6 +18,8 @@ from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
 from app.models.run import Run
 from app.models.user import User
+from app.models.user_api_key import UserApiKey
+from app.utils.crypto import decrypt_api_key
 from app.workers.celery_app import celery_app
 
 settings = get_settings()
@@ -81,39 +83,57 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
+        # Check for BYOK (Bring Your Own Key)
+        user_api_key: str | None = None
+        byok_key_row = await db.execute(
+            select(UserApiKey).where(
+                UserApiKey.user_id == user.id,
+                UserApiKey.provider == "anthropic",
+                UserApiKey.is_active == True,  # noqa: E712
+            ).limit(1)
+        )
+        byok_key = byok_key_row.scalar_one_or_none()
+        if byok_key:
+            user_api_key = decrypt_api_key(byok_key.encrypted_key)
+            byok_key.last_used_at = datetime.now(timezone.utc)
+
         # Determine model and credit cost before deducting
         from app.core.llm_router import select_model, get_credit_cost
         model = select_model(user.tier, agent.model_preference, run.task)
         credit_cost = get_credit_cost(model)
 
-        # Deduct credits atomically — WHERE credits >= cost prevents race conditions
-        updated = await db.execute(
-            update(User)
-            .where(User.id == user.id, User.credits >= credit_cost)
-            .values(credits=User.credits - credit_cost)
-            .returning(User.credits)
-        )
-        await db.commit()
+        # Skip credit deduction for BYOK users
+        if user_api_key:
+            await db.commit()
+        else:
+            # Deduct credits atomically — WHERE credits >= cost prevents race conditions
+            updated = await db.execute(
+                update(User)
+                .where(User.id == user.id, User.credits >= credit_cost)
+                .values(credits=User.credits - credit_cost)
+                .returning(User.credits)
+            )
+            await db.commit()
 
-        row = updated.fetchone()
-        if row is None:
-            await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
-            await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
-            return
+            row = updated.fetchone()
+            if row is None:
+                await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
+                await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
+                return
 
-        balance_after = row[0]
+            balance_after = row[0]
 
-        # Audit trail
-        db.add(CreditTransaction(
-            user_id=user.id,
-            type="deduction",
-            amount=-credit_cost,
-            balance_after=balance_after,
-            description=f"Agent run: {agent.name} ({model})",
-            run_id=run.id,
-            reference_id=run.id,
-        ))
-        await db.commit()
+            # Audit trail
+            db.add(CreditTransaction(
+                user_id=user.id,
+                type="deduction",
+                amount=-credit_cost,
+                balance_after=balance_after,
+                description=f"Agent run: {agent.name} ({model})",
+                run_id=run.id,
+                reference_id=run.id,
+            ))
+            await db.commit()
 
         # Mark run as running
         run.status = "running"
@@ -132,9 +152,10 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 user_tier=user.tier,
                 db=db,
                 emit=emit,
+                user_api_key=user_api_key,
             )
 
-            credits_used = credit_cost
+            credits_used = 0 if user_api_key else credit_cost
 
             run.status = "success"
             run.result = result_text

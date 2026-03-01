@@ -1,0 +1,98 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.models.user import User
+from app.models.user_api_key import UserApiKey
+from app.schemas.api_key import ApiKeyCreate, ApiKeyOut
+from app.utils.crypto import encrypt_api_key
+
+router = APIRouter()
+
+
+@router.get("")
+async def list_api_keys(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(UserApiKey)
+        .where(UserApiKey.user_id == current_user.id)
+        .order_by(UserApiKey.created_at.desc())
+    )
+    keys = result.scalars().all()
+
+    return {
+        "status": "success",
+        "data": [ApiKeyOut.model_validate(k).model_dump() for k in keys],
+    }
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_api_key(
+    body: ApiKeyCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    key_hint = f"...{body.api_key[-4:]}"
+
+    api_key = UserApiKey(
+        user_id=current_user.id,
+        provider=body.provider,
+        encrypted_key=encrypt_api_key(body.api_key),
+        key_hint=key_hint,
+    )
+    db.add(api_key)
+    await db.commit()
+    await db.refresh(api_key)
+
+    return {
+        "status": "success",
+        "data": ApiKeyOut.model_validate(api_key).model_dump(),
+    }
+
+
+@router.delete("/{key_id}")
+async def delete_api_key(
+    key_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.user_id == current_user.id)
+    )
+    api_key = result.scalar_one_or_none()
+
+    if not api_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+
+    await db.delete(api_key)
+    await db.commit()
+
+    return {"status": "success", "message": "API key deleted"}
+
+
+@router.patch("/{key_id}/toggle")
+async def toggle_api_key(
+    key_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.user_id == current_user.id)
+    )
+    api_key = result.scalar_one_or_none()
+
+    if not api_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+
+    api_key.is_active = not api_key.is_active
+    await db.commit()
+    await db.refresh(api_key)
+
+    return {
+        "status": "success",
+        "data": ApiKeyOut.model_validate(api_key).model_dump(),
+    }

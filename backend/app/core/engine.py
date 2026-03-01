@@ -27,6 +27,7 @@ class AgentEngine:
         user_tier: str,
         db: AsyncSession,
         emit: Callable[[str, dict], Awaitable[None]] | None = None,
+        user_api_key: str | None = None,
     ) -> tuple[str, list[dict[str, Any]], int, float, str]:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -71,6 +72,7 @@ class AgentEngine:
                     system_prompt=effective_system,
                     messages=messages,
                     tools=tool_schemas,
+                    api_key=user_api_key,
                 )
 
                 # Track usage

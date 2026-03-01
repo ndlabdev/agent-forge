@@ -87,19 +87,21 @@ async def call_llm(
     messages: list[dict],
     tools: list[dict] | None = None,
     max_tokens: int = 4096,
+    api_key: str | None = None,
 ) -> anthropic.types.Message:
     """Call Anthropic API with Redis caching (TTL 1h). Falls back to live call on cache error."""
     cache_key = _cache_key(model, system_prompt, messages, tools)
 
-    try:
-        redis = await get_redis()
-        cached = await redis.get(cache_key)
-        if cached:
-            logger.debug("LLM cache hit: %s", cache_key)
-            return anthropic.types.Message.model_validate(json.loads(cached))
-    except Exception as exc:
-        # Deserialization or Redis error — fall through to live API call
-        logger.warning("LLM cache read failed (falling back to API): %s", exc)
+    # Skip cache for BYOK requests (user-specific keys shouldn't share cache)
+    if not api_key:
+        try:
+            redis = await get_redis()
+            cached = await redis.get(cache_key)
+            if cached:
+                logger.debug("LLM cache hit: %s", cache_key)
+                return anthropic.types.Message.model_validate(json.loads(cached))
+        except Exception as exc:
+            logger.warning("LLM cache read failed (falling back to API): %s", exc)
 
     kwargs: dict = {
         "model": model,
@@ -111,12 +113,14 @@ async def call_llm(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = {"type": "auto"}
 
-    response = await _get_client().messages.create(**kwargs)
+    client = anthropic.AsyncAnthropic(api_key=api_key) if api_key else _get_client()
+    response = await client.messages.create(**kwargs)
 
-    try:
-        redis = await get_redis()
-        await redis.setex(cache_key, LLM_CACHE_TTL, json.dumps(response.model_dump()))
-    except Exception as exc:
-        logger.warning("LLM cache write failed: %s", exc)
+    if not api_key:
+        try:
+            redis = await get_redis()
+            await redis.setex(cache_key, LLM_CACHE_TTL, json.dumps(response.model_dump()))
+        except Exception as exc:
+            logger.warning("LLM cache write failed: %s", exc)
 
     return response
