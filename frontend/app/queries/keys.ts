@@ -15,5 +15,8 @@ export const queryKeys = {
   },
   credits: {
     balance: ['credits', 'balance'] as const
+  },
+  billing: {
+    transactions: (page: number) => ['billing', 'transactions', page] as const
   }
 }

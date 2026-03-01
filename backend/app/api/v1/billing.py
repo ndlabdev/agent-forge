@@ -1,0 +1,169 @@
+import logging
+
+import stripe
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from pydantic import BaseModel
+from sqlalchemy import select, update, func as sa_func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.config import get_settings
+from app.core.database import get_db
+from app.models.credit_transaction import CreditTransaction
+from app.models.user import User
+
+logger = logging.getLogger(__name__)
+router = APIRouter()
+settings = get_settings()
+
+# Credit packs: key → (credits, price_cents, label)
+CREDIT_PACKS: dict[str, tuple[int, int, str]] = {
+    "100": (100, 500, "100 Credits"),
+    "500": (500, 2200, "500 Credits"),
+    "1500": (1500, 5500, "1500 Credits"),
+}
+
+
+class CheckoutRequest(BaseModel):
+    pack: str
+
+
+@router.post("/checkout")
+async def create_checkout_session(
+    body: CheckoutRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(status_code=503, detail="Stripe is not configured")
+
+    pack = CREDIT_PACKS.get(body.pack)
+    if not pack:
+        raise HTTPException(status_code=400, detail="Invalid credit pack")
+
+    credits, price_cents, label = pack
+    stripe.api_key = settings.STRIPE_SECRET_KEY
+
+    session = stripe.checkout.Session.create(
+        mode="payment",
+        line_items=[{
+            "price_data": {
+                "currency": "usd",
+                "product_data": {"name": label},
+                "unit_amount": price_cents,
+            },
+            "quantity": 1,
+        }],
+        metadata={"user_id": current_user.id, "credits": str(credits)},
+        client_reference_id=current_user.id,
+        success_url=settings.STRIPE_SUCCESS_URL,
+        cancel_url=settings.STRIPE_CANCEL_URL,
+    )
+
+    return {"status": "success", "data": {"url": session.url}}
+
+
+@router.post("/webhook")
+async def stripe_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if not settings.STRIPE_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Webhook not configured")
+
+    payload = await request.body()
+    sig = request.headers.get("stripe-signature", "")
+    stripe.api_key = settings.STRIPE_SECRET_KEY
+
+    try:
+        event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
+    except stripe.SignatureVerificationError:
+        raise HTTPException(status_code=400, detail="Invalid signature")
+
+    if event["type"] == "checkout.session.completed":
+        session = event["data"]["object"]
+        user_id = session["metadata"].get("user_id")
+        credits = int(session["metadata"].get("credits", 0))
+        reference_id = session["id"]
+
+        if not user_id or credits <= 0:
+            logger.warning("Webhook missing metadata: %s", session["id"])
+            return {"received": True}
+
+        # Idempotency check
+        existing = await db.execute(
+            select(CreditTransaction.id).where(CreditTransaction.reference_id == reference_id)
+        )
+        if existing.scalar_one_or_none():
+            logger.info("Duplicate webhook for session %s, skipping", reference_id)
+            return {"received": True}
+
+        # Add credits atomically
+        result = await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(credits=User.credits + credits)
+            .returning(User.credits)
+        )
+        row = result.fetchone()
+        if row is None:
+            logger.warning("User %s not found for credit topup", user_id)
+            return {"received": True}
+
+        balance_after = row[0]
+
+        db.add(CreditTransaction(
+            user_id=user_id,
+            type="topup",
+            amount=credits,
+            balance_after=balance_after,
+            description=f"Purchased {credits} credits",
+            reference_id=reference_id,
+        ))
+        await db.commit()
+        logger.info("Added %d credits to user %s (session %s)", credits, user_id, reference_id)
+
+    return {"received": True}
+
+
+@router.get("/transactions")
+async def get_transactions(
+    page: int = 1,
+    limit: int = 20,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    offset = (max(page, 1) - 1) * limit
+
+    # Count
+    count_result = await db.execute(
+        select(sa_func.count()).select_from(CreditTransaction).where(
+            CreditTransaction.user_id == current_user.id
+        )
+    )
+    total = count_result.scalar() or 0
+
+    # Fetch
+    result = await db.execute(
+        select(CreditTransaction)
+        .where(CreditTransaction.user_id == current_user.id)
+        .order_by(CreditTransaction.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    rows = result.scalars().all()
+
+    return {
+        "status": "success",
+        "data": [
+            {
+                "id": t.id,
+                "type": t.type,
+                "amount": t.amount,
+                "balance_after": t.balance_after,
+                "description": t.description,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+            for t in rows
+        ],
+        "meta": {"total": total, "page": page, "limit": limit},
+    }

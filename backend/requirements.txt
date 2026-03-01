@@ -26,5 +26,8 @@ beautifulsoup4==4.14.3
 lxml==6.0.2
 ddgs==9.10.0
 
+# Payments
+stripe==14.4.0
+
 # Vector DB client
 chromadb-client==0.6.3

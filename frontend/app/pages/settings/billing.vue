@@ -1,12 +1,49 @@
 <script setup lang="ts">
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserQuery } from '~/queries/useUser'
+import { useCheckoutMutation } from '~/queries/useBilling'
 
 definePageMeta({ middleware: 'auth' })
 
 const { data: credits, refetch, isFetching } = useCreditsQuery()
 const { data: userData } = useUserQuery()
 const tier = computed(() => userData.value?.data?.tier ?? 'free')
+const toast = useToast()
+const route = useRoute()
+
+// Handle checkout callback
+onMounted(() => {
+  const checkout = route.query.checkout as string | undefined
+  if (checkout === 'success') {
+    toast.add({ title: 'Payment successful!', description: 'Credits have been added to your account.', color: 'success' })
+    refetch()
+    navigateTo('/settings/billing', { replace: true })
+  } else if (checkout === 'cancel') {
+    toast.add({ title: 'Checkout cancelled', description: 'No charges were made.', color: 'neutral' })
+    navigateTo('/settings/billing', { replace: true })
+  }
+})
+
+// Checkout
+const { mutate: checkout, isPending: isCheckingOut } = useCheckoutMutation()
+const checkingOutPack = ref<string | null>(null)
+
+function buyPack(pack: string) {
+  checkingOutPack.value = pack
+  checkout(pack, {
+    onSuccess: (res) => {
+      if (res.data?.url) {
+        window.location.href = res.data.url
+      }
+    },
+    onError: (err: any) => {
+      toast.add({ title: 'Checkout failed', description: err?.data?.detail || 'Please try again.', color: 'error' })
+      checkingOutPack.value = null
+    }
+  })
+}
+
+const stripeConfigured = computed(() => true) // Backend returns 503 if not configured
 
 const pricingModels = [
   {
@@ -39,9 +76,9 @@ const pricingModels = [
 ]
 
 const creditPacks = [
-  { amount: 100, price: '$5', perCredit: '$0.050', savings: '' },
-  { amount: 500, price: '$22', perCredit: '$0.044', savings: 'Save 12%' },
-  { amount: 1500, price: '$55', perCredit: '$0.037', savings: 'Save 27%' }
+  { key: '100', amount: 100, price: '$5', perCredit: '$0.050', savings: '' },
+  { key: '500', amount: 500, price: '$22', perCredit: '$0.044', savings: 'Save 12%' },
+  { key: '1500', amount: 1500, price: '$55', perCredit: '$0.037', savings: 'Save 27%' }
 ]
 
 const plans = computed(() => [
@@ -156,8 +193,9 @@ const plans = computed(() => [
                   />
                 </button>
                 <button
-                  disabled
-                  class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/90 text-amber-700 font-semibold text-sm opacity-60 cursor-not-allowed"
+                  class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/90 text-amber-700 font-semibold text-sm hover:bg-white transition-colors cursor-pointer"
+                  :disabled="isCheckingOut"
+                  @click="buyPack('500')"
                 >
                   <UIcon
                     name="i-lucide-plus"
@@ -167,10 +205,6 @@ const plans = computed(() => [
                 </button>
               </div>
             </div>
-
-            <p class="text-xs text-white/50 mt-4">
-              Credit purchases via Stripe coming soon.
-            </p>
           </div>
         </div>
 
@@ -207,10 +241,18 @@ const plans = computed(() => [
                 </div>
               </div>
               <button
-                disabled
-                class="sm:mt-3 sm:w-full px-4 py-2 rounded-lg bg-gray-100 dark:bg-gray-800 text-sm font-medium text-muted opacity-60 cursor-not-allowed"
+                class="sm:mt-3 sm:w-full px-4 py-2 rounded-lg text-sm font-medium transition-colors cursor-pointer"
+                :class="isCheckingOut && checkingOutPack === pack.key
+                  ? 'bg-amber-500 text-white opacity-70'
+                  : 'bg-amber-500 hover:bg-amber-600 text-white'"
+                :disabled="isCheckingOut"
+                @click="buyPack(pack.key)"
               >
-                Coming Soon
+                <span v-if="isCheckingOut && checkingOutPack === pack.key" class="flex items-center justify-center gap-2">
+                  <UIcon name="i-lucide-loader-2" class="w-4 h-4 animate-spin" />
+                  Redirecting...
+                </span>
+                <span v-else>Buy Now</span>
               </button>
             </div>
           </div>
@@ -329,6 +371,9 @@ const plans = computed(() => [
             </div>
           </div>
         </div>
+
+        <!-- Transaction History -->
+        <BillingTransactionHistory />
       </div>
     </template>
   </UDashboardPanel>
