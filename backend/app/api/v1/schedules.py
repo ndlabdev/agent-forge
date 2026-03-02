@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 import zoneinfo
 
 from croniter import croniter
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, select
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -76,21 +76,31 @@ async def _get_owned_schedule(
 )
 async def list_schedules(
     agent_id: str,
+    page: int = Query(default=1, ge=1),
+    limit: int = Query(default=5, ge=1, le=50),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _get_owned_agent(agent_id, current_user.id, db)
 
+    base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
+
+    total = (await db.execute(select(func.count()).select_from(AgentSchedule).where(base))).scalar() or 0
+
+    offset = (page - 1) * limit
     result = await db.execute(
         select(AgentSchedule)
-        .where(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
+        .where(base)
         .order_by(AgentSchedule.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     schedules = result.scalars().all()
 
     return {
         "status": "success",
         "data": [ScheduleOut.model_validate(s).model_dump() for s in schedules],
+        "meta": {"total": total, "page": page, "limit": limit},
     }
 
 
@@ -109,7 +119,6 @@ async def create_schedule(
     await _get_owned_agent(agent_id, current_user.id, db)
 
     # Limit schedules per agent
-    from sqlalchemy import func
     count_result = await db.execute(
         select(func.count()).select_from(AgentSchedule).where(
             AgentSchedule.agent_id == agent_id

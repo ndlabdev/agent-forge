@@ -1,24 +1,5 @@
+import type { TransactionsResponse, CheckoutResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
-
-interface Transaction {
-  id: string
-  type: string
-  amount: number
-  balance_after: number
-  description: string | null
-  created_at: string | null
-}
-
-interface TransactionsResponse {
-  status: string
-  data: Transaction[]
-  meta: { total: number, page: number, limit: number }
-}
-
-interface CheckoutResponse {
-  status: string
-  data: { url: string }
-}
 
 export function useCheckoutMutation() {
   const { api } = useApi()

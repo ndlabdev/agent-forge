@@ -5,9 +5,12 @@ import { useSchedulesQuery, useDeleteScheduleMutation, useToggleScheduleMutation
 const props = defineProps<{ agentId: string }>()
 
 const toast = useToast()
+const page = ref(1)
 
-const { data, isLoading } = useSchedulesQuery(() => props.agentId)
+const { data, isLoading } = useSchedulesQuery(() => props.agentId, page)
 const schedules = computed(() => data.value?.data ?? [])
+const total = computed(() => data.value?.meta?.total ?? 0)
+const totalPages = computed(() => Math.ceil(total.value / 5))
 
 const deleteMutation = useDeleteScheduleMutation(() => props.agentId)
 const toggleMutation = useToggleScheduleMutation(() => props.agentId)
@@ -63,15 +66,7 @@ function cronLabel(expr: string): string {
 
 <template>
   <div>
-    <div class="flex items-center justify-between mb-4">
-      <div>
-        <h3 class="text-base font-semibold">
-          Schedules
-        </h3>
-        <p class="text-sm text-muted mt-0.5">
-          Automate this agent to run on a schedule.
-        </p>
-      </div>
+    <div class="flex items-center justify-end mb-4">
       <UButton
         icon="i-lucide-plus"
         size="sm"
@@ -181,6 +176,19 @@ function cronLabel(expr: string): string {
             />
           </div>
         </div>
+      </div>
+
+      <!-- Pagination -->
+      <div
+        v-if="totalPages > 1"
+        class="flex justify-center pt-2"
+      >
+        <UPagination
+          v-model:page="page"
+          :total="total"
+          :items-per-page="5"
+          size="sm"
+        />
       </div>
     </div>
 

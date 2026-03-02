@@ -1,7 +1,7 @@
 import type { MemoryListResponse } from '~/types/memory'
 import { queryKeys } from '~/queries/keys'
 
-export function useMemoriesQuery(agentId: MaybeRef<string>, page: MaybeRef<number> = 1) {
+export function useMemoriesQuery(agentId: MaybeRefOrGetter<string>, page: MaybeRefOrGetter<number> = 1) {
   const { api } = useApi()
 
   return useQuery({

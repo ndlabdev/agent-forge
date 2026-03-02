@@ -24,7 +24,7 @@ export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
   })
 }
 
-export function useAgentQuery(id: MaybeRef<string>) {
+export function useAgentQuery(id: MaybeRefOrGetter<string>) {
   const { api } = useApi()
 
   return useQuery({
@@ -47,7 +47,7 @@ export function useCreateAgentMutation() {
   })
 }
 
-export function useUpdateAgentMutation(id: MaybeRef<string>) {
+export function useUpdateAgentMutation(id: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()
 

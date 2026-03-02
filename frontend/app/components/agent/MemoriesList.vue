@@ -66,14 +66,9 @@ const confirmLabel = computed(() =>
 <template>
   <div>
     <div class="flex items-center justify-between mb-4">
-      <div>
-        <h3 class="text-base font-semibold">
-          Agent Memory
-        </h3>
-        <p class="text-sm text-muted mt-0.5">
-          {{ total }} memor{{ total === 1 ? 'y' : 'ies' }} stored from past runs
-        </p>
-      </div>
+      <p class="text-sm text-muted">
+        {{ total }} memor{{ total === 1 ? 'y' : 'ies' }} stored from past runs
+      </p>
       <UButton
         v-if="total > 0"
         icon="i-lucide-trash-2"
@@ -127,7 +122,7 @@ const confirmLabel = computed(() =>
       >
         <div class="flex items-start justify-between gap-3">
           <div class="flex-1 min-w-0">
-            <p class="text-sm whitespace-pre-line break-words line-clamp-4">
+            <p class="text-sm whitespace-pre-line wrap-break-word line-clamp-4">
               {{ mem.content }}
             </p>
           </div>
@@ -169,26 +164,13 @@ const confirmLabel = computed(() =>
       <!-- Pagination -->
       <div
         v-if="totalPages > 1"
-        class="flex items-center justify-center gap-2 pt-2"
+        class="flex justify-center pt-2"
       >
-        <UButton
-          icon="i-lucide-chevron-left"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="page <= 1"
-          @click="page--"
-        />
-        <span class="text-xs text-muted tabular-nums">
-          Page {{ page }} of {{ totalPages }}
-        </span>
-        <UButton
-          icon="i-lucide-chevron-right"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :disabled="page >= totalPages"
-          @click="page++"
+        <UPagination
+          v-model:page="page"
+          :total="total"
+          :items-per-page="10"
+          size="sm"
         />
       </div>
     </div>

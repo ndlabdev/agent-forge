@@ -26,7 +26,8 @@ export const queryKeys = {
     byAgent: (agentId: string, page: number) => ['memories', agentId, page] as const
   },
   schedules: {
-    byAgent: (agentId: string) => ['schedules', agentId] as const
+    all: ['schedules'] as const,
+    byAgent: (agentId: string, page?: number) => ['schedules', agentId, ...(page !== undefined ? [page] : [])] as const
   },
   billing: {
     transactions: (page: number) => ['billing', 'transactions', page] as const

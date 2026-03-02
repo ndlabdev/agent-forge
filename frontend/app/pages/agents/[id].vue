@@ -37,6 +37,27 @@ async function onRun() {
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
+
+const accordionItems = [
+  {
+    label: 'Run Agent',
+    icon: 'i-lucide-play',
+    value: 'run',
+    slot: 'run' as const
+  },
+  {
+    label: 'Schedules',
+    icon: 'i-lucide-calendar-clock',
+    value: 'schedules',
+    slot: 'schedules' as const
+  },
+  {
+    label: 'Agent Memory',
+    icon: 'i-lucide-brain',
+    value: 'memory',
+    slot: 'memory' as const
+  }
+]
 </script>
 
 <template>
@@ -84,41 +105,45 @@ async function onRun() {
             @submit="onSave"
           />
 
-          <USeparator />
+          <UAccordion
+            :items="accordionItems"
+            type="multiple"
+            :default-value="['run']"
+          >
+            <template #run>
+              <div class="space-y-3 pb-2">
+                <p class="text-sm text-muted">
+                  Describe the task you want this agent to perform.
+                </p>
+                <UTextarea
+                  v-model="task"
+                  placeholder="Research the latest trends in AI agents and summarize them..."
+                  :rows="4"
+                  class="w-full"
+                />
+                <UButton
+                  icon="i-lucide-play"
+                  :loading="startRun.isPending.value"
+                  :disabled="!task.trim()"
+                  @click="onRun"
+                >
+                  Run Agent
+                </UButton>
+              </div>
+            </template>
 
-          <!-- Run task -->
-          <div class="space-y-3">
-            <h3 class="text-base font-semibold">
-              Run Agent
-            </h3>
-            <p class="text-sm text-muted">
-              Describe the task you want this agent to perform.
-            </p>
-            <UTextarea
-              v-model="task"
-              placeholder="Research the latest trends in AI agents and summarize them..."
-              :rows="4"
-              class="w-full"
-            />
-            <UButton
-              icon="i-lucide-play"
-              :loading="startRun.isPending.value"
-              :disabled="!task.trim()"
-              @click="onRun"
-            >
-              Run Agent
-            </UButton>
-          </div>
+            <template #schedules>
+              <div class="pb-2">
+                <AgentScheduleList :agent-id="agentId" />
+              </div>
+            </template>
 
-          <USeparator />
-
-          <!-- Schedules -->
-          <AgentScheduleList :agent-id="agentId" />
-
-          <USeparator />
-
-          <!-- Agent Memory -->
-          <AgentMemoriesList :agent-id="agentId" />
+            <template #memory>
+              <div class="pb-2">
+                <AgentMemoriesList :agent-id="agentId" />
+              </div>
+            </template>
+          </UAccordion>
         </template>
       </div>
     </template>

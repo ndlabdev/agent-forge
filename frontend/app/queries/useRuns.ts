@@ -44,7 +44,7 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
 
 const RUN_POLL_TIMEOUT_MS = 150_000 // 2.5 minutes (backend timeout 120s + buffer)
 
-export function useRunQuery(id: MaybeRef<string>) {
+export function useRunQuery(id: MaybeRefOrGetter<string>) {
   const { api } = useApi()
 
   return useQuery({
@@ -64,7 +64,7 @@ export function useRunQuery(id: MaybeRef<string>) {
   })
 }
 
-export function useStartRunMutation(agentId: MaybeRef<string>) {
+export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()
 

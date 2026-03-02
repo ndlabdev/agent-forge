@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { TableColumn } from '@nuxt/ui'
+import type { Transaction } from '~/types/billing'
 import { useTransactionsQuery } from '~/queries/useBilling'
 
 const page = ref(1)
@@ -7,6 +9,22 @@ const { data, isFetching } = useTransactionsQuery(page)
 const transactions = computed(() => data.value?.data ?? [])
 const meta = computed(() => data.value?.meta ?? { total: 0, page: 1, limit: 10 })
 const totalPages = computed(() => Math.ceil(meta.value.total / meta.value.limit) || 1)
+
+const columns: TableColumn<Transaction>[] = [
+  { accessorKey: 'created_at', header: 'Date' },
+  { accessorKey: 'type', header: 'Type' },
+  { accessorKey: 'description', header: 'Description' },
+  {
+    accessorKey: 'amount',
+    header: 'Amount',
+    meta: { class: { th: 'text-right', td: 'text-right' } }
+  },
+  {
+    accessorKey: 'balance_after',
+    header: 'Balance',
+    meta: { class: { th: 'text-right', td: 'text-right' } }
+  }
+]
 
 function formatDate(iso: string | null) {
   if (!iso) return '—'
@@ -26,82 +44,54 @@ function formatDate(iso: string | null) {
     </h2>
 
     <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden">
-      <!-- Empty state -->
-      <div
-        v-if="!isFetching && transactions.length === 0"
-        class="p-8 text-center text-sm text-muted"
+      <UTable
+        :data="transactions"
+        :columns="columns"
+        :loading="isFetching"
       >
-        No transactions yet.
-      </div>
+        <template #created_at-cell="{ row }">
+          <span class="whitespace-nowrap text-muted">
+            {{ formatDate(row.original.created_at) }}
+          </span>
+        </template>
 
-      <!-- Table -->
-      <div
-        v-else
-        class="overflow-x-auto"
-      >
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="border-b border-gray-200 dark:border-gray-800 text-left text-xs text-muted uppercase tracking-wider">
-              <th class="px-4 py-3 font-medium">
-                Date
-              </th>
-              <th class="px-4 py-3 font-medium">
-                Type
-              </th>
-              <th class="px-4 py-3 font-medium">
-                Description
-              </th>
-              <th class="px-4 py-3 font-medium text-right">
-                Amount
-              </th>
-              <th class="px-4 py-3 font-medium text-right">
-                Balance
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-            <tr
-              v-for="t in transactions"
-              :key="t.id"
-              class="hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
-            >
-              <td class="px-4 py-3 whitespace-nowrap text-muted">
-                {{ formatDate(t.created_at) }}
-              </td>
-              <td class="px-4 py-3 whitespace-nowrap">
-                <span
-                  class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium"
-                  :class="t.amount > 0
-                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                    : 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'"
-                >
-                  {{ t.type === 'topup' ? 'Top Up' : 'Usage' }}
-                </span>
-              </td>
-              <td class="px-4 py-3 text-muted truncate max-w-[200px]">
-                {{ t.description || '—' }}
-              </td>
-              <td
-                class="px-4 py-3 text-right font-medium tabular-nums whitespace-nowrap"
-                :class="t.amount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'"
-              >
-                {{ t.amount > 0 ? '+' : '' }}{{ t.amount }}
-              </td>
-              <td class="px-4 py-3 text-right tabular-nums text-muted whitespace-nowrap">
-                {{ t.balance_after }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <template #type-cell="{ row }">
+          <UBadge
+            :color="row.original.amount > 0 ? 'success' : 'error'"
+            variant="subtle"
+            size="sm"
+          >
+            {{ row.original.type === 'topup' ? 'Top Up' : 'Usage' }}
+          </UBadge>
+        </template>
 
-      <!-- Loading -->
-      <div
-        v-if="isFetching"
-        class="p-4 text-center text-sm text-muted"
-      >
-        Loading...
-      </div>
+        <template #description-cell="{ row }">
+          <span class="text-muted truncate max-w-50 block">
+            {{ row.original.description || '—' }}
+          </span>
+        </template>
+
+        <template #amount-cell="{ row }">
+          <span
+            class="font-medium tabular-nums whitespace-nowrap"
+            :class="row.original.amount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'"
+          >
+            {{ row.original.amount > 0 ? '+' : '' }}{{ row.original.amount }}
+          </span>
+        </template>
+
+        <template #balance_after-cell="{ row }">
+          <span class="tabular-nums text-muted whitespace-nowrap">
+            {{ row.original.balance_after }}
+          </span>
+        </template>
+
+        <template #empty>
+          <div class="p-8 text-center text-sm text-muted">
+            No transactions yet.
+          </div>
+        </template>
+      </UTable>
 
       <!-- Pagination -->
       <div
@@ -109,30 +99,14 @@ function formatDate(iso: string | null) {
         class="flex items-center justify-between px-4 py-3 border-t border-gray-200 dark:border-gray-800"
       >
         <span class="text-xs text-muted">
-          Page {{ page }} of {{ totalPages }} ({{ meta.total }} total)
+          {{ meta.total }} total
         </span>
-        <div class="flex gap-2">
-          <button
-            :disabled="page <= 1"
-            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
-            :class="page <= 1
-              ? 'bg-gray-100 dark:bg-gray-800 text-muted opacity-50 cursor-not-allowed'
-              : 'bg-gray-100 dark:bg-gray-800 text-muted hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer'"
-            @click="page--"
-          >
-            Previous
-          </button>
-          <button
-            :disabled="page >= totalPages"
-            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
-            :class="page >= totalPages
-              ? 'bg-gray-100 dark:bg-gray-800 text-muted opacity-50 cursor-not-allowed'
-              : 'bg-gray-100 dark:bg-gray-800 text-muted hover:bg-gray-200 dark:hover:bg-gray-700 cursor-pointer'"
-            @click="page++"
-          >
-            Next
-          </button>
-        </div>
+        <UPagination
+          v-model:page="page"
+          :total="meta.total"
+          :items-per-page="meta.limit"
+          size="sm"
+        />
       </div>
     </div>
   </div>

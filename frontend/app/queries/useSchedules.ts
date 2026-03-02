@@ -1,14 +1,16 @@
-import type { ScheduleOut, ScheduleCreate, ScheduleUpdate } from '~/types/schedule'
+import type { ScheduleOut, ScheduleCreate, ScheduleUpdate, ScheduleListResponse } from '~/types/schedule'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-export function useSchedulesQuery(agentId: MaybeRefOrGetter<string>) {
+export function useSchedulesQuery(agentId: MaybeRefOrGetter<string>, page: MaybeRefOrGetter<number> = 1) {
   const { api } = useApi()
 
   return useQuery({
-    queryKey: computed(() => queryKeys.schedules.byAgent(toValue(agentId))),
-    queryFn: () => api<ApiResponse<ScheduleOut[]>>(`/agents/${toValue(agentId)}/schedules`),
+    queryKey: computed(() => queryKeys.schedules.byAgent(toValue(agentId), toValue(page))),
+    queryFn: () =>
+      api<ScheduleListResponse>(`/agents/${toValue(agentId)}/schedules?page=${toValue(page)}&limit=5`),
     staleTime: 5 * 60_000,
+    placeholderData: (prev: ScheduleListResponse | undefined) => prev
   })
 }
 
@@ -20,11 +22,11 @@ export function useCreateScheduleMutation(agentId: MaybeRefOrGetter<string>) {
     mutationFn: (data: ScheduleCreate) =>
       api<ApiResponse<ScheduleOut>>(`/agents/${toValue(agentId)}/schedules`, {
         method: 'POST',
-        body: data,
+        body: data
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.byAgent(toValue(agentId)) })
-    },
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
   })
 }
 
@@ -36,11 +38,11 @@ export function useUpdateScheduleMutation(agentId: MaybeRefOrGetter<string>) {
     mutationFn: ({ scheduleId, data }: { scheduleId: string; data: ScheduleUpdate }) =>
       api<ApiResponse<ScheduleOut>>(`/agents/${toValue(agentId)}/schedules/${scheduleId}`, {
         method: 'PUT',
-        body: data,
+        body: data
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.byAgent(toValue(agentId)) })
-    },
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
   })
 }
 
@@ -51,11 +53,11 @@ export function useDeleteScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   return useMutation({
     mutationFn: (scheduleId: string) =>
       api(`/agents/${toValue(agentId)}/schedules/${scheduleId}`, {
-        method: 'DELETE',
+        method: 'DELETE'
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.byAgent(toValue(agentId)) })
-    },
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
   })
 }
 
@@ -66,10 +68,10 @@ export function useToggleScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   return useMutation({
     mutationFn: (scheduleId: string) =>
       api<ApiResponse<ScheduleOut>>(`/agents/${toValue(agentId)}/schedules/${scheduleId}/toggle`, {
-        method: 'PATCH',
+        method: 'PATCH'
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.byAgent(toValue(agentId)) })
-    },
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
   })
 }

@@ -23,3 +23,9 @@ export interface ScheduleUpdate {
   task_description?: string
   timezone?: string
 }
+
+export interface ScheduleListResponse {
+  status: string
+  data: ScheduleOut[]
+  meta: { total: number; page: number; limit: number }
+}

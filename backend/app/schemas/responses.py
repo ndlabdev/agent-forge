@@ -123,8 +123,15 @@ class ScheduleResponse(SuccessResponse):
     data: ScheduleOut
 
 
+class ScheduleListMeta(BaseModel):
+    total: int
+    page: int
+    limit: int
+
+
 class ScheduleListResponse(SuccessResponse):
     data: list[ScheduleOut]
+    meta: ScheduleListMeta
 
 
 # ── Analytics ──────────────────────────────────────────────────
