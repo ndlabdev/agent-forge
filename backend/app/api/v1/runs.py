@@ -110,7 +110,7 @@ async def list_runs(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     agent_id: str | None = Query(default=None),
-    run_status: str | None = Query(default=None, alias="status"),
+    run_status: str | None = Query(default=None, alias="status", description="Filter by status: pending, running, success, error, timeout"),
     model: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
@@ -141,6 +141,12 @@ async def list_runs(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "INVALID_DATE", "message": "Invalid date_to format. Use ISO 8601."},
             )
+
+    if run_status and run_status not in _VALID_RUN_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_STATUS", "message": f"Invalid status. Must be one of: {', '.join(sorted(_VALID_RUN_STATUSES))}"},
+        )
 
     # Status counts query
     counts_query = (
@@ -230,6 +236,7 @@ async def get_run(
     return _run_response(run, agent_name)
 
 
+_VALID_RUN_STATUSES = {"pending", "running", "success", "error", "timeout"}
 _DONE_STATUSES = {"success", "error", "timeout"}
 
 
