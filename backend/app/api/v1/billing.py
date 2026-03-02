@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.rate_limit import checkout_rate_limit
 from app.models.credit_transaction import CreditTransaction
 from app.models.user import User
+from app.schemas.responses import CheckoutResponse, TransactionListResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -29,7 +30,7 @@ class CheckoutRequest(BaseModel):
     pack: str
 
 
-@router.post("/checkout")
+@router.post("/checkout", summary="Create Stripe checkout session for credits", response_model=CheckoutResponse)
 async def create_checkout_session(
     body: CheckoutRequest,
     current_user: User = Depends(get_current_user),
@@ -64,7 +65,7 @@ async def create_checkout_session(
     return {"status": "success", "data": {"url": session.url}}
 
 
-@router.post("/webhook")
+@router.post("/webhook", summary="Handle Stripe webhook events", include_in_schema=False)
 async def stripe_webhook(
     request: Request,
     db: AsyncSession = Depends(get_db),
@@ -128,7 +129,7 @@ async def stripe_webhook(
     return {"received": True}
 
 
-@router.get("/transactions")
+@router.get("/transactions", summary="List credit transactions", response_model=TransactionListResponse)
 async def get_transactions(
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=20, ge=1, le=100),

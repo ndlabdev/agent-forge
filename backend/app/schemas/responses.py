@@ -1,0 +1,131 @@
+"""Generic API response wrappers for OpenAPI documentation."""
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel
+
+from app.schemas.agent import AgentOut
+from app.schemas.analytics import AnalyticsOverview
+from app.schemas.api_key import ApiKeyOut
+from app.schemas.auth import TokenData
+from app.schemas.run import RunOut
+from app.schemas.user import UserOut
+
+
+# ── Base wrappers ──────────────────────────────────────────────
+
+
+class SuccessResponse(BaseModel):
+    status: str = "success"
+
+
+class MessageResponse(SuccessResponse):
+    message: str
+
+
+# ── Auth ───────────────────────────────────────────────────────
+
+
+class TokenResponse(SuccessResponse):
+    data: TokenData
+
+
+# ── User ───────────────────────────────────────────────────────
+
+
+class UserResponse(SuccessResponse):
+    data: UserOut
+
+
+# ── Agent ──────────────────────────────────────────────────────
+
+
+class AgentResponse(SuccessResponse):
+    data: AgentOut
+
+
+class AgentListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class AgentListResponse(SuccessResponse):
+    data: list[AgentOut]
+    meta: AgentListMeta
+
+
+# ── Run ────────────────────────────────────────────────────────
+
+
+class RunResponse(SuccessResponse):
+    data: RunOut
+
+
+class RunListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+    counts: dict[str, int]
+
+
+class RunListResponse(SuccessResponse):
+    data: list[RunOut]
+    meta: RunListMeta
+
+
+# ── API Key ────────────────────────────────────────────────────
+
+
+class ApiKeyResponse(SuccessResponse):
+    data: ApiKeyOut
+
+
+class ApiKeyListResponse(SuccessResponse):
+    data: list[ApiKeyOut]
+
+
+# ── Billing ────────────────────────────────────────────────────
+
+
+class CheckoutUrlData(BaseModel):
+    url: str
+
+
+class CheckoutResponse(SuccessResponse):
+    data: CheckoutUrlData
+
+
+class TransactionItem(BaseModel):
+    id: str
+    type: str
+    amount: int
+    balance_after: int
+    description: str | None
+    created_at: datetime | None
+
+
+class TransactionListMeta(BaseModel):
+    total: int
+    page: int
+    limit: int
+
+
+class TransactionListResponse(SuccessResponse):
+    data: list[TransactionItem]
+    meta: TransactionListMeta
+
+
+# ── Analytics ──────────────────────────────────────────────────
+
+
+class AnalyticsResponse(SuccessResponse):
+    data: AnalyticsOverview
+
+
+# ── Health ─────────────────────────────────────────────────────
+
+
+class HealthResponse(BaseModel):
+    status: str
+    service: str
+    timestamp: str

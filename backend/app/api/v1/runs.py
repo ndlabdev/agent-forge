@@ -17,6 +17,7 @@ from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
+from app.schemas.responses import RunListResponse, RunResponse
 from app.schemas.run import RunCreate, RunOut
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
@@ -34,7 +35,7 @@ def _run_response(run: Run, agent_name: str | None = None) -> dict:
     return {"status": "success", "data": data}
 
 
-@agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED)
+@agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED, summary="Start a new agent run", response_model=RunResponse)
 async def create_run(
     agent_id: str,
     body: RunCreate,
@@ -105,7 +106,7 @@ async def create_run(
     return _run_response(run)
 
 
-@runs_router.get("")
+@runs_router.get("", summary="List runs with cursor pagination", response_model=RunListResponse)
 async def list_runs(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
@@ -215,7 +216,7 @@ async def list_runs(
     }
 
 
-@runs_router.get("/{run_id}")
+@runs_router.get("/{run_id}", summary="Get run details by ID", response_model=RunResponse)
 async def get_run(
     run_id: str,
     current_user: User = Depends(get_current_user),

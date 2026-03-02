@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate, ValidTool
+from app.schemas.responses import AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 
 _VALID_TOOLS = set(get_args(ValidTool))
@@ -28,7 +29,7 @@ def _agent_response(agent: Agent) -> dict:
     }
 
 
-@router.get("")
+@router.get("", summary="List agents with cursor pagination", response_model=AgentListResponse)
 async def list_agents(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
@@ -89,7 +90,7 @@ async def list_agents(
     }
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, summary="Create a new agent", response_model=AgentResponse)
 async def create_agent(
     body: AgentCreate,
     current_user: User = Depends(get_current_user),
@@ -112,7 +113,7 @@ async def create_agent(
     return _agent_response(agent)
 
 
-@router.get("/{agent_id}")
+@router.get("/{agent_id}", summary="Get agent by ID", response_model=AgentResponse)
 async def get_agent(
     agent_id: str,
     current_user: User = Depends(get_current_user),
@@ -122,7 +123,7 @@ async def get_agent(
     return _agent_response(agent)
 
 
-@router.put("/{agent_id}")
+@router.put("/{agent_id}", summary="Update an agent", response_model=AgentResponse)
 async def update_agent(
     agent_id: str,
     body: AgentUpdate,
@@ -139,7 +140,7 @@ async def update_agent(
     return _agent_response(agent)
 
 
-@router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an agent (soft delete)")
 async def delete_agent(
     agent_id: str,
     current_user: User = Depends(get_current_user),

@@ -6,13 +6,14 @@ from app.core.database import get_db
 from app.core.rate_limit import change_password_rate_limit
 from app.core.redis_client import revoke_refresh_token
 from app.models.user import User
+from app.schemas.responses import MessageResponse, UserResponse
 from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
 from app.utils.security import hash_password, verify_password
 
 router = APIRouter()
 
 
-@router.get("/me")
+@router.get("/me", summary="Get current user profile", response_model=UserResponse)
 async def get_me(current_user: User = Depends(get_current_user)) -> dict:
     return {
         "status": "success",
@@ -20,7 +21,7 @@ async def get_me(current_user: User = Depends(get_current_user)) -> dict:
     }
 
 
-@router.patch("/me")
+@router.patch("/me", summary="Update current user profile", response_model=UserResponse)
 async def update_profile(
     body: UserUpdate,
     current_user: User = Depends(get_current_user),
@@ -38,7 +39,7 @@ async def update_profile(
     }
 
 
-@router.post("/me/change-password")
+@router.post("/me/change-password", summary="Change account password", response_model=MessageResponse)
 async def change_password(
     body: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),

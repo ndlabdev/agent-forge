@@ -16,6 +16,7 @@ from app.schemas.analytics import (
     StatusCounts,
     TopAgentItem,
 )
+from app.schemas.responses import AnalyticsResponse
 
 router = APIRouter()
 
@@ -27,7 +28,7 @@ def _base_filter(user_id: str, since: datetime):
     return [Run.user_id == user_id, Run.created_at >= since]
 
 
-@router.get("/overview")
+@router.get("/overview", summary="Get analytics overview for a time period", response_model=AnalyticsResponse)
 async def get_analytics_overview(
     period: int = Query(default=30),
     current_user: User = Depends(get_current_user),

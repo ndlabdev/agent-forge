@@ -30,7 +30,7 @@ async def _verify_agent_ownership(
     return agent
 
 
-@router.get("/{agent_id}/memories", response_model=MemoryListResponse)
+@router.get("/{agent_id}/memories", summary="List agent memories", response_model=MemoryListResponse)
 async def list_memories(
     agent_id: str,
     page: int = Query(default=1, ge=1),
@@ -64,7 +64,7 @@ async def list_memories(
     )
 
 
-@router.delete("/{agent_id}/memories/{memory_id}", status_code=204)
+@router.delete("/{agent_id}/memories/{memory_id}", status_code=204, summary="Delete a single memory")
 async def delete_memory(
     agent_id: str,
     memory_id: str,
@@ -108,7 +108,7 @@ async def delete_memory(
     await db.commit()
 
 
-@router.delete("/{agent_id}/memories", status_code=204)
+@router.delete("/{agent_id}/memories", status_code=204, summary="Clear all agent memories")
 async def clear_all_memories(
     agent_id: str,
     current_user: User = Depends(get_current_user),

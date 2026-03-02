@@ -7,12 +7,13 @@ from app.core.database import get_db
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.api_key import ApiKeyCreate, ApiKeyOut
+from app.schemas.responses import ApiKeyListResponse, ApiKeyResponse, MessageResponse
 from app.utils.crypto import encrypt_api_key
 
 router = APIRouter()
 
 
-@router.get("")
+@router.get("", summary="List all API keys", response_model=ApiKeyListResponse)
 async def list_api_keys(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -30,7 +31,7 @@ async def list_api_keys(
     }
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, summary="Add a new API key (BYOK)", response_model=ApiKeyResponse)
 async def create_api_key(
     body: ApiKeyCreate,
     current_user: User = Depends(get_current_user),
@@ -54,7 +55,7 @@ async def create_api_key(
     }
 
 
-@router.delete("/{key_id}")
+@router.delete("/{key_id}", summary="Delete an API key", response_model=MessageResponse)
 async def delete_api_key(
     key_id: str,
     current_user: User = Depends(get_current_user),
@@ -74,7 +75,7 @@ async def delete_api_key(
     return {"status": "success", "message": "API key deleted"}
 
 
-@router.patch("/{key_id}/toggle")
+@router.patch("/{key_id}/toggle", summary="Toggle API key active status", response_model=ApiKeyResponse)
 async def toggle_api_key(
     key_id: str,
     current_user: User = Depends(get_current_user),

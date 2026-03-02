@@ -24,8 +24,10 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title="AgentForge API",
+        description="AI agent platform API — create, configure, and run autonomous agents powered by Claude.",
         version="0.1.0",
         docs_url="/docs" if settings.DEBUG else None,
+        redoc_url="/redoc" if settings.DEBUG else None,
     )
     app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(

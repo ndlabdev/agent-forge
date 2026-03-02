@@ -18,6 +18,7 @@ from app.core.redis_client import (
 )
 from app.models.user import User
 from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData, VerifyEmailRequest
+from app.schemas.responses import MessageResponse, SuccessResponse, TokenResponse
 from app.utils.email import send_email
 from app.utils.security import (
     create_access_token,
@@ -75,7 +76,7 @@ async def _issue_tokens(user: User, response: Response) -> dict:
     }
 
 
-@router.post("/register", status_code=status.HTTP_201_CREATED)
+@router.post("/register", status_code=status.HTTP_201_CREATED, summary="Register a new account", response_model=TokenResponse)
 async def register(
     body: RegisterRequest,
     response: Response,
@@ -103,7 +104,7 @@ async def register(
     return await _issue_tokens(user, response)
 
 
-@router.post("/login")
+@router.post("/login", summary="Log in with email and password", response_model=TokenResponse)
 async def login(
     body: LoginRequest,
     response: Response,
@@ -125,7 +126,7 @@ async def login(
     return await _issue_tokens(user, response)
 
 
-@router.post("/refresh")
+@router.post("/refresh", summary="Refresh access token", response_model=TokenResponse)
 async def refresh(
     response: Response,
     body: RefreshRequest = RefreshRequest(),
@@ -168,7 +169,7 @@ async def refresh(
     return await _issue_tokens(user, response)
 
 
-@router.post("/logout")
+@router.post("/logout", summary="Log out and revoke refresh token", response_model=SuccessResponse)
 async def logout(
     response: Response,
     current_user: User = Depends(get_current_user),
@@ -181,7 +182,7 @@ async def logout(
     return {"status": "success", "data": None}
 
 
-@router.post("/verify-email")
+@router.post("/verify-email", summary="Verify email address with token", response_model=MessageResponse)
 async def verify_email(
     body: VerifyEmailRequest,
     db: AsyncSession = Depends(get_db),
@@ -222,7 +223,7 @@ async def verify_email(
     return {"status": "success", "message": "Email verified successfully"}
 
 
-@router.post("/resend-verification")
+@router.post("/resend-verification", summary="Resend verification email", response_model=MessageResponse)
 async def resend_verification(
     current_user: User = Depends(get_current_user),
     _: None = Depends(resend_verification_rate_limit),
