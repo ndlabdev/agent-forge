@@ -63,6 +63,18 @@ async def run_rate_limit(
     await check_rate_limit(f"rl:run:{current_user.id}", limit=10, window_seconds=60)
 
 
+async def change_password_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:chpwd:{current_user.id}", limit=5, window_seconds=900)
+
+
+async def checkout_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:checkout:{current_user.id}", limit=5, window_seconds=60)
+
+
 async def resend_verification_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:

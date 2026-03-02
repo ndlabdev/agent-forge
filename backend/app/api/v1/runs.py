@@ -10,6 +10,7 @@ from sqlalchemy import func, select, and_, or_
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.engine import TIMEOUT_SECONDS
+from app.config import get_settings
 from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
@@ -239,6 +240,13 @@ async def run_ws(
     token: str = Query(...),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    # Validate WebSocket origin before accepting
+    origin = websocket.headers.get("origin", "")
+    allowed = get_settings().ALLOWED_ORIGINS
+    if origin and origin not in allowed:
+        await websocket.close(code=4403)
+        return
+
     await websocket.accept()
 
     # Auth: decode JWT token from query param (must be access token)

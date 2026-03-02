@@ -109,10 +109,14 @@ async def store(agent_id: str, run_id: str, task: str, result: str) -> str | Non
 
 
 def format_for_prompt(memories: list[Memory]) -> str:
-    """Format recalled memories to inject into system prompt."""
+    """Format recalled memories to inject into system prompt.
+
+    Uses XML-style delimiters to prevent prompt injection from memory content.
+    """
     if not memories:
         return ""
-    lines = ["## Relevant Past Experience\n"]
+    lines = ["<past_experience>"]
     for i, m in enumerate(memories, 1):
-        lines.append(f"{i}. {m.content}")
-    return "\n\n".join(lines)
+        lines.append(f"<memory index=\"{i}\">{m.content}</memory>")
+    lines.append("</past_experience>")
+    return "\n".join(lines)

@@ -1,3 +1,5 @@
+from typing import get_args
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
@@ -6,8 +8,10 @@ from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
-from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
+from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate, ValidTool
 from app.utils.pagination import encode_cursor, decode_cursor
+
+_VALID_TOOLS = set(get_args(ValidTool))
 
 router = APIRouter()
 
@@ -48,6 +52,8 @@ async def list_agents(
     if model:
         query = query.where(Agent.model_preference == model)
     if tool:
+        if tool not in _VALID_TOOLS:
+            raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         query = query.where(Agent.tools.contains([tool]))
 
     if cursor:

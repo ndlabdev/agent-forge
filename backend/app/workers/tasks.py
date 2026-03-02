@@ -100,7 +100,12 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         )
         byok_key = byok_key_row.scalar_one_or_none()
         if byok_key:
-            user_api_key = decrypt_api_key(byok_key.encrypted_key)
+            try:
+                user_api_key = decrypt_api_key(byok_key.encrypted_key)
+            except Exception:
+                await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
+                await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
+                return
             byok_key.last_used_at = datetime.now(timezone.utc)
 
         # Determine model and credit cost before deducting

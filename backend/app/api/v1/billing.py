@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import checkout_rate_limit
 from app.models.credit_transaction import CreditTransaction
 from app.models.user import User
 
@@ -32,6 +33,7 @@ class CheckoutRequest(BaseModel):
 async def create_checkout_session(
     body: CheckoutRequest,
     current_user: User = Depends(get_current_user),
+    _: None = Depends(checkout_rate_limit),
 ) -> dict:
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(status_code=503, detail="Stripe is not configured")
@@ -84,8 +86,10 @@ async def stripe_webhook(
         credits = int(session["metadata"].get("credits", 0))
         reference_id = session["id"]
 
-        if not user_id or credits <= 0:
-            logger.warning("Webhook missing metadata: %s", session["id"])
+        # Validate credits against known packs — don't trust metadata blindly
+        valid_credit_amounts = {c for c, _, _ in CREDIT_PACKS.values()}
+        if not user_id or credits <= 0 or credits not in valid_credit_amounts:
+            logger.warning("Webhook invalid metadata (user_id=%s, credits=%s): %s", user_id, credits, session["id"])
             return {"received": True}
 
         # Idempotency check

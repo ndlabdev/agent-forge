@@ -101,8 +101,8 @@ async def get_analytics_overview(
                 0.0,
             ).label("success_rate"),
         )
-        .join(Agent, Run.agent_id == Agent.id, isouter=True)
-        .where(*filters)
+        .join(Agent, Run.agent_id == Agent.id)
+        .where(*filters, Agent.is_active == True)  # noqa: E712
         .group_by(Run.agent_id, Agent.name)
         .order_by(func.count().desc())
         .limit(5)

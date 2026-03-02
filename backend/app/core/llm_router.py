@@ -1,18 +1,13 @@
-import hashlib
-import json
 import logging
 
 import anthropic
 
 from app.config import get_settings
-from app.core.redis_client import get_redis
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _client: anthropic.AsyncAnthropic | None = None
-
-LLM_CACHE_TTL = 3600  # 1 hour
 
 
 def _get_client() -> anthropic.AsyncAnthropic:
@@ -75,12 +70,6 @@ def select_model(tier: str, agent_model_preference: str, task: str) -> str:
     return SONNET if is_complex else HAIKU
 
 
-def _cache_key(model: str, system_prompt: str, messages: list[dict], tools: list[dict] | None) -> str:
-    payload = {"model": model, "system": system_prompt, "messages": messages, "tools": tools or []}
-    raw = json.dumps(payload, sort_keys=True, ensure_ascii=True)
-    return f"llm:{hashlib.sha256(raw.encode()).hexdigest()}"
-
-
 async def call_llm(
     model: str,
     system_prompt: str,
@@ -89,22 +78,7 @@ async def call_llm(
     max_tokens: int = 4096,
     api_key: str | None = None,
 ) -> anthropic.types.Message:
-    """Call Anthropic API with Redis caching for simple (non-tool) calls."""
-    # Only cache non-BYOK, non-tool calls — tool-use responses contain unique
-    # tool_use_ids that must not be reused across different conversations
-    use_cache = not api_key and not tools
-    cache_key = _cache_key(model, system_prompt, messages, tools) if use_cache else ""
-
-    if use_cache:
-        try:
-            redis = await get_redis()
-            cached = await redis.get(cache_key)
-            if cached:
-                logger.debug("LLM cache hit: %s", cache_key)
-                return anthropic.types.Message.model_validate(json.loads(cached))
-        except Exception as exc:
-            logger.warning("LLM cache read failed (falling back to API): %s", exc)
-
+    """Call Anthropic API. No caching — each agent run must get a fresh response."""
     kwargs: dict = {
         "model": model,
         "max_tokens": max_tokens,
@@ -116,13 +90,4 @@ async def call_llm(
         kwargs["tool_choice"] = {"type": "auto"}
 
     client = anthropic.AsyncAnthropic(api_key=api_key) if api_key else _get_client()
-    response = await client.messages.create(**kwargs)
-
-    if use_cache:
-        try:
-            redis = await get_redis()
-            await redis.setex(cache_key, LLM_CACHE_TTL, json.dumps(response.model_dump()))
-        except Exception as exc:
-            logger.warning("LLM cache write failed: %s", exc)
-
-    return response
+    return await client.messages.create(**kwargs)

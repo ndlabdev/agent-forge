@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import change_password_rate_limit
 from app.core.redis_client import revoke_refresh_token
 from app.models.user import User
 from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
@@ -42,6 +43,7 @@ async def change_password(
     body: ChangePasswordRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(change_password_rate_limit),
 ) -> dict:
     if not verify_password(body.current_password, current_user.password_hash):
         raise HTTPException(
