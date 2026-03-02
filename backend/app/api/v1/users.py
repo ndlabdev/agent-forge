@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.redis_client import revoke_refresh_token
 from app.models.user import User
 from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
 from app.utils.security import hash_password, verify_password
@@ -50,5 +51,8 @@ async def change_password(
 
     current_user.password_hash = hash_password(body.new_password)
     await db.commit()
+
+    # Invalidate existing sessions
+    await revoke_refresh_token(str(current_user.id))
 
     return {"status": "success", "message": "Password updated"}

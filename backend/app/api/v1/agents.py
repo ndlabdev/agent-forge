@@ -12,6 +12,11 @@ from app.utils.pagination import encode_cursor, decode_cursor
 router = APIRouter()
 
 
+def _escape_like(value: str) -> str:
+    """Escape LIKE wildcards to prevent pattern injection."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _agent_response(agent: Agent) -> dict:
     return {
         "status": "success",
@@ -39,7 +44,7 @@ async def list_agents(
     )
 
     if search:
-        query = query.where(Agent.name.ilike(f"%{search}%"))
+        query = query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
     if model:
         query = query.where(Agent.model_preference == model)
     if tool:
@@ -57,7 +62,7 @@ async def list_agents(
     # Total count (with same filters, without pagination)
     count_query = select(func.count()).select_from(Agent).where(base_filter)
     if search:
-        count_query = count_query.where(Agent.name.ilike(f"%{search}%"))
+        count_query = count_query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
     if model:
         count_query = count_query.where(Agent.model_preference == model)
     if tool:

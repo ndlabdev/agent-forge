@@ -12,7 +12,6 @@ class RunOut(BaseModel):
     id: str
     agent_id: str
     agent_name: str | None = None
-    user_id: str
     task: str
     status: str
     result: str | None

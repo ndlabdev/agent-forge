@@ -18,6 +18,24 @@ MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
 
+_SENSITIVE_KEYS = {"authorization", "api_key", "api-key", "token", "secret", "password", "cookie"}
+
+
+def _sanitize_tool_input(input_data: dict) -> dict:
+    """Redact sensitive values from tool inputs before storage."""
+    sanitized = {}
+    for key, value in input_data.items():
+        if key == "headers" and isinstance(value, dict):
+            sanitized[key] = {
+                k: "***REDACTED***" if k.lower() in _SENSITIVE_KEYS else v
+                for k, v in value.items()
+            }
+        elif key.lower() in _SENSITIVE_KEYS:
+            sanitized[key] = "***REDACTED***"
+        else:
+            sanitized[key] = value
+    return sanitized
+
 
 class AgentEngine:
     async def run(
@@ -125,7 +143,7 @@ class AgentEngine:
                         step_record["tool_calls"].append({
                             "id": tool_use.id,
                             "name": tool_use.name,
-                            "input": tool_use.input,
+                            "input": _sanitize_tool_input(tool_use.input),
                             "result": result_content,
                             "is_error": is_error,
                         })

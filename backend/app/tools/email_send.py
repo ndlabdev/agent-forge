@@ -33,10 +33,6 @@ class EmailSendTool(Tool):
                 "type": "string",
                 "description": "Email body — plain text or HTML",
             },
-            "from_email": {
-                "type": "string",
-                "description": f'Sender address. Default: "{_DEFAULT_FROM}"',
-            },
         },
         "required": ["to", "subject", "body"],
     }
@@ -46,14 +42,13 @@ class EmailSendTool(Tool):
         to: str,
         subject: str,
         body: str,
-        from_email: str = _DEFAULT_FROM,
         **kwargs: Any,
     ) -> str:
         if not settings.RESEND_API_KEY:
             return "Error: RESEND_API_KEY is not configured. Set it in .env to enable email sending."
 
         payload = {
-            "from": from_email,
+            "from": _DEFAULT_FROM,
             "to": [to],
             "subject": subject,
             "html": body,

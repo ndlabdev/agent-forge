@@ -241,10 +241,14 @@ async def run_ws(
 ) -> None:
     await websocket.accept()
 
-    # Auth: decode JWT token from query param
+    # Auth: decode JWT token from query param (must be access token)
     try:
         payload = decode_token(token)
     except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    if payload.get("type") != "access":
         await websocket.close(code=4401)
         return
 
