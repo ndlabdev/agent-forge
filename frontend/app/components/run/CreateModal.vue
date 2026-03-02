@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { runSchema, type RunForm } from '~/validations/run'
 import { useAgentsQuery } from '~/queries/useAgents'
 import { useStartRunMutation } from '~/queries/useRuns'
 
@@ -12,8 +13,10 @@ const open = defineModel<boolean>('open', { default: false })
 
 const toast = useToast()
 
-const selectedAgentId = ref(props.agentId ?? '')
-const task = ref('')
+const form = reactive<RunForm>({
+  agent_id: props.agentId ?? '',
+  task: ''
+})
 
 // Fetch agents for dropdown
 const { data: agentsData } = useAgentsQuery()
@@ -23,20 +26,18 @@ const agentOptions = computed(() => {
 })
 
 // Mutation — uses computed agentId
-const startRun = useStartRunMutation(computed(() => selectedAgentId.value))
-
-const canSubmit = computed(() => selectedAgentId.value && task.value.trim().length > 0)
+const startRun = useStartRunMutation(computed(() => form.agent_id))
 
 // Reset form when opening
 watch(open, (val) => {
   if (val) {
-    if (props.agentId) selectedAgentId.value = props.agentId
-    task.value = ''
+    if (props.agentId) form.agent_id = props.agentId
+    form.task = ''
   }
 })
 
 watch(() => props.agentId, (val) => {
-  if (val) selectedAgentId.value = val
+  if (val) form.agent_id = val
 })
 
 function close() {
@@ -44,9 +45,8 @@ function close() {
 }
 
 async function onSubmit() {
-  if (!canSubmit.value) return
   try {
-    const res = await startRun.mutateAsync(task.value.trim())
+    const res = await startRun.mutateAsync(form.task.trim())
     close()
     await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
@@ -78,37 +78,44 @@ async function onSubmit() {
           </div>
         </template>
 
-        <div class="space-y-4">
-          <!-- Agent select -->
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium">Agent</label>
+        <UForm
+          :schema="runSchema"
+          :state="form"
+          class="space-y-4"
+          @submit="onSubmit"
+        >
+          <UFormField
+            label="Agent"
+            name="agent_id"
+            required
+          >
             <USelectMenu
-              v-model="selectedAgentId"
+              v-model="form.agent_id"
               :items="agentOptions"
               placeholder="Select an agent..."
               value-key="value"
               class="w-full"
             />
-          </div>
+          </UFormField>
 
-          <!-- Task input -->
-          <div class="space-y-1.5">
-            <label class="text-sm font-medium">Task</label>
+          <UFormField
+            label="Task"
+            name="task"
+            required
+          >
             <UTextarea
-              v-model="task"
+              v-model="form.task"
               placeholder="Describe the task you want this agent to perform..."
               :rows="4"
               class="w-full"
               autofocus
             />
-            <p class="text-xs text-muted">
+            <template #hint>
               Max 10,000 characters
-            </p>
-          </div>
-        </div>
+            </template>
+          </UFormField>
 
-        <template #footer>
-          <div class="flex justify-end gap-3">
+          <div class="flex justify-end gap-3 pt-2">
             <UButton
               color="neutral"
               variant="outline"
@@ -117,15 +124,14 @@ async function onSubmit() {
               Cancel
             </UButton>
             <UButton
+              type="submit"
               icon="i-lucide-play"
               :loading="startRun.isPending.value"
-              :disabled="!canSubmit"
-              @click="onSubmit"
             >
               Run Agent
             </UButton>
           </div>
-        </template>
+        </UForm>
       </UCard>
     </template>
   </UModal>

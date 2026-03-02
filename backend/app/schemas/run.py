@@ -25,6 +25,7 @@ class RunOut(BaseModel):
     timeout_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    schedule_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

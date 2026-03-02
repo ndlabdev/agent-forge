@@ -38,3 +38,32 @@ export const AVAILABLE_TOOLS = [
 ]
 
 export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))
+
+// ── Schedule ─────────────────────────────────────────────────
+
+export const CRON_PRESETS = [
+  { label: 'Every hour', value: '0 * * * *' },
+  { label: 'Every day at 9:00 AM', value: '0 9 * * *' },
+  { label: 'Every day at 6:00 PM', value: '0 18 * * *' },
+  { label: 'Every Monday at 9:00 AM', value: '0 9 * * 1' },
+  { label: 'Custom', value: 'custom' },
+]
+
+export const CRON_LABELS: Record<string, string> = {
+  '0 * * * *': 'Every hour',
+  '0 9 * * *': 'Every day at 9:00 AM',
+  '0 18 * * *': 'Every day at 6:00 PM',
+  '0 9 * * 1': 'Every Monday at 9:00 AM',
+}
+
+export const TIMEZONE_OPTIONS = [
+  { label: 'UTC', value: 'UTC' },
+  { label: 'US/Eastern', value: 'US/Eastern' },
+  { label: 'US/Pacific', value: 'US/Pacific' },
+  { label: 'Europe/London', value: 'Europe/London' },
+  { label: 'Europe/Paris', value: 'Europe/Paris' },
+  { label: 'Asia/Tokyo', value: 'Asia/Tokyo' },
+  { label: 'Asia/Ho_Chi_Minh', value: 'Asia/Ho_Chi_Minh' },
+  { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
+  { label: 'Australia/Sydney', value: 'Australia/Sydney' },
+]

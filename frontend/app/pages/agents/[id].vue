@@ -112,6 +112,11 @@ async function onRun() {
 
           <USeparator />
 
+          <!-- Schedules -->
+          <AgentScheduleList :agent-id="agentId" />
+
+          <USeparator />
+
           <!-- Agent Memory -->
           <AgentMemoriesList :agent-id="agentId" />
         </template>

@@ -239,3 +239,62 @@ async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
 
 def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+# ── Scheduled runs ────────────────────────────────────────────
+
+
+@celery_app.task(name="process_due_schedules")
+def process_due_schedules() -> None:
+    asyncio.run(_process_due_schedules())
+
+
+async def _process_due_schedules() -> None:
+    """Poll for due schedules and enqueue agent runs."""
+    from croniter import croniter
+    import zoneinfo
+    from app.models.agent_schedule import AgentSchedule
+
+    now = datetime.now(timezone.utc)
+
+    async with _get_session_factory()() as db:
+        result = await db.execute(
+            select(AgentSchedule).where(
+                AgentSchedule.is_active == True,  # noqa: E712
+                AgentSchedule.next_run_at <= now,
+            )
+        )
+        schedules = result.scalars().all()
+
+        for schedule in schedules:
+            try:
+                # Create a run for this schedule
+                run = Run(
+                    agent_id=schedule.agent_id,
+                    user_id=schedule.user_id,
+                    task=schedule.task_description,
+                    status="pending",
+                    schedule_id=schedule.id,
+                )
+                db.add(run)
+
+                # Compute next run time
+                tz = zoneinfo.ZoneInfo(schedule.timezone)
+                cron = croniter(schedule.cron_expression, datetime.now(tz))
+                schedule.next_run_at = cron.get_next(datetime).astimezone(timezone.utc)
+                schedule.last_run_at = now
+                schedule.total_runs = schedule.total_runs + 1
+
+                await db.commit()
+                await db.refresh(run)
+
+                # Enqueue the agent task
+                run_agent_task.delay(run.id)
+
+                logger.info(
+                    "Scheduled run created: schedule=%s agent=%s run=%s",
+                    schedule.id, schedule.agent_id, run.id,
+                )
+            except Exception:
+                await db.rollback()
+                logger.exception("Failed to process schedule %s", schedule.id)

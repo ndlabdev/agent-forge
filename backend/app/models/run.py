@@ -38,4 +38,5 @@ class Run(Base):
     timeout_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     started_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
     completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
+    schedule_id: Mapped[str | None] = mapped_column(String, ForeignKey("agent_schedules.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

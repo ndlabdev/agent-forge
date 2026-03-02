@@ -29,6 +29,13 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     # Allow running tasks up to 30s to finish on shutdown
     worker_max_tasks_per_child=None,
+    # Beat schedule — poll for due agent schedules every 60s
+    beat_schedule={
+        "process-due-schedules": {
+            "task": "process_due_schedules",
+            "schedule": 60.0,
+        },
+    },
 )
 
 

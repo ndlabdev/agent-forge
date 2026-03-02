@@ -10,6 +10,7 @@ from app.schemas.analytics import AnalyticsOverview
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.auth import TokenData
 from app.schemas.run import RunOut
+from app.schemas.schedule import ScheduleOut
 from app.schemas.user import UserOut
 
 
@@ -113,6 +114,17 @@ class TransactionListMeta(BaseModel):
 class TransactionListResponse(SuccessResponse):
     data: list[TransactionItem]
     meta: TransactionListMeta
+
+
+# ── Schedule ──────────────────────────────────────────────────
+
+
+class ScheduleResponse(SuccessResponse):
+    data: ScheduleOut
+
+
+class ScheduleListResponse(SuccessResponse):
+    data: list[ScheduleOut]
 
 
 # ── Analytics ──────────────────────────────────────────────────
