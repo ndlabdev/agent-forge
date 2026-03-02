@@ -25,6 +25,14 @@ async def get_redis() -> Redis:
     return _redis
 
 
+async def close_redis() -> None:
+    global _redis
+    async with _redis_lock:
+        if _redis is not None:
+            await _redis.aclose()
+            _redis = None
+
+
 async def store_refresh_token(user_id: str, token: str) -> None:
     redis = await get_redis()
     await redis.setex(f"rt:{user_id}", settings.JWT_REFRESH_TOKEN_EXPIRES, hash_token(token))

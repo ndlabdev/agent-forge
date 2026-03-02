@@ -1,3 +1,6 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -5,6 +8,8 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -20,6 +25,23 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    # Startup: recover stale runs stuck from previous crashes
+    from app.core.lifecycle import recover_stale_runs
+    await recover_stale_runs()
+    logger.info("AgentForge API started")
+
+    yield
+
+    # Shutdown: close DB pool and Redis connections
+    from app.core.database import engine
+    from app.core.redis_client import close_redis
+    await close_redis()
+    await engine.dispose()
+    logger.info("AgentForge API shutdown complete")
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
@@ -28,6 +50,7 @@ def create_app() -> FastAPI:
         version="0.1.0",
         docs_url="/docs" if settings.DEBUG else None,
         redoc_url="/redoc" if settings.DEBUG else None,
+        lifespan=_lifespan,
     )
     app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(

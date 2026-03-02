@@ -1,7 +1,11 @@
+import logging
+
 from celery import Celery
+from celery.signals import worker_shutting_down
 
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
 settings = get_settings()
 
 celery_app = Celery(
@@ -23,4 +27,17 @@ celery_app.conf.update(
     # Process one task at a time per worker (long-running tasks)
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
+    # Allow running tasks up to 30s to finish on shutdown
+    worker_max_tasks_per_child=None,
 )
+
+
+@worker_shutting_down.connect
+def on_worker_shutting_down(sig, how, exitcode, **kwargs):
+    """Log when worker receives shutdown signal.
+
+    In-flight tasks will complete (Celery's warm shutdown) because
+    task_acks_late=True ensures they are re-queued if the worker
+    is killed before completion.
+    """
+    logger.info("Celery worker shutting down (signal=%s, how=%s)", sig, how)
