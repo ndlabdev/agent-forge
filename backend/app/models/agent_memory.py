@@ -11,6 +11,7 @@ class AgentMemory(Base):
     __tablename__ = "agent_memories"
     __table_args__ = (
         Index("idx_agent_memories_agent", "agent_id"),
+        Index("idx_agent_memories_agent_created", "agent_id", "created_at"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

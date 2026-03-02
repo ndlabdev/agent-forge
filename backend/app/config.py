@@ -1,5 +1,10 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
+
+
+_MIN_SECRET_LENGTH = 32
+
 
 class Settings(BaseSettings):
     APP_ENV: str = "development"
@@ -21,9 +26,28 @@ class Settings(BaseSettings):
     STRIPE_WEBHOOK_SECRET: str = ""
     TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
 
+    @field_validator("SECRET_KEY", "JWT_SECRET_KEY")
+    @classmethod
+    def secrets_must_be_strong(cls, v: str, info) -> str:
+        if len(v) < _MIN_SECRET_LENGTH:
+            raise ValueError(
+                f"{info.field_name} must be at least {_MIN_SECRET_LENGTH} characters. "
+                f"Generate with: openssl rand -hex 32"
+            )
+        return v
+
+    @field_validator("DEBUG")
+    @classmethod
+    def no_debug_in_production(cls, v: bool, info) -> bool:
+        # Validated after APP_ENV is set — access via info.data
+        if v and info.data.get("APP_ENV") == "production":
+            raise ValueError("DEBUG must be False in production")
+        return v
+
     class Config:
         env_file = ("../.env", ".env")  # project root (local) hoặc workdir (Docker)
         extra = "ignore"
+
 
 @lru_cache()
 def get_settings() -> Settings:

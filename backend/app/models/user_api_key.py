@@ -10,6 +10,11 @@ class UserApiKey(Base):
     __tablename__ = "user_api_keys"
     __table_args__ = (
         Index("idx_user_api_keys_user", "user_id"),
+        Index(
+            "idx_user_api_keys_user_provider_active",
+            "user_id", "provider",
+            postgresql_where="is_active = true",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

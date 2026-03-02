@@ -16,6 +16,10 @@ class Run(Base):
             "idx_runs_status", "status",
             postgresql_where="status IN ('pending', 'running')",
         ),
+        Index(
+            "idx_runs_user_status", "user_id", "status",
+            postgresql_where="status IN ('pending', 'running')",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
