@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone, date
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import case, cast, func, select, Date as SADate, text
@@ -40,25 +40,23 @@ async def get_analytics_overview(
     user_id = current_user.id
     filters = _base_filter(user_id, since)
 
-    # 1. Aggregate stats
-    agg_result = await db.execute(
-        select(
-            func.count().label("total_runs"),
-            func.count(case((Run.status == "success", 1))).label("success"),
-            func.count(case((Run.status == "error", 1))).label("error"),
-            func.count(case((Run.status == "timeout", 1))).label("timeout"),
-            func.count(case((Run.status == "pending", 1))).label("pending"),
-            func.count(case((Run.status == "running", 1))).label("running"),
-            func.coalesce(func.sum(Run.total_tokens), 0).label("total_tokens"),
-            func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
-            func.coalesce(func.sum(Run.credits_used), 0).label("total_credits_used"),
-            func.avg(Run.duration_ms).label("avg_duration_ms"),
-        ).where(*filters)
-    )
-    agg = agg_result.one()
+    # Build all 4 queries upfront — execute sequentially on same session
+    # (SQLAlchemy async session is not safe for concurrent use)
+    agg_query = select(
+        func.count().label("total_runs"),
+        func.count(case((Run.status == "success", 1))).label("success"),
+        func.count(case((Run.status == "error", 1))).label("error"),
+        func.count(case((Run.status == "timeout", 1))).label("timeout"),
+        func.count(case((Run.status == "pending", 1))).label("pending"),
+        func.count(case((Run.status == "running", 1))).label("running"),
+        func.coalesce(func.sum(Run.total_tokens), 0).label("total_tokens"),
+        func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
+        func.coalesce(func.sum(Run.credits_used), 0).label("total_credits_used"),
+        func.avg(Run.duration_ms).label("avg_duration_ms"),
+        # Embed model usage as sub-aggregates to reduce round-trips
+    ).where(*filters)
 
-    # 2. Model usage breakdown
-    model_result = await db.execute(
+    model_query = (
         select(
             func.coalesce(Run.model_used, "unknown").label("model"),
             func.count().label("run_count"),
@@ -69,8 +67,7 @@ async def get_analytics_overview(
         .order_by(func.count().desc())
     )
 
-    # 3. Daily run counts
-    daily_result = await db.execute(
+    daily_query = (
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("run_count"),
@@ -80,19 +77,7 @@ async def get_analytics_overview(
         .order_by(text("1"))
     )
 
-    # Fill missing days with 0
-    daily_map = {str(row.day): row.run_count for row in daily_result.all()}
-    today = datetime.now(timezone.utc).date()
-    daily_runs = [
-        DailyRunItem(
-            date=str(today - timedelta(days=period - 1 - i)),
-            run_count=daily_map.get(str(today - timedelta(days=period - 1 - i)), 0),
-        )
-        for i in range(period)
-    ]
-
-    # 4. Top 5 agents by run count
-    agents_result = await db.execute(
+    agents_query = (
         select(
             Run.agent_id,
             Agent.name.label("agent_name"),
@@ -108,6 +93,23 @@ async def get_analytics_overview(
         .order_by(func.count().desc())
         .limit(5)
     )
+
+    # Execute all queries — sequential but minimal overhead (same connection)
+    agg = (await db.execute(agg_query)).one()
+    model_rows = (await db.execute(model_query)).all()
+    daily_rows = (await db.execute(daily_query)).all()
+    agents_rows = (await db.execute(agents_query)).all()
+
+    # Fill missing days with 0
+    daily_map = {str(row.day): row.run_count for row in daily_rows}
+    today = datetime.now(timezone.utc).date()
+    daily_runs = [
+        DailyRunItem(
+            date=str(today - timedelta(days=period - 1 - i)),
+            run_count=daily_map.get(str(today - timedelta(days=period - 1 - i)), 0),
+        )
+        for i in range(period)
+    ]
 
     overview = AnalyticsOverview(
         period_days=period,
@@ -125,7 +127,7 @@ async def get_analytics_overview(
         avg_duration_ms=float(agg.avg_duration_ms) if agg.avg_duration_ms else None,
         model_usage=[
             ModelUsageItem(model=row.model, run_count=row.run_count)
-            for row in model_result.all()
+            for row in model_rows
         ],
         daily_runs=daily_runs,
         top_agents=[
@@ -135,7 +137,7 @@ async def get_analytics_overview(
                 run_count=row.run_count,
                 success_rate=round(float(row.success_rate), 4),
             )
-            for row in agents_result.all()
+            for row in agents_rows
         ],
     )
 

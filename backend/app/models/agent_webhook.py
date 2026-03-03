@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
@@ -27,20 +28,21 @@ class AgentWebhook(Base):
     trigger_token: Mapped[str] = mapped_column(String, unique=True, nullable=False)
     callback_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     callback_secret: Mapped[str | None] = mapped_column(String, nullable=True)
+    callback_secret_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)
     events: Mapped[list] = mapped_column(
         JSONB, server_default='["success", "error", "timeout"]'
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
-    last_triggered_at: Mapped[None] = mapped_column(
+    last_triggered_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
-    last_callback_at: Mapped[None] = mapped_column(
+    last_callback_at: Mapped[datetime | None] = mapped_column(
         TIMESTAMP(timezone=True), nullable=True
     )
     total_triggers: Mapped[int] = mapped_column(Integer, default=0)
-    created_at: Mapped[str] = mapped_column(
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
     )
-    updated_at: Mapped[str] = mapped_column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now()
     )

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
@@ -36,6 +36,7 @@ async def list_agents(
     search: str | None = Query(default=None),
     model: str | None = Query(default=None),
     tool: str | None = Query(default=None),
+    include_total: bool = Query(default=True, description="Set false to skip total count (faster for large datasets)"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -66,15 +67,17 @@ async def list_agents(
             )
         )
 
-    # Total count (with same filters, without pagination)
-    count_query = select(func.count()).select_from(Agent).where(base_filter)
-    if search:
-        count_query = count_query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
-    if model:
-        count_query = count_query.where(Agent.model_preference == model)
-    if tool:
-        count_query = count_query.where(Agent.tools.contains([tool]))
-    total = (await db.execute(count_query)).scalar() or 0
+    # Total count only when explicitly requested (expensive on large datasets)
+    total: int | None = None
+    if include_total:
+        count_query = select(func.count()).select_from(Agent).where(base_filter)
+        if search:
+            count_query = count_query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
+        if model:
+            count_query = count_query.where(Agent.model_preference == model)
+        if tool:
+            count_query = count_query.where(Agent.tools.contains([tool]))
+        total = (await db.execute(count_query)).scalar() or 0
 
     result = await db.execute(query)
     agents = result.scalars().all()
@@ -119,7 +122,7 @@ async def get_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
     return _agent_response(agent)
 
 
@@ -130,7 +133,7 @@ async def update_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(agent, field, value)
@@ -146,21 +149,8 @@ async def delete_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    agent = await _get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
     agent.is_active = False
     await db.commit()
 
 
-async def _get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
-        )
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
-    return agent

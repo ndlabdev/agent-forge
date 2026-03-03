@@ -204,12 +204,15 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
 
         except Exception as exc:
+            logger.exception("Run %s failed", run.id)
+            # Sanitize error — don't leak internal details to user
+            user_message = _sanitize_error(str(exc))
             run.status = "error"
-            run.error_message = str(exc)[:500]
+            run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
-            await emit("done", {"status": "error", "result": str(exc)[:500]})
+            await emit("done", {"status": "error", "result": user_message})
 
         await db.commit()
 
@@ -248,6 +251,21 @@ async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
 
 def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+_SAFE_ERROR_PREFIXES = [
+    "Budget limit exceeded",
+    "Max steps",
+    "Exceeded MAX_TOOL_CALLS",
+]
+
+
+def _sanitize_error(raw: str) -> str:
+    """Return a user-safe error message. Hide internal details."""
+    for prefix in _SAFE_ERROR_PREFIXES:
+        if raw.startswith(prefix):
+            return raw[:200]
+    return "An internal error occurred while running your agent. Please try again."
 
 
 # ── Run notifications ─────────────────────────────────────────
@@ -339,7 +357,11 @@ async def _send_webhook_callback(
         import hmac
         import json
         import httpx
+        from app.tools._ssrf import check_ssrf
         from app.utils.crypto import decrypt_api_key
+
+        # SSRF check — prevent targeting internal services
+        await check_ssrf(webhook.callback_url)
 
         payload = {
             "event": f"run.{run.status}",
@@ -398,8 +420,31 @@ async def _process_due_schedules() -> None:
         )
         schedules = result.scalars().all()
 
+        from app.core.llm_router import get_concurrent_limit
+        from sqlalchemy import func as sa_func
+
         for schedule in schedules:
             try:
+                # Check concurrent run limit for the user
+                active_count_result = await db.execute(
+                    select(sa_func.count()).select_from(Run).where(
+                        Run.user_id == schedule.user_id,
+                        Run.status.in_(["pending", "running"]),
+                    )
+                )
+                concurrent_limit = get_concurrent_limit("free")  # safe default
+                user_result = await db.execute(select(User).where(User.id == schedule.user_id))
+                sched_user = user_result.scalar_one_or_none()
+                if sched_user:
+                    concurrent_limit = get_concurrent_limit(sched_user.tier)
+
+                if (active_count_result.scalar() or 0) >= concurrent_limit:
+                    logger.warning(
+                        "Skipping schedule %s — user %s at concurrent limit",
+                        schedule.id, schedule.user_id,
+                    )
+                    continue
+
                 # Create a run for this schedule
                 run = Run(
                     agent_id=schedule.agent_id,

@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
 from app.api.deps import get_current_user
-from app.core.database import get_db
+from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
 from app.config import get_settings
 from app.core.rate_limit import check_rate_limit, run_rate_limit
@@ -246,7 +246,6 @@ async def run_ws(
     run_id: str,
     websocket: WebSocket,
     token: str = Query(...),
-    db: AsyncSession = Depends(get_db),
 ) -> None:
     # Validate WebSocket origin before accepting
     origin = websocket.headers.get("origin", "")
@@ -277,26 +276,28 @@ async def run_ws(
         await websocket.close(code=4429)
         return
 
-    # Verify user owns this run
-    result = await db.execute(
-        select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))
-    )
-    run = result.scalar_one_or_none()
-    if not run:
-        await websocket.close(code=4404)
-        return
+    # Use manual session — Depends(get_db) lifetime is unreliable for long-lived WebSockets
+    async with AsyncSessionFactory() as db:
+        # Verify user owns this run
+        result = await db.execute(
+            select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))
+        )
+        run = result.scalar_one_or_none()
+        if not run:
+            await websocket.close(code=4404)
+            return
 
-    # If run already completed, send done immediately and close
-    if run.status in _DONE_STATUSES:
-        msg = json.dumps({
-            "event": "done",
-            "data": {"status": run.status, "result": run.result or run.error_message or ""},
-        })
-        await websocket.send_text(msg)
-        await websocket.close()
-        return
+        # If run already completed, send done immediately and close
+        if run.status in _DONE_STATUSES:
+            msg = json.dumps({
+                "event": "done",
+                "data": {"status": run.status, "result": run.result or run.error_message or ""},
+            })
+            await websocket.send_text(msg)
+            await websocket.close()
+            return
 
-    # Subscribe to Redis Pub/Sub and forward events to client
+    # Subscribe to Redis Pub/Sub and forward events to client (no DB needed)
     try:
         redis = await get_redis()
         async with asyncio.timeout(TIMEOUT_SECONDS + 30):

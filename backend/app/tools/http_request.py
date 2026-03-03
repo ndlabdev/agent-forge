@@ -80,6 +80,16 @@ class HttpRequestTool(Tool):
                 params=params,
             )
 
+        # Inform LLM about redirects (not followed for SSRF safety)
+        if 300 <= resp.status_code < 400:
+            location = resp.headers.get("location", "unknown")
+            return (
+                f"Status: {resp.status_code} {resp.reason_phrase}\n"
+                f"Redirect to: {location}\n\n"
+                f"Redirects are not followed for security. "
+                f"Make a new request to the redirect URL if needed."
+            )
+
         # Try to parse response body as JSON for readability
         try:
             resp_body = json.dumps(resp.json(), indent=2, ensure_ascii=False)

@@ -6,20 +6,23 @@ import secrets
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, select
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
 from app.models.run import Run
 from app.models.user import User
+from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunResponse, WebhookResponse
 from app.schemas.run import RunOut
 from app.schemas.webhook import WebhookOut, WebhookTriggerRequest, WebhookUpdate
+from app.tools._ssrf import check_ssrf
 from app.utils.crypto import decrypt_api_key, encrypt_api_key
 from app.workers.tasks import run_agent_task
 
@@ -31,20 +34,6 @@ settings = get_settings()
 management_router = APIRouter()
 
 
-async def _get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
-        )
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
-    return agent
-
 
 def _webhook_out(webhook: AgentWebhook) -> dict:
     return {
@@ -53,11 +42,7 @@ def _webhook_out(webhook: AgentWebhook) -> dict:
         "trigger_token": webhook.trigger_token,
         "trigger_url": f"/api/v1/webhooks/{webhook.trigger_token}/trigger",
         "callback_url": webhook.callback_url,
-        "callback_secret_hint": (
-            f"...{decrypt_api_key(webhook.callback_secret)[-8:]}"
-            if webhook.callback_secret
-            else None
-        ),
+        "callback_secret_hint": webhook.callback_secret_hint,
         "events": webhook.events,
         "is_active": webhook.is_active,
         "last_triggered_at": webhook.last_triggered_at,
@@ -78,7 +63,7 @@ async def get_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -114,7 +99,7 @@ async def update_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -140,9 +125,13 @@ async def update_webhook(
         webhook.callback_url = str(updates["callback_url"]) if updates["callback_url"] else None
 
     if "callback_secret" in updates:
-        webhook.callback_secret = (
-            encrypt_api_key(updates["callback_secret"]) if updates["callback_secret"] else None
-        )
+        raw_secret = updates["callback_secret"]
+        if raw_secret:
+            webhook.callback_secret = encrypt_api_key(raw_secret)
+            webhook.callback_secret_hint = f"...{raw_secret[-8:]}"
+        else:
+            webhook.callback_secret = None
+            webhook.callback_secret_hint = None
 
     if "events" in updates:
         webhook.events = updates["events"]
@@ -166,7 +155,7 @@ async def regenerate_token(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -199,7 +188,7 @@ async def test_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -236,16 +225,24 @@ async def test_webhook(
         headers["X-Webhook-Signature"] = signature
 
     try:
+        # SSRF check — prevent targeting internal services
+        await check_ssrf(webhook.callback_url)
+
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(webhook.callback_url, json=payload, headers=headers)
         return {
             "status": "success",
             "data": {"status_code": resp.status_code, "delivered": resp.status_code < 400},
         }
-    except httpx.RequestError as exc:
+    except ValueError as exc:
         return {
             "status": "success",
-            "data": {"status_code": None, "delivered": False, "error": str(exc)},
+            "data": {"status_code": None, "delivered": False, "error": "Callback URL blocked by security policy"},
+        }
+    except httpx.RequestError:
+        return {
+            "status": "success",
+            "data": {"status_code": None, "delivered": False, "error": "Connection failed"},
         }
 
 
@@ -263,8 +260,12 @@ trigger_router = APIRouter()
 async def trigger_run(
     token: str,
     body: WebhookTriggerRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Rate limit: 10 triggers per minute per token
+    await check_rate_limit(f"rl:webhook:{token}", limit=10, window_seconds=60)
+
     result = await db.execute(
         select(AgentWebhook).where(
             and_(AgentWebhook.trigger_token == token, AgentWebhook.is_active == True)  # noqa: E712
@@ -286,6 +287,49 @@ async def trigger_run(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found or inactive"},
+        )
+
+    # Verify owner is active and has credits
+    user_result = await db.execute(select(User).where(User.id == webhook.user_id))
+    user = user_result.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "USER_INACTIVE", "message": "Agent owner account is inactive"},
+        )
+
+    # Check BYOK — skip credit check if user has active API key
+    byok_result = await db.execute(
+        select(UserApiKey.id).where(
+            UserApiKey.user_id == user.id,
+            UserApiKey.provider == "anthropic",
+            UserApiKey.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    has_byok = byok_result.scalar_one_or_none() is not None
+
+    if not has_byok:
+        from app.core.llm_router import get_credit_cost, select_model
+        model = select_model(user.tier, agent.model_preference, body.task)
+        credit_cost = get_credit_cost(model)
+        if user.credits < credit_cost:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Agent owner needs {credit_cost} credits"},
+            )
+
+    # Check concurrent run limit
+    from app.core.llm_router import get_concurrent_limit
+    concurrent_limit = get_concurrent_limit(user.tier)
+    active_count_result = await db.execute(
+        select(func.count()).select_from(Run).where(
+            and_(Run.user_id == user.id, Run.status.in_(["pending", "running"]))
+        )
+    )
+    if active_count_result.scalar() >= concurrent_limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"code": "CONCURRENT_LIMIT_EXCEEDED", "message": "Too many concurrent runs"},
         )
 
     run = Run(

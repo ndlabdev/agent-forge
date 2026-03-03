@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 import stripe
@@ -45,21 +46,25 @@ async def create_checkout_session(
 
     credits, price_cents, label = pack
 
-    session = stripe.checkout.Session.create(
-        api_key=settings.STRIPE_SECRET_KEY,
-        mode="payment",
-        line_items=[{
-            "price_data": {
-                "currency": "usd",
-                "product_data": {"name": label},
-                "unit_amount": price_cents,
-            },
-            "quantity": 1,
-        }],
-        metadata={"user_id": current_user.id, "credits": str(credits)},
-        client_reference_id=current_user.id,
-        success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
-        cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
+    loop = asyncio.get_running_loop()
+    session = await loop.run_in_executor(
+        None,
+        lambda: stripe.checkout.Session.create(
+            api_key=settings.STRIPE_SECRET_KEY,
+            mode="payment",
+            line_items=[{
+                "price_data": {
+                    "currency": "usd",
+                    "product_data": {"name": label},
+                    "unit_amount": price_cents,
+                },
+                "quantity": 1,
+            }],
+            metadata={"user_id": current_user.id, "credits": str(credits)},
+            client_reference_id=current_user.id,
+            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
+            cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
+        ),
     )
 
     return {"status": "success", "data": {"url": session.url}}
@@ -132,29 +137,25 @@ async def stripe_webhook(
 @router.get("/transactions", summary="List credit transactions", response_model=TransactionListResponse)
 async def get_transactions(
     page: int = Query(default=1, ge=1),
-    limit: int = Query(default=20, ge=1, le=100),
+    limit: int = Query(default=10, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    offset = (max(page, 1) - 1) * limit
+    base = CreditTransaction.user_id == current_user.id
 
-    # Count
-    count_result = await db.execute(
-        select(sa_func.count()).select_from(CreditTransaction).where(
-            CreditTransaction.user_id == current_user.id
-        )
-    )
-    total = count_result.scalar() or 0
+    total = (await db.execute(
+        select(sa_func.count()).select_from(CreditTransaction).where(base)
+    )).scalar() or 0
 
-    # Fetch
+    offset = (page - 1) * limit
     result = await db.execute(
         select(CreditTransaction)
-        .where(CreditTransaction.user_id == current_user.id)
+        .where(base)
         .order_by(CreditTransaction.created_at.desc())
         .offset(offset)
         .limit(limit)
     )
-    rows = result.scalars().all()
+    items = result.scalars().all()
 
     return {
         "status": "success",
@@ -167,7 +168,7 @@ async def get_transactions(
                 "description": t.description,
                 "created_at": t.created_at.isoformat() if t.created_at else None,
             }
-            for t in rows
+            for t in items
         ],
         "meta": {"total": total, "page": page, "limit": limit},
     }

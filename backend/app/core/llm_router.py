@@ -1,4 +1,6 @@
+import hashlib
 import logging
+from functools import lru_cache
 
 import anthropic
 
@@ -15,6 +17,12 @@ def _get_client() -> anthropic.AsyncAnthropic:
     if _client is None:
         _client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
     return _client
+
+
+@lru_cache(maxsize=128)
+def _get_byok_client(key_hash: str, api_key: str) -> anthropic.AsyncAnthropic:
+    """Cache BYOK clients by key hash to reuse HTTP connection pools."""
+    return anthropic.AsyncAnthropic(api_key=api_key)
 
 
 # Model IDs
@@ -89,5 +97,9 @@ async def call_llm(
         kwargs["tools"] = tools
         kwargs["tool_choice"] = {"type": "auto"}
 
-    client = anthropic.AsyncAnthropic(api_key=api_key) if api_key else _get_client()
+    if api_key:
+        key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+        client = _get_byok_client(key_hash, api_key)
+    else:
+        client = _get_client()
     return await client.messages.create(**kwargs)

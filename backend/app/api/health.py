@@ -5,12 +5,21 @@ from datetime import datetime, timezone
 from fastapi import APIRouter
 from sqlalchemy import text
 
+from app.config import get_settings
 from app.core.database import AsyncSessionFactory
 from app.core.memory import get_chroma_client
 from app.core.redis_client import get_redis
 from app.schemas.responses import HealthResponse, ServiceCheck
 
 router = APIRouter()
+settings = get_settings()
+
+
+def _error_detail(exc: Exception) -> str | None:
+    """Only expose error details in debug mode."""
+    if settings.DEBUG:
+        return str(exc)[:200]
+    return None
 
 
 async def _check_postgres() -> ServiceCheck:
@@ -21,7 +30,7 @@ async def _check_postgres() -> ServiceCheck:
         latency = (time.monotonic() - start) * 1000
         return ServiceCheck(status="ok", latency_ms=round(latency, 2))
     except Exception as exc:
-        return ServiceCheck(status="error", error=str(exc)[:200])
+        return ServiceCheck(status="error", error=_error_detail(exc))
 
 
 async def _check_redis() -> ServiceCheck:
@@ -32,7 +41,7 @@ async def _check_redis() -> ServiceCheck:
         latency = (time.monotonic() - start) * 1000
         return ServiceCheck(status="ok", latency_ms=round(latency, 2))
     except Exception as exc:
-        return ServiceCheck(status="error", error=str(exc)[:200])
+        return ServiceCheck(status="error", error=_error_detail(exc))
 
 
 async def _check_chromadb() -> ServiceCheck:
@@ -43,7 +52,7 @@ async def _check_chromadb() -> ServiceCheck:
         latency = (time.monotonic() - start) * 1000
         return ServiceCheck(status="ok", latency_ms=round(latency, 2))
     except Exception as exc:
-        return ServiceCheck(status="error", error=str(exc)[:200])
+        return ServiceCheck(status="error", error=_error_detail(exc))
 
 
 @router.get("/health", summary="Service health check with dependency status", response_model=HealthResponse)

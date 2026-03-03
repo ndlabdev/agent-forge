@@ -6,9 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
-from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
@@ -32,20 +31,6 @@ def _schedule_response(schedule: AgentSchedule) -> dict:
         "data": ScheduleOut.model_validate(schedule).model_dump(),
     }
 
-
-async def _get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
-        )
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
-    return agent
 
 
 async def _get_owned_schedule(
@@ -81,7 +66,7 @@ async def list_schedules(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
 
@@ -116,7 +101,7 @@ async def create_schedule(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     # Limit schedules per agent
     count_result = await db.execute(

@@ -50,6 +50,16 @@ class WebScrapeTool(Tool):
 
         async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
             resp = await client.get(safe_url, headers=headers)
+
+            # Inform LLM about redirects (not followed for SSRF safety)
+            if 300 <= resp.status_code < 400:
+                location = resp.headers.get("location", "unknown")
+                return (
+                    f"Page redirects to: {location}\n"
+                    f"Redirects are not followed for security. "
+                    f"Try scraping the redirect URL directly."
+                )
+
             resp.raise_for_status()
 
             content_type = resp.headers.get("content-type", "")

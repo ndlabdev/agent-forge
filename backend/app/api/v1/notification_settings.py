@@ -2,9 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
-from app.models.agent import Agent
 from app.models.notification_setting import NotificationSetting
 from app.models.user import User
 from app.schemas.notification_setting import NotificationSettingOut, NotificationSettingUpdate
@@ -12,20 +11,6 @@ from app.schemas.responses import NotificationSettingResponse
 
 router = APIRouter()
 
-
-async def _get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
-        )
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
-    return agent
 
 
 @router.get(
@@ -38,7 +23,7 @@ async def get_notification_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(NotificationSetting).where(
@@ -77,7 +62,7 @@ async def update_notification_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(NotificationSetting).where(

@@ -71,7 +71,6 @@ async def _issue_tokens(user: User, response: Response) -> dict:
         "status": "success",
         "data": TokenData(
             access_token=access_token,
-            refresh_token=refresh_token,
         ).model_dump(),
     }
 

@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import os
-from functools import lru_cache
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -13,9 +12,12 @@ _SALT_LEN = 16
 _OLD_SALT = b"agentforge-api-key-encryption"
 
 
-@lru_cache(maxsize=64)
 def _derive_key(salt: bytes) -> bytes:
-    """Derive a 256-bit AES key from SECRET_KEY using PBKDF2 with given salt."""
+    """Derive a 256-bit AES key from SECRET_KEY using PBKDF2 with given salt.
+
+    No caching — derived keys must not persist in process memory.
+    PBKDF2 with 100k iterations is ~50ms which is acceptable for crypto ops.
+    """
     return hashlib.pbkdf2_hmac("sha256", settings.SECRET_KEY.encode(), salt, iterations=100_000)
 
 

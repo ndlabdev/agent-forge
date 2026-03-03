@@ -1,9 +1,10 @@
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import and_, select
 
 from app.core.database import get_db
+from app.models.agent import Agent
 from app.models.user import User
 from app.utils.security import decode_token
 
@@ -39,3 +40,19 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
+    """Shared helper — verify agent exists, belongs to user, and is active."""
+    result = await db.execute(
+        select(Agent).where(
+            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
+        )
+    )
+    agent = result.scalar_one_or_none()
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
+    return agent

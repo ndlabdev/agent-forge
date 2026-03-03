@@ -52,7 +52,7 @@ class AgentResponse(SuccessResponse):
 
 class AgentListMeta(BaseModel):
     next_cursor: str | None
-    total: int
+    total: int | None = None
 
 
 class AgentListResponse(SuccessResponse):
