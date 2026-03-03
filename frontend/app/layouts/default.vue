@@ -58,7 +58,7 @@ const groups = computed(() => [{
       :ui="{ footer: 'lg:border-t lg:border-default' }"
     >
       <template #header="{ collapsed }">
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2.5 w-full">
           <div
             class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 text-white shrink-0"
           >
@@ -73,6 +73,12 @@ const groups = computed(() => [{
           >
             AgentForge
           </span>
+          <div
+            v-if="!collapsed"
+            class="ml-auto"
+          >
+            <NotificationBell />
+          </div>
         </div>
       </template>
 

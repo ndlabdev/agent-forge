@@ -5,6 +5,8 @@ from app.models.agent_schedule import AgentSchedule
 from app.models.run import Run
 from app.models.credit_transaction import CreditTransaction
 from app.models.agent_memory import AgentMemory
+from app.models.notification_setting import NotificationSetting
+from app.models.notification import Notification
 
 __all__ = [
     "User",
@@ -14,4 +16,6 @@ __all__ = [
     "Run",
     "CreditTransaction",
     "AgentMemory",
+    "NotificationSetting",
+    "Notification",
 ]

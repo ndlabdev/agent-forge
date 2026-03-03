@@ -16,6 +16,8 @@ from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
+from app.models.notification import Notification
+from app.models.notification_setting import NotificationSetting
 from app.models.run import Run
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
@@ -210,6 +212,9 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
         await db.commit()
 
+        # Send notification (decoupled — never fails the run)
+        await _send_run_notification(db, run, agent, user)
+
 
 async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) -> None:
     """Atomically update total_runs and success_rate using SQL expressions."""
@@ -239,6 +244,70 @@ async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
 
 def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+# ── Run notifications ─────────────────────────────────────────
+
+
+_EVENT_MAP = {"success": "on_success", "error": "on_failure", "timeout": "on_timeout"}
+
+_TITLE_MAP = {
+    "success": "Run completed successfully",
+    "error": "Run failed",
+    "timeout": "Run timed out",
+}
+
+
+async def _send_run_notification(
+    db: AsyncSession, run: Run, agent: Agent, user: User
+) -> None:
+    """Create in-app notification and optionally send email after a run completes."""
+    try:
+        event_field = _EVENT_MAP.get(run.status)
+        if not event_field:
+            return
+
+        result = await db.execute(
+            select(NotificationSetting).where(
+                NotificationSetting.agent_id == agent.id,
+                NotificationSetting.user_id == user.id,
+            )
+        )
+        setting = result.scalar_one_or_none()
+
+        # No settings row = default (all events, in-app only)
+        if setting and not getattr(setting, event_field):
+            return
+
+        title = f"{agent.name}: {_TITLE_MAP[run.status]}"
+        body = run.task[:200]
+
+        # In-app notification
+        if not setting or setting.channel_in_app:
+            db.add(Notification(
+                user_id=user.id,
+                agent_id=agent.id,
+                run_id=run.id,
+                event=run.status,
+                title=title,
+                body=body,
+            ))
+            await db.commit()
+
+        # Email notification
+        if setting and setting.channel_email and user.email:
+            from app.utils.email import send_email
+
+            html = (
+                f"<h2>{title}</h2>"
+                f"<p><strong>Task:</strong> {body}</p>"
+                f"<p><strong>Status:</strong> {run.status}</p>"
+                f"<p><a href=\"{settings.FRONTEND_URL}/runs/{run.id}\">View run details</a></p>"
+            )
+            await send_email(user.email, title, html)
+
+    except Exception:
+        logger.exception("Failed to send notification for run %s", run.id)
 
 
 # ── Scheduled runs ────────────────────────────────────────────

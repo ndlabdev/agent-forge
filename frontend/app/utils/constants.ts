@@ -56,6 +56,20 @@ export const CRON_LABELS: Record<string, string> = {
   '0 9 * * 1': 'Every Monday at 9:00 AM',
 }
 
+// ── Notifications ────────────────────────────────────────────
+
+export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
+  success: 'Completed',
+  error: 'Failed',
+  timeout: 'Timed out',
+}
+
+export const NOTIFICATION_EVENT_COLORS: Record<string, string> = {
+  success: 'success',
+  error: 'error',
+  timeout: 'warning',
+}
+
 export const TIMEZONE_OPTIONS = [
   { label: 'UTC', value: 'UTC' },
   { label: 'US/Eastern', value: 'US/Eastern' },

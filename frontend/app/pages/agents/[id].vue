@@ -56,6 +56,12 @@ const accordionItems = [
     icon: 'i-lucide-brain',
     value: 'memory',
     slot: 'memory' as const
+  },
+  {
+    label: 'Notifications',
+    icon: 'i-lucide-bell',
+    value: 'notifications',
+    slot: 'notifications' as const
   }
 ]
 </script>
@@ -142,6 +148,10 @@ const accordionItems = [
               <div class="pb-2">
                 <AgentMemoriesList :agent-id="agentId" />
               </div>
+            </template>
+
+            <template #notifications>
+              <AgentNotificationSettings :agent-id="agentId" />
             </template>
           </UAccordion>
         </template>

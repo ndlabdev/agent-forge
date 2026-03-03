@@ -9,6 +9,8 @@ from app.schemas.agent import AgentOut
 from app.schemas.analytics import AnalyticsOverview
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.auth import TokenData
+from app.schemas.notification import NotificationOut
+from app.schemas.notification_setting import NotificationSettingOut
 from app.schemas.run import RunOut
 from app.schemas.schedule import ScheduleOut
 from app.schemas.user import UserOut
@@ -132,6 +134,32 @@ class ScheduleListMeta(BaseModel):
 class ScheduleListResponse(SuccessResponse):
     data: list[ScheduleOut]
     meta: ScheduleListMeta
+
+
+# ── Notification Settings ────────────────────────────────────
+
+
+class NotificationSettingResponse(SuccessResponse):
+    data: NotificationSettingOut
+
+
+# ── Notifications ────────────────────────────────────────────
+
+
+class NotificationListMeta(BaseModel):
+    total: int
+    page: int
+    limit: int
+    unread: int
+
+
+class NotificationListResponse(SuccessResponse):
+    data: list[NotificationOut]
+    meta: NotificationListMeta
+
+
+class UnreadCountResponse(SuccessResponse):
+    data: dict  # {"count": int}
 
 
 # ── Analytics ──────────────────────────────────────────────────
