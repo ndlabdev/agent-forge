@@ -81,14 +81,25 @@ function clearFilters() {
           v-else-if="total === 0 && !hasFilters"
           icon="i-lucide-bot"
           title="No agents yet"
-          description="Create your first agent to get started."
+          description="Start from a template or create one from scratch."
         >
-          <UButton
-            to="/agents/new"
-            icon="i-lucide-plus"
-          >
-            Create Agent
-          </UButton>
+          <div class="flex gap-2">
+            <UButton
+              to="/agents/new"
+              icon="i-lucide-layout-template"
+            >
+              Browse Templates
+            </UButton>
+            <UButton
+              to="/agents/new"
+              icon="i-lucide-plus"
+              variant="outline"
+              color="neutral"
+              @click.prevent="navigateTo('/agents/new?scratch=1')"
+            >
+              Start from Scratch
+            </UButton>
+          </div>
         </CommonEmptyState>
 
         <!-- Content -->

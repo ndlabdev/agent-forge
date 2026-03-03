@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.schemas.agent import AgentOut
+from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import AnalyticsOverview
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.auth import TokenData
@@ -160,6 +161,13 @@ class NotificationListResponse(SuccessResponse):
 
 class UnreadCountResponse(SuccessResponse):
     data: dict  # {"count": int}
+
+
+# ── Agent Templates ──────────────────────────────────────────
+
+
+class AgentTemplateListResponse(SuccessResponse):
+    data: list[AgentTemplateOut]
 
 
 # ── Analytics ──────────────────────────────────────────────────

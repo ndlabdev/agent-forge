@@ -2,8 +2,8 @@
 const actions = [
   {
     label: 'New Agent',
-    description: 'Create and configure a new AI agent',
-    icon: 'i-lucide-plus-circle',
+    description: 'Start from a template or create from scratch',
+    icon: 'i-lucide-layout-template',
     to: '/agents/new',
     color: 'bg-primary-50 dark:bg-primary-950/50 border-primary-200 dark:border-primary-800'
   },

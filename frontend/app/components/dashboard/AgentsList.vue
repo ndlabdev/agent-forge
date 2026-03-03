@@ -66,14 +66,17 @@ defineProps<{
     <p class="text-sm font-medium">
       No agents yet
     </p>
+    <p class="text-xs text-muted mt-1">
+      Start from a template or create from scratch.
+    </p>
     <UButton
       to="/agents/new"
       size="sm"
       variant="soft"
       class="mt-3"
-      icon="i-lucide-plus"
+      icon="i-lucide-layout-template"
     >
-      Create first agent
+      Browse Templates
     </UButton>
   </div>
 </template>

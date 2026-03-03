@@ -1,0 +1,78 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.models.agent import Agent
+from app.models.agent_template import AgentTemplate
+from app.models.user import User
+from app.schemas.agent import AgentOut
+from app.schemas.agent_template import AgentTemplateOut
+from app.schemas.responses import AgentResponse, AgentTemplateListResponse
+
+router = APIRouter()
+
+
+@router.get(
+    "",
+    summary="List all agent templates",
+    response_model=AgentTemplateListResponse,
+)
+async def list_templates(
+    category: str | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    query = select(AgentTemplate).order_by(AgentTemplate.category, AgentTemplate.name)
+    if category:
+        query = query.where(AgentTemplate.category == category)
+
+    result = await db.execute(query)
+    templates = result.scalars().all()
+
+    return {
+        "status": "success",
+        "data": [AgentTemplateOut.model_validate(t).model_dump() for t in templates],
+    }
+
+
+@router.post(
+    "/{template_id}/clone",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new agent from a template",
+    response_model=AgentResponse,
+)
+async def clone_template(
+    template_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(AgentTemplate).where(AgentTemplate.id == template_id)
+    )
+    template = result.scalar_one_or_none()
+    if not template:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "TEMPLATE_NOT_FOUND", "message": "Template not found"},
+        )
+
+    agent = Agent(
+        user_id=current_user.id,
+        name=template.name,
+        description=template.description,
+        system_prompt=template.system_prompt,
+        model_preference=template.model_preference,
+        tools=template.tools,
+        max_steps=template.max_steps,
+        max_budget=float(template.max_budget),
+    )
+    db.add(agent)
+    await db.commit()
+    await db.refresh(agent)
+
+    return {
+        "status": "success",
+        "data": AgentOut.model_validate(agent).model_dump(),
+    }

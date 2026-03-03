@@ -100,12 +100,15 @@ const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.s
     </div>
 
     <!-- Description -->
-    <p
+    <UTooltip
       v-if="agent.description"
-      class="text-xs text-muted px-4 pb-3 line-clamp-2"
+      :text="agent.description"
+      :delay-duration="500"
     >
-      {{ agent.description }}
-    </p>
+      <p class="text-xs leading-4 text-muted px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
+        {{ agent.description }}
+      </p>
+    </UTooltip>
 
     <!-- Tools -->
     <div
