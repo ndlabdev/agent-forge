@@ -1,0 +1,61 @@
+import type { WebhookResponse, WebhookUpdate, WebhookTestResult } from '~/types/webhook'
+import type { ApiResponse } from '~/types/api'
+import { queryKeys } from '~/queries/keys'
+
+export function useWebhookQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.webhooks.byAgent(toValue(agentId))),
+    queryFn: () =>
+      api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`),
+    staleTime: 60_000,
+  })
+}
+
+export function useUpdateWebhookMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: WebhookUpdate) =>
+      api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`, {
+        method: 'PUT',
+        body: data,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.webhooks.byAgent(toValue(agentId)),
+      })
+    },
+  })
+}
+
+export function useRegenerateTokenMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks/regenerate`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.webhooks.byAgent(toValue(agentId)),
+      })
+    },
+  })
+}
+
+export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: () =>
+      api<ApiResponse<WebhookTestResult>>(
+        `/agents/${toValue(agentId)}/webhooks/test`,
+        { method: 'POST' }
+      ),
+  })
+}

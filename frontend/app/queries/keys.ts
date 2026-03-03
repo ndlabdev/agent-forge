@@ -40,5 +40,8 @@ export const queryKeys = {
   },
   templates: {
     all: ['templates'] as const
+  },
+  webhooks: {
+    byAgent: (agentId: string) => ['webhooks', agentId] as const
   }
 }

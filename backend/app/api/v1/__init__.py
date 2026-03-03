@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
-    agent_templates,
+    agent_templates, webhooks,
 )
 
 router = APIRouter()
@@ -21,3 +21,5 @@ router.include_router(schedules.router, prefix="/agents", tags=["schedules"])
 router.include_router(notification_settings.router, prefix="/agents", tags=["notification-settings"])
 router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
 router.include_router(agent_templates.router, prefix="/templates", tags=["templates"])
+router.include_router(webhooks.management_router, prefix="/agents", tags=["webhooks"])
+router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhooks"])

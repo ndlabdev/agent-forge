@@ -1,0 +1,33 @@
+export interface WebhookOut {
+  id: string
+  agent_id: string
+  trigger_token: string
+  trigger_url: string
+  callback_url: string | null
+  callback_secret_hint: string | null
+  events: string[]
+  is_active: boolean
+  last_triggered_at: string | null
+  last_callback_at: string | null
+  total_triggers: number
+  created_at: string
+  updated_at: string
+}
+
+export interface WebhookResponse {
+  status: string
+  data: WebhookOut
+}
+
+export interface WebhookUpdate {
+  callback_url: string | null
+  callback_secret?: string
+  events: string[]
+  is_active: boolean
+}
+
+export interface WebhookTestResult {
+  status_code: number | null
+  delivered: boolean
+  error?: string
+}

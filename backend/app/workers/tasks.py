@@ -16,6 +16,7 @@ from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
+from app.models.agent_webhook import AgentWebhook
 from app.models.notification import Notification
 from app.models.notification_setting import NotificationSetting
 from app.models.run import Run
@@ -215,6 +216,9 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         # Send notification (decoupled — never fails the run)
         await _send_run_notification(db, run, agent, user)
 
+        # Send webhook callback (decoupled — never fails the run)
+        await _send_webhook_callback(db, run, agent)
+
 
 async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) -> None:
     """Atomically update total_runs and success_rate using SQL expressions."""
@@ -308,6 +312,65 @@ async def _send_run_notification(
 
     except Exception:
         logger.exception("Failed to send notification for run %s", run.id)
+
+
+# ── Webhook callbacks ─────────────────────────────────────────
+
+
+async def _send_webhook_callback(
+    db: AsyncSession, run: Run, agent: Agent
+) -> None:
+    """POST run result to configured webhook callback URL."""
+    try:
+        result = await db.execute(
+            select(AgentWebhook).where(
+                AgentWebhook.agent_id == agent.id,
+                AgentWebhook.is_active == True,  # noqa: E712
+            )
+        )
+        webhook = result.scalar_one_or_none()
+        if not webhook or not webhook.callback_url:
+            return
+
+        if run.status not in (webhook.events or []):
+            return
+
+        import hashlib
+        import hmac
+        import json
+        import httpx
+        from app.utils.crypto import decrypt_api_key
+
+        payload = {
+            "event": f"run.{run.status}",
+            "agent_id": agent.id,
+            "agent_name": agent.name,
+            "run_id": run.id,
+            "task": run.task[:500],
+            "result": (run.result or run.error_message or "")[:1000],
+            "status": run.status,
+            "duration_ms": run.duration_ms,
+            "timestamp": run.completed_at.isoformat() if run.completed_at else None,
+        }
+
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if webhook.callback_secret:
+            secret = decrypt_api_key(webhook.callback_secret)
+            signature = hmac.new(
+                secret.encode(),
+                json.dumps(payload, sort_keys=True).encode(),
+                hashlib.sha256,
+            ).hexdigest()
+            headers["X-Webhook-Signature"] = signature
+
+        async with httpx.AsyncClient(timeout=10) as client:
+            await client.post(webhook.callback_url, json=payload, headers=headers)
+
+        webhook.last_callback_at = datetime.now(timezone.utc)
+        await db.commit()
+
+    except Exception:
+        logger.exception("Failed to send webhook callback for run %s", run.id)
 
 
 # ── Scheduled runs ────────────────────────────────────────────

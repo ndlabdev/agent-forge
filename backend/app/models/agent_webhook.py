@@ -1,0 +1,46 @@
+import uuid
+
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, TIMESTAMP
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import func
+
+from app.core.database import Base
+
+
+class AgentWebhook(Base):
+    __tablename__ = "agent_webhooks"
+    __table_args__ = (
+        Index("idx_webhooks_agent_id", "agent_id"),
+        Index("idx_webhooks_trigger_token", "trigger_token", unique=True),
+    )
+
+    id: Mapped[str] = mapped_column(
+        String, primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    agent_id: Mapped[str] = mapped_column(
+        String, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    trigger_token: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    callback_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    callback_secret: Mapped[str | None] = mapped_column(String, nullable=True)
+    events: Mapped[list] = mapped_column(
+        JSONB, server_default='["success", "error", "timeout"]'
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_triggered_at: Mapped[None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    last_callback_at: Mapped[None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    total_triggers: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[str] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[str] = mapped_column(
+        TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

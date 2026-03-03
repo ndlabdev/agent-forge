@@ -62,6 +62,12 @@ const accordionItems = [
     icon: 'i-lucide-bell',
     value: 'notifications',
     slot: 'notifications' as const
+  },
+  {
+    label: 'Webhooks',
+    icon: 'i-lucide-webhook',
+    value: 'webhooks',
+    slot: 'webhooks' as const
   }
 ]
 </script>
@@ -152,6 +158,10 @@ const accordionItems = [
 
             <template #notifications>
               <AgentNotificationSettings :agent-id="agentId" />
+            </template>
+
+            <template #webhooks>
+              <AgentWebhookSettings :agent-id="agentId" />
             </template>
           </UAccordion>
         </template>

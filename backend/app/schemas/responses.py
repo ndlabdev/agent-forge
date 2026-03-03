@@ -15,6 +15,7 @@ from app.schemas.notification_setting import NotificationSettingOut
 from app.schemas.run import RunOut
 from app.schemas.schedule import ScheduleOut
 from app.schemas.user import UserOut
+from app.schemas.webhook import WebhookOut
 
 
 # ── Base wrappers ──────────────────────────────────────────────
@@ -168,6 +169,13 @@ class UnreadCountResponse(SuccessResponse):
 
 class AgentTemplateListResponse(SuccessResponse):
     data: list[AgentTemplateOut]
+
+
+# ── Webhooks ────────────────────────────────────────────────────
+
+
+class WebhookResponse(SuccessResponse):
+    data: WebhookOut
 
 
 # ── Analytics ──────────────────────────────────────────────────

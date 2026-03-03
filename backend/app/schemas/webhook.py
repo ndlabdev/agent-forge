@@ -1,0 +1,45 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field, HttpUrl, field_validator
+
+
+VALID_EVENTS = {"success", "error", "timeout"}
+
+
+class WebhookUpdate(BaseModel):
+    callback_url: HttpUrl | None = None
+    callback_secret: str | None = Field(default=None, min_length=16, max_length=256)
+    events: list[str] | None = None
+    is_active: bool | None = None
+
+    @field_validator("events")
+    @classmethod
+    def validate_events(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        invalid = set(v) - VALID_EVENTS
+        if invalid:
+            raise ValueError(f"Invalid events: {invalid}. Must be: {VALID_EVENTS}")
+        return v
+
+
+class WebhookOut(BaseModel):
+    id: str
+    agent_id: str
+    trigger_token: str
+    trigger_url: str
+    callback_url: str | None
+    callback_secret_hint: str | None
+    events: list[str]
+    is_active: bool
+    last_triggered_at: datetime | None
+    last_callback_at: datetime | None
+    total_triggers: int
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class WebhookTriggerRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=10000)
