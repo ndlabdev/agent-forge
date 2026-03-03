@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import threading
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,7 +14,8 @@ settings = get_settings()
 _COLLECTION_PREFIX = "agent_"
 _MAX_RECALL = 3
 
-_chroma_client = None  # chromadb.ClientAPI singleton, lazy-init
+_chroma_client = None
+_chroma_lock = threading.Lock()
 
 
 @dataclass
@@ -27,10 +29,12 @@ class Memory:
 def get_chroma_client():
     global _chroma_client
     if _chroma_client is None:
-        _chroma_client = chromadb.HttpClient(
-            host=settings.CHROMA_HOST,
-            port=settings.CHROMA_PORT,
-        )
+        with _chroma_lock:
+            if _chroma_client is None:
+                _chroma_client = chromadb.HttpClient(
+                    host=settings.CHROMA_HOST,
+                    port=settings.CHROMA_PORT,
+                )
     return _chroma_client
 
 

@@ -5,22 +5,23 @@ from app.tools.http_request import HttpRequestTool
 from app.tools.web_scrape import WebScrapeTool
 from app.tools.web_search import WebSearchTool
 
-# All available tools — keyed by tool name
-_REGISTRY: dict[str, Tool] = {
-    "web_search": WebSearchTool(),
-    "web_scrape": WebScrapeTool(),
-    "http_request": HttpRequestTool(),
-    "email_send": EmailSendTool(),
-    "file_create": FileCreateTool(),
+# Tool factories — fresh instance per run to avoid shared state (e.g. EmailSendTool._send_count)
+_FACTORIES: dict[str, type[Tool]] = {
+    "web_search": WebSearchTool,
+    "web_scrape": WebScrapeTool,
+    "http_request": HttpRequestTool,
+    "email_send": EmailSendTool,
+    "file_create": FileCreateTool,
 }
 
-ALL_TOOL_NAMES: list[str] = list(_REGISTRY.keys())
+ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())
 
 
 def get_tools(names: list[str]) -> list[Tool]:
-    """Return Tool instances for the given names, silently skip unknown ones."""
-    return [_REGISTRY[name] for name in names if name in _REGISTRY]
+    """Return fresh Tool instances for the given names, silently skip unknown ones."""
+    return [_FACTORIES[name]() for name in names if name in _FACTORIES]
 
 
 def get_tool(name: str) -> Tool | None:
-    return _REGISTRY.get(name)
+    factory = _FACTORIES.get(name)
+    return factory() if factory else None

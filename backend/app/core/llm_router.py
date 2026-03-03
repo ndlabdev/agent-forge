@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from functools import lru_cache
+import threading
 
 import anthropic
 
@@ -10,19 +10,33 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _client: anthropic.AsyncAnthropic | None = None
+_client_lock = threading.Lock()
 
 
 def _get_client() -> anthropic.AsyncAnthropic:
     global _client
     if _client is None:
-        _client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+        with _client_lock:
+            if _client is None:
+                _client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
     return _client
 
 
-@lru_cache(maxsize=128)
+# Cache BYOK clients by key hash — only hash stored as dict key, not raw API key
+_byok_clients: dict[str, anthropic.AsyncAnthropic] = {}
+_byok_lock = threading.Lock()
+
+
 def _get_byok_client(key_hash: str, api_key: str) -> anthropic.AsyncAnthropic:
     """Cache BYOK clients by key hash to reuse HTTP connection pools."""
-    return anthropic.AsyncAnthropic(api_key=api_key)
+    if key_hash not in _byok_clients:
+        with _byok_lock:
+            if key_hash not in _byok_clients:
+                if len(_byok_clients) >= 128:
+                    oldest = next(iter(_byok_clients))
+                    del _byok_clients[oldest]
+                _byok_clients[key_hash] = anthropic.AsyncAnthropic(api_key=api_key)
+    return _byok_clients[key_hash]
 
 
 # Model IDs
@@ -63,6 +77,9 @@ _COMPLEX_TASK_LEN = 500  # chars
 def select_model(tier: str, agent_model_preference: str, task: str) -> str:
     """Select LLM model based on user tier + agent config + task complexity."""
     if agent_model_preference not in ("auto", ""):
+        # Enforce tier restrictions — free users cannot use expensive models
+        if tier == "free" and agent_model_preference != HAIKU:
+            return HAIKU
         return agent_model_preference
 
     # Free tier always gets cheapest model

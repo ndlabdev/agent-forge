@@ -278,6 +278,15 @@ async def run_ws(
 
     # Use manual session — Depends(get_db) lifetime is unreliable for long-lived WebSockets
     async with AsyncSessionFactory() as db:
+        # Verify user is active
+        user_result = await db.execute(
+            select(User.is_active).where(User.id == user_id)
+        )
+        is_active = user_result.scalar_one_or_none()
+        if not is_active:
+            await websocket.close(code=4401)
+            return
+
         # Verify user owns this run
         result = await db.execute(
             select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))

@@ -119,6 +119,12 @@ async def login(
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
         )
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCOUNT_DISABLED", "message": "Account has been disabled"},
+        )
+
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
 

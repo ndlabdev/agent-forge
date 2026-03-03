@@ -318,12 +318,13 @@ async def _send_run_notification(
 
         # Email notification
         if setting and setting.channel_email and user.email:
+            from html import escape
             from app.utils.email import send_email
 
             html = (
-                f"<h2>{title}</h2>"
-                f"<p><strong>Task:</strong> {body}</p>"
-                f"<p><strong>Status:</strong> {run.status}</p>"
+                f"<h2>{escape(title)}</h2>"
+                f"<p><strong>Task:</strong> {escape(body)}</p>"
+                f"<p><strong>Status:</strong> {escape(run.status)}</p>"
                 f"<p><a href=\"{settings.FRONTEND_URL}/runs/{run.id}\">View run details</a></p>"
             )
             await send_email(user.email, title, html)
@@ -420,23 +421,29 @@ async def _process_due_schedules() -> None:
         )
         schedules = result.scalars().all()
 
-        from app.core.llm_router import get_concurrent_limit
+        from app.core.llm_router import get_concurrent_limit, get_credit_cost
         from sqlalchemy import func as sa_func
 
         for schedule in schedules:
             try:
-                # Check concurrent run limit for the user
+                # Load user for tier/credit checks
+                user_result = await db.execute(select(User).where(User.id == schedule.user_id))
+                sched_user = user_result.scalar_one_or_none()
+                if not sched_user or not sched_user.is_active:
+                    logger.warning(
+                        "Skipping schedule %s — user %s not found or inactive",
+                        schedule.id, schedule.user_id,
+                    )
+                    continue
+
+                # Check concurrent run limit
                 active_count_result = await db.execute(
                     select(sa_func.count()).select_from(Run).where(
                         Run.user_id == schedule.user_id,
                         Run.status.in_(["pending", "running"]),
                     )
                 )
-                concurrent_limit = get_concurrent_limit("free")  # safe default
-                user_result = await db.execute(select(User).where(User.id == schedule.user_id))
-                sched_user = user_result.scalar_one_or_none()
-                if sched_user:
-                    concurrent_limit = get_concurrent_limit(sched_user.tier)
+                concurrent_limit = get_concurrent_limit(sched_user.tier)
 
                 if (active_count_result.scalar() or 0) >= concurrent_limit:
                     logger.warning(
@@ -444,6 +451,25 @@ async def _process_due_schedules() -> None:
                         schedule.id, schedule.user_id,
                     )
                     continue
+
+                # Credit pre-check (skip for BYOK users)
+                byok_result = await db.execute(
+                    select(UserApiKey.id).where(
+                        UserApiKey.user_id == schedule.user_id,
+                        UserApiKey.provider == "anthropic",
+                        UserApiKey.is_active == True,  # noqa: E712
+                    ).limit(1)
+                )
+                has_byok = byok_result.scalar_one_or_none() is not None
+
+                if not has_byok:
+                    min_cost = get_credit_cost("claude-haiku-4-5-20251001")
+                    if sched_user.credits < min_cost:
+                        logger.warning(
+                            "Skipping schedule %s — user %s has insufficient credits (%d)",
+                            schedule.id, schedule.user_id, sched_user.credits,
+                        )
+                        continue
 
                 # Create a run for this schedule
                 run = Run(

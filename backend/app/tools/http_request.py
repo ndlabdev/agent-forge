@@ -104,7 +104,7 @@ class HttpRequestTool(Tool):
 
         lines = [
             f"Status: {resp.status_code} {resp.reason_phrase}",
-            f"URL: {resp.url}",
+            f"URL: {url}",
         ]
         if important_headers:
             lines.append(f"Headers: {json.dumps(important_headers)}")
