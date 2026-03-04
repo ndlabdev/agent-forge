@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
@@ -340,8 +340,14 @@ async def trigger_run(
     )
     db.add(run)
 
-    webhook.last_triggered_at = datetime.now(timezone.utc)
-    webhook.total_triggers += 1
+    await db.execute(
+        update(AgentWebhook)
+        .where(AgentWebhook.id == webhook.id)
+        .values(
+            last_triggered_at=datetime.now(timezone.utc),
+            total_triggers=AgentWebhook.total_triggers + 1,
+        )
+    )
 
     await db.commit()
     await db.refresh(run)

@@ -25,7 +25,7 @@ async def _verify_agent_ownership(
     if not agent:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Agent not found",
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
     return agent
 
@@ -84,7 +84,7 @@ async def delete_memory(
     if not mem:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Memory not found",
+            detail={"code": "MEMORY_NOT_FOUND", "message": "Memory not found"},
         )
 
     # Delete from ChromaDB if has embedding

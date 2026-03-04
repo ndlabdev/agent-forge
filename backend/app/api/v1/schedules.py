@@ -106,7 +106,8 @@ async def create_schedule(
     # Limit schedules per agent
     count_result = await db.execute(
         select(func.count()).select_from(AgentSchedule).where(
-            AgentSchedule.agent_id == agent_id
+            AgentSchedule.agent_id == agent_id,
+            AgentSchedule.user_id == current_user.id,
         )
     )
     if (count_result.scalar() or 0) >= _MAX_SCHEDULES_PER_AGENT:

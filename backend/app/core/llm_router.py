@@ -1,10 +1,14 @@
+import collections
 import hashlib
 import logging
 import threading
 
 import anthropic
+import httpx
 
 from app.config import get_settings
+
+_LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -18,25 +22,27 @@ def _get_client() -> anthropic.AsyncAnthropic:
     if _client is None:
         with _client_lock:
             if _client is None:
-                _client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
+                _client = anthropic.AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY, timeout=_LLM_TIMEOUT)
     return _client
 
 
-# Cache BYOK clients by key hash — only hash stored as dict key, not raw API key
-_byok_clients: dict[str, anthropic.AsyncAnthropic] = {}
+# Cache BYOK clients by key hash (LRU eviction) — only hash stored, not raw API key
+_byok_clients: collections.OrderedDict[str, anthropic.AsyncAnthropic] = collections.OrderedDict()
 _byok_lock = threading.Lock()
+_BYOK_MAX_CLIENTS = 128
 
 
 def _get_byok_client(key_hash: str, api_key: str) -> anthropic.AsyncAnthropic:
-    """Cache BYOK clients by key hash to reuse HTTP connection pools."""
-    if key_hash not in _byok_clients:
-        with _byok_lock:
-            if key_hash not in _byok_clients:
-                if len(_byok_clients) >= 128:
-                    oldest = next(iter(_byok_clients))
-                    del _byok_clients[oldest]
-                _byok_clients[key_hash] = anthropic.AsyncAnthropic(api_key=api_key)
-    return _byok_clients[key_hash]
+    """Cache BYOK clients by key hash to reuse HTTP connection pools (LRU eviction)."""
+    with _byok_lock:
+        if key_hash in _byok_clients:
+            _byok_clients.move_to_end(key_hash)
+            return _byok_clients[key_hash]
+        if len(_byok_clients) >= _BYOK_MAX_CLIENTS:
+            _byok_clients.popitem(last=False)  # evict least recently used
+        client = anthropic.AsyncAnthropic(api_key=api_key, timeout=_LLM_TIMEOUT)
+        _byok_clients[key_hash] = client
+        return client
 
 
 # Model IDs

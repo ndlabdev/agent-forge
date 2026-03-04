@@ -222,6 +222,7 @@ def _estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
         # ($ per 1M input tokens, $ per 1M output tokens)
         llm_router.HAIKU: (0.80, 4.00),
         llm_router.SONNET: (3.00, 15.00),
+        llm_router.OPUS: (15.00, 75.00),
     }
     in_price, out_price = pricing.get(model, (3.00, 15.00))
     return (input_tokens * in_price + output_tokens * out_price) / 1_000_000

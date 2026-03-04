@@ -627,9 +627,17 @@ async def _process_due_schedules() -> None:
                 # Compute next run time
                 tz = zoneinfo.ZoneInfo(schedule.timezone)
                 cron = croniter(schedule.cron_expression, datetime.now(tz))
-                schedule.next_run_at = cron.get_next(datetime).astimezone(timezone.utc)
-                schedule.last_run_at = now
-                schedule.total_runs = schedule.total_runs + 1
+                next_run = cron.get_next(datetime).astimezone(timezone.utc)
+
+                await db.execute(
+                    update(AgentSchedule)
+                    .where(AgentSchedule.id == schedule.id)
+                    .values(
+                        next_run_at=next_run,
+                        last_run_at=now,
+                        total_runs=AgentSchedule.total_runs + 1,
+                    )
+                )
 
                 await db.commit()
                 await db.refresh(run)

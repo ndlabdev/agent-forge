@@ -4,7 +4,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, and_, or_
+from sqlalchemy import func, select, and_, or_, update
 
 from app.api.deps import get_current_user
 from app.config import get_settings
@@ -225,7 +225,11 @@ async def start_workflow_run(
         total_steps=len(workflow.steps),
     )
     db.add(workflow_run)
-    workflow.total_runs = workflow.total_runs + 1
+    await db.execute(
+        update(Workflow)
+        .where(Workflow.id == workflow.id)
+        .values(total_runs=Workflow.total_runs + 1)
+    )
     await db.commit()
     await db.refresh(workflow_run)
 

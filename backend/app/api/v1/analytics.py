@@ -341,7 +341,10 @@ async def get_agent_analytics(
         select(Agent.id).where(Agent.id == agent_id, Agent.user_id == current_user.id)
     )
     if not agent_check.scalar_one_or_none():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Agent not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
 
     period, since = _validated_period(period)
     filters = [Run.agent_id == agent_id, Run.user_id == current_user.id, Run.created_at >= since]

@@ -67,7 +67,10 @@ async def delete_api_key(
     api_key = result.scalar_one_or_none()
 
     if not api_key:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "API_KEY_NOT_FOUND", "message": "API key not found"},
+        )
 
     await db.delete(api_key)
     await db.commit()
@@ -87,7 +90,10 @@ async def toggle_api_key(
     api_key = result.scalar_one_or_none()
 
     if not api_key:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "API_KEY_NOT_FOUND", "message": "API key not found"},
+        )
 
     api_key.is_active = not api_key.is_active
     await db.commit()

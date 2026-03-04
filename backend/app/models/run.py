@@ -20,6 +20,8 @@ class Run(Base):
             "idx_runs_user_status", "user_id", "status",
             postgresql_where="status IN ('pending', 'running')",
         ),
+        Index("idx_runs_schedule", "schedule_id", postgresql_where="schedule_id IS NOT NULL"),
+        Index("idx_runs_workflow_run", "workflow_run_id", postgresql_where="workflow_run_id IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

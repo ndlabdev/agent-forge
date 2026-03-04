@@ -3,6 +3,21 @@ from datetime import datetime
 from croniter import croniter
 from pydantic import BaseModel, Field, field_validator
 
+_MIN_INTERVAL_SECONDS = 300  # 5 minutes
+
+
+def _check_cron_interval(expr: str) -> None:
+    """Reject cron expressions that fire more often than every 5 minutes."""
+    if not croniter.is_valid(expr):
+        raise ValueError("Invalid cron expression")
+    it = croniter(expr)
+    first = it.get_next(datetime)
+    second = it.get_next(datetime)
+    if (second - first).total_seconds() < _MIN_INTERVAL_SECONDS:
+        raise ValueError(
+            f"Cron interval too frequent. Minimum interval is {_MIN_INTERVAL_SECONDS // 60} minutes."
+        )
+
 
 class ScheduleCreate(BaseModel):
     cron_expression: str = Field(min_length=1, max_length=100)
@@ -12,8 +27,7 @@ class ScheduleCreate(BaseModel):
     @field_validator("cron_expression")
     @classmethod
     def validate_cron(cls, v: str) -> str:
-        if not croniter.is_valid(v):
-            raise ValueError("Invalid cron expression")
+        _check_cron_interval(v)
         return v
 
     @field_validator("timezone")
@@ -35,8 +49,8 @@ class ScheduleUpdate(BaseModel):
     @field_validator("cron_expression")
     @classmethod
     def validate_cron(cls, v: str | None) -> str | None:
-        if v is not None and not croniter.is_valid(v):
-            raise ValueError("Invalid cron expression")
+        if v is not None:
+            _check_cron_interval(v)
         return v
 
     @field_validator("timezone")

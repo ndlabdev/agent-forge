@@ -38,11 +38,17 @@ async def create_checkout_session(
     _: None = Depends(checkout_rate_limit),
 ) -> dict:
     if not settings.STRIPE_SECRET_KEY:
-        raise HTTPException(status_code=503, detail="Stripe is not configured")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "STRIPE_NOT_CONFIGURED", "message": "Billing is not available at this time"},
+        )
 
     pack = CREDIT_PACKS.get(body.pack)
     if not pack:
-        raise HTTPException(status_code=400, detail="Invalid credit pack")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PACK", "message": "Invalid credit pack"},
+        )
 
     credits, price_cents, label = pack
 
@@ -76,7 +82,10 @@ async def stripe_webhook(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     if not settings.STRIPE_WEBHOOK_SECRET:
-        raise HTTPException(status_code=503, detail="Webhook not configured")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "WEBHOOK_NOT_CONFIGURED", "message": "Stripe webhook is not configured"},
+        )
 
     payload = await request.body()
     sig = request.headers.get("stripe-signature", "")
@@ -84,7 +93,10 @@ async def stripe_webhook(
     try:
         event = stripe.Webhook.construct_event(payload, sig, settings.STRIPE_WEBHOOK_SECRET)
     except stripe.SignatureVerificationError:
-        raise HTTPException(status_code=400, detail="Invalid signature")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_SIGNATURE", "message": "Invalid webhook signature"},
+        )
 
     if event["type"] == "checkout.session.completed":
         session = event["data"]["object"]
