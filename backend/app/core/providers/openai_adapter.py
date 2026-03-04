@@ -1,0 +1,163 @@
+import collections
+import hashlib
+import json
+import logging
+import threading
+
+import httpx
+import openai
+
+from app.config import get_settings
+from app.core.providers.base import LLMResponse, ProviderAdapter, ToolCall
+from app.tools.base import Tool
+
+logger = logging.getLogger(__name__)
+
+_LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
+
+settings = get_settings()
+
+_client: openai.AsyncOpenAI | None = None
+_client_lock = threading.Lock()
+
+
+def _get_client() -> openai.AsyncOpenAI:
+    global _client
+    if _client is None:
+        with _client_lock:
+            if _client is None:
+                _client = openai.AsyncOpenAI(
+                    api_key=settings.OPENAI_API_KEY, timeout=_LLM_TIMEOUT,
+                )
+    return _client
+
+
+_byok_clients: collections.OrderedDict[str, openai.AsyncOpenAI] = collections.OrderedDict()
+_byok_lock = threading.Lock()
+_BYOK_MAX_CLIENTS = 128
+
+
+def _get_byok_client(key_hash: str, api_key: str) -> openai.AsyncOpenAI:
+    with _byok_lock:
+        if key_hash in _byok_clients:
+            _byok_clients.move_to_end(key_hash)
+            return _byok_clients[key_hash]
+        if len(_byok_clients) >= _BYOK_MAX_CLIENTS:
+            _byok_clients.popitem(last=False)
+        client = openai.AsyncOpenAI(api_key=api_key, timeout=_LLM_TIMEOUT)
+        _byok_clients[key_hash] = client
+        return client
+
+
+# Map OpenAI finish reasons to our unified stop reasons
+_STOP_REASON_MAP = {
+    "stop": "end_turn",
+    "tool_calls": "tool_use",
+    "length": "max_tokens",
+    "content_filter": "end_turn",
+}
+
+
+class OpenAIAdapter(ProviderAdapter):
+    async def call(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None = None,
+        max_tokens: int = 4096,
+        api_key: str | None = None,
+    ) -> LLMResponse:
+        # Build OpenAI-format messages with system prompt first
+        # o-series models use "developer" role instead of "system"
+        system_role = "developer" if model.startswith("o") else "system"
+        oai_messages = [{"role": system_role, "content": system_prompt}]
+        oai_messages.extend(messages)
+
+        # o-series models use max_completion_tokens instead of max_tokens
+        token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
+        kwargs: dict = {
+            "model": model,
+            token_param: max_tokens,
+            "messages": oai_messages,
+        }
+
+        if tools:
+            kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
+            kwargs["tool_choice"] = "auto"
+
+        if api_key:
+            key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+            client = _get_byok_client(key_hash, api_key)
+        else:
+            client = _get_client()
+
+        response = await client.chat.completions.create(**kwargs)
+        choice = response.choices[0]
+        message = choice.message
+
+        # Extract text
+        text = message.content or ""
+
+        # Extract tool calls
+        tool_calls = []
+        if message.tool_calls:
+            for tc in message.tool_calls:
+                tool_calls.append(ToolCall(
+                    id=tc.id,
+                    name=tc.function.name,
+                    input=json.loads(tc.function.arguments),
+                ))
+
+        # Map stop reason
+        stop_reason = _STOP_REASON_MAP.get(choice.finish_reason, "end_turn")
+
+        return LLMResponse(
+            text=text,
+            tool_calls=tool_calls,
+            stop_reason=stop_reason,
+            input_tokens=response.usage.prompt_tokens if response.usage else 0,
+            output_tokens=response.usage.completion_tokens if response.usage else 0,
+            raw_response=response,
+        )
+
+    def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
+        # OpenAI expects tool results as separate messages with role "tool"
+        return [
+            {
+                "role": "tool",
+                "tool_call_id": tc["id"],
+                "content": tc["result"] if not tc["is_error"] else f"Error: {tc['result']}",
+            }
+            for tc in tool_calls_with_results
+        ]
+
+    def format_assistant_message(self, response: LLMResponse) -> dict:
+        raw = response.raw_response
+        choice = raw.choices[0]
+        msg: dict = {"role": "assistant"}
+        if choice.message.content:
+            msg["content"] = choice.message.content
+        if choice.message.tool_calls:
+            msg["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in choice.message.tool_calls
+            ]
+        return msg
+
+    def _format_tool_schema(self, tool: Tool) -> dict:
+        return {
+            "type": "function",
+            "function": {
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.input_schema,
+            },
+        }

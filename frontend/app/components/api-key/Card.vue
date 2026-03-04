@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ApiKey } from '~/types/api-key'
+import { PROVIDER_LABELS } from '~/utils/constants'
 
 defineProps<{
   apiKey: ApiKey
@@ -33,6 +34,13 @@ function formatDate(dateStr: string) {
           <span class="text-sm font-semibold font-mono tracking-wide">
             {{ apiKey.key_hint ?? '••••••' }}
           </span>
+          <UBadge
+            color="info"
+            variant="subtle"
+            size="sm"
+          >
+            {{ PROVIDER_LABELS[apiKey.provider] ?? apiKey.provider }}
+          </UBadge>
           <UBadge
             :color="apiKey.is_active ? 'success' : 'neutral'"
             variant="subtle"

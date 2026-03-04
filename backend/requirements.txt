@@ -20,6 +20,8 @@ email-validator==2.3.0
 
 # LLM
 anthropic==0.83.0
+openai>=1.30.0
+google-genai>=1.0.0
 
 # Tools
 httpx==0.28.1

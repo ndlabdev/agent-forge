@@ -1,24 +1,31 @@
 <script setup lang="ts">
+import { PROVIDER_OPTIONS, PROVIDER_LABELS, PROVIDER_KEY_PLACEHOLDERS } from '~/utils/constants'
+
 defineProps<{
   loading: boolean
 }>()
 
 const emit = defineEmits<{
-  save: [key: string]
+  save: [provider: string, key: string]
   cancel: []
 }>()
 
+const selectedProvider = ref('anthropic')
 const newApiKey = ref('')
+
+const providerLabel = computed(() => PROVIDER_LABELS[selectedProvider.value] ?? selectedProvider.value)
+const placeholder = computed(() => PROVIDER_KEY_PLACEHOLDERS[selectedProvider.value] ?? 'Enter API key...')
 
 function handleSave() {
   const trimmed = newApiKey.value.trim()
   if (!trimmed) return
-  emit('save', trimmed)
+  emit('save', selectedProvider.value, trimmed)
   newApiKey.value = ''
 }
 
 function handleCancel() {
   newApiKey.value = ''
+  selectedProvider.value = 'anthropic'
   emit('cancel')
 }
 </script>
@@ -34,7 +41,7 @@ function handleCancel() {
       </div>
       <div>
         <p class="text-sm font-semibold">
-          Add Anthropic API Key
+          Add {{ providerLabel }} API Key
         </p>
         <p class="text-xs text-muted">
           Your key is encrypted before storage and never logged.
@@ -42,10 +49,18 @@ function handleCancel() {
       </div>
     </div>
 
+    <USelect
+      v-model="selectedProvider"
+      :items="PROVIDER_OPTIONS"
+      size="lg"
+      icon="i-lucide-building-2"
+      class="mb-3"
+    />
+
     <UInput
       v-model="newApiKey"
       type="password"
-      placeholder="sk-ant-api03-..."
+      :placeholder="placeholder"
       size="lg"
       icon="i-lucide-key"
       class="mb-4"

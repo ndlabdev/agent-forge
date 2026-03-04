@@ -92,12 +92,18 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
-        # Check for BYOK (Bring Your Own Key)
+        # Determine model and credit cost before deducting
+        from app.core.llm_router import select_model, get_credit_cost, get_provider
+        model = select_model(user.tier, agent.model_preference, run.task)
+        credit_cost = get_credit_cost(model)
+        provider = get_provider(model)
+
+        # Check for BYOK (Bring Your Own Key) matching the model's provider
         user_api_key: str | None = None
         byok_key_row = await db.execute(
             select(UserApiKey).where(
                 UserApiKey.user_id == user.id,
-                UserApiKey.provider == "anthropic",
+                UserApiKey.provider == provider,
                 UserApiKey.is_active == True,  # noqa: E712
             ).limit(1)
         )
@@ -110,11 +116,6 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
                 return
             byok_key.last_used_at = datetime.now(timezone.utc)
-
-        # Determine model and credit cost before deducting
-        from app.core.llm_router import select_model, get_credit_cost
-        model = select_model(user.tier, agent.model_preference, run.task)
-        credit_cost = get_credit_cost(model)
 
         # Skip credit deduction for BYOK users
         if user_api_key:
@@ -595,11 +596,10 @@ async def _process_due_schedules() -> None:
                     )
                     continue
 
-                # Credit pre-check (skip for BYOK users)
+                # Credit pre-check (skip for BYOK users — check any active provider key)
                 byok_result = await db.execute(
                     select(UserApiKey.id).where(
                         UserApiKey.user_id == schedule.user_id,
-                        UserApiKey.provider == "anthropic",
                         UserApiKey.is_active == True,  # noqa: E712
                     ).limit(1)
                 )

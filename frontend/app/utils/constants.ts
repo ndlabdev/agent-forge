@@ -1,21 +1,39 @@
 export const MODEL_OPTIONS = [
   { label: 'Auto (smart router)', value: 'auto' },
+  // Anthropic
   { label: 'Claude Haiku 4.5 (fastest, 1 credit)', value: 'claude-haiku-4-5-20251001' },
   { label: 'Claude Sonnet 4.6 (balanced, 3 credits)', value: 'claude-sonnet-4-6' },
-  { label: 'Claude Opus 4.6 (smartest, 15 credits)', value: 'claude-opus-4-6' }
+  { label: 'Claude Opus 4.6 (smartest, 15 credits)', value: 'claude-opus-4-6' },
+  // OpenAI
+  { label: 'GPT-4o Mini (fast, 1 credit)', value: 'gpt-4o-mini' },
+  { label: 'GPT-4o (balanced, 3 credits)', value: 'gpt-4o' },
+  { label: 'o3 (reasoning, 15 credits)', value: 'o3' },
+  // Google
+  { label: 'Gemini 2.0 Flash (fast, 1 credit)', value: 'gemini-2.0-flash' },
+  { label: 'Gemini 2.5 Pro (balanced, 3 credits)', value: 'gemini-2.5-pro' },
 ]
 
 export const MODEL_LABELS: Record<string, string> = {
   'auto': 'Auto',
   'claude-haiku-4-5-20251001': 'Haiku 4.5',
   'claude-sonnet-4-6': 'Sonnet 4.6',
-  'claude-opus-4-6': 'Opus 4.6'
+  'claude-opus-4-6': 'Opus 4.6',
+  'gpt-4o-mini': 'GPT-4o Mini',
+  'gpt-4o': 'GPT-4o',
+  'o3': 'o3',
+  'gemini-2.0-flash': 'Gemini Flash',
+  'gemini-2.5-pro': 'Gemini Pro',
 }
 
 export const MODEL_FILTER_OPTIONS = [
   { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
   { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
-  { label: 'Opus 4.6', value: 'claude-opus-4-6' }
+  { label: 'Opus 4.6', value: 'claude-opus-4-6' },
+  { label: 'GPT-4o Mini', value: 'gpt-4o-mini' },
+  { label: 'GPT-4o', value: 'gpt-4o' },
+  { label: 'o3', value: 'o3' },
+  { label: 'Gemini Flash', value: 'gemini-2.0-flash' },
+  { label: 'Gemini Pro', value: 'gemini-2.5-pro' },
 ]
 
 export const DATE_FILTER_OPTIONS = [
@@ -38,6 +56,26 @@ export const AVAILABLE_TOOLS = [
 ]
 
 export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))
+
+// ── Provider ────────────────────────────────────────────────
+
+export const PROVIDER_OPTIONS = [
+  { label: 'Anthropic', value: 'anthropic' },
+  { label: 'OpenAI', value: 'openai' },
+  { label: 'Google', value: 'google' },
+]
+
+export const PROVIDER_LABELS: Record<string, string> = {
+  anthropic: 'Anthropic',
+  openai: 'OpenAI',
+  google: 'Google',
+}
+
+export const PROVIDER_KEY_PLACEHOLDERS: Record<string, string> = {
+  anthropic: 'sk-ant-api03-...',
+  openai: 'sk-...',
+  google: 'AI...',
+}
 
 // ── Schedule ─────────────────────────────────────────────────
 

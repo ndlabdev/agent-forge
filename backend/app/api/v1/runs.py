@@ -55,15 +55,15 @@ async def create_run(
             detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
 
-    from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit
+    from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider
     model = select_model(current_user.tier, agent.model_preference, body.task)
     credit_cost = get_credit_cost(model)
 
-    # Check if user has an active BYOK key (skip credit check if so)
+    # Check if user has an active BYOK key for the model's provider
     byok_result = await db.execute(
         select(UserApiKey.id).where(
             UserApiKey.user_id == current_user.id,
-            UserApiKey.provider == "anthropic",
+            UserApiKey.provider == get_provider(model),
             UserApiKey.is_active == True,  # noqa: E712
         ).limit(1)
     )

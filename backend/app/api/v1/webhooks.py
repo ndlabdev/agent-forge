@@ -298,19 +298,20 @@ async def trigger_run(
             detail={"code": "USER_INACTIVE", "message": "Agent owner account is inactive"},
         )
 
-    # Check BYOK — skip credit check if user has active API key
+    # Check BYOK — skip credit check if user has active API key for model's provider
+    from app.core.llm_router import get_credit_cost, select_model, get_provider
+    model = select_model(user.tier, agent.model_preference, body.task)
+
     byok_result = await db.execute(
         select(UserApiKey.id).where(
             UserApiKey.user_id == user.id,
-            UserApiKey.provider == "anthropic",
+            UserApiKey.provider == get_provider(model),
             UserApiKey.is_active == True,  # noqa: E712
         ).limit(1)
     )
     has_byok = byok_result.scalar_one_or_none() is not None
 
     if not has_byok:
-        from app.core.llm_router import get_credit_cost, select_model
-        model = select_model(user.tier, agent.model_preference, body.task)
         credit_cost = get_credit_cost(model)
         if user.credits < credit_cost:
             raise HTTPException(

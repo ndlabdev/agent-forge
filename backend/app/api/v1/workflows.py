@@ -199,11 +199,10 @@ async def start_workflow_run(
             detail={"code": "NO_STEPS", "message": "Workflow has no steps defined"},
         )
 
-    # Credit pre-check (skip for BYOK users)
+    # Credit pre-check (skip for BYOK users — check any active provider key)
     byok_result = await db.execute(
         select(UserApiKey.id).where(
             UserApiKey.user_id == current_user.id,
-            UserApiKey.provider == "anthropic",
             UserApiKey.is_active == True,  # noqa: E712
         ).limit(1)
     )

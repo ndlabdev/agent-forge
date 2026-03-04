@@ -29,10 +29,10 @@ function closeConfirm() {
   showConfirm.value = false
 }
 
-async function handleAdd(apiKey: string) {
+async function handleAdd(provider: string, apiKey: string) {
   try {
-    await createMutation.mutateAsync({ provider: 'anthropic', api_key: apiKey })
-    toast.add({ title: 'API key added', description: 'Your Anthropic API key has been securely stored.', color: 'success' })
+    await createMutation.mutateAsync({ provider, api_key: apiKey })
+    toast.add({ title: 'API key added', description: `Your ${provider} API key has been securely stored.`, color: 'success' })
     showAddForm.value = false
   } catch (err: unknown) {
     toast.add({ title: 'Failed to add key', description: getErrorMessage(err, 'Could not save API key.'), color: 'error' })
@@ -105,7 +105,7 @@ const securityFeatures = [
                   {{ hasActiveKey ? 'BYOK Active' : 'Using Credits' }}
                 </p>
                 <p class="text-sm text-white/60 mt-1">
-                  {{ hasActiveKey ? 'Agent runs use your own Anthropic API key' : 'Add your key to skip credit deductions' }}
+                  {{ hasActiveKey ? 'Agent runs use your own API key' : 'Add your key to skip credit deductions' }}
                 </p>
               </div>
               <button
@@ -196,7 +196,7 @@ const securityFeatures = [
               No API keys added yet
             </p>
             <p class="text-xs text-muted mt-1 max-w-xs mx-auto">
-              Add your Anthropic API key to run agents using your own account without spending credits.
+              Add your API key (Anthropic, OpenAI, or Google) to run agents using your own account without spending credits.
             </p>
             <UButton
               label="Add Your First Key"
@@ -217,7 +217,7 @@ const securityFeatures = [
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div
                 v-for="(step, i) in [
-                  { icon: 'i-lucide-key-round', title: 'Add your key', desc: 'Paste your Anthropic API key — it\'s encrypted instantly.' },
+                  { icon: 'i-lucide-key-round', title: 'Add your key', desc: 'Paste your API key — it\'s encrypted instantly.' },
                   { icon: 'i-lucide-play', title: 'Run agents', desc: 'Your key is used for API calls. No credits deducted.' },
                   { icon: 'i-lucide-toggle-right', title: 'Switch anytime', desc: 'Disable or delete to go back to using credits.' }
                 ]"

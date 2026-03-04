@@ -5,9 +5,17 @@ from pydantic import BaseModel, Field
 
 ValidModel = Literal[
     "auto",
+    # Anthropic
     "claude-haiku-4-5-20251001",
     "claude-sonnet-4-6",
     "claude-opus-4-6",
+    # OpenAI
+    "gpt-4o-mini",
+    "gpt-4o",
+    "o3",
+    # Google
+    "gemini-2.0-flash",
+    "gemini-2.5-pro",
 ]
 
 ValidTool = Literal[

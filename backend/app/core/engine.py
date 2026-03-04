@@ -4,10 +4,10 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-import anthropic
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm_router, memory
+from app.core.providers import LLMResponse, get_adapter
 
 logger = logging.getLogger(__name__)
 from app.models.agent import Agent
@@ -54,8 +54,9 @@ class AgentEngine:
         Raises: TimeoutError, RuntimeError
         """
         model = llm_router.select_model(user_tier, agent.model_preference, run.task)
+        provider = llm_router.get_provider(model)
+        adapter = get_adapter(provider)
         tools = get_tools(agent.tools or [])
-        tool_schemas = [t.to_anthropic_schema() for t in tools] or None
 
         # Recall relevant past memories and inject into system prompt
         memories = await memory.recall(agent.id, run.task)
@@ -92,20 +93,20 @@ class AgentEngine:
             for step_num in range(1, effective_max_steps + 1):
                 await _emit("step_start", {"step": step_num, "model": model})
                 t0 = time.monotonic()
-                response: anthropic.types.Message = await llm_router.call_llm(
+                response: LLMResponse = await llm_router.call_llm(
                     model=model,
                     system_prompt=effective_system,
                     messages=messages,
-                    tools=tool_schemas,
+                    tools=tools or None,
                     api_key=user_api_key,
                 )
                 latency_ms = round((time.monotonic() - t0) * 1000)
 
                 # Track usage
-                input_tokens = response.usage.input_tokens
-                output_tokens = response.usage.output_tokens
+                input_tokens = response.input_tokens
+                output_tokens = response.output_tokens
                 step_tokens = input_tokens + output_tokens
-                step_cost = _estimate_cost(model, input_tokens, output_tokens)
+                step_cost = llm_router.estimate_cost(model, input_tokens, output_tokens)
                 total_tokens += step_tokens
                 total_cost += step_cost
 
@@ -114,9 +115,8 @@ class AgentEngine:
                         f"Budget limit exceeded: ${total_cost:.4f} > ${effective_max_budget:.4f}"
                     )
 
-                text_content = _extract_text(response)
-                if text_content:
-                    last_text = text_content
+                if response.text:
+                    last_text = response.text
 
                 step_record: dict[str, Any] = {
                     "step": step_num,
@@ -127,7 +127,7 @@ class AgentEngine:
                     "output_tokens": output_tokens,
                     "cost": round(step_cost, 6),
                     "latency_ms": latency_ms,
-                    "output": text_content,
+                    "output": response.text,
                     "tool_calls": [],
                 }
 
@@ -140,48 +140,46 @@ class AgentEngine:
 
                 # ── Tool use ──────────────────────────────────────────────
                 if response.stop_reason == "tool_use":
-                    tool_uses = [b for b in response.content if b.type == "tool_use"]
-                    tool_call_count += len(tool_uses)
+                    tool_call_count += len(response.tool_calls)
 
                     if tool_call_count > MAX_TOOL_CALLS:
                         steps.append(step_record)
                         raise RuntimeError(f"Exceeded MAX_TOOL_CALLS ({MAX_TOOL_CALLS})")
 
                     # Execute each tool and collect results
-                    tool_results = []
-                    for tool_use in tool_uses:
-                        await _emit("tool_call", {"step": step_num, "tool": tool_use.name})
-                        tool = _find_tool(tools, tool_use.name)
+                    tool_results_data = []
+                    for tc in response.tool_calls:
+                        await _emit("tool_call", {"step": step_num, "tool": tc.name})
+                        tool = _find_tool(tools, tc.name)
                         if tool is None:
-                            result_content = f"Unknown tool: {tool_use.name}"
+                            result_content = f"Unknown tool: {tc.name}"
                             is_error = True
                         else:
-                            result = await tool.execute(**tool_use.input)
+                            result = await tool.execute(**tc.input)
                             result_content = result.content
                             is_error = result.is_error
 
-                        await _emit("tool_result", {"step": step_num, "tool": tool_use.name, "ok": not is_error})
+                        await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
                         step_record["tool_calls"].append({
-                            "id": tool_use.id,
-                            "name": tool_use.name,
-                            "input": _sanitize_tool_input(tool_use.input),
+                            "id": tc.id,
+                            "name": tc.name,
+                            "input": _sanitize_tool_input(tc.input),
                             "result": result_content,
                             "is_error": is_error,
                         })
 
-                        tool_results.append({
-                            "type": "tool_result",
-                            "tool_use_id": tool_use.id,
-                            "content": result_content,
+                        tool_results_data.append({
+                            "id": tc.id,
+                            "result": result_content,
                             "is_error": is_error,
                         })
 
                     steps.append(step_record)
 
                     # Feed results back to LLM and continue loop
-                    messages.append({"role": "assistant", "content": response.content})
-                    messages.append({"role": "user", "content": tool_results})
+                    messages.append(adapter.format_assistant_message(response))
+                    messages.extend(adapter.format_tool_results(tool_results_data))
                     continue
 
                 # ── Normal end ────────────────────────────────────────────
@@ -192,7 +190,7 @@ class AgentEngine:
 
                 # Model hit token limit mid-response → ask it to continue
                 if response.stop_reason == "max_tokens":
-                    messages.append({"role": "assistant", "content": response.content})
+                    messages.append(adapter.format_assistant_message(response))
                     messages.append({"role": "user", "content": "Continue."})
                     continue
 
@@ -209,20 +207,3 @@ class AgentEngine:
 
 def _find_tool(tools: list[Tool], name: str) -> Tool | None:
     return next((t for t in tools if t.name == name), None)
-
-
-def _extract_text(response: anthropic.types.Message) -> str:
-    parts = [b.text for b in response.content if hasattr(b, "text")]
-    return "\n".join(parts)
-
-
-def _estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    """Approximate cost in USD based on public Anthropic pricing."""
-    pricing: dict[str, tuple[float, float]] = {
-        # ($ per 1M input tokens, $ per 1M output tokens)
-        llm_router.HAIKU: (0.80, 4.00),
-        llm_router.SONNET: (3.00, 15.00),
-        llm_router.OPUS: (15.00, 75.00),
-    }
-    in_price, out_price = pricing.get(model, (3.00, 15.00))
-    return (input_tokens * in_price + output_tokens * out_price) / 1_000_000

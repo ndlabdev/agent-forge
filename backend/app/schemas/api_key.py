@@ -4,7 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class ApiKeyCreate(BaseModel):
-    provider: str = Field(..., pattern="^anthropic$")
+    provider: str = Field(..., pattern="^(anthropic|openai|google)$")
     api_key: str = Field(..., min_length=10, max_length=500)
 
 
