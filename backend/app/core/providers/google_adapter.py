@@ -2,12 +2,13 @@ import collections
 import hashlib
 import logging
 import threading
+from collections.abc import AsyncIterator
 
 from google import genai
 from google.genai import types
 
 from app.config import get_settings
-from app.core.providers.base import LLMResponse, ProviderAdapter, ToolCall
+from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,76 @@ class GoogleAdapter(ProviderAdapter):
             raw_response=response,
         )
 
+    async def stream(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None = None,
+        max_tokens: int = 4096,
+        api_key: str | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        if api_key:
+            key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+            client = _get_byok_client(key_hash, api_key)
+        else:
+            client = _get_client()
+
+        contents = self._build_contents(messages)
+
+        config_kwargs: dict = {
+            "max_output_tokens": max_tokens,
+            "system_instruction": system_prompt,
+        }
+        if tools:
+            gemini_tools = types.Tool(
+                function_declarations=[self._format_tool_schema(t) for t in tools],
+            )
+            config_kwargs["tools"] = [gemini_tools]
+
+        config = types.GenerateContentConfig(**config_kwargs)
+
+        text_parts: list[str] = []
+        tool_calls: list[ToolCall] = []
+        input_tokens = 0
+        output_tokens = 0
+
+        async for chunk in client.aio.models.generate_content_stream(
+            model=model,
+            contents=contents,
+            config=config,
+        ):
+            if chunk.usage_metadata:
+                input_tokens = chunk.usage_metadata.prompt_token_count or 0
+                output_tokens = chunk.usage_metadata.candidates_token_count or 0
+
+            if not chunk.candidates:
+                continue
+
+            for part in chunk.candidates[0].content.parts:
+                if part.text:
+                    text_parts.append(part.text)
+                    yield StreamEvent(type="text_delta", text=part.text)
+                elif part.function_call:
+                    fc = part.function_call
+                    tool_calls.append(ToolCall(
+                        id=fc.name,
+                        name=fc.name,
+                        input=dict(fc.args) if fc.args else {},
+                    ))
+
+        text = "".join(text_parts)
+        stop_reason = "tool_use" if tool_calls else "end_turn"
+
+        self._last_stream_response = LLMResponse(
+            text=text,
+            tool_calls=tool_calls,
+            stop_reason=stop_reason,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            raw_response=None,
+        )
+
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         # Gemini expects function response parts in a single user message
         parts = []
@@ -146,6 +217,19 @@ class GoogleAdapter(ProviderAdapter):
         return [{"role": "user", "parts": parts}]
 
     def format_assistant_message(self, response: LLMResponse) -> dict:
+        # Streaming path: raw_response is None, build from LLMResponse fields
+        if response.raw_response is None:
+            parts = []
+            if response.text:
+                parts.append(types.Part(text=response.text))
+            for tc in response.tool_calls:
+                parts.append(types.Part.from_function_call(
+                    name=tc.name,
+                    args=tc.input,
+                ))
+            return {"role": "model", "parts": parts}
+
+        # Non-streaming path: use raw SDK response
         candidate = response.raw_response.candidates[0]
         return {"role": "model", "parts": candidate.content.parts}
 

@@ -3,12 +3,13 @@ import hashlib
 import json
 import logging
 import threading
+from collections.abc import AsyncIterator
 
 import httpx
 import openai
 
 from app.config import get_settings
-from app.core.providers.base import LLMResponse, ProviderAdapter, ToolCall
+from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
 logger = logging.getLogger(__name__)
@@ -121,6 +122,99 @@ class OpenAIAdapter(ProviderAdapter):
             raw_response=response,
         )
 
+    async def stream(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None = None,
+        max_tokens: int = 4096,
+        api_key: str | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        system_role = "developer" if model.startswith("o") else "system"
+        oai_messages = [{"role": system_role, "content": system_prompt}]
+        oai_messages.extend(messages)
+
+        token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
+        kwargs: dict = {
+            "model": model,
+            token_param: max_tokens,
+            "messages": oai_messages,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if tools:
+            kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
+            kwargs["tool_choice"] = "auto"
+
+        if api_key:
+            key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+            client = _get_byok_client(key_hash, api_key)
+        else:
+            client = _get_client()
+
+        stream = await client.chat.completions.create(**kwargs)
+
+        text_parts: list[str] = []
+        tool_calls_acc: dict[int, dict] = {}
+        finish_reason = None
+        input_tokens = 0
+        output_tokens = 0
+
+        async for chunk in stream:
+            if chunk.usage:
+                input_tokens = chunk.usage.prompt_tokens or 0
+                output_tokens = chunk.usage.completion_tokens or 0
+
+            if not chunk.choices:
+                continue
+
+            delta = chunk.choices[0].delta
+            if chunk.choices[0].finish_reason:
+                finish_reason = chunk.choices[0].finish_reason
+
+            if delta.content:
+                text_parts.append(delta.content)
+                yield StreamEvent(type="text_delta", text=delta.content)
+
+            if delta.tool_calls:
+                for tc_delta in delta.tool_calls:
+                    idx = tc_delta.index
+                    if idx not in tool_calls_acc:
+                        tool_calls_acc[idx] = {
+                            "id": tc_delta.id or "",
+                            "name": "",
+                            "arguments": "",
+                        }
+                    if tc_delta.id:
+                        tool_calls_acc[idx]["id"] = tc_delta.id
+                    if tc_delta.function:
+                        if tc_delta.function.name:
+                            tool_calls_acc[idx]["name"] = tc_delta.function.name
+                        if tc_delta.function.arguments:
+                            tool_calls_acc[idx]["arguments"] += tc_delta.function.arguments
+
+        # Build LLMResponse from accumulated data
+        text = "".join(text_parts)
+        tool_calls = [
+            ToolCall(
+                id=tc["id"],
+                name=tc["name"],
+                input=json.loads(tc["arguments"]) if tc["arguments"] else {},
+            )
+            for tc in sorted(tool_calls_acc.values(), key=lambda x: x["id"])
+        ]
+        stop_reason = _STOP_REASON_MAP.get(finish_reason, "end_turn") if finish_reason else "end_turn"
+
+        self._last_stream_response = LLMResponse(
+            text=text,
+            tool_calls=tool_calls,
+            stop_reason=stop_reason,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            raw_response=None,
+        )
+
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         # OpenAI expects tool results as separate messages with role "tool"
         return [
@@ -133,9 +227,28 @@ class OpenAIAdapter(ProviderAdapter):
         ]
 
     def format_assistant_message(self, response: LLMResponse) -> dict:
-        raw = response.raw_response
-        choice = raw.choices[0]
         msg: dict = {"role": "assistant"}
+
+        # Streaming path: raw_response is None, build from LLMResponse fields
+        if response.raw_response is None:
+            if response.text:
+                msg["content"] = response.text
+            if response.tool_calls:
+                msg["tool_calls"] = [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {
+                            "name": tc.name,
+                            "arguments": json.dumps(tc.input),
+                        },
+                    }
+                    for tc in response.tool_calls
+                ]
+            return msg
+
+        # Non-streaming path: use raw SDK response
+        choice = response.raw_response.choices[0]
         if choice.message.content:
             msg["content"] = choice.message.content
         if choice.message.tool_calls:

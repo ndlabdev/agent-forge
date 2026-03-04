@@ -1,4 +1,4 @@
-from app.core.providers.base import LLMResponse, ProviderAdapter, ToolCall
+from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 
 _adapters: dict[str, ProviderAdapter] = {}
 
@@ -20,4 +20,4 @@ def get_adapter(provider: str) -> ProviderAdapter:
     return _adapters[provider]
 
 
-__all__ = ["LLMResponse", "ProviderAdapter", "ToolCall", "get_adapter"]
+__all__ = ["LLMResponse", "ProviderAdapter", "StreamEvent", "ToolCall", "get_adapter"]

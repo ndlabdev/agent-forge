@@ -53,7 +53,7 @@ export interface RunFilters {
   datePreset?: string
 }
 
-export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'done'
+export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'done'
 
 export interface RunEvent {
   event: RunEventType

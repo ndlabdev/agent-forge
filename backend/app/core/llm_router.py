@@ -1,6 +1,7 @@
 import logging
+from collections.abc import AsyncIterator
 
-from app.core.providers import LLMResponse, get_adapter
+from app.core.providers import LLMResponse, StreamEvent, get_adapter
 from app.tools.base import Tool
 
 logger = logging.getLogger(__name__)
@@ -135,3 +136,25 @@ async def call_llm(
         max_tokens=max_tokens,
         api_key=api_key,
     )
+
+
+async def stream_llm(
+    model: str,
+    system_prompt: str,
+    messages: list[dict],
+    tools: list[Tool] | None = None,
+    max_tokens: int = 4096,
+    api_key: str | None = None,
+) -> AsyncIterator[StreamEvent]:
+    """Stream LLM response via the appropriate provider adapter."""
+    provider = get_provider(model)
+    adapter = get_adapter(provider)
+    async for event in adapter.stream(
+        model=model,
+        system_prompt=system_prompt,
+        messages=messages,
+        tools=tools,
+        max_tokens=max_tokens,
+        api_key=api_key,
+    ):
+        yield event

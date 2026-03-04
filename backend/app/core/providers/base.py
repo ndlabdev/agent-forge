@@ -1,8 +1,15 @@
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from app.tools.base import Tool
+
+
+@dataclass
+class StreamEvent:
+    type: str  # "text_delta" | "done"
+    text: str = ""
 
 
 @dataclass
@@ -47,3 +54,26 @@ class ProviderAdapter(ABC):
     @abstractmethod
     def format_assistant_message(self, response: LLMResponse) -> dict:
         """Format assistant response for message history."""
+
+    async def stream(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None = None,
+        max_tokens: int = 4096,
+        api_key: str | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        """Stream LLM response as text_delta events.
+        Default fallback: call() and yield single chunk."""
+        response = await self.call(
+            model=model,
+            system_prompt=system_prompt,
+            messages=messages,
+            tools=tools,
+            max_tokens=max_tokens,
+            api_key=api_key,
+        )
+        if response.text:
+            yield StreamEvent(type="text_delta", text=response.text)
+        self._last_stream_response = response

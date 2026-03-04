@@ -1,12 +1,13 @@
 import collections
 import hashlib
 import threading
+from collections.abc import AsyncIterator
 
 import anthropic
 import httpx
 
 from app.config import get_settings
-from app.core.providers.base import LLMResponse, ProviderAdapter, ToolCall
+from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
 _LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
@@ -94,6 +95,58 @@ class AnthropicAdapter(ProviderAdapter):
             stop_reason = "max_tokens"
 
         return LLMResponse(
+            text=text,
+            tool_calls=tool_calls,
+            stop_reason=stop_reason,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            raw_response=response,
+        )
+
+    async def stream(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None = None,
+        max_tokens: int = 4096,
+        api_key: str | None = None,
+    ) -> AsyncIterator[StreamEvent]:
+        kwargs: dict = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "system": system_prompt,
+            "messages": messages,
+        }
+        if tools:
+            kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
+            kwargs["tool_choice"] = {"type": "auto"}
+
+        if api_key:
+            key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+            client = _get_byok_client(key_hash, api_key)
+        else:
+            client = _get_client()
+
+        async with client.messages.stream(**kwargs) as stream:
+            async for text in stream.text_stream:
+                yield StreamEvent(type="text_delta", text=text)
+
+            response = await stream.get_final_message()
+
+        # Build LLMResponse from final message
+        text_parts = [b.text for b in response.content if hasattr(b, "text")]
+        text = "\n".join(text_parts)
+        tool_calls = [
+            ToolCall(id=b.id, name=b.name, input=b.input)
+            for b in response.content
+            if b.type == "tool_use"
+        ]
+        stop_reason = response.stop_reason or "end_turn"
+        if stop_reason not in ("end_turn", "tool_use", "max_tokens"):
+            stop_reason = "end_turn"
+
+        self._last_stream_response = LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,

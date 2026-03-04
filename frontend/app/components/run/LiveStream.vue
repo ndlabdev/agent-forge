@@ -2,14 +2,14 @@
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ done: [] }>()
 
-const { events, isDone, isConnected } = useRunWebSocket(props.runId)
+const { events, isDone, isConnected, streamingText } = useRunWebSocket(props.runId)
 const containerRef = ref<HTMLElement | null>(null)
 
 watch(isDone, (val) => {
   if (val) emit('done')
 })
 
-watch(events, async () => {
+watch([events, streamingText], async () => {
   await nextTick()
   containerRef.value?.scrollTo({ top: containerRef.value.scrollHeight, behavior: 'smooth' })
 }, { deep: true })
@@ -45,8 +45,17 @@ watch(events, async () => {
       class="max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3 sm:p-4"
     >
       <RunTimeline :events="events" />
+
+      <!-- Streaming text output -->
+      <div
+        v-if="streamingText"
+        class="mt-3 text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300"
+      >
+        {{ streamingText }}<span class="inline-block w-1.5 h-4 ml-0.5 bg-blue-500 rounded-sm animate-pulse align-text-bottom" />
+      </div>
+
       <p
-        v-if="events.length === 0"
+        v-if="events.length === 0 && !streamingText"
         class="text-sm text-muted italic"
       >
         Waiting for events…

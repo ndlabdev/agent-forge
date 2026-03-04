@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm_router, memory
-from app.core.providers import LLMResponse, get_adapter
+from app.core.providers import LLMResponse, ProviderAdapter, get_adapter
 
 logger = logging.getLogger(__name__)
 from app.models.agent import Agent
@@ -36,6 +36,38 @@ def _sanitize_tool_input(input_data: dict) -> dict:
         else:
             sanitized[key] = value
     return sanitized
+
+
+async def _call_with_streaming(
+    model: str,
+    system_prompt: str,
+    messages: list[dict],
+    tools: list[Tool] | None,
+    api_key: str | None,
+    emit: Callable[[str, dict], Awaitable[None]] | None,
+    step_num: int,
+    adapter: ProviderAdapter,
+) -> LLMResponse:
+    """Call LLM with streaming if emit is available, otherwise fallback to regular call."""
+    if emit:
+        async for event in llm_router.stream_llm(
+            model=model,
+            system_prompt=system_prompt,
+            messages=messages,
+            tools=tools,
+            api_key=api_key,
+        ):
+            if event.type == "text_delta":
+                await emit("text_delta", {"step": step_num, "chunk": event.text})
+        return adapter._last_stream_response
+
+    return await llm_router.call_llm(
+        model=model,
+        system_prompt=system_prompt,
+        messages=messages,
+        tools=tools,
+        api_key=api_key,
+    )
 
 
 class AgentEngine:
@@ -93,12 +125,15 @@ class AgentEngine:
             for step_num in range(1, effective_max_steps + 1):
                 await _emit("step_start", {"step": step_num, "model": model})
                 t0 = time.monotonic()
-                response: LLMResponse = await llm_router.call_llm(
+                response = await _call_with_streaming(
                     model=model,
                     system_prompt=effective_system,
                     messages=messages,
                     tools=tools or None,
                     api_key=user_api_key,
+                    emit=_emit if emit else None,
+                    step_num=step_num,
+                    adapter=adapter,
                 )
                 latency_ms = round((time.monotonic() - t0) * 1000)
 

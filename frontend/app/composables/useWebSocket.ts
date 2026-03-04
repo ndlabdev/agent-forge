@@ -9,6 +9,8 @@ export function useRunWebSocket(runId: string) {
   const events = ref<RunEvent[]>([])
   const isDone = ref(false)
   const isConnected = ref(false)
+  const streamingText = ref('')
+  const streamingStep = ref(0)
 
   const wsBase = config.public.apiBase.replace(/^http/, 'ws')
   let ws: WebSocket | null = null
@@ -30,8 +32,21 @@ export function useRunWebSocket(runId: string) {
     ws.onmessage = (e: MessageEvent) => {
       try {
         const event: RunEvent = JSON.parse(e.data as string)
+
+        if (event.event === 'text_delta') {
+          streamingText.value += (event.data.chunk as string) ?? ''
+          return
+        }
+
+        if (event.event === 'step_start') {
+          streamingText.value = ''
+          streamingStep.value = (event.data.step as number) ?? 0
+        }
+
         events.value.push(event)
+
         if (event.event === 'done') {
+          streamingText.value = ''
           isDone.value = true
         }
       } catch (err) {
@@ -71,5 +86,5 @@ export function useRunWebSocket(runId: string) {
   onMounted(connect)
   onUnmounted(close)
 
-  return { events, isDone, isConnected, close }
+  return { events, isDone, isConnected, streamingText, streamingStep, close }
 }
