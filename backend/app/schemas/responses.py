@@ -7,7 +7,14 @@ from pydantic import BaseModel
 
 from app.schemas.agent import AgentOut
 from app.schemas.agent_template import AgentTemplateOut
-from app.schemas.analytics import AnalyticsOverview
+from app.schemas.analytics import (
+    AgentAnalyticsData,
+    AnalyticsOverview,
+    CostTrendData,
+    ErrorTrendData,
+    ModelComparisonData,
+    ScheduledVsManualData,
+)
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.auth import TokenData
 from app.schemas.notification import NotificationOut
@@ -183,6 +190,26 @@ class WebhookResponse(SuccessResponse):
 
 class AnalyticsResponse(SuccessResponse):
     data: AnalyticsOverview
+
+
+class ErrorTrendResponse(SuccessResponse):
+    data: ErrorTrendData
+
+
+class CostTrendResponse(SuccessResponse):
+    data: CostTrendData
+
+
+class ModelComparisonResponse(SuccessResponse):
+    data: ModelComparisonData
+
+
+class AgentAnalyticsResponse(SuccessResponse):
+    data: AgentAnalyticsData
+
+
+class ScheduledVsManualResponse(SuccessResponse):
+    data: ScheduledVsManualData
 
 
 # ── Health ─────────────────────────────────────────────────────

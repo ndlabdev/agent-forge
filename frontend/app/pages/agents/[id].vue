@@ -64,6 +64,12 @@ const accordionItems = [
     slot: 'notifications' as const
   },
   {
+    label: 'Monitoring',
+    icon: 'i-lucide-activity',
+    value: 'monitoring',
+    slot: 'monitoring' as const
+  },
+  {
     label: 'Webhooks',
     icon: 'i-lucide-webhook',
     value: 'webhooks',
@@ -158,6 +164,10 @@ const accordionItems = [
 
             <template #notifications>
               <AgentNotificationSettings :agent-id="agentId" />
+            </template>
+
+            <template #monitoring>
+              <AgentMonitoringTab :agent-id="agentId" />
             </template>
 
             <template #webhooks>

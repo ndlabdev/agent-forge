@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { AnalyticsPeriod } from '~/types/analytics'
-import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
+import {
+  useAnalyticsOverviewQuery,
+  useErrorTrendQuery,
+  useCostTrendQuery,
+  useModelComparisonQuery,
+  useScheduledVsManualQuery
+} from '~/queries/useAnalytics'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -8,6 +14,18 @@ const period = ref<AnalyticsPeriod>(30)
 
 const { data, isLoading } = useAnalyticsOverviewQuery(period)
 const overview = computed(() => data.value?.data)
+
+const { data: errorData, isLoading: errorLoading } = useErrorTrendQuery(period)
+const errorTrend = computed(() => errorData.value?.data)
+
+const { data: costData, isLoading: costLoading } = useCostTrendQuery(period)
+const costTrend = computed(() => costData.value?.data)
+
+const { data: modelData, isLoading: modelLoading } = useModelComparisonQuery(period)
+const modelComparison = computed(() => modelData.value?.data)
+
+const { data: schedData, isLoading: schedLoading } = useScheduledVsManualQuery(period)
+const schedVsManual = computed(() => schedData.value?.data)
 
 const periodOptions: { label: string, value: AnalyticsPeriod }[] = [
   { label: '7D', value: 7 },
@@ -164,6 +182,60 @@ const successRate = computed(() => {
           :agents="overview?.top_agents ?? []"
           :loading="isLoading"
         />
+
+        <!-- Error Analysis -->
+        <div class="pt-2">
+          <h2 class="text-base font-semibold mb-4">Error Analysis</h2>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            <AnalyticsErrorTrend
+              :daily="errorTrend?.daily ?? []"
+              :period="period"
+              :loading="errorLoading"
+            />
+            <AnalyticsErrorCategories
+              :categories="errorTrend?.categories ?? []"
+              :loading="errorLoading"
+            />
+          </div>
+        </div>
+
+        <!-- Cost & Tokens -->
+        <div class="pt-2">
+          <h2 class="text-base font-semibold mb-4">Cost & Tokens</h2>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+            <AnalyticsCostTrend
+              :daily="costTrend?.daily ?? []"
+              :total-cost="costTrend?.total_cost ?? 0"
+              :period="period"
+              :loading="costLoading"
+            />
+            <AnalyticsTokenTrend
+              :daily="costTrend?.daily ?? []"
+              :total-tokens="costTrend?.total_tokens ?? 0"
+              :period="period"
+              :loading="costLoading"
+            />
+          </div>
+        </div>
+
+        <!-- Model Performance -->
+        <div class="pt-2">
+          <h2 class="text-base font-semibold mb-4">Model Performance</h2>
+          <AnalyticsModelComparison
+            :models="modelComparison?.models ?? []"
+            :loading="modelLoading"
+          />
+        </div>
+
+        <!-- Scheduled vs Manual -->
+        <div v-if="schedVsManual && (schedVsManual.scheduled.run_count > 0 || schedVsManual.manual.run_count > 0)" class="pt-2">
+          <h2 class="text-base font-semibold mb-4">Scheduled vs Manual</h2>
+          <AnalyticsScheduledVsManual
+            :scheduled="schedVsManual.scheduled"
+            :manual="schedVsManual.manual"
+            :loading="schedLoading"
+          />
+        </div>
       </div>
     </template>
   </UDashboardPanel>

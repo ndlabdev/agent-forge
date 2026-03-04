@@ -20,7 +20,12 @@ export const queryKeys = {
     all: ['api-keys'] as const
   },
   analytics: {
-    overview: (period: number) => ['analytics', 'overview', period] as const
+    overview: (period: number) => ['analytics', 'overview', period] as const,
+    errorTrend: (period: number) => ['analytics', 'error-trends', period] as const,
+    costTrend: (period: number) => ['analytics', 'cost-trends', period] as const,
+    modelComparison: (period: number) => ['analytics', 'model-comparison', period] as const,
+    agent: (agentId: string, period: number) => ['analytics', 'agent', agentId, period] as const,
+    scheduledVsManual: (period: number) => ['analytics', 'scheduled-vs-manual', period] as const
   },
   memories: {
     byAgent: (agentId: string, page: number) => ['memories', agentId, page] as const

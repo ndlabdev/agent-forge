@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -90,6 +91,7 @@ class AgentEngine:
 
             for step_num in range(1, effective_max_steps + 1):
                 await _emit("step_start", {"step": step_num, "model": model})
+                t0 = time.monotonic()
                 response: anthropic.types.Message = await llm_router.call_llm(
                     model=model,
                     system_prompt=effective_system,
@@ -97,11 +99,15 @@ class AgentEngine:
                     tools=tool_schemas,
                     api_key=user_api_key,
                 )
+                latency_ms = round((time.monotonic() - t0) * 1000)
 
                 # Track usage
-                step_tokens = response.usage.input_tokens + response.usage.output_tokens
+                input_tokens = response.usage.input_tokens
+                output_tokens = response.usage.output_tokens
+                step_tokens = input_tokens + output_tokens
+                step_cost = _estimate_cost(model, input_tokens, output_tokens)
                 total_tokens += step_tokens
-                total_cost += _estimate_cost(model, response.usage.input_tokens, response.usage.output_tokens)
+                total_cost += step_cost
 
                 if total_cost > effective_max_budget:
                     raise RuntimeError(
@@ -117,9 +123,20 @@ class AgentEngine:
                     "model": model,
                     "stop_reason": response.stop_reason,
                     "tokens": step_tokens,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "cost": round(step_cost, 6),
+                    "latency_ms": latency_ms,
                     "output": text_content,
                     "tool_calls": [],
                 }
+
+                # Attach memories used to the first step
+                if step_num == 1 and memories:
+                    step_record["memories_used"] = [
+                        {"content": m.content, "distance": round(m.distance, 4)}
+                        for m in memories
+                    ]
 
                 # ── Tool use ──────────────────────────────────────────────
                 if response.stop_reason == "tool_use":

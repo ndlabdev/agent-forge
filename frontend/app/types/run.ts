@@ -8,13 +8,23 @@ export interface ToolCall {
   is_error: boolean
 }
 
+export interface MemoryUsed {
+  content: string
+  distance: number
+}
+
 export interface ExecutionStep {
   step: number
   model: string
   stop_reason: string
   tokens: number
+  input_tokens?: number
+  output_tokens?: number
+  cost?: number
+  latency_ms?: number
   output: string
   tool_calls: ToolCall[]
+  memories_used?: MemoryUsed[]
 }
 
 export interface RunOut {

@@ -36,3 +36,13 @@ export function formatNumber(n: number): string {
 export function formatShortDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }
+
+export function formatCost(n: number): string {
+  if (n === 0) return '$0'
+  if (n < 0.01) return `$${n.toFixed(4)}`
+  return `$${n.toFixed(2)}`
+}
+
+export function formatPercentage(rate: number): string {
+  return `${Math.round(rate * 100)}%`
+}

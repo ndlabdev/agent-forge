@@ -37,10 +37,37 @@ const metaItems = computed(() => {
   if (run.value.total_tokens) {
     items.push({ icon: 'i-lucide-hash', label: `${run.value.total_tokens.toLocaleString()} tokens` })
   }
+  if (run.value.total_cost) {
+    items.push({ icon: 'i-lucide-dollar-sign', label: formatCost(run.value.total_cost) })
+  }
   if (run.value.credits_used != null) {
     items.push({ icon: 'i-lucide-coins', label: formatCredits(run.value.credits_used) })
   }
   return items
+})
+
+const ERROR_CATEGORIES: Record<string, { label: string, icon: string }> = {
+  timeout: { label: 'Timeout', icon: 'i-lucide-clock' },
+  budget_exceeded: { label: 'Budget Exceeded', icon: 'i-lucide-wallet' },
+  step_limit: { label: 'Step Limit', icon: 'i-lucide-list-ordered' },
+  rate_limit: { label: 'Rate Limited', icon: 'i-lucide-gauge' },
+  tool_error: { label: 'Tool Error', icon: 'i-lucide-wrench' },
+  other: { label: 'Error', icon: 'i-lucide-x-circle' }
+}
+
+function classifyError(msg: string): string {
+  const lower = msg.toLowerCase()
+  if (lower.includes('timeout') || lower.includes('timed out')) return 'timeout'
+  if (lower.includes('budget limit') || lower.includes('insufficient credits')) return 'budget_exceeded'
+  if (lower.includes('max steps') || lower.includes('max_tool_calls')) return 'step_limit'
+  if (lower.includes('rate limit') || lower.includes('429')) return 'rate_limit'
+  if (lower.includes('unknown tool') || lower.includes('tool execution')) return 'tool_error'
+  return 'other'
+}
+
+const errorCategory = computed(() => {
+  if (!run.value?.error_message) return null
+  return classifyError(run.value.error_message)
 })
 </script>
 
@@ -199,12 +226,15 @@ const metaItems = computed(() => {
         >
           <div class="flex items-center gap-2 px-5 py-3 border-b border-red-100 dark:border-red-900/50">
             <UIcon
-              name="i-lucide-x-circle"
+              :name="ERROR_CATEGORIES[errorCategory ?? 'other']?.icon ?? 'i-lucide-x-circle'"
               class="w-4 h-4 text-red-600 dark:text-red-400"
             />
             <h3 class="text-sm font-semibold text-red-700 dark:text-red-400">
               Error
             </h3>
+            <UBadge v-if="errorCategory" size="xs" color="error" variant="subtle">
+              {{ ERROR_CATEGORIES[errorCategory]?.label ?? errorCategory }}
+            </UBadge>
           </div>
           <div class="p-5">
             <p class="text-sm text-red-700 dark:text-red-300">
