@@ -23,6 +23,7 @@ from app.schemas.run import RunOut
 from app.schemas.schedule import ScheduleOut
 from app.schemas.user import UserOut
 from app.schemas.webhook import WebhookOut
+from app.schemas.workflow import WorkflowOut, WorkflowRunOut
 
 
 # ── Base wrappers ──────────────────────────────────────────────
@@ -210,6 +211,37 @@ class AgentAnalyticsResponse(SuccessResponse):
 
 class ScheduledVsManualResponse(SuccessResponse):
     data: ScheduledVsManualData
+
+
+# ── Workflows ─────────────────────────────────────────────────
+
+
+class WorkflowResponse(SuccessResponse):
+    data: WorkflowOut
+
+
+class WorkflowListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class WorkflowListResponse(SuccessResponse):
+    data: list[WorkflowOut]
+    meta: WorkflowListMeta
+
+
+class WorkflowRunResponse(SuccessResponse):
+    data: WorkflowRunOut
+
+
+class WorkflowRunListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class WorkflowRunListResponse(SuccessResponse):
+    data: list[WorkflowRunOut]
+    meta: WorkflowRunListMeta
 
 
 # ── Health ─────────────────────────────────────────────────────

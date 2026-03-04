@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, engine
-from app.models import Agent, CreditTransaction, Run, User
+from app.models import Agent, CreditTransaction, Run, User, Workflow, WorkflowRun
 
 # ── Config ──────────────────────────────────────────────────────────────
 NUM_AGENTS = 6
@@ -177,6 +177,122 @@ def make_run(agent: Agent, user_id: str) -> Run:
     )
 
 
+WORKFLOW_INPUTS = [
+    "Analyze the latest trends in AI agent frameworks and provide a comprehensive report",
+    "Research competitor products and draft a summary email to the team",
+    "Review our API documentation and identify areas that need improvement",
+    "Gather user feedback data and create an action plan",
+    "Investigate the performance issues in production and suggest fixes",
+]
+
+
+def _build_workflow_templates(agent_by_name: dict[str, Agent]) -> list[dict]:
+    """Build workflow templates using available agents."""
+    templates = []
+
+    # Only build workflows if we have enough agents
+    agents_list = list(agent_by_name.values())
+    if len(agents_list) < 2:
+        return templates
+
+    # Workflow 1: Research & Summarize
+    research = agent_by_name.get("Research Assistant", agents_list[0])
+    writer = agent_by_name.get("Content Writer", agents_list[1])
+    templates.append({
+        "name": "Research & Summarize Pipeline",
+        "description": "Researches a topic and writes a polished summary article",
+        "steps": [
+            {"step_number": 1, "agent_id": research.id, "task_template": "Research the following topic thoroughly: {{input}}", "on_error": "stop"},
+            {"step_number": 2, "agent_id": writer.id, "task_template": "Write a comprehensive summary article based on this research: {{step_1.result}}", "on_error": "stop"},
+        ],
+    })
+
+    # Workflow 2: Code Review & Documentation
+    reviewer = agent_by_name.get("Code Reviewer", agents_list[0])
+    drafter = agent_by_name.get("Email Drafter", agents_list[1])
+    templates.append({
+        "name": "Code Review & Report",
+        "description": "Reviews code and drafts a report email with findings",
+        "steps": [
+            {"step_number": 1, "agent_id": reviewer.id, "task_template": "Review this code or module: {{input}}", "on_error": "stop"},
+            {"step_number": 2, "agent_id": drafter.id, "task_template": "Draft a professional email summarizing these code review findings: {{step_1.result}}", "on_error": "skip"},
+        ],
+    })
+
+    # Workflow 3: Data Analysis Pipeline (3 steps)
+    analyst = agent_by_name.get("Data Analyst", agents_list[0])
+    sql = agent_by_name.get("SQL Generator", agents_list[1] if len(agents_list) > 1 else agents_list[0])
+    templates.append({
+        "name": "Data Analysis Pipeline",
+        "description": "Generates SQL, analyzes data, and creates a summary report",
+        "steps": [
+            {"step_number": 1, "agent_id": sql.id, "task_template": "Generate SQL queries to answer: {{input}}", "on_error": "stop"},
+            {"step_number": 2, "agent_id": analyst.id, "task_template": "Analyze the query results and provide insights: {{step_1.result}}", "on_error": "stop"},
+            {"step_number": 3, "agent_id": writer.id, "task_template": "Create a professional report from this analysis: {{step_2.result}}", "on_error": "skip"},
+        ],
+    })
+
+    # Workflow 4: Competitive Intelligence
+    templates.append({
+        "name": "Competitive Intelligence",
+        "description": "Researches competitors and drafts an executive summary",
+        "steps": [
+            {"step_number": 1, "agent_id": research.id, "task_template": "Research competitor landscape for: {{input}}", "on_error": "stop"},
+            {"step_number": 2, "agent_id": analyst.id, "task_template": "Analyze strengths and weaknesses from this research: {{step_1.result}}", "on_error": "stop"},
+            {"step_number": 3, "agent_id": drafter.id, "task_template": "Draft an executive summary email of the competitive analysis: {{step_2.result}}", "on_error": "skip"},
+        ],
+    })
+
+    return templates
+
+
+def _make_workflow_run(wf: Workflow, user_id: str, agents: list[Agent], session, runs: list) -> WorkflowRun:
+    """Create a single fake WorkflowRun."""
+    status = random.choices(STATUSES, weights=STATUS_WEIGHTS, k=1)[0]
+    created_at = random_date_in_range(90)
+    total_steps = len(wf.steps)
+    current_step = total_steps if status == "success" else random.randint(1, total_steps)
+    duration_ms = random.randint(5000, 120000)
+
+    started_at = created_at + timedelta(seconds=2)
+    completed_at = started_at + timedelta(milliseconds=duration_ms)
+
+    total_cost = Decimal(str(round(random.uniform(0.005, 0.15), 6)))
+    total_credits = random.randint(3, 30)
+
+    result = None
+    error_message = None
+    if status == "success":
+        result = "Workflow completed successfully. All steps executed without errors."
+    elif status == "error":
+        error_message = f"Step {current_step} failed: " + random.choice([
+            "Rate limit exceeded",
+            "Context length exceeded",
+            "Tool execution timeout",
+            "Insufficient credits for step",
+        ])
+    elif status == "timeout":
+        error_message = "Workflow exceeded maximum duration limit."
+
+    return WorkflowRun(
+        id=str(uuid.uuid4()),
+        workflow_id=wf.id,
+        user_id=user_id,
+        input=random.choice(WORKFLOW_INPUTS),
+        status=status,
+        current_step=current_step,
+        total_steps=total_steps,
+        result=result,
+        error_message=error_message,
+        total_credits_used=total_credits,
+        total_cost=total_cost,
+        duration_ms=duration_ms,
+        started_at=started_at,
+        completed_at=completed_at,
+        created_at=created_at,
+    )
+
+
 async def seed():
     print("Starting seed...")
 
@@ -265,10 +381,83 @@ async def seed():
                 )
                 session.add(tx)
 
+        # ── Workflows ──────────────────────────────────────────────────
+        await session.flush()
+
+        # Build workflow definitions using the newly created agents
+        agent_by_name: dict[str, Agent] = {a.name: a for a in all_agents}
+
+        workflow_templates = _build_workflow_templates(agent_by_name)
+
+        new_workflows: list[Workflow] = []
+        for tmpl in workflow_templates:
+            wf = Workflow(
+                id=str(uuid.uuid4()),
+                user_id=user.id,
+                name=tmpl["name"],
+                description=tmpl["description"],
+                steps=tmpl["steps"],
+                is_active=True,
+                total_runs=0,
+            )
+            session.add(wf)
+            new_workflows.append(wf)
+
+        await session.flush()
+        print(f"Created {len(new_workflows)} workflows.")
+
+        # Create workflow runs
+        num_workflow_runs = 0
+        for wf in new_workflows:
+            count = random.randint(3, 8)
+            for _ in range(count):
+                wf_run = _make_workflow_run(wf, user.id, all_agents, session, runs)
+                session.add(wf_run)
+                wf.total_runs += 1
+                num_workflow_runs += 1
+
+        await session.flush()
+
+        # Create child runs for each workflow run
+        workflow_runs_result = await session.execute(
+            select(WorkflowRun).where(WorkflowRun.user_id == user.id)
+        )
+        all_wf_runs = workflow_runs_result.scalars().all()
+
+        child_run_count = 0
+        for wf_run in all_wf_runs:
+            # Find its workflow
+            wf = next((w for w in new_workflows if w.id == wf_run.workflow_id), None)
+            if not wf:
+                continue
+            for step_def in wf.steps:
+                child = make_run(
+                    Agent(id=step_def["agent_id"], user_id=user.id, name="", description="",
+                          system_prompt="", model_preference="auto", tools=[]),
+                    user.id,
+                )
+                child.workflow_run_id = wf_run.id
+                child.task = step_def["task_template"].replace("{{input}}", wf_run.input)
+                child.created_at = wf_run.created_at + timedelta(seconds=step_def["step_number"] * 10)
+                # Match workflow run status for last step
+                if step_def == wf.steps[-1]:
+                    child.status = wf_run.status
+                    if wf_run.status == "error":
+                        child.error_message = wf_run.error_message
+                else:
+                    child.status = "success"
+                    child.result = f"Step {step_def['step_number']} completed successfully."
+                session.add(child)
+                child_run_count += 1
+
+        print(f"Created {num_workflow_runs} workflow runs with {child_run_count} child runs.")
+
         await session.commit()
         print(f"\nSeed complete!")
         print(f"  Agents: {len(all_agents)} ({len(new_agents)} new)")
         print(f"  Runs: {NUM_RUNS}")
+        print(f"  Workflows: {len(new_workflows)}")
+        print(f"  Workflow Runs: {num_workflow_runs}")
         print(f"  Total credits used: {total_credits}")
         print(f"  User credits set to: {user.credits}")
 

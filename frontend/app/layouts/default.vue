@@ -25,6 +25,13 @@ const links = [[{
     open.value = false
   }
 }, {
+  label: 'Workflows',
+  icon: 'i-lucide-git-branch',
+  to: '/workflows',
+  onSelect: () => {
+    open.value = false
+  }
+}, {
   label: 'Analytics',
   icon: 'i-lucide-bar-chart-2',
   to: '/analytics',

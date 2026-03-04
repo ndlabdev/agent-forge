@@ -1,0 +1,426 @@
+import asyncio
+import json
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import func, select, and_, or_
+
+from app.api.deps import get_current_user
+from app.config import get_settings
+from app.core.database import AsyncSessionFactory, get_db
+from app.core.rate_limit import check_rate_limit, run_rate_limit
+from app.core.redis_client import get_redis
+from app.models.agent import Agent
+from app.models.run import Run
+from app.models.user import User
+from app.models.user_api_key import UserApiKey
+from app.models.workflow import Workflow
+from app.models.workflow_run import WorkflowRun
+from app.schemas.responses import (
+    WorkflowListResponse,
+    WorkflowResponse,
+    WorkflowRunListResponse,
+    WorkflowRunResponse,
+)
+from app.schemas.workflow import WorkflowCreate, WorkflowOut, WorkflowRunCreate, WorkflowRunOut, WorkflowUpdate
+from app.utils.pagination import encode_cursor, decode_cursor
+from app.utils.security import decode_token
+
+logger = logging.getLogger(__name__)
+
+workflows_router = APIRouter()
+workflow_runs_router = APIRouter()
+
+
+# ── Workflow CRUD ─────────────────────────────────────────────
+
+
+@workflows_router.get("", summary="List workflows", response_model=WorkflowListResponse)
+async def list_workflows(
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    base_filter = and_(Workflow.user_id == current_user.id, Workflow.is_active == True)  # noqa: E712
+
+    query = (
+        select(Workflow)
+        .where(base_filter)
+        .order_by(Workflow.created_at.desc(), Workflow.id.desc())
+        .limit(limit + 1)
+    )
+
+    if cursor:
+        cursor_ts, cursor_id = decode_cursor(cursor)
+        query = query.where(
+            or_(
+                Workflow.created_at < cursor_ts,
+                and_(Workflow.created_at == cursor_ts, Workflow.id < cursor_id),
+            )
+        )
+
+    total = (await db.execute(
+        select(func.count()).select_from(Workflow).where(base_filter)
+    )).scalar() or 0
+
+    result = await db.execute(query)
+    workflows = result.scalars().all()
+
+    has_more = len(workflows) > limit
+    items = workflows[:limit]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+
+    return {
+        "status": "success",
+        "data": [WorkflowOut.model_validate(w).model_dump() for w in items],
+        "meta": {"next_cursor": next_cursor, "total": total},
+    }
+
+
+@workflows_router.post("", status_code=status.HTTP_201_CREATED, summary="Create a workflow", response_model=WorkflowResponse)
+async def create_workflow(
+    body: WorkflowCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # Validate that all agent_ids exist and belong to user
+    agent_ids = [s.agent_id for s in body.steps]
+    result = await db.execute(
+        select(Agent.id).where(
+            Agent.id.in_(agent_ids),
+            Agent.user_id == current_user.id,
+            Agent.is_active == True,  # noqa: E712
+        )
+    )
+    found_ids = {row[0] for row in result.all()}
+    missing = set(agent_ids) - found_ids
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
+        )
+
+    workflow = Workflow(
+        user_id=current_user.id,
+        name=body.name,
+        description=body.description,
+        steps=[s.model_dump() for s in body.steps],
+    )
+    db.add(workflow)
+    await db.commit()
+    await db.refresh(workflow)
+
+    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+
+
+@workflows_router.get("/{workflow_id}", summary="Get workflow", response_model=WorkflowResponse)
+async def get_workflow(
+    workflow_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
+    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+
+
+@workflows_router.put("/{workflow_id}", summary="Update workflow", response_model=WorkflowResponse)
+async def update_workflow(
+    workflow_id: str,
+    body: WorkflowUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
+
+    update_data = body.model_dump(exclude_unset=True)
+
+    if "steps" in update_data and update_data["steps"] is not None:
+        # Validate agent_ids
+        agent_ids = [s.agent_id for s in body.steps]  # type: ignore[union-attr]
+        result = await db.execute(
+            select(Agent.id).where(
+                Agent.id.in_(agent_ids),
+                Agent.user_id == current_user.id,
+                Agent.is_active == True,  # noqa: E712
+            )
+        )
+        found_ids = {row[0] for row in result.all()}
+        missing = set(agent_ids) - found_ids
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
+            )
+        update_data["steps"] = [s.model_dump() for s in body.steps]  # type: ignore[union-attr]
+
+    for field, value in update_data.items():
+        setattr(workflow, field, value)
+
+    await db.commit()
+    await db.refresh(workflow)
+
+    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+
+
+@workflows_router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete workflow")
+async def delete_workflow(
+    workflow_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
+    workflow.is_active = False
+    await db.commit()
+
+
+# ── Workflow Runs ─────────────────────────────────────────────
+
+
+@workflows_router.post(
+    "/{workflow_id}/run",
+    status_code=status.HTTP_201_CREATED,
+    summary="Start a workflow run",
+    response_model=WorkflowRunResponse,
+)
+async def start_workflow_run(
+    workflow_id: str,
+    body: WorkflowRunCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
+
+    if not workflow.steps:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_STEPS", "message": "Workflow has no steps defined"},
+        )
+
+    # Credit pre-check (skip for BYOK users)
+    byok_result = await db.execute(
+        select(UserApiKey.id).where(
+            UserApiKey.user_id == current_user.id,
+            UserApiKey.provider == "anthropic",
+            UserApiKey.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    has_byok = byok_result.scalar_one_or_none() is not None
+
+    if not has_byok:
+        from app.core.llm_router import get_credit_cost
+        min_cost = get_credit_cost("claude-haiku-4-5-20251001") * len(workflow.steps)
+        if current_user.credits < min_cost:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need at least {min_cost} credits for {len(workflow.steps)} steps"},
+            )
+
+    workflow_run = WorkflowRun(
+        workflow_id=workflow.id,
+        user_id=current_user.id,
+        input=body.input,
+        total_steps=len(workflow.steps),
+    )
+    db.add(workflow_run)
+    workflow.total_runs = workflow.total_runs + 1
+    await db.commit()
+    await db.refresh(workflow_run)
+
+    from app.workers.tasks import run_workflow_task
+    run_workflow_task.delay(workflow_run.id)
+
+    data = WorkflowRunOut.model_validate(workflow_run).model_dump()
+    data["workflow_name"] = workflow.name
+    return {"status": "success", "data": data}
+
+
+@workflows_router.get("/{workflow_id}/runs", summary="List runs for a workflow", response_model=WorkflowRunListResponse)
+async def list_workflow_runs(
+    workflow_id: str,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await _get_owned_workflow(workflow_id, current_user.id, db)
+
+    base_filter = and_(WorkflowRun.workflow_id == workflow_id, WorkflowRun.user_id == current_user.id)
+
+    query = (
+        select(WorkflowRun)
+        .where(base_filter)
+        .order_by(WorkflowRun.created_at.desc(), WorkflowRun.id.desc())
+        .limit(limit + 1)
+    )
+
+    if cursor:
+        cursor_ts, cursor_id = decode_cursor(cursor)
+        query = query.where(
+            or_(
+                WorkflowRun.created_at < cursor_ts,
+                and_(WorkflowRun.created_at == cursor_ts, WorkflowRun.id < cursor_id),
+            )
+        )
+
+    total = (await db.execute(
+        select(func.count()).select_from(WorkflowRun).where(base_filter)
+    )).scalar() or 0
+
+    result = await db.execute(query)
+    runs = result.scalars().all()
+
+    has_more = len(runs) > limit
+    items = runs[:limit]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+
+    return {
+        "status": "success",
+        "data": [WorkflowRunOut.model_validate(r).model_dump() for r in items],
+        "meta": {"next_cursor": next_cursor, "total": total},
+    }
+
+
+@workflow_runs_router.get("/{workflow_run_id}", summary="Get workflow run detail", response_model=WorkflowRunResponse)
+async def get_workflow_run(
+    workflow_run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(WorkflowRun, Workflow.name.label("workflow_name"))
+        .outerjoin(Workflow, WorkflowRun.workflow_id == Workflow.id)
+        .where(and_(WorkflowRun.id == workflow_run_id, WorkflowRun.user_id == current_user.id))
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "WORKFLOW_RUN_NOT_FOUND", "message": "Workflow run not found"},
+        )
+    wf_run, workflow_name = row
+    data = WorkflowRunOut.model_validate(wf_run).model_dump()
+    data["workflow_name"] = workflow_name
+
+    # Include child runs
+    child_result = await db.execute(
+        select(Run, Agent.name.label("agent_name"))
+        .outerjoin(Agent, Run.agent_id == Agent.id)
+        .where(Run.workflow_run_id == workflow_run_id)
+        .order_by(Run.created_at.asc())
+    )
+    from app.schemas.run import RunOut
+    child_runs = []
+    for run, agent_name in child_result.all():
+        d = RunOut.model_validate(run).model_dump()
+        d["agent_name"] = agent_name
+        child_runs.append(d)
+    data["child_runs"] = child_runs
+
+    return {"status": "success", "data": data}
+
+
+# ── WebSocket for workflow run ────────────────────────────────
+
+
+_DONE_STATUSES = {"success", "error", "timeout"}
+
+
+@workflow_runs_router.websocket("/{workflow_run_id}/ws")
+async def workflow_run_ws(
+    workflow_run_id: str,
+    websocket: WebSocket,
+    token: str = Query(...),
+) -> None:
+    origin = websocket.headers.get("origin", "")
+    allowed = get_settings().ALLOWED_ORIGINS
+    if origin and origin not in allowed:
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
+
+    try:
+        payload = decode_token(token)
+    except HTTPException:
+        await websocket.close(code=4401)
+        return
+
+    if payload.get("type") != "access":
+        await websocket.close(code=4401)
+        return
+
+    user_id: str = payload["sub"]
+
+    try:
+        await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
+    except HTTPException:
+        await websocket.close(code=4429)
+        return
+
+    async with AsyncSessionFactory() as db:
+        user_result = await db.execute(select(User.is_active).where(User.id == user_id))
+        is_active = user_result.scalar_one_or_none()
+        if not is_active:
+            await websocket.close(code=4401)
+            return
+
+        result = await db.execute(
+            select(WorkflowRun).where(and_(WorkflowRun.id == workflow_run_id, WorkflowRun.user_id == user_id))
+        )
+        wf_run = result.scalar_one_or_none()
+        if not wf_run:
+            await websocket.close(code=4404)
+            return
+
+        if wf_run.status in _DONE_STATUSES:
+            msg = json.dumps({
+                "event": "done",
+                "data": {"status": wf_run.status, "result": wf_run.result or wf_run.error_message or ""},
+            })
+            await websocket.send_text(msg)
+            await websocket.close()
+            return
+
+    try:
+        redis = await get_redis()
+        async with asyncio.timeout(600):
+            async with redis.pubsub() as ps:
+                await ps.subscribe(f"workflow_run:{workflow_run_id}")
+                try:
+                    async for message in ps.listen():
+                        if message["type"] != "message":
+                            continue
+                        await websocket.send_text(message["data"])
+                        try:
+                            event_payload = json.loads(message["data"])
+                        except json.JSONDecodeError:
+                            continue
+                        if event_payload.get("event") == "done":
+                            break
+                except WebSocketDisconnect:
+                    pass
+    except TimeoutError:
+        await websocket.close(code=1001)
+    except Exception:
+        await websocket.close(code=1011)
+
+
+# ── Helpers ───────────────────────────────────────────────────
+
+
+async def _get_owned_workflow(workflow_id: str, user_id: str, db: AsyncSession) -> Workflow:
+    result = await db.execute(
+        select(Workflow).where(
+            and_(Workflow.id == workflow_id, Workflow.user_id == user_id, Workflow.is_active == True)  # noqa: E712
+        )
+    )
+    workflow = result.scalar_one_or_none()
+    if not workflow:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "WORKFLOW_NOT_FOUND", "message": "Workflow not found"},
+        )
+    return workflow

@@ -41,6 +41,7 @@ export interface RunOut {
   credits_used: number | null
   model_used: string | null
   duration_ms: number | null
+  workflow_run_id: string | null
   created_at: string
   completed_at: string | null
 }

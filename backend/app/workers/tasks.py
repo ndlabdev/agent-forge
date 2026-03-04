@@ -396,6 +396,149 @@ async def _send_webhook_callback(
         logger.exception("Failed to send webhook callback for run %s", run.id)
 
 
+# ── Workflow orchestrator ─────────────────────────────────────
+
+
+@celery_app.task(
+    name="run_workflow",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def run_workflow_task(self, workflow_run_id: str) -> None:
+    asyncio.run(_execute_workflow(workflow_run_id))
+
+
+def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
+    """Replace {{input}} and {{step_N.result}} placeholders in task template."""
+    import re
+    resolved = template.replace("{{input}}", user_input)
+    for match in re.finditer(r"\{\{step_(\d+)\.result\}\}", resolved):
+        step_num = int(match.group(1))
+        replacement = step_results.get(step_num, "")
+        resolved = resolved.replace(match.group(0), replacement)
+    return resolved
+
+
+async def _execute_workflow(workflow_run_id: str) -> None:
+    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    try:
+        await _execute_workflow_inner(workflow_run_id, redis_conn)
+    finally:
+        await redis_conn.aclose()
+
+
+async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Redis) -> None:
+    from app.models.workflow import Workflow
+    from app.models.workflow_run import WorkflowRun
+
+    channel = f"workflow_run:{workflow_run_id}"
+
+    async with _get_session_factory()() as db:
+        result = await db.execute(select(WorkflowRun).where(WorkflowRun.id == workflow_run_id))
+        wf_run = result.scalar_one_or_none()
+        if not wf_run:
+            return
+
+        wf_result = await db.execute(select(Workflow).where(Workflow.id == wf_run.workflow_id))
+        workflow = wf_result.scalar_one_or_none()
+        if not workflow:
+            wf_run.status = "error"
+            wf_run.error_message = "Workflow definition not found"
+            wf_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+            await _publish(redis_conn, channel, "done", {"status": "error", "result": "Workflow not found"})
+            return
+
+        wf_run.status = "running"
+        wf_run.started_at = datetime.now(timezone.utc)
+        await db.commit()
+        await _publish(redis_conn, channel, "status_change", {"status": "running"})
+
+        steps = workflow.steps
+        step_results: dict[int, str] = {}
+        start_ms = _now_ms()
+        total_credits = 0
+        total_cost = 0.0
+
+        for step_def in steps:
+            step_num = step_def["step_number"]
+            agent_id = step_def["agent_id"]
+            task_template = step_def["task_template"]
+            on_error = step_def.get("on_error", "stop")
+
+            wf_run.current_step = step_num
+            await db.commit()
+
+            resolved_task = _resolve_template(task_template, wf_run.input, step_results)
+
+            await _publish(redis_conn, channel, "step_start", {
+                "step": step_num,
+                "agent_id": agent_id,
+                "task": resolved_task[:200],
+            })
+
+            child_run = Run(
+                agent_id=agent_id,
+                user_id=wf_run.user_id,
+                task=resolved_task,
+                status="pending",
+                workflow_run_id=wf_run.id,
+            )
+            db.add(child_run)
+            await db.commit()
+            await db.refresh(child_run)
+
+            # Execute child run inline (reuses existing _execute_inner)
+            await _execute_inner(child_run.id, redis_conn)
+
+            # Reload to get results
+            await db.refresh(child_run)
+
+            await _publish(redis_conn, channel, "step_done", {
+                "step": step_num,
+                "status": child_run.status,
+                "result": (child_run.result or child_run.error_message or "")[:500],
+            })
+
+            total_credits += child_run.credits_used or 0
+            total_cost += float(child_run.total_cost or 0)
+
+            if child_run.status == "success":
+                step_results[step_num] = child_run.result or ""
+            else:
+                if on_error == "stop":
+                    wf_run.status = "error"
+                    wf_run.error_message = f"Step {step_num} failed: {child_run.error_message or child_run.status}"
+                    wf_run.total_credits_used = total_credits
+                    wf_run.total_cost = total_cost
+                    wf_run.duration_ms = _now_ms() - start_ms
+                    wf_run.completed_at = datetime.now(timezone.utc)
+                    await db.commit()
+                    await _publish(redis_conn, channel, "done", {
+                        "status": "error",
+                        "result": wf_run.error_message,
+                    })
+                    return
+                step_results[step_num] = ""
+
+        # All steps completed
+        last_result = step_results.get(len(steps), "")
+        wf_run.status = "success"
+        wf_run.result = last_result
+        wf_run.total_credits_used = total_credits
+        wf_run.total_cost = total_cost
+        wf_run.duration_ms = _now_ms() - start_ms
+        wf_run.completed_at = datetime.now(timezone.utc)
+        await db.commit()
+
+        await _publish(redis_conn, channel, "done", {
+            "status": "success",
+            "result": last_result[:1000],
+        })
+
+
 # ── Scheduled runs ────────────────────────────────────────────
 
 

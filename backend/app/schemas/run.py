@@ -26,6 +26,7 @@ class RunOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     schedule_id: str | None = None
+    workflow_run_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

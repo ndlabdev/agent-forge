@@ -1,0 +1,39 @@
+import uuid
+
+from sqlalchemy import DECIMAL, Integer, String, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import func
+
+from app.core.database import Base
+
+
+class WorkflowRun(Base):
+    __tablename__ = "workflow_runs"
+    __table_args__ = (
+        Index("idx_workflow_runs_workflow", "workflow_id"),
+        Index("idx_workflow_runs_user", "user_id"),
+        Index(
+            "idx_workflow_runs_active", "status",
+            postgresql_where="status IN ('pending', 'running')",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    workflow_id: Mapped[str] = mapped_column(
+        String, ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[str] = mapped_column(
+        String, ForeignKey("users.id"), nullable=False
+    )
+    input: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    current_step: Mapped[int] = mapped_column(Integer, default=0)
+    total_steps: Mapped[int] = mapped_column(Integer, nullable=False)
+    result: Mapped[str | None] = mapped_column(Text)
+    error_message: Mapped[str | None] = mapped_column(Text)
+    total_credits_used: Mapped[int] = mapped_column(Integer, default=0)
+    total_cost: Mapped[float] = mapped_column(DECIMAL(10, 6), default=0)
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
+    completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
+    created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

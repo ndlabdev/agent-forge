@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import type { WorkflowStepDef } from '~/types/workflow'
+
+defineProps<{
+  steps: WorkflowStepDef[]
+  currentStep?: number
+  status?: string
+}>()
+</script>
+
+<template>
+  <div class="space-y-0">
+    <div
+      v-for="(step, idx) in steps"
+      :key="step.step_number"
+      class="relative pl-7"
+      :class="idx < steps.length - 1 ? 'pb-4' : ''"
+    >
+      <!-- Vertical line -->
+      <span
+        v-if="idx < steps.length - 1"
+        class="absolute left-2.25 top-5 bottom-0 w-px bg-gray-200 dark:bg-gray-700"
+      />
+
+      <!-- Dot -->
+      <span
+        class="absolute left-0 top-1 flex items-center justify-center w-4.75 h-4.75 rounded-full ring-2"
+        :class="currentStep != null && step.step_number <= currentStep
+          ? (step.step_number < currentStep
+            ? 'bg-green-500 ring-green-200 dark:ring-green-900'
+            : (status === 'running'
+              ? 'bg-blue-500 ring-blue-200 dark:ring-blue-900 animate-pulse'
+              : 'bg-green-500 ring-green-200 dark:ring-green-900'))
+          : 'bg-white dark:bg-gray-900 ring-gray-200 dark:ring-gray-700'"
+      >
+        <span
+          v-if="currentStep == null || step.step_number > currentStep"
+          class="w-2 h-2 rounded-full bg-gray-300 dark:bg-gray-600"
+        />
+        <UIcon
+          v-else-if="step.step_number < currentStep"
+          name="i-lucide-check"
+          class="w-3 h-3 text-white"
+        />
+        <UIcon
+          v-else
+          name="i-lucide-loader-circle"
+          class="w-3 h-3 text-white animate-spin"
+        />
+      </span>
+
+      <!-- Step content -->
+      <div class="min-h-4.75 flex items-start gap-2">
+        <div class="flex-1 min-w-0">
+          <span class="text-sm font-medium">
+            Step {{ step.step_number }}
+          </span>
+          <p class="text-xs text-muted mt-0.5 line-clamp-2">
+            {{ step.task_template }}
+          </p>
+          <div class="flex items-center gap-2 mt-1">
+            <UBadge
+              v-if="step.on_error === 'skip'"
+              size="xs"
+              color="warning"
+              variant="subtle"
+            >
+              Skip on error
+            </UBadge>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

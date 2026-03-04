@@ -9,6 +9,8 @@ from app.models.notification_setting import NotificationSetting
 from app.models.notification import Notification
 from app.models.agent_template import AgentTemplate
 from app.models.agent_webhook import AgentWebhook
+from app.models.workflow import Workflow
+from app.models.workflow_run import WorkflowRun
 
 __all__ = [
     "User",
@@ -22,4 +24,6 @@ __all__ = [
     "Notification",
     "AgentTemplate",
     "AgentWebhook",
+    "Workflow",
+    "WorkflowRun",
 ]
