@@ -63,9 +63,30 @@ class AgentOut(BaseModel):
     max_steps: int
     max_budget: float
     is_public: bool
+    clone_count: int
     version: int
     total_runs: int
     success_rate: float
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class MarketplaceAgentOut(BaseModel):
+    id: str
+    name: str
+    description: str | None
+    system_prompt: str
+    model_preference: str
+    tools: list[str]
+    max_steps: int
+    max_budget: float
+    total_runs: int
+    success_rate: float
+    clone_count: int
+    creator_name: str
+    creator_id: str
     created_at: datetime
     updated_at: datetime
 

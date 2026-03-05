@@ -28,6 +28,7 @@ class Agent(Base):
     max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    clone_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     total_runs: Mapped[int] = mapped_column(Integer, default=0)
     success_rate: Mapped[float] = mapped_column(DECIMAL(5, 2), default=0)

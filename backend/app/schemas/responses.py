@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from app.schemas.agent import AgentOut
+from app.schemas.agent import AgentOut, MarketplaceAgentOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
@@ -67,6 +67,23 @@ class AgentListMeta(BaseModel):
 class AgentListResponse(SuccessResponse):
     data: list[AgentOut]
     meta: AgentListMeta
+
+
+# ── Marketplace ───────────────────────────────────────────────
+
+
+class MarketplaceAgentResponse(SuccessResponse):
+    data: MarketplaceAgentOut
+
+
+class MarketplaceListMeta(BaseModel):
+    next_cursor: str | None
+    total: int | None = None
+
+
+class MarketplaceListResponse(SuccessResponse):
+    data: list[MarketplaceAgentOut]
+    meta: MarketplaceListMeta
 
 
 # ── Agent Versions ────────────────────────────────────────────
