@@ -81,7 +81,7 @@ async def update_notification_settings(
         )
         db.add(setting)
 
-    for field, value in body.model_dump().items():
+    for field, value in body.model_dump(exclude_unset=True).items():
         setattr(setting, field, value)
 
     await db.commit()

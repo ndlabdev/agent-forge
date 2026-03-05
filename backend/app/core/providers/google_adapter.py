@@ -144,6 +144,7 @@ class GoogleAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        response_holder: list[LLMResponse] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -197,7 +198,7 @@ class GoogleAdapter(ProviderAdapter):
         text = "".join(text_parts)
         stop_reason = "tool_use" if tool_calls else "end_turn"
 
-        self._last_stream_response = LLMResponse(
+        llm_response = LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,
@@ -205,6 +206,8 @@ class GoogleAdapter(ProviderAdapter):
             output_tokens=output_tokens,
             raw_response=None,
         )
+        if response_holder is not None:
+            response_holder.append(llm_response)
 
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         # Gemini expects function response parts in a single user message

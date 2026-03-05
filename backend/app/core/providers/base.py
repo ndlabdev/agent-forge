@@ -63,9 +63,11 @@ class ProviderAdapter(ABC):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        response_holder: list["LLMResponse"] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         """Stream LLM response as text_delta events.
-        Default fallback: call() and yield single chunk."""
+        Default fallback: call() and yield single chunk.
+        The final LLMResponse is appended to response_holder (avoids shared state on singleton)."""
         response = await self.call(
             model=model,
             system_prompt=system_prompt,
@@ -76,4 +78,5 @@ class ProviderAdapter(ABC):
         )
         if response.text:
             yield StreamEvent(type="text_delta", text=response.text)
-        self._last_stream_response = response
+        if response_holder is not None:
+            response_holder.append(response)

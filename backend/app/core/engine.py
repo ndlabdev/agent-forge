@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm_router, memory
-from app.core.providers import LLMResponse, ProviderAdapter, get_adapter
+from app.core.providers import LLMResponse, get_adapter
 
 logger = logging.getLogger(__name__)
 from app.models.agent import Agent
@@ -46,20 +46,21 @@ async def _call_with_streaming(
     api_key: str | None,
     emit: Callable[[str, dict], Awaitable[None]] | None,
     step_num: int,
-    adapter: ProviderAdapter,
 ) -> LLMResponse:
     """Call LLM with streaming if emit is available, otherwise fallback to regular call."""
     if emit:
+        holder: list[LLMResponse] = []
         async for event in llm_router.stream_llm(
             model=model,
             system_prompt=system_prompt,
             messages=messages,
             tools=tools,
             api_key=api_key,
+            response_holder=holder,
         ):
             if event.type == "text_delta":
                 await emit("text_delta", {"step": step_num, "chunk": event.text})
-        return adapter._last_stream_response
+        return holder[0]
 
     return await llm_router.call_llm(
         model=model,
@@ -133,7 +134,6 @@ class AgentEngine:
                     api_key=user_api_key,
                     emit=_emit if emit else None,
                     step_num=step_num,
-                    adapter=adapter,
                 )
                 latency_ms = round((time.monotonic() - t0) * 1000)
 

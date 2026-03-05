@@ -111,6 +111,7 @@ class AnthropicAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        response_holder: list[LLMResponse] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         kwargs: dict = {
             "model": model,
@@ -146,7 +147,7 @@ class AnthropicAdapter(ProviderAdapter):
         if stop_reason not in ("end_turn", "tool_use", "max_tokens"):
             stop_reason = "end_turn"
 
-        self._last_stream_response = LLMResponse(
+        llm_response = LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,
@@ -154,6 +155,8 @@ class AnthropicAdapter(ProviderAdapter):
             output_tokens=response.usage.output_tokens,
             raw_response=response,
         )
+        if response_holder is not None:
+            response_holder.append(llm_response)
 
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         tool_results = [

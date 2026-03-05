@@ -317,6 +317,27 @@ async def _send_run_notification(
             ))
             await db.commit()
 
+            # Prune old notifications — keep max 200 per user
+            _MAX_NOTIFICATIONS = 200
+            cutoff_q = (
+                select(Notification.created_at)
+                .where(Notification.user_id == user.id)
+                .order_by(Notification.created_at.desc())
+                .offset(_MAX_NOTIFICATIONS)
+                .limit(1)
+            )
+            cutoff_result = await db.execute(cutoff_q)
+            cutoff_ts = cutoff_result.scalar_one_or_none()
+            if cutoff_ts:
+                from sqlalchemy import delete
+                await db.execute(
+                    delete(Notification).where(
+                        Notification.user_id == user.id,
+                        Notification.created_at <= cutoff_ts,
+                    )
+                )
+                await db.commit()
+
         # Email notification
         if setting and setting.channel_email and user.email:
             from html import escape
@@ -362,8 +383,13 @@ async def _send_webhook_callback(
         from app.tools._ssrf import check_ssrf
         from app.utils.crypto import decrypt_api_key
 
-        # SSRF check — prevent targeting internal services
-        await check_ssrf(webhook.callback_url)
+        # SSRF check — resolve DNS and pin IP to prevent DNS rebinding
+        from urllib.parse import urlparse
+        resolved_ip = await check_ssrf(webhook.callback_url)
+        parsed = urlparse(webhook.callback_url)
+        safe_url = parsed._replace(
+            netloc=f"{resolved_ip}:{parsed.port}" if parsed.port else resolved_ip,
+        ).geturl()
 
         payload = {
             "event": f"run.{run.status}",
@@ -377,7 +403,10 @@ async def _send_webhook_callback(
             "timestamp": run.completed_at.isoformat() if run.completed_at else None,
         }
 
-        headers: dict[str, str] = {"Content-Type": "application/json"}
+        headers: dict[str, str] = {
+            "Content-Type": "application/json",
+            "Host": parsed.hostname or "",
+        }
         if webhook.callback_secret:
             secret = decrypt_api_key(webhook.callback_secret)
             signature = hmac.new(
@@ -387,8 +416,8 @@ async def _send_webhook_callback(
             ).hexdigest()
             headers["X-Webhook-Signature"] = signature
 
-        async with httpx.AsyncClient(timeout=10) as client:
-            await client.post(webhook.callback_url, json=payload, headers=headers)
+        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+            await client.post(safe_url, json=payload, headers=headers)
 
         webhook.last_callback_at = datetime.now(timezone.utc)
         await db.commit()
@@ -412,13 +441,17 @@ def run_workflow_task(self, workflow_run_id: str) -> None:
 
 
 def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
-    """Replace {{input}} and {{step_N.result}} placeholders in task template."""
+    """Replace {{input}} and {{step_N.result}} placeholders in task template.
+
+    Step references are resolved first so user input cannot inject {{step_N.result}}.
+    """
     import re
-    resolved = template.replace("{{input}}", user_input)
+    resolved = template
     for match in re.finditer(r"\{\{step_(\d+)\.result\}\}", resolved):
         step_num = int(match.group(1))
         replacement = step_results.get(step_num, "")
         resolved = resolved.replace(match.group(0), replacement)
+    resolved = resolved.replace("{{input}}", user_input)
     return resolved
 
 
@@ -554,6 +587,16 @@ async def _process_due_schedules() -> None:
     import zoneinfo
     from app.models.agent_schedule import AgentSchedule
 
+    # Distributed lock — prevent double-fire from concurrent workers
+    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL)
+    try:
+        lock_acquired = await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120)
+        if not lock_acquired:
+            logger.debug("process_due_schedules lock held by another worker, skipping")
+            return
+    finally:
+        await redis_conn.aclose()
+
     now = datetime.now(timezone.utc)
 
     async with _get_session_factory()() as db:
@@ -565,7 +608,7 @@ async def _process_due_schedules() -> None:
         )
         schedules = result.scalars().all()
 
-        from app.core.llm_router import get_concurrent_limit, get_credit_cost
+        from app.core.llm_router import get_concurrent_limit, get_credit_cost, select_model, get_provider
         from sqlalchemy import func as sa_func
 
         for schedule in schedules:
@@ -578,6 +621,13 @@ async def _process_due_schedules() -> None:
                         "Skipping schedule %s — user %s not found or inactive",
                         schedule.id, schedule.user_id,
                     )
+                    continue
+
+                # Load agent for model preference
+                agent_result = await db.execute(select(Agent).where(Agent.id == schedule.agent_id))
+                schedule_agent = agent_result.scalar_one_or_none()
+                if not schedule_agent or not schedule_agent.is_active:
+                    logger.warning("Skipping schedule %s — agent %s not found or inactive", schedule.id, schedule.agent_id)
                     continue
 
                 # Check concurrent run limit
@@ -596,17 +646,20 @@ async def _process_due_schedules() -> None:
                     )
                     continue
 
-                # Credit pre-check (skip for BYOK users — check any active provider key)
+                # Credit pre-check — check BYOK key matches agent's provider
+                agent_model = select_model(sched_user.tier, schedule_agent.model_preference, schedule.task_description)
+                agent_provider = get_provider(agent_model)
                 byok_result = await db.execute(
                     select(UserApiKey.id).where(
                         UserApiKey.user_id == schedule.user_id,
+                        UserApiKey.provider == agent_provider,
                         UserApiKey.is_active == True,  # noqa: E712
                     ).limit(1)
                 )
                 has_byok = byok_result.scalar_one_or_none() is not None
 
                 if not has_byok:
-                    min_cost = get_credit_cost("claude-haiku-4-5-20251001")
+                    min_cost = get_credit_cost(agent_model)
                     if sched_user.credits < min_cost:
                         logger.warning(
                             "Skipping schedule %s — user %s has insufficient credits (%d)",

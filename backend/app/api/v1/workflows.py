@@ -199,23 +199,68 @@ async def start_workflow_run(
             detail={"code": "NO_STEPS", "message": "Workflow has no steps defined"},
         )
 
-    # Credit pre-check (skip for BYOK users — check any active provider key)
-    byok_result = await db.execute(
-        select(UserApiKey.id).where(
-            UserApiKey.user_id == current_user.id,
-            UserApiKey.is_active == True,  # noqa: E712
-        ).limit(1)
-    )
-    has_byok = byok_result.scalar_one_or_none() is not None
+    # Credit pre-check — check BYOK keys match providers needed by workflow agents
+    from app.core.llm_router import get_credit_cost, get_provider
 
-    if not has_byok:
-        from app.core.llm_router import get_credit_cost
-        min_cost = get_credit_cost("claude-haiku-4-5-20251001") * len(workflow.steps)
+    agent_ids = [s["agent_id"] for s in workflow.steps]
+    agents_result = await db.execute(
+        select(Agent.model_preference).where(Agent.id.in_(agent_ids))
+    )
+    agent_prefs = [row[0] for row in agents_result.all()]
+
+    # Determine providers needed — resolve "auto"/"" to default (anthropic)
+    needed_providers: set[str] = set()
+    for pref in agent_prefs:
+        if pref in ("auto", ""):
+            needed_providers.add("anthropic")
+        else:
+            try:
+                needed_providers.add(get_provider(pref))
+            except ValueError:
+                needed_providers.add("anthropic")
+
+    # Check which needed providers have BYOK keys
+    byok_result = await db.execute(
+        select(UserApiKey.provider).where(
+            UserApiKey.user_id == current_user.id,
+            UserApiKey.provider.in_(needed_providers),
+            UserApiKey.is_active == True,  # noqa: E712
+        )
+    )
+    byok_providers = {row[0] for row in byok_result.all()}
+
+    # Count steps without BYOK coverage
+    non_byok_steps = 0
+    for pref in agent_prefs:
+        provider = "anthropic" if pref in ("auto", "") else get_provider(pref)
+        if provider not in byok_providers:
+            non_byok_steps += 1
+
+    if non_byok_steps > 0:
+        min_cost = get_credit_cost("claude-haiku-4-5-20251001") * non_byok_steps
         if current_user.credits < min_cost:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need at least {min_cost} credits for {len(workflow.steps)} steps"},
+                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need at least {min_cost} credits for {non_byok_steps} steps without BYOK keys"},
             )
+
+    # Concurrent run limit — workflow steps spawn individual runs
+    from app.core.llm_router import get_concurrent_limit
+    concurrent_limit = get_concurrent_limit(current_user.tier)
+    active_count_result = await db.execute(
+        select(func.count()).select_from(Run).where(
+            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
+        )
+    )
+    active_runs = active_count_result.scalar() or 0
+    if active_runs + len(workflow.steps) > concurrent_limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={
+                "code": "CONCURRENT_LIMIT_EXCEEDED",
+                "message": f"Workflow needs {len(workflow.steps)} runs but only {concurrent_limit - active_runs} slots available on {current_user.tier} plan",
+            },
+        )
 
     workflow_run = WorkflowRun(
         workflow_id=workflow.id,

@@ -130,6 +130,7 @@ class OpenAIAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        response_holder: list[LLMResponse] | None = None,
     ) -> AsyncIterator[StreamEvent]:
         system_role = "developer" if model.startswith("o") else "system"
         oai_messages = [{"role": system_role, "content": system_prompt}]
@@ -206,7 +207,7 @@ class OpenAIAdapter(ProviderAdapter):
         ]
         stop_reason = _STOP_REASON_MAP.get(finish_reason, "end_turn") if finish_reason else "end_turn"
 
-        self._last_stream_response = LLMResponse(
+        llm_response = LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,
@@ -214,6 +215,8 @@ class OpenAIAdapter(ProviderAdapter):
             output_tokens=output_tokens,
             raw_response=None,
         )
+        if response_holder is not None:
+            response_holder.append(llm_response)
 
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         # OpenAI expects tool results as separate messages with role "tool"

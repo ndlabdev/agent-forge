@@ -145,6 +145,7 @@ async def stream_llm(
     tools: list[Tool] | None = None,
     max_tokens: int = 4096,
     api_key: str | None = None,
+    response_holder: list[LLMResponse] | None = None,
 ) -> AsyncIterator[StreamEvent]:
     """Stream LLM response via the appropriate provider adapter."""
     provider = get_provider(model)
@@ -156,5 +157,6 @@ async def stream_llm(
         tools=tools,
         max_tokens=max_tokens,
         api_key=api_key,
+        response_holder=response_holder,
     ):
         yield event

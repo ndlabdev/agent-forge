@@ -11,6 +11,7 @@ from app.tools.base import Tool
 _NOISE_TAGS = ["script", "style", "noscript", "nav", "footer", "header", "aside", "form"]
 _ALLOWED_SCHEMES = {"http", "https"}
 _FETCH_TIMEOUT = 20  # seconds
+_MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
 
 
 class WebScrapeTool(Tool):
@@ -49,24 +50,42 @@ class WebScrapeTool(Tool):
         }
 
         async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
-            resp = await client.get(safe_url, headers=headers)
+            # Stream response to enforce size limit before buffering
+            async with client.stream("GET", safe_url, headers=headers) as resp:
+                # Inform LLM about redirects (not followed for SSRF safety)
+                if 300 <= resp.status_code < 400:
+                    location = resp.headers.get("location", "unknown")
+                    return (
+                        f"Page redirects to: {location}\n"
+                        f"Redirects are not followed for security. "
+                        f"Try scraping the redirect URL directly."
+                    )
 
-            # Inform LLM about redirects (not followed for SSRF safety)
-            if 300 <= resp.status_code < 400:
-                location = resp.headers.get("location", "unknown")
-                return (
-                    f"Page redirects to: {location}\n"
-                    f"Redirects are not followed for security. "
-                    f"Try scraping the redirect URL directly."
-                )
+                resp.raise_for_status()
 
-            resp.raise_for_status()
+                # Check Content-Length header first if available
+                content_length = resp.headers.get("content-length")
+                if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
+                    raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
 
-            content_type = resp.headers.get("content-type", "")
-            if "text/html" not in content_type and "text/plain" not in content_type:
-                raise ValueError(f"Unsupported content type: {content_type}")
+                # Read with size limit
+                chunks: list[bytes] = []
+                total_size = 0
+                async for chunk in resp.aiter_bytes():
+                    total_size += len(chunk)
+                    if total_size > _MAX_RESPONSE_BYTES:
+                        raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
+                    chunks.append(chunk)
+                raw_body = b"".join(chunks)
 
-        soup = BeautifulSoup(resp.text, "lxml")
+                content_type = resp.headers.get("content-type", "")
+                if "text/html" not in content_type and "text/plain" not in content_type:
+                    raise ValueError(f"Unsupported content type: {content_type}")
+
+                # Detect encoding from response headers
+                encoding = resp.charset_encoding or "utf-8"
+
+        soup = BeautifulSoup(raw_body.decode(encoding, errors="replace"), "lxml")
 
         # Remove noise tags
         for el in soup(_NOISE_TAGS):
