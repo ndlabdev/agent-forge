@@ -1,11 +1,12 @@
 from typing import get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.agent import AgentOut, MarketplaceAgentOut, ValidTool
@@ -30,11 +31,8 @@ def _marketplace_agent(agent: Agent, creator_name: str, creator_id: str) -> dict
         id=agent.id,
         name=agent.name,
         description=agent.description,
-        system_prompt=agent.system_prompt,
         model_preference=agent.model_preference,
         tools=agent.tools,
-        max_steps=agent.max_steps,
-        max_budget=float(agent.max_budget),
         total_runs=agent.total_runs,
         success_rate=float(agent.success_rate),
         clone_count=agent.clone_count,
@@ -102,7 +100,7 @@ async def list_marketplace(
 
     has_more = len(rows) > limit
     items = rows[:limit]
-    next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more else None
+    next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
     data = [_marketplace_agent(agent, creator_name, creator_id) for agent, creator_name, creator_id in items]
 
@@ -141,6 +139,9 @@ async def clone_marketplace_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Rate limit: 10 clones per minute per user
+    await check_rate_limit(f"rl:clone:{current_user.id}", limit=10, window_seconds=60)
+
     result = await db.execute(
         select(Agent).where(
             and_(Agent.id == agent_id, Agent.is_public == True, Agent.is_active == True)  # noqa: E712
@@ -153,14 +154,22 @@ async def clone_marketplace_agent(
             detail={"code": "AGENT_NOT_FOUND", "message": "Public agent not found"},
         )
 
+    # Truncate name to fit 200-char limit with " (Clone)" suffix
+    clone_suffix = " (Clone)"
+    max_name_len = 200 - len(clone_suffix)
+    clone_name = f"{source.name[:max_name_len]}{clone_suffix}"
+
     clone = Agent(
         user_id=current_user.id,
         **{f: getattr(source, f) for f in _CLONE_FIELDS},
     )
-    clone.name = f"{source.name} (Clone)"
+    clone.name = clone_name
     clone.is_public = False
 
-    source.clone_count += 1
+    # Atomic increment to avoid race conditions
+    await db.execute(
+        update(Agent).where(Agent.id == agent_id).values(clone_count=Agent.clone_count + 1)
+    )
 
     db.add(clone)
     await db.commit()

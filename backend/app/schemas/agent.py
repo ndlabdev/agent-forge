@@ -77,11 +77,8 @@ class MarketplaceAgentOut(BaseModel):
     id: str
     name: str
     description: str | None
-    system_prompt: str
     model_preference: str
     tools: list[str]
-    max_steps: int
-    max_budget: float
     total_runs: int
     success_rate: float
     clone_count: int

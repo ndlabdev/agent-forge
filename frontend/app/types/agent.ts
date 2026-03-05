@@ -37,11 +37,8 @@ export interface MarketplaceAgentOut {
   id: string
   name: string
   description: string | null
-  system_prompt: string
   model_preference: string
   tools: string[]
-  max_steps: number
-  max_budget: number
   total_runs: number
   success_rate: number
   clone_count: number
