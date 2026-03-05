@@ -7,12 +7,17 @@ from sqlalchemy import select, and_, or_, func
 from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
+from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate, ValidTool
 from app.schemas.responses import AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 
 _VALID_TOOLS = set(get_args(ValidTool))
+_VERSIONED_FIELDS = [
+    "name", "description", "system_prompt", "model_preference",
+    "tools", "max_steps", "max_budget", "is_public",
+]
 
 router = APIRouter()
 
@@ -135,7 +140,20 @@ async def update_agent(
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
-    for field, value in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    versioned_changes = {k: v for k, v in updates.items() if k in _VERSIONED_FIELDS}
+
+    # Snapshot current config before applying changes
+    if versioned_changes:
+        snapshot = AgentVersion(
+            agent_id=agent.id,
+            version=agent.version,
+            **{f: getattr(agent, f) for f in _VERSIONED_FIELDS},
+        )
+        db.add(snapshot)
+        agent.version += 1
+
+    for field, value in updates.items():
         setattr(agent, field, value)
 
     await db.commit()

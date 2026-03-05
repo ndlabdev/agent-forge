@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.schemas.agent import AgentOut
+from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
     AgentAnalyticsData,
@@ -66,6 +67,27 @@ class AgentListMeta(BaseModel):
 class AgentListResponse(SuccessResponse):
     data: list[AgentOut]
     meta: AgentListMeta
+
+
+# ── Agent Versions ────────────────────────────────────────────
+
+
+class AgentVersionResponse(SuccessResponse):
+    data: AgentVersionOut
+
+
+class AgentVersionListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class AgentVersionListResponse(SuccessResponse):
+    data: list[AgentVersionSummary]
+    meta: AgentVersionListMeta
+
+
+class AgentVersionDiffResponse(SuccessResponse):
+    data: list[AgentVersionDiff]
 
 
 # ── Run ────────────────────────────────────────────────────────

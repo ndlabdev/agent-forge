@@ -57,6 +57,7 @@ export function useUpdateAgentMutation(id: MaybeRefOrGetter<string>) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(toValue(id)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentVersions.byAgent(toValue(id)) })
     }
   })
 }

@@ -46,6 +46,10 @@ export const queryKeys = {
   templates: {
     all: ['templates'] as const
   },
+  agentVersions: {
+    byAgent: (agentId: string) => ['agent-versions', agentId] as const,
+    diff: (agentId: string, version: number) => ['agent-versions', agentId, version, 'diff'] as const
+  },
   webhooks: {
     byAgent: (agentId: string) => ['webhooks', agentId] as const
   },

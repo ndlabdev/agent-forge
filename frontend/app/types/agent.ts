@@ -8,6 +8,7 @@ export interface AgentOut {
   max_steps: number
   max_budget: number
   is_public: boolean
+  version: number
   total_runs: number
   success_rate: number
   created_at: string
@@ -29,4 +30,32 @@ export interface AgentCreate {
   max_steps: number
   max_budget: number
   is_public: boolean
+}
+
+export interface AgentVersionSummary {
+  version: number
+  name: string
+  model_preference: string
+  created_at: string
+}
+
+export interface AgentVersionOut {
+  id: string
+  agent_id: string
+  version: number
+  name: string
+  description: string | null
+  system_prompt: string
+  model_preference: string
+  tools: string[]
+  max_steps: number
+  max_budget: number
+  is_public: boolean
+  created_at: string
+}
+
+export interface AgentVersionDiff {
+  field: string
+  old: string | number | boolean | string[] | null
+  new: string | number | boolean | string[] | null
 }

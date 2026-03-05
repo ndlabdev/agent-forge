@@ -74,6 +74,12 @@ const accordionItems = [
     icon: 'i-lucide-webhook',
     value: 'webhooks',
     slot: 'webhooks' as const
+  },
+  {
+    label: 'Version History',
+    icon: 'i-lucide-history',
+    value: 'versions',
+    slot: 'versions' as const
   }
 ]
 </script>
@@ -172,6 +178,12 @@ const accordionItems = [
 
             <template #webhooks>
               <AgentWebhookSettings :agent-id="agentId" />
+            </template>
+
+            <template #versions>
+              <div class="pb-2">
+                <AgentVersionHistory :agent-id="agentId" :current-version="agent.version" />
+              </div>
             </template>
           </UAccordion>
         </template>

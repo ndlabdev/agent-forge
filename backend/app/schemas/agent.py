@@ -63,6 +63,7 @@ class AgentOut(BaseModel):
     max_steps: int
     max_budget: float
     is_public: bool
+    version: int
     total_runs: int
     success_rate: float
     created_at: datetime

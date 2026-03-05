@@ -1,6 +1,7 @@
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.models.agent import Agent
+from app.models.agent_version import AgentVersion
 from app.models.agent_schedule import AgentSchedule
 from app.models.run import Run
 from app.models.credit_transaction import CreditTransaction
@@ -16,6 +17,7 @@ __all__ = [
     "User",
     "UserApiKey",
     "Agent",
+    "AgentVersion",
     "AgentSchedule",
     "Run",
     "CreditTransaction",
