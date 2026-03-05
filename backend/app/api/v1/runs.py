@@ -3,7 +3,10 @@ import json
 import logging
 from datetime import datetime
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
@@ -235,6 +238,135 @@ async def get_run(
         )
     run, agent_name = row
     return _run_response(run, agent_name)
+
+
+def _render_markdown(run: Run, agent_name: str | None) -> str:
+    """Render a completed run as a Markdown report."""
+    lines: list[str] = ["# Run Report\n"]
+
+    lines.append(f"**Agent:** {agent_name or 'Unknown'}")
+    lines.append(f"**Task:** {run.task}")
+    lines.append(f"**Status:** {run.status}")
+    if run.model_used:
+        lines.append(f"**Model:** {run.model_used}")
+    if run.created_at:
+        lines.append(f"**Created:** {run.created_at.isoformat()}")
+    if run.completed_at:
+        lines.append(f"**Completed:** {run.completed_at.isoformat()}")
+    if run.duration_ms:
+        lines.append(f"**Duration:** {run.duration_ms}ms")
+
+    metrics = []
+    if run.total_tokens:
+        metrics.append(f"**Tokens:** {run.total_tokens:,}")
+    if run.total_cost:
+        metrics.append(f"**Cost:** ${float(run.total_cost):.6f}")
+    if run.credits_used:
+        metrics.append(f"**Credits:** {run.credits_used}")
+    if metrics:
+        lines.append(" | ".join(metrics))
+
+    steps = run.steps or []
+    if steps:
+        lines.append("\n---\n")
+        lines.append(f"## Execution Steps ({len(steps)} steps)\n")
+
+        for step in steps:
+            step_num = step.get("step", "?")
+            model = step.get("model", "")
+            tokens = step.get("tokens", 0)
+            latency = step.get("latency_ms")
+            cost = step.get("cost")
+
+            header_parts = [f"### Step {step_num}"]
+            if model:
+                header_parts.append(model)
+            header_parts.append(f"{tokens} tokens")
+            if latency:
+                header_parts.append(f"{latency}ms")
+            if cost:
+                header_parts.append(f"${cost:.6f}")
+            lines.append(" — ".join(header_parts) + "\n")
+
+            input_tok = step.get("input_tokens")
+            output_tok = step.get("output_tokens")
+            if input_tok or output_tok:
+                lines.append(f"**Metrics:** {input_tok or 0} in / {output_tok or 0} out\n")
+
+            output = step.get("output", "")
+            if output:
+                lines.append("**Output:**")
+                lines.append(f"{output}\n")
+
+            for tc in step.get("tool_calls", []):
+                tc_status = "Error" if tc.get("is_error") else "OK"
+                lines.append(f"#### Tool: {tc.get('name', 'unknown')} — {tc_status}\n")
+                tc_input = tc.get("input", {})
+                if tc_input:
+                    lines.append("**Input:**")
+                    lines.append(f"```json\n{json.dumps(tc_input, indent=2, default=str)}\n```\n")
+                tc_result = tc.get("result", "")
+                if tc_result:
+                    lines.append("**Result:**")
+                    lines.append(f"```\n{tc_result}\n```\n")
+
+    if run.result:
+        lines.append("\n---\n")
+        lines.append("## Result\n")
+        lines.append(run.result)
+
+    if run.error_message:
+        lines.append("\n---\n")
+        lines.append("## Error\n")
+        lines.append(run.error_message)
+
+    return "\n".join(lines) + "\n"
+
+
+@runs_router.get("/{run_id}/export", summary="Export run as Markdown or JSON")
+async def export_run(
+    run_id: str,
+    format: Literal["markdown", "json"] = Query(default="markdown"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    result = await db.execute(
+        select(Run, Agent.name.label("agent_name"))
+        .outerjoin(Agent, Run.agent_id == Agent.id)
+        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+    run, agent_name = row
+
+    if run.status in ("pending", "running"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "RUN_NOT_COMPLETE", "message": "Cannot export a run that is still in progress"},
+        )
+
+    short_id = run_id[:8]
+
+    if format == "json":
+        data = RunOut.model_validate(run).model_dump(mode="json")
+        data["agent_name"] = agent_name
+        content = json.dumps(data, indent=2, default=str)
+        return Response(
+            content=content,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="run-{short_id}.json"'},
+        )
+
+    md = _render_markdown(run, agent_name)
+    return Response(
+        content=md,
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="run-{short_id}.md"'},
+    )
 
 
 _VALID_RUN_STATUSES = {"pending", "running", "success", "error", "timeout"}

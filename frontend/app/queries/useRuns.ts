@@ -64,6 +64,29 @@ export function useRunQuery(id: MaybeRefOrGetter<string>) {
   })
 }
 
+export function useExportRun() {
+  const config = useRuntimeConfig()
+  const { ensureToken } = useApi()
+
+  async function exportRun(runId: string, format: 'markdown' | 'json') {
+    const token = await ensureToken()
+    const blob = await $fetch<Blob>(`/runs/${runId}/export?format=${format}`, {
+      baseURL: config.public.apiBase,
+      headers: { Authorization: `Bearer ${token}` },
+      responseType: 'blob'
+    })
+    const ext = format === 'markdown' ? 'md' : 'json'
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `run-${runId.slice(0, 8)}.${ext}`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return { exportRun }
+}
+
 export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()

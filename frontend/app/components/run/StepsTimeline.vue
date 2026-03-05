@@ -56,7 +56,7 @@ function toolLabel(name: string): string {
           · {{ MODEL_LABELS[step.model] ?? step.model }}
         </span>
         <span class="text-xs text-muted">
-          · {{ step.tokens.toLocaleString() }} tokens
+          · {{ (step.tokens ?? 0).toLocaleString() }} tokens
         </span>
         <span v-if="step.latency_ms" class="text-xs text-muted">
           · {{ formatDuration(step.latency_ms) }}

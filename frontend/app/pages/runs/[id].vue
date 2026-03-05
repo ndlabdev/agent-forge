@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRunQuery } from '~/queries/useRuns'
+import { useRunQuery, useExportRun } from '~/queries/useRuns'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -10,6 +10,7 @@ const isLive = ref(false)
 const { data: runData, isLoading, refetch } = useRunQuery(runId)
 const run = computed(() => runData.value?.data)
 const isActiveRun = computed(() => run.value?.status === 'pending' || run.value?.status === 'running')
+const canExport = computed(() => run.value && !isActiveRun.value)
 
 watchEffect(() => {
   isLive.value = !!isActiveRun.value
@@ -19,6 +20,29 @@ async function onStreamDone() {
   await refetch()
   isLive.value = false
 }
+
+const { exportRun } = useExportRun()
+const toast = useToast()
+const exporting = ref(false)
+
+async function onExport(format: 'markdown' | 'json') {
+  exporting.value = true
+  try {
+    await exportRun(runId, format)
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to export run.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    exporting.value = false
+  }
+}
+
+const exportItems = [
+  [
+    { label: 'Markdown (.md)', icon: 'i-lucide-file-text', onSelect: () => onExport('markdown') },
+    { label: 'JSON (.json)', icon: 'i-lucide-braces', onSelect: () => onExport('json') }
+  ]
+]
 
 const modelLabel = computed(() => {
   if (!run.value?.model_used) return null
@@ -79,14 +103,29 @@ const errorCategory = computed(() => {
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UButton
-            to="/runs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-arrow-left"
-          >
-            Back to Runs
-          </UButton>
+          <div class="flex items-center gap-2">
+            <UDropdownMenu
+              v-if="canExport"
+              :items="exportItems"
+            >
+              <UButton
+                icon="i-lucide-download"
+                color="neutral"
+                variant="ghost"
+                :loading="exporting"
+              >
+                Export
+              </UButton>
+            </UDropdownMenu>
+            <UButton
+              to="/runs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-arrow-left"
+            >
+              Back to Runs
+            </UButton>
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
