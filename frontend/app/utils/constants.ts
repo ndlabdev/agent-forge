@@ -52,7 +52,11 @@ export const AVAILABLE_TOOLS = [
   { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },
   { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
   { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
-  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' }
+  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' },
+  { value: 'calculator', label: 'Calculator', description: 'Evaluate math expressions safely' },
+  { value: 'json_transform', label: 'JSON Transform', description: 'Extract, filter & transform JSON data' },
+  { value: 'regex_tool', label: 'Regex', description: 'Pattern matching & text replacement' },
+  { value: 'slack_notify', label: 'Slack Notify', description: 'Send messages to Slack channels' },
 ]
 
 export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))

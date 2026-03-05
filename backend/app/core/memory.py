@@ -13,6 +13,7 @@ settings = get_settings()
 
 _COLLECTION_PREFIX = "agent_"
 _MAX_RECALL = 3
+_MAX_MEMORY_CHARS = 500  # Truncate each memory in prompt to limit token waste
 
 _chroma_client = None
 _chroma_lock = threading.Lock()
@@ -121,6 +122,9 @@ def format_for_prompt(memories: list[Memory]) -> str:
         return ""
     lines = ["<past_experience>"]
     for i, m in enumerate(memories, 1):
-        lines.append(f"<memory index=\"{i}\">{m.content}</memory>")
+        content = m.content[:_MAX_MEMORY_CHARS]
+        if len(m.content) > _MAX_MEMORY_CHARS:
+            content += "..."
+        lines.append(f"<memory index=\"{i}\">{content}</memory>")
     lines.append("</past_experience>")
     return "\n".join(lines)

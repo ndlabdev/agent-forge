@@ -24,6 +24,10 @@ ValidTool = Literal[
     "http_request",
     "email_send",
     "file_create",
+    "calculator",
+    "json_transform",
+    "regex_tool",
+    "slack_notify",
 ]
 
 

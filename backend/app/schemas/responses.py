@@ -157,9 +157,8 @@ class NotificationSettingResponse(SuccessResponse):
 
 
 class NotificationListMeta(BaseModel):
+    next_cursor: str | None
     total: int
-    page: int
-    limit: int
     unread: int
 
 

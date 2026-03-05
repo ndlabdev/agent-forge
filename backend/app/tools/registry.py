@@ -1,7 +1,11 @@
 from app.tools.base import Tool
+from app.tools.calculator import CalculatorTool
 from app.tools.email_send import EmailSendTool
 from app.tools.file_create import FileCreateTool
 from app.tools.http_request import HttpRequestTool
+from app.tools.json_transform import JsonTransformTool
+from app.tools.regex_tool import RegexTool
+from app.tools.slack_notify import SlackNotifyTool
 from app.tools.web_scrape import WebScrapeTool
 from app.tools.web_search import WebSearchTool
 
@@ -12,6 +16,10 @@ _FACTORIES: dict[str, type[Tool]] = {
     "http_request": HttpRequestTool,
     "email_send": EmailSendTool,
     "file_create": FileCreateTool,
+    "calculator": CalculatorTool,
+    "json_transform": JsonTransformTool,
+    "regex_tool": RegexTool,
+    "slack_notify": SlackNotifyTool,
 }
 
 ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())

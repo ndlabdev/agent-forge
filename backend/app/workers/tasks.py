@@ -74,18 +74,17 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
     emit = _make_emit(redis_conn, run_id)
 
     async with _get_session_factory()() as db:
-        # Load run
-        result = await db.execute(select(Run).where(Run.id == run_id))
-        run = result.scalar_one_or_none()
-        if not run:
+        # Load run + agent + user in a single query to avoid N+1
+        result = await db.execute(
+            select(Run, Agent, User)
+            .outerjoin(Agent, Run.agent_id == Agent.id)
+            .outerjoin(User, Run.user_id == User.id)
+            .where(Run.id == run_id)
+        )
+        row = result.one_or_none()
+        if not row:
             return
-
-        # Load agent + user
-        agent_result = await db.execute(select(Agent).where(Agent.id == run.agent_id))
-        agent = agent_result.scalar_one_or_none()
-
-        user_result = await db.execute(select(User).where(User.id == run.user_id))
-        user = user_result.scalar_one_or_none()
+        run, agent, user = row
 
         if not agent or not user:
             await _fail(db, run, "SETUP_ERROR", "Agent or user not found")

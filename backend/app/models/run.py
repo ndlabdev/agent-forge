@@ -12,6 +12,7 @@ class Run(Base):
     __table_args__ = (
         Index("idx_runs_agent", "agent_id", postgresql_ops={"created_at": "DESC"}),
         Index("idx_runs_user", "user_id", postgresql_ops={"created_at": "DESC"}),
+        Index("idx_runs_user_created", "user_id", "created_at"),  # analytics aggregation
         Index(
             "idx_runs_status", "status",
             postgresql_where="status IN ('pending', 'running')",

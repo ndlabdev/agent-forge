@@ -1,7 +1,8 @@
 import asyncio
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -11,6 +12,9 @@ from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.user import User
 from app.schemas.memory import MemoryListResponse, MemoryOut
+from app.utils.pagination import encode_cursor, decode_cursor
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -33,35 +37,45 @@ async def _verify_agent_ownership(
 @router.get("/{agent_id}/memories", summary="List agent memories", response_model=MemoryListResponse)
 async def list_memories(
     agent_id: str,
-    page: int = Query(default=1, ge=1),
+    cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     await _verify_agent_ownership(agent_id, current_user, db)
 
-    # Count total
-    count_q = select(func.count()).select_from(AgentMemory).where(
-        AgentMemory.agent_id == agent_id
-    )
-    total = (await db.execute(count_q)).scalar() or 0
+    total = (await db.execute(
+        select(func.count()).select_from(AgentMemory).where(AgentMemory.agent_id == agent_id)
+    )).scalar() or 0
 
-    # Fetch page
-    offset = (page - 1) * limit
-    q = (
+    query = (
         select(AgentMemory)
         .where(AgentMemory.agent_id == agent_id)
-        .order_by(AgentMemory.created_at.desc())
-        .offset(offset)
-        .limit(limit)
+        .order_by(AgentMemory.created_at.desc(), AgentMemory.id.desc())
+        .limit(limit + 1)
     )
-    result = await db.execute(q)
+
+    if cursor:
+        cursor_ts, cursor_id = decode_cursor(cursor)
+        query = query.where(
+            or_(
+                AgentMemory.created_at < cursor_ts,
+                and_(AgentMemory.created_at == cursor_ts, AgentMemory.id < cursor_id),
+            )
+        )
+
+    result = await db.execute(query)
     memories = result.scalars().all()
 
-    return MemoryListResponse(
-        data=[MemoryOut.model_validate(m) for m in memories],
-        total=total,
-    )
+    has_more = len(memories) > limit
+    items = memories[:limit]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+
+    return {
+        "status": "success",
+        "data": [MemoryOut.model_validate(m).model_dump() for m in items],
+        "meta": {"next_cursor": next_cursor, "total": total},
+    }
 
 
 @router.delete("/{agent_id}/memories/{memory_id}", status_code=204, summary="Delete a single memory")
@@ -73,7 +87,6 @@ async def delete_memory(
 ):
     await _verify_agent_ownership(agent_id, current_user, db)
 
-    # Find the memory
     result = await db.execute(
         select(AgentMemory).where(
             AgentMemory.id == memory_id,
@@ -87,7 +100,6 @@ async def delete_memory(
             detail={"code": "MEMORY_NOT_FOUND", "message": "Memory not found"},
         )
 
-    # Delete from ChromaDB if has embedding
     if mem.embedding_id:
         loop = asyncio.get_running_loop()
 
@@ -97,11 +109,10 @@ async def delete_memory(
                 col = client.get_collection(collection_name(agent_id))
                 col.delete(ids=[mem.embedding_id])
             except Exception:
-                pass  # ChromaDB failure is non-fatal
+                logger.warning("Failed to delete embedding %s from ChromaDB", mem.embedding_id)
 
         await loop.run_in_executor(None, _delete_from_chroma)
 
-    # Delete from PostgreSQL
     await db.execute(
         delete(AgentMemory).where(AgentMemory.id == memory_id)
     )
@@ -116,7 +127,6 @@ async def clear_all_memories(
 ):
     await _verify_agent_ownership(agent_id, current_user, db)
 
-    # Delete ChromaDB collection
     loop = asyncio.get_running_loop()
 
     def _delete_collection():
@@ -124,11 +134,10 @@ async def clear_all_memories(
             client = get_chroma_client()
             client.delete_collection(collection_name(agent_id))
         except Exception:
-            pass
+            logger.warning("Failed to delete ChromaDB collection for agent %s", agent_id)
 
     await loop.run_in_executor(None, _delete_collection)
 
-    # Delete all from PostgreSQL
     await db.execute(
         delete(AgentMemory).where(AgentMemory.agent_id == agent_id)
     )

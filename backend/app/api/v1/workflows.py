@@ -382,9 +382,10 @@ async def workflow_run_ws(
     websocket: WebSocket,
     token: str = Query(...),
 ) -> None:
+    # Reject missing/empty origin to prevent CSRF
     origin = websocket.headers.get("origin", "")
     allowed = get_settings().ALLOWED_ORIGINS
-    if origin and origin not in allowed:
+    if not origin or origin not in allowed:
         await websocket.close(code=4403)
         return
 

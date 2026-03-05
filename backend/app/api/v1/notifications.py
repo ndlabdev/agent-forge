@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, update, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -8,6 +8,7 @@ from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.notification import NotificationOut
 from app.schemas.responses import NotificationListResponse, UnreadCountResponse
+from app.utils.pagination import encode_cursor, decode_cursor
 
 router = APIRouter()
 
@@ -18,7 +19,7 @@ router = APIRouter()
     response_model=NotificationListResponse,
 )
 async def list_notifications(
-    page: int = Query(default=1, ge=1),
+    cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=50),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -35,20 +36,33 @@ async def list_notifications(
         )
     )).scalar() or 0
 
-    offset = (page - 1) * limit
-    result = await db.execute(
+    query = (
         select(Notification)
         .where(base)
-        .order_by(Notification.created_at.desc())
-        .offset(offset)
-        .limit(limit)
+        .order_by(Notification.created_at.desc(), Notification.id.desc())
+        .limit(limit + 1)
     )
+
+    if cursor:
+        cursor_ts, cursor_id = decode_cursor(cursor)
+        query = query.where(
+            or_(
+                Notification.created_at < cursor_ts,
+                and_(Notification.created_at == cursor_ts, Notification.id < cursor_id),
+            )
+        )
+
+    result = await db.execute(query)
     notifications = result.scalars().all()
+
+    has_more = len(notifications) > limit
+    items = notifications[:limit]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
 
     return {
         "status": "success",
-        "data": [NotificationOut.model_validate(n).model_dump() for n in notifications],
-        "meta": {"total": total, "page": page, "limit": limit, "unread": unread},
+        "data": [NotificationOut.model_validate(n).model_dump() for n in items],
+        "meta": {"next_cursor": next_cursor, "total": total, "unread": unread},
     }
 
 

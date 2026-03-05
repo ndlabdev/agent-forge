@@ -13,6 +13,11 @@ class MemoryOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class MemoryListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
 class MemoryListResponse(BaseModel):
     data: list[MemoryOut]
-    total: int
+    meta: MemoryListMeta
