@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
+    STRIPE_PRO_PRICE_ID: str = ""
+    STRIPE_BUSINESS_PRICE_ID: str = ""
     TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
 
     @field_validator("SECRET_KEY", "JWT_SECRET_KEY")

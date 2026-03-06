@@ -6,22 +6,40 @@ from sqlalchemy import select
 
 from app.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import login_rate_limit, register_rate_limit, resend_verification_rate_limit
+from app.core.rate_limit import (
+    forgot_password_rate_limit,
+    login_rate_limit,
+    register_rate_limit,
+    resend_verification_rate_limit,
+    reset_password_rate_limit,
+)
 from app.api.deps import get_current_user
 from app.core.redis_client import (
+    revoke_password_reset_token,
     revoke_refresh_token,
     revoke_verification_token,
+    store_password_reset_token,
     store_refresh_token,
     store_verification_token,
+    verify_password_reset_token,
     verify_refresh_token,
     verify_verification_token,
 )
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RefreshRequest, RegisterRequest, TokenData, VerifyEmailRequest
+from app.schemas.auth import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    TokenData,
+    VerifyEmailRequest,
+)
 from app.schemas.responses import MessageResponse, SuccessResponse, TokenResponse
 from app.utils.email import send_email
 from app.utils.security import (
     create_access_token,
+    create_password_reset_token,
     create_refresh_token,
     create_verification_token,
     decode_token,
@@ -242,3 +260,76 @@ async def resend_verification(
     await _send_verification_email(current_user)
 
     return {"status": "success", "message": "Verification email sent"}
+
+
+@router.post("/forgot-password", summary="Request a password reset email", response_model=MessageResponse)
+async def forgot_password(
+    body: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(forgot_password_rate_limit),
+) -> dict:
+    result = await db.execute(select(User).where(User.email == body.email))
+    user = result.scalar_one_or_none()
+
+    # Always return success to prevent email enumeration
+    if not user or not user.is_active:
+        return {"status": "success", "message": "If that email is registered, a reset link has been sent"}
+
+    token = create_password_reset_token(user.id, user.email)
+    await store_password_reset_token(user.id, token)
+
+    reset_url = f"{settings.FRONTEND_URL}/reset-password?token={token}"
+    await send_email(
+        to=user.email,
+        subject="Reset your password — AgentForge",
+        html=(
+            f"<h2>Password Reset</h2>"
+            f"<p>You requested a password reset. Click the link below to set a new password:</p>"
+            f'<p><a href="{reset_url}">Reset Password</a></p>'
+            f"<p>This link expires in 1 hour.</p>"
+            f"<p>If you didn't request this, you can safely ignore this email.</p>"
+        ),
+    )
+
+    return {"status": "success", "message": "If that email is registered, a reset link has been sent"}
+
+
+@router.post("/reset-password", summary="Reset password with token", response_model=MessageResponse)
+async def reset_password(
+    body: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(reset_password_rate_limit),
+) -> dict:
+    payload = decode_token(body.token)
+
+    if payload.get("type") != "password_reset":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_TOKEN", "message": "Invalid password reset token"},
+        )
+
+    user_id: str = payload["sub"]
+
+    if not await verify_password_reset_token(user_id, body.token):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "TOKEN_EXPIRED", "message": "Reset link has expired or already been used"},
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "USER_NOT_FOUND", "message": "User not found"},
+        )
+
+    user.password_hash = hash_password(body.new_password)
+    await db.commit()
+
+    # Revoke reset token (single-use) and refresh token (force re-login)
+    await revoke_password_reset_token(user_id)
+    await revoke_refresh_token(user_id)
+
+    return {"status": "success", "message": "Password has been reset successfully"}

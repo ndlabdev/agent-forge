@@ -67,3 +67,24 @@ async def verify_verification_token(user_id: str, token: str) -> bool:
 async def revoke_verification_token(user_id: str) -> None:
     redis = await get_redis()
     await redis.delete(f"vt:{user_id}")
+
+
+_PASSWORD_RESET_TTL = 3600  # 1 hour
+
+
+async def store_password_reset_token(user_id: str, token: str) -> None:
+    redis = await get_redis()
+    await redis.setex(f"pr:{user_id}", _PASSWORD_RESET_TTL, hash_token(token))
+
+
+async def verify_password_reset_token(user_id: str, token: str) -> bool:
+    redis = await get_redis()
+    stored = await redis.get(f"pr:{user_id}")
+    if not stored:
+        return False
+    return hmac.compare_digest(stored, hash_token(token))
+
+
+async def revoke_password_reset_token(user_id: str) -> None:
+    redis = await get_redis()
+    await redis.delete(f"pr:{user_id}")

@@ -167,6 +167,25 @@ class TransactionListResponse(SuccessResponse):
     meta: TransactionListMeta
 
 
+class SubscriptionOut(BaseModel):
+    plan: str | None
+    status: str | None
+    current_period_end: datetime | None
+    cancel_at_period_end: bool
+
+
+class SubscriptionResponse(SuccessResponse):
+    data: SubscriptionOut
+
+
+class PortalUrlData(BaseModel):
+    url: str
+
+
+class PortalResponse(SuccessResponse):
+    data: PortalUrlData
+
+
 # ── Schedule ──────────────────────────────────────────────────
 
 
