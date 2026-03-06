@@ -1,12 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.llm_router import TIER_CONCURRENT_LIMITS
 from app.core.rate_limit import change_password_rate_limit
 from app.core.redis_client import revoke_refresh_token
+from app.models.agent import Agent
+from app.models.agent_schedule import AgentSchedule
+from app.models.run import Run
 from app.models.user import User
-from app.schemas.responses import MessageResponse, UserResponse
+from app.schemas.responses import MessageResponse, QuotasResponse, UserResponse
 from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
 from app.utils.security import hash_password, verify_password
 
@@ -59,3 +64,54 @@ async def change_password(
     await revoke_refresh_token(str(current_user.id))
 
     return {"status": "success", "message": "Password updated"}
+
+
+@router.get("/me/quotas", summary="Get current usage quotas and limits", response_model=QuotasResponse)
+async def get_quotas(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    concurrent_limit = TIER_CONCURRENT_LIMITS.get(current_user.tier, 3)
+
+    active_runs = (await db.execute(
+        select(func.count()).select_from(Run).where(
+            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
+        )
+    )).scalar() or 0
+
+    total_agents = (await db.execute(
+        select(func.count()).select_from(Agent).where(
+            and_(Agent.user_id == current_user.id, Agent.is_active.is_(True))
+        )
+    )).scalar() or 0
+
+    total_schedules = (await db.execute(
+        select(func.count()).select_from(AgentSchedule).where(
+            AgentSchedule.user_id == current_user.id
+        )
+    )).scalar() or 0
+
+    # Monthly credits by plan
+    monthly_credits = {"free": 0, "pro": 600, "business": 1800}
+
+    return {
+        "status": "success",
+        "data": {
+            "tier": current_user.tier,
+            "credits": {
+                "current": current_user.credits,
+                "monthly_allowance": monthly_credits.get(current_user.tier, 0),
+            },
+            "concurrent_runs": {
+                "current": active_runs,
+                "limit": concurrent_limit,
+            },
+            "agents": {
+                "current": total_agents,
+            },
+            "schedules": {
+                "current": total_schedules,
+                "limit_per_agent": 5,
+            },
+        },
+    }

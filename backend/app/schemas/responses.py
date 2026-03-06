@@ -52,6 +52,37 @@ class UserResponse(SuccessResponse):
     data: UserOut
 
 
+class CreditsQuota(BaseModel):
+    current: int
+    monthly_allowance: int
+
+
+class ConcurrentRunsQuota(BaseModel):
+    current: int
+    limit: int
+
+
+class AgentsQuota(BaseModel):
+    current: int
+
+
+class SchedulesQuota(BaseModel):
+    current: int
+    limit_per_agent: int
+
+
+class QuotasOut(BaseModel):
+    tier: str
+    credits: CreditsQuota
+    concurrent_runs: ConcurrentRunsQuota
+    agents: AgentsQuota
+    schedules: SchedulesQuota
+
+
+class QuotasResponse(SuccessResponse):
+    data: QuotasOut
+
+
 # ── Agent ──────────────────────────────────────────────────────
 
 
