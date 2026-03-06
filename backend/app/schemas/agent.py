@@ -40,6 +40,7 @@ class AgentCreate(BaseModel):
     max_steps: int = Field(default=10, ge=1, le=50)
     max_budget: float = Field(default=0.50, ge=0.01, le=10.0)
     is_public: bool = False
+    org_agent: bool = False
 
 
 class AgentUpdate(BaseModel):
@@ -55,6 +56,7 @@ class AgentUpdate(BaseModel):
 
 class AgentOut(BaseModel):
     id: str
+    org_id: str | None = None
     name: str
     description: str | None
     system_prompt: str

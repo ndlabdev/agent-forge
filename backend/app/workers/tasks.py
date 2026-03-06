@@ -19,6 +19,7 @@ from app.models.credit_transaction import CreditTransaction
 from app.models.agent_webhook import AgentWebhook
 from app.models.notification import Notification
 from app.models.notification_setting import NotificationSetting
+from app.models.organization import Organization
 from app.models.run import Run
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
@@ -91,9 +92,19 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
+        # Resolve org for org agents (determines tier + credit pool)
+        org: Organization | None = None
+        if agent.org_id:
+            org_result = await db.execute(
+                select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
+            )
+            org = org_result.scalar_one_or_none()
+
+        effective_tier = org.tier if org else user.tier
+
         # Determine model and credit cost before deducting
         from app.core.llm_router import select_model, get_credit_cost, get_provider
-        model = select_model(user.tier, agent.model_preference, run.task)
+        model = select_model(effective_tier, agent.model_preference, run.task)
         credit_cost = get_credit_cost(model)
         provider = get_provider(model)
 
@@ -119,8 +130,37 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         # Skip credit deduction for BYOK users
         if user_api_key:
             await db.commit()
+        elif org:
+            # Org agent: deduct from org credit pool
+            updated = await db.execute(
+                update(Organization)
+                .where(Organization.id == org.id, Organization.credits >= credit_cost)
+                .values(credits=Organization.credits - credit_cost)
+                .returning(Organization.credits)
+            )
+            await db.commit()
+
+            row = updated.fetchone()
+            if row is None:
+                await _fail(db, run, "INSUFFICIENT_CREDITS", f"Org needs {credit_cost} credits for {model}")
+                await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
+                return
+
+            balance_after = row[0]
+
+            db.add(CreditTransaction(
+                user_id=user.id,
+                org_id=org.id,
+                type="deduction",
+                amount=-credit_cost,
+                balance_after=balance_after,
+                description=f"Org agent run: {agent.name} ({model})",
+                run_id=run.id,
+                reference_id=run.id,
+            ))
+            await db.commit()
         else:
-            # Deduct credits atomically — WHERE credits >= cost prevents race conditions
+            # Personal agent: deduct from user credits
             updated = await db.execute(
                 update(User)
                 .where(User.id == user.id, User.credits >= credit_cost)
@@ -137,7 +177,6 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
             balance_after = row[0]
 
-            # Audit trail
             db.add(CreditTransaction(
                 user_id=user.id,
                 type="deduction",
@@ -163,7 +202,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             result_text, steps, total_tokens, total_cost, model_used = await engine.run(
                 agent=agent,
                 run=run,
-                user_tier=user.tier,
+                user_tier=effective_tier,
                 db=db,
                 emit=emit,
                 user_api_key=user_api_key,
@@ -628,6 +667,16 @@ async def _process_due_schedules() -> None:
                     logger.warning("Skipping schedule %s — agent %s not found or inactive", schedule.id, schedule.agent_id)
                     continue
 
+                # Resolve org for org agents
+                sched_org: Organization | None = None
+                if schedule_agent.org_id:
+                    org_res = await db.execute(
+                        select(Organization).where(Organization.id == schedule_agent.org_id, Organization.is_active == True)  # noqa: E712
+                    )
+                    sched_org = org_res.scalar_one_or_none()
+
+                sched_tier = sched_org.tier if sched_org else sched_user.tier
+
                 # Check concurrent run limit
                 active_count_result = await db.execute(
                     select(sa_func.count()).select_from(Run).where(
@@ -635,7 +684,7 @@ async def _process_due_schedules() -> None:
                         Run.status.in_(["pending", "running"]),
                     )
                 )
-                concurrent_limit = get_concurrent_limit(sched_user.tier)
+                concurrent_limit = get_concurrent_limit(sched_tier)
 
                 if (active_count_result.scalar() or 0) >= concurrent_limit:
                     logger.warning(
@@ -645,7 +694,7 @@ async def _process_due_schedules() -> None:
                     continue
 
                 # Credit pre-check — check BYOK key matches agent's provider
-                agent_model = select_model(sched_user.tier, schedule_agent.model_preference, schedule.task_description)
+                agent_model = select_model(sched_tier, schedule_agent.model_preference, schedule.task_description)
                 agent_provider = get_provider(agent_model)
                 byok_result = await db.execute(
                     select(UserApiKey.id).where(
@@ -658,10 +707,11 @@ async def _process_due_schedules() -> None:
 
                 if not has_byok:
                     min_cost = get_credit_cost(agent_model)
-                    if sched_user.credits < min_cost:
+                    available = sched_org.credits if sched_org else sched_user.credits
+                    if available < min_cost:
                         logger.warning(
-                            "Skipping schedule %s — user %s has insufficient credits (%d)",
-                            schedule.id, schedule.user_id, sched_user.credits,
+                            "Skipping schedule %s — insufficient credits (%d)",
+                            schedule.id, available,
                         )
                         continue
 

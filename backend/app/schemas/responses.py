@@ -6,6 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
+from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
@@ -330,6 +331,21 @@ class WorkflowRunListMeta(BaseModel):
 class WorkflowRunListResponse(SuccessResponse):
     data: list[WorkflowRunOut]
     meta: WorkflowRunListMeta
+
+
+# ── Organization ──────────────────────────────────────────────
+
+
+class OrgResponse(SuccessResponse):
+    data: OrgOut
+
+
+class OrgMemberListResponse(SuccessResponse):
+    data: list[OrgMemberOut]
+
+
+class OrgInvitationListResponse(SuccessResponse):
+    data: list[OrgInvitationOut]
 
 
 # ── Health ─────────────────────────────────────────────────────

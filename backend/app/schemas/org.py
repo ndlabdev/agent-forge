@@ -1,0 +1,51 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class OrgCreate(BaseModel):
+    name: str = Field(..., min_length=2, max_length=200)
+    slug: str = Field(..., min_length=2, max_length=100, pattern=r"^[a-z0-9][a-z0-9-]*[a-z0-9]$")
+
+
+class OrgOut(BaseModel):
+    id: str
+    name: str
+    slug: str
+    credits: int
+    tier: str
+    owner_id: str
+    is_active: bool
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class OrgMemberOut(BaseModel):
+    user_id: str
+    email: str | None = None
+    name: str | None = None
+    role: str
+    joined_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class InviteRequest(BaseModel):
+    email: str = Field(..., max_length=255)
+
+
+class OrgInvitationOut(BaseModel):
+    id: str
+    email: str
+    role: str
+    invited_by: str | None = None
+    expires_at: datetime | None = None
+    created_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class AssignRequest(BaseModel):
+    user_id: str

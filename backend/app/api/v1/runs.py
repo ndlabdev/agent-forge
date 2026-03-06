@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent, get_user_org
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
 from app.config import get_settings
@@ -46,20 +46,21 @@ async def create_run(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
-        )
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
     from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider
-    model = select_model(current_user.tier, agent.model_preference, body.task)
+    from app.models.organization import Organization
+
+    # Resolve tier and credit source: org pool or personal
+    org = None
+    if agent.org_id:
+        org_result = await db.execute(
+            select(Organization).where(and_(Organization.id == agent.org_id, Organization.is_active == True))  # noqa: E712
+        )
+        org = org_result.scalar_one_or_none()
+
+    effective_tier = org.tier if org else current_user.tier
+    model = select_model(effective_tier, agent.model_preference, body.task)
     credit_cost = get_credit_cost(model)
 
     # Check if user has an active BYOK key for the model's provider
@@ -73,13 +74,15 @@ async def create_run(
     has_byok = byok_result.scalar_one_or_none() is not None
 
     # Fast-fail credit check — the real atomic deduction happens in tasks.py
-    if not has_byok and current_user.credits < credit_cost:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need {credit_cost} credits for this run ({model})"},
-        )
+    if not has_byok:
+        available_credits = org.credits if org else current_user.credits
+        if available_credits < credit_cost:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Need {credit_cost} credits for this run ({model})"},
+            )
 
-    concurrent_limit = get_concurrent_limit(current_user.tier)
+    concurrent_limit = get_concurrent_limit(effective_tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
             and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
@@ -90,7 +93,7 @@ async def create_run(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "code": "CONCURRENT_LIMIT_EXCEEDED",
-                "message": f"Maximum {concurrent_limit} concurrent runs allowed on {current_user.tier} plan",
+                "message": f"Maximum {concurrent_limit} concurrent runs allowed on {effective_tier} plan",
             },
         )
 

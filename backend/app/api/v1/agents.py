@@ -4,9 +4,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_owned_agent, get_user_org
 from app.core.database import get_db
 from app.models.agent import Agent
+from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate, ValidTool
@@ -45,7 +46,27 @@ async def list_agents(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    base_filter = and_(Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
+    # Build visibility filter: personal agents + org agents (if in org)
+    org_data = await get_user_org(current_user.id, db)
+    if org_data:
+        member, org = org_data
+        if member.role == "owner":
+            # Owner sees personal + all org agents
+            base_filter = and_(
+                Agent.is_active == True,  # noqa: E712
+                or_(Agent.user_id == current_user.id, Agent.org_id == org.id),
+            )
+        else:
+            # Member sees personal + assigned org agents
+            assigned_ids = select(AgentAssignment.agent_id).where(
+                and_(AgentAssignment.user_id == current_user.id, AgentAssignment.org_id == org.id)
+            )
+            base_filter = and_(
+                Agent.is_active == True,  # noqa: E712
+                or_(Agent.user_id == current_user.id, Agent.id.in_(assigned_ids)),
+            )
+    else:
+        base_filter = and_(Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
 
     query = (
         select(Agent)
@@ -104,8 +125,20 @@ async def create_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    org_id = None
+    if body.org_agent:
+        org_data = await get_user_org(current_user.id, db)
+        if not org_data:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
+            )
+        _, org = org_data
+        org_id = org.id
+
     agent = Agent(
         user_id=current_user.id,
+        org_id=org_id,
         name=body.name,
         description=body.description,
         system_prompt=body.system_prompt,

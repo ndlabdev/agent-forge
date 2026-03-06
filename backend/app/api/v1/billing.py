@@ -9,11 +9,13 @@ from pydantic import BaseModel
 from sqlalchemy import select, update, func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_org_owner
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import checkout_rate_limit
 from app.models.credit_transaction import CreditTransaction
+from app.models.org_member import OrgMember
+from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.responses import (
     CheckoutResponse,
@@ -262,6 +264,203 @@ async def get_subscription(
     }
 
 
+# ── Org Billing ──────────────────────────────────────────────
+
+
+async def _get_or_create_org_stripe_customer(org: Organization, user: User, db: AsyncSession) -> str:
+    """Get existing or create new Stripe customer for org."""
+    if org.stripe_customer_id:
+        return org.stripe_customer_id
+
+    loop = asyncio.get_running_loop()
+    customer = await loop.run_in_executor(
+        None,
+        lambda: stripe.Customer.create(
+            api_key=settings.STRIPE_SECRET_KEY,
+            email=user.email,
+            name=f"{org.name} (Org)",
+            metadata={"org_id": org.id, "owner_id": user.id},
+        ),
+    )
+
+    org.stripe_customer_id = customer.id
+    await db.commit()
+    return customer.id
+
+
+@router.post("/org/checkout", summary="Purchase credits for org", response_model=CheckoutResponse)
+async def org_checkout(
+    body: CheckoutRequest,
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(checkout_rate_limit),
+) -> dict:
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "STRIPE_NOT_CONFIGURED", "message": "Billing is not available"},
+        )
+
+    current_user, _, org = owner_data
+    pack = CREDIT_PACKS.get(body.pack)
+    if not pack:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PACK", "message": "Invalid credit pack"},
+        )
+
+    credits, price_cents, label = pack
+
+    loop = asyncio.get_running_loop()
+    session = await loop.run_in_executor(
+        None,
+        lambda: stripe.checkout.Session.create(
+            api_key=settings.STRIPE_SECRET_KEY,
+            mode="payment",
+            line_items=[{
+                "price_data": {
+                    "currency": "usd",
+                    "product_data": {"name": f"{label} (Org: {org.name})"},
+                    "unit_amount": price_cents,
+                },
+                "quantity": 1,
+            }],
+            metadata={"org_id": org.id, "credits": str(credits), "user_id": current_user.id},
+            client_reference_id=org.id,
+            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
+            cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
+        ),
+    )
+
+    return {"status": "success", "data": {"url": session.url}}
+
+
+@router.post("/org/subscribe", summary="Create org subscription", response_model=CheckoutResponse)
+async def org_subscribe(
+    body: SubscribeRequest,
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(checkout_rate_limit),
+) -> dict:
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "STRIPE_NOT_CONFIGURED", "message": "Billing is not available"},
+        )
+
+    current_user, _, org = owner_data
+    price_id = _get_price_id(body.plan)
+    if not price_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "PLAN_NOT_CONFIGURED", "message": f"Plan '{body.plan}' is not configured"},
+        )
+
+    if org.subscription_status == "active":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "ALREADY_SUBSCRIBED", "message": "Org already has an active subscription. Use the portal."},
+        )
+
+    customer_id = await _get_or_create_org_stripe_customer(org, current_user, db)
+
+    loop = asyncio.get_running_loop()
+    session = await loop.run_in_executor(
+        None,
+        lambda: stripe.checkout.Session.create(
+            api_key=settings.STRIPE_SECRET_KEY,
+            mode="subscription",
+            customer=customer_id,
+            line_items=[{"price": price_id, "quantity": 1}],
+            metadata={"org_id": org.id, "plan": body.plan},
+            success_url=f"{settings.FRONTEND_URL}/settings/billing?subscription=success",
+            cancel_url=f"{settings.FRONTEND_URL}/settings/billing?subscription=cancel",
+        ),
+    )
+
+    return {"status": "success", "data": {"url": session.url}}
+
+
+@router.post("/org/portal", summary="Stripe portal for org", response_model=PortalResponse)
+async def org_portal(
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+) -> dict:
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "STRIPE_NOT_CONFIGURED", "message": "Billing is not available"},
+        )
+
+    _, _, org = owner_data
+    if not org.stripe_customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_CUSTOMER", "message": "No billing account found for this org"},
+        )
+
+    loop = asyncio.get_running_loop()
+    portal_session = await loop.run_in_executor(
+        None,
+        lambda: stripe.billing_portal.Session.create(
+            api_key=settings.STRIPE_SECRET_KEY,
+            customer=org.stripe_customer_id,
+            return_url=f"{settings.FRONTEND_URL}/settings/billing",
+        ),
+    )
+
+    return {"status": "success", "data": {"url": portal_session.url}}
+
+
+@router.get("/org/subscription", summary="Get org subscription status", response_model=SubscriptionResponse)
+async def org_subscription(
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+) -> dict:
+    _, _, org = owner_data
+
+    if not org.stripe_subscription_id:
+        return {
+            "status": "success",
+            "data": {
+                "plan": None,
+                "status": None,
+                "current_period_end": None,
+                "cancel_at_period_end": False,
+            },
+        }
+
+    try:
+        loop = asyncio.get_running_loop()
+        sub = await loop.run_in_executor(
+            None,
+            lambda: stripe.Subscription.retrieve(
+                org.stripe_subscription_id,
+                api_key=settings.STRIPE_SECRET_KEY,
+            ),
+        )
+    except stripe.StripeError:
+        return {
+            "status": "success",
+            "data": {
+                "plan": org.tier,
+                "status": org.subscription_status,
+                "current_period_end": None,
+                "cancel_at_period_end": False,
+            },
+        }
+
+    period_end = datetime.fromtimestamp(sub.current_period_end, tz=timezone.utc) if sub.current_period_end else None
+
+    return {
+        "status": "success",
+        "data": {
+            "plan": org.tier,
+            "status": sub.status,
+            "current_period_end": period_end.isoformat() if period_end else None,
+            "cancel_at_period_end": sub.cancel_at_period_end,
+        },
+    }
+
+
 # ── Webhook ──────────────────────────────────────────────────
 
 
@@ -306,18 +505,20 @@ async def stripe_webhook(
 
 
 async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
-    """Handle one-time credit pack purchase."""
+    """Handle one-time credit pack purchase (user or org)."""
     # Only process payment mode (credit packs), not subscription mode
     if session.get("mode") != "payment":
         return
 
-    user_id = session["metadata"].get("user_id")
-    credits = int(session["metadata"].get("credits", 0))
+    metadata = session.get("metadata", {})
+    org_id = metadata.get("org_id")
+    user_id = metadata.get("user_id")
+    credits = int(metadata.get("credits", 0))
     reference_id = session["id"]
 
     valid_credit_amounts = {c for c, _, _ in CREDIT_PACKS.values()}
-    if not user_id or credits <= 0 or credits not in valid_credit_amounts:
-        logger.warning("Webhook invalid metadata (user_id=%s, credits=%s): %s", user_id, credits, session["id"])
+    if credits <= 0 or credits not in valid_credit_amounts:
+        logger.warning("Webhook invalid metadata (credits=%s): %s", credits, session["id"])
         return
 
     # Idempotency check
@@ -328,34 +529,68 @@ async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
         logger.info("Duplicate webhook for session %s, skipping", reference_id)
         return
 
-    # Add credits atomically
-    result = await db.execute(
-        update(User)
-        .where(User.id == user_id)
-        .values(credits=User.credits + credits)
-        .returning(User.credits)
-    )
-    row = result.fetchone()
-    if row is None:
-        logger.warning("User %s not found for credit topup", user_id)
-        return
+    if org_id:
+        # Org credit topup
+        result = await db.execute(
+            update(Organization)
+            .where(Organization.id == org_id)
+            .values(credits=Organization.credits + credits)
+            .returning(Organization.credits)
+        )
+        row = result.fetchone()
+        if row is None:
+            logger.warning("Org %s not found for credit topup", org_id)
+            return
 
-    balance_after = row[0]
+        balance_after = row[0]
+        db.add(CreditTransaction(
+            user_id=user_id,
+            org_id=org_id,
+            type="topup",
+            amount=credits,
+            balance_after=balance_after,
+            description=f"Purchased {credits} org credits",
+            reference_id=reference_id,
+        ))
+        await db.commit()
+        logger.info("Added %d credits to org %s (session %s)", credits, org_id, reference_id)
+    else:
+        # User credit topup
+        if not user_id:
+            logger.warning("Webhook missing user_id: %s", session["id"])
+            return
 
-    db.add(CreditTransaction(
-        user_id=user_id,
-        type="topup",
-        amount=credits,
-        balance_after=balance_after,
-        description=f"Purchased {credits} credits",
-        reference_id=reference_id,
-    ))
-    await db.commit()
-    logger.info("Added %d credits to user %s (session %s)", credits, user_id, reference_id)
+        result = await db.execute(
+            update(User)
+            .where(User.id == user_id)
+            .values(credits=User.credits + credits)
+            .returning(User.credits)
+        )
+        row = result.fetchone()
+        if row is None:
+            logger.warning("User %s not found for credit topup", user_id)
+            return
+
+        balance_after = row[0]
+        db.add(CreditTransaction(
+            user_id=user_id,
+            type="topup",
+            amount=credits,
+            balance_after=balance_after,
+            description=f"Purchased {credits} credits",
+            reference_id=reference_id,
+        ))
+        await db.commit()
+        logger.info("Added %d credits to user %s (session %s)", credits, user_id, reference_id)
 
 
 async def _find_user_by_customer_id(customer_id: str, db: AsyncSession) -> User | None:
     result = await db.execute(select(User).where(User.stripe_customer_id == customer_id))
+    return result.scalar_one_or_none()
+
+
+async def _find_org_by_customer_id(customer_id: str, db: AsyncSession) -> Organization | None:
+    result = await db.execute(select(Organization).where(Organization.stripe_customer_id == customer_id))
     return result.scalar_one_or_none()
 
 
@@ -365,20 +600,29 @@ async def _handle_subscription_created(subscription: dict, db: AsyncSession) -> 
     if not customer_id:
         return
 
-    user = await _find_user_by_customer_id(customer_id, db)
-    if not user:
-        logger.warning("No user found for Stripe customer %s", customer_id)
-        return
-
-    # Determine plan from the first line item's price
     price_id = subscription["items"]["data"][0]["price"]["id"] if subscription.get("items", {}).get("data") else None
     plan = _plan_from_price_id(price_id) if price_id else None
-
     if not plan:
         logger.warning("Unknown price_id %s in subscription %s", price_id, subscription["id"])
         return
 
     config = PLAN_CONFIG[plan]
+
+    # Check org first, then user
+    org = await _find_org_by_customer_id(customer_id, db)
+    if org:
+        org.tier = config["tier"]
+        org.stripe_subscription_id = subscription["id"]
+        org.subscription_status = subscription["status"]
+        await db.commit()
+        logger.info("Org subscription created for org %s: plan=%s", org.id, plan)
+        return
+
+    user = await _find_user_by_customer_id(customer_id, db)
+    if not user:
+        logger.warning("No user/org found for Stripe customer %s", customer_id)
+        return
+
     user.tier = config["tier"]
     user.stripe_subscription_id = subscription["id"]
     user.subscription_status = subscription["status"]
@@ -392,18 +636,30 @@ async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> 
     if not customer_id:
         return
 
-    user = await _find_user_by_customer_id(customer_id, db)
-    if not user:
-        logger.warning("No user found for Stripe customer %s", customer_id)
-        return
-
-    # Update status
-    user.subscription_status = subscription["status"]
-    user.stripe_subscription_id = subscription["id"]
-
-    # Detect plan change from price
     price_id = subscription["items"]["data"][0]["price"]["id"] if subscription.get("items", {}).get("data") else None
     plan = _plan_from_price_id(price_id) if price_id else None
+
+    # Check org first
+    org = await _find_org_by_customer_id(customer_id, db)
+    if org:
+        org.subscription_status = subscription["status"]
+        org.stripe_subscription_id = subscription["id"]
+        if plan:
+            config = PLAN_CONFIG[plan]
+            if org.tier != config["tier"]:
+                logger.info("Org %s plan changed: %s → %s", org.id, org.tier, config["tier"])
+                org.tier = config["tier"]
+        await db.commit()
+        logger.info("Org subscription updated for org %s: status=%s", org.id, subscription["status"])
+        return
+
+    user = await _find_user_by_customer_id(customer_id, db)
+    if not user:
+        logger.warning("No user/org found for Stripe customer %s", customer_id)
+        return
+
+    user.subscription_status = subscription["status"]
+    user.stripe_subscription_id = subscription["id"]
 
     if plan:
         config = PLAN_CONFIG[plan]
@@ -411,20 +667,29 @@ async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> 
             logger.info("User %s plan changed: %s → %s", user.id, user.tier, config["tier"])
             user.tier = config["tier"]
 
-    # If subscription is no longer active (e.g. canceled at period end), keep tier until deletion
     await db.commit()
     logger.info("Subscription updated for user %s: status=%s", user.id, subscription["status"])
 
 
 async def _handle_subscription_deleted(subscription: dict, db: AsyncSession) -> None:
-    """Downgrade user to free tier when subscription ends."""
+    """Downgrade to free/default tier when subscription ends."""
     customer_id = subscription.get("customer")
     if not customer_id:
         return
 
+    org = await _find_org_by_customer_id(customer_id, db)
+    if org:
+        old_tier = org.tier
+        org.tier = "business"  # org default tier
+        org.stripe_subscription_id = None
+        org.subscription_status = None
+        await db.commit()
+        logger.info("Org subscription deleted for org %s: %s → business", org.id, old_tier)
+        return
+
     user = await _find_user_by_customer_id(customer_id, db)
     if not user:
-        logger.warning("No user found for Stripe customer %s", customer_id)
+        logger.warning("No user/org found for Stripe customer %s", customer_id)
         return
 
     old_tier = user.tier
@@ -437,12 +702,10 @@ async def _handle_subscription_deleted(subscription: dict, db: AsyncSession) -> 
 
 async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
     """Top up monthly credits on recurring invoice payment."""
-    # Skip one-time payments and the first subscription invoice (credits given at creation)
     subscription_id = invoice.get("subscription")
     if not subscription_id:
         return
 
-    # billing_reason: "subscription_cycle" = recurring, "subscription_create" = first
     billing_reason = invoice.get("billing_reason", "")
     if billing_reason != "subscription_cycle":
         return
@@ -451,19 +714,7 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
     if not customer_id:
         return
 
-    user = await _find_user_by_customer_id(customer_id, db)
-    if not user:
-        logger.warning("No user found for Stripe customer %s on invoice.paid", customer_id)
-        return
-
-    # Determine monthly credits from current tier
-    config = PLAN_CONFIG.get(user.tier)
-    if not config:
-        logger.warning("User %s has tier '%s' with no plan config", user.id, user.tier)
-        return
-
-    monthly_credits = config["monthly_credits"]
-    reference_id = invoice["id"]  # Stripe invoice ID for idempotency
+    reference_id = invoice["id"]
 
     # Idempotency check
     existing = await db.execute(
@@ -473,7 +724,50 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
         logger.info("Duplicate invoice.paid for %s, skipping", reference_id)
         return
 
-    # Add monthly credits
+    # Check org first
+    org = await _find_org_by_customer_id(customer_id, db)
+    if org:
+        config = PLAN_CONFIG.get(org.tier)
+        if not config:
+            logger.warning("Org %s has tier '%s' with no plan config", org.id, org.tier)
+            return
+
+        monthly_credits = config["monthly_credits"]
+        result = await db.execute(
+            update(Organization)
+            .where(Organization.id == org.id)
+            .values(credits=Organization.credits + monthly_credits)
+            .returning(Organization.credits)
+        )
+        row = result.fetchone()
+        if row is None:
+            return
+
+        db.add(CreditTransaction(
+            user_id=org.owner_id,
+            org_id=org.id,
+            type="subscription",
+            amount=monthly_credits,
+            balance_after=row[0],
+            description=f"Monthly org {org.tier.title()} plan credits ({monthly_credits})",
+            reference_id=reference_id,
+        ))
+        await db.commit()
+        logger.info("Added %d monthly credits to org %s (invoice %s)", monthly_credits, org.id, reference_id)
+        return
+
+    user = await _find_user_by_customer_id(customer_id, db)
+    if not user:
+        logger.warning("No user/org found for Stripe customer %s on invoice.paid", customer_id)
+        return
+
+    config = PLAN_CONFIG.get(user.tier)
+    if not config:
+        logger.warning("User %s has tier '%s' with no plan config", user.id, user.tier)
+        return
+
+    monthly_credits = config["monthly_credits"]
+
     result = await db.execute(
         update(User)
         .where(User.id == user.id)
@@ -502,6 +796,13 @@ async def _handle_invoice_payment_failed(invoice: dict, db: AsyncSession) -> Non
     """Mark subscription as past_due when payment fails."""
     customer_id = invoice.get("customer")
     if not customer_id:
+        return
+
+    org = await _find_org_by_customer_id(customer_id, db)
+    if org:
+        org.subscription_status = "past_due"
+        await db.commit()
+        logger.warning("Payment failed for org %s, subscription marked past_due", org.id)
         return
 
     user = await _find_user_by_customer_id(customer_id, db)
