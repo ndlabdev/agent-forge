@@ -21,7 +21,7 @@ export function useDeleteMemoryMutation() {
     mutationFn: ({ agentId, memoryId }: { agentId: string, memoryId: string }) =>
       api(`/agents/${agentId}/memories/${memoryId}`, { method: 'DELETE' }),
     onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['memories', variables.agentId] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.memories.byAgent(variables.agentId) })
     }
   })
 }
@@ -34,7 +34,7 @@ export function useClearMemoriesMutation() {
     mutationFn: (agentId: string) =>
       api(`/agents/${agentId}/memories`, { method: 'DELETE' }),
     onSuccess: (_data, agentId) => {
-      queryClient.invalidateQueries({ queryKey: ['memories', agentId] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.memories.byAgent(agentId) })
     }
   })
 }

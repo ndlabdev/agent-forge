@@ -34,6 +34,14 @@ const CATEGORY_ICONS: Record<string, string> = {
 }
 
 const totalErrors = computed(() => props.categories.reduce((sum, c) => sum + c.count, 0))
+
+const chartData = computed(() => props.categories.map(c => c.count))
+const chartCategories = computed(() =>
+  Object.fromEntries(props.categories.map(c => [
+    CATEGORY_LABELS[c.category] ?? c.category,
+    { name: CATEGORY_LABELS[c.category] ?? c.category, color: CATEGORY_COLORS[c.category] ?? '#94a3b8' }
+  ]))
+)
 </script>
 
 <template>
@@ -58,8 +66,8 @@ const totalErrors = computed(() => props.categories.reduce((sum, c) => sum + c.c
       <div v-else>
         <div class="flex justify-center">
           <DonutChart
-            :data="categories.map(c => c.count)"
-            :categories="Object.fromEntries(categories.map(c => [CATEGORY_LABELS[c.category] ?? c.category, { name: CATEGORY_LABELS[c.category] ?? c.category, color: CATEGORY_COLORS[c.category] ?? '#94a3b8' }]))"
+            :data="chartData"
+            :categories="chartCategories"
             :height="180"
             :radius="2"
             :arc-width="24"

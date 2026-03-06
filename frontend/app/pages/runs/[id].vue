@@ -70,25 +70,6 @@ const metaItems = computed(() => {
   return items
 })
 
-const ERROR_CATEGORIES: Record<string, { label: string, icon: string }> = {
-  timeout: { label: 'Timeout', icon: 'i-lucide-clock' },
-  budget_exceeded: { label: 'Budget Exceeded', icon: 'i-lucide-wallet' },
-  step_limit: { label: 'Step Limit', icon: 'i-lucide-list-ordered' },
-  rate_limit: { label: 'Rate Limited', icon: 'i-lucide-gauge' },
-  tool_error: { label: 'Tool Error', icon: 'i-lucide-wrench' },
-  other: { label: 'Error', icon: 'i-lucide-x-circle' }
-}
-
-function classifyError(msg: string): string {
-  const lower = msg.toLowerCase()
-  if (lower.includes('timeout') || lower.includes('timed out')) return 'timeout'
-  if (lower.includes('budget limit') || lower.includes('insufficient credits')) return 'budget_exceeded'
-  if (lower.includes('max steps') || lower.includes('max_tool_calls')) return 'step_limit'
-  if (lower.includes('rate limit') || lower.includes('429')) return 'rate_limit'
-  if (lower.includes('unknown tool') || lower.includes('tool execution')) return 'tool_error'
-  return 'other'
-}
-
 const errorCategory = computed(() => {
   if (!run.value?.error_message) return null
   return classifyError(run.value.error_message)
@@ -205,8 +186,8 @@ const errorCategory = computed(() => {
             class="flex items-center gap-3 flex-wrap mt-4 pt-4 border-t border-gray-100 dark:border-gray-800"
           >
             <div
-              v-for="(item, idx) in metaItems"
-              :key="idx"
+              v-for="item in metaItems"
+              :key="item.icon"
               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs text-muted"
             >
               <UIcon

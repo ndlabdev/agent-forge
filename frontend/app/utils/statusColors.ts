@@ -1,4 +1,5 @@
 import type { RunStatus } from '~/types/run'
+import type { BadgeColor } from '~/types/ui'
 
 export function getStatusIndicator(status: RunStatus): { color: string, ring: string } {
   switch (status) {
@@ -20,4 +21,13 @@ export function getSuccessRateBg(rate: number): string {
   if (rate >= 80) return 'bg-emerald-500'
   if (rate >= 50) return 'bg-amber-500'
   return 'bg-red-500'
+}
+
+export function getModelColor(model: string): BadgeColor {
+  switch (model) {
+    case 'claude-opus-4-6': return 'warning'
+    case 'claude-sonnet-4-6': return 'primary'
+    case 'claude-haiku-4-5-20251001': return 'success'
+    default: return 'neutral'
+  }
 }

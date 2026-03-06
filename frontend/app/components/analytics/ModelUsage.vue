@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ModelUsageItem } from '~/types/analytics'
 
-defineProps<{
+const props = defineProps<{
   items: ModelUsageItem[]
   loading: boolean
 }>()
@@ -17,6 +17,15 @@ const MODEL_ICONS: Record<string, string> = {
   'claude-sonnet-4-6': 'i-lucide-brain',
   'claude-opus-4-6': 'i-lucide-sparkles'
 }
+
+const chartData = computed(() => props.items.map(m => m.run_count))
+const chartCategories = computed(() =>
+  Object.fromEntries(props.items.map(m => [
+    MODEL_LABELS[m.model] ?? m.model,
+    { name: MODEL_LABELS[m.model] ?? m.model, color: MODEL_COLORS[m.model] ?? '#94a3b8' }
+  ]))
+)
+const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0) || 1)
 </script>
 
 <template>
@@ -56,8 +65,8 @@ const MODEL_ICONS: Record<string, string> = {
       <div v-else>
         <div class="flex justify-center">
           <DonutChart
-            :data="items.map(m => m.run_count)"
-            :categories="Object.fromEntries(items.map(m => [MODEL_LABELS[m.model] ?? m.model, { name: MODEL_LABELS[m.model] ?? m.model, color: MODEL_COLORS[m.model] ?? '#94a3b8' }]))"
+            :data="chartData"
+            :categories="chartCategories"
             :height="180"
             :radius="2"
             :arc-width="24"
@@ -85,7 +94,7 @@ const MODEL_ICONS: Record<string, string> = {
             </div>
             <span class="text-sm font-medium flex-1 truncate">{{ MODEL_LABELS[item.model] ?? item.model }}</span>
             <span class="text-sm font-bold tabular-nums">{{ item.run_count }}</span>
-            <span class="text-xs text-muted tabular-nums w-10 text-right">{{ Math.round((item.run_count / (items.reduce((s, m) => s + m.run_count, 0) || 1)) * 100) }}%</span>
+            <span class="text-xs text-muted tabular-nums w-10 text-right">{{ Math.round((item.run_count / totalRuns) * 100) }}%</span>
           </div>
         </div>
       </div>

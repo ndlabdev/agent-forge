@@ -1,3 +1,5 @@
+import type { BadgeColor } from '~/types/ui'
+
 export const MODEL_OPTIONS = [
   { label: 'Auto (smart router)', value: 'auto' },
   // Anthropic
@@ -106,7 +108,7 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   timeout: 'Timed out',
 }
 
-export const NOTIFICATION_EVENT_COLORS: Record<string, string> = {
+export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   success: 'success',
   error: 'error',
   timeout: 'warning',

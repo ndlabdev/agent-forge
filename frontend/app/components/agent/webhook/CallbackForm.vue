@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WebhookOut } from '~/types/webhook'
+import type { WebhookOut, WebhookUpdate } from '~/types/webhook'
 import type { FormSubmitEvent } from '#ui/types'
 import { webhookCallbackSchema, type WebhookCallbackForm } from '~/validations/webhook'
 import { useUpdateWebhookMutation, useTestWebhookMutation } from '~/queries/useWebhooks'
@@ -45,15 +45,13 @@ function toggleEvent(event: string, value: boolean | string) {
 
 async function onSubmit(event: FormSubmitEvent<WebhookCallbackForm>) {
   try {
-    const body: Record<string, unknown> = {
+    const body: WebhookUpdate = {
       callback_url: event.data.callback_url,
       events: event.data.events,
-      is_active: event.data.is_active
+      is_active: event.data.is_active,
+      ...(event.data.callback_secret ? { callback_secret: event.data.callback_secret } : {})
     }
-    if (event.data.callback_secret) {
-      body.callback_secret = event.data.callback_secret
-    }
-    await updateMutation.mutateAsync(body as any)
+    await updateMutation.mutateAsync(body)
     form.callback_secret = ''
     toast.add({ title: 'Webhook settings saved', color: 'success' })
   } catch (err: unknown) {

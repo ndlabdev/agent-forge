@@ -39,6 +39,14 @@ const statusEntries = computed(() => {
     .filter(key => counts[key] > 0)
     .map(key => ({ key, count: counts[key], pct: Math.round((counts[key] / total) * 100) }))
 })
+
+const chartData = computed(() => statusEntries.value.map(e => e.count))
+const chartCategories = computed(() =>
+  Object.fromEntries(statusEntries.value.map(e => [
+    STATUS_LABELS[e.key] ?? e.key,
+    { name: STATUS_LABELS[e.key] ?? e.key, color: STATUS_COLORS[e.key] ?? '#94a3b8' }
+  ]))
+)
 </script>
 
 <template>
@@ -78,8 +86,8 @@ const statusEntries = computed(() => {
       <div v-else>
         <div class="flex justify-center">
           <DonutChart
-            :data="statusEntries.map(e => e.count)"
-            :categories="Object.fromEntries(statusEntries.map(e => [STATUS_LABELS[e.key] ?? e.key, { name: STATUS_LABELS[e.key] ?? e.key, color: STATUS_COLORS[e.key] ?? '#94a3b8' }]))"
+            :data="chartData"
+            :categories="chartCategories"
             :height="180"
             :radius="2"
             :arc-width="24"

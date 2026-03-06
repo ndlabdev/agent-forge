@@ -6,16 +6,15 @@ defineEmits<{ delete: [id: string], run: [id: string] }>()
 
 const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 
-const modelColor = computed(() => {
-  switch (props.agent.model_preference) {
-    case 'claude-opus-4-6': return 'warning'
-    case 'claude-sonnet-4-6': return 'primary'
-    case 'claude-haiku-4-5-20251001': return 'success'
-    default: return 'neutral'
-  }
-})
+const modelColor = computed(() => getModelColor(props.agent.model_preference))
 
 const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate * 100)))
+
+const toolLabels = computed(() =>
+  props.agent.tools.map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t)
+)
+const visibleTools = computed(() => toolLabels.value.slice(0, 3))
+const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))
 </script>
 
 <template>
@@ -116,20 +115,20 @@ const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.s
       class="flex items-center gap-1.5 px-4 pb-3 flex-wrap"
     >
       <span
-        v-for="tool in agent.tools.slice(0, 3)"
-        :key="tool"
+        v-for="(label, idx) in visibleTools"
+        :key="agent.tools[idx]"
         class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
       >
         <UIcon
           name="i-lucide-wrench"
           class="w-2.5 h-2.5"
         />
-        {{ TOOL_FILTER_OPTIONS.find(t => t.value === tool)?.label ?? tool }}
+        {{ label }}
       </span>
       <UTooltip
         v-if="agent.tools.length > 3"
         arrow
-        :text="agent.tools.slice(3).map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t).join(', ')"
+        :text="extraToolsText"
       >
         <span class="text-[11px] text-muted cursor-default">
           +{{ agent.tools.length - 3 }}

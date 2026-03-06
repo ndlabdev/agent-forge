@@ -42,15 +42,6 @@ const hasFilters = computed(() =>
 function clearFilters() {
   filters.value = {}
 }
-
-const modelColor = (model: string) => {
-  switch (model) {
-    case 'claude-opus-4-6': return 'warning'
-    case 'claude-sonnet-4-6': return 'primary'
-    case 'claude-haiku-4-5-20251001': return 'success'
-    default: return 'neutral'
-  }
-}
 </script>
 
 <template>
@@ -105,145 +96,14 @@ const modelColor = (model: string) => {
             v-if="agents.length > 0"
             class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
           >
-            <div
+            <MarketplaceCard
               v-for="agent in agents"
               :key="agent.id"
-              class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
-            >
-              <!-- Header -->
-              <div class="flex items-start gap-3 p-4 pb-3">
-                <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
-                  <UIcon
-                    name="i-lucide-bot"
-                    class="w-4.5 h-4.5 text-primary"
-                  />
-                </div>
-
-                <div class="flex-1 min-w-0">
-                  <p class="text-sm font-semibold truncate">
-                    {{ agent.name }}
-                  </p>
-                  <p class="text-xs text-muted mt-0.5">
-                    by {{ agent.creator_name }}
-                  </p>
-                  <div class="flex items-center gap-1.5 mt-1">
-                    <UBadge
-                      size="xs"
-                      :color="modelColor(agent.model_preference)"
-                      variant="subtle"
-                    >
-                      {{ MODEL_LABELS[agent.model_preference] ?? agent.model_preference }}
-                    </UBadge>
-                  </div>
-                </div>
-
-                <!-- Clone action -->
-                <UTooltip
-                  arrow
-                  text="Clone to my agents"
-                >
-                  <UButton
-                    icon="i-lucide-copy-plus"
-                    size="xs"
-                    color="primary"
-                    variant="ghost"
-                    :loading="cloningId === agent.id"
-                    :disabled="isCloning"
-                    aria-label="Clone agent"
-                    @click="handleClone(agent.id)"
-                  />
-                </UTooltip>
-              </div>
-
-              <!-- Description -->
-              <UTooltip
-                v-if="agent.description"
-                :text="agent.description"
-                :delay-duration="500"
-              >
-                <p class="text-xs leading-4 text-muted px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
-                  {{ agent.description }}
-                </p>
-              </UTooltip>
-
-              <!-- Tools -->
-              <div
-                v-if="agent.tools.length > 0"
-                class="flex items-center gap-1.5 px-4 pb-3 flex-wrap"
-              >
-                <span
-                  v-for="tool in agent.tools.slice(0, 3)"
-                  :key="tool"
-                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
-                >
-                  <UIcon
-                    name="i-lucide-wrench"
-                    class="w-2.5 h-2.5"
-                  />
-                  {{ TOOL_FILTER_OPTIONS.find(t => t.value === tool)?.label ?? tool }}
-                </span>
-                <UTooltip
-                  v-if="agent.tools.length > 3"
-                  arrow
-                  :text="agent.tools.slice(3).map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t).join(', ')"
-                >
-                  <span class="text-[11px] text-muted cursor-default">
-                    +{{ agent.tools.length - 3 }}
-                  </span>
-                </UTooltip>
-              </div>
-
-              <!-- Footer stats -->
-              <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-                <UTooltip
-                  arrow
-                  text="Clones"
-                >
-                  <span class="flex items-center gap-1">
-                    <UIcon
-                      name="i-lucide-copy"
-                      class="w-3.5 h-3.5"
-                    />
-                    {{ agent.clone_count }}
-                  </span>
-                </UTooltip>
-                <UTooltip
-                  arrow
-                  text="Total runs"
-                >
-                  <span class="flex items-center gap-1">
-                    <UIcon
-                      name="i-lucide-play"
-                      class="w-3.5 h-3.5"
-                    />
-                    {{ agent.total_runs }}
-                  </span>
-                </UTooltip>
-                <UTooltip
-                  arrow
-                  text="Success rate"
-                >
-                  <span
-                    class="flex items-center gap-1"
-                    :class="getSuccessRateColor(Math.round(agent.success_rate * 100))"
-                  >
-                    <UIcon
-                      name="i-lucide-check-circle"
-                      class="w-3.5 h-3.5"
-                    />
-                    {{ Math.round(agent.success_rate * 100) }}%
-                  </span>
-                </UTooltip>
-                <UTooltip
-                  arrow
-                  :text="formatDateTime(agent.created_at)"
-                >
-                  <span class="ml-auto">
-                    {{ formatTimeAgo(agent.created_at) }}
-                  </span>
-                </UTooltip>
-              </div>
-            </div>
+              :agent="agent"
+              :cloning="cloningId === agent.id"
+              :disabled="isCloning"
+              @clone="handleClone"
+            />
           </div>
 
           <!-- No results for filter -->
