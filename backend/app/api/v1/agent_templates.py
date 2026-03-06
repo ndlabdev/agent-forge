@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.agent_template import AgentTemplate
 from app.models.user import User
@@ -48,6 +49,9 @@ async def clone_template(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Rate limit: 10 template clones per minute per user
+    await check_rate_limit(f"rl:tpl_clone:{current_user.id}", limit=10, window_seconds=60)
+
     result = await db.execute(
         select(AgentTemplate).where(AgentTemplate.id == template_id)
     )

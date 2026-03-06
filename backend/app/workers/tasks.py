@@ -316,26 +316,20 @@ async def _send_run_notification(
             ))
             await db.commit()
 
-            # Prune old notifications — keep max 200 per user
+            # Prune old notifications — keep max 200 per user (ID-based to avoid
+            # off-by-one when multiple notifications share the same timestamp)
             _MAX_NOTIFICATIONS = 200
-            cutoff_q = (
-                select(Notification.created_at)
+            from sqlalchemy import delete
+            excess_ids = (
+                select(Notification.id)
                 .where(Notification.user_id == user.id)
-                .order_by(Notification.created_at.desc())
+                .order_by(Notification.created_at.desc(), Notification.id.desc())
                 .offset(_MAX_NOTIFICATIONS)
-                .limit(1)
             )
-            cutoff_result = await db.execute(cutoff_q)
-            cutoff_ts = cutoff_result.scalar_one_or_none()
-            if cutoff_ts:
-                from sqlalchemy import delete
-                await db.execute(
-                    delete(Notification).where(
-                        Notification.user_id == user.id,
-                        Notification.created_at <= cutoff_ts,
-                    )
-                )
-                await db.commit()
+            await db.execute(
+                delete(Notification).where(Notification.id.in_(excess_ids))
+            )
+            await db.commit()
 
         # Email notification
         if setting and setting.channel_email and user.email:
@@ -445,13 +439,18 @@ def _resolve_template(template: str, user_input: str, step_results: dict[int, st
     Step references are resolved first so user input cannot inject {{step_N.result}}.
     """
     import re
-    resolved = template
-    for match in re.finditer(r"\{\{step_(\d+)\.result\}\}", resolved):
-        step_num = int(match.group(1))
-        replacement = step_results.get(step_num, "")
-        resolved = resolved.replace(match.group(0), replacement)
-    resolved = resolved.replace("{{input}}", user_input)
-    return resolved
+    # Use a callback to replace all placeholders in a single pass,
+    # preventing step results from injecting {{input}} or other placeholders.
+    def _replacer(m: re.Match) -> str:
+        full = m.group(0)
+        if full == "{{input}}":
+            return user_input
+        step_match = re.match(r"\{\{step_(\d+)\.result\}\}", full)
+        if step_match:
+            return step_results.get(int(step_match.group(1)), "")
+        return full
+
+    return re.sub(r"\{\{(?:input|step_\d+\.result)\}\}", _replacer, template)
 
 
 async def _execute_workflow(workflow_run_id: str) -> None:
