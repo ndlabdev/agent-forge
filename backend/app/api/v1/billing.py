@@ -513,8 +513,13 @@ async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
     metadata = session.get("metadata", {})
     org_id = metadata.get("org_id")
     user_id = metadata.get("user_id")
-    credits = int(metadata.get("credits", 0))
     reference_id = session["id"]
+
+    try:
+        credits = int(metadata.get("credits", 0))
+    except (ValueError, TypeError):
+        logger.warning("Webhook non-numeric credits metadata: %s", metadata.get("credits"))
+        return
 
     valid_credit_amounts = {c for c, _, _ in CREDIT_PACKS.values()}
     if credits <= 0 or credits not in valid_credit_amounts:
@@ -757,8 +762,8 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
         return
 
     user = await _find_user_by_customer_id(customer_id, db)
-    if not user:
-        logger.warning("No user/org found for Stripe customer %s on invoice.paid", customer_id)
+    if not user or not user.is_active:
+        logger.warning("No active user/org found for Stripe customer %s on invoice.paid", customer_id)
         return
 
     config = PLAN_CONFIG.get(user.tier)

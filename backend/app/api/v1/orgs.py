@@ -233,7 +233,7 @@ async def list_members(
     result = await db.execute(
         select(OrgMember, User.email, User.name)
         .join(User, OrgMember.user_id == User.id)
-        .where(OrgMember.org_id == org.id)
+        .where(and_(OrgMember.org_id == org.id, User.is_active == True))  # noqa: E712
         .order_by(OrgMember.joined_at.asc())
     )
     rows = result.all()
@@ -436,7 +436,7 @@ async def list_agent_assignments(
     result = await db.execute(
         select(AgentAssignment, User.email, User.name)
         .join(User, AgentAssignment.user_id == User.id)
-        .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id))
+        .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id, User.is_active == True))  # noqa: E712
     )
     rows = result.all()
     data = []

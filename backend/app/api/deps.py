@@ -62,20 +62,23 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agen
     if agent:
         return agent
 
-    # 2. Org access — check if user is in an org
+    # 2. Org access — check if user is in an active org
     member_result = await db.execute(
-        select(OrgMember).where(OrgMember.user_id == user_id)
+        select(OrgMember, Organization)
+        .join(Organization, OrgMember.org_id == Organization.id)
+        .where(and_(OrgMember.user_id == user_id, Organization.is_active == True))  # noqa: E712
     )
-    member = member_result.scalar_one_or_none()
-    if not member:
+    row = member_result.one_or_none()
+    if not row:
         raise _not_found
+    member, org = row
 
     # Load the agent
     agent_result = await db.execute(
         select(Agent).where(and_(Agent.id == agent_id, Agent.is_active == True))  # noqa: E712
     )
     agent = agent_result.scalar_one_or_none()
-    if not agent or agent.org_id != member.org_id:
+    if not agent or agent.org_id != org.id:
         raise _not_found
 
     # Owner sees all org agents
@@ -88,7 +91,7 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agen
             and_(
                 AgentAssignment.agent_id == agent_id,
                 AgentAssignment.user_id == user_id,
-                AgentAssignment.org_id == member.org_id,
+                AgentAssignment.org_id == org.id,
             )
         )
     )

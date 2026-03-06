@@ -1,4 +1,4 @@
-from sqlalchemy import String, Boolean, Integer, CheckConstraint, TIMESTAMP
+from sqlalchemy import String, Boolean, Integer, CheckConstraint, Index, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 import uuid
@@ -10,6 +10,7 @@ class Organization(Base):
     __tablename__ = "organizations"
     __table_args__ = (
         CheckConstraint("credits >= 0", name="ck_organizations_credits_non_negative"),
+        Index("idx_organizations_owner_id", "owner_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

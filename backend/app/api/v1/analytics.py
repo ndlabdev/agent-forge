@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import case, cast, func, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.run import Run
@@ -336,18 +336,11 @@ async def get_agent_analytics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # Verify agent ownership
-    agent_check = await db.execute(
-        select(Agent.id).where(Agent.id == agent_id, Agent.user_id == current_user.id)
-    )
-    if not agent_check.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
+    # Verify agent ownership (org-aware — handles personal + org agents)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     period, since = _validated_period(period)
-    filters = [Run.agent_id == agent_id, Run.user_id == current_user.id, Run.created_at >= since]
+    filters = [Run.agent_id == agent_id, Run.created_at >= since]
 
     # Aggregates
     agg_query = select(

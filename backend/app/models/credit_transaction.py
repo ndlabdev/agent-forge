@@ -10,6 +10,7 @@ class CreditTransaction(Base):
     __tablename__ = "credit_transactions"
     __table_args__ = (
         Index("idx_credit_transactions_user", "user_id", postgresql_ops={"created_at": "DESC"}),
+        Index("idx_credit_transactions_org", "org_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
