@@ -61,6 +61,15 @@ export function useVerifyEmailMutation() {
   })
 }
 
+export function useForgotPasswordMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (data: { email: string }) =>
+      api<MessageResponse>('/auth/forgot-password', { method: 'POST', body: data })
+  })
+}
+
 export function useResendVerificationMutation() {
   const { api } = useApi()
 

@@ -9,22 +9,15 @@ const { mutateAsync: register, isPending: loading } = useRegisterMutation()
 const toast = useToast()
 const config = useRuntimeConfig()
 
-const providers = [
-  {
-    label: 'Continue with Google',
-    icon: 'i-simple-icons-google',
-    color: 'neutral' as const,
-    variant: 'outline' as const,
-    onClick: () => { window.location.href = `${config.public.apiBase}/auth/google` }
-  },
-  {
-    label: 'Continue with GitHub',
-    icon: 'i-simple-icons-github',
-    color: 'neutral' as const,
-    variant: 'outline' as const,
-    onClick: () => { window.location.href = `${config.public.apiBase}/auth/github` }
-  }
-]
+const providers = [{
+  label: 'Google',
+  icon: 'i-simple-icons-google',
+  onClick: () => { window.location.href = `${config.public.apiBase}/auth/google` }
+}, {
+  label: 'GitHub',
+  icon: 'i-simple-icons-github',
+  onClick: () => { window.location.href = `${config.public.apiBase}/auth/github` }
+}]
 
 const fields = [{
   name: 'name',
@@ -44,7 +37,6 @@ const fields = [{
 }]
 
 async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
-  loading.value = true
   try {
     await register({
       email: payload.data.email,
@@ -56,8 +48,6 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Registration failed. Please try again.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    loading.value = false
   }
 }
 </script>
@@ -68,6 +58,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
     :providers="providers"
     :schema="registerSchema"
     title="Create an account"
+    icon="i-lucide-user-plus"
     :submit="{ label: 'Create account' }"
     :loading="loading"
     @submit="onSubmit"

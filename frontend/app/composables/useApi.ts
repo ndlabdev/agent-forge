@@ -1,4 +1,4 @@
-const AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh']
+const AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password']
 let refreshPromise: Promise<string> | null = null
 
 function isTokenExpired(token: string): boolean {
