@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, update, and_, or_
+from sqlalchemy import case, func, select, update, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -27,15 +27,14 @@ async def list_notifications(
 ) -> dict:
     base = Notification.user_id == current_user.id
 
-    total = (await db.execute(
-        select(func.count()).select_from(Notification).where(base)
-    )).scalar() or 0
-
-    unread = (await db.execute(
-        select(func.count()).select_from(Notification).where(
-            base, Notification.is_read == False  # noqa: E712
-        )
-    )).scalar() or 0
+    # Single query for both total and unread counts
+    counts = (await db.execute(
+        select(
+            func.count().label("total"),
+            func.count(case((Notification.is_read == False, 1))).label("unread"),  # noqa: E712
+        ).select_from(Notification).where(base)
+    )).one()
+    total, unread = counts.total, counts.unread
 
     filters = [base]
     if unread_only:

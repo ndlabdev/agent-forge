@@ -9,16 +9,15 @@ from app.config import get_settings
 settings = get_settings()
 
 _SALT_LEN = 16
-_OLD_SALT = b"agentforge-api-key-encryption"
 
 
 def _derive_key(salt: bytes) -> bytes:
     """Derive a 256-bit AES key from SECRET_KEY using PBKDF2 with given salt.
 
     No caching — derived keys must not persist in process memory.
-    PBKDF2 with 100k iterations is ~50ms which is acceptable for crypto ops.
+    PBKDF2 with 480k iterations balances security (NIST SP 800-132) vs latency.
     """
-    return hashlib.pbkdf2_hmac("sha256", settings.SECRET_KEY.encode(), salt, iterations=100_000)
+    return hashlib.pbkdf2_hmac("sha256", settings.SECRET_KEY.encode(), salt, iterations=480_000)
 
 
 def encrypt_api_key(plaintext: str) -> str:
@@ -36,23 +35,11 @@ def encrypt_api_key(plaintext: str) -> str:
 def decrypt_api_key(encrypted: str) -> str:
     """Decrypt an AES-256-GCM encrypted API key.
 
-    Supports both new format (random salt) and legacy format (static salt)
-    for backward compatibility.
+    Format: base64(salt[16] + nonce[12] + ciphertext_with_tag).
     """
     raw = base64.b64decode(encrypted)
-
-    # New format: 16-byte salt + 12-byte nonce + ciphertext (min 28 + 16 tag)
-    if len(raw) > _SALT_LEN + 12:
-        try:
-            salt = raw[:_SALT_LEN]
-            nonce = raw[_SALT_LEN:_SALT_LEN + 12]
-            ciphertext = raw[_SALT_LEN + 12:]
-            key = _derive_key(salt)
-            return AESGCM(key).decrypt(nonce, ciphertext, None).decode()
-        except Exception:
-            pass
-
-    # Legacy format: 12-byte nonce + ciphertext (static salt)
-    nonce, ciphertext = raw[:12], raw[12:]
-    key = hashlib.pbkdf2_hmac("sha256", settings.SECRET_KEY.encode(), _OLD_SALT, iterations=100_000)
+    salt = raw[:_SALT_LEN]
+    nonce = raw[_SALT_LEN:_SALT_LEN + 12]
+    ciphertext = raw[_SALT_LEN + 12:]
+    key = _derive_key(salt)
     return AESGCM(key).decrypt(nonce, ciphertext, None).decode()

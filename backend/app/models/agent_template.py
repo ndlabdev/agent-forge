@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import DECIMAL, Integer, String, Text, TIMESTAMP
+from sqlalchemy import DECIMAL, Index, Integer, String, Text, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -10,6 +10,9 @@ from app.core.database import Base
 
 class AgentTemplate(Base):
     __tablename__ = "agent_templates"
+    __table_args__ = (
+        Index("ix_agent_templates_category_name", "category", "name"),
+    )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     name: Mapped[str] = mapped_column(String(200), nullable=False)

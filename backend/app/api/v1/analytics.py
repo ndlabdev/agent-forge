@@ -350,30 +350,12 @@ async def get_agent_analytics(
         func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
     ).where(*filters)
 
-    # Daily runs
-    daily_runs_query = (
+    # Daily runs + success rate + cost in a single query
+    daily_combined_query = (
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("run_count"),
-        )
-        .where(*filters)
-        .group_by(text("1")).order_by(text("1"))
-    )
-
-    # Daily success rate
-    daily_sr_query = (
-        select(
-            cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.coalesce(func.avg(case((Run.status == "success", 1.0), else_=0.0)), 0.0).label("sr"),
-        )
-        .where(*filters)
-        .group_by(text("1")).order_by(text("1"))
-    )
-
-    # Daily cost
-    daily_cost_query = (
-        select(
-            cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.coalesce(func.sum(Run.total_cost), 0.0).label("cost"),
         )
         .where(*filters)
@@ -400,16 +382,14 @@ async def get_agent_analytics(
     )
 
     agg = (await db.execute(agg_query)).one()
-    dr_rows = (await db.execute(daily_runs_query)).all()
-    dsr_rows = (await db.execute(daily_sr_query)).all()
-    dc_rows = (await db.execute(daily_cost_query)).all()
+    daily_rows = (await db.execute(daily_combined_query)).all()
     err_rows = (await db.execute(errors_query)).all()
     model_rows = (await db.execute(model_query)).all()
 
     dates = _fill_daily_dates(period)
-    dr_map = {str(r.day): r.run_count for r in dr_rows}
-    dsr_map = {str(r.day): float(r.sr) for r in dsr_rows}
-    dc_map = {str(r.day): float(r.cost) for r in dc_rows}
+    dr_map = {str(r.day): r.run_count for r in daily_rows}
+    dsr_map = {str(r.day): float(r.sr) for r in daily_rows}
+    dc_map = {str(r.day): float(r.cost) for r in daily_rows}
 
     return {"status": "success", "data": AgentAnalyticsData(
         period_days=period,

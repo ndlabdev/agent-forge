@@ -127,9 +127,9 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 return
             byok_key.last_used_at = datetime.now(timezone.utc)
 
-        # Skip credit deduction for BYOK users
+        # Credit deduction + status update in a single commit
         if user_api_key:
-            await db.commit()
+            pass  # BYOK — no credit deduction needed
         elif org:
             # Org agent: deduct from org credit pool
             updated = await db.execute(
@@ -138,27 +138,22 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 .values(credits=Organization.credits - credit_cost)
                 .returning(Organization.credits)
             )
-            await db.commit()
-
             row = updated.fetchone()
             if row is None:
                 await _fail(db, run, "INSUFFICIENT_CREDITS", f"Org needs {credit_cost} credits for {model}")
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
-            balance_after = row[0]
-
             db.add(CreditTransaction(
                 user_id=user.id,
                 org_id=org.id,
                 type="deduction",
                 amount=-credit_cost,
-                balance_after=balance_after,
+                balance_after=row[0],
                 description=f"Org agent run: {agent.name} ({model})",
                 run_id=run.id,
                 reference_id=run.id,
             ))
-            await db.commit()
         else:
             # Personal agent: deduct from user credits
             updated = await db.execute(
@@ -167,33 +162,28 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 .values(credits=User.credits - credit_cost)
                 .returning(User.credits)
             )
-            await db.commit()
-
             row = updated.fetchone()
             if row is None:
                 await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
-            balance_after = row[0]
-
             db.add(CreditTransaction(
                 user_id=user.id,
                 type="deduction",
                 amount=-credit_cost,
-                balance_after=balance_after,
+                balance_after=row[0],
                 description=f"Agent run: {agent.name} ({model})",
                 run_id=run.id,
                 reference_id=run.id,
             ))
-            await db.commit()
 
-        # Mark run as running
+        # Mark run as running — commit credit deduction + transaction + status together
         run.status = "running"
         run.started_at = datetime.now(timezone.utc)
         run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
-        await emit("status_change", {"status": "running"})
         await db.commit()
+        await emit("status_change", {"status": "running"})
 
         # Execute engine
         start_ms = _now_ms()
@@ -618,6 +608,55 @@ def process_due_schedules() -> None:
     asyncio.run(_process_due_schedules())
 
 
+async def _can_schedule_run(
+    db: AsyncSession, schedule, user: User, agent: Agent,
+) -> bool:
+    """Pre-flight checks for scheduled run eligibility."""
+    from app.core.llm_router import get_concurrent_limit, get_credit_cost, select_model, get_provider
+    from sqlalchemy import func as sa_func
+
+    # Resolve org for org agents
+    sched_org: Organization | None = None
+    if agent.org_id:
+        org_res = await db.execute(
+            select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
+        )
+        sched_org = org_res.scalar_one_or_none()
+
+    sched_tier = sched_org.tier if sched_org else user.tier
+
+    # Check concurrent run limit
+    active_count = (await db.execute(
+        select(sa_func.count()).select_from(Run).where(
+            Run.user_id == schedule.user_id,
+            Run.status.in_(["pending", "running"]),
+        )
+    )).scalar() or 0
+
+    if active_count >= get_concurrent_limit(sched_tier):
+        logger.warning("Skipping schedule %s — user %s at concurrent limit", schedule.id, schedule.user_id)
+        return False
+
+    # Credit pre-check — check BYOK key matches agent's provider
+    agent_model = select_model(sched_tier, agent.model_preference, schedule.task_description)
+    byok_result = await db.execute(
+        select(UserApiKey.id).where(
+            UserApiKey.user_id == schedule.user_id,
+            UserApiKey.provider == get_provider(agent_model),
+            UserApiKey.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    has_byok = byok_result.scalar_one_or_none() is not None
+
+    if not has_byok:
+        available = sched_org.credits if sched_org else user.credits
+        if available < get_credit_cost(agent_model):
+            logger.warning("Skipping schedule %s — insufficient credits (%d)", schedule.id, available)
+            return False
+
+    return True
+
+
 async def _process_due_schedules() -> None:
     """Poll for due schedules and enqueue agent runs."""
     from croniter import croniter
@@ -637,83 +676,24 @@ async def _process_due_schedules() -> None:
     now = datetime.now(timezone.utc)
 
     async with _get_session_factory()() as db:
+        # Batch-load schedules with user + agent (eliminates 2N queries)
         result = await db.execute(
-            select(AgentSchedule).where(
+            select(AgentSchedule, User, Agent)
+            .join(User, AgentSchedule.user_id == User.id)
+            .join(Agent, AgentSchedule.agent_id == Agent.id)
+            .where(
                 AgentSchedule.is_active == True,  # noqa: E712
                 AgentSchedule.next_run_at <= now,
+                User.is_active == True,  # noqa: E712
+                Agent.is_active == True,  # noqa: E712
             )
         )
-        schedules = result.scalars().all()
+        rows = result.all()
 
-        from app.core.llm_router import get_concurrent_limit, get_credit_cost, select_model, get_provider
-        from sqlalchemy import func as sa_func
-
-        for schedule in schedules:
+        for schedule, sched_user, schedule_agent in rows:
             try:
-                # Load user for tier/credit checks
-                user_result = await db.execute(select(User).where(User.id == schedule.user_id))
-                sched_user = user_result.scalar_one_or_none()
-                if not sched_user or not sched_user.is_active:
-                    logger.warning(
-                        "Skipping schedule %s — user %s not found or inactive",
-                        schedule.id, schedule.user_id,
-                    )
+                if not await _can_schedule_run(db, schedule, sched_user, schedule_agent):
                     continue
-
-                # Load agent for model preference
-                agent_result = await db.execute(select(Agent).where(Agent.id == schedule.agent_id))
-                schedule_agent = agent_result.scalar_one_or_none()
-                if not schedule_agent or not schedule_agent.is_active:
-                    logger.warning("Skipping schedule %s — agent %s not found or inactive", schedule.id, schedule.agent_id)
-                    continue
-
-                # Resolve org for org agents
-                sched_org: Organization | None = None
-                if schedule_agent.org_id:
-                    org_res = await db.execute(
-                        select(Organization).where(Organization.id == schedule_agent.org_id, Organization.is_active == True)  # noqa: E712
-                    )
-                    sched_org = org_res.scalar_one_or_none()
-
-                sched_tier = sched_org.tier if sched_org else sched_user.tier
-
-                # Check concurrent run limit
-                active_count_result = await db.execute(
-                    select(sa_func.count()).select_from(Run).where(
-                        Run.user_id == schedule.user_id,
-                        Run.status.in_(["pending", "running"]),
-                    )
-                )
-                concurrent_limit = get_concurrent_limit(sched_tier)
-
-                if (active_count_result.scalar() or 0) >= concurrent_limit:
-                    logger.warning(
-                        "Skipping schedule %s — user %s at concurrent limit",
-                        schedule.id, schedule.user_id,
-                    )
-                    continue
-
-                # Credit pre-check — check BYOK key matches agent's provider
-                agent_model = select_model(sched_tier, schedule_agent.model_preference, schedule.task_description)
-                agent_provider = get_provider(agent_model)
-                byok_result = await db.execute(
-                    select(UserApiKey.id).where(
-                        UserApiKey.user_id == schedule.user_id,
-                        UserApiKey.provider == agent_provider,
-                        UserApiKey.is_active == True,  # noqa: E712
-                    ).limit(1)
-                )
-                has_byok = byok_result.scalar_one_or_none() is not None
-
-                if not has_byok:
-                    min_cost = get_credit_cost(agent_model)
-                    available = sched_org.credits if sched_org else sched_user.credits
-                    if available < min_cost:
-                        logger.warning(
-                            "Skipping schedule %s — insufficient credits (%d)",
-                            schedule.id, available,
-                        )
-                        continue
 
                 # Create a run for this schedule
                 run = Run(
