@@ -41,7 +41,7 @@ export const queryKeys = {
   },
   notifications: {
     all: ['notifications'] as const,
-    list: (page: number) => ['notifications', page] as const,
+    list: (unreadOnly: boolean) => ['notifications', { unreadOnly }] as const,
     unread: ['notifications', 'unread'] as const,
     settings: (agentId: string) => ['notifications', 'settings', agentId] as const
   },

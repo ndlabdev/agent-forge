@@ -21,6 +21,7 @@ router = APIRouter()
 async def list_notifications(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=50),
+    unread_only: bool = Query(default=False),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -36,9 +37,13 @@ async def list_notifications(
         )
     )).scalar() or 0
 
+    filters = [base]
+    if unread_only:
+        filters.append(Notification.is_read == False)  # noqa: E712
+
     query = (
         select(Notification)
-        .where(base)
+        .where(*filters)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit + 1)
     )

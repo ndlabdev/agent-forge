@@ -6,13 +6,19 @@ import type {
 } from '~/types/notification'
 import { queryKeys } from '~/queries/keys'
 
-export function useNotificationsQuery(page: MaybeRefOrGetter<number> = 1) {
+export function useNotificationsQuery(unreadOnly: MaybeRefOrGetter<boolean> = false) {
   const { api } = useApi()
 
-  return useQuery({
-    queryKey: computed(() => queryKeys.notifications.list(toValue(page))),
-    queryFn: () =>
-      api<NotificationListResponse>(`/notifications?page=${toValue(page)}&limit=20`),
+  return useInfiniteQuery({
+    queryKey: computed(() => queryKeys.notifications.list(toValue(unreadOnly))),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const params = new URLSearchParams({ limit: '20' })
+      if (toValue(unreadOnly)) params.set('unread_only', 'true')
+      if (pageParam) params.set('cursor', pageParam)
+      return api<NotificationListResponse>(`/notifications?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
     staleTime: 30_000,
   })
 }

@@ -8,24 +8,19 @@ import {
 } from '~/queries/useNotifications'
 
 const open = ref(false)
-const page = ref(1)
 
 const { data: unreadData } = useUnreadCountQuery()
-const { data: listData, isLoading, refetch } = useNotificationsQuery(page)
+const { data: listData, isLoading, refetch } = useNotificationsQuery()
 const markRead = useMarkReadMutation()
 const markAllRead = useMarkAllReadMutation()
 
 watch(open, (val) => {
-  if (val) {
-    page.value = 1
-    refetch()
-  }
+  if (val) refetch()
 })
 
 const unreadCount = computed(() => unreadData.value?.data?.count ?? 0)
-const notifications = computed(() => listData.value?.data ?? [])
-const total = computed(() => listData.value?.meta?.total ?? 0)
-const totalPages = computed(() => Math.ceil(total.value / 20))
+const notifications = computed(() => listData.value?.pages[0]?.data ?? [])
+const total = computed(() => listData.value?.pages[0]?.meta?.total ?? 0)
 
 async function onMarkRead(id: string) {
   await markRead.mutateAsync(id)
@@ -126,15 +121,16 @@ async function onMarkAllRead() {
         </div>
 
         <div
-          v-if="totalPages > 1"
+          v-if="total > 0"
           class="flex justify-center py-2 border-t border-default"
         >
-          <UPagination
-            v-model:page="page"
-            :total="total"
-            :items-per-page="20"
-            size="xs"
-          />
+          <NuxtLink
+            to="/notifications"
+            class="text-xs text-primary font-medium"
+            @click="open = false"
+          >
+            See all notifications
+          </NuxtLink>
         </div>
       </div>
     </template>

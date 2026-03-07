@@ -45,6 +45,13 @@ const links = [[{
   onSelect: () => {
     open.value = false
   }
+}, {
+  label: 'Notifications',
+  icon: 'i-lucide-bell',
+  to: '/notifications',
+  onSelect: () => {
+    open.value = false
+  }
 }], [{
   label: 'Settings',
   icon: 'i-lucide-settings',

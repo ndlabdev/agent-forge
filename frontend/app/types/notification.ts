@@ -12,7 +12,7 @@ export interface NotificationOut {
 export interface NotificationListResponse {
   status: string
   data: NotificationOut[]
-  meta: { total: number; page: number; limit: number; unread: number }
+  meta: { next_cursor: string | null; total: number; unread: number }
 }
 
 export interface UnreadCountResponse {
