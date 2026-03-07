@@ -23,7 +23,7 @@ async def _verify_agent_ownership(
     agent_id: str, user: User, db: AsyncSession
 ) -> Agent:
     result = await db.execute(
-        select(Agent).where(Agent.id == agent_id, Agent.user_id == user.id)
+        select(Agent).where(Agent.id == agent_id, Agent.user_id == user.id, Agent.is_active == True)  # noqa: E712
     )
     agent = result.scalar_one_or_none()
     if not agent:

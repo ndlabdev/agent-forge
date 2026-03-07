@@ -1,5 +1,3 @@
-from typing import get_args
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,21 +7,17 @@ from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.user import User
-from app.schemas.agent import AgentOut, MarketplaceAgentOut, ValidTool
+from app.schemas.agent import AgentOut, MarketplaceAgentOut
 from app.schemas.responses import AgentResponse, MarketplaceAgentResponse, MarketplaceListResponse
 from app.utils.pagination import decode_cursor, encode_cursor
+from app.utils.query_helpers import VALID_TOOLS, escape_like
 
-_VALID_TOOLS = set(get_args(ValidTool))
 _CLONE_FIELDS = [
     "name", "description", "system_prompt", "model_preference",
     "tools", "max_steps", "max_budget",
 ]
 
 router = APIRouter()
-
-
-def _escape_like(value: str) -> str:
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _marketplace_agent(agent: Agent, creator_name: str, creator_id: str) -> dict:
@@ -67,12 +61,12 @@ async def list_marketplace(
 
     filters = []
     if search:
-        pattern = f"%{_escape_like(search)}%"
+        pattern = f"%{escape_like(search)}%"
         filters.append(or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern)))
     if model:
         filters.append(Agent.model_preference == model)
     if tool:
-        if tool not in _VALID_TOOLS:
+        if tool not in VALID_TOOLS:
             raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         filters.append(Agent.tools.contains([tool]))
 

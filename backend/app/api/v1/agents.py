@@ -1,5 +1,3 @@
-from typing import get_args
-
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
@@ -10,22 +8,12 @@ from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
-from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate, ValidTool
+from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
 from app.schemas.responses import AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
-
-_VALID_TOOLS = set(get_args(ValidTool))
-_VERSIONED_FIELDS = [
-    "name", "description", "system_prompt", "model_preference",
-    "tools", "max_steps", "max_budget", "is_public",
-]
+from app.utils.query_helpers import VALID_TOOLS, VERSIONED_FIELDS, escape_like
 
 router = APIRouter()
-
-
-def _escape_like(value: str) -> str:
-    """Escape LIKE wildcards to prevent pattern injection."""
-    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def _agent_response(agent: Agent) -> dict:
@@ -76,11 +64,11 @@ async def list_agents(
     )
 
     if search:
-        query = query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
+        query = query.where(Agent.name.ilike(f"%{escape_like(search)}%"))
     if model:
         query = query.where(Agent.model_preference == model)
     if tool:
-        if tool not in _VALID_TOOLS:
+        if tool not in VALID_TOOLS:
             raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         query = query.where(Agent.tools.contains([tool]))
 
@@ -98,7 +86,7 @@ async def list_agents(
     if include_total:
         count_query = select(func.count()).select_from(Agent).where(base_filter)
         if search:
-            count_query = count_query.where(Agent.name.ilike(f"%{_escape_like(search)}%"))
+            count_query = count_query.where(Agent.name.ilike(f"%{escape_like(search)}%"))
         if model:
             count_query = count_query.where(Agent.model_preference == model)
         if tool:
@@ -174,14 +162,14 @@ async def update_agent(
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     updates = body.model_dump(exclude_unset=True)
-    versioned_changes = {k: v for k, v in updates.items() if k in _VERSIONED_FIELDS}
+    versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
 
     # Snapshot current config before applying changes
     if versioned_changes:
         snapshot = AgentVersion(
             agent_id=agent.id,
             version=agent.version,
-            **{f: getattr(agent, f) for f in _VERSIONED_FIELDS},
+            **{f: getattr(agent, f) for f in VERSIONED_FIELDS},
         )
         db.add(snapshot)
         agent.version += 1

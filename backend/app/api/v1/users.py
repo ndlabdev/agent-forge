@@ -51,6 +51,12 @@ async def change_password(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(change_password_rate_limit),
 ) -> dict:
+    if not current_user.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "SOCIAL_LOGIN", "message": "This account uses social login. Password change is not available."},
+        )
+
     if not verify_password(body.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

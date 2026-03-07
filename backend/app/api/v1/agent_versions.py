@@ -16,11 +16,7 @@ from app.schemas.responses import (
     AgentVersionResponse,
 )
 from app.utils.pagination import decode_cursor, encode_cursor
-
-_VERSIONED_FIELDS = [
-    "name", "description", "system_prompt", "model_preference",
-    "tools", "max_steps", "max_budget", "is_public",
-]
+from app.utils.query_helpers import VERSIONED_FIELDS
 
 router = APIRouter()
 
@@ -135,12 +131,12 @@ async def restore_version(
     snapshot = AgentVersion(
         agent_id=agent.id,
         version=agent.version,
-        **{f: getattr(agent, f) for f in _VERSIONED_FIELDS},
+        **{f: getattr(agent, f) for f in VERSIONED_FIELDS},
     )
     db.add(snapshot)
 
     # Apply old version fields
-    for field in _VERSIONED_FIELDS:
+    for field in VERSIONED_FIELDS:
         setattr(agent, field, getattr(old_version, field))
     agent.version += 1
 
@@ -196,7 +192,7 @@ async def diff_version(
         new_source = agent
 
     diffs: list[dict] = []
-    for field in _VERSIONED_FIELDS:
+    for field in VERSIONED_FIELDS:
         old_val = getattr(old_version, field)
         new_val = getattr(new_source, field)
         if old_val != new_val:
