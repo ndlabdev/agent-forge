@@ -1,8 +1,11 @@
+import logging
 import secrets
 from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
+
+logger = logging.getLogger(__name__)
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -121,6 +124,7 @@ async def register(
     await db.refresh(user)
 
     await _send_verification_email(user)
+    logger.info("user_registered email=%s id=%s", user.email, user.id)
 
     return await _issue_tokens(user, response)
 
@@ -136,12 +140,14 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
+        logger.warning("login_failed email=%s", body.email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
         )
 
     if not user.is_active:
+        logger.warning("login_disabled email=%s user=%s", body.email, user.id)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "ACCOUNT_DISABLED", "message": "Account has been disabled"},
@@ -149,6 +155,7 @@ async def login(
 
     user.last_login_at = datetime.now(timezone.utc)
     await db.commit()
+    logger.info("login_success user=%s", user.id)
 
     return await _issue_tokens(user, response)
 
@@ -178,6 +185,7 @@ async def refresh(
     user_id: str = payload["sub"]
 
     if not await verify_refresh_token(user_id, token):
+        logger.warning("refresh_token_reuse user=%s", user_id)
         await revoke_refresh_token(user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -460,6 +468,7 @@ async def google_callback(
             },
         )
         if token_resp.status_code != 200:
+            logger.warning("oauth_failed provider=google error=token_exchange status=%d", token_resp.status_code)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange code with Google")
 
         tokens = token_resp.json()
@@ -471,6 +480,7 @@ async def google_callback(
             headers={"Authorization": f"Bearer {access_token}"},
         )
         if profile_resp.status_code != 200:
+            logger.warning("oauth_failed provider=google error=profile_fetch status=%d", profile_resp.status_code)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to fetch Google profile")
 
         profile = profile_resp.json()
@@ -491,6 +501,7 @@ async def google_callback(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
 
+    logger.info("oauth_login provider=google user=%s", user.id)
     return await _issue_tokens(user, response)
 
 
@@ -542,11 +553,13 @@ async def github_callback(
             headers={"Accept": "application/json"},
         )
         if token_resp.status_code != 200:
+            logger.warning("oauth_failed provider=github error=token_exchange status=%d", token_resp.status_code)
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange code with GitHub")
 
         tokens = token_resp.json()
         access_token = tokens.get("access_token")
         if not access_token:
+            logger.warning("oauth_failed provider=github error=no_access_token")
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub did not return access token")
 
         headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
@@ -582,4 +595,5 @@ async def github_callback(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
 
+    logger.info("oauth_login provider=github user=%s", user.id)
     return await _issue_tokens(user, response)

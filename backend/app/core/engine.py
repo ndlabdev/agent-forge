@@ -90,6 +90,7 @@ class AgentEngine:
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
         tools = get_tools(agent.tools or [])
+        logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
 
         # Recall relevant past memories and inject into system prompt
         memories = await memory.recall(agent.id, run.task)
@@ -142,6 +143,7 @@ class AgentEngine:
                 output_tokens = response.output_tokens
                 step_tokens = input_tokens + output_tokens
                 step_cost = llm_router.estimate_cost(model, input_tokens, output_tokens)
+                logger.debug("llm_call run=%s step=%d model=%s tokens=%d latency=%dms", run.id, step_num, model, step_tokens, latency_ms)
                 total_tokens += step_tokens
                 total_cost += step_cost
 
@@ -185,6 +187,7 @@ class AgentEngine:
                     tool_results_data = []
                     for tc in response.tool_calls:
                         await _emit("tool_call", {"step": step_num, "tool": tc.name})
+                        logger.debug("tool_call run=%s step=%d tool=%s", run.id, step_num, tc.name)
                         tool = _find_tool(tools, tc.name)
                         if tool is None:
                             result_content = f"Unknown tool: {tc.name}"

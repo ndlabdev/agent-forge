@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +12,7 @@ from app.schemas.api_key import ApiKeyCreate, ApiKeyOut
 from app.schemas.responses import ApiKeyListResponse, ApiKeyResponse, MessageResponse
 from app.utils.crypto import encrypt_api_key
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -48,6 +51,7 @@ async def create_api_key(
     db.add(api_key)
     await db.commit()
     await db.refresh(api_key)
+    logger.info("api_key_created user=%s provider=%s", current_user.id, body.provider)
 
     return {
         "status": "success",
@@ -74,6 +78,7 @@ async def delete_api_key(
 
     await db.delete(api_key)
     await db.commit()
+    logger.info("api_key_deleted user=%s key=%s provider=%s", current_user.id, key_id, api_key.provider)
 
     return {"status": "success", "message": "API key deleted"}
 

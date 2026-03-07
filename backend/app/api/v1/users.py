@@ -1,6 +1,10 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
@@ -68,6 +72,7 @@ async def change_password(
 
     # Invalidate existing sessions
     await revoke_refresh_token(str(current_user.id))
+    logger.info("password_changed user=%s", current_user.id)
 
     return {"status": "success", "message": "Password updated"}
 

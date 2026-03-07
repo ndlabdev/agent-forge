@@ -1,4 +1,5 @@
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -11,8 +12,22 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import get_settings
+from app.core.logging_config import setup_logging
 
+setup_logging()
 logger = logging.getLogger(__name__)
+
+_SKIP_LOG_PATHS = {"/api/health", "/docs", "/redoc", "/openapi.json"}
+
+
+class _RequestLoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next) -> Response:
+        start = time.monotonic()
+        response = await call_next(request)
+        if request.url.path not in _SKIP_LOG_PATHS:
+            duration_ms = round((time.monotonic() - start) * 1000)
+            logger.info("%s %s %d %dms", request.method, request.url.path, response.status_code, duration_ms)
+        return response
 
 
 class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -56,6 +71,7 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
     app.add_middleware(GZipMiddleware, minimum_size=1000)
+    app.add_middleware(_RequestLoggingMiddleware)
     app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,

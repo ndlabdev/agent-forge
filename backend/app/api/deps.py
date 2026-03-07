@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +13,7 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.utils.security import decode_token
 
+logger = logging.getLogger(__name__)
 _bearer = HTTPBearer()
 
 
@@ -21,6 +24,7 @@ async def get_current_user(
     payload = decode_token(credentials.credentials)
 
     if payload.get("type") != "access":
+        logger.warning("invalid_token_type")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_TOKEN", "message": "Invalid token type"},
@@ -37,6 +41,7 @@ async def get_current_user(
     user = result.scalar_one_or_none()
 
     if not user or not user.is_active:
+        logger.warning("auth_user_not_found user=%s", user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},

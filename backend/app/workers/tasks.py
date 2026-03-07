@@ -122,6 +122,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             try:
                 user_api_key = decrypt_api_key(byok_key.encrypted_key)
             except Exception:
+                logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id)
                 await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
                 await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
                 return
@@ -140,10 +141,12 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             )
             row = updated.fetchone()
             if row is None:
+                logger.warning("insufficient_credits user=%s org=%s needed=%d run=%s", user.id, org.id, credit_cost, run.id)
                 await _fail(db, run, "INSUFFICIENT_CREDITS", f"Org needs {credit_cost} credits for {model}")
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
+            logger.info("credits_deducted user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, row[0], run.id)
             db.add(CreditTransaction(
                 user_id=user.id,
                 org_id=org.id,
@@ -164,10 +167,12 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             )
             row = updated.fetchone()
             if row is None:
+                logger.warning("insufficient_credits user=%s needed=%d run=%s", user.id, credit_cost, run.id)
                 await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
+            logger.info("credits_deducted user=%s amount=%d balance=%d run=%s", user.id, credit_cost, row[0], run.id)
             db.add(CreditTransaction(
                 user_id=user.id,
                 type="deduction",
@@ -184,6 +189,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
         await db.commit()
         await emit("status_change", {"status": "running"})
+        logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
 
         # Execute engine
         start_ms = _now_ms()
@@ -223,6 +229,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             ))
 
             await emit("done", {"status": "success", "result": result_text})
+            logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, total_tokens, total_cost, run.duration_ms)
 
         except TimeoutError:
             run.status = "timeout"
@@ -231,6 +238,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
             await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
+            logger.warning("run_failed run=%s status=timeout duration=%dms", run.id, run.duration_ms)
 
         except Exception as exc:
             logger.exception("Run %s failed", run.id)
@@ -439,13 +447,14 @@ async def _send_webhook_callback(
             headers["X-Webhook-Signature"] = signature
 
         async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-            await client.post(safe_url, json=payload, headers=headers)
+            resp = await client.post(safe_url, json=payload, headers=headers)
 
+        logger.info("webhook_sent run=%s url=%s status=%d", run.id, webhook.callback_url[:100], resp.status_code)
         webhook.last_callback_at = datetime.now(timezone.utc)
         await db.commit()
 
     except Exception:
-        logger.exception("Failed to send webhook callback for run %s", run.id)
+        logger.exception("webhook_failed run=%s agent=%s", run.id, agent.id)
 
 
 # ── Workflow orchestrator ─────────────────────────────────────
@@ -689,6 +698,8 @@ async def _process_due_schedules() -> None:
             )
         )
         rows = result.all()
+        if rows:
+            logger.info("schedules_processing count=%d", len(rows))
 
         for schedule, sched_user, schedule_agent in rows:
             try:
