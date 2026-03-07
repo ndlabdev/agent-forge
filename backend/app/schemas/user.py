@@ -19,6 +19,8 @@ class UserOut(BaseModel):
     tier: str
     credits: int
     is_verified: bool
+    oauth_provider: str | None = None
+    avatar_url: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

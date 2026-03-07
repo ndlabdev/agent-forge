@@ -1,6 +1,9 @@
+import secrets
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
+import httpx
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -15,6 +18,7 @@ from app.core.rate_limit import (
 )
 from app.api.deps import get_current_user
 from app.core.redis_client import (
+    get_redis,
     revoke_password_reset_token,
     revoke_refresh_token,
     revoke_verification_token,
@@ -131,7 +135,7 @@ async def login(
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
-    if not user or not verify_password(body.password, user.password_hash):
+    if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
@@ -272,7 +276,7 @@ async def forgot_password(
     user = result.scalar_one_or_none()
 
     # Always return success to prevent email enumeration
-    if not user or not user.is_active:
+    if not user or not user.is_active or not user.password_hash:
         return {"status": "success", "message": "If that email is registered, a reset link has been sent"}
 
     token = create_password_reset_token(user.id, user.email)
@@ -325,6 +329,12 @@ async def reset_password(
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
 
+    if not user.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "SOCIAL_LOGIN", "message": "This account uses social login. Password reset is not available."},
+        )
+
     user.password_hash = hash_password(body.new_password)
     await db.commit()
 
@@ -333,3 +343,243 @@ async def reset_password(
     await revoke_refresh_token(user_id)
 
     return {"status": "success", "message": "Password has been reset successfully"}
+
+
+# ── OAuth helpers ─────────────────────────────────────────────
+
+
+async def _store_oauth_state(state: str) -> None:
+    redis = await get_redis()
+    await redis.setex(f"oauth_state:{state}", 600, "1")
+
+
+async def _verify_oauth_state(state: str) -> bool:
+    redis = await get_redis()
+    result = await redis.getdel(f"oauth_state:{state}")
+    return result is not None
+
+
+async def _oauth_upsert_user(
+    db: AsyncSession,
+    *,
+    provider: str,
+    provider_id: str,
+    email: str,
+    name: str | None,
+    avatar_url: str | None,
+) -> User:
+    # 1. Returning user — match by provider + provider_id
+    result = await db.execute(
+        select(User).where(User.oauth_provider == provider, User.oauth_provider_id == provider_id)
+    )
+    user = result.scalar_one_or_none()
+    if user:
+        user.last_login_at = datetime.now(timezone.utc)
+        if avatar_url:
+            user.avatar_url = avatar_url
+        await db.commit()
+        return user
+
+    # 2. Existing user with same email — link account
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user:
+        user.oauth_provider = provider
+        user.oauth_provider_id = provider_id
+        user.is_verified = True
+        user.last_login_at = datetime.now(timezone.utc)
+        if avatar_url:
+            user.avatar_url = avatar_url
+        await db.commit()
+        return user
+
+    # 3. New user
+    user = User(
+        email=email,
+        password_hash=None,
+        name=name,
+        oauth_provider=provider,
+        oauth_provider_id=provider_id,
+        avatar_url=avatar_url,
+        is_verified=True,
+    )
+    db.add(user)
+    await db.commit()
+    await db.refresh(user)
+    return user
+
+
+# ── Google OAuth ──────────────────────────────────────────────
+
+
+@router.get("/google", summary="Start Google OAuth flow")
+async def google_oauth() -> RedirectResponse:
+    if not settings.GOOGLE_CLIENT_ID:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Google OAuth not configured")
+
+    state = secrets.token_urlsafe(32)
+    await _store_oauth_state(state)
+
+    params = {
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": f"{settings.FRONTEND_URL}/auth/callback",
+        "response_type": "code",
+        "scope": "openid email profile",
+        "state": f"google:{state}",
+        "access_type": "offline",
+        "prompt": "select_account",
+    }
+    query = "&".join(f"{k}={httpx.URL('', params={k: v}).params}" for k, v in params.items())
+    return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{query}")
+
+
+@router.post("/google/callback", summary="Google OAuth callback", response_model=TokenResponse)
+async def google_callback(
+    code: str,
+    state: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if not state.startswith("google:"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid state")
+
+    actual_state = state[len("google:"):]
+    if not await _verify_oauth_state(actual_state):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OAuth state")
+
+    # Exchange code for tokens
+    async with httpx.AsyncClient(timeout=10) as client:
+        token_resp = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": f"{settings.FRONTEND_URL}/auth/callback",
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange code with Google")
+
+        tokens = token_resp.json()
+        access_token = tokens["access_token"]
+
+        # Fetch user profile
+        profile_resp = await client.get(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        if profile_resp.status_code != 200:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to fetch Google profile")
+
+        profile = profile_resp.json()
+
+    email = profile.get("email")
+    if not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Google account has no email")
+
+    user = await _oauth_upsert_user(
+        db,
+        provider="google",
+        provider_id=str(profile["id"]),
+        email=email,
+        name=profile.get("name"),
+        avatar_url=profile.get("picture"),
+    )
+
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
+
+    return await _issue_tokens(user, response)
+
+
+# ── GitHub OAuth ──────────────────────────────────────────────
+
+
+@router.get("/github", summary="Start GitHub OAuth flow")
+async def github_oauth() -> RedirectResponse:
+    if not settings.GITHUB_CLIENT_ID:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="GitHub OAuth not configured")
+
+    state = secrets.token_urlsafe(32)
+    await _store_oauth_state(state)
+
+    params = {
+        "client_id": settings.GITHUB_CLIENT_ID,
+        "redirect_uri": f"{settings.FRONTEND_URL}/auth/callback",
+        "scope": "read:user user:email",
+        "state": f"github:{state}",
+    }
+    query = "&".join(f"{k}={httpx.URL('', params={k: v}).params}" for k, v in params.items())
+    return RedirectResponse(f"https://github.com/login/oauth/authorize?{query}")
+
+
+@router.post("/github/callback", summary="GitHub OAuth callback", response_model=TokenResponse)
+async def github_callback(
+    code: str,
+    state: str,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if not state.startswith("github:"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid state")
+
+    actual_state = state[len("github:"):]
+    if not await _verify_oauth_state(actual_state):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired OAuth state")
+
+    # Exchange code for access token
+    async with httpx.AsyncClient(timeout=10) as client:
+        token_resp = await client.post(
+            "https://github.com/login/oauth/access_token",
+            json={
+                "client_id": settings.GITHUB_CLIENT_ID,
+                "client_secret": settings.GITHUB_CLIENT_SECRET,
+                "code": code,
+                "redirect_uri": f"{settings.FRONTEND_URL}/auth/callback",
+            },
+            headers={"Accept": "application/json"},
+        )
+        if token_resp.status_code != 200:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to exchange code with GitHub")
+
+        tokens = token_resp.json()
+        access_token = tokens.get("access_token")
+        if not access_token:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub did not return access token")
+
+        headers = {"Authorization": f"Bearer {access_token}", "Accept": "application/json"}
+
+        # Fetch user profile
+        profile_resp = await client.get("https://api.github.com/user", headers=headers)
+        if profile_resp.status_code != 200:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Failed to fetch GitHub profile")
+        profile = profile_resp.json()
+
+        # Fetch primary email (may not be in profile)
+        email = profile.get("email")
+        if not email:
+            emails_resp = await client.get("https://api.github.com/user/emails", headers=headers)
+            if emails_resp.status_code == 200:
+                for e in emails_resp.json():
+                    if e.get("primary") and e.get("verified"):
+                        email = e["email"]
+                        break
+
+    if not email:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="GitHub account has no verified email")
+
+    user = await _oauth_upsert_user(
+        db,
+        provider="github",
+        provider_id=str(profile["id"]),
+        email=email,
+        name=profile.get("name") or profile.get("login"),
+        avatar_url=profile.get("avatar_url"),
+    )
+
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
+
+    return await _issue_tokens(user, response)

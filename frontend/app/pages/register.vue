@@ -7,6 +7,24 @@ definePageMeta({ layout: 'auth' })
 
 const { mutateAsync: register, isPending: loading } = useRegisterMutation()
 const toast = useToast()
+const config = useRuntimeConfig()
+
+const providers = [
+  {
+    label: 'Continue with Google',
+    icon: 'i-simple-icons-google',
+    color: 'neutral' as const,
+    variant: 'outline' as const,
+    onClick: () => { window.location.href = `${config.public.apiBase}/auth/google` }
+  },
+  {
+    label: 'Continue with GitHub',
+    icon: 'i-simple-icons-github',
+    color: 'neutral' as const,
+    variant: 'outline' as const,
+    onClick: () => { window.location.href = `${config.public.apiBase}/auth/github` }
+  }
+]
 
 const fields = [{
   name: 'name',
@@ -47,6 +65,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
 <template>
   <UAuthForm
     :fields="fields"
+    :providers="providers"
     :schema="registerSchema"
     title="Create an account"
     :submit="{ label: 'Create account' }"

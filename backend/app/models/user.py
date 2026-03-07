@@ -1,4 +1,4 @@
-from sqlalchemy import String, Boolean, Integer, CheckConstraint, TIMESTAMP
+from sqlalchemy import String, Boolean, Integer, CheckConstraint, Index, TIMESTAMP
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 import uuid
@@ -10,14 +10,24 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("credits >= 0", name="ck_users_credits_non_negative"),
+        Index(
+            "ix_users_oauth_provider",
+            "oauth_provider",
+            "oauth_provider_id",
+            unique=True,
+            postgresql_where="oauth_provider IS NOT NULL",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str | None] = mapped_column(String(100))
     tier: Mapped[str] = mapped_column(String(20), default="free")
     credits: Mapped[int] = mapped_column(Integer, default=100)
+    oauth_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    oauth_provider_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     subscription_status: Mapped[str | None] = mapped_column(String(20), nullable=True)

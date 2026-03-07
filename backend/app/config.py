@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     STRIPE_PRO_PRICE_ID: str = ""
     STRIPE_BUSINESS_PRICE_ID: str = ""
     TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GITHUB_CLIENT_ID: str = ""
+    GITHUB_CLIENT_SECRET: str = ""
 
     @field_validator("SECRET_KEY", "JWT_SECRET_KEY")
     @classmethod
