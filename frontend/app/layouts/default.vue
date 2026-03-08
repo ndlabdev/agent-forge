@@ -3,68 +3,54 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const open = ref(false)
 
-const links = [[{
+const mainLinks: NavigationMenuItem[] = [{
   label: 'Dashboard',
   icon: 'i-lucide-house',
   to: '/',
-  onSelect: () => {
-    open.value = false
-  }
+  onSelect: () => { open.value = false }
 }, {
   label: 'Agents',
   icon: 'i-lucide-bot',
   to: '/agents',
-  onSelect: () => {
-    open.value = false
-  }
+  onSelect: () => { open.value = false }
 }, {
   label: 'Runs',
   icon: 'i-lucide-play-circle',
   to: '/runs',
-  onSelect: () => {
-    open.value = false
-  }
+  onSelect: () => { open.value = false }
 }, {
   label: 'Workflows',
   icon: 'i-lucide-git-branch',
   to: '/workflows',
-  onSelect: () => {
-    open.value = false
-  }
+  onSelect: () => { open.value = false }
 }, {
   label: 'Marketplace',
   icon: 'i-lucide-store',
   to: '/marketplace',
-  onSelect: () => {
-    open.value = false
-  }
+  onSelect: () => { open.value = false }
 }, {
   label: 'Analytics',
   icon: 'i-lucide-bar-chart-2',
   to: '/analytics',
-  onSelect: () => {
-    open.value = false
-  }
-}, {
+  onSelect: () => { open.value = false }
+}]
+
+const bottomLinks: NavigationMenuItem[] = [{
   label: 'Notifications',
   icon: 'i-lucide-bell',
   to: '/notifications',
-  onSelect: () => {
-    open.value = false
-  }
-}], [{
+  onSelect: () => { open.value = false }
+}, {
   label: 'Settings',
   icon: 'i-lucide-settings',
   to: '/settings',
-  onSelect: () => {
-    open.value = false
-  }
-}]] satisfies NavigationMenuItem[][]
+  onSelect: () => { open.value = false }
+}]
 
-const groups = computed(() => [{
+const searchGroups = computed(() => [{
   id: 'links',
   label: 'Go to',
-  items: links.flat()
+  items: [...mainLinks, ...bottomLinks] as { label: string, icon: string, to: string }[]
 }])
 </script>
 
@@ -75,32 +61,17 @@ const groups = computed(() => [{
       v-model:open="open"
       collapsible
       resizable
-      class="bg-elevated/25"
-      :ui="{ footer: 'lg:border-t lg:border-default' }"
+      :ui="{
+        footer: 'lg:border-t lg:border-default'
+      }"
     >
       <template #header="{ collapsed }">
-        <div class="flex items-center gap-2.5 w-full">
-          <div
-            class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-600 text-white shrink-0"
-          >
-            <UIcon
-              name="i-lucide-zap"
-              class="w-4.5 h-4.5"
-            />
-          </div>
-          <span
-            v-if="!collapsed"
-            class="text-base font-bold tracking-tight"
-          >
-            AgentForge
-          </span>
-          <div
-            v-if="!collapsed"
-            class="ml-auto"
-          >
-            <NotificationBell />
-          </div>
-        </div>
+        <NuxtLink
+          to="/"
+          class="w-full"
+        >
+          <AppLogo :hide-text="collapsed" />
+        </NuxtLink>
       </template>
 
       <template #default="{ collapsed }">
@@ -109,23 +80,16 @@ const groups = computed(() => [{
           class="bg-transparent ring-default"
         />
 
-        <div
-          v-if="!collapsed"
-          class="px-3 py-2"
-        >
-          <BillingCreditBalance />
-        </div>
-
         <UNavigationMenu
           :collapsed="collapsed"
-          :items="links[0]"
+          :items="mainLinks"
           orientation="vertical"
           tooltip
         />
 
         <UNavigationMenu
           :collapsed="collapsed"
-          :items="links[1]"
+          :items="bottomLinks"
           orientation="vertical"
           tooltip
           class="mt-auto"
@@ -137,7 +101,7 @@ const groups = computed(() => [{
       </template>
     </UDashboardSidebar>
 
-    <UDashboardSearch :groups="groups" />
+    <UDashboardSearch :groups="searchGroups" />
 
     <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
       <CommonVerificationBanner />

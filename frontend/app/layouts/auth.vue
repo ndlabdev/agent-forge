@@ -15,15 +15,7 @@
 
       <!-- Content -->
       <div class="relative z-10 flex flex-col justify-between p-12 text-white w-full">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 bg-white/20 backdrop-blur-sm rounded-xl flex items-center justify-center">
-            <UIcon
-              name="i-lucide-bot"
-              class="w-6 h-6 text-white"
-            />
-          </div>
-          <span class="text-xl font-bold tracking-tight">AgentForge</span>
-        </div>
+        <AppLogo size="md" variant="white" />
 
         <div class="space-y-6">
           <h1 class="text-4xl xl:text-5xl font-bold leading-tight">
@@ -78,13 +70,7 @@
         <div class="absolute -top-16 -right-16 w-48 h-48 bg-white/10 rounded-full blur-2xl" />
         <div class="absolute bottom-0 left-0 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl" />
         <div class="relative z-10 flex flex-col items-center gap-3">
-          <div class="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-xl flex items-center justify-center">
-            <UIcon
-              name="i-lucide-bot"
-              class="w-7 h-7 text-white"
-            />
-          </div>
-          <span class="text-xl font-bold tracking-tight text-white">AgentForge</span>
+          <AppLogo size="lg" variant="white" />
         </div>
       </div>
 
