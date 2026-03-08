@@ -8,66 +8,63 @@ defineProps<{
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center justify-between mb-4">
-      <h2 class="text-base font-semibold">
+  <div class="h-full flex flex-col rounded-xl border border-default bg-default">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-default">
+      <h2 class="text-sm font-semibold">
         Recent Runs
       </h2>
       <UButton
         v-if="runs.length > 0"
         to="/runs"
         variant="link"
-        size="sm"
+        size="xs"
         trailing-icon="i-lucide-arrow-right"
       >
         View all
       </UButton>
     </div>
 
-    <div
-      v-if="isLoading"
-      class="space-y-3"
-    >
+    <div v-if="isLoading" class="p-5 space-y-3">
       <USkeleton
         v-for="i in 3"
         :key="i"
-        class="h-16 rounded-xl"
+        class="h-14 rounded-lg"
       />
     </div>
 
     <div
       v-else-if="runs.length === 0"
-      class="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 p-8 text-center"
+      class="p-10 text-center"
     >
       <UIcon
         name="i-lucide-play-circle"
-        class="w-10 h-10 text-muted mx-auto mb-2"
+        class="size-8 text-muted mx-auto mb-3"
       />
       <p class="text-sm font-medium">
         No runs yet
       </p>
       <p class="text-xs text-muted mt-1">
-        Run an agent to see activity here
+        Run an agent to see activity here.
       </p>
     </div>
 
     <div
       v-else
-      class="space-y-2"
+      class="divide-y divide-default"
     >
       <NuxtLink
         v-for="run in runs"
         :key="run.id"
         :to="`/runs/${run.id}`"
-        class="flex items-center justify-between gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+        class="flex items-center justify-between gap-3 px-5 py-3.5 transition-colors hover:bg-elevated/50"
       >
         <div class="flex-1 min-w-0">
           <p class="text-sm font-medium truncate">
             {{ run.task }}
           </p>
-          <div class="flex items-center gap-2 mt-1 text-xs text-muted">
+          <div class="flex items-center gap-1.5 mt-1 text-xs text-muted">
             <span v-if="run.agent_name">{{ run.agent_name }}</span>
-            <span>&middot;</span>
+            <span v-if="run.agent_name">&middot;</span>
             <span>{{ formatTimeAgo(run.created_at) }}</span>
             <span v-if="run.duration_ms">&middot; {{ formatDuration(run.duration_ms) }}</span>
           </div>

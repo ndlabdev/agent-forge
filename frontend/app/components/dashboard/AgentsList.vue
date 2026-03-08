@@ -8,35 +8,69 @@ defineProps<{
 </script>
 
 <template>
-  <div
-    v-if="agents.length > 0"
-    class="mt-6"
-  >
-    <div class="flex items-center justify-between mb-3">
-      <h2 class="text-base font-semibold">
+  <div class="h-full flex flex-col rounded-xl border border-default bg-default">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-default">
+      <h2 class="text-sm font-semibold">
         Your Agents
       </h2>
       <UButton
+        v-if="agents.length > 0"
         to="/agents"
         variant="link"
-        size="sm"
+        size="xs"
         trailing-icon="i-lucide-arrow-right"
       >
         All
       </UButton>
     </div>
 
-    <div class="space-y-2">
+    <div v-if="isLoading" class="p-5 space-y-3">
+      <USkeleton
+        v-for="i in 3"
+        :key="i"
+        class="h-12 rounded-lg"
+      />
+    </div>
+
+    <div
+      v-else-if="agents.length === 0"
+      class="p-10 text-center"
+    >
+      <UIcon
+        name="i-lucide-bot"
+        class="size-8 text-muted mx-auto mb-3"
+      />
+      <p class="text-sm font-medium">
+        No agents yet
+      </p>
+      <p class="text-xs text-muted mt-1">
+        Create your first agent to get started.
+      </p>
+      <UButton
+        to="/agents/new"
+        size="sm"
+        variant="soft"
+        class="mt-4"
+        icon="i-lucide-plus"
+      >
+        New Agent
+      </UButton>
+    </div>
+
+    <div
+      v-else
+      class="divide-y divide-default"
+    >
       <NuxtLink
-        v-for="agent in agents.slice(0, 3)"
+        v-for="agent in agents.slice(0, 5)"
         :key="agent.id"
         :to="`/agents/${agent.id}`"
-        class="flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+        class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-elevated/50"
       >
-        <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-100 dark:bg-primary-900/30 shrink-0">
+        <div class="flex items-center justify-center size-8 rounded-lg bg-primary-100 dark:bg-primary-900/30 shrink-0">
           <UIcon
             name="i-lucide-bot"
-            class="w-4 h-4 text-primary"
+            class="size-4 text-primary"
           />
         </div>
         <div class="flex-1 min-w-0">
@@ -49,34 +83,9 @@ defineProps<{
         </div>
         <UIcon
           name="i-lucide-chevron-right"
-          class="w-4 h-4 text-muted shrink-0"
+          class="size-4 text-muted shrink-0"
         />
       </NuxtLink>
     </div>
-  </div>
-
-  <div
-    v-else-if="!isLoading"
-    class="mt-6 rounded-xl border border-dashed border-gray-300 dark:border-gray-700 p-6 text-center"
-  >
-    <UIcon
-      name="i-lucide-bot"
-      class="w-8 h-8 text-muted mx-auto mb-2"
-    />
-    <p class="text-sm font-medium">
-      No agents yet
-    </p>
-    <p class="text-xs text-muted mt-1">
-      Start from a template or create from scratch.
-    </p>
-    <UButton
-      to="/agents/new"
-      size="sm"
-      variant="soft"
-      class="mt-3"
-      icon="i-lucide-layout-template"
-    >
-      Browse Templates
-    </UButton>
   </div>
 </template>
