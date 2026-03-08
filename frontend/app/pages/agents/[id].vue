@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
 import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
-import { useStartRunMutation } from '~/queries/useRuns'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -11,7 +10,6 @@ const agentId = route.params.id as string
 
 const { data: agentData, isLoading, isError } = useAgentQuery(agentId)
 const updateAgent = useUpdateAgentMutation(agentId)
-const startRun = useStartRunMutation(agentId)
 
 const agent = computed(() => agentData.value?.data)
 
@@ -21,19 +19,6 @@ async function onSave(data: AgentForm) {
     toast.add({ title: 'Agent saved', color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to save agent.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  }
-}
-
-const task = ref('')
-
-async function onRun() {
-  if (!task.value.trim()) return
-  try {
-    const res = await startRun.mutateAsync(task.value.trim())
-    await navigateTo(`/runs/${res.data.id}`)
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to start run.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
@@ -58,6 +43,16 @@ const navItems = Object.freeze([
 ])
 
 const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
+
+const agentStats = computed(() =>
+  agent.value
+    ? [
+        { label: 'Runs', value: agent.value.total_runs },
+        { label: 'Success', value: `${agent.value.success_rate}%`, color: 'text-green-600 dark:text-green-400' },
+        { label: 'Clones', value: agent.value.clone_count }
+      ]
+    : []
+)
 </script>
 
 <template>
@@ -149,9 +144,7 @@ const activeSection = computed(() => navItems.find(item => item.value === active
           <AgentDetailSidebar
             :items="navItems"
             :active-tab="activeTab"
-            :total-runs="agent.total_runs"
-            :success-rate="agent.success_rate"
-            :clone-count="agent.clone_count"
+            :stats="agentStats"
             @select="activeTab = $event"
           />
 
@@ -162,16 +155,13 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                 <AgentDetailNav
                   :items="navItems"
                   :active-tab="activeTab"
-                  :total-runs="agent.total_runs"
-                  :success-rate="agent.success_rate"
-                  :clone-count="agent.clone_count"
+                  :stats="agentStats"
                   @select="activeTab = $event"
                 />
               </div>
 
               <!-- Content -->
               <div class="flex-1 min-w-0 p-4 sm:p-6">
-                <!-- Section header -->
                 <h2 class="text-base font-semibold">
                   {{ activeSection.title }}
                 </h2>
@@ -179,27 +169,13 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   {{ activeSection.description }}
                 </p>
 
-                <!-- Run -->
-                <div v-if="activeTab === 'run'">
-                  <UTextarea
-                    v-model="task"
-                    placeholder="Research the latest trends in AI agents and summarize them..."
-                    :rows="5"
-                    class="w-full"
+                <KeepAlive>
+                  <AgentRunTab
+                    v-if="activeTab === 'run'"
+                    :agent-id="agentId"
                   />
-                  <div class="mt-4">
-                    <UButton
-                      icon="i-lucide-play"
-                      :loading="startRun.isPending.value"
-                      :disabled="!task.trim()"
-                      @click="onRun"
-                    >
-                      Run Agent
-                    </UButton>
-                  </div>
-                </div>
+                </KeepAlive>
 
-                <!-- Configuration -->
                 <KeepAlive>
                   <AgentForm
                     v-if="activeTab === 'config'"
@@ -209,7 +185,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Schedules -->
                 <KeepAlive>
                   <AgentScheduleList
                     v-if="activeTab === 'schedules'"
@@ -217,7 +192,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Memory -->
                 <KeepAlive>
                   <AgentMemoriesList
                     v-if="activeTab === 'memory'"
@@ -225,7 +199,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Monitoring -->
                 <KeepAlive>
                   <AgentMonitoringTab
                     v-if="activeTab === 'monitoring'"
@@ -233,7 +206,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Webhooks -->
                 <KeepAlive>
                   <AgentWebhookSettings
                     v-if="activeTab === 'webhooks'"
@@ -241,7 +213,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Versions -->
                 <KeepAlive>
                   <AgentVersionHistory
                     v-if="activeTab === 'versions'"
@@ -250,7 +221,6 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                   />
                 </KeepAlive>
 
-                <!-- Alerts -->
                 <KeepAlive>
                   <AgentNotificationSettings
                     v-if="activeTab === 'notifications'"

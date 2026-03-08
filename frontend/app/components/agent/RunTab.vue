@@ -1,0 +1,79 @@
+<script setup lang="ts">
+import { useStartRunMutation } from '~/queries/useRuns'
+import { useCreditsQuery } from '~/queries/useCredits'
+
+const props = defineProps<{
+  agentId: string
+}>()
+
+const toast = useToast()
+const startRun = useStartRunMutation(props.agentId)
+const { data: credits } = useCreditsQuery()
+const task = ref('')
+
+const hasCredits = computed(() => credits.value > 0)
+const canRun = computed(() => task.value.trim().length > 0 && hasCredits.value)
+
+async function onRun() {
+  if (!canRun.value) return
+  try {
+    const res = await startRun.mutateAsync(task.value.trim())
+    task.value = ''
+    await navigateTo(`/runs/${res.data.id}`)
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to start run.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault()
+    onRun()
+  }
+}
+</script>
+
+<template>
+  <div
+    v-if="!hasCredits"
+    class="flex items-center gap-2 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 px-4 py-3 mb-4"
+  >
+    <UIcon
+      name="i-lucide-circle-alert"
+      class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0"
+    />
+    <p class="text-sm text-amber-700 dark:text-amber-300">
+      You have no credits remaining.
+      <NuxtLink
+        to="/settings/billing"
+        class="font-medium underline underline-offset-2"
+      >
+        Add credits
+      </NuxtLink>
+      to run this agent.
+    </p>
+  </div>
+
+  <UTextarea
+    v-model="task"
+    placeholder="Research the latest trends in AI agents and summarize them..."
+    :rows="5"
+    class="w-full"
+    @keydown="onKeydown"
+  />
+
+  <div class="flex items-center justify-between mt-4">
+    <UButton
+      icon="i-lucide-play"
+      :loading="startRun.isPending.value"
+      :disabled="!canRun"
+      @click="onRun"
+    >
+      Run Agent
+    </UButton>
+    <kbd class="hidden sm:inline text-xs text-muted">
+      ⌘ Enter
+    </kbd>
+  </div>
+</template>

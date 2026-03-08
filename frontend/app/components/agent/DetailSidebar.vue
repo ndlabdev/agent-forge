@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { SidebarStat } from '~/components/agent/DetailNav.vue'
+
 export interface NavItem {
   label: string
   value: string
@@ -10,9 +12,7 @@ export interface NavItem {
 const props = defineProps<{
   items: ReadonlyArray<NavItem>
   activeTab: string
-  totalRuns: number
-  successRate: number
-  cloneCount: number
+  stats: ReadonlyArray<SidebarStat>
 }>()
 
 const emit = defineEmits<{
@@ -54,9 +54,7 @@ function onSelect(value: string) {
         v-if="sidebarOpen"
         :items="props.items"
         :active-tab="props.activeTab"
-        :total-runs="props.totalRuns"
-        :success-rate="props.successRate"
-        :clone-count="props.cloneCount"
+        :stats="props.stats"
         @select="onSelect"
       />
     </template>

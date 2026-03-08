@@ -1,4 +1,10 @@
 <script setup lang="ts">
+export interface SidebarStat {
+  label: string
+  value: string | number
+  color?: string
+}
+
 defineProps<{
   items: ReadonlyArray<{
     label: string
@@ -6,9 +12,7 @@ defineProps<{
     icon: string
   }>
   activeTab: string
-  totalRuns: number
-  successRate: number
-  cloneCount: number
+  stats: ReadonlyArray<SidebarStat>
 }>()
 
 const emit = defineEmits<{
@@ -35,17 +39,18 @@ const emit = defineEmits<{
   <USeparator />
 
   <div class="p-4 space-y-2">
-    <div class="flex items-center justify-between">
-      <span class="text-xs text-muted">Runs</span>
-      <span class="text-xs font-semibold tabular-nums">{{ totalRuns }}</span>
-    </div>
-    <div class="flex items-center justify-between">
-      <span class="text-xs text-muted">Success</span>
-      <span class="text-xs font-semibold tabular-nums text-green-600 dark:text-green-400">{{ successRate }}%</span>
-    </div>
-    <div class="flex items-center justify-between">
-      <span class="text-xs text-muted">Clones</span>
-      <span class="text-xs font-semibold tabular-nums">{{ cloneCount }}</span>
+    <div
+      v-for="stat in stats"
+      :key="stat.label"
+      class="flex items-center justify-between"
+    >
+      <span class="text-xs text-muted">{{ stat.label }}</span>
+      <span
+        class="text-xs font-semibold tabular-nums"
+        :class="stat.color"
+      >
+        {{ stat.value }}
+      </span>
     </div>
   </div>
 </template>

@@ -6,7 +6,10 @@ const props = defineProps<{
   workflow: WorkflowOut | null
 }>()
 
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{
+  close: []
+  deleted: []
+}>()
 
 const toast = useToast()
 const deleteWorkflow = useDeleteWorkflowMutation()
@@ -26,6 +29,7 @@ async function confirmDelete() {
   try {
     await deleteWorkflow.mutateAsync(props.workflow.id)
     toast.add({ title: 'Workflow deleted', color: 'success' })
+    emit('deleted')
   } catch {
     toast.add({ title: 'Failed to delete workflow', color: 'error' })
   } finally {

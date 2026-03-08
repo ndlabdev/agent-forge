@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowForm } from '~/validations/workflow'
-import { useWorkflowQuery, useUpdateWorkflowMutation, useStartWorkflowRunMutation, useWorkflowRunsQuery } from '~/queries/useWorkflows'
+import { useWorkflowQuery, useUpdateWorkflowMutation } from '~/queries/useWorkflows'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -10,12 +10,8 @@ const workflowId = route.params.id as string
 
 const { data: workflowData, isLoading, isError } = useWorkflowQuery(workflowId)
 const updateWorkflow = useUpdateWorkflowMutation(workflowId)
-const startRun = useStartWorkflowRunMutation(workflowId)
 
 const workflow = computed(() => workflowData.value?.data)
-
-const { data: runsData } = useWorkflowRunsQuery(workflowId)
-const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 
 async function onSave(data: WorkflowForm) {
   try {
@@ -37,142 +33,185 @@ async function onSave(data: WorkflowForm) {
   }
 }
 
-const input = ref('')
+const deleteTarget = ref<typeof workflow.value>()
 
-async function onRun() {
-  if (!input.value.trim()) return
-  try {
-    const res = await startRun.mutateAsync(input.value.trim())
-    await navigateTo(`/workflows/runs/${res.data.id}`)
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to start workflow run.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  }
+async function onDeleted() {
+  await navigateTo('/workflows')
 }
 
-const accordionItems = [
-  {
-    label: 'Run Workflow',
-    icon: 'i-lucide-play',
-    value: 'run',
-    slot: 'run' as const
-  },
-  {
-    label: 'Recent Runs',
-    icon: 'i-lucide-history',
-    value: 'runs',
-    slot: 'runs' as const
-  }
-]
+const activeTab = ref('run')
+
+const navItems = Object.freeze([
+  { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Workflow', description: 'Provide input and trigger a workflow execution.' },
+  { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update workflow name, description, and step definitions.' },
+  { label: 'Run History', value: 'runs', icon: 'i-lucide-history', title: 'Run History', description: 'View past workflow executions and their results.' }
+])
+
+const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
+
+const workflowStats = computed(() =>
+  workflow.value
+    ? [
+        { label: 'Runs', value: workflow.value.total_runs },
+        { label: 'Steps', value: workflow.value.steps.length },
+        {
+          label: 'Status',
+          value: workflow.value.is_active ? 'Active' : 'Inactive',
+          color: workflow.value.is_active
+            ? 'text-green-600 dark:text-green-400'
+            : 'text-muted'
+        }
+      ]
+    : []
+)
 </script>
 
 <template>
-  <UDashboardPanel id="workflow-detail">
-    <template #header>
-      <UDashboardNavbar :title="workflow?.name ?? 'Workflow Detail'">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-        <template #right>
-          <UButton
-            to="/workflows"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-arrow-left"
-          >
-            Back
-          </UButton>
-        </template>
-      </UDashboardNavbar>
-    </template>
+  <div>
+    <UDashboardPanel id="workflow-detail">
+      <template #header>
+        <UDashboardNavbar>
+          <template #leading>
+            <UDashboardSidebarCollapse />
+          </template>
 
-    <template #body>
-      <div class="max-w-2xl space-y-8">
-        <div v-if="isLoading" class="space-y-4">
-          <USkeleton class="h-10 w-full rounded-lg" />
-          <USkeleton class="h-32 w-full rounded-lg" />
+          <template #title>
+            <div class="flex items-center gap-2.5">
+              <UButton
+                to="/workflows"
+                icon="i-lucide-arrow-left"
+                color="neutral"
+                variant="ghost"
+                size="xs"
+              />
+              <USeparator
+                orientation="vertical"
+                class="h-4"
+              />
+              <template v-if="workflow">
+                <span class="text-sm font-semibold truncate">{{ workflow.name }}</span>
+                <UBadge
+                  :color="workflow.is_active ? 'success' : 'neutral'"
+                  :variant="workflow.is_active ? 'subtle' : 'outline'"
+                  size="xs"
+                >
+                  {{ workflow.is_active ? 'Active' : 'Inactive' }}
+                </UBadge>
+                <UBadge
+                  color="neutral"
+                  variant="outline"
+                  size="xs"
+                >
+                  {{ workflow.steps.length }} {{ workflow.steps.length === 1 ? 'step' : 'steps' }}
+                </UBadge>
+              </template>
+            </div>
+          </template>
+
+          <template #right>
+            <UButton
+              v-if="workflow"
+              icon="i-lucide-trash-2"
+              color="error"
+              variant="ghost"
+              size="xs"
+              @click="deleteTarget = workflow"
+            />
+          </template>
+        </UDashboardNavbar>
+      </template>
+
+      <template #body>
+        <!-- Loading -->
+        <div v-if="isLoading">
+          <USkeleton class="h-120 w-full rounded-xl" />
         </div>
 
+        <!-- Error -->
         <UEmpty
           v-else-if="isError"
           icon="i-lucide-git-branch"
           title="Workflow not found"
           description="This workflow may have been deleted."
-          :actions="[{ label: 'Back to Workflows', to: '/workflows', icon: 'i-lucide-arrow-left', color: 'neutral' as const, variant: 'outline' as const }]"
+          :actions="[
+            { label: 'Back to Workflows', to: '/workflows', icon: 'i-lucide-arrow-left', color: 'neutral' as const, variant: 'outline' as const }
+          ]"
         />
 
-        <template v-else-if="workflow">
-          <WorkflowForm
-            :initial="workflow"
-            :loading="updateWorkflow.isPending.value"
-            @submit="onSave"
+        <!-- Workflow detail -->
+        <div v-else-if="workflow">
+          <UPageHeader
+            :title="workflow.name"
+            :description="workflow.description ?? ''"
+            :ui="{
+              title: 'text-xl',
+              description: 'text-sm mt-1',
+              root: 'py-0 pb-6'
+            }"
           />
 
-          <UAccordion
-            :items="accordionItems"
-            type="multiple"
-            :default-value="['run']"
-          >
-            <template #run>
-              <div class="space-y-3 pb-2">
-                <p class="text-sm text-muted">
-                  Provide the input for this workflow. It will be available as
-                  <code
-                    class="px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-800 text-xs"
-                    v-text="'{{input}}'"
-                  />
-                  in step templates.
-                </p>
-                <UTextarea
-                  v-model="input"
-                  placeholder="Describe the task or provide input data..."
-                  :rows="4"
-                  class="w-full"
-                />
-                <UButton
-                  icon="i-lucide-play"
-                  :loading="startRun.isPending.value"
-                  :disabled="!input.trim()"
-                  @click="onRun"
-                >
-                  Run Workflow
-                </UButton>
-              </div>
-            </template>
+          <!-- Mobile nav + slideover -->
+          <AgentDetailSidebar
+            :items="navItems"
+            :active-tab="activeTab"
+            :stats="workflowStats"
+            @select="activeTab = $event"
+          />
 
-            <template #runs>
-              <div class="pb-2">
-                <div v-if="runs.length === 0" class="py-6 text-center">
-                  <p class="text-sm text-muted">No runs yet</p>
-                </div>
-                <div v-else class="space-y-2">
-                  <NuxtLink
-                    v-for="run in runs"
-                    :key="run.id"
-                    :to="`/workflows/runs/${run.id}`"
-                    class="flex items-center gap-3 rounded-lg px-3 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
-                  >
-                    <RunStatusBadge :status="run.status" />
-                    <div class="flex-1 min-w-0">
-                      <p class="text-sm truncate">
-                        {{ run.input }}
-                      </p>
-                      <p class="text-xs text-muted mt-0.5">
-                        Step {{ run.current_step }}/{{ run.total_steps }}
-                        <span v-if="run.duration_ms"> · {{ formatDuration(run.duration_ms) }}</span>
-                        <span v-if="run.total_cost"> · {{ formatCost(run.total_cost) }}</span>
-                      </p>
-                    </div>
-                    <span class="text-xs text-muted shrink-0">
-                      {{ formatTimeAgo(run.created_at) }}
-                    </span>
-                  </NuxtLink>
-                </div>
+          <div class="rounded-xl border border-default bg-default overflow-hidden lg:mt-6">
+            <div class="flex min-h-120">
+              <!-- Desktop sidebar -->
+              <div class="hidden lg:flex w-52 shrink-0 border-r border-default flex-col">
+                <AgentDetailNav
+                  :items="navItems"
+                  :active-tab="activeTab"
+                  :stats="workflowStats"
+                  @select="activeTab = $event"
+                />
               </div>
-            </template>
-          </UAccordion>
-        </template>
-      </div>
-    </template>
-  </UDashboardPanel>
+
+              <!-- Content -->
+              <div class="flex-1 min-w-0 p-4 sm:p-6">
+                <h2 class="text-base font-semibold">
+                  {{ activeSection.title }}
+                </h2>
+                <p class="text-sm text-muted mt-1 mb-6">
+                  {{ activeSection.description }}
+                </p>
+
+                <KeepAlive>
+                  <WorkflowRunTab
+                    v-if="activeTab === 'run'"
+                    :workflow-id="workflowId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <WorkflowForm
+                    v-if="activeTab === 'config'"
+                    :initial="workflow"
+                    :loading="updateWorkflow.isPending.value"
+                    @submit="onSave"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <WorkflowRunHistory
+                    v-if="activeTab === 'runs'"
+                    :workflow-id="workflowId"
+                  />
+                </KeepAlive>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+    </UDashboardPanel>
+
+    <WorkflowDeleteModal
+      :workflow="deleteTarget ?? null"
+      @close="deleteTarget = undefined"
+      @deleted="onDeleted"
+    />
+  </div>
 </template>
