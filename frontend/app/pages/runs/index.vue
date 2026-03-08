@@ -71,21 +71,13 @@ function clearFilters() {
         </div>
 
         <!-- Empty (no runs at all, no filters active) -->
-        <CommonEmptyState
+        <UEmpty
           v-else-if="counts.total === 0 && !filters.agent && !filters.model && !filters.datePreset"
           icon="i-lucide-play-circle"
           title="No runs yet"
           description="Run an agent to see results here."
-        >
-          <UButton
-            to="/agents"
-            icon="i-lucide-bot"
-            color="neutral"
-            variant="outline"
-          >
-            Go to Agents
-          </UButton>
-        </CommonEmptyState>
+          :actions="[{ label: 'Go to Agents', to: '/agents', icon: 'i-lucide-bot', color: 'neutral' as const, variant: 'outline' as const }]"
+        />
 
         <!-- Content -->
         <template v-else>

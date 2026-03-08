@@ -8,6 +8,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: []
+  deleted: []
 }>()
 
 const toast = useToast()
@@ -28,6 +29,7 @@ async function confirmDelete() {
   try {
     await deleteAgent.mutateAsync(props.agent.id)
     toast.add({ title: 'Agent deleted', color: 'success' })
+    emit('deleted')
   } catch {
     toast.add({ title: 'Failed to delete agent', color: 'error' })
   } finally {

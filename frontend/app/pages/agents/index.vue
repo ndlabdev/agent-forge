@@ -77,30 +77,16 @@ function clearFilters() {
         </div>
 
         <!-- Empty (no agents at all, no filters active) -->
-        <CommonEmptyState
+        <UEmpty
           v-else-if="total === 0 && !hasFilters"
           icon="i-lucide-bot"
           title="No agents yet"
           description="Start from a template or create one from scratch."
-        >
-          <div class="flex gap-2">
-            <UButton
-              to="/agents/new"
-              icon="i-lucide-layout-template"
-            >
-              Browse Templates
-            </UButton>
-            <UButton
-              to="/agents/new"
-              icon="i-lucide-plus"
-              variant="outline"
-              color="neutral"
-              @click.prevent="navigateTo('/agents/new?scratch=1')"
-            >
-              Start from Scratch
-            </UButton>
-          </div>
-        </CommonEmptyState>
+          :actions="[
+            { label: 'Browse Templates', to: '/agents/new', icon: 'i-lucide-layout-template' },
+            { label: 'Start from Scratch', to: '/agents/new?scratch=1', icon: 'i-lucide-plus', variant: 'outline' as const, color: 'neutral' as const }
+          ]"
+        />
 
         <!-- Content -->
         <template v-else>

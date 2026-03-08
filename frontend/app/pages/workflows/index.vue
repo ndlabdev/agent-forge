@@ -46,19 +46,13 @@ const deleteTarget = ref<WorkflowOut | null>(null)
         </div>
 
         <!-- Empty -->
-        <CommonEmptyState
+        <UEmpty
           v-else-if="total === 0"
           icon="i-lucide-git-branch"
           title="No workflows yet"
           description="Chain multiple agents together to create powerful multi-step automations."
-        >
-          <UButton
-            to="/workflows/new"
-            icon="i-lucide-plus"
-          >
-            Create Workflow
-          </UButton>
-        </CommonEmptyState>
+          :actions="[{ label: 'Create Workflow', to: '/workflows/new', icon: 'i-lucide-plus' }]"
+        />
 
         <!-- Content -->
         <template v-else>

@@ -78,7 +78,7 @@ function clearFilters() {
         </div>
 
         <!-- Empty (no public agents, no filters) -->
-        <CommonEmptyState
+        <UEmpty
           v-else-if="total === 0 && !hasFilters"
           icon="i-lucide-store"
           title="No public agents yet"

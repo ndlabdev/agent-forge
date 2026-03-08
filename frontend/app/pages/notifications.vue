@@ -83,7 +83,7 @@ async function onMarkAllRead() {
         </div>
 
         <!-- Empty -->
-        <CommonEmptyState
+        <UEmpty
           v-else-if="total === 0 && !unreadOnly"
           icon="i-lucide-bell-off"
           title="No notifications yet"

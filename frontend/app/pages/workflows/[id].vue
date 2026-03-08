@@ -93,21 +93,13 @@ const accordionItems = [
           <USkeleton class="h-32 w-full rounded-lg" />
         </div>
 
-        <CommonEmptyState
+        <UEmpty
           v-else-if="isError"
           icon="i-lucide-git-branch"
           title="Workflow not found"
           description="This workflow may have been deleted."
-        >
-          <UButton
-            to="/workflows"
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="outline"
-          >
-            Back to Workflows
-          </UButton>
-        </CommonEmptyState>
+          :actions="[{ label: 'Back to Workflows', to: '/workflows', icon: 'i-lucide-arrow-left', color: 'neutral' as const, variant: 'outline' as const }]"
+        />
 
         <template v-else-if="workflow">
           <WorkflowForm
