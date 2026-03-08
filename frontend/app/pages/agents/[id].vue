@@ -46,7 +46,7 @@ async function onDeleted() {
 
 const activeTab = ref('run')
 
-const navItems = [
+const navItems = Object.freeze([
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
@@ -55,7 +55,7 @@ const navItems = [
   { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.' },
   { label: 'Versions', value: 'versions', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' }
-]
+])
 
 const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
 </script>
@@ -145,46 +145,32 @@ const activeSection = computed(() => navItems.find(item => item.value === active
             }"
           />
 
-          <div class="rounded-xl border border-default bg-default overflow-hidden mt-6">
+          <!-- Mobile nav + slideover -->
+          <AgentDetailSidebar
+            :items="navItems"
+            :active-tab="activeTab"
+            :total-runs="agent.total_runs"
+            :success-rate="agent.success_rate"
+            :clone-count="agent.clone_count"
+            @select="activeTab = $event"
+          />
+
+          <div class="rounded-xl border border-default bg-default overflow-hidden lg:mt-6">
             <div class="flex min-h-120">
-              <!-- Sidebar -->
-              <div class="w-52 shrink-0 border-r border-default flex flex-col">
-                <!-- Navigation -->
-                <nav class="flex-1 p-2 space-y-0.5">
-                  <UButton
-                    v-for="item in navItems"
-                    :key="item.value"
-                    :icon="item.icon"
-                    :label="item.label"
-                    :color="activeTab === item.value ? 'primary' : 'neutral'"
-                    :variant="activeTab === item.value ? 'soft' : 'ghost'"
-                    block
-                    class="justify-start"
-                    @click="activeTab = item.value"
-                  />
-                </nav>
-
-                <USeparator />
-
-                <!-- Stats -->
-                <div class="p-4 space-y-2">
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs text-muted">Runs</span>
-                    <span class="text-xs font-semibold tabular-nums">{{ agent.total_runs }}</span>
-                  </div>
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs text-muted">Success</span>
-                    <span class="text-xs font-semibold tabular-nums text-green-600 dark:text-green-400">{{ agent.success_rate }}%</span>
-                  </div>
-                  <div class="flex items-center justify-between">
-                    <span class="text-xs text-muted">Clones</span>
-                    <span class="text-xs font-semibold tabular-nums">{{ agent.clone_count }}</span>
-                  </div>
-                </div>
+              <!-- Desktop sidebar -->
+              <div class="hidden lg:flex w-52 shrink-0 border-r border-default flex-col">
+                <AgentDetailNav
+                  :items="navItems"
+                  :active-tab="activeTab"
+                  :total-runs="agent.total_runs"
+                  :success-rate="agent.success_rate"
+                  :clone-count="agent.clone_count"
+                  @select="activeTab = $event"
+                />
               </div>
 
               <!-- Content -->
-              <div class="flex-1 min-w-0 p-6">
+              <div class="flex-1 min-w-0 p-4 sm:p-6">
                 <!-- Section header -->
                 <h2 class="text-base font-semibold">
                   {{ activeSection.title }}
@@ -194,7 +180,7 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                 </p>
 
                 <!-- Run -->
-                <template v-if="activeTab === 'run'">
+                <div v-if="activeTab === 'run'">
                   <UTextarea
                     v-model="task"
                     placeholder="Research the latest trends in AI agents and summarize them..."
@@ -211,52 +197,66 @@ const activeSection = computed(() => navItems.find(item => item.value === active
                       Run Agent
                     </UButton>
                   </div>
-                </template>
+                </div>
 
                 <!-- Configuration -->
-                <AgentForm
-                  v-else-if="activeTab === 'config'"
-                  :initial="agent"
-                  :loading="updateAgent.isPending.value"
-                  @submit="onSave"
-                />
+                <KeepAlive>
+                  <AgentForm
+                    v-if="activeTab === 'config'"
+                    :initial="agent"
+                    :loading="updateAgent.isPending.value"
+                    @submit="onSave"
+                  />
+                </KeepAlive>
 
                 <!-- Schedules -->
-                <AgentScheduleList
-                  v-else-if="activeTab === 'schedules'"
-                  :agent-id="agentId"
-                />
+                <KeepAlive>
+                  <AgentScheduleList
+                    v-if="activeTab === 'schedules'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
 
                 <!-- Memory -->
-                <AgentMemoriesList
-                  v-else-if="activeTab === 'memory'"
-                  :agent-id="agentId"
-                />
+                <KeepAlive>
+                  <AgentMemoriesList
+                    v-if="activeTab === 'memory'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
 
                 <!-- Monitoring -->
-                <AgentMonitoringTab
-                  v-else-if="activeTab === 'monitoring'"
-                  :agent-id="agentId"
-                />
+                <KeepAlive>
+                  <AgentMonitoringTab
+                    v-if="activeTab === 'monitoring'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
 
                 <!-- Webhooks -->
-                <AgentWebhookSettings
-                  v-else-if="activeTab === 'webhooks'"
-                  :agent-id="agentId"
-                />
+                <KeepAlive>
+                  <AgentWebhookSettings
+                    v-if="activeTab === 'webhooks'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
 
                 <!-- Versions -->
-                <AgentVersionHistory
-                  v-else-if="activeTab === 'versions'"
-                  :agent-id="agentId"
-                  :current-version="agent.version"
-                />
+                <KeepAlive>
+                  <AgentVersionHistory
+                    v-if="activeTab === 'versions'"
+                    :agent-id="agentId"
+                    :current-version="agent.version"
+                  />
+                </KeepAlive>
 
                 <!-- Alerts -->
-                <AgentNotificationSettings
-                  v-else-if="activeTab === 'notifications'"
-                  :agent-id="agentId"
-                />
+                <KeepAlive>
+                  <AgentNotificationSettings
+                    v-if="activeTab === 'notifications'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
               </div>
             </div>
           </div>
