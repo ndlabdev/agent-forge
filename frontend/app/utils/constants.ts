@@ -136,6 +136,18 @@ export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   timeout: 'warning',
 }
 
+export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
+  success: 'i-lucide-circle-check',
+  error: 'i-lucide-circle-x',
+  timeout: 'i-lucide-clock'
+}
+
+export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
+  success: 'text-emerald-500 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30',
+  error: 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
+  timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30'
+}
+
 export const TIMEZONE_OPTIONS = [
   { label: 'UTC', value: 'UTC' },
   { label: 'US/Eastern', value: 'US/Eastern' },
