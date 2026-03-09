@@ -19,10 +19,12 @@ const {
 } = useNotificationsQuery(unreadOnlyRef)
 const markRead = useMarkReadMutation()
 
+const emit = defineEmits<{
+  showAll: []
+}>()
+
 const notifications = computed(() => listData.value?.pages.flatMap(p => p.data) ?? [])
 const total = computed(() => listData.value?.pages[0]?.meta?.total ?? 0)
-
-defineExpose({ total })
 
 async function onMarkRead(id: string) {
   await markRead.mutateAsync(id)
@@ -108,7 +110,7 @@ function handleFetchNext() {
         color="neutral"
         variant="soft"
         size="sm"
-        @click="$emit('showAll')"
+        @click="emit('showAll')"
       >
         View all notifications
       </UButton>

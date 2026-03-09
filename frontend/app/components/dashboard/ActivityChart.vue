@@ -5,6 +5,7 @@ import type { DailyRunItem } from '~/types/analytics'
 const props = defineProps<{
   dailyRuns: DailyRunItem[]
   loading: boolean
+  error: boolean
 }>()
 
 const last7Days = computed(() => {
@@ -40,6 +41,19 @@ const categories = { runs: { name: 'Runs', color: '#818cf8' } }
         class="h-45"
       >
         <USkeleton class="h-full rounded-lg" />
+      </div>
+
+      <div
+        v-else-if="error"
+        class="h-45 flex flex-col items-center justify-center"
+      >
+        <UIcon
+          name="i-lucide-alert-triangle"
+          class="size-8 text-red-400 mb-3"
+        />
+        <p class="text-sm text-muted">
+          Failed to load chart data
+        </p>
       </div>
 
       <div

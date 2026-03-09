@@ -51,6 +51,10 @@ export function useApi() {
           setToken(res.data.access_token)
           return res.data.access_token
         })
+        .catch((err: unknown) => {
+          refreshPromise = null
+          throw err
+        })
         .finally(() => { refreshPromise = null })
     }
     return refreshPromise
@@ -93,7 +97,8 @@ export function useApi() {
         headers: { ...options?.headers as Record<string, string>, ...getHeaders(token) }
       })
     } catch (err: unknown) {
-      if ((err as { status?: number })?.status !== 401) throw err
+      const status = (err && typeof err === 'object' && 'status' in err) ? (err as { status: number }).status : undefined
+      if (status !== 401) throw err
 
       // Token was valid but still got 401 (revoked?) → try refresh once more
       try {

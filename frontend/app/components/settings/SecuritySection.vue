@@ -5,8 +5,8 @@ defineProps<{
 }>()
 
 const emit = defineEmits<{
-  'change-password': []
-  'revoke-sessions': []
+  changePassword: []
+  revokeSessions: []
 }>()
 </script>
 
@@ -20,12 +20,12 @@ const emit = defineEmits<{
       <button
         v-if="hasPassword"
         class="group flex items-center gap-3.5 px-4 py-3.5 w-full text-left transition-colors hover:bg-muted/50"
-        @click="emit('change-password')"
+        @click="emit('changePassword')"
       >
         <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 group-hover:bg-primary-50 dark:group-hover:bg-primary-950/40 transition-colors shrink-0">
           <UIcon
             name="i-lucide-lock"
-            class="size-[18px] text-muted group-hover:text-primary transition-colors"
+            class="size-4.5 text-muted group-hover:text-primary transition-colors"
           />
         </div>
         <div class="flex-1 min-w-0 text-left">
@@ -48,7 +48,7 @@ const emit = defineEmits<{
           <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 shrink-0">
             <UIcon
               name="i-lucide-monitor-smartphone"
-              class="size-[18px] text-muted"
+              class="size-4.5 text-muted"
             />
           </div>
           <div>
@@ -68,7 +68,7 @@ const emit = defineEmits<{
           <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 shrink-0">
             <UIcon
               name="i-lucide-log-out"
-              class="size-[18px] text-muted"
+              class="size-4.5 text-muted"
             />
           </div>
           <div>
@@ -85,7 +85,7 @@ const emit = defineEmits<{
           color="neutral"
           variant="outline"
           size="xs"
-          @click="emit('revoke-sessions')"
+          @click="emit('revokeSessions')"
         />
       </div>
     </div>

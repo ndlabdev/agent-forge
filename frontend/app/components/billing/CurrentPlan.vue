@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useSubscriptionQuery, usePortalMutation } from '~/queries/useBilling'
+import { getTier } from '~/utils/constants'
 
 const props = defineProps<{
   tier: string
@@ -12,14 +13,16 @@ const toast = useToast()
 const subscription = computed(() => subData.value?.data)
 const hasActiveSubscription = computed(() => subscription.value?.status === 'active')
 
-const TIER_MAP = Object.freeze({
-  free: { label: 'Free', icon: 'i-lucide-circle-user', color: 'neutral' as const, desc: 'Upgrade to unlock more models & features' },
-  pro: { label: 'Pro', icon: 'i-lucide-crown', color: 'primary' as const, desc: '600 credits/month included' },
-  business: { label: 'Business', icon: 'i-lucide-gem', color: 'info' as const, desc: '1,800 credits/month included' }
-})
+const TIER_DESC: Record<string, string> = {
+  free: 'Upgrade to unlock more models & features',
+  pro: '600 credits/month included',
+  business: '1,800 credits/month included'
+}
 
-type TierKey = keyof typeof TIER_MAP
-const plan = computed(() => TIER_MAP[props.tier as TierKey] ?? TIER_MAP.free)
+const plan = computed(() => ({
+  ...getTier(props.tier),
+  desc: TIER_DESC[props.tier] ?? TIER_DESC.free
+}))
 
 const renewalDate = computed(() => {
   if (!subscription.value?.current_period_end) return null
@@ -30,17 +33,16 @@ const renewalDate = computed(() => {
   })
 })
 
-const STATUS_MAP = Object.freeze({
-  active: { label: 'Active', color: 'success' as const },
-  past_due: { label: 'Past Due', color: 'warning' as const },
-  canceled: { label: 'Canceled', color: 'error' as const },
-  trialing: { label: 'Trial', color: 'info' as const }
-})
+const STATUS_MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error' | 'info' }> = {
+  active: { label: 'Active', color: 'success' },
+  past_due: { label: 'Past Due', color: 'warning' },
+  canceled: { label: 'Canceled', color: 'error' },
+  trialing: { label: 'Trial', color: 'info' }
+}
 
-type StatusKey = keyof typeof STATUS_MAP
 const statusBadge = computed(() => {
-  const s = subscription.value?.status as StatusKey
-  return STATUS_MAP[s] ?? null
+  const status = subscription.value?.status
+  return status ? STATUS_MAP[status] ?? null : null
 })
 
 function handleManage() {

@@ -9,12 +9,12 @@ definePageMeta({ middleware: 'auth' })
 const unreadOnly = ref(false)
 
 const { data: unreadData } = useUnreadCountQuery()
-const markAllRead = useMarkAllReadMutation()
+const { mutateAsync: markAllReadAsync, isPending: isMarkingAllRead } = useMarkAllReadMutation()
 
 const unreadCount = computed(() => unreadData.value?.data?.count ?? 0)
 
 async function onMarkAllRead() {
-  await markAllRead.mutateAsync()
+  await markAllReadAsync()
 }
 </script>
 
@@ -68,7 +68,7 @@ async function onMarkAllRead() {
               color="neutral"
               variant="ghost"
               size="sm"
-              :loading="markAllRead.isPending.value"
+              :loading="isMarkingAllRead"
               @click="onMarkAllRead"
             >
               Mark all read

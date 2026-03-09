@@ -7,13 +7,19 @@ import {
   NOTIFICATION_EVENT_ICON_CLASSES
 } from '~/utils/constants'
 
-defineProps<{
+const props = defineProps<{
   notification: NotificationOut
 }>()
 
 const emit = defineEmits<{
   markRead: [id: string]
 }>()
+
+function handleClick() {
+  if (!props.notification.is_read) {
+    emit('markRead', props.notification.id)
+  }
+}
 </script>
 
 <template>
@@ -24,7 +30,7 @@ const emit = defineEmits<{
         ? 'bg-primary-50/40 dark:bg-primary-950/15 cursor-pointer hover:bg-primary-50/70 dark:hover:bg-primary-950/25'
         : 'hover:bg-muted/30'
     ]"
-    @click="!notification.is_read && emit('markRead', notification.id)"
+    @click="handleClick"
   >
     <!-- Event icon -->
     <div

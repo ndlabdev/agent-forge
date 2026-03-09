@@ -5,6 +5,7 @@ const props = defineProps<{
   statusCounts: StatusCounts | undefined
   totalRuns: number
   loading: boolean
+  error: boolean
 }>()
 
 const STATUS_CONFIG: Record<string, { label: string, icon: string, color: string }> = {
@@ -51,6 +52,19 @@ const entries = computed(() => {
           :key="i"
           class="h-8 rounded-lg"
         />
+      </div>
+
+      <div
+        v-else-if="error"
+        class="py-6 text-center"
+      >
+        <UIcon
+          name="i-lucide-alert-triangle"
+          class="size-8 text-red-400 mx-auto mb-3"
+        />
+        <p class="text-sm text-muted">
+          Failed to load status data
+        </p>
       </div>
 
       <div

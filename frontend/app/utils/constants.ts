@@ -122,6 +122,20 @@ export const CRON_LABELS: Record<string, string> = {
   '0 9 * * 1': 'Every Monday at 9:00 AM',
 }
 
+// ── Tiers ────────────────────────────────────────────────────
+
+export const TIER_MAP = Object.freeze({
+  free: { label: 'Free', icon: 'i-lucide-circle-user', color: 'neutral' as const },
+  pro: { label: 'Pro', icon: 'i-lucide-crown', color: 'primary' as const },
+  business: { label: 'Business', icon: 'i-lucide-gem', color: 'info' as const }
+})
+
+export type TierKey = keyof typeof TIER_MAP
+
+export function getTier(key: string) {
+  return TIER_MAP[key as TierKey] ?? TIER_MAP.free
+}
+
 // ── Notifications ────────────────────────────────────────────
 
 export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {

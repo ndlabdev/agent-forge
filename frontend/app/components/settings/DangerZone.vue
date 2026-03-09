@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const emit = defineEmits<{
-  'delete-account': []
+  deleteAccount: []
 }>()
 </script>
 
@@ -15,7 +15,7 @@ const emit = defineEmits<{
           <div class="flex items-center justify-center size-9 rounded-lg bg-red-100 dark:bg-red-950/40 shrink-0">
             <UIcon
               name="i-lucide-trash-2"
-              class="size-[18px] text-red-500 dark:text-red-400"
+              class="size-4.5 text-red-500 dark:text-red-400"
             />
           </div>
           <div>
@@ -32,7 +32,7 @@ const emit = defineEmits<{
           color="error"
           variant="soft"
           size="xs"
-          @click="emit('delete-account')"
+          @click="emit('deleteAccount')"
         />
       </div>
     </div>

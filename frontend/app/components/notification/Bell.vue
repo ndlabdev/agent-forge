@@ -1,35 +1,45 @@
 <script setup lang="ts">
-import { NOTIFICATION_EVENT_COLORS, NOTIFICATION_EVENT_LABELS } from '~/utils/constants'
+import {
+  NOTIFICATION_EVENT_COLORS,
+  NOTIFICATION_EVENT_LABELS,
+  NOTIFICATION_EVENT_ICONS,
+  NOTIFICATION_EVENT_ICON_CLASSES
+} from '~/utils/constants'
 import {
   useNotificationsQuery,
   useUnreadCountQuery,
   useMarkReadMutation,
-  useMarkAllReadMutation,
+  useMarkAllReadMutation
 } from '~/queries/useNotifications'
 
 const open = ref(false)
 
 const { data: unreadData } = useUnreadCountQuery()
-const { data: listData, isLoading, refetch } = useNotificationsQuery()
-const markRead = useMarkReadMutation()
-const markAllRead = useMarkAllReadMutation()
-
-watch(open, (val) => {
-  if (val) refetch()
-})
+const { data: listData, isLoading } = useNotificationsQuery()
+const { mutateAsync: markReadAsync } = useMarkReadMutation()
+const { mutateAsync: markAllReadAsync } = useMarkAllReadMutation()
 
 const unreadCount = computed(() => unreadData.value?.data?.count ?? 0)
 const notifications = computed(() => listData.value?.pages[0]?.data ?? [])
 const total = computed(() => listData.value?.pages[0]?.meta?.total ?? 0)
 
+const toast = useToast()
+
 async function onMarkRead(id: string) {
-  await markRead.mutateAsync(id)
+  try {
+    await markReadAsync(id)
+  } catch (err) {
+    toast.add({ title: 'Failed to mark as read', description: getErrorMessage(err), color: 'error' })
+  }
 }
 
 async function onMarkAllRead() {
-  await markAllRead.mutateAsync()
+  try {
+    await markAllReadAsync()
+  } catch (err) {
+    toast.add({ title: 'Failed to mark all as read', description: getErrorMessage(err), color: 'error' })
+  }
 }
-
 </script>
 
 <template>
@@ -87,36 +97,52 @@ async function onMarkAllRead() {
           <div
             v-for="n in notifications"
             :key="n.id"
-            class="px-4 py-3 hover:bg-elevated/50 cursor-pointer transition-colors"
-            :class="{ 'bg-primary-50/50 dark:bg-primary-950/20': !n.is_read }"
-            @click="!n.is_read && onMarkRead(n.id)"
+            class="px-4 py-3 transition-colors"
+            :class="!n.is_read
+              ? 'bg-primary-50/50 dark:bg-primary-950/20 cursor-pointer hover:bg-primary-50/70 dark:hover:bg-primary-950/30'
+              : 'hover:bg-muted/30'
+            "
+            @click="!n.is_read ? onMarkRead(n.id) : undefined"
           >
-            <div class="flex items-start gap-2">
-              <UBadge
-                :color="NOTIFICATION_EVENT_COLORS[n.event] ?? 'neutral'"
-                variant="subtle"
-                size="xs"
+            <div class="flex items-start gap-2.5">
+              <div
+                class="flex items-center justify-center size-7 rounded-md shrink-0 mt-0.5"
+                :class="NOTIFICATION_EVENT_ICON_CLASSES[n.event] ?? 'text-muted bg-muted/50'"
               >
-                {{ NOTIFICATION_EVENT_LABELS[n.event] ?? n.event }}
-              </UBadge>
-              <span class="text-xs text-muted ml-auto whitespace-nowrap">
-                {{ formatTimeAgo(n.created_at) }}
-              </span>
+                <UIcon
+                  :name="NOTIFICATION_EVENT_ICONS[n.event] ?? 'i-lucide-bell'"
+                  class="size-3.5"
+                />
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-2">
+                  <UBadge
+                    :color="NOTIFICATION_EVENT_COLORS[n.event] ?? 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ NOTIFICATION_EVENT_LABELS[n.event] ?? n.event }}
+                  </UBadge>
+                  <span class="text-xs text-muted ml-auto whitespace-nowrap">
+                    {{ formatTimeAgo(n.created_at) }}
+                  </span>
+                </div>
+                <p class="text-sm font-medium mt-1 truncate">
+                  {{ n.title }}
+                </p>
+                <p class="text-xs text-muted truncate">
+                  {{ n.body }}
+                </p>
+                <NuxtLink
+                  v-if="n.run_id"
+                  :to="`/runs/${n.run_id}`"
+                  class="text-xs text-primary mt-1 inline-block"
+                  @click.stop="open = false"
+                >
+                  View run
+                </NuxtLink>
+              </div>
             </div>
-            <p class="text-sm font-medium mt-1 truncate">
-              {{ n.title }}
-            </p>
-            <p class="text-xs text-muted truncate">
-              {{ n.body }}
-            </p>
-            <NuxtLink
-              v-if="n.run_id"
-              :to="`/runs/${n.run_id}`"
-              class="text-xs text-primary mt-1 inline-block"
-              @click.stop="open = false"
-            >
-              View run
-            </NuxtLink>
           </div>
         </div>
 

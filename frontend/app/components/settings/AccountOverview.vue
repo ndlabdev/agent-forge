@@ -1,19 +1,13 @@
 <script setup lang="ts">
 import type { UserOut } from '~/types/user'
+import { getTier } from '~/utils/constants'
 
 const props = defineProps<{
   user: UserOut
   credits: number
 }>()
 
-const TIER_MAP = Object.freeze({
-  free: { label: 'Free', color: 'neutral' as const },
-  pro: { label: 'Pro', color: 'primary' as const },
-  business: { label: 'Business', color: 'info' as const }
-})
-
-type TierKey = keyof typeof TIER_MAP
-const tier = computed(() => TIER_MAP[(props.user.tier as TierKey) ?? 'free'] ?? TIER_MAP.free)
+const tier = computed(() => getTier(props.user.tier))
 
 const memberSince = computed(() =>
   new Date(props.user.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })

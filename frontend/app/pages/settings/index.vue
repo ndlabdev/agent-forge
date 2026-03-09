@@ -1,11 +1,9 @@
 <script setup lang="ts">
 import { useUserQuery } from '~/queries/useUser'
-import { useCreditsQuery } from '~/queries/useCredits'
 
 definePageMeta({ middleware: 'auth' })
 
 const { data: userData, isLoading } = useUserQuery()
-const { data: credits } = useCreditsQuery()
 const user = computed(() => userData.value?.data)
 
 const lastLogin = computed(() => {
@@ -16,7 +14,6 @@ const lastLogin = computed(() => {
 })
 
 // ── Modals ───────────────────────────────────────────────────
-const showProfileModal = ref(false)
 const showPasswordModal = ref(false)
 const showRevokeModal = ref(false)
 const showDeleteModal = ref(false)
@@ -36,14 +33,6 @@ const showDeleteModal = ref(false)
       <div class="max-w-2xl space-y-8">
         <!-- Skeleton -->
         <template v-if="isLoading">
-          <div class="flex items-center gap-4">
-            <USkeleton class="size-16 rounded-full" />
-            <div class="flex-1 space-y-2">
-              <USkeleton class="h-5 w-40 rounded-md" />
-              <USkeleton class="h-4 w-56 rounded-md" />
-            </div>
-          </div>
-          <USkeleton class="h-px w-full" />
           <div class="space-y-2">
             <USkeleton
               v-for="i in 5"
@@ -54,16 +43,6 @@ const showDeleteModal = ref(false)
         </template>
 
         <template v-else-if="user">
-          <SettingsProfileHeader
-            :user="user"
-            @edit="showProfileModal = true"
-          />
-
-          <SettingsAccountOverview
-            :user="user"
-            :credits="credits ?? 0"
-          />
-
           <SettingsNavGroups />
 
           <SettingsSecuritySection
@@ -80,7 +59,6 @@ const showDeleteModal = ref(false)
       </div>
 
       <!-- Lazy-loaded modals for code-splitting -->
-      <LazySettingsEditProfileModal v-model:open="showProfileModal" />
       <LazySettingsChangePasswordModal v-model:open="showPasswordModal" />
       <LazySettingsRevokeSessionsModal v-model:open="showRevokeModal" />
       <LazySettingsDeleteAccountModal

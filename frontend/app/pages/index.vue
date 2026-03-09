@@ -10,9 +10,9 @@ definePageMeta({ middleware: 'auth' })
 const { data: userData } = useUserQuery()
 const user = computed(() => userData.value?.data)
 const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
-const { data: runsData, isLoading: runsLoading } = useRunsQuery()
+const { data: runsData, isLoading: runsLoading, isError: runsError } = useRunsQuery()
 const { data: credits } = useCreditsQuery()
-const { data: analyticsData, isLoading: analyticsLoading } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
+const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
 
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
@@ -91,6 +91,7 @@ const stats = computed(() => [
             <DashboardActivityChart
               :daily-runs="analyticsOverview?.daily_runs ?? []"
               :loading="analyticsLoading"
+              :error="analyticsError"
             />
           </div>
 
@@ -99,6 +100,7 @@ const stats = computed(() => [
               :status-counts="analyticsOverview?.status_counts"
               :total-runs="analyticsOverview?.total_runs ?? 0"
               :loading="analyticsLoading"
+              :error="analyticsError"
             />
           </div>
         </div>
@@ -108,6 +110,7 @@ const stats = computed(() => [
             <DashboardRecentRuns
               :runs="recentRuns"
               :is-loading="runsLoading"
+              :error="runsError"
             />
           </div>
 

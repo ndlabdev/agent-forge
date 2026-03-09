@@ -4,6 +4,7 @@ import type { RunOut } from '~/types/run'
 defineProps<{
   runs: RunOut[]
   isLoading: boolean
+  error: boolean
 }>()
 </script>
 
@@ -30,6 +31,19 @@ defineProps<{
         :key="i"
         class="h-14 rounded-lg"
       />
+    </div>
+
+    <div
+      v-else-if="error"
+      class="p-10 text-center"
+    >
+      <UIcon
+        name="i-lucide-alert-triangle"
+        class="size-8 text-red-400 mx-auto mb-3"
+      />
+      <p class="text-sm text-muted">
+        Failed to load recent runs
+      </p>
     </div>
 
     <div

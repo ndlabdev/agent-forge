@@ -1,6 +1,12 @@
 <script setup lang="ts">
 const SETTING_GROUPS = Object.freeze([
   {
+    title: 'Account',
+    items: [
+      { to: '/settings/profile', label: 'Profile', description: 'View and edit your profile information', icon: 'i-lucide-user' }
+    ]
+  },
+  {
     title: 'Billing',
     items: [
       { to: '/settings/billing', label: 'Plans & Credits', description: 'Manage subscription and purchase credits', icon: 'i-lucide-credit-card' }
@@ -40,7 +46,7 @@ const SETTING_GROUPS = Object.freeze([
         <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 group-hover:bg-primary-50 dark:group-hover:bg-primary-950/40 transition-colors shrink-0">
           <UIcon
             :name="item.icon"
-            class="size-[18px] text-muted group-hover:text-primary transition-colors"
+            class="size-4.5 text-muted group-hover:text-primary transition-colors"
           />
         </div>
         <div class="flex-1 min-w-0">

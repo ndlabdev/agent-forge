@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { UserOut } from '~/types/user'
+import { getTier } from '~/utils/constants'
 
 const props = defineProps<{
   user: UserOut
@@ -9,14 +10,7 @@ const emit = defineEmits<{
   edit: []
 }>()
 
-const TIER_MAP = Object.freeze({
-  free: { label: 'Free', icon: 'i-lucide-circle-user', color: 'neutral' as const },
-  pro: { label: 'Pro', icon: 'i-lucide-crown', color: 'primary' as const },
-  business: { label: 'Business', icon: 'i-lucide-gem', color: 'info' as const }
-})
-
-type TierKey = keyof typeof TIER_MAP
-const tier = computed(() => TIER_MAP[(props.user.tier as TierKey) ?? 'free'] ?? TIER_MAP.free)
+const tier = computed(() => getTier(props.user.tier))
 </script>
 
 <template>
@@ -29,7 +23,7 @@ const tier = computed(() => TIER_MAP[(props.user.tier as TierKey) ?? 'free'] ?? 
       />
       <span
         v-if="user.is_verified"
-        class="absolute -bottom-0.5 -right-0.5 flex items-center justify-center size-5.5 rounded-full bg-green-500 ring-2 ring-[var(--ui-bg)]"
+        class="absolute -bottom-0.5 -right-0.5 flex items-center justify-center size-5.5 rounded-full bg-green-500 ring-2 ring-bg"
       >
         <UIcon
           name="i-lucide-check"
