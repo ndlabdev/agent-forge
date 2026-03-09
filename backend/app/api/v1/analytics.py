@@ -22,6 +22,7 @@ from app.schemas.analytics import (
     ModelComparisonData,
     ModelComparisonItem,
     ModelUsageItem,
+    PreviousPeriodComparison,
     RecentErrorItem,
     ScheduledVsManualData,
     StatusCounts,
@@ -43,22 +44,47 @@ router = APIRouter()
 ALLOWED_PERIODS = {7, 30, 90}
 
 
-def _base_filter(user_id: str, since: datetime):
+def _parse_date_range(
+    period: int,
+    start_date: str | None,
+    end_date: str | None,
+) -> tuple[int, datetime, datetime]:
+    """Return (period_days, since, until) from either preset period or custom range."""
+    now = datetime.now(timezone.utc)
+    if start_date and end_date:
+        try:
+            since = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            until = datetime.strptime(end_date, "%Y-%m-%d").replace(
+                hour=23, minute=59, second=59, tzinfo=timezone.utc
+            )
+            days = max((until - since).days + 1, 1)
+            return days, since, until
+        except ValueError:
+            pass
+    if period not in ALLOWED_PERIODS:
+        period = 30
+    return period, now - timedelta(days=period), now
+
+
+def _base_filter(user_id: str, since: datetime, until: datetime | None = None):
     """Common WHERE clause for all analytics queries."""
-    return [Run.user_id == user_id, Run.created_at >= since]
+    filters = [Run.user_id == user_id, Run.created_at >= since]
+    if until:
+        filters.append(Run.created_at <= until)
+    return filters
 
 
 @router.get("/overview", summary="Get analytics overview for a time period", response_model=AnalyticsResponse)
 async def get_analytics_overview(
     period: int = Query(default=30),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if period not in ALLOWED_PERIODS:
-        period = 30
-    since = datetime.now(timezone.utc) - timedelta(days=period)
+    period, since, until = _parse_date_range(period, start_date, end_date)
     user_id = current_user.id
-    filters = _base_filter(user_id, since)
+    filters = _base_filter(user_id, since, until)
 
     # Build all 4 queries upfront — execute sequentially on same session
     # (SQLAlchemy async session is not safe for concurrent use)
@@ -114,21 +140,29 @@ async def get_analytics_overview(
         .limit(5)
     )
 
+    # Previous period comparison query
+    prev_since = since - timedelta(days=period)
+    prev_filters = _base_filter(user_id, prev_since, since)
+    prev_query = select(
+        func.count().label("total_runs"),
+        func.coalesce(func.sum(Run.total_tokens), 0).label("total_tokens"),
+        func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
+        func.coalesce(func.sum(Run.credits_used), 0).label("total_credits_used"),
+        func.count(case((Run.status == "success", 1))).label("success"),
+    ).where(*prev_filters)
+
     # Execute all queries — sequential but minimal overhead (same connection)
     agg = (await db.execute(agg_query)).one()
     model_rows = (await db.execute(model_query)).all()
     daily_rows = (await db.execute(daily_query)).all()
     agents_rows = (await db.execute(agents_query)).all()
+    prev_agg = (await db.execute(prev_query)).one()
 
     # Fill missing days with 0
     daily_map = {str(row.day): row.run_count for row in daily_rows}
-    today = datetime.now(timezone.utc).date()
     daily_runs = [
-        DailyRunItem(
-            date=str(today - timedelta(days=period - 1 - i)),
-            run_count=daily_map.get(str(today - timedelta(days=period - 1 - i)), 0),
-        )
-        for i in range(period)
+        DailyRunItem(date=d, run_count=daily_map.get(d, 0))
+        for d in _fill_daily_dates(period, since)
     ]
 
     overview = AnalyticsOverview(
@@ -159,18 +193,30 @@ async def get_analytics_overview(
             )
             for row in agents_rows
         ],
+        previous=PreviousPeriodComparison(
+            total_runs=prev_agg.total_runs,
+            total_tokens=int(prev_agg.total_tokens),
+            total_cost=float(prev_agg.total_cost),
+            total_credits_used=int(prev_agg.total_credits_used),
+            success_count=prev_agg.success,
+        ),
     )
 
     return {"status": "success", "data": overview}
 
 
-def _validated_period(period: int) -> tuple[int, datetime]:
-    if period not in ALLOWED_PERIODS:
-        period = 30
-    return period, datetime.now(timezone.utc) - timedelta(days=period)
+def _validated_period(
+    period: int,
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> tuple[int, datetime, datetime]:
+    return _parse_date_range(period, start_date, end_date)
 
 
-def _fill_daily_dates(period: int) -> list[str]:
+def _fill_daily_dates(period: int, since: datetime | None = None) -> list[str]:
+    if since:
+        start = since.date()
+        return [str(start + timedelta(days=i)) for i in range(period)]
     today = datetime.now(timezone.utc).date()
     return [str(today - timedelta(days=period - 1 - i)) for i in range(period)]
 
@@ -181,11 +227,13 @@ def _fill_daily_dates(period: int) -> list[str]:
 @router.get("/error-trends", summary="Error trends over time", response_model=ErrorTrendResponse)
 async def get_error_trends(
     period: int = Query(default=30),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    period, since = _validated_period(period)
-    filters = _base_filter(current_user.id, since)
+    period, since, until = _validated_period(period, start_date, end_date)
+    filters = _base_filter(current_user.id, since, until)
 
     daily_query = (
         select(
@@ -208,7 +256,7 @@ async def get_error_trends(
 
     daily_map = {str(r.day): (r.error_count, r.total_count) for r in daily_rows}
     daily = []
-    for d in _fill_daily_dates(period):
+    for d in _fill_daily_dates(period, since):
         err, total = daily_map.get(d, (0, 0))
         daily.append(DailyErrorItem(
             date=d, error_count=err, total_count=total,
@@ -236,11 +284,13 @@ async def get_error_trends(
 @router.get("/cost-trends", summary="Cost and token trends over time", response_model=CostTrendResponse)
 async def get_cost_trends(
     period: int = Query(default=30),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    period, since = _validated_period(period)
-    filters = _base_filter(current_user.id, since)
+    period, since, until = _validated_period(period, start_date, end_date)
+    filters = _base_filter(current_user.id, since, until)
 
     daily_query = (
         select(
@@ -261,7 +311,7 @@ async def get_cost_trends(
     sum_cost = 0.0
     sum_tokens = 0
     sum_runs = 0
-    for d in _fill_daily_dates(period):
+    for d in _fill_daily_dates(period, since):
         r = daily_map.get(d)
         cost = float(r.total_cost) if r else 0.0
         tokens = int(r.total_tokens) if r else 0
@@ -286,11 +336,13 @@ async def get_cost_trends(
 @router.get("/model-comparison", summary="Compare performance across models", response_model=ModelComparisonResponse)
 async def get_model_comparison(
     period: int = Query(default=30),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    period, since = _validated_period(period)
-    filters = _base_filter(current_user.id, since)
+    period, since, until = _validated_period(period, start_date, end_date)
+    filters = _base_filter(current_user.id, since, until)
 
     query = (
         select(
@@ -419,11 +471,13 @@ async def get_agent_analytics(
 @router.get("/scheduled-vs-manual", summary="Compare scheduled vs manual runs", response_model=ScheduledVsManualResponse)
 async def get_scheduled_vs_manual(
     period: int = Query(default=30),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    period, since = _validated_period(period)
-    filters = _base_filter(current_user.id, since)
+    period, since, until = _validated_period(period, start_date, end_date)
+    filters = _base_filter(current_user.id, since, until)
 
     def _trigger_stats(is_scheduled: bool):
         condition = Run.schedule_id.isnot(None) if is_scheduled else Run.schedule_id.is_(None)

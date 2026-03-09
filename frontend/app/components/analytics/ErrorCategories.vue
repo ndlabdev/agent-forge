@@ -6,32 +6,32 @@ const props = defineProps<{
   loading: boolean
 }>()
 
-const CATEGORY_COLORS: Record<string, string> = {
+const CATEGORY_COLORS = Object.freeze<Record<string, string>>({
   timeout: '#fbbf24',
   budget_exceeded: '#f97316',
   step_limit: '#a78bfa',
   rate_limit: '#60a5fa',
   tool_error: '#fb7185',
   other: '#9ca3af'
-}
+})
 
-const CATEGORY_LABELS: Record<string, string> = {
+const CATEGORY_LABELS = Object.freeze<Record<string, string>>({
   timeout: 'Timeout',
   budget_exceeded: 'Budget Exceeded',
   step_limit: 'Step Limit',
   rate_limit: 'Rate Limited',
   tool_error: 'Tool Error',
   other: 'Other'
-}
+})
 
-const CATEGORY_ICONS: Record<string, string> = {
+const CATEGORY_ICONS = Object.freeze<Record<string, string>>({
   timeout: 'i-lucide-clock',
   budget_exceeded: 'i-lucide-wallet',
   step_limit: 'i-lucide-list-ordered',
   rate_limit: 'i-lucide-gauge',
   tool_error: 'i-lucide-wrench',
   other: 'i-lucide-circle-help'
-}
+})
 
 const totalErrors = computed(() => props.categories.reduce((sum, c) => sum + c.count, 0))
 
@@ -45,7 +45,7 @@ const chartCategories = computed(() =>
 </script>
 
 <template>
-  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+  <div class="rounded-xl border border-default bg-default">
     <div class="px-5 pt-5">
       <h3 class="text-sm font-semibold">Error Categories</h3>
       <p class="text-xs text-muted mt-0.5">Breakdown by error type</p>
@@ -57,7 +57,7 @@ const chartCategories = computed(() =>
       </div>
 
       <div v-else-if="categories.length === 0" class="h-[300px] flex flex-col items-center justify-center gap-3">
-        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
+        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
           <UIcon name="i-lucide-shield-check" class="w-6 h-6 text-muted" />
         </div>
         <p class="text-sm text-muted">No errors to categorize</p>
@@ -81,7 +81,7 @@ const chartCategories = computed(() =>
           <div
             v-for="cat in categories"
             :key="cat.category"
-            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-gray-50 dark:bg-gray-800/50"
+            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-muted/30"
           >
             <div
               class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"

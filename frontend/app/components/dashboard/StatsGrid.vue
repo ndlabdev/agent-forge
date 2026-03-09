@@ -6,6 +6,7 @@ interface StatItem {
   value: string | number
   icon: string
   color: StatColor
+  change?: number | null  // percentage change vs previous period
 }
 
 defineProps<{ stats: StatItem[] }>()
@@ -42,6 +43,18 @@ const colorMap: Record<StatColor, { bg: string, text: string }> = {
       </div>
       <p class="text-2xl font-bold mt-2 tabular-nums">
         {{ stat.value }}
+      </p>
+      <p
+        v-if="stat.change != null"
+        class="text-xs mt-1 tabular-nums"
+        :class="stat.change > 0 ? 'text-green-600 dark:text-green-400' : stat.change < 0 ? 'text-red-500 dark:text-red-400' : 'text-muted'"
+      >
+        <UIcon
+          v-if="stat.change !== 0"
+          :name="stat.change > 0 ? 'i-lucide-trending-up' : 'i-lucide-trending-down'"
+          class="size-3 inline-block mr-0.5"
+        />
+        {{ stat.change > 0 ? '+' : '' }}{{ stat.change }}% vs prev
       </p>
     </div>
   </div>

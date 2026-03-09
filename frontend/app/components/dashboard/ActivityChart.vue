@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CurveType } from '@unovis/ts'
 import type { DailyRunItem } from '~/types/analytics'
 
 const props = defineProps<{
@@ -65,7 +66,7 @@ const categories = { runs: { name: 'Runs', color: '#818cf8' } }
         y-grid-line
         :x-num-ticks="7"
         :duration="600"
-        curve-type="monotoneX"
+        :curve-type="CurveType.MonotoneX"
       />
     </div>
   </div>

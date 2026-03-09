@@ -20,12 +20,12 @@ export const queryKeys = {
     all: ['api-keys'] as const
   },
   analytics: {
-    overview: (period: number) => ['analytics', 'overview', period] as const,
-    errorTrend: (period: number) => ['analytics', 'error-trends', period] as const,
-    costTrend: (period: number) => ['analytics', 'cost-trends', period] as const,
-    modelComparison: (period: number) => ['analytics', 'model-comparison', period] as const,
-    agent: (agentId: string, period: number) => ['analytics', 'agent', agentId, period] as const,
-    scheduledVsManual: (period: number) => ['analytics', 'scheduled-vs-manual', period] as const
+    overview: (key: string) => ['analytics', 'overview', key] as const,
+    errorTrend: (key: string) => ['analytics', 'error-trends', key] as const,
+    costTrend: (key: string) => ['analytics', 'cost-trends', key] as const,
+    modelComparison: (key: string) => ['analytics', 'model-comparison', key] as const,
+    agent: (agentId: string, key: string) => ['analytics', 'agent', agentId, key] as const,
+    scheduledVsManual: (key: string) => ['analytics', 'scheduled-vs-manual', key] as const
   },
   memories: {
     byAgent: (agentId: string, page?: number) => page !== undefined

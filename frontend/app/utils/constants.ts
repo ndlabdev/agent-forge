@@ -27,6 +27,28 @@ export const MODEL_LABELS: Record<string, string> = {
   'gemini-2.5-pro': 'Gemini Pro',
 }
 
+export const MODEL_COLORS: Record<string, string> = {
+  'claude-haiku-4-5-20251001': '#34d399',
+  'claude-sonnet-4-6': '#60a5fa',
+  'claude-opus-4-6': '#c084fc',
+  'gpt-4o-mini': '#f97316',
+  'gpt-4o': '#fb923c',
+  'o3': '#f59e0b',
+  'gemini-2.0-flash': '#38bdf8',
+  'gemini-2.5-pro': '#2dd4bf',
+}
+
+export const MODEL_ICONS: Record<string, string> = {
+  'claude-haiku-4-5-20251001': 'i-lucide-zap',
+  'claude-sonnet-4-6': 'i-lucide-brain',
+  'claude-opus-4-6': 'i-lucide-sparkles',
+  'gpt-4o-mini': 'i-lucide-zap',
+  'gpt-4o': 'i-lucide-brain',
+  'o3': 'i-lucide-sparkles',
+  'gemini-2.0-flash': 'i-lucide-zap',
+  'gemini-2.5-pro': 'i-lucide-brain',
+}
+
 export const MODEL_FILTER_OPTIONS = [
   { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
   { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },

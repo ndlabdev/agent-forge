@@ -7,29 +7,29 @@ const props = defineProps<{
   loading: boolean
 }>()
 
-const STATUS_COLORS: Record<string, string> = {
+const STATUS_COLORS = Object.freeze<Record<string, string>>({
   success: '#34d399',
   error: '#f87171',
   timeout: '#fbbf24',
   running: '#60a5fa',
   pending: '#9ca3af'
-}
+})
 
-const STATUS_LABELS: Record<string, string> = {
+const STATUS_LABELS = Object.freeze<Record<string, string>>({
   success: 'Success',
   error: 'Error',
   timeout: 'Timeout',
   running: 'Running',
   pending: 'Pending'
-}
+})
 
-const STATUS_ICONS: Record<string, string> = {
+const STATUS_ICONS = Object.freeze<Record<string, string>>({
   success: 'i-lucide-check-circle',
   error: 'i-lucide-x-circle',
   timeout: 'i-lucide-clock',
   running: 'i-lucide-loader',
   pending: 'i-lucide-circle-dashed'
-}
+})
 
 const statusEntries = computed(() => {
   if (!props.statusCounts) return []
@@ -50,7 +50,7 @@ const chartCategories = computed(() =>
 </script>
 
 <template>
-  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+  <div class="rounded-xl border border-default bg-default">
     <div class="px-5 pt-5">
       <h3 class="text-sm font-semibold">
         Status Distribution
@@ -72,7 +72,7 @@ const chartCategories = computed(() =>
         v-else-if="statusEntries.length === 0"
         class="h-[300px] flex flex-col items-center justify-center gap-3"
       >
-        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
+        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
           <UIcon
             name="i-lucide-pie-chart"
             class="w-6 h-6 text-muted"
@@ -101,7 +101,7 @@ const chartCategories = computed(() =>
           <div
             v-for="entry in statusEntries"
             :key="entry.key"
-            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-gray-50 dark:bg-gray-800/50"
+            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-muted/30"
           >
             <div
               class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"

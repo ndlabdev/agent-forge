@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import type { DailyRunItem, AnalyticsPeriod } from '~/types/analytics'
+import { CurveType } from '@unovis/ts'
+import type { DailyRunItem } from '~/types/analytics'
 
 const props = defineProps<{
   dailyRuns: DailyRunItem[]
   totalRuns: number
-  period: AnalyticsPeriod
+  period: number
   loading: boolean
 }>()
 
@@ -23,7 +24,7 @@ function tooltipTitle(d: Record<string, unknown>): string {
 </script>
 
 <template>
-  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+  <div class="rounded-xl border border-default bg-default">
     <div class="flex items-center justify-between px-5 pt-5">
       <div>
         <h3 class="text-sm font-semibold">
@@ -47,7 +48,7 @@ function tooltipTitle(d: Record<string, unknown>): string {
         v-else-if="totalRuns === 0"
         class="h-[260px] flex flex-col items-center justify-center gap-3"
       >
-        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
+        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
           <UIcon
             name="i-lucide-bar-chart-3"
             class="w-6 h-6 text-muted"
@@ -69,7 +70,7 @@ function tooltipTitle(d: Record<string, unknown>): string {
         y-grid-line
         :x-num-ticks="period === 7 ? 7 : period === 30 ? 8 : 6"
         :duration="600"
-        curve-type="monotoneX"
+        :curve-type="CurveType.MonotoneX"
         :tooltip-title-formatter="tooltipTitle"
       />
     </div>

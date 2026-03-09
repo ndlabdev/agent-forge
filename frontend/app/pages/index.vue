@@ -12,7 +12,7 @@ const user = computed(() => userData.value?.data)
 const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
 const { data: runsData, isLoading: runsLoading } = useRunsQuery()
 const { data: credits } = useCreditsQuery()
-const { data: analyticsData, isLoading: analyticsLoading } = useAnalyticsOverviewQuery(30)
+const { data: analyticsData, isLoading: analyticsLoading } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
 
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])

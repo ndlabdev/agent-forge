@@ -1,22 +1,11 @@
 <script setup lang="ts">
 import type { ModelUsageItem } from '~/types/analytics'
+import { MODEL_COLORS, MODEL_ICONS } from '~/utils/constants'
 
 const props = defineProps<{
   items: ModelUsageItem[]
   loading: boolean
 }>()
-
-const MODEL_COLORS: Record<string, string> = {
-  'claude-haiku-4-5-20251001': '#34d399',
-  'claude-sonnet-4-6': '#60a5fa',
-  'claude-opus-4-6': '#c084fc'
-}
-
-const MODEL_ICONS: Record<string, string> = {
-  'claude-haiku-4-5-20251001': 'i-lucide-zap',
-  'claude-sonnet-4-6': 'i-lucide-brain',
-  'claude-opus-4-6': 'i-lucide-sparkles'
-}
 
 const chartData = computed(() => props.items.map(m => m.run_count))
 const chartCategories = computed(() =>
@@ -29,7 +18,7 @@ const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0
 </script>
 
 <template>
-  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+  <div class="rounded-xl border border-default bg-default">
     <div class="px-5 pt-5">
       <h3 class="text-sm font-semibold">
         Model Usage
@@ -51,7 +40,7 @@ const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0
         v-else-if="items.length === 0"
         class="h-[300px] flex flex-col items-center justify-center gap-3"
       >
-        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
+        <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
           <UIcon
             name="i-lucide-pie-chart"
             class="w-6 h-6 text-muted"
@@ -80,7 +69,7 @@ const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0
           <div
             v-for="item in items"
             :key="item.model"
-            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-gray-50 dark:bg-gray-800/50"
+            class="flex items-center gap-3 rounded-lg px-3 py-2.5 bg-muted/30"
           >
             <div
               class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"

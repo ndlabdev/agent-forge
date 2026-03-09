@@ -26,6 +26,14 @@ class TopAgentItem(BaseModel):
     success_rate: float
 
 
+class PreviousPeriodComparison(BaseModel):
+    total_runs: int
+    total_tokens: int
+    total_cost: float
+    total_credits_used: int
+    success_count: int
+
+
 class AnalyticsOverview(BaseModel):
     period_days: int
     total_runs: int
@@ -37,6 +45,7 @@ class AnalyticsOverview(BaseModel):
     model_usage: list[ModelUsageItem]
     daily_runs: list[DailyRunItem]
     top_agents: list[TopAgentItem]
+    previous: PreviousPeriodComparison | None = None
 
 
 # ── Error Trends ──────────────────────────────────────────────

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CurveType } from '@unovis/ts'
 import type { AnalyticsPeriod } from '~/types/analytics'
 import { useAgentAnalyticsQuery } from '~/queries/useAnalytics'
 
@@ -119,7 +120,7 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
             y-grid-line
             :x-num-ticks="period === 7 ? 7 : 6"
             :duration="600"
-            curve-type="monotoneX"
+            :curve-type="CurveType.MonotoneX"
           />
         </div>
 
@@ -137,7 +138,7 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
               y-grid-line
               :x-num-ticks="period === 7 ? 7 : 5"
               :duration="600"
-              curve-type="monotoneX"
+              :curve-type="CurveType.MonotoneX"
             />
           </div>
 
@@ -154,7 +155,7 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
               y-grid-line
               :x-num-ticks="period === 7 ? 7 : 5"
               :duration="600"
-              curve-type="monotoneX"
+              :curve-type="CurveType.MonotoneX"
             />
           </div>
         </div>

@@ -1,74 +1,164 @@
 <script setup lang="ts">
-import type { AnalyticsPeriod } from '~/types/analytics'
-import {
-  useAnalyticsOverviewQuery,
-  useErrorTrendQuery,
-  useCostTrendQuery,
-  useModelComparisonQuery,
-  useScheduledVsManualQuery
-} from '~/queries/useAnalytics'
+import { CalendarDate, DateFormatter, getLocalTimeZone, today as calToday } from '@internationalized/date'
+import type { AnalyticsFilter, AnalyticsPeriod } from '~/types/analytics'
+import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
 
 definePageMeta({ middleware: 'auth' })
 
-const period = ref<AnalyticsPeriod>(30)
+// ── Filter state ────────────────────────────────────────────
+const presetPeriod = ref<AnalyticsPeriod>(30)
+const customRange = shallowRef<{ start: CalendarDate, end: CalendarDate } | null>(null)
+const isCustom = computed(() => customRange.value !== null)
 
-const { data, isLoading } = useAnalyticsOverviewQuery(period)
-const overview = computed(() => data.value?.data)
-
-const { data: errorData, isLoading: errorLoading } = useErrorTrendQuery(period)
-const errorTrend = computed(() => errorData.value?.data)
-
-const { data: costData, isLoading: costLoading } = useCostTrendQuery(period)
-const costTrend = computed(() => costData.value?.data)
-
-const { data: modelData, isLoading: modelLoading } = useModelComparisonQuery(period)
-const modelComparison = computed(() => modelData.value?.data)
-
-const { data: schedData, isLoading: schedLoading } = useScheduledVsManualQuery(period)
-const schedVsManual = computed(() => schedData.value?.data)
-
-const periodOptions: { label: string, value: AnalyticsPeriod }[] = [
-  { label: '7D', value: 7 },
-  { label: '30D', value: 30 },
-  { label: '90D', value: 90 }
-]
-
-const statCards = computed(() => [
-  {
-    label: 'Total Runs',
-    value: overview.value?.total_runs ?? 0,
-    icon: 'i-lucide-play-circle',
-    iconBg: 'bg-blue-100 dark:bg-blue-900/30',
-    iconColor: 'text-blue-600 dark:text-blue-400'
-  },
-  {
-    label: 'Tokens Used',
-    value: formatNumber(overview.value?.total_tokens ?? 0),
-    icon: 'i-lucide-cpu',
-    iconBg: 'bg-violet-100 dark:bg-violet-900/30',
-    iconColor: 'text-violet-600 dark:text-violet-400'
-  },
-  {
-    label: 'Credits Spent',
-    value: overview.value?.total_credits_used ?? 0,
-    icon: 'i-lucide-coins',
-    iconBg: 'bg-amber-100 dark:bg-amber-900/30',
-    iconColor: 'text-amber-600 dark:text-amber-400'
-  },
-  {
-    label: 'Avg Duration',
-    value: formatDuration(overview.value?.avg_duration_ms ?? null),
-    icon: 'i-lucide-timer',
-    iconBg: 'bg-emerald-100 dark:bg-emerald-900/30',
-    iconColor: 'text-emerald-600 dark:text-emerald-400'
+const filter = computed<AnalyticsFilter>(() => {
+  if (customRange.value) {
+    return {
+      type: 'custom',
+      range: {
+        start: customRange.value.start.toString(),
+        end: customRange.value.end.toString()
+      }
+    }
   }
+  return { type: 'preset', period: presetPeriod.value }
+})
+
+function selectPreset(p: AnalyticsPeriod) {
+  presetPeriod.value = p
+  customRange.value = null
+}
+
+// ── Date range picker ───────────────────────────────────────
+const df = new DateFormatter('en-US', { dateStyle: 'medium' })
+const calendarRange = shallowRef({
+  start: calToday(getLocalTimeZone()).subtract({ days: 29 }),
+  end: calToday(getLocalTimeZone())
+})
+const datePickerOpen = ref(false)
+
+function applyDateRange() {
+  customRange.value = { ...calendarRange.value }
+  datePickerOpen.value = false
+}
+
+const dateRangeLabel = computed(() => {
+  if (!customRange.value) return ''
+  const s = customRange.value.start.toDate(getLocalTimeZone())
+  const e = customRange.value.end.toDate(getLocalTimeZone())
+  return `${df.format(s)} – ${df.format(e)}`
+})
+
+// ── Queries ─────────────────────────────────────────────────
+const queryClient = useQueryClient()
+const { data, isLoading, isFetching } = useAnalyticsOverviewQuery(filter)
+const overview = computed(() => data.value?.data)
+const overviewReady = computed(() => !isLoading.value && !!data.value)
+const hasData = computed(() => !isLoading.value && (overview.value?.total_runs ?? 0) > 0)
+
+function refreshAll() {
+  queryClient.invalidateQueries({ queryKey: ['analytics'] })
+}
+
+// ── Period label ────────────────────────────────────────────
+const periodLabel = computed(() => {
+  if (isCustom.value) return dateRangeLabel.value
+  return `Last ${presetPeriod.value} days`
+})
+
+const periodDays = computed(() => overview.value?.period_days ?? presetPeriod.value)
+
+// ── Comparison helpers ──────────────────────────────────────
+function pctChange(current: number, previous: number): number | null {
+  if (!previous) return current > 0 ? 100 : null
+  return Math.round(((current - previous) / previous) * 100)
+}
+
+// ── Stat cards with comparison ──────────────────────────────
+const periodOptions = Object.freeze([
+  { label: '7D', value: 7 as AnalyticsPeriod },
+  { label: '30D', value: 30 as AnalyticsPeriod },
+  { label: '90D', value: 90 as AnalyticsPeriod }
 ])
+
+const statCards = computed(() => {
+  const prev = overview.value?.previous
+  return [
+    {
+      label: 'Total Runs',
+      value: overview.value?.total_runs ?? 0,
+      icon: 'i-lucide-play-circle',
+      color: 'blue' as const,
+      change: prev ? pctChange(overview.value?.total_runs ?? 0, prev.total_runs) : null
+    },
+    {
+      label: 'Tokens Used',
+      value: formatNumber(overview.value?.total_tokens ?? 0),
+      icon: 'i-lucide-cpu',
+      color: 'violet' as const,
+      change: prev ? pctChange(overview.value?.total_tokens ?? 0, prev.total_tokens) : null
+    },
+    {
+      label: 'Credits Spent',
+      value: overview.value?.total_credits_used ?? 0,
+      icon: 'i-lucide-coins',
+      color: 'amber' as const,
+      change: prev ? pctChange(overview.value?.total_credits_used ?? 0, prev.total_credits_used) : null
+    },
+    {
+      label: 'Avg Duration',
+      value: formatDuration(overview.value?.avg_duration_ms ?? null),
+      icon: 'i-lucide-timer',
+      color: 'green' as const
+    }
+  ]
+})
 
 const successRate = computed(() => {
   if (!overview.value?.total_runs) return null
   const s = overview.value.status_counts?.success ?? 0
   return Math.round((s / overview.value.total_runs) * 100)
 })
+
+const prevSuccessRate = computed(() => {
+  const prev = overview.value?.previous
+  if (!prev?.total_runs) return null
+  return Math.round((prev.success_count / prev.total_runs) * 100)
+})
+
+// ── CSV export ──────────────────────────────────────────────
+function exportCsv() {
+  if (!overview.value) return
+  const o = overview.value
+  const rows = [
+    ['Metric', 'Value'],
+    ['Period (days)', String(o.period_days)],
+    ['Total Runs', String(o.total_runs)],
+    ['Success', String(o.status_counts.success)],
+    ['Error', String(o.status_counts.error)],
+    ['Timeout', String(o.status_counts.timeout)],
+    ['Total Tokens', String(o.total_tokens)],
+    ['Total Cost', String(o.total_cost)],
+    ['Credits Used', String(o.total_credits_used)],
+    ['Avg Duration (ms)', String(o.avg_duration_ms ?? 'N/A')],
+    [],
+    ['Date', 'Runs'],
+    ...o.daily_runs.map(d => [d.date, String(d.run_count)]),
+    [],
+    ['Model', 'Runs'],
+    ...o.model_usage.map(m => [m.model, String(m.run_count)]),
+    [],
+    ['Agent', 'Runs', 'Success Rate'],
+    ...o.top_agents.map(a => [a.agent_name, String(a.run_count), `${Math.round(a.success_rate * 100)}%`])
+  ]
+  const csv = rows.map(r => r.join(',')).join('\n')
+  const blob = new Blob([csv], { type: 'text/csv' })
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `analytics-${periodLabel.value.replace(/\s+/g, '-')}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
 </script>
 
 <template>
@@ -79,63 +169,145 @@ const successRate = computed(() => {
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <div class="flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
-            <button
-              v-for="opt in periodOptions"
-              :key="opt.value"
-              class="px-3 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer"
-              :class="period === opt.value
-                ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
-                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'"
-              @click="period = opt.value"
-            >
-              {{ opt.label }}
-            </button>
+          <div class="flex items-center gap-2">
+            <!-- Period presets -->
+            <div class="flex items-center gap-0.5 rounded-lg border border-default p-0.5">
+              <UButton
+                v-for="opt in periodOptions"
+                :key="opt.value"
+                :label="opt.label"
+                size="xs"
+                :color="!isCustom && presetPeriod === opt.value ? 'primary' : 'neutral'"
+                :variant="!isCustom && presetPeriod === opt.value ? 'soft' : 'ghost'"
+                @click="selectPreset(opt.value)"
+              />
+
+              <!-- Custom date range -->
+              <UPopover v-model:open="datePickerOpen">
+                <UButton
+                  icon="i-lucide-calendar"
+                  size="xs"
+                  :color="isCustom ? 'primary' : 'neutral'"
+                  :variant="isCustom ? 'soft' : 'ghost'"
+                  :label="isCustom ? dateRangeLabel : undefined"
+                />
+
+                <template #content>
+                  <div class="p-3 space-y-3">
+                    <UCalendar
+                      v-model="calendarRange"
+                      range
+                      :number-of-months="2"
+                    />
+                    <div class="flex justify-end gap-2">
+                      <UButton
+                        label="Cancel"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        @click="datePickerOpen = false"
+                      />
+                      <UButton
+                        label="Apply"
+                        size="xs"
+                        @click="applyDateRange"
+                      />
+                    </div>
+                  </div>
+                </template>
+              </UPopover>
+            </div>
+
+            <!-- Actions -->
+            <UButton
+              icon="i-lucide-download"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :disabled="!hasData"
+              @click="exportCsv"
+            />
+            <UButton
+              icon="i-lucide-refresh-cw"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :class="{ 'animate-spin': isFetching }"
+              @click="refreshAll"
+            />
           </div>
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div class="max-w-5xl space-y-6 sm:space-y-8">
-        <!-- Hero Banner -->
-        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-indigo-500 to-purple-600 dark:from-indigo-700 dark:to-purple-800 p-6 sm:p-8">
-          <div class="absolute -top-10 -right-10 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
-          <div class="absolute bottom-0 left-1/3 w-32 h-32 bg-white/5 rounded-full blur-xl" />
+      <!-- Empty state -->
+      <div
+        v-if="!isLoading && !hasData"
+        class="flex flex-col items-center justify-center py-24 gap-4"
+      >
+        <div class="flex items-center justify-center size-16 rounded-2xl bg-muted/50">
+          <UIcon
+            name="i-lucide-bar-chart-3"
+            class="size-8 text-muted"
+          />
+        </div>
+        <div class="text-center">
+          <h2 class="text-lg font-semibold">
+            No analytics data yet
+          </h2>
+          <p class="text-sm text-muted mt-1 max-w-sm">
+            Run your first agent to start seeing analytics data here. Data will appear as your agents complete their tasks.
+          </p>
+        </div>
+        <UButton
+          to="/agents"
+          label="Go to Agents"
+          icon="i-lucide-bot"
+          size="sm"
+        />
+      </div>
 
-          <div class="relative z-10 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <p class="text-sm font-medium text-white/70">
-                Usage Overview
-              </p>
-              <div class="flex items-baseline gap-3 mt-2">
-                <span class="text-4xl sm:text-5xl font-bold text-white tabular-nums">
-                  {{ isLoading ? '\u2014' : overview?.total_runs ?? 0 }}
-                </span>
-                <span class="text-base sm:text-lg text-white/60">total runs</span>
-              </div>
-              <p class="text-sm text-white/50 mt-1">
-                in the last {{ period }} days
-              </p>
+      <!-- Analytics content -->
+      <div
+        v-else
+        class="space-y-6"
+      >
+        <!-- Overview header -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 class="text-xl font-semibold">
+              Usage Overview
+            </h1>
+            <p class="text-sm text-muted mt-0.5">
+              {{ periodLabel }} performance
+            </p>
+          </div>
+          <div
+            v-if="!isLoading && successRate !== null"
+            class="flex items-center gap-2 rounded-lg border border-default bg-default px-4 py-2.5"
+          >
+            <div class="flex items-center justify-center size-8 rounded-lg bg-green-100 dark:bg-green-900/30">
+              <UIcon
+                name="i-lucide-trending-up"
+                class="size-4 text-green-600 dark:text-green-400"
+              />
             </div>
-            <div
-              v-if="!isLoading && successRate !== null"
-              class="flex items-center gap-3 bg-white/10 backdrop-blur-sm rounded-xl px-4 py-3"
-            >
-              <div class="flex items-center justify-center w-10 h-10 rounded-lg bg-white/20">
-                <UIcon
-                  name="i-lucide-trending-up"
-                  class="w-5 h-5 text-white"
-                />
-              </div>
-              <div>
-                <p class="text-2xl font-bold text-white tabular-nums">
-                  {{ successRate }}%
-                </p>
-                <p class="text-xs text-white/60">
-                  success rate
-                </p>
-              </div>
+            <div>
+              <p class="text-lg font-bold tabular-nums">
+                {{ successRate }}%
+              </p>
+              <p class="text-xs text-muted">
+                success rate
+                <template v-if="prevSuccessRate !== null">
+                  <span
+                    class="ml-1"
+                    :class="successRate! >= prevSuccessRate ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'"
+                  >
+                    ({{ successRate! >= prevSuccessRate ? '+' : '' }}{{ successRate! - prevSuccessRate }}%)
+                  </span>
+                </template>
+              </p>
             </div>
           </div>
         </div>
@@ -148,7 +320,7 @@ const successRate = computed(() => {
           <USkeleton
             v-for="i in 4"
             :key="i"
-            class="h-20 rounded-xl"
+            class="h-24 rounded-xl"
           />
         </div>
         <DashboardStatsGrid
@@ -160,11 +332,11 @@ const successRate = computed(() => {
         <AnalyticsRunsPerDay
           :daily-runs="overview?.daily_runs ?? []"
           :total-runs="overview?.total_runs ?? 0"
-          :period="period"
+          :period="periodDays"
           :loading="isLoading"
         />
 
-        <!-- Two Column: Model Usage + Status -->
+        <!-- Model Usage + Status Distribution -->
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
           <AnalyticsModelUsage
             :items="overview?.model_usage ?? []"
@@ -183,59 +355,26 @@ const successRate = computed(() => {
           :loading="isLoading"
         />
 
-        <!-- Error Analysis -->
-        <div class="pt-2">
-          <h2 class="text-base font-semibold mb-4">Error Analysis</h2>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-            <AnalyticsErrorTrend
-              :daily="errorTrend?.daily ?? []"
-              :period="period"
-              :loading="errorLoading"
-            />
-            <AnalyticsErrorCategories
-              :categories="errorTrend?.categories ?? []"
-              :loading="errorLoading"
-            />
-          </div>
-        </div>
+        <!-- Below-fold sections (each owns its query, deferred until overview loads) -->
+        <LazyAnalyticsErrorAnalysis
+          :filter="filter"
+          :enabled="overviewReady"
+        />
 
-        <!-- Cost & Tokens -->
-        <div class="pt-2">
-          <h2 class="text-base font-semibold mb-4">Cost & Tokens</h2>
-          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-            <AnalyticsCostTrend
-              :daily="costTrend?.daily ?? []"
-              :total-cost="costTrend?.total_cost ?? 0"
-              :period="period"
-              :loading="costLoading"
-            />
-            <AnalyticsTokenTrend
-              :daily="costTrend?.daily ?? []"
-              :total-tokens="costTrend?.total_tokens ?? 0"
-              :period="period"
-              :loading="costLoading"
-            />
-          </div>
-        </div>
+        <LazyAnalyticsCostTokens
+          :filter="filter"
+          :enabled="overviewReady"
+        />
 
-        <!-- Model Performance -->
-        <div class="pt-2">
-          <h2 class="text-base font-semibold mb-4">Model Performance</h2>
-          <AnalyticsModelComparison
-            :models="modelComparison?.models ?? []"
-            :loading="modelLoading"
-          />
-        </div>
+        <LazyAnalyticsModelComparison
+          :filter="filter"
+          :enabled="overviewReady"
+        />
 
-        <!-- Scheduled vs Manual -->
-        <div v-if="schedVsManual && (schedVsManual.scheduled.run_count > 0 || schedVsManual.manual.run_count > 0)" class="pt-2">
-          <h2 class="text-base font-semibold mb-4">Scheduled vs Manual</h2>
-          <AnalyticsScheduledVsManual
-            :scheduled="schedVsManual.scheduled"
-            :manual="schedVsManual.manual"
-            :loading="schedLoading"
-          />
-        </div>
+        <LazyAnalyticsScheduledVsManual
+          :filter="filter"
+          :enabled="overviewReady"
+        />
       </div>
     </template>
   </UDashboardPanel>

@@ -23,6 +23,14 @@ export interface TopAgentItem {
   success_rate: number
 }
 
+export interface PreviousPeriodComparison {
+  total_runs: number
+  total_tokens: number
+  total_cost: number
+  total_credits_used: number
+  success_count: number
+}
+
 export interface AnalyticsOverview {
   period_days: number
   total_runs: number
@@ -34,9 +42,19 @@ export interface AnalyticsOverview {
   model_usage: ModelUsageItem[]
   daily_runs: DailyRunItem[]
   top_agents: TopAgentItem[]
+  previous: PreviousPeriodComparison | null
 }
 
 export type AnalyticsPeriod = 7 | 30 | 90
+
+export interface AnalyticsDateRange {
+  start: string  // YYYY-MM-DD
+  end: string    // YYYY-MM-DD
+}
+
+export type AnalyticsFilter =
+  | { type: 'preset'; period: AnalyticsPeriod }
+  | { type: 'custom'; range: AnalyticsDateRange }
 
 // ── Error Trends ──────────────────────────────────────────────
 
