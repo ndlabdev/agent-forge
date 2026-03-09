@@ -97,7 +97,21 @@ const searchGroups = computed(() => [{
       </template>
 
       <template #footer="{ collapsed }">
-        <UserMenu :collapsed="collapsed" />
+        <div
+          class="flex items-center gap-1"
+          :class="collapsed ? 'flex-col py-1' : 'px-2 py-1.5'"
+        >
+          <UColorModeButton
+            size="sm"
+            variant="ghost"
+            color="neutral"
+          />
+          <UserMenu
+            :collapsed="collapsed"
+            class="min-w-0"
+            :class="collapsed ? '' : 'flex-1'"
+          />
+        </div>
       </template>
     </UDashboardSidebar>
 

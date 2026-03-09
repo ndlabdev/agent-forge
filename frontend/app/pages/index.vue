@@ -76,11 +76,6 @@ const stats = computed(() => [
         <template #right>
           <BillingCreditBalance compact />
           <NotificationBell />
-          <UColorModeButton
-            size="sm"
-            variant="ghost"
-            color="neutral"
-          />
         </template>
       </UDashboardNavbar>
     </template>

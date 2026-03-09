@@ -5,6 +5,8 @@ export interface UserOut {
   tier: string
   credits: number
   is_verified: boolean
+  oauth_provider: string | null
+  last_login_at: string | null
   created_at: string
 }
 
@@ -15,4 +17,9 @@ export interface UserUpdate {
 export interface ChangePasswordRequest {
   current_password: string
   new_password: string
+}
+
+export interface DeleteAccountRequest {
+  password?: string
+  confirmation: string
 }

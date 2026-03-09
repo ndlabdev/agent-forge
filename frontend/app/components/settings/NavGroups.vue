@@ -1,0 +1,61 @@
+<script setup lang="ts">
+const SETTING_GROUPS = Object.freeze([
+  {
+    title: 'Billing',
+    items: [
+      { to: '/settings/billing', label: 'Plans & Credits', description: 'Manage subscription and purchase credits', icon: 'i-lucide-credit-card' }
+    ]
+  },
+  {
+    title: 'Developer',
+    items: [
+      { to: '/settings/api-keys', label: 'API Keys', description: 'Bring your own LLM provider keys', icon: 'i-lucide-key-round' }
+    ]
+  },
+  {
+    title: 'Notifications',
+    items: [
+      { to: '/notifications', label: 'Notifications', description: 'View and manage your notifications', icon: 'i-lucide-bell' }
+    ]
+  }
+])
+</script>
+
+<template>
+  <div
+    v-for="group in SETTING_GROUPS"
+    :key="group.title"
+    class="space-y-2"
+  >
+    <h2 class="text-xs font-semibold uppercase tracking-wider text-muted px-1">
+      {{ group.title }}
+    </h2>
+    <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
+      <NuxtLink
+        v-for="item in group.items"
+        :key="item.to"
+        :to="item.to"
+        class="group flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/50"
+      >
+        <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 group-hover:bg-primary-50 dark:group-hover:bg-primary-950/40 transition-colors shrink-0">
+          <UIcon
+            :name="item.icon"
+            class="size-[18px] text-muted group-hover:text-primary transition-colors"
+          />
+        </div>
+        <div class="flex-1 min-w-0">
+          <p class="text-sm font-medium">
+            {{ item.label }}
+          </p>
+          <p class="text-xs text-muted mt-0.5 hidden sm:block">
+            {{ item.description }}
+          </p>
+        </div>
+        <UIcon
+          name="i-lucide-chevron-right"
+          class="size-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5"
+        />
+      </NuxtLink>
+    </div>
+  </div>
+</template>

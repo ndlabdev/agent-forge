@@ -12,6 +12,11 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str | None = Field(None, description="Required for password-based accounts")
+    confirmation: str = Field(..., pattern=r"^DELETE$", description="Must be 'DELETE'")
+
+
 class UserOut(BaseModel):
     id: str
     email: EmailStr
@@ -21,6 +26,7 @@ class UserOut(BaseModel):
     is_verified: bool
     oauth_provider: str | None = None
     avatar_url: str | None = None
+    last_login_at: datetime | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

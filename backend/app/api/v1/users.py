@@ -1,7 +1,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -13,10 +13,15 @@ from app.core.rate_limit import change_password_rate_limit
 from app.core.redis_client import revoke_refresh_token
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
+from app.models.notification import Notification
+from app.models.notification_setting import NotificationSetting
 from app.models.run import Run
 from app.models.user import User
+from app.models.user_api_key import UserApiKey
+from app.models.workflow import Workflow
+from app.models.workflow_run import WorkflowRun
 from app.schemas.responses import MessageResponse, QuotasResponse, UserResponse
-from app.schemas.user import ChangePasswordRequest, UserOut, UserUpdate
+from app.schemas.user import ChangePasswordRequest, DeleteAccountRequest, UserOut, UserUpdate
 from app.utils.security import hash_password, verify_password
 
 router = APIRouter()
@@ -126,3 +131,51 @@ async def get_quotas(
             },
         },
     }
+
+
+@router.post("/me/revoke-sessions", summary="Revoke all active sessions", response_model=MessageResponse)
+async def revoke_all_sessions(
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    await revoke_refresh_token(str(current_user.id))
+    logger.info("sessions_revoked user=%s", current_user.id)
+    return {"status": "success", "message": "All sessions have been revoked. Please log in again."}
+
+
+@router.delete("/me", summary="Permanently delete account", response_model=MessageResponse)
+async def delete_account(
+    body: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # Verify password for password-based accounts
+    if current_user.password_hash:
+        if not body.password:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "PASSWORD_REQUIRED", "message": "Password is required to delete account"},
+            )
+        if not verify_password(body.password, current_user.password_hash):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_PASSWORD", "message": "Password is incorrect"},
+            )
+
+    user_id = str(current_user.id)
+
+    # Delete data without CASCADE (runs, workflows, workflow_runs, notifications)
+    await db.execute(delete(WorkflowRun).where(WorkflowRun.user_id == user_id))
+    await db.execute(delete(Workflow).where(Workflow.user_id == user_id))
+    await db.execute(delete(Run).where(Run.user_id == user_id))
+    await db.execute(delete(Notification).where(Notification.user_id == user_id))
+    await db.execute(delete(NotificationSetting).where(NotificationSetting.user_id == user_id))
+
+    # Delete user (CASCADE handles: agents, schedules, api_keys, credit_transactions, etc.)
+    await db.delete(current_user)
+    await db.commit()
+
+    # Revoke tokens
+    await revoke_refresh_token(user_id)
+
+    logger.info("account_deleted user=%s email=%s", user_id, current_user.email)
+    return {"status": "success", "message": "Account permanently deleted"}

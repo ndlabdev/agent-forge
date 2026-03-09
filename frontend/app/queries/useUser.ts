@@ -1,4 +1,4 @@
-import type { UserOut, UserUpdate, ChangePasswordRequest } from '~/types/user'
+import type { UserOut, UserUpdate, ChangePasswordRequest, DeleteAccountRequest } from '~/types/user'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -31,5 +31,37 @@ export function useChangePasswordMutation() {
   return useMutation({
     mutationFn: (data: ChangePasswordRequest) =>
       api<MessageResponse>('/users/me/change-password', { method: 'POST', body: data })
+  })
+}
+
+export function useRevokeSessionsMutation() {
+  const { api } = useApi()
+  const accessToken = useState<string | null>('access-token', () => null)
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<MessageResponse>('/users/me/revoke-sessions', { method: 'POST' }),
+    onSuccess: () => {
+      accessToken.value = null
+      queryClient.clear()
+      navigateTo('/login')
+    }
+  })
+}
+
+export function useDeleteAccountMutation() {
+  const { api } = useApi()
+  const accessToken = useState<string | null>('access-token', () => null)
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: DeleteAccountRequest) =>
+      api<MessageResponse>('/users/me', { method: 'DELETE', body: data }),
+    onSuccess: () => {
+      accessToken.value = null
+      queryClient.clear()
+      navigateTo('/login')
+    }
   })
 }
