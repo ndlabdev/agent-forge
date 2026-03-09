@@ -37,7 +37,8 @@ export const queryKeys = {
     byAgent: (agentId: string, page?: number) => ['schedules', agentId, ...(page !== undefined ? [page] : [])] as const
   },
   billing: {
-    transactions: (page: number) => ['billing', 'transactions', page] as const
+    transactions: (page: number) => ['billing', 'transactions', page] as const,
+    subscription: ['billing', 'subscription'] as const
   },
   notifications: {
     all: ['notifications'] as const,

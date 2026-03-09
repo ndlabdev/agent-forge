@@ -1,4 +1,4 @@
-import type { TransactionsResponse, CheckoutResponse } from '~/types/billing'
+import type { TransactionsResponse, CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
 export function useCheckoutMutation() {
@@ -10,6 +10,39 @@ export function useCheckoutMutation() {
         method: 'POST',
         body: { pack }
       })
+  })
+}
+
+export function useSubscribeMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (plan: 'pro' | 'business') =>
+      api<CheckoutResponse>('/billing/subscribe', {
+        method: 'POST',
+        body: { plan }
+      })
+  })
+}
+
+export function usePortalMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: () =>
+      api<PortalResponse>('/billing/portal', {
+        method: 'POST'
+      })
+  })
+}
+
+export function useSubscriptionQuery() {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.billing.subscription,
+    queryFn: () => api<SubscriptionResponse>('/billing/subscription'),
+    staleTime: 60_000
   })
 }
 

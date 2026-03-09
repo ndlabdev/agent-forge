@@ -6,32 +6,36 @@ defineProps<{
 }>()
 
 const { data: balance, refetch, isFetching } = useCreditsQuery()
+
+function handleRefresh() {
+  void refetch()
+}
 </script>
 
 <template>
   <NuxtLink
     v-if="compact"
     to="/settings/billing"
-    class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200/60 dark:border-amber-800/40 transition-colors hover:bg-amber-100 dark:hover:bg-amber-900/30"
+    class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 transition-colors hover:bg-amber-100 dark:hover:bg-amber-950/50"
   >
     <UIcon
       name="i-lucide-coins"
-      class="w-3.5 h-3.5 text-amber-500"
+      class="size-3.5 text-amber-500"
     />
     <span class="text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-400">
-      {{ balance ?? 0 }}
+      {{ formatNumber(balance ?? 0) }}
     </span>
   </NuxtLink>
 
   <NuxtLink
     v-else
     to="/settings/billing"
-    class="group flex items-center gap-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-3 transition-all hover:shadow-md hover:border-amber-300 dark:hover:border-amber-700"
+    class="group flex items-center gap-3 rounded-xl border border-default bg-default p-3 transition-all hover:shadow-md hover:border-amber-300 dark:hover:border-amber-700"
   >
-    <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-amber-100 dark:bg-amber-900/30 shrink-0">
+    <div class="flex items-center justify-center size-9 rounded-lg bg-amber-100 dark:bg-amber-950/40 shrink-0">
       <UIcon
         name="i-lucide-coins"
-        class="w-4.5 h-4.5 text-amber-600 dark:text-amber-400"
+        class="size-4.5 text-amber-600 dark:text-amber-400"
       />
     </div>
     <div class="flex-1 min-w-0">
@@ -39,7 +43,7 @@ const { data: balance, refetch, isFetching } = useCreditsQuery()
         Credits
       </p>
       <p class="text-sm font-bold tabular-nums mt-0.5 leading-none">
-        {{ balance ?? 0 }}
+        {{ formatNumber(balance ?? 0) }}
       </p>
     </div>
     <UTooltip
@@ -53,7 +57,7 @@ const { data: balance, refetch, isFetching } = useCreditsQuery()
         variant="ghost"
         :loading="isFetching"
         aria-label="Refresh credits"
-        @click.prevent="() => refetch()"
+        @click.prevent="handleRefresh"
       />
     </UTooltip>
   </NuxtLink>

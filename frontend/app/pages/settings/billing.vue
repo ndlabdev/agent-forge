@@ -2,18 +2,21 @@
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserQuery } from '~/queries/useUser'
 import { useCheckoutMutation } from '~/queries/useBilling'
+import { queryKeys } from '~/queries/keys'
 
 definePageMeta({ middleware: 'auth' })
 
-const { data: credits, refetch, isFetching } = useCreditsQuery()
-const { data: userData } = useUserQuery()
+const { refetch } = useCreditsQuery()
+const { data: userData, isLoading } = useUserQuery()
 const tier = computed(() => userData.value?.data?.tier ?? 'free')
 const toast = useToast()
 const route = useRoute()
+const queryClient = useQueryClient()
 
-// Handle checkout callback
 onMounted(() => {
   const checkout = route.query.checkout as string | undefined
+  const subscription = route.query.subscription as string | undefined
+
   if (checkout === 'success') {
     toast.add({ title: 'Payment successful!', description: 'Credits have been added to your account.', color: 'success' })
     refetch()
@@ -21,10 +24,17 @@ onMounted(() => {
   } else if (checkout === 'cancel') {
     toast.add({ title: 'Checkout cancelled', description: 'No charges were made.', color: 'neutral' })
     navigateTo('/settings/billing', { replace: true })
+  } else if (subscription === 'success') {
+    toast.add({ title: 'Subscription activated!', description: 'Your plan has been upgraded.', color: 'success' })
+    queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
+    queryClient.invalidateQueries({ queryKey: queryKeys.billing.subscription })
+    navigateTo('/settings/billing', { replace: true })
+  } else if (subscription === 'cancel') {
+    toast.add({ title: 'Subscription cancelled', description: 'No changes were made.', color: 'neutral' })
+    navigateTo('/settings/billing', { replace: true })
   }
 })
 
-// Checkout
 const { mutate: checkout, isPending: isCheckingOut } = useCheckoutMutation()
 const checkingOutPack = ref<string | null>(null)
 
@@ -37,8 +47,7 @@ function buyPack(pack: string) {
       }
     },
     onError: (err: unknown) => {
-      const msg = getErrorMessage(err, 'Please try again.')
-      toast.add({ title: 'Checkout failed', description: msg, color: 'error' })
+      toast.add({ title: 'Checkout failed', description: getErrorMessage(err, 'Please try again.'), color: 'error' })
       checkingOutPack.value = null
     }
   })
@@ -48,7 +57,7 @@ function buyPack(pack: string) {
 <template>
   <UDashboardPanel id="billing">
     <template #header>
-      <UDashboardNavbar title="Billing">
+      <UDashboardNavbar title="Plans & Billing">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -67,68 +76,48 @@ function buyPack(pack: string) {
     </template>
 
     <template #body>
-      <div class="max-w-3xl space-y-6 sm:space-y-8">
-        <!-- Balance Hero -->
-        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-amber-500 to-orange-600 dark:from-amber-600 dark:to-orange-700 p-6 sm:p-8">
-          <div class="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
-          <div class="absolute bottom-0 left-1/3 w-32 h-32 bg-white/5 rounded-full blur-xl" />
-
-          <div class="relative z-10">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div>
-                <p class="text-sm font-medium text-white/70">
-                  Available Balance
-                </p>
-                <div class="flex items-baseline gap-2 mt-2">
-                  <span class="text-4xl sm:text-5xl font-bold text-white tabular-nums">
-                    {{ credits ?? 0 }}
-                  </span>
-                  <span class="text-base sm:text-lg text-white/60">credits</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-2">
-                <button
-                  class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-white/20 text-white hover:bg-white/30 transition-colors cursor-pointer"
-                  :disabled="isFetching"
-                  @click="() => refetch()"
-                >
-                  <UIcon
-                    name="i-lucide-refresh-cw"
-                    class="w-4 h-4"
-                    :class="isFetching ? 'animate-spin' : ''"
-                  />
-                </button>
-                <button
-                  class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/90 text-amber-700 font-semibold text-sm hover:bg-white transition-colors cursor-pointer"
-                  :disabled="isCheckingOut"
-                  @click="buyPack('500')"
-                >
-                  <UIcon
-                    name="i-lucide-plus"
-                    class="w-4 h-4"
-                  />
-                  Buy Credits
-                </button>
-              </div>
-            </div>
+      <div class="max-w-5xl space-y-6">
+        <!-- Skeleton -->
+        <template v-if="isLoading">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <USkeleton class="h-28 rounded-xl" />
+            <USkeleton class="h-28 rounded-xl" />
           </div>
-        </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <USkeleton
+              v-for="i in 3"
+              :key="i"
+              class="h-40 rounded-xl"
+            />
+          </div>
+        </template>
 
-        <!-- Credit Packs -->
-        <BillingCreditPacks
-          :checking-out="isCheckingOut"
-          :checking-out-pack="checkingOutPack"
-          @buy="buyPack"
-        />
+        <template v-else>
+          <!-- Overview -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <BillingBalanceCard />
+            <BillingCurrentPlan :tier="tier" />
+          </div>
 
-        <!-- Credit Pricing per Model -->
-        <BillingModelPricing />
+          <!-- Credit Packs -->
+          <BillingCreditPacks
+            :checking-out="isCheckingOut"
+            :checking-out-pack="checkingOutPack"
+            @buy="buyPack"
+          />
 
-        <!-- Plans -->
-        <BillingPlans :current-tier="tier" />
+          <!-- Plans -->
+          <BillingPlans :current-tier="tier" />
 
-        <!-- Transaction History -->
-        <BillingTransactionHistory />
+          <!-- Model Pricing -->
+          <BillingModelPricing />
+
+          <!-- Transactions -->
+          <BillingTransactionHistory />
+
+          <!-- FAQ -->
+          <BillingFAQ />
+        </template>
       </div>
     </template>
   </UDashboardPanel>

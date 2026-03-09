@@ -1,137 +1,224 @@
 <script setup lang="ts">
+import { useSubscribeMutation } from '~/queries/useBilling'
+
 const props = defineProps<{
   currentTier: string
 }>()
 
+const { mutate: subscribe, isPending } = useSubscribeMutation()
+const subscribingPlan = ref<string | null>(null)
+const toast = useToast()
+
+const PLAN_KEYS = ['free', 'pro', 'business'] as const
+type PlanKey = typeof PLAN_KEYS[number]
+
 const plans = computed(() => [
   {
+    key: 'free' as PlanKey,
     name: 'Free',
+    desc: 'For getting started',
     price: '$0',
     period: 'forever',
-    badge: props.currentTier === 'free',
+    icon: 'i-lucide-circle-user',
+    isCurrent: props.currentTier === 'free',
     highlight: false,
     features: [
-      { text: '100 credits to start', included: true },
-      { text: 'Haiku 4.5 model', included: true },
-      { text: '3 concurrent runs', included: true },
-      { text: 'Web Search & Scrape tools', included: true },
-      { text: 'Community support', included: true },
-      { text: 'Sonnet & Opus models', included: false },
-      { text: 'Auto model routing', included: false },
-      { text: 'API access', included: false }
-    ],
-    color: 'border-gray-200 dark:border-gray-800'
+      '100 credits to start',
+      'Haiku 4.5 model',
+      '3 concurrent runs',
+      'Web Search & Scrape tools',
+      'Community support'
+    ]
   },
   {
+    key: 'pro' as PlanKey,
     name: 'Pro',
+    desc: 'For power users',
     price: '$24',
-    period: '/month',
-    badge: props.currentTier === 'pro',
+    period: '/mo',
+    icon: 'i-lucide-crown',
+    isCurrent: props.currentTier === 'pro',
     highlight: true,
     features: [
-      { text: '600 credits/month included', included: true },
-      { text: 'Haiku 4.5 + Sonnet 4.6 models', included: true },
-      { text: '10 concurrent runs', included: true },
-      { text: 'All 5 tools included', included: true },
-      { text: 'Smart auto model routing', included: true },
-      { text: 'Priority queue processing', included: true },
-      { text: 'Email support', included: true },
-      { text: 'Opus model & API access', included: false }
-    ],
-    color: 'border-blue-200 dark:border-blue-800'
+      'Everything in Free, plus:',
+      '600 credits/month included',
+      'Haiku + Sonnet 4.6 models',
+      '10 concurrent runs',
+      'All 5 tools included',
+      'Smart auto model routing',
+      'Priority queue',
+      'Email support'
+    ]
   },
   {
+    key: 'business' as PlanKey,
     name: 'Business',
+    desc: 'For teams & scale',
     price: '$59',
-    period: '/month',
-    badge: props.currentTier === 'business',
+    period: '/mo',
+    icon: 'i-lucide-gem',
+    isCurrent: props.currentTier === 'business',
     highlight: false,
     features: [
-      { text: '1,800 credits/month included', included: true },
-      { text: 'All models including Opus 4.6', included: true },
-      { text: 'Unlimited concurrent runs', included: true },
-      { text: 'All tools + custom HTTP requests', included: true },
-      { text: 'Smart auto model routing', included: true },
-      { text: 'Priority queue + dedicated workers', included: true },
-      { text: 'REST API access with API keys', included: true },
-      { text: 'Priority support + onboarding', included: true }
-    ],
-    color: 'border-violet-200 dark:border-violet-800'
+      'Everything in Pro, plus:',
+      '1,800 credits/month included',
+      'All models incl. Opus 4.6',
+      'Unlimited concurrent runs',
+      'Custom HTTP requests',
+      'Dedicated workers',
+      'REST API + API keys',
+      'Priority support'
+    ]
   }
 ])
+
+function getButtonLabel(key: PlanKey) {
+  if (key === props.currentTier) return 'Current Plan'
+  if (key === 'free') return 'Free Tier'
+  const currentIdx = PLAN_KEYS.indexOf(props.currentTier as PlanKey)
+  const planIdx = PLAN_KEYS.indexOf(key)
+  return planIdx > currentIdx ? `Upgrade to ${key === 'pro' ? 'Pro' : 'Business'}` : 'Switch Plan'
+}
+
+function handleSubscribe(key: PlanKey) {
+  if (key === 'free' || key === props.currentTier) return
+  subscribingPlan.value = key
+  subscribe(key, {
+    onSuccess: (res) => {
+      if (res.data?.url) {
+        window.location.href = res.data.url
+      }
+    },
+    onError: (err: unknown) => {
+      toast.add({ title: 'Subscription failed', description: getErrorMessage(err, 'Please try again.'), color: 'error' })
+      subscribingPlan.value = null
+    }
+  })
+}
 </script>
 
 <template>
-  <div>
-    <h2 class="text-base font-semibold mb-3 sm:mb-4">
-      Choose Your Plan
-    </h2>
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
+  <section class="space-y-4">
+    <div class="px-1">
+      <h2 class="text-sm font-semibold">
+        Plans
+      </h2>
+      <p class="text-xs text-muted mt-0.5">
+        Choose the plan that fits your workflow
+      </p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
       <div
         v-for="plan in plans"
-        :key="plan.name"
-        class="relative flex flex-col rounded-xl border-2 bg-white dark:bg-gray-900 p-5 sm:p-6 transition-shadow hover:shadow-md"
+        :key="plan.key"
+        class="relative flex flex-col rounded-xl border bg-default overflow-hidden transition-all"
         :class="[
-          plan.highlight ? 'border-primary-500 dark:border-primary-400 shadow-md' : plan.badge ? 'border-primary-500/50 dark:border-primary-500/30 shadow-sm' : plan.color
+          plan.highlight
+            ? 'border-primary shadow-md shadow-primary/10 dark:shadow-primary/5'
+            : plan.isCurrent
+              ? 'border-primary/30'
+              : 'border-default hover:border-primary/20'
         ]"
       >
-        <!-- Badges -->
-        <span
-          v-if="plan.badge"
-          class="absolute -top-2.5 left-4 px-2.5 py-0.5 text-xs font-semibold bg-primary-500 text-white rounded-full"
-        >
-          Current
-        </span>
-        <span
-          v-if="plan.highlight && !plan.badge"
-          class="absolute -top-2.5 left-4 px-2.5 py-0.5 text-xs font-semibold bg-primary-500 text-white rounded-full"
-        >
-          Popular
-        </span>
+        <!-- Highlight accent -->
+        <div
+          v-if="plan.highlight"
+          class="h-1 bg-linear-to-r from-primary-400 to-primary-600"
+        />
 
-        <!-- Plan name + price -->
-        <div class="mb-4">
-          <p class="text-lg font-bold">
-            {{ plan.name }}
-          </p>
-          <div class="flex items-baseline gap-1 mt-2">
-            <span class="text-3xl font-bold tabular-nums">{{ plan.price }}</span>
-            <span class="text-sm text-muted">{{ plan.period }}</span>
+        <div class="flex flex-col flex-1 p-5">
+          <!-- Header row -->
+          <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+              <div
+                class="flex items-center justify-center size-7 rounded-md shrink-0"
+                :class="plan.highlight ? 'bg-primary/10' : 'bg-muted/50'"
+              >
+                <UIcon
+                  :name="plan.icon"
+                  class="size-3.5"
+                  :class="plan.highlight ? 'text-primary' : 'text-muted'"
+                />
+              </div>
+              <h3 class="text-sm font-bold">
+                {{ plan.name }}
+              </h3>
+            </div>
+            <UBadge
+              v-if="plan.isCurrent"
+              color="success"
+              variant="subtle"
+              size="xs"
+            >
+              Current
+            </UBadge>
+            <UBadge
+              v-else-if="plan.highlight"
+              color="primary"
+              variant="subtle"
+              size="xs"
+            >
+              Popular
+            </UBadge>
           </div>
-        </div>
 
-        <USeparator class="mb-4" />
+          <!-- Description -->
+          <p class="text-xs text-muted">
+            {{ plan.desc }}
+          </p>
 
-        <!-- Features -->
-        <ul class="space-y-2.5 flex-1">
-          <li
-            v-for="feature in plan.features"
-            :key="feature.text"
-            class="flex items-start gap-2 text-sm"
-            :class="feature.included ? '' : 'text-muted/50'"
+          <!-- Price -->
+          <div class="flex items-baseline gap-0.5 mt-4 mb-5">
+            <span class="text-3xl font-extrabold tabular-nums tracking-tight">{{ plan.price }}</span>
+            <span class="text-xs text-muted font-medium">{{ plan.period }}</span>
+          </div>
+
+          <!-- Divider -->
+          <div class="h-px bg-default mb-4" />
+
+          <!-- Features -->
+          <ul class="space-y-2 flex-1">
+            <li
+              v-for="(feature, i) in plan.features"
+              :key="feature"
+              class="flex items-start gap-2"
+            >
+              <UIcon
+                v-if="i === 0 && plan.key !== 'free'"
+                name="i-lucide-arrow-up-right"
+                class="size-3.5 text-primary shrink-0 mt-0.5"
+              />
+              <UIcon
+                v-else
+                name="i-lucide-check"
+                class="size-3.5 shrink-0 mt-0.5"
+                :class="plan.highlight ? 'text-primary' : 'text-emerald-500 dark:text-emerald-400'"
+              />
+              <span
+                class="text-xs leading-relaxed"
+                :class="i === 0 && plan.key !== 'free' ? 'font-medium text-primary' : 'text-muted'"
+              >
+                {{ feature }}
+              </span>
+            </li>
+          </ul>
+
+          <!-- CTA -->
+          <UButton
+            block
+            class="mt-5"
+            :color="plan.highlight && !plan.isCurrent ? 'primary' : 'neutral'"
+            :variant="plan.isCurrent ? 'outline' : plan.highlight ? 'solid' : 'soft'"
+            size="sm"
+            :disabled="plan.isCurrent || plan.key === 'free' || (isPending && subscribingPlan !== plan.key)"
+            :loading="isPending && subscribingPlan === plan.key"
+            @click="handleSubscribe(plan.key)"
           >
-            <UIcon
-              :name="feature.included ? 'i-lucide-check' : 'i-lucide-x'"
-              class="w-4 h-4 shrink-0 mt-0.5"
-              :class="feature.included ? 'text-primary-500' : 'text-gray-300 dark:text-gray-600'"
-            />
-            <span :class="feature.included ? 'text-muted' : 'line-through'">
-              {{ feature.text }}
-            </span>
-          </li>
-        </ul>
-
-        <!-- CTA -->
-        <button
-          disabled
-          class="mt-5 w-full py-2.5 rounded-lg text-sm font-semibold text-center transition-colors cursor-not-allowed"
-          :class="plan.highlight
-            ? 'bg-primary-500 text-white opacity-60'
-            : 'bg-gray-100 dark:bg-gray-800 text-muted opacity-60'"
-        >
-          {{ plan.badge ? 'Current Plan' : 'Coming Soon' }}
-        </button>
+            {{ isPending && subscribingPlan === plan.key ? 'Redirecting...' : getButtonLabel(plan.key) }}
+          </UButton>
+        </div>
       </div>
     </div>
-  </div>
+  </section>
 </template>
