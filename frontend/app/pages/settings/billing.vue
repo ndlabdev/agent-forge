@@ -2,7 +2,7 @@
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserQuery } from '~/queries/useUser'
 import { useCheckoutMutation } from '~/queries/useBilling'
-import { useCurrentOrgQuery } from '~/queries/useOrg'
+import { useCurrentOrgQuery, useOrgCheckoutMutation } from '~/queries/useOrg'
 import { queryKeys } from '~/queries/keys'
 
 definePageMeta({ middleware: 'auth' })
@@ -11,7 +11,7 @@ const { refetch } = useCreditsQuery()
 const { data: userData, isLoading } = useUserQuery()
 const tier = computed(() => userData.value?.data?.tier ?? 'free')
 const { data: orgData } = useCurrentOrgQuery()
-const org = computed(() => orgData.value?.data)
+const org = computed(() => orgData.value?.data ?? null)
 const isOrgOwner = computed(() => org.value && org.value.owner_id === userData.value?.data?.id)
 const toast = useToast()
 const route = useRoute()
@@ -39,22 +39,48 @@ onMounted(() => {
   }
 })
 
-const { mutate: checkout, isPending: isCheckingOut } = useCheckoutMutation()
-const checkingOutPack = ref<string | null>(null)
+// Personal checkout
+const { mutate: personalCheckout, isPending: isPersonalCheckingOut } = useCheckoutMutation()
+const personalCheckingOutPack = ref<string | null>(null)
+
+// Org checkout
+const { mutate: orgCheckout, isPending: isOrgCheckingOut } = useOrgCheckoutMutation()
+const orgCheckingOutPack = ref<string | null>(null)
+
+// Active target
+const creditTarget = ref('personal')
+
+const isCheckingOut = computed(() =>
+  creditTarget.value === 'organization' ? isOrgCheckingOut.value : isPersonalCheckingOut.value
+)
+const checkingOutPack = computed(() =>
+  creditTarget.value === 'organization' ? orgCheckingOutPack.value : personalCheckingOutPack.value
+)
 
 function buyPack(pack: string) {
-  checkingOutPack.value = pack
-  checkout(pack, {
-    onSuccess: (res) => {
-      if (res.data?.url) {
-        window.location.href = res.data.url
+  if (creditTarget.value === 'organization') {
+    orgCheckingOutPack.value = pack
+    orgCheckout(pack, {
+      onSuccess: (res) => {
+        if (res.data?.url) window.location.href = res.data.url
+      },
+      onError: (err: unknown) => {
+        toast.add({ title: 'Checkout failed', description: getErrorMessage(err, 'Please try again.'), color: 'error' })
+        orgCheckingOutPack.value = null
       }
-    },
-    onError: (err: unknown) => {
-      toast.add({ title: 'Checkout failed', description: getErrorMessage(err, 'Please try again.'), color: 'error' })
-      checkingOutPack.value = null
-    }
-  })
+    })
+  } else {
+    personalCheckingOutPack.value = pack
+    personalCheckout(pack, {
+      onSuccess: (res) => {
+        if (res.data?.url) window.location.href = res.data.url
+      },
+      onError: (err: unknown) => {
+        toast.add({ title: 'Checkout failed', description: getErrorMessage(err, 'Please try again.'), color: 'error' })
+        personalCheckingOutPack.value = null
+      }
+    })
+  }
 }
 </script>
 
@@ -103,21 +129,18 @@ function buyPack(pack: string) {
             <BillingCurrentPlan :tier="tier" />
           </div>
 
-          <!-- Org Billing (owner only) -->
-          <BillingOrgSection
-            v-if="isOrgOwner && org"
-            :org="org"
-          />
-
-          <!-- Credit Packs -->
-          <BillingCreditPacks
-            :checking-out="isCheckingOut"
-            :checking-out-pack="checkingOutPack"
-            @buy="buyPack"
-          />
-
           <!-- Plans -->
           <BillingPlans :current-tier="tier" />
+
+          <!-- Buy Credits (unified personal + org) -->
+          <BillingCreditPacks
+            v-model:target="creditTarget"
+            :checking-out="isCheckingOut"
+            :checking-out-pack="checkingOutPack"
+            :org="org"
+            :is-org-owner="!!isOrgOwner"
+            @buy="buyPack"
+          />
 
           <!-- Model Pricing -->
           <BillingModelPricing />

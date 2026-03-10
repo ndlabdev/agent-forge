@@ -1,12 +1,35 @@
 <script setup lang="ts">
-defineProps<{
+import type { OrgOut } from '~/types/org'
+
+const props = defineProps<{
   checkingOut: boolean
   checkingOutPack: string | null
+  org?: OrgOut | null
+  isOrgOwner?: boolean
 }>()
+
+const activeTarget = defineModel<string>('target', { default: 'personal' })
 
 const emit = defineEmits<{
   buy: [pack: string]
 }>()
+
+const showOrgTab = computed(() => props.isOrgOwner && props.org)
+const isOrgTarget = computed(() => activeTarget.value === 'organization' && showOrgTab.value)
+
+const tabs = computed(() => {
+  const items = [{ label: 'Personal', value: 'personal' }]
+  if (showOrgTab.value) {
+    items.push({ label: props.org?.name ?? 'Organization', value: 'organization' })
+  }
+  return items
+})
+
+function getButtonLabel(packKey: string, packPrice: number) {
+  if (props.checkingOut && props.checkingOutPack === packKey) return 'Redirecting...'
+  if (isOrgTarget.value) return `Buy for ${props.org?.name ?? 'Org'} — $${packPrice}`
+  return `Buy for $${packPrice}`
+}
 
 const CREDIT_PACKS = Object.freeze([
   {
@@ -48,12 +71,38 @@ const CREDIT_PACKS = Object.freeze([
 
 <template>
   <section class="space-y-4">
-    <div class="px-1">
-      <h2 class="text-sm font-semibold">
-        Buy Credits
-      </h2>
-      <p class="text-xs text-muted mt-0.5">
-        One-time purchase — credits never expire
+    <div class="flex items-center justify-between px-1">
+      <div>
+        <h2 class="text-sm font-semibold">
+          {{ isOrgTarget ? `Buy Credits for ${org?.name}` : 'Buy Credits' }}
+        </h2>
+        <p class="text-xs text-muted mt-0.5">
+          {{ isOrgTarget ? 'Credits will be shared across all organization members' : 'One-time purchase — credits never expire' }}
+        </p>
+      </div>
+
+      <!-- Personal / Organization toggle -->
+      <UTabs
+        v-if="showOrgTab"
+        v-model="activeTarget"
+        :items="tabs"
+        size="xs"
+        variant="pill"
+      />
+    </div>
+
+    <!-- Org context banner -->
+    <div
+      v-if="showOrgTab && activeTarget === 'organization' && org"
+      class="flex items-center gap-3 rounded-lg border border-indigo-200 dark:border-indigo-800/40 bg-indigo-50/50 dark:bg-indigo-950/20 px-4 py-2.5"
+    >
+      <UIcon
+        name="i-lucide-building-2"
+        class="size-4 text-indigo-500 shrink-0"
+      />
+      <p class="text-xs text-muted">
+        Credits will be added to <span class="font-semibold text-default">{{ org.name }}</span>
+        <span class="ml-1.5 tabular-nums">({{ org.credits }} credits)</span>
       </p>
     </div>
 
@@ -160,7 +209,7 @@ const CREDIT_PACKS = Object.freeze([
             :disabled="checkingOut && checkingOutPack !== pack.key"
             @click="emit('buy', pack.key)"
           >
-            {{ checkingOut && checkingOutPack === pack.key ? 'Redirecting...' : `Buy for $${pack.price}` }}
+            {{ getButtonLabel(pack.key, pack.price) }}
           </UButton>
         </div>
       </div>
