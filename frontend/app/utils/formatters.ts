@@ -46,3 +46,28 @@ export function formatCost(n: number): string {
 export function formatPercentage(rate: number): string {
   return `${Math.round(rate * 100)}%`
 }
+
+export function formatDateTimeShort(dateStr: string): string {
+  return new Date(dateStr).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+export function formatDateTimeFull(dateStr: string): string {
+  return new Date(dateStr).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+export function formatUserAgent(ua: string | null): string | null {
+  if (!ua) return null
+  const match = ua.match(/(Chrome|Firefox|Safari|Edge|Opera)\/[\d.]+/)
+  return match ? match[0] : ua.slice(0, 50)
+}

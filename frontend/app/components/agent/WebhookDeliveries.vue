@@ -1,20 +1,12 @@
 <script setup lang="ts">
 import { useWebhookDeliveriesQuery } from '~/queries/useWebhooks'
+import { formatDateTimeShort } from '~/utils/formatters'
 
 const props = defineProps<{ agentId: string }>()
 
 const { data, isLoading } = useWebhookDeliveriesQuery(() => props.agentId)
 const deliveries = computed(() => data.value?.data ?? [])
 const total = computed(() => data.value?.meta?.total ?? 0)
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
 </script>
 
 <template>
@@ -81,7 +73,7 @@ function formatDate(dateStr: string) {
           </div>
           <div class="flex items-center gap-1.5 mt-0.5">
             <span class="text-xs text-muted">
-              {{ formatDate(d.created_at) }}
+              {{ formatDateTimeShort(d.created_at) }}
             </span>
             <template v-if="d.error_message">
               <span class="text-xs text-muted">&middot;</span>

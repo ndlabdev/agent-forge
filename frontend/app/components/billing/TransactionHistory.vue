@@ -2,6 +2,7 @@
 import type { TableColumn } from '@nuxt/ui'
 import type { Transaction } from '~/types/billing'
 import { useTransactionsQuery } from '~/queries/useBilling'
+import { formatDateTimeShort } from '~/utils/formatters'
 
 const page = ref(1)
 const { data, isFetching } = useTransactionsQuery(page)
@@ -26,15 +27,6 @@ const columns: TableColumn<Transaction>[] = [
   }
 ]
 
-function formatDate(iso: string | null) {
-  if (!iso) return '—'
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
 </script>
 
 <template>
@@ -56,7 +48,7 @@ function formatDate(iso: string | null) {
       >
         <template #created_at-cell="{ row }">
           <span class="whitespace-nowrap text-muted text-xs">
-            {{ formatDate(row.original.created_at) }}
+            {{ row.original.created_at ? formatDateTimeShort(row.original.created_at) : '—' }}
           </span>
         </template>
 

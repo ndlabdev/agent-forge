@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ApiKey } from '~/types/api-key'
 import { PROVIDER_LABELS } from '~/utils/constants'
+import { formatShortDate } from '~/utils/formatters'
 
 defineProps<{
   apiKey: ApiKey
@@ -10,10 +11,6 @@ defineEmits<{
   toggle: []
   delete: []
 }>()
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-}
 </script>
 
 <template>
@@ -59,7 +56,7 @@ function formatDate(dateStr: string) {
             class="size-3 text-muted"
           />
           <span class="text-xs text-muted">
-            Added {{ formatDate(apiKey.created_at) }}
+            Added {{ formatShortDate(apiKey.created_at) }}
           </span>
           <template v-if="apiKey.last_used_at">
             <span class="text-xs text-muted">&middot;</span>
@@ -68,7 +65,7 @@ function formatDate(dateStr: string) {
               class="size-3 text-muted"
             />
             <span class="text-xs text-muted">
-              Used {{ formatDate(apiKey.last_used_at) }}
+              Used {{ formatShortDate(apiKey.last_used_at) }}
             </span>
           </template>
         </div>

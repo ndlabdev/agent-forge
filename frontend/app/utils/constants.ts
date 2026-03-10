@@ -229,6 +229,29 @@ export const ERROR_CATEGORY_ICONS = Object.freeze<Record<string, string>>({
   other: 'i-lucide-circle-help',
 })
 
+// ── Digest ─────────────────────────────────────────────────
+
+export const DIGEST_OPTIONS = [
+  { label: 'Off', value: 'off', description: 'No email digest', icon: 'i-lucide-bell-off' },
+  { label: 'Daily', value: 'daily', description: 'Every day at 9:00 AM UTC', icon: 'i-lucide-calendar-clock' },
+  { label: 'Weekly', value: 'weekly', description: 'Every Monday at 9:00 AM UTC', icon: 'i-lucide-calendar-range' }
+] as const
+
+// ── Audit Log ──────────────────────────────────────────────
+
+export const AUDIT_ACTION_LABELS: Record<string, { label: string; icon: string; color: string }> = {
+  login: { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500' },
+  register: { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500' },
+  password_changed: { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500' },
+  sessions_revoked: { label: 'Sessions Revoked', icon: 'i-lucide-shield-off', color: 'text-red-500' },
+  account_deleted: { label: 'Account Deleted', icon: 'i-lucide-user-x', color: 'text-red-500' },
+  oauth_login: { label: 'OAuth Login', icon: 'i-lucide-log-in', color: 'text-emerald-500' }
+}
+
+export function getAuditActionInfo(action: string) {
+  return AUDIT_ACTION_LABELS[action] ?? { label: action, icon: 'i-lucide-activity', color: 'text-muted' }
+}
+
 // ── Timezone ────────────────────────────────────────────────
 
 export const TIMEZONE_OPTIONS = [
