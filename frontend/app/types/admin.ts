@@ -14,6 +14,36 @@ export interface AdminUserOut {
   last_login_at: string | null
 }
 
+export type UserSortField = 'email' | 'name' | 'tier' | 'credits' | 'total_agents' | 'total_runs' | 'created_at' | 'last_login_at'
+export type SortOrder = 'asc' | 'desc'
+
+export interface PaginationMeta {
+  page: number
+  limit: number
+  total: number
+  total_pages: number
+}
+
+export interface AdminUserListParams {
+  search?: string
+  tier?: string
+  is_active?: boolean
+  is_admin?: boolean
+  is_verified?: boolean
+  oauth_provider?: string
+  credits_min?: number
+  credits_max?: number
+  created_from?: string
+  created_to?: string
+  last_login_from?: string
+  last_login_to?: string
+  has_login?: boolean
+  sort_by?: UserSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
+}
+
 export interface AdminUserDetail extends AdminUserOut {
   email_notifications: boolean
   email_digest: string

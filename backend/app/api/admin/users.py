@@ -1,5 +1,8 @@
 """Admin user management endpoints."""
 
+import math
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,25 +12,58 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
-from app.schemas.admin import AdminUserDetail, AdminUserOut, AdminUserUpdate
+from app.schemas.admin import (
+    AdminUserDetail,
+    AdminUserOut,
+    AdminUserUpdate,
+    SortOrder,
+    UserSortField,
+)
 from app.services import admin_service, user_service
-from app.utils.pagination import decode_cursor, encode_cursor
 
 router = APIRouter()
+
+# Mapping of sort field enum to SQLAlchemy columns/labels
+SORT_FIELD_MAP = {
+    UserSortField.EMAIL: User.email,
+    UserSortField.NAME: User.name,
+    UserSortField.TIER: User.tier,
+    UserSortField.CREDITS: User.credits,
+    UserSortField.CREATED_AT: User.created_at,
+    UserSortField.LAST_LOGIN_AT: User.last_login_at,
+}
 
 
 @router.get("")
 async def list_users(
-    search: str | None = None,
-    tier: str | None = None,
-    is_active: bool | None = None,
-    cursor: str | None = None,
-    limit: int = Query(20, ge=1, le=100),
+    # ── Search ────────────────────────────────────────────
+    search: str | None = Query(None, max_length=200, description="Search by email or name"),
+    # ── Filters ───────────────────────────────────────────
+    tier: str | None = Query(None, pattern=r"^(free|pro|business)$", description="Filter by tier"),
+    is_active: bool | None = Query(None, description="Filter by active status"),
+    is_admin: bool | None = Query(None, description="Filter by admin status"),
+    is_verified: bool | None = Query(None, description="Filter by verified status"),
+    oauth_provider: str | None = Query(None, description="Filter by OAuth provider (google, github, etc.)"),
+    credits_min: int | None = Query(None, ge=0, description="Minimum credits"),
+    credits_max: int | None = Query(None, ge=0, description="Maximum credits"),
+    created_from: datetime | None = Query(None, description="Created after this date (ISO 8601)"),
+    created_to: datetime | None = Query(None, description="Created before this date (ISO 8601)"),
+    last_login_from: datetime | None = Query(None, description="Last login after this date"),
+    last_login_to: datetime | None = Query(None, description="Last login before this date"),
+    has_login: bool | None = Query(None, description="Filter users who have/haven't logged in"),
+    # ── Sorting ───────────────────────────────────────────
+    sort_by: UserSortField = Query(UserSortField.CREATED_AT, description="Sort field"),
+    sort_order: SortOrder = Query(SortOrder.DESC, description="Sort direction"),
+    # ── Pagination ────────────────────────────────────────
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(20, ge=1, le=100, description="Items per page"),
+    # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """List all users with optional filters."""
-    # Count subqueries
+    """List all users with advanced filtering, sorting, and pagination."""
+
+    # ── Count subqueries ──────────────────────────────────
     agent_count_sq = (
         select(func.count())
         .where(Agent.user_id == User.id)
@@ -45,44 +81,87 @@ async def list_users(
 
     query = select(User, agent_count_sq, run_count_sq)
 
+    # ── Apply filters ─────────────────────────────────────
+    filters = []
+
     if search:
         pattern = f"%{search}%"
-        query = query.where(
-            or_(User.email.ilike(pattern), User.name.ilike(pattern))
-        )
-    if tier:
-        query = query.where(User.tier == tier)
+        filters.append(or_(User.email.ilike(pattern), User.name.ilike(pattern)))
+
+    if tier is not None:
+        filters.append(User.tier == tier)
+
     if is_active is not None:
-        query = query.where(User.is_active == is_active)
+        filters.append(User.is_active == is_active)
 
-    if cursor:
-        cursor_dt, cursor_id = decode_cursor(cursor)
-        query = query.where(
-            or_(
-                User.created_at < cursor_dt,
-                (User.created_at == cursor_dt) & (User.id < cursor_id),
-            )
-        )
+    if is_admin is not None:
+        filters.append(User.is_admin == is_admin)
 
-    # Total count (without cursor)
+    if is_verified is not None:
+        filters.append(User.is_verified == is_verified)
+
+    if oauth_provider is not None:
+        if oauth_provider == "email":
+            filters.append(User.oauth_provider.is_(None))
+        else:
+            filters.append(User.oauth_provider == oauth_provider)
+
+    if credits_min is not None:
+        filters.append(User.credits >= credits_min)
+
+    if credits_max is not None:
+        filters.append(User.credits <= credits_max)
+
+    if created_from is not None:
+        filters.append(User.created_at >= created_from)
+
+    if created_to is not None:
+        filters.append(User.created_at <= created_to)
+
+    if last_login_from is not None:
+        filters.append(User.last_login_at >= last_login_from)
+
+    if last_login_to is not None:
+        filters.append(User.last_login_at <= last_login_to)
+
+    if has_login is not None:
+        if has_login:
+            filters.append(User.last_login_at.isnot(None))
+        else:
+            filters.append(User.last_login_at.is_(None))
+
+    if filters:
+        query = query.where(*filters)
+
+    # ── Total count (with filters applied) ────────────────
     count_query = select(func.count()).select_from(User)
-    if search:
-        pattern = f"%{search}%"
-        count_query = count_query.where(
-            or_(User.email.ilike(pattern), User.name.ilike(pattern))
-        )
-    if tier:
-        count_query = count_query.where(User.tier == tier)
-    if is_active is not None:
-        count_query = count_query.where(User.is_active == is_active)
+    if filters:
+        count_query = count_query.where(*filters)
     total = await db.scalar(count_query) or 0
 
-    query = query.order_by(User.created_at.desc(), User.id.desc()).limit(limit + 1)
+    # ── Sorting ───────────────────────────────────────────
+    # For computed columns (total_agents, total_runs) we sort by the subquery label
+    if sort_by == UserSortField.TOTAL_AGENTS:
+        sort_column = agent_count_sq
+    elif sort_by == UserSortField.TOTAL_RUNS:
+        sort_column = run_count_sq
+    else:
+        sort_column = SORT_FIELD_MAP[sort_by]
+
+    # Handle nulls: nulls last for ASC, nulls last for DESC
+    if sort_order == SortOrder.ASC:
+        order_clause = sort_column.asc().nullslast()
+    else:
+        order_clause = sort_column.desc().nullslast()
+
+    query = query.order_by(order_clause, User.id.desc())
+
+    # ── Offset pagination ─────────────────────────────────
+    offset = (page - 1) * limit
+    query = query.offset(offset).limit(limit)
+
     result = await db.execute(query)
     rows = result.all()
-
-    has_more = len(rows) > limit
-    rows = rows[:limit]
 
     users_out = [
         AdminUserOut(
@@ -103,15 +182,17 @@ async def list_users(
         for row in rows
     ]
 
-    next_cursor = None
-    if has_more and rows:
-        last = rows[-1].User
-        next_cursor = encode_cursor(last.created_at, last.id)
+    total_pages = math.ceil(total / limit) if total > 0 else 1
 
     return {
         "status": "success",
         "data": users_out,
-        "meta": {"next_cursor": next_cursor, "total": total},
+        "meta": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "total_pages": total_pages,
+        },
     }
 
 

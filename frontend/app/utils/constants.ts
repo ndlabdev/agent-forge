@@ -252,6 +252,51 @@ export function getAuditActionInfo(action: string) {
   return AUDIT_ACTION_LABELS[action] ?? { label: action, icon: 'i-lucide-activity', color: 'text-muted' }
 }
 
+// ── Admin ───────────────────────────────────────────────────
+
+export const ADMIN_USER_TIER_OPTIONS = [
+  { label: 'All Tiers', value: undefined },
+  { label: 'Free', value: 'free' },
+  { label: 'Pro', value: 'pro' },
+  { label: 'Business', value: 'business' }
+]
+
+export const ADMIN_USER_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Active', value: 'active' },
+  { label: 'Banned', value: 'banned' }
+]
+
+export const ADMIN_USER_ROLE_OPTIONS = [
+  { label: 'All Roles', value: undefined },
+  { label: 'Admin', value: 'admin' },
+  { label: 'User', value: 'user' }
+]
+
+export const ADMIN_USER_PROVIDER_OPTIONS = [
+  { label: 'All Providers', value: undefined },
+  { label: 'Email', value: 'email' },
+  { label: 'Google', value: 'google' },
+  { label: 'GitHub', value: 'github' }
+]
+
+export const PAGE_SIZE_OPTIONS = [
+  { label: '10 / page', value: 10 },
+  { label: '20 / page', value: 20 },
+  { label: '50 / page', value: 50 },
+  { label: '100 / page', value: 100 }
+]
+
+export const ADMIN_USER_COLUMNS = [
+  { accessorKey: 'user', header: 'User' },
+  { accessorKey: 'tier', header: 'Tier' },
+  { accessorKey: 'credits', header: 'Credits' },
+  { accessorKey: 'activity', header: 'Activity' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'joined', header: 'Joined' },
+  { accessorKey: 'actions', header: '' }
+]
+
 // ── Timezone ────────────────────────────────────────────────
 
 export const TIMEZONE_OPTIONS = [

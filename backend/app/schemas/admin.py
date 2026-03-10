@@ -1,11 +1,32 @@
 """Schemas for admin API endpoints."""
 
 from datetime import datetime
+from enum import Enum
 
 from pydantic import BaseModel, Field
 
 
 # ── User Management ──────────────────────────────────────────
+
+
+class UserSortField(str, Enum):
+    """Sortable fields for admin user list."""
+
+    EMAIL = "email"
+    NAME = "name"
+    TIER = "tier"
+    CREDITS = "credits"
+    TOTAL_AGENTS = "total_agents"
+    TOTAL_RUNS = "total_runs"
+    CREATED_AT = "created_at"
+    LAST_LOGIN_AT = "last_login_at"
+
+
+class SortOrder(str, Enum):
+    """Sort direction."""
+
+    ASC = "asc"
+    DESC = "desc"
 
 
 class AdminUserOut(BaseModel):
@@ -43,6 +64,15 @@ class AdminUserDetail(AdminUserOut):
     email_digest: str
     stripe_customer_id: str | None = None
     subscription_status: str | None = None
+
+
+class PaginationMeta(BaseModel):
+    """Offset-based pagination metadata."""
+
+    page: int
+    limit: int
+    total: int
+    total_pages: int
 
 
 # ── Organization Management ──────────────────────────────────

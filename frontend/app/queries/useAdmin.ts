@@ -1,3 +1,4 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import type {
   AdminOverview,
@@ -5,6 +6,8 @@ import type {
   AdminUserOut,
   AdminUserDetail,
   AdminUserUpdate,
+  AdminUserListParams,
+  PaginationMeta,
   AdminAgentOut,
   AdminRunOut,
   AdminOrgOut,
@@ -39,34 +42,25 @@ export function useAdminGrowthQuery(days: MaybeRefOrGetter<number> = 30) {
 
 // ── Users ────────────────────────────────────────────────────
 
-interface UserListParams {
-  search?: string
-  tier?: string
-  is_active?: boolean
-}
-
 interface UserListResponse {
   status: string
   data: AdminUserOut[]
-  meta: { next_cursor: string | null, total: number }
+  meta: PaginationMeta
 }
 
-export function useAdminUsersQuery(params: MaybeRefOrGetter<UserListParams> = {}) {
+export function useAdminUsersQuery(params: MaybeRefOrGetter<AdminUserListParams> = {}) {
   const { api } = useApi()
 
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: computed(() => queryKeys.admin.users(toValue(params))),
-    queryFn: ({ pageParam }) =>
+    queryFn: () =>
       api<UserListResponse>('/admin/users', {
         params: {
-          ...toValue(params),
-          ...(pageParam ? { cursor: pageParam } : {}),
-          limit: 20
+          ...toValue(params)
         }
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 30_000
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
   })
 }
 
