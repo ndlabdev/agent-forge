@@ -28,6 +28,8 @@ const webhook = computed(() => data.value?.data)
         :webhook="webhook"
         :agent-id="agentId"
       />
+
+      <AgentWebhookDeliveries :agent-id="agentId" />
     </template>
   </div>
 </template>

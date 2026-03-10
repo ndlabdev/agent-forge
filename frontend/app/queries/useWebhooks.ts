@@ -1,4 +1,5 @@
 import type { WebhookResponse, WebhookUpdate, WebhookTestResult } from '~/types/webhook'
+import type { WebhookDelivery } from '~/types/webhook-delivery'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -57,5 +58,22 @@ export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
         `/agents/${toValue(agentId)}/webhooks/test`,
         { method: 'POST' }
       ),
+  })
+}
+
+interface WebhookDeliveryListResponse {
+  status: string
+  data: WebhookDelivery[]
+  meta: { total: number }
+}
+
+export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.webhooks.deliveries(toValue(agentId))),
+    queryFn: () =>
+      api<WebhookDeliveryListResponse>(`/agents/${toValue(agentId)}/webhooks/deliveries`),
+    staleTime: 30_000,
   })
 }

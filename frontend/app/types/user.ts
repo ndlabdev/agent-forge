@@ -5,6 +5,8 @@ export interface UserOut {
   tier: string
   credits: number
   active_org_id: string | null
+  email_notifications: boolean
+  email_digest: 'off' | 'daily' | 'weekly'
   is_verified: boolean
   oauth_provider: string | null
   last_login_at: string | null
@@ -12,7 +14,9 @@ export interface UserOut {
 }
 
 export interface UserUpdate {
-  name: string | null
+  name?: string | null
+  email_notifications?: boolean
+  email_digest?: 'off' | 'daily' | 'weekly'
 }
 
 export interface ChangePasswordRequest {

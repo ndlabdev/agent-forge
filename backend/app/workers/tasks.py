@@ -368,8 +368,8 @@ async def _send_run_notification(
             )
             await db.commit()
 
-        # Email notification
-        if setting and setting.channel_email and user.email:
+        # Email notification (check global toggle + per-agent setting)
+        if setting and setting.channel_email and user.email and user.email_notifications:
             from html import escape
             from app.utils.email import send_email
 
@@ -409,9 +409,11 @@ async def _send_webhook_callback(
         import hashlib
         import hmac
         import json
+        import time
         import httpx
         from app.tools._ssrf import check_ssrf
         from app.utils.crypto import decrypt_api_key
+        from app.models.webhook_delivery import WebhookDelivery
 
         # SSRF check — resolve DNS and pin IP to prevent DNS rebinding
         from urllib.parse import urlparse
@@ -446,10 +448,39 @@ async def _send_webhook_callback(
             ).hexdigest()
             headers["X-Webhook-Signature"] = signature
 
-        async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-            resp = await client.post(safe_url, json=payload, headers=headers)
+        start_time = time.monotonic()
+        error_msg = None
+        status_code = None
+        success = False
 
-        logger.info("webhook_sent run=%s url=%s status=%d", run.id, webhook.callback_url[:100], resp.status_code)
+        try:
+            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
+                resp = await client.post(safe_url, json=payload, headers=headers)
+            status_code = resp.status_code
+            success = 200 <= resp.status_code < 300
+        except Exception as e:
+            error_msg = str(e)[:500]
+
+        elapsed_ms = int((time.monotonic() - start_time) * 1000)
+
+        # Record delivery attempt
+        delivery = WebhookDelivery(
+            webhook_id=webhook.id,
+            run_id=run.id,
+            event=f"run.{run.status}",
+            url=webhook.callback_url[:2048],
+            status_code=status_code,
+            success=success,
+            error_message=error_msg,
+            duration_ms=elapsed_ms,
+        )
+        db.add(delivery)
+
+        if success:
+            logger.info("webhook_sent run=%s url=%s status=%d", run.id, webhook.callback_url[:100], status_code)
+        else:
+            logger.warning("webhook_failed run=%s url=%s status=%s error=%s", run.id, webhook.callback_url[:100], status_code, error_msg)
+
         webhook.last_callback_at = datetime.now(timezone.utc)
         await db.commit()
 
@@ -744,3 +775,154 @@ async def _process_due_schedules() -> None:
             except Exception:
                 await db.rollback()
                 logger.exception("Failed to process schedule %s", schedule.id)
+
+
+# ── Email digests ─────────────────────────────────────────────
+
+
+@celery_app.task(name="send_email_digests")
+def send_email_digests_task() -> None:
+    """Send daily/weekly email digest summaries to opted-in users.
+
+    Runs every hour via Beat. Internally checks:
+    - Daily digest: fires once per day at 9:00 UTC
+    - Weekly digest: fires on Monday at 9:00 UTC
+    """
+    asyncio.get_event_loop().run_until_complete(_send_email_digests())
+
+
+async def _send_email_digests() -> None:
+    from datetime import datetime, timezone, timedelta
+    from html import escape
+    from app.utils.email import send_email
+
+    now = datetime.now(timezone.utc)
+
+    # Only fire at 9:00 UTC hour
+    if now.hour != 9:
+        return
+
+    engine = create_async_engine(settings.DATABASE_URL)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with session_factory() as db:
+        try:
+            # Determine which digest types to send this hour
+            digest_types = ["daily"]
+            if now.weekday() == 0:  # Monday
+                digest_types.append("weekly")
+
+            # Fetch users with active digest preferences
+            result = await db.execute(
+                select(User).where(
+                    User.email_digest.in_(digest_types),
+                    User.email_notifications.is_(True),
+                    User.email.isnot(None),
+                    User.is_active.is_(True),
+                )
+            )
+            users = result.scalars().all()
+
+            if not users:
+                return
+
+            for user in users:
+                try:
+                    # Determine time window
+                    if user.email_digest == "weekly":
+                        since = now - timedelta(days=7)
+                    else:
+                        since = now - timedelta(days=1)
+
+                    # Fetch completed runs in the window
+                    runs_result = await db.execute(
+                        select(Run).where(
+                            Run.user_id == user.id,
+                            Run.updated_at >= since,
+                            Run.status.in_(["completed", "failed", "timeout"]),
+                        ).order_by(Run.updated_at.desc()).limit(50)
+                    )
+                    runs = runs_result.scalars().all()
+
+                    if not runs:
+                        continue
+
+                    # Build summary counts
+                    completed = sum(1 for r in runs if r.status == "completed")
+                    failed = sum(1 for r in runs if r.status == "failed")
+                    timed_out = sum(1 for r in runs if r.status == "timeout")
+                    total = len(runs)
+
+                    period = "week" if user.email_digest == "weekly" else "day"
+                    subject = f"AgentForge {period.title()}ly Digest — {total} run{'s' if total != 1 else ''}"
+
+                    # Build HTML email
+                    rows = ""
+                    for r in runs[:20]:
+                        status_color = {
+                            "completed": "#10b981",
+                            "failed": "#ef4444",
+                            "timeout": "#f59e0b",
+                        }.get(r.status, "#6b7280")
+                        task_preview = escape((r.task or "")[:80])
+                        rows += (
+                            f'<tr>'
+                            f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{task_preview}</td>'
+                            f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:{status_color};font-weight:600">{r.status}</td>'
+                            f'</tr>'
+                        )
+
+                    html = f"""
+                    <div style="font-family:-apple-system,sans-serif;max-width:600px;margin:0 auto">
+                      <h2 style="color:#111827">Your {period}ly digest</h2>
+                      <p style="color:#6b7280">Here's a summary of your agent runs from the past {period}.</p>
+
+                      <div style="display:flex;gap:16px;margin:20px 0">
+                        <div style="background:#ecfdf5;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#10b981">{completed}</div>
+                          <div style="font-size:12px;color:#6b7280">Completed</div>
+                        </div>
+                        <div style="background:#fef2f2;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#ef4444">{failed}</div>
+                          <div style="font-size:12px;color:#6b7280">Failed</div>
+                        </div>
+                        <div style="background:#fffbeb;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#f59e0b">{timed_out}</div>
+                          <div style="font-size:12px;color:#6b7280">Timed Out</div>
+                        </div>
+                      </div>
+
+                      <table style="width:100%;border-collapse:collapse;font-size:14px">
+                        <thead>
+                          <tr style="background:#f9fafb">
+                            <th style="padding:8px 12px;text-align:left;font-weight:600">Task</th>
+                            <th style="padding:8px 12px;text-align:left;font-weight:600">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>{rows}</tbody>
+                      </table>
+
+                      <p style="margin-top:24px">
+                        <a href="{settings.FRONTEND_URL}/runs"
+                           style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:500">
+                          View all runs
+                        </a>
+                      </p>
+
+                      <p style="margin-top:24px;font-size:12px;color:#9ca3af">
+                        You're receiving this because you enabled {period}ly digests.
+                        <a href="{settings.FRONTEND_URL}/settings/notifications">Manage preferences</a>
+                      </p>
+                    </div>
+                    """
+
+                    await send_email(user.email, subject, html)
+                    logger.info("Email digest sent to user=%s type=%s runs=%d", user.id, user.email_digest, total)
+
+                except Exception:
+                    logger.exception("Failed to send digest to user %s", user.id)
+
+        except Exception:
+            logger.exception("Failed to process email digests")
+        finally:
+            await engine.dispose()

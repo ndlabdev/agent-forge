@@ -27,7 +27,13 @@ const SETTING_GROUPS = Object.freeze([
   {
     title: 'Notifications',
     items: [
-      { to: '/notifications', label: 'Notifications', description: 'View and manage your notifications', icon: 'i-lucide-bell' }
+      { to: '/settings/notifications', label: 'Notifications', description: 'Email preferences and notification settings', icon: 'i-lucide-bell' }
+    ]
+  },
+  {
+    title: 'Security',
+    items: [
+      { to: '/settings/audit-log', label: 'Audit Log', description: 'View security events and account activity', icon: 'i-lucide-shield' }
     ]
   }
 ])

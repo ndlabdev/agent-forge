@@ -50,6 +50,15 @@ export function useRevokeSessionsMutation() {
   })
 }
 
+export function useSendTestEmailMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: () =>
+      api<MessageResponse>('/users/me/test-email', { method: 'POST' })
+  })
+}
+
 export function useDeleteAccountMutation() {
   const { api } = useApi()
   const accessToken = useState<string | null>('access-token', () => null)

@@ -3,7 +3,7 @@ import secrets
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 
 logger = logging.getLogger(__name__)
 from fastapi.responses import RedirectResponse
@@ -103,6 +103,7 @@ async def _issue_tokens(user: User, response: Response) -> dict:
 @router.post("/register", status_code=status.HTTP_201_CREATED, summary="Register a new account", response_model=TokenResponse)
 async def register(
     body: RegisterRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(register_rate_limit),
@@ -123,6 +124,10 @@ async def register(
     await db.commit()
     await db.refresh(user)
 
+    from app.utils.audit import record_audit
+    await record_audit(db, user.id, "register", request)
+    await db.commit()
+
     await _send_verification_email(user)
     logger.info("user_registered email=%s id=%s", user.email, user.id)
 
@@ -132,6 +137,7 @@ async def register(
 @router.post("/login", summary="Log in with email and password", response_model=TokenResponse)
 async def login(
     body: LoginRequest,
+    request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(login_rate_limit),
@@ -154,6 +160,10 @@ async def login(
         )
 
     user.last_login_at = datetime.now(timezone.utc)
+
+    from app.utils.audit import record_audit
+    await record_audit(db, user.id, "login", request)
+
     await db.commit()
     logger.info("login_success user=%s", user.id)
 

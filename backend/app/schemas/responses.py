@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.schemas.audit_log import AuditLogOut
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
@@ -350,6 +351,19 @@ class OrgInvitationListResponse(SuccessResponse):
 
 class OrgWithRoleListResponse(SuccessResponse):
     data: list[OrgWithRoleOut]
+
+
+# ── Audit Logs ────────────────────────────────────────────────
+
+
+class AuditLogListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class AuditLogListResponse(SuccessResponse):
+    data: list[AuditLogOut]
+    meta: AuditLogListMeta
 
 
 # ── Health ─────────────────────────────────────────────────────

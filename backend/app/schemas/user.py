@@ -5,6 +5,8 @@ from pydantic import BaseModel, EmailStr, Field
 
 class UserUpdate(BaseModel):
     name: str | None = Field(None, max_length=100)
+    email_notifications: bool | None = None
+    email_digest: str | None = Field(None, pattern=r"^(off|daily|weekly)$")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -24,6 +26,8 @@ class UserOut(BaseModel):
     tier: str
     credits: int
     active_org_id: str | None = None
+    email_notifications: bool
+    email_digest: str
     is_verified: bool
     oauth_provider: str | None = None
     avatar_url: str | None = None

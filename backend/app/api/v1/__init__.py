@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
-    auth, agents, runs, users, billing, api_keys, analytics,
+    audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
     agent_templates, agent_versions, webhooks, workflows, marketplace,
     orgs,
@@ -29,3 +29,4 @@ router.include_router(workflows.workflows_router, prefix="/workflows", tags=["wo
 router.include_router(workflows.workflow_runs_router, prefix="/workflow-runs", tags=["workflow-runs"])
 router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
+router.include_router(audit_logs.router, prefix="/audit-logs", tags=["audit-logs"])

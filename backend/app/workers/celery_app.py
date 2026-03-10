@@ -35,6 +35,10 @@ celery_app.conf.update(
             "task": "process_due_schedules",
             "schedule": 60.0,
         },
+        "send-email-digests": {
+            "task": "send_email_digests",
+            "schedule": 3600.0,
+        },
     },
 )
 

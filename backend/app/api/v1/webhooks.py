@@ -19,7 +19,9 @@ from app.models.agent_webhook import AgentWebhook
 from app.models.run import Run
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
+from app.models.webhook_delivery import WebhookDelivery
 from app.schemas.responses import RunResponse, WebhookResponse
+from app.schemas.webhook_delivery import WebhookDeliveryOut
 from app.schemas.run import RunOut
 from app.schemas.webhook import WebhookOut, WebhookTriggerRequest, WebhookUpdate
 from app.tools._ssrf import check_ssrf
@@ -244,6 +246,46 @@ async def test_webhook(
             "status": "success",
             "data": {"status_code": None, "delivered": False, "error": "Connection failed"},
         }
+
+
+@management_router.get(
+    "/{agent_id}/webhooks/deliveries",
+    summary="List recent webhook delivery attempts",
+)
+async def list_deliveries(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return recent delivery log entries for an agent's webhook."""
+    await get_owned_agent(agent_id, current_user.id, db)
+
+    result = await db.execute(
+        select(AgentWebhook.id).where(
+            and_(AgentWebhook.agent_id == agent_id, AgentWebhook.user_id == current_user.id)
+        )
+    )
+    webhook_id = result.scalar_one_or_none()
+    if not webhook_id:
+        return {"status": "success", "data": [], "meta": {"total": 0}}
+
+    deliveries_result = await db.execute(
+        select(WebhookDelivery)
+        .where(WebhookDelivery.webhook_id == webhook_id)
+        .order_by(WebhookDelivery.created_at.desc())
+        .limit(50)
+    )
+    deliveries = deliveries_result.scalars().all()
+
+    total = (await db.execute(
+        select(func.count()).select_from(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
+    )).scalar() or 0
+
+    return {
+        "status": "success",
+        "data": [WebhookDeliveryOut.model_validate(d).model_dump() for d in deliveries],
+        "meta": {"total": total},
+    }
 
 
 # ── Trigger router (no auth — token-based, under /webhooks) ──

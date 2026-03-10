@@ -54,7 +54,8 @@ export const queryKeys = {
     diff: (agentId: string, version: number) => ['agent-versions', agentId, version, 'diff'] as const
   },
   webhooks: {
-    byAgent: (agentId: string) => ['webhooks', agentId] as const
+    byAgent: (agentId: string) => ['webhooks', agentId] as const,
+    deliveries: (agentId: string) => ['webhooks', agentId, 'deliveries'] as const
   },
   marketplace: {
     all: ['marketplace'] as const,
@@ -68,6 +69,9 @@ export const queryKeys = {
     invitations: ['org', 'invitations'] as const,
     assignments: (agentId: string) => ['org', 'assignments', agentId] as const,
     subscription: ['org', 'subscription'] as const
+  },
+  auditLogs: {
+    all: ['audit-logs'] as const
   },
   workflows: {
     all: ['workflows'] as const,
