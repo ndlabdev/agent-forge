@@ -89,36 +89,51 @@ const securityFeatures = [
     </template>
 
     <template #body>
-      <div class="max-w-3xl space-y-6 sm:space-y-8">
-        <!-- Hero -->
-        <div class="relative overflow-hidden rounded-2xl bg-linear-to-br from-emerald-500 to-teal-600 dark:from-emerald-600 dark:to-teal-700 p-6 sm:p-8">
-          <div class="absolute -top-12 -right-12 w-40 h-40 bg-white/10 rounded-full blur-2xl" />
-          <div class="absolute bottom-0 left-1/3 w-32 h-32 bg-white/5 rounded-full blur-xl" />
-
-          <div class="relative z-10">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div class="max-w-3xl space-y-6">
+        <!-- Status Overview -->
+        <div class="rounded-xl border border-default bg-default p-5 sm:p-6">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-4">
+              <div
+                class="flex items-center justify-center size-12 rounded-xl shrink-0"
+                :class="hasActiveKey
+                  ? 'bg-emerald-100 dark:bg-emerald-900/30'
+                  : 'bg-muted/50'"
+              >
+                <UIcon
+                  :name="hasActiveKey ? 'i-lucide-shield-check' : 'i-lucide-key-round'"
+                  class="size-6"
+                  :class="hasActiveKey
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-muted'"
+                />
+              </div>
               <div>
-                <p class="text-sm font-medium text-white/70">
-                  Bring Your Own Key
-                </p>
-                <p class="text-2xl sm:text-3xl font-bold text-white mt-2">
-                  {{ hasActiveKey ? 'BYOK Active' : 'Using Credits' }}
-                </p>
-                <p class="text-sm text-white/60 mt-1">
-                  {{ hasActiveKey ? 'Agent runs use your own API key' : 'Add your key to skip credit deductions' }}
+                <div class="flex items-center gap-2">
+                  <h2 class="text-lg font-bold">
+                    Bring Your Own Key
+                  </h2>
+                  <UBadge
+                    :color="hasActiveKey ? 'success' : 'neutral'"
+                    variant="subtle"
+                    size="xs"
+                  >
+                    {{ hasActiveKey ? 'Active' : 'Using Credits' }}
+                  </UBadge>
+                </div>
+                <p class="text-sm text-muted mt-0.5">
+                  {{ hasActiveKey ? 'Agent runs use your own API key — no credits deducted' : 'Add your key to skip credit deductions' }}
                 </p>
               </div>
-              <UButton
-                v-if="!showAddForm"
-                label="Add Key"
-                icon="i-lucide-plus"
-                color="neutral"
-                variant="solid"
-                size="sm"
-                class="shrink-0 bg-white/90 text-emerald-700 hover:bg-white"
-                @click="showAddForm = true"
-              />
             </div>
+            <UButton
+              v-if="!showAddForm"
+              label="Add Key"
+              icon="i-lucide-plus"
+              size="sm"
+              class="shrink-0"
+              @click="showAddForm = true"
+            />
           </div>
         </div>
 
@@ -127,12 +142,12 @@ const securityFeatures = [
           <div
             v-for="feat in securityFeatures"
             :key="feat.icon"
-            class="flex flex-col items-center text-center gap-2 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-shadow hover:shadow-md"
+            class="flex flex-col items-center text-center gap-2 rounded-xl border border-default bg-default p-4"
           >
-            <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30">
+            <div class="flex items-center justify-center size-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30">
               <UIcon
                 :name="feat.icon"
-                class="w-5 h-5 text-emerald-600 dark:text-emerald-400"
+                class="size-5 text-emerald-600 dark:text-emerald-400"
               />
             </div>
             <div>
@@ -166,10 +181,19 @@ const securityFeatures = [
 
           <!-- Keys List -->
           <div v-if="apiKeys.length">
-            <h2 class="text-base font-semibold mb-3 sm:mb-4">
-              Your Keys
-            </h2>
-            <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 divide-y divide-gray-100 dark:divide-gray-800">
+            <div class="flex items-center gap-2 px-1 mb-3">
+              <h2 class="text-sm font-semibold">
+                Your Keys
+              </h2>
+              <UBadge
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ apiKeys.length }}
+              </UBadge>
+            </div>
+            <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
               <ApiKeyCard
                 v-for="key in apiKeys"
                 :key="key.id"
@@ -183,12 +207,12 @@ const securityFeatures = [
           <!-- Empty State -->
           <div
             v-if="!apiKeys.length && !showAddForm"
-            class="text-center py-12 sm:py-16"
+            class="rounded-xl border border-dashed border-default p-8 sm:p-12 text-center"
           >
-            <div class="flex items-center justify-center w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 mx-auto">
+            <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50 mx-auto">
               <UIcon
                 name="i-lucide-key-round"
-                class="w-8 h-8 text-muted"
+                class="size-6 text-muted"
               />
             </div>
             <p class="text-sm font-medium mt-4">
@@ -208,7 +232,7 @@ const securityFeatures = [
           <!-- How it works -->
           <div
             v-if="!apiKeys.length || showAddForm"
-            class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5"
+            class="rounded-xl border border-default bg-default p-5"
           >
             <h3 class="text-sm font-semibold mb-3">
               How it works
@@ -223,10 +247,10 @@ const securityFeatures = [
                 :key="i"
                 class="flex items-start gap-3"
               >
-                <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-gray-100 dark:bg-gray-800 shrink-0">
+                <div class="flex items-center justify-center size-8 rounded-lg bg-muted/50 shrink-0">
                   <UIcon
                     :name="step.icon"
-                    class="w-4 h-4 text-muted"
+                    class="size-4 text-muted"
                   />
                 </div>
                 <div>

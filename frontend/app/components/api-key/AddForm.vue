@@ -31,45 +31,50 @@ function handleCancel() {
 </script>
 
 <template>
-  <div class="rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-700 bg-emerald-50/50 dark:bg-emerald-950/20 p-5 sm:p-6">
-    <div class="flex items-center gap-2.5 mb-4">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40">
+  <div class="rounded-xl border border-default bg-default p-5 sm:p-6">
+    <div class="flex items-center gap-3 mb-5">
+      <div class="flex items-center justify-center size-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30">
         <UIcon
           name="i-lucide-key-round"
-          class="w-4.5 h-4.5 text-emerald-600 dark:text-emerald-400"
+          class="size-5 text-emerald-600 dark:text-emerald-400"
         />
       </div>
       <div>
         <p class="text-sm font-semibold">
           Add {{ providerLabel }} API Key
         </p>
-        <p class="text-xs text-muted">
+        <p class="text-xs text-muted mt-0.5">
           Your key is encrypted before storage and never logged.
         </p>
       </div>
     </div>
 
-    <USelect
-      v-model="selectedProvider"
-      :items="PROVIDER_OPTIONS"
-      size="lg"
-      icon="i-lucide-building-2"
-      class="mb-3"
-    />
+    <div class="space-y-4">
+      <UFormField label="Provider">
+        <USelect
+          v-model="selectedProvider"
+          :items="PROVIDER_OPTIONS"
+          icon="i-lucide-building-2"
+          class="w-full"
+        />
+      </UFormField>
 
-    <UInput
-      v-model="newApiKey"
-      type="password"
-      :placeholder="placeholder"
-      size="lg"
-      icon="i-lucide-key"
-      class="mb-4"
-    />
+      <UFormField label="API Key">
+        <UInput
+          v-model="newApiKey"
+          type="password"
+          :placeholder="placeholder"
+          icon="i-lucide-key"
+          class="w-full"
+        />
+      </UFormField>
+    </div>
 
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-2 mt-5">
       <UButton
         label="Save Key"
         icon="i-lucide-shield-check"
+        size="sm"
         :loading="loading"
         :disabled="!newApiKey.trim()"
         @click="handleSave"
@@ -78,6 +83,7 @@ function handleCancel() {
         label="Cancel"
         variant="ghost"
         color="neutral"
+        size="sm"
         @click="handleCancel"
       />
     </div>

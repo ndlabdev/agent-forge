@@ -17,34 +17,38 @@ function formatDate(dateStr: string) {
 </script>
 
 <template>
-  <div class="flex items-center justify-between gap-4 p-4 sm:p-5">
+  <div class="flex items-center justify-between gap-4 px-4 py-3.5 sm:px-5">
     <div class="flex items-center gap-3.5 min-w-0">
       <div
-        class="flex items-center justify-center w-11 h-11 rounded-xl shrink-0 transition-colors"
-        :class="apiKey.is_active ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-gray-100 dark:bg-gray-800'"
+        class="flex items-center justify-center size-10 rounded-xl shrink-0"
+        :class="apiKey.is_active
+          ? 'bg-emerald-100 dark:bg-emerald-900/30'
+          : 'bg-muted/50'"
       >
         <UIcon
           name="i-lucide-key"
-          class="w-5 h-5 transition-colors"
-          :class="apiKey.is_active ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400 dark:text-gray-500'"
+          class="size-5"
+          :class="apiKey.is_active
+            ? 'text-emerald-600 dark:text-emerald-400'
+            : 'text-muted'"
         />
       </div>
       <div class="min-w-0">
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
           <span class="text-sm font-semibold font-mono tracking-wide">
             {{ apiKey.key_hint ?? '••••••' }}
           </span>
           <UBadge
             color="info"
             variant="subtle"
-            size="sm"
+            size="xs"
           >
             {{ PROVIDER_LABELS[apiKey.provider] ?? apiKey.provider }}
           </UBadge>
           <UBadge
             :color="apiKey.is_active ? 'success' : 'neutral'"
             variant="subtle"
-            size="sm"
+            size="xs"
           >
             {{ apiKey.is_active ? 'Active' : 'Disabled' }}
           </UBadge>
@@ -52,7 +56,7 @@ function formatDate(dateStr: string) {
         <div class="flex items-center gap-1.5 mt-1">
           <UIcon
             name="i-lucide-calendar"
-            class="w-3 h-3 text-muted"
+            class="size-3 text-muted"
           />
           <span class="text-xs text-muted">
             Added {{ formatDate(apiKey.created_at) }}
@@ -61,7 +65,7 @@ function formatDate(dateStr: string) {
             <span class="text-xs text-muted">&middot;</span>
             <UIcon
               name="i-lucide-activity"
-              class="w-3 h-3 text-muted"
+              class="size-3 text-muted"
             />
             <span class="text-xs text-muted">
               Used {{ formatDate(apiKey.last_used_at) }}

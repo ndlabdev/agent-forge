@@ -24,6 +24,10 @@ const confirmLabel = computed(() => {
 const confirmColor = computed(() =>
   props.action?.type === 'delete' ? 'error' as const : 'primary' as const
 )
+
+const confirmIcon = computed(() =>
+  props.action?.type === 'delete' ? 'i-lucide-trash-2' : props.action?.isActive ? 'i-lucide-pause' : 'i-lucide-play'
+)
 </script>
 
 <template>
@@ -33,54 +37,67 @@ const confirmColor = computed(() =>
     @after:leave="$emit('after:leave')"
   >
     <template #content>
-      <UCard>
-        <template #header>
-          <h3 class="text-base font-semibold">
-            {{ title }}
-          </h3>
-        </template>
+      <div class="p-6 space-y-4">
+        <div class="flex items-center gap-3">
+          <div
+            class="flex items-center justify-center size-10 rounded-xl"
+            :class="action?.type === 'delete'
+              ? 'bg-red-100 dark:bg-red-900/30'
+              : 'bg-primary-100 dark:bg-primary-900/30'"
+          >
+            <UIcon
+              :name="confirmIcon"
+              class="size-5"
+              :class="action?.type === 'delete'
+                ? 'text-red-500'
+                : 'text-primary'"
+            />
+          </div>
+          <div>
+            <h3 class="text-base font-semibold">
+              {{ title }}
+            </h3>
+            <p class="text-xs text-muted mt-0.5">
+              Key: <span class="font-mono">{{ action?.hint }}</span>
+            </p>
+          </div>
+        </div>
 
         <p
           v-if="action?.type === 'delete'"
           class="text-sm text-muted"
         >
-          Are you sure you want to delete the API key <strong class="font-mono">{{ action.hint }}</strong>?
-          This action cannot be undone.
+          This API key will be permanently deleted. Your agent runs will switch back to using credits. This action cannot be undone.
         </p>
         <p
           v-else-if="action?.isActive"
           class="text-sm text-muted"
         >
-          Disabling <strong class="font-mono">{{ action.hint }}</strong> will switch your agent runs back to using credits.
-          You can re-enable it at any time.
+          Disabling this key will switch your agent runs back to using credits. You can re-enable it at any time.
         </p>
         <p
           v-else
           class="text-sm text-muted"
         >
-          Enabling <strong class="font-mono">{{ action?.hint }}</strong> will use your own Anthropic key for agent runs.
-          No credits will be deducted while active.
+          Enabling this key will use your own API key for agent runs. No credits will be deducted while active.
         </p>
 
-        <template #footer>
-          <div class="flex justify-end gap-3">
-            <UButton
-              color="neutral"
-              variant="outline"
-              @click="$emit('close')"
-            >
-              Cancel
-            </UButton>
-            <UButton
-              :color="confirmColor"
-              :loading="loading"
-              @click="$emit('confirm')"
-            >
-              {{ confirmLabel }}
-            </UButton>
-          </div>
-        </template>
-      </UCard>
+        <div class="flex justify-end gap-2">
+          <UButton
+            label="Cancel"
+            color="neutral"
+            variant="outline"
+            @click="$emit('close')"
+          />
+          <UButton
+            :label="confirmLabel"
+            :icon="confirmIcon"
+            :color="confirmColor"
+            :loading="loading"
+            @click="$emit('confirm')"
+          />
+        </div>
+      </div>
     </template>
   </UModal>
 </template>
