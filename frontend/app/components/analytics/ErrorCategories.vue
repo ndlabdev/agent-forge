@@ -1,45 +1,20 @@
 <script setup lang="ts">
 import type { ErrorCategoryItem } from '~/types/analytics'
+import { ERROR_CATEGORY_COLORS, ERROR_CATEGORY_ICONS, ERROR_CATEGORY_LABELS } from '~/utils/constants'
 
 const props = defineProps<{
   categories: ErrorCategoryItem[]
   loading: boolean
 }>()
 
-const CATEGORY_COLORS = Object.freeze<Record<string, string>>({
-  timeout: '#fbbf24',
-  budget_exceeded: '#f97316',
-  step_limit: '#a78bfa',
-  rate_limit: '#60a5fa',
-  tool_error: '#fb7185',
-  other: '#9ca3af'
-})
-
-const CATEGORY_LABELS = Object.freeze<Record<string, string>>({
-  timeout: 'Timeout',
-  budget_exceeded: 'Budget Exceeded',
-  step_limit: 'Step Limit',
-  rate_limit: 'Rate Limited',
-  tool_error: 'Tool Error',
-  other: 'Other'
-})
-
-const CATEGORY_ICONS = Object.freeze<Record<string, string>>({
-  timeout: 'i-lucide-clock',
-  budget_exceeded: 'i-lucide-wallet',
-  step_limit: 'i-lucide-list-ordered',
-  rate_limit: 'i-lucide-gauge',
-  tool_error: 'i-lucide-wrench',
-  other: 'i-lucide-circle-help'
-})
 
 const totalErrors = computed(() => props.categories.reduce((sum, c) => sum + c.count, 0))
 
 const chartData = computed(() => props.categories.map(c => c.count))
 const chartCategories = computed(() =>
   Object.fromEntries(props.categories.map(c => [
-    CATEGORY_LABELS[c.category] ?? c.category,
-    { name: CATEGORY_LABELS[c.category] ?? c.category, color: CATEGORY_COLORS[c.category] ?? '#94a3b8' }
+    ERROR_CATEGORY_LABELS[c.category] ?? c.category,
+    { name: ERROR_CATEGORY_LABELS[c.category] ?? c.category, color: ERROR_CATEGORY_COLORS[c.category] ?? '#94a3b8' }
   ]))
 )
 </script>
@@ -85,15 +60,15 @@ const chartCategories = computed(() =>
           >
             <div
               class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
-              :style="{ backgroundColor: `${CATEGORY_COLORS[cat.category] ?? '#94a3b8'}18` }"
+              :style="{ backgroundColor: `${ERROR_CATEGORY_COLORS[cat.category] ?? '#94a3b8'}18` }"
             >
               <UIcon
-                :name="CATEGORY_ICONS[cat.category] ?? 'i-lucide-circle'"
+                :name="ERROR_CATEGORY_ICONS[cat.category] ?? 'i-lucide-circle'"
                 class="w-4 h-4"
-                :style="{ color: CATEGORY_COLORS[cat.category] ?? '#94a3b8' }"
+                :style="{ color: ERROR_CATEGORY_COLORS[cat.category] ?? '#94a3b8' }"
               />
             </div>
-            <span class="text-sm font-medium flex-1">{{ CATEGORY_LABELS[cat.category] ?? cat.category }}</span>
+            <span class="text-sm font-medium flex-1">{{ ERROR_CATEGORY_LABELS[cat.category] ?? cat.category }}</span>
             <span class="text-sm font-bold tabular-nums">{{ cat.count }}</span>
             <span class="text-xs text-muted tabular-nums w-10 text-right">
               {{ Math.round((cat.count / totalErrors) * 100) }}%

@@ -358,7 +358,7 @@ async def reset_password(
 
 async def _store_oauth_state(state: str) -> None:
     redis = await get_redis()
-    await redis.setex(f"oauth_state:{state}", 600, "1")
+    await redis.setex(f"oauth_state:{state}", 300, "1")
 
 
 async def _verify_oauth_state(state: str) -> bool:

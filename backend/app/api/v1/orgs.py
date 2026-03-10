@@ -7,7 +7,7 @@ from sqlalchemy import and_, select
 
 from app.api.deps import get_current_user, get_user_org, require_org_owner
 from app.core.database import get_db
-from app.core.rate_limit import invite_rate_limit
+from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_invitation import OrgInvitation
@@ -174,6 +174,7 @@ async def accept_invitation(
     token: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(accept_invitation_rate_limit),
 ) -> dict:
     # Check user not already in an org
     existing = await get_user_org(current_user.id, db)

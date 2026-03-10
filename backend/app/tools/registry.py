@@ -1,11 +1,19 @@
 from app.tools.base import Tool
 from app.tools.calculator import CalculatorTool
+from app.tools.code_execute import CodeExecuteTool
+from app.tools.database_query import DatabaseQueryTool
 from app.tools.email_send import EmailSendTool
 from app.tools.file_create import FileCreateTool
+from app.tools.github_tool import GitHubTool
+from app.tools.google_sheets import GoogleSheetsTool
 from app.tools.http_request import HttpRequestTool
+from app.tools.image_generate import ImageGenerateTool
 from app.tools.json_transform import JsonTransformTool
+from app.tools.pdf_read import PdfReadTool
 from app.tools.regex_tool import RegexTool
+from app.tools.s3_upload import S3UploadTool
 from app.tools.slack_notify import SlackNotifyTool
+from app.tools.text_to_speech import TextToSpeechTool
 from app.tools.web_scrape import WebScrapeTool
 from app.tools.web_search import WebSearchTool
 
@@ -20,6 +28,14 @@ _FACTORIES: dict[str, type[Tool]] = {
     "json_transform": JsonTransformTool,
     "regex_tool": RegexTool,
     "slack_notify": SlackNotifyTool,
+    "code_execute": CodeExecuteTool,
+    "database_query": DatabaseQueryTool,
+    "pdf_read": PdfReadTool,
+    "image_generate": ImageGenerateTool,
+    "google_sheets": GoogleSheetsTool,
+    "github": GitHubTool,
+    "s3_upload": S3UploadTool,
+    "text_to_speech": TextToSpeechTool,
 }
 
 ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())

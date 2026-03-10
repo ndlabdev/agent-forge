@@ -1,11 +1,18 @@
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RunCreate(BaseModel):
     task: str = Field(min_length=1, max_length=10000)
+
+    @field_validator("task")
+    @classmethod
+    def task_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Task cannot be empty or whitespace only")
+        return v.strip()
 
 
 class RunOut(BaseModel):

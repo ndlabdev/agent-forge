@@ -12,6 +12,13 @@ class WebhookUpdate(BaseModel):
     events: list[str] | None = None
     is_active: bool | None = None
 
+    @field_validator("callback_url")
+    @classmethod
+    def callback_url_must_be_https(cls, v: HttpUrl | None) -> HttpUrl | None:
+        if v is not None and str(v).startswith("http://"):
+            raise ValueError("Callback URL must use HTTPS")
+        return v
+
     @field_validator("events")
     @classmethod
     def validate_events(cls, v: list[str] | None) -> list[str] | None:

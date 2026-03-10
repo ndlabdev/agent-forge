@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ModelUsageItem } from '~/types/analytics'
-import { MODEL_COLORS, MODEL_ICONS } from '~/utils/constants'
+import { MODEL_COLORS, MODEL_ICONS, MODEL_LABELS } from '~/utils/constants'
 
 const props = defineProps<{
   items: ModelUsageItem[]

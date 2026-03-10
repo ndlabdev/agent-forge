@@ -82,6 +82,9 @@ async def recall(agent_id: str, query: str, n: int = _MAX_RECALL) -> list[Memory
                 ))
             return memories
 
+        except ConnectionError as exc:
+            logger.error("ChromaDB connection failed: %s", exc)
+            return []
         except Exception as exc:
             logger.warning("ChromaDB recall failed: %s", exc)
             return []
@@ -106,6 +109,9 @@ async def store(agent_id: str, run_id: str, task: str, result: str) -> str | Non
                 metadatas=[{"run_id": run_id, "agent_id": agent_id}],
             )
             return run_id
+        except ConnectionError as exc:
+            logger.error("ChromaDB connection failed: %s", exc)
+            return None
         except Exception as exc:
             logger.warning("ChromaDB store failed: %s", exc)
             return None

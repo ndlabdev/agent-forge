@@ -1,35 +1,12 @@
 <script setup lang="ts">
 import type { StatusCounts } from '~/types/analytics'
+import { STATUS_COLORS, STATUS_ICONS, STATUS_LABELS } from '~/utils/constants'
 
 const props = defineProps<{
   statusCounts: StatusCounts | undefined
   totalRuns: number
   loading: boolean
 }>()
-
-const STATUS_COLORS = Object.freeze<Record<string, string>>({
-  success: '#34d399',
-  error: '#f87171',
-  timeout: '#fbbf24',
-  running: '#60a5fa',
-  pending: '#9ca3af'
-})
-
-const STATUS_LABELS = Object.freeze<Record<string, string>>({
-  success: 'Success',
-  error: 'Error',
-  timeout: 'Timeout',
-  running: 'Running',
-  pending: 'Pending'
-})
-
-const STATUS_ICONS = Object.freeze<Record<string, string>>({
-  success: 'i-lucide-check-circle',
-  error: 'i-lucide-x-circle',
-  timeout: 'i-lucide-clock',
-  running: 'i-lucide-loader',
-  pending: 'i-lucide-circle-dashed'
-})
 
 const statusEntries = computed(() => {
   if (!props.statusCounts) return []

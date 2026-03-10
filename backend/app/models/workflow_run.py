@@ -23,7 +23,7 @@ class WorkflowRun(Base):
         String, ForeignKey("workflows.id", ondelete="CASCADE"), nullable=False
     )
     user_id: Mapped[str] = mapped_column(
-        String, ForeignKey("users.id"), nullable=False
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     input: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="pending")

@@ -72,15 +72,27 @@ export const AGENT_MODEL_FILTER_OPTIONS = [
 ]
 
 export const AVAILABLE_TOOLS = [
+  // Web & API
   { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
   { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },
   { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
-  { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
-  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' },
-  { value: 'calculator', label: 'Calculator', description: 'Evaluate math expressions safely' },
+  // Code & Data
+  { value: 'code_execute', label: 'Code Execute', description: 'Run Python or JavaScript code in sandbox' },
+  { value: 'database_query', label: 'Database Query', description: 'Execute read-only SQL queries' },
   { value: 'json_transform', label: 'JSON Transform', description: 'Extract, filter & transform JSON data' },
+  { value: 'calculator', label: 'Calculator', description: 'Evaluate math expressions safely' },
   { value: 'regex_tool', label: 'Regex', description: 'Pattern matching & text replacement' },
+  // Files & Media
+  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' },
+  { value: 'pdf_read', label: 'PDF Read', description: 'Extract text content from PDF files' },
+  { value: 'image_generate', label: 'Image Generate', description: 'Generate images with DALL-E 3' },
+  { value: 'text_to_speech', label: 'Text to Speech', description: 'Convert text to audio with OpenAI TTS' },
+  // Integrations
+  { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
   { value: 'slack_notify', label: 'Slack Notify', description: 'Send messages to Slack channels' },
+  { value: 'github', label: 'GitHub', description: 'Interact with GitHub repos, issues & PRs' },
+  { value: 'google_sheets', label: 'Google Sheets', description: 'Read & write Google Spreadsheets' },
+  { value: 's3_upload', label: 'S3 Upload', description: 'Upload files to S3-compatible storage' },
 ]
 
 export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))
@@ -161,6 +173,63 @@ export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
   error: 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
   timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30'
 }
+
+// ── Run Status ──────────────────────────────────────────────
+
+export const STATUS_COLORS = Object.freeze<Record<string, string>>({
+  success: '#34d399',
+  error: '#f87171',
+  timeout: '#fbbf24',
+  running: '#60a5fa',
+  pending: '#9ca3af',
+})
+
+export const STATUS_LABELS = Object.freeze<Record<string, string>>({
+  success: 'Success',
+  error: 'Error',
+  timeout: 'Timeout',
+  running: 'Running',
+  pending: 'Pending',
+})
+
+export const STATUS_ICONS = Object.freeze<Record<string, string>>({
+  success: 'i-lucide-check-circle',
+  error: 'i-lucide-x-circle',
+  timeout: 'i-lucide-clock',
+  running: 'i-lucide-loader',
+  pending: 'i-lucide-circle-dashed',
+})
+
+// ── Error Categories ────────────────────────────────────────
+
+export const ERROR_CATEGORY_COLORS = Object.freeze<Record<string, string>>({
+  timeout: '#fbbf24',
+  budget_exceeded: '#f97316',
+  step_limit: '#a78bfa',
+  rate_limit: '#60a5fa',
+  tool_error: '#fb7185',
+  other: '#9ca3af',
+})
+
+export const ERROR_CATEGORY_LABELS = Object.freeze<Record<string, string>>({
+  timeout: 'Timeout',
+  budget_exceeded: 'Budget Exceeded',
+  step_limit: 'Step Limit',
+  rate_limit: 'Rate Limited',
+  tool_error: 'Tool Error',
+  other: 'Other',
+})
+
+export const ERROR_CATEGORY_ICONS = Object.freeze<Record<string, string>>({
+  timeout: 'i-lucide-clock',
+  budget_exceeded: 'i-lucide-wallet',
+  step_limit: 'i-lucide-list-ordered',
+  rate_limit: 'i-lucide-gauge',
+  tool_error: 'i-lucide-wrench',
+  other: 'i-lucide-circle-help',
+})
+
+// ── Timezone ────────────────────────────────────────────────
 
 export const TIMEZONE_OPTIONS = [
   { label: 'UTC', value: 'UTC' },
