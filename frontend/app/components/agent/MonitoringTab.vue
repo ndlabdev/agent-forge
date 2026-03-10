@@ -38,7 +38,7 @@ const runsChartData = computed(() =>
 
 const successChartData = computed(() =>
   (analytics.value?.daily_success_rate ?? []).map(d => ({
-    date: formatShortDate(d.date),
+    'date': formatShortDate(d.date),
     'Success Rate': Math.round(d.value * 100)
   }))
 )
@@ -57,7 +57,9 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
   <div class="space-y-5 pb-2">
     <!-- Period toggle -->
     <div class="flex items-center justify-between">
-      <p class="text-sm text-muted">Performance metrics for this agent</p>
+      <p class="text-sm text-muted">
+        Performance metrics for this agent
+      </p>
       <div class="flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
         <UButton
           v-for="opt in periodOptions"
@@ -72,19 +74,34 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
     </div>
 
     <!-- Loading -->
-    <div v-if="isLoading" class="space-y-4">
+    <div
+      v-if="isLoading"
+      class="space-y-4"
+    >
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <USkeleton v-for="i in 4" :key="i" class="h-16 rounded-xl" />
+        <USkeleton
+          v-for="i in 4"
+          :key="i"
+          class="h-16 rounded-xl"
+        />
       </div>
       <USkeleton class="h-[200px] rounded-xl" />
     </div>
 
     <!-- No data -->
-    <div v-else-if="!hasData" class="py-8 flex flex-col items-center justify-center gap-3">
+    <div
+      v-else-if="!hasData"
+      class="py-8 flex flex-col items-center justify-center gap-3"
+    >
       <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
-        <UIcon name="i-lucide-bar-chart-3" class="w-6 h-6 text-muted" />
+        <UIcon
+          name="i-lucide-bar-chart-3"
+          class="w-6 h-6 text-muted"
+        />
       </div>
-      <p class="text-sm text-muted">No runs in the last {{ period }} days</p>
+      <p class="text-sm text-muted">
+        No runs in the last {{ period }} days
+      </p>
     </div>
 
     <template v-else>
@@ -96,10 +113,15 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
           class="rounded-xl border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/30 p-3"
         >
           <div class="flex items-center gap-1.5 mb-1">
-            <UIcon :name="stat.icon" class="w-3.5 h-3.5 text-muted" />
+            <UIcon
+              :name="stat.icon"
+              class="w-3.5 h-3.5 text-muted"
+            />
             <span class="text-xs text-muted">{{ stat.label }}</span>
           </div>
-          <p class="text-lg font-bold tabular-nums">{{ stat.value }}</p>
+          <p class="text-lg font-bold tabular-nums">
+            {{ stat.value }}
+          </p>
         </div>
       </div>
 
@@ -107,7 +129,9 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
       <div class="grid grid-cols-1 gap-4">
         <!-- Runs per day -->
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-          <p class="text-xs font-semibold mb-3">Runs per Day</p>
+          <p class="text-xs font-semibold mb-3">
+            Runs per Day
+          </p>
           <AreaChart
             :data="runsChartData"
             :categories="{ Runs: { name: 'Runs', color: '#818cf8' } }"
@@ -125,7 +149,9 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <!-- Success rate trend -->
           <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-            <p class="text-xs font-semibold mb-3">Success Rate (%)</p>
+            <p class="text-xs font-semibold mb-3">
+              Success Rate (%)
+            </p>
             <AreaChart
               :data="successChartData"
               :categories="{ 'Success Rate': { name: 'Success Rate', color: '#34d399' } }"
@@ -142,7 +168,9 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
 
           <!-- Cost trend -->
           <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-            <p class="text-xs font-semibold mb-3">Daily Cost ($)</p>
+            <p class="text-xs font-semibold mb-3">
+              Daily Cost ($)
+            </p>
             <AreaChart
               :data="costChartData"
               :categories="{ Cost: { name: 'Cost', color: '#fbbf24' } }"
@@ -160,11 +188,23 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
       </div>
 
       <!-- Model usage donut -->
-      <div v-if="analytics!.model_usage.length > 0" class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4">
-        <p class="text-xs font-semibold mb-3">Model Usage</p>
+      <div
+        v-if="analytics!.model_usage.length > 0"
+        class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4"
+      >
+        <p class="text-xs font-semibold mb-3">
+          Model Usage
+        </p>
         <div class="flex items-center gap-6 flex-wrap">
-          <div v-for="m in analytics!.model_usage" :key="m.model" class="flex items-center gap-2">
-            <UIcon name="i-lucide-cpu" class="w-3.5 h-3.5 text-muted" />
+          <div
+            v-for="m in analytics!.model_usage"
+            :key="m.model"
+            class="flex items-center gap-2"
+          >
+            <UIcon
+              name="i-lucide-cpu"
+              class="w-3.5 h-3.5 text-muted"
+            />
             <span class="text-sm font-medium">{{ MODEL_LABELS[m.model] ?? m.model }}</span>
             <span class="text-xs text-muted">{{ m.run_count }} runs</span>
           </div>
@@ -172,8 +212,13 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
       </div>
 
       <!-- Recent errors -->
-      <div v-if="analytics!.recent_errors.length > 0" class="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 p-4">
-        <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-3">Recent Errors</p>
+      <div
+        v-if="analytics!.recent_errors.length > 0"
+        class="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20 p-4"
+      >
+        <p class="text-xs font-semibold text-red-700 dark:text-red-400 mb-3">
+          Recent Errors
+        </p>
         <div class="space-y-2">
           <NuxtLink
             v-for="err in analytics!.recent_errors"
@@ -181,7 +226,12 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
             :to="`/runs/${err.run_id}`"
             class="flex items-start gap-2 rounded-lg px-3 py-2 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
           >
-            <UBadge size="xs" color="error" variant="subtle" class="shrink-0 mt-0.5">
+            <UBadge
+              size="xs"
+              color="error"
+              variant="subtle"
+              class="shrink-0 mt-0.5"
+            >
               {{ err.error_category }}
             </UBadge>
             <p class="text-xs text-muted line-clamp-1 flex-1">{{ err.error_message }}</p>

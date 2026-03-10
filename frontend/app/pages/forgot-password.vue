@@ -29,7 +29,10 @@ async function onSubmit(payload: FormSubmitEvent<ForgotPasswordForm>) {
 </script>
 
 <template>
-  <div v-if="submitted" class="text-center space-y-4">
+  <div
+    v-if="submitted"
+    class="text-center space-y-4"
+  >
     <div class="w-12 h-12 bg-green-100 dark:bg-green-900/30 rounded-full flex items-center justify-center mx-auto">
       <UIcon
         name="i-lucide-mail-check"

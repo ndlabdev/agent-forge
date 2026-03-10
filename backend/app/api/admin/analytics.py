@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.agent import Agent
+from app.models.organization import Organization
 from app.models.run import Run
 from app.models.user import User
 from app.schemas.admin import AdminGrowthData, AdminOverview, GrowthPoint
@@ -21,11 +22,14 @@ async def get_overview(
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """Platform-wide overview statistics."""
+    """Platform-wide overview statistics with comparison to yesterday."""
     now = datetime.now(timezone.utc)
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    yesterday_start = today_start - timedelta(days=1)
     week_ago = now - timedelta(days=7)
+    prev_week_start = week_ago - timedelta(days=7)
 
+    # ── Current stats ──────────────────────────────────────────
     total_users = await db.scalar(select(func.count()).select_from(User)) or 0
     active_24h = await db.scalar(
         select(func.count()).where(User.last_login_at >= now - timedelta(hours=24))
@@ -36,6 +40,7 @@ async def get_overview(
     total_agents = await db.scalar(
         select(func.count()).where(Agent.is_active == True)  # noqa: E712
     ) or 0
+    total_orgs = await db.scalar(select(func.count()).select_from(Organization)) or 0
 
     runs_today = await db.scalar(
         select(func.count()).where(Run.created_at >= today_start)
@@ -45,6 +50,11 @@ async def get_overview(
             Run.created_at >= today_start
         )
     ) or 0
+    revenue_today = float(await db.scalar(
+        select(func.coalesce(func.sum(Run.total_cost), 0)).where(
+            Run.created_at >= today_start
+        )
+    ) or 0)
 
     errors_today = await db.scalar(
         select(func.count()).where(
@@ -53,15 +63,57 @@ async def get_overview(
     ) or 0
     error_rate = round(errors_today / runs_today, 4) if runs_today > 0 else 0.0
 
+    # ── Comparison stats (yesterday / prev week) ──────────────
+    runs_yesterday = await db.scalar(
+        select(func.count()).where(
+            and_(Run.created_at >= yesterday_start, Run.created_at < today_start)
+        )
+    ) or 0
+    credits_yesterday = await db.scalar(
+        select(func.coalesce(func.sum(Run.credits_used), 0)).where(
+            and_(Run.created_at >= yesterday_start, Run.created_at < today_start)
+        )
+    ) or 0
+    revenue_yesterday = float(await db.scalar(
+        select(func.coalesce(func.sum(Run.total_cost), 0)).where(
+            and_(Run.created_at >= yesterday_start, Run.created_at < today_start)
+        )
+    ) or 0)
+    new_users_prev_7d = await db.scalar(
+        select(func.count()).where(
+            and_(User.created_at >= prev_week_start, User.created_at < week_ago)
+        )
+    ) or 0
+    active_prev_24h = await db.scalar(
+        select(func.count()).where(
+            and_(
+                User.last_login_at >= now - timedelta(hours=48),
+                User.last_login_at < now - timedelta(hours=24),
+            )
+        )
+    ) or 0
+
+    def pct_change(current: int | float, previous: int | float) -> float | None:
+        if previous == 0:
+            return None
+        return round(((current - previous) / previous) * 100, 1)
+
     return {
         "status": "success",
         "data": AdminOverview(
             total_users=total_users,
             active_users_24h=active_24h,
+            active_users_24h_change=pct_change(active_24h, active_prev_24h),
             new_users_7d=new_users_7d,
+            new_users_7d_change=pct_change(new_users_7d, new_users_prev_7d),
             total_agents=total_agents,
+            total_orgs=total_orgs,
             total_runs_today=runs_today,
+            total_runs_today_change=pct_change(runs_today, runs_yesterday),
             credits_consumed_today=credits_today,
+            credits_consumed_today_change=pct_change(credits_today, credits_yesterday),
+            revenue_today=revenue_today,
+            revenue_today_change=pct_change(revenue_today, revenue_yesterday),
             error_rate_today=error_rate,
         ),
     }

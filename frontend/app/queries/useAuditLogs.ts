@@ -4,7 +4,7 @@ import { queryKeys } from '~/queries/keys'
 interface AuditLogListResponse {
   status: string
   data: AuditLog[]
-  meta: { next_cursor: string | null; total: number }
+  meta: { next_cursor: string | null, total: number }
 }
 
 export function useAuditLogsQuery() {
@@ -20,7 +20,7 @@ export function useAuditLogsQuery() {
         }
       }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta?.next_cursor ?? undefined,
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
     staleTime: 60_000
   })
 }

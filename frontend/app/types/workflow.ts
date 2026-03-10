@@ -1,3 +1,5 @@
+import type { RunStatus } from '~/types/run'
+
 export interface WorkflowStepDef {
   step_number: number
   agent_id: string
@@ -21,7 +23,7 @@ export interface WorkflowRunOut {
   workflow_id: string
   workflow_name: string | null
   input: string
-  status: string
+  status: RunStatus
   current_step: number
   total_steps: number
   result: string | null

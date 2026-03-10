@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { CalendarDate, DateFormatter, getLocalTimeZone, today as calToday } from '@internationalized/date'
+import type { CalendarDate } from '@internationalized/date'
+import { DateFormatter, getLocalTimeZone, today as calToday } from '@internationalized/date'
 import type { AnalyticsFilter, AnalyticsPeriod } from '~/types/analytics'
 import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
 

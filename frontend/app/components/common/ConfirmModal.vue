@@ -4,7 +4,7 @@ defineProps<{
   title: string
   description: string
   confirmLabel?: string
-  confirmColor?: string
+  confirmColor?: 'error' | 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'neutral'
   loading?: boolean
 }>()
 

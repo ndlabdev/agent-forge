@@ -86,14 +86,21 @@ class CreditAdjustment(BaseModel):
 
 
 class AdminOverview(BaseModel):
-    """Platform-wide overview statistics."""
+    """Platform-wide overview statistics with comparison data."""
 
     total_users: int
     active_users_24h: int
+    active_users_24h_change: float | None = None
     new_users_7d: int
+    new_users_7d_change: float | None = None
     total_agents: int
+    total_orgs: int = 0
     total_runs_today: int
+    total_runs_today_change: float | None = None
     credits_consumed_today: int
+    credits_consumed_today_change: float | None = None
+    revenue_today: float = 0.0
+    revenue_today_change: float | None = None
     error_rate_today: float
 
 

@@ -7,7 +7,6 @@ const props = defineProps<{
   loading: boolean
 }>()
 
-
 const totalErrors = computed(() => props.categories.reduce((sum, c) => sum + c.count, 0))
 
 const chartData = computed(() => props.categories.map(c => c.count))
@@ -22,20 +21,35 @@ const chartCategories = computed(() =>
 <template>
   <div class="rounded-xl border border-default bg-default">
     <div class="px-5 pt-5">
-      <h3 class="text-sm font-semibold">Error Categories</h3>
-      <p class="text-xs text-muted mt-0.5">Breakdown by error type</p>
+      <h3 class="text-sm font-semibold">
+        Error Categories
+      </h3>
+      <p class="text-xs text-muted mt-0.5">
+        Breakdown by error type
+      </p>
     </div>
 
     <div class="px-5 pb-5 pt-4">
-      <div v-if="loading" class="h-[300px]">
+      <div
+        v-if="loading"
+        class="h-[300px]"
+      >
         <USkeleton class="h-full rounded-lg" />
       </div>
 
-      <div v-else-if="categories.length === 0" class="h-[300px] flex flex-col items-center justify-center gap-3">
+      <div
+        v-else-if="categories.length === 0"
+        class="h-[300px] flex flex-col items-center justify-center gap-3"
+      >
         <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
-          <UIcon name="i-lucide-shield-check" class="w-6 h-6 text-muted" />
+          <UIcon
+            name="i-lucide-shield-check"
+            class="w-6 h-6 text-muted"
+          />
         </div>
-        <p class="text-sm text-muted">No errors to categorize</p>
+        <p class="text-sm text-muted">
+          No errors to categorize
+        </p>
       </div>
 
       <div v-else>

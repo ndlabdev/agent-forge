@@ -263,7 +263,12 @@ const errorCategory = computed(() => {
             <h3 class="text-sm font-semibold text-red-700 dark:text-red-400">
               Error
             </h3>
-            <UBadge v-if="errorCategory" size="xs" color="error" variant="subtle">
+            <UBadge
+              v-if="errorCategory"
+              size="xs"
+              color="error"
+              variant="subtle"
+            >
               {{ ERROR_CATEGORIES[errorCategory]?.label ?? errorCategory }}
             </UBadge>
           </div>

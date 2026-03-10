@@ -21,7 +21,7 @@ async function toggle(field: string, value: boolean | string) {
       on_timeout: settings.value.on_timeout,
       channel_in_app: settings.value.channel_in_app,
       channel_email: settings.value.channel_email,
-      [field]: Boolean(value),
+      [field]: Boolean(value)
     })
   } catch {
     toast.add({ title: 'Failed to update notification settings', color: 'error' })

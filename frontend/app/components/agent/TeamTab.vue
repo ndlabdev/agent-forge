@@ -18,7 +18,7 @@ const { data: membersData } = useOrgMembersQuery(hasOrg)
 const assignments = computed(() => assignmentsData.value?.data ?? [])
 const members = computed(() => membersData.value?.data ?? [])
 
-const ownerId = computed(() => orgData.value?.data?.owner_id)
+const _ownerId = computed(() => orgData.value?.data?.owner_id)
 const assignedUserIds = computed(() => new Set(assignments.value.map(a => a.user_id)))
 const unassignedMembers = computed(() =>
   members.value.filter(m => m.role !== 'owner' && !assignedUserIds.value.has(m.user_id))

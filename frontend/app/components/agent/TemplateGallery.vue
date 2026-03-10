@@ -30,7 +30,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   development: 'Development',
   data: 'Data',
   communication: 'Communication',
-  research: 'Research',
+  research: 'Research'
 }
 </script>
 

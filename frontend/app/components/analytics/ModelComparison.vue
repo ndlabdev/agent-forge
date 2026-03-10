@@ -21,32 +21,63 @@ const models = computed(() => data.value?.data?.models ?? [])
     </h2>
     <div class="rounded-xl border border-default bg-default">
       <div class="px-5 pt-5">
-        <h3 class="text-sm font-semibold">Model Performance</h3>
-        <p class="text-xs text-muted mt-0.5">Compare metrics across models</p>
+        <h3 class="text-sm font-semibold">
+          Model Performance
+        </h3>
+        <p class="text-xs text-muted mt-0.5">
+          Compare metrics across models
+        </p>
       </div>
 
       <div class="px-5 pb-5 pt-4">
         <div v-if="isLoading">
-          <USkeleton v-for="i in 3" :key="i" class="h-12 rounded-lg mb-2" />
+          <USkeleton
+            v-for="i in 3"
+            :key="i"
+            class="h-12 rounded-lg mb-2"
+          />
         </div>
 
-        <div v-else-if="models.length === 0" class="py-8 flex flex-col items-center justify-center gap-3">
+        <div
+          v-else-if="models.length === 0"
+          class="py-8 flex flex-col items-center justify-center gap-3"
+        >
           <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-muted/50">
-            <UIcon name="i-lucide-cpu" class="w-6 h-6 text-muted" />
+            <UIcon
+              name="i-lucide-cpu"
+              class="w-6 h-6 text-muted"
+            />
           </div>
-          <p class="text-sm text-muted">No model data available</p>
+          <p class="text-sm text-muted">
+            No model data available
+          </p>
         </div>
 
-        <div v-else class="overflow-x-auto">
+        <div
+          v-else
+          class="overflow-x-auto"
+        >
           <table class="w-full text-sm">
             <thead>
               <tr class="text-xs text-muted border-b border-default">
-                <th class="text-left py-2 pr-3 font-medium">Model</th>
-                <th class="text-right py-2 px-3 font-medium">Runs</th>
-                <th class="text-right py-2 px-3 font-medium">Success</th>
-                <th class="text-right py-2 px-3 font-medium">Avg Duration</th>
-                <th class="text-right py-2 px-3 font-medium">Avg Tokens</th>
-                <th class="text-right py-2 pl-3 font-medium">Total Cost</th>
+                <th class="text-left py-2 pr-3 font-medium">
+                  Model
+                </th>
+                <th class="text-right py-2 px-3 font-medium">
+                  Runs
+                </th>
+                <th class="text-right py-2 px-3 font-medium">
+                  Success
+                </th>
+                <th class="text-right py-2 px-3 font-medium">
+                  Avg Duration
+                </th>
+                <th class="text-right py-2 px-3 font-medium">
+                  Avg Tokens
+                </th>
+                <th class="text-right py-2 pl-3 font-medium">
+                  Total Cost
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -58,8 +89,13 @@ const models = computed(() => data.value?.data?.models ?? [])
                 <td class="py-2.5 pr-3">
                   <span class="font-medium">{{ MODEL_LABELS[m.model] ?? m.model }}</span>
                 </td>
-                <td class="text-right py-2.5 px-3 tabular-nums">{{ m.run_count }}</td>
-                <td class="text-right py-2.5 px-3 tabular-nums" :class="getSuccessRateColor(Math.round(m.success_rate * 100))">
+                <td class="text-right py-2.5 px-3 tabular-nums">
+                  {{ m.run_count }}
+                </td>
+                <td
+                  class="text-right py-2.5 px-3 tabular-nums"
+                  :class="getSuccessRateColor(Math.round(m.success_rate * 100))"
+                >
                   {{ formatPercentage(m.success_rate) }}
                 </td>
                 <td class="text-right py-2.5 px-3 tabular-nums text-muted">

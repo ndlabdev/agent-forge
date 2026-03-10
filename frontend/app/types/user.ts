@@ -8,6 +8,7 @@ export interface UserOut {
   email_notifications: boolean
   email_digest: 'off' | 'daily' | 'weekly'
   is_verified: boolean
+  is_admin: boolean
   oauth_provider: string | null
   last_login_at: string | null
   created_at: string

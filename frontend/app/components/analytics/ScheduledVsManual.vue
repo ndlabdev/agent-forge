@@ -34,27 +34,47 @@ function statItems(stats: TriggerTypeStats) {
     </h2>
     <div class="rounded-xl border border-default bg-default">
       <div class="px-5 pt-5">
-        <h3 class="text-sm font-semibold">Scheduled vs Manual</h3>
-        <p class="text-xs text-muted mt-0.5">Compare automated and manual runs</p>
+        <h3 class="text-sm font-semibold">
+          Scheduled vs Manual
+        </h3>
+        <p class="text-xs text-muted mt-0.5">
+          Compare automated and manual runs
+        </p>
       </div>
 
       <div class="px-5 pb-5 pt-4">
-        <div v-if="isLoading" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          v-if="isLoading"
+          class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+        >
           <USkeleton class="h-40 rounded-xl" />
           <USkeleton class="h-40 rounded-xl" />
         </div>
 
-        <div v-else-if="schedVsManual" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          v-else-if="schedVsManual"
+          class="grid grid-cols-1 sm:grid-cols-2 gap-4"
+        >
           <!-- Scheduled -->
           <div class="rounded-xl border border-default bg-muted/30 p-4">
             <div class="flex items-center gap-2 mb-3">
-              <UIcon name="i-lucide-calendar-clock" class="w-4 h-4 text-violet-500" />
+              <UIcon
+                name="i-lucide-calendar-clock"
+                class="w-4 h-4 text-violet-500"
+              />
               <span class="text-sm font-semibold">Scheduled</span>
             </div>
             <div class="space-y-2">
-              <div v-for="item in statItems(schedVsManual.scheduled)" :key="item.label" class="flex items-center justify-between">
+              <div
+                v-for="item in statItems(schedVsManual.scheduled)"
+                :key="item.label"
+                class="flex items-center justify-between"
+              >
                 <span class="text-xs text-muted flex items-center gap-1.5">
-                  <UIcon :name="item.icon" class="w-3 h-3" />
+                  <UIcon
+                    :name="item.icon"
+                    class="w-3 h-3"
+                  />
                   {{ item.label }}
                 </span>
                 <span class="text-sm font-medium tabular-nums">{{ item.value }}</span>
@@ -65,13 +85,23 @@ function statItems(stats: TriggerTypeStats) {
           <!-- Manual -->
           <div class="rounded-xl border border-default bg-muted/30 p-4">
             <div class="flex items-center gap-2 mb-3">
-              <UIcon name="i-lucide-hand" class="w-4 h-4 text-blue-500" />
+              <UIcon
+                name="i-lucide-hand"
+                class="w-4 h-4 text-blue-500"
+              />
               <span class="text-sm font-semibold">Manual</span>
             </div>
             <div class="space-y-2">
-              <div v-for="item in statItems(schedVsManual.manual)" :key="item.label" class="flex items-center justify-between">
+              <div
+                v-for="item in statItems(schedVsManual.manual)"
+                :key="item.label"
+                class="flex items-center justify-between"
+              >
                 <span class="text-xs text-muted flex items-center gap-1.5">
-                  <UIcon :name="item.icon" class="w-3 h-3" />
+                  <UIcon
+                    :name="item.icon"
+                    class="w-3 h-3"
+                  />
                   {{ item.label }}
                 </span>
                 <span class="text-sm font-medium tabular-nums">{{ item.value }}</span>

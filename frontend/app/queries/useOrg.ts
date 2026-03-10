@@ -80,7 +80,7 @@ export function useCreateOrgMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { name: string; slug: string }) =>
+    mutationFn: (data: { name: string, slug: string }) =>
       api<ApiResponse<OrgOut>>('/orgs', { method: 'POST', body: data }),
     onSuccess: () => resetOrgQueries(queryClient)
   })
@@ -138,7 +138,7 @@ export function useRemoveMemberMutation() {
 
   return useMutation({
     mutationFn: (userId: string) =>
-      api<void>(`/orgs/members/${userId}`, { method: 'DELETE' }),
+      api<undefined>(`/orgs/members/${userId}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.members })
     }
@@ -162,7 +162,7 @@ export function useDeleteOrgMutation() {
 
   return useMutation({
     mutationFn: () =>
-      api<void>('/orgs', { method: 'DELETE' }),
+      api<undefined>('/orgs', { method: 'DELETE' }),
     onSuccess: () => resetOrgQueries(queryClient)
   })
 }
@@ -172,7 +172,7 @@ export function useAssignAgentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { agentId: string; userId: string }) =>
+    mutationFn: (data: { agentId: string, userId: string }) =>
       api<MessageResponse>(`/orgs/agents/${data.agentId}/assign`, {
         method: 'POST',
         body: { user_id: data.userId }
@@ -188,8 +188,8 @@ export function useUnassignAgentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { agentId: string; userId: string }) =>
-      api<void>(`/orgs/agents/${data.agentId}/assign/${data.userId}`, { method: 'DELETE' }),
+    mutationFn: (data: { agentId: string, userId: string }) =>
+      api<undefined>(`/orgs/agents/${data.agentId}/assign/${data.userId}`, { method: 'DELETE' }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.assignments(variables.agentId) })
     }

@@ -6,7 +6,7 @@ interface StatItem {
   value: string | number
   icon: string
   color: StatColor
-  change?: number | null  // percentage change vs previous period
+  change?: number | null // percentage change vs previous period
 }
 
 defineProps<{ stats: StatItem[] }>()

@@ -1,0 +1,128 @@
+export interface AdminUserOut {
+  id: string
+  email: string
+  name: string | null
+  tier: string
+  credits: number
+  is_active: boolean
+  is_admin: boolean
+  is_verified: boolean
+  oauth_provider: string | null
+  total_agents: number
+  total_runs: number
+  created_at: string
+  last_login_at: string | null
+}
+
+export interface AdminUserDetail extends AdminUserOut {
+  email_notifications: boolean
+  email_digest: string
+  stripe_customer_id: string | null
+  subscription_status: string | null
+}
+
+export interface AdminUserUpdate {
+  tier?: string
+  credits?: number
+  is_active?: boolean
+  is_admin?: boolean
+  is_verified?: boolean
+}
+
+export interface AdminOrgOut {
+  id: string
+  name: string
+  slug: string
+  tier: string
+  credits: number
+  is_active: boolean
+  owner_email: string | null
+  member_count: number
+  created_at: string
+}
+
+export interface AdminOverview {
+  total_users: number
+  active_users_24h: number
+  active_users_24h_change: number | null
+  new_users_7d: number
+  new_users_7d_change: number | null
+  total_agents: number
+  total_orgs: number
+  total_runs_today: number
+  total_runs_today_change: number | null
+  credits_consumed_today: number
+  credits_consumed_today_change: number | null
+  revenue_today: number
+  revenue_today_change: number | null
+  error_rate_today: number
+}
+
+export interface GrowthPoint {
+  date: string
+  count: number
+}
+
+export interface AdminGrowthData {
+  users: GrowthPoint[]
+  runs: GrowthPoint[]
+  agents: GrowthPoint[]
+}
+
+export interface AdminRunOut {
+  id: string
+  agent_id: string
+  status: string
+  task: string | null
+  model_used: string | null
+  total_tokens: number
+  total_cost: number
+  credits_used: number
+  duration_ms: number | null
+  owner_email: string
+  created_at: string
+}
+
+export interface AdminAgentOut {
+  id: string
+  name: string
+  description: string | null
+  model_preference: string
+  is_active: boolean
+  is_public: boolean
+  total_runs: number
+  success_rate: number
+  clone_count: number
+  owner_email: string
+  user_id: string
+  created_at: string
+}
+
+export interface CreditAdjustment {
+  user_id?: string
+  org_id?: string
+  amount: number
+  reason: string
+}
+
+export interface AdminUserEventOut {
+  id: string
+  user_id: string
+  user_email: string
+  action: string
+  ip_address: string | null
+  user_agent: string | null
+  created_at: string
+}
+
+export interface AdminAuditLogOut {
+  id: string
+  admin_id: string
+  admin_email: string | null
+  action: string
+  target_type: string
+  target_id: string
+  changes: string | null
+  ip_address: string | null
+  created_at: string
+}

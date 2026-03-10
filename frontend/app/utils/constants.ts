@@ -12,7 +12,7 @@ export const MODEL_OPTIONS = [
   { label: 'o3 (reasoning, 15 credits)', value: 'o3' },
   // Google
   { label: 'Gemini 2.0 Flash (fast, 1 credit)', value: 'gemini-2.0-flash' },
-  { label: 'Gemini 2.5 Pro (balanced, 3 credits)', value: 'gemini-2.5-pro' },
+  { label: 'Gemini 2.5 Pro (balanced, 3 credits)', value: 'gemini-2.5-pro' }
 ]
 
 export const MODEL_LABELS: Record<string, string> = {
@@ -24,7 +24,7 @@ export const MODEL_LABELS: Record<string, string> = {
   'gpt-4o': 'GPT-4o',
   'o3': 'o3',
   'gemini-2.0-flash': 'Gemini Flash',
-  'gemini-2.5-pro': 'Gemini Pro',
+  'gemini-2.5-pro': 'Gemini Pro'
 }
 
 export const MODEL_COLORS: Record<string, string> = {
@@ -35,7 +35,7 @@ export const MODEL_COLORS: Record<string, string> = {
   'gpt-4o': '#fb923c',
   'o3': '#f59e0b',
   'gemini-2.0-flash': '#38bdf8',
-  'gemini-2.5-pro': '#2dd4bf',
+  'gemini-2.5-pro': '#2dd4bf'
 }
 
 export const MODEL_ICONS: Record<string, string> = {
@@ -46,7 +46,7 @@ export const MODEL_ICONS: Record<string, string> = {
   'gpt-4o': 'i-lucide-brain',
   'o3': 'i-lucide-sparkles',
   'gemini-2.0-flash': 'i-lucide-zap',
-  'gemini-2.5-pro': 'i-lucide-brain',
+  'gemini-2.5-pro': 'i-lucide-brain'
 }
 
 export const MODEL_FILTER_OPTIONS = [
@@ -57,7 +57,7 @@ export const MODEL_FILTER_OPTIONS = [
   { label: 'GPT-4o', value: 'gpt-4o' },
   { label: 'o3', value: 'o3' },
   { label: 'Gemini Flash', value: 'gemini-2.0-flash' },
-  { label: 'Gemini Pro', value: 'gemini-2.5-pro' },
+  { label: 'Gemini Pro', value: 'gemini-2.5-pro' }
 ]
 
 export const DATE_FILTER_OPTIONS = [
@@ -92,7 +92,7 @@ export const AVAILABLE_TOOLS = [
   { value: 'slack_notify', label: 'Slack Notify', description: 'Send messages to Slack channels' },
   { value: 'github', label: 'GitHub', description: 'Interact with GitHub repos, issues & PRs' },
   { value: 'google_sheets', label: 'Google Sheets', description: 'Read & write Google Spreadsheets' },
-  { value: 's3_upload', label: 'S3 Upload', description: 'Upload files to S3-compatible storage' },
+  { value: 's3_upload', label: 'S3 Upload', description: 'Upload files to S3-compatible storage' }
 ]
 
 export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))
@@ -102,19 +102,19 @@ export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ 
 export const PROVIDER_OPTIONS = [
   { label: 'Anthropic', value: 'anthropic' },
   { label: 'OpenAI', value: 'openai' },
-  { label: 'Google', value: 'google' },
+  { label: 'Google', value: 'google' }
 ]
 
 export const PROVIDER_LABELS: Record<string, string> = {
   anthropic: 'Anthropic',
   openai: 'OpenAI',
-  google: 'Google',
+  google: 'Google'
 }
 
 export const PROVIDER_KEY_PLACEHOLDERS: Record<string, string> = {
   anthropic: 'sk-ant-api03-...',
   openai: 'sk-...',
-  google: 'AI...',
+  google: 'AI...'
 }
 
 // ── Schedule ─────────────────────────────────────────────────
@@ -124,14 +124,14 @@ export const CRON_PRESETS = [
   { label: 'Every day at 9:00 AM', value: '0 9 * * *' },
   { label: 'Every day at 6:00 PM', value: '0 18 * * *' },
   { label: 'Every Monday at 9:00 AM', value: '0 9 * * 1' },
-  { label: 'Custom', value: 'custom' },
+  { label: 'Custom', value: 'custom' }
 ]
 
 export const CRON_LABELS: Record<string, string> = {
   '0 * * * *': 'Every hour',
   '0 9 * * *': 'Every day at 9:00 AM',
   '0 18 * * *': 'Every day at 6:00 PM',
-  '0 9 * * 1': 'Every Monday at 9:00 AM',
+  '0 9 * * 1': 'Every Monday at 9:00 AM'
 }
 
 // ── Tiers ────────────────────────────────────────────────────
@@ -153,13 +153,13 @@ export function getTier(key: string) {
 export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   success: 'Completed',
   error: 'Failed',
-  timeout: 'Timed out',
+  timeout: 'Timed out'
 }
 
 export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   success: 'success',
   error: 'error',
-  timeout: 'warning',
+  timeout: 'warning'
 }
 
 export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
@@ -181,7 +181,7 @@ export const STATUS_COLORS = Object.freeze<Record<string, string>>({
   error: '#f87171',
   timeout: '#fbbf24',
   running: '#60a5fa',
-  pending: '#9ca3af',
+  pending: '#9ca3af'
 })
 
 export const STATUS_LABELS = Object.freeze<Record<string, string>>({
@@ -189,7 +189,7 @@ export const STATUS_LABELS = Object.freeze<Record<string, string>>({
   error: 'Error',
   timeout: 'Timeout',
   running: 'Running',
-  pending: 'Pending',
+  pending: 'Pending'
 })
 
 export const STATUS_ICONS = Object.freeze<Record<string, string>>({
@@ -197,7 +197,7 @@ export const STATUS_ICONS = Object.freeze<Record<string, string>>({
   error: 'i-lucide-x-circle',
   timeout: 'i-lucide-clock',
   running: 'i-lucide-loader',
-  pending: 'i-lucide-circle-dashed',
+  pending: 'i-lucide-circle-dashed'
 })
 
 // ── Error Categories ────────────────────────────────────────
@@ -208,7 +208,7 @@ export const ERROR_CATEGORY_COLORS = Object.freeze<Record<string, string>>({
   step_limit: '#a78bfa',
   rate_limit: '#60a5fa',
   tool_error: '#fb7185',
-  other: '#9ca3af',
+  other: '#9ca3af'
 })
 
 export const ERROR_CATEGORY_LABELS = Object.freeze<Record<string, string>>({
@@ -217,7 +217,7 @@ export const ERROR_CATEGORY_LABELS = Object.freeze<Record<string, string>>({
   step_limit: 'Step Limit',
   rate_limit: 'Rate Limited',
   tool_error: 'Tool Error',
-  other: 'Other',
+  other: 'Other'
 })
 
 export const ERROR_CATEGORY_ICONS = Object.freeze<Record<string, string>>({
@@ -226,7 +226,7 @@ export const ERROR_CATEGORY_ICONS = Object.freeze<Record<string, string>>({
   step_limit: 'i-lucide-list-ordered',
   rate_limit: 'i-lucide-gauge',
   tool_error: 'i-lucide-wrench',
-  other: 'i-lucide-circle-help',
+  other: 'i-lucide-circle-help'
 })
 
 // ── Digest ─────────────────────────────────────────────────
@@ -239,7 +239,7 @@ export const DIGEST_OPTIONS = [
 
 // ── Audit Log ──────────────────────────────────────────────
 
-export const AUDIT_ACTION_LABELS: Record<string, { label: string; icon: string; color: string }> = {
+export const AUDIT_ACTION_LABELS: Record<string, { label: string, icon: string, color: string }> = {
   login: { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500' },
   register: { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500' },
   password_changed: { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500' },
@@ -263,5 +263,5 @@ export const TIMEZONE_OPTIONS = [
   { label: 'Asia/Tokyo', value: 'Asia/Tokyo' },
   { label: 'Asia/Ho_Chi_Minh', value: 'Asia/Ho_Chi_Minh' },
   { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
-  { label: 'Australia/Sydney', value: 'Australia/Sydney' },
+  { label: 'Australia/Sydney', value: 'Australia/Sydney' }
 ]

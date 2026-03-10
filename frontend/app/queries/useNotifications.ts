@@ -19,7 +19,7 @@ export function useNotificationsQuery(unreadOnly: MaybeRefOrGetter<boolean> = fa
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 30_000,
+    staleTime: 30_000
   })
 }
 
@@ -30,7 +30,7 @@ export function useUnreadCountQuery() {
     queryKey: queryKeys.notifications.unread,
     queryFn: () => api<UnreadCountResponse>('/notifications/unread-count'),
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: 30_000
   })
 }
 
@@ -67,7 +67,7 @@ export function useNotificationSettingsQuery(agentId: MaybeRefOrGetter<string>) 
     queryKey: computed(() => queryKeys.notifications.settings(toValue(agentId))),
     queryFn: () =>
       api<NotificationSettingResponse>(`/agents/${toValue(agentId)}/notification-settings`),
-    staleTime: 5 * 60_000,
+    staleTime: 5 * 60_000
   })
 }
 

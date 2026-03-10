@@ -24,7 +24,7 @@ function getAvatarColor(member: OrgMemberOut) {
     'bg-violet-100 text-violet-600 dark:bg-violet-900/40 dark:text-violet-400',
     'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400',
     'bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-400',
-    'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/40 dark:text-cyan-400',
+    'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/40 dark:text-cyan-400'
   ]
   const hash = member.user_id.charCodeAt(0) + member.user_id.charCodeAt(member.user_id.length - 1)
   return colors[hash % colors.length]

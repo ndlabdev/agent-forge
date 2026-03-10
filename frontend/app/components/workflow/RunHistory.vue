@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { RunStatus } from '~/types/run'
 import { useWorkflowRunsQuery } from '~/queries/useWorkflows'
 
 const props = defineProps<{
@@ -66,7 +65,7 @@ const statusIndicator: Record<string, { color: string, ring: string }> = {
 
         <!-- Status + time -->
         <div class="flex items-center gap-3 shrink-0">
-          <RunStatusBadge :status="(run.status as RunStatus)" />
+          <RunStatusBadge :status="run.status" />
           <span class="text-xs text-muted hidden sm:inline">
             {{ formatTimeAgo(run.created_at) }}
           </span>

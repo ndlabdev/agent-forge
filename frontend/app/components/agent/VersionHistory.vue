@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useAgentVersionsQuery, useAgentVersionDiffQuery, useRestoreVersionMutation } from '~/queries/useAgentVersions'
 
-const props = defineProps<{ agentId: string; currentVersion: number }>()
+const props = defineProps<{ agentId: string, currentVersion: number }>()
 
 const toast = useToast()
 
@@ -15,7 +15,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
 const expandedVersion = ref<number | null>(null)
 const { data: diffData, isLoading: diffLoading } = useAgentVersionDiffQuery(
   () => props.agentId,
-  expandedVersion,
+  expandedVersion
 )
 const diffs = computed(() => diffData.value?.data ?? [])
 
@@ -189,7 +189,7 @@ function formatDiffValue(val: unknown): string {
           color="neutral"
           variant="outline"
           :loading="isFetchingNextPage"
-          @click="() => fetchNextPage()"
+          @click="() => { fetchNextPage() }"
         >
           Load more
         </UButton>

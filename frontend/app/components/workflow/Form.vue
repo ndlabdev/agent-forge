@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
 import type { AgentOut } from '~/types/agent'
-import { workflowSchema, type WorkflowForm, type WorkflowStepForm } from '~/validations/workflow'
+import { workflowSchema, type WorkflowForm } from '~/validations/workflow'
 import { useAgentsQuery } from '~/queries/useAgents'
 
 const props = defineProps<{
@@ -46,8 +46,8 @@ function removeStep(idx: number) {
 function moveStep(idx: number, dir: -1 | 1) {
   const target = idx + dir
   if (target < 0 || target >= form.steps.length) return
-  const temp = form.steps[idx]
-  form.steps[idx] = form.steps[target]
+  const temp = form.steps[idx]!
+  form.steps[idx] = form.steps[target]!
   form.steps[target] = temp
 }
 </script>
@@ -59,7 +59,11 @@ function moveStep(idx: number, dir: -1 | 1) {
     class="space-y-5"
     @submit="emit('submit', { ...form })"
   >
-    <UFormField label="Workflow Name" name="name" required>
+    <UFormField
+      label="Workflow Name"
+      name="name"
+      required
+    >
       <UInput
         v-model="form.name"
         placeholder="Research & Summarize Pipeline"
@@ -67,7 +71,10 @@ function moveStep(idx: number, dir: -1 | 1) {
       />
     </UFormField>
 
-    <UFormField label="Description" name="description">
+    <UFormField
+      label="Description"
+      name="description"
+    >
       <UTextarea
         v-model="form.description"
         placeholder="What does this workflow do?"
@@ -127,7 +134,11 @@ function moveStep(idx: number, dir: -1 | 1) {
           </div>
         </div>
 
-        <UFormField :label="`Agent`" :name="`steps.${idx}.agent_id`" required>
+        <UFormField
+          :label="`Agent`"
+          :name="`steps.${idx}.agent_id`"
+          required
+        >
           <USelect
             v-model="step.agent_id"
             :items="agentOptions"
@@ -138,7 +149,11 @@ function moveStep(idx: number, dir: -1 | 1) {
           />
         </UFormField>
 
-        <UFormField :label="`Task Template`" :name="`steps.${idx}.task_template`" required>
+        <UFormField
+          :label="`Task Template`"
+          :name="`steps.${idx}.task_template`"
+          required
+        >
           <UTextarea
             v-model="step.task_template"
             placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
@@ -147,7 +162,10 @@ function moveStep(idx: number, dir: -1 | 1) {
           />
         </UFormField>
 
-        <UFormField :label="`On Error`" :name="`steps.${idx}.on_error`">
+        <UFormField
+          :label="`On Error`"
+          :name="`steps.${idx}.on_error`"
+        >
           <USelect
             v-model="step.on_error"
             :items="[

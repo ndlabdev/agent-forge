@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
+import { useUserQuery } from '~/queries/useUser'
 
 const open = ref(false)
+
+const { data: userData } = useUserQuery()
+const isAdmin = computed(() => userData.value?.data?.is_admin ?? false)
 
 const mainLinks: NavigationMenuItem[] = [{
   label: 'Dashboard',
@@ -35,22 +39,35 @@ const mainLinks: NavigationMenuItem[] = [{
   onSelect: () => { open.value = false }
 }]
 
-const bottomLinks: NavigationMenuItem[] = [{
-  label: 'Notifications',
-  icon: 'i-lucide-bell',
-  to: '/notifications',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Settings',
-  icon: 'i-lucide-settings',
-  to: '/settings',
-  onSelect: () => { open.value = false }
-}]
+const bottomLinks = computed<NavigationMenuItem[]>(() => {
+  const links: NavigationMenuItem[] = [{
+    label: 'Notifications',
+    icon: 'i-lucide-bell',
+    to: '/notifications',
+    onSelect: () => { open.value = false }
+  }, {
+    label: 'Settings',
+    icon: 'i-lucide-settings',
+    to: '/settings',
+    onSelect: () => { open.value = false }
+  }]
+
+  if (isAdmin.value) {
+    links.push({
+      label: 'Admin',
+      icon: 'i-lucide-shield',
+      to: '/admin',
+      onSelect: () => { open.value = false }
+    })
+  }
+
+  return links
+})
 
 const searchGroups = computed(() => [{
   id: 'links',
   label: 'Go to',
-  items: [...mainLinks, ...bottomLinks] as { label: string, icon: string, to: string }[]
+  items: [...mainLinks, ...bottomLinks.value] as { label: string, icon: string, to: string }[]
 }])
 </script>
 
@@ -98,7 +115,7 @@ const searchGroups = computed(() => [{
 
       <template #footer="{ collapsed }">
         <div
-          class="flex items-center gap-1"
+          class="flex flex-1 items-center gap-1"
           :class="collapsed ? 'flex-col py-1' : 'px-2 py-1.5'"
         >
           <UColorModeButton

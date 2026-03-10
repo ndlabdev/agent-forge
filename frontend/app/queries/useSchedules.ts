@@ -35,7 +35,7 @@ export function useUpdateScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ scheduleId, data }: { scheduleId: string; data: ScheduleUpdate }) =>
+    mutationFn: ({ scheduleId, data }: { scheduleId: string, data: ScheduleUpdate }) =>
       api<ApiResponse<ScheduleOut>>(`/agents/${toValue(agentId)}/schedules/${scheduleId}`, {
         method: 'PUT',
         body: data

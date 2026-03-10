@@ -2,7 +2,7 @@ import * as v from 'valibot'
 
 // Synced with backend: app/schemas/schedule.py
 
-const cronRegex = /^(\*|[0-9,\-\/]+)\s+(\*|[0-9,\-\/]+)\s+(\*|[0-9,\-\/]+)\s+(\*|[0-9,\-\/]+)\s+(\*|[0-9,\-\/]+)$/
+const cronRegex = /^(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)$/
 
 export const scheduleSchema = v.object({
   cron_expression: v.pipe(

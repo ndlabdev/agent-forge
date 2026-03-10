@@ -60,10 +60,16 @@ function toolLabel(name: string): string {
         <span class="text-xs text-muted">
           · {{ (step.tokens ?? 0).toLocaleString() }} tokens
         </span>
-        <span v-if="step.latency_ms" class="text-xs text-muted">
+        <span
+          v-if="step.latency_ms"
+          class="text-xs text-muted"
+        >
           · {{ formatDuration(step.latency_ms) }}
         </span>
-        <span v-if="step.cost" class="text-xs text-muted">
+        <span
+          v-if="step.cost"
+          class="text-xs text-muted"
+        >
           · {{ formatCost(step.cost) }}
         </span>
 
@@ -96,40 +102,78 @@ function toolLabel(name: string): string {
         class="mt-2 space-y-3"
       >
         <!-- Step metrics -->
-        <div v-if="step.input_tokens || step.output_tokens || step.latency_ms || step.cost"
-          class="flex items-center gap-3 flex-wrap">
-          <span v-if="step.input_tokens" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/30 text-[11px] font-medium text-blue-600 dark:text-blue-400">
-            <UIcon name="i-lucide-arrow-down" class="w-2.5 h-2.5" />
+        <div
+          v-if="step.input_tokens || step.output_tokens || step.latency_ms || step.cost"
+          class="flex items-center gap-3 flex-wrap"
+        >
+          <span
+            v-if="step.input_tokens"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/30 text-[11px] font-medium text-blue-600 dark:text-blue-400"
+          >
+            <UIcon
+              name="i-lucide-arrow-down"
+              class="w-2.5 h-2.5"
+            />
             {{ step.input_tokens.toLocaleString() }} in
           </span>
-          <span v-if="step.output_tokens" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950/30 text-[11px] font-medium text-violet-600 dark:text-violet-400">
-            <UIcon name="i-lucide-arrow-up" class="w-2.5 h-2.5" />
+          <span
+            v-if="step.output_tokens"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 dark:bg-violet-950/30 text-[11px] font-medium text-violet-600 dark:text-violet-400"
+          >
+            <UIcon
+              name="i-lucide-arrow-up"
+              class="w-2.5 h-2.5"
+            />
             {{ step.output_tokens.toLocaleString() }} out
           </span>
-          <span v-if="step.latency_ms" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/30 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-            <UIcon name="i-lucide-timer" class="w-2.5 h-2.5" />
+          <span
+            v-if="step.latency_ms"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/30 text-[11px] font-medium text-amber-600 dark:text-amber-400"
+          >
+            <UIcon
+              name="i-lucide-timer"
+              class="w-2.5 h-2.5"
+            />
             {{ formatDuration(step.latency_ms) }}
           </span>
-          <span v-if="step.cost" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/30 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-            <UIcon name="i-lucide-dollar-sign" class="w-2.5 h-2.5" />
+          <span
+            v-if="step.cost"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/30 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
+          >
+            <UIcon
+              name="i-lucide-dollar-sign"
+              class="w-2.5 h-2.5"
+            />
             {{ formatCost(step.cost) }}
           </span>
         </div>
 
         <!-- Memory context (first step only) -->
-        <div v-if="step.memories_used && step.memories_used.length > 0"
-          class="rounded-lg border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 p-3">
+        <div
+          v-if="step.memories_used && step.memories_used.length > 0"
+          class="rounded-lg border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 p-3"
+        >
           <div class="flex items-center gap-1.5 mb-2">
-            <UIcon name="i-lucide-brain" class="w-3.5 h-3.5 text-indigo-500" />
+            <UIcon
+              name="i-lucide-brain"
+              class="w-3.5 h-3.5 text-indigo-500"
+            />
             <span class="text-xs font-semibold text-indigo-700 dark:text-indigo-400">
               Memory Context ({{ step.memories_used.length }})
             </span>
           </div>
           <div class="space-y-2">
-            <div v-for="(mem, mIdx) in step.memories_used" :key="mIdx"
-              class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs">
-              <p class="whitespace-pre-wrap leading-relaxed line-clamp-3">{{ mem.content }}</p>
-              <p class="text-[10px] text-muted mt-1">Distance: {{ mem.distance }}</p>
+            <div
+              v-for="(mem, mIdx) in step.memories_used"
+              :key="mIdx"
+              class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs"
+            >
+              <p class="whitespace-pre-wrap leading-relaxed line-clamp-3">
+                {{ mem.content }}
+              </p>
+              <p class="text-[10px] text-muted mt-1">
+                Distance: {{ mem.distance }}
+              </p>
             </div>
           </div>
         </div>

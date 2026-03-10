@@ -48,13 +48,13 @@ export interface AnalyticsOverview {
 export type AnalyticsPeriod = 7 | 30 | 90
 
 export interface AnalyticsDateRange {
-  start: string  // YYYY-MM-DD
-  end: string    // YYYY-MM-DD
+  start: string // YYYY-MM-DD
+  end: string // YYYY-MM-DD
 }
 
-export type AnalyticsFilter =
-  | { type: 'preset'; period: AnalyticsPeriod }
-  | { type: 'custom'; range: AnalyticsDateRange }
+export type AnalyticsFilter
+  = | { type: 'preset', period: AnalyticsPeriod }
+    | { type: 'custom', range: AnalyticsDateRange }
 
 // ── Error Trends ──────────────────────────────────────────────
 

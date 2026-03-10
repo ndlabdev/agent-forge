@@ -9,7 +9,7 @@ export function useTemplatesQuery() {
   return useQuery({
     queryKey: queryKeys.templates.all,
     queryFn: () => api<AgentTemplateListResponse>('/templates'),
-    staleTime: 10 * 60_000,
+    staleTime: 10 * 60_000
   })
 }
 

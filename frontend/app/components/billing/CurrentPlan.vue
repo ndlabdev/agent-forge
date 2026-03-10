@@ -33,7 +33,7 @@ const renewalDate = computed(() => {
   })
 })
 
-const STATUS_MAP: Record<string, { label: string; color: 'success' | 'warning' | 'error' | 'info' }> = {
+const STATUS_MAP: Record<string, { label: string, color: 'success' | 'warning' | 'error' | 'info' }> = {
   active: { label: 'Active', color: 'success' },
   past_due: { label: 'Past Due', color: 'warning' },
   canceled: { label: 'Canceled', color: 'error' },

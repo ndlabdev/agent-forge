@@ -26,7 +26,11 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
           {{ workflow.name }}
         </NuxtLink>
         <div class="flex items-center gap-1.5 mt-1">
-          <UBadge size="xs" color="neutral" variant="subtle">
+          <UBadge
+            size="xs"
+            color="neutral"
+            variant="subtle"
+          >
             {{ workflow.steps.length }} {{ workflow.steps.length === 1 ? 'step' : 'steps' }}
           </UBadge>
         </div>
@@ -34,7 +38,10 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
 
       <!-- Actions -->
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <UTooltip arrow text="Edit">
+        <UTooltip
+          arrow
+          text="Edit"
+        >
           <UButton
             :to="`/workflows/${workflow.id}`"
             icon="i-lucide-pencil"
@@ -44,7 +51,10 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
             aria-label="Edit workflow"
           />
         </UTooltip>
-        <UTooltip arrow text="Delete">
+        <UTooltip
+          arrow
+          text="Delete"
+        >
           <UButton
             icon="i-lucide-trash-2"
             size="xs"
@@ -85,7 +95,10 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
     <!-- Footer stats -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
       <span class="flex items-center gap-1">
-        <UIcon name="i-lucide-play" class="w-3.5 h-3.5" />
+        <UIcon
+          name="i-lucide-play"
+          class="w-3.5 h-3.5"
+        />
         {{ workflow.total_runs }} runs
       </span>
       <span class="ml-auto">

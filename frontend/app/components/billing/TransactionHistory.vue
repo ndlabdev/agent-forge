@@ -26,7 +26,6 @@ const columns: TableColumn<Transaction>[] = [
     meta: { class: { th: 'text-right', td: 'text-right' } }
   }
 ]
-
 </script>
 
 <template>

@@ -25,7 +25,10 @@ defineProps<{
       </UButton>
     </div>
 
-    <div v-if="isLoading" class="p-5 space-y-3">
+    <div
+      v-if="isLoading"
+      class="p-5 space-y-3"
+    >
       <USkeleton
         v-for="i in 3"
         :key="i"

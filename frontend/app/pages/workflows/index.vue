@@ -39,9 +39,16 @@ const deleteTarget = ref<WorkflowOut | null>(null)
     <template #body>
       <div class="space-y-5">
         <!-- Loading -->
-        <div v-if="isLoading" class="space-y-4">
+        <div
+          v-if="isLoading"
+          class="space-y-4"
+        >
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <USkeleton v-for="i in 3" :key="i" class="h-40 rounded-xl" />
+            <USkeleton
+              v-for="i in 3"
+              :key="i"
+              class="h-40 rounded-xl"
+            />
           </div>
         </div>
 
@@ -70,7 +77,10 @@ const deleteTarget = ref<WorkflowOut | null>(null)
           </div>
 
           <!-- Load more -->
-          <div v-if="hasNextPage" class="flex justify-center pt-2">
+          <div
+            v-if="hasNextPage"
+            class="flex justify-center pt-2"
+          >
             <UButton
               variant="outline"
               color="neutral"

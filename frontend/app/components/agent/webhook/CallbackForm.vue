@@ -7,7 +7,7 @@ import { useUpdateWebhookMutation, useTestWebhookMutation } from '~/queries/useW
 const EVENTS = [
   { key: 'success', label: 'Run completed successfully', icon: 'i-lucide-circle-check' },
   { key: 'error', label: 'Run failed with error', icon: 'i-lucide-circle-x' },
-  { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' },
+  { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' }
 ] as const
 
 const props = defineProps<{
@@ -69,7 +69,7 @@ async function onTest() {
       toast.add({
         title: 'Test failed',
         description: res.data.error ?? `Status ${res.data.status_code}`,
-        color: 'error',
+        color: 'error'
       })
     }
   } catch (err: unknown) {

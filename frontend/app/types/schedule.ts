@@ -27,5 +27,5 @@ export interface ScheduleUpdate {
 export interface ScheduleListResponse {
   status: string
   data: ScheduleOut[]
-  meta: { total: number; page: number; limit: number }
+  meta: { total: number, page: number, limit: number }
 }

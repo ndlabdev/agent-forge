@@ -10,7 +10,7 @@ export function useWebhookQuery(agentId: MaybeRefOrGetter<string>) {
     queryKey: computed(() => queryKeys.webhooks.byAgent(toValue(agentId))),
     queryFn: () =>
       api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`),
-    staleTime: 60_000,
+    staleTime: 60_000
   })
 }
 
@@ -22,13 +22,13 @@ export function useUpdateWebhookMutation(agentId: MaybeRefOrGetter<string>) {
     mutationFn: (data: WebhookUpdate) =>
       api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`, {
         method: 'PUT',
-        body: data,
+        body: data
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.webhooks.byAgent(toValue(agentId)),
+        queryKey: queryKeys.webhooks.byAgent(toValue(agentId))
       })
-    },
+    }
   })
 }
 
@@ -39,13 +39,13 @@ export function useRegenerateTokenMutation(agentId: MaybeRefOrGetter<string>) {
   return useMutation({
     mutationFn: () =>
       api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks/regenerate`, {
-        method: 'POST',
+        method: 'POST'
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({
-        queryKey: queryKeys.webhooks.byAgent(toValue(agentId)),
+        queryKey: queryKeys.webhooks.byAgent(toValue(agentId))
       })
-    },
+    }
   })
 }
 
@@ -57,7 +57,7 @@ export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
       api<ApiResponse<WebhookTestResult>>(
         `/agents/${toValue(agentId)}/webhooks/test`,
         { method: 'POST' }
-      ),
+      )
   })
 }
 
@@ -74,6 +74,6 @@ export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {
     queryKey: computed(() => queryKeys.webhooks.deliveries(toValue(agentId))),
     queryFn: () =>
       api<WebhookDeliveryListResponse>(`/agents/${toValue(agentId)}/webhooks/deliveries`),
-    staleTime: 30_000,
+    staleTime: 30_000
   })
 }

@@ -10,7 +10,7 @@ export interface Transaction {
 export interface TransactionsResponse {
   status: string
   data: Transaction[]
-  meta: { total: number; page: number; limit: number }
+  meta: { total: number, page: number, limit: number }
 }
 
 export interface CheckoutResponse {

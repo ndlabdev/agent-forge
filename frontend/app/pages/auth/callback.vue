@@ -46,8 +46,13 @@ onMounted(async () => {
 <template>
   <div class="flex items-center justify-center min-h-screen">
     <div class="text-center">
-      <UIcon name="i-lucide-loader-2" class="w-8 h-8 animate-spin text-primary" />
-      <p class="mt-4 text-sm text-muted">Signing you in...</p>
+      <UIcon
+        name="i-lucide-loader-2"
+        class="w-8 h-8 animate-spin text-primary"
+      />
+      <p class="mt-4 text-sm text-muted">
+        Signing you in...
+      </p>
     </div>
   </div>
 </template>

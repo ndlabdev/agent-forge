@@ -20,7 +20,7 @@ export function useAgentVersionsQuery(agentId: MaybeRefOrGetter<string>) {
 
 export function useAgentVersionDiffQuery(
   agentId: MaybeRefOrGetter<string>,
-  version: MaybeRefOrGetter<number | null>,
+  version: MaybeRefOrGetter<number | null>
 ) {
   const { api } = useApi()
 

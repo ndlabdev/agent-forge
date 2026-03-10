@@ -62,13 +62,19 @@ const metaItems = computed(() => {
 
     <template #body>
       <!-- Loading -->
-      <div v-if="isLoading" class="max-w-3xl space-y-4">
+      <div
+        v-if="isLoading"
+        class="max-w-3xl space-y-4"
+      >
         <USkeleton class="h-10 w-3/4 rounded-lg" />
         <USkeleton class="h-6 w-1/2 rounded-lg" />
         <USkeleton class="h-40 w-full rounded-xl" />
       </div>
 
-      <div v-else-if="run" class="max-w-3xl space-y-6">
+      <div
+        v-else-if="run"
+        class="max-w-3xl space-y-6"
+      >
         <!-- Header card -->
         <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">
           <div class="flex items-start justify-between gap-4">
@@ -79,7 +85,10 @@ const metaItems = computed(() => {
                   :to="`/workflows/${run.workflow_id}`"
                   class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950 text-violet-600 dark:text-violet-400 text-xs font-medium hover:bg-violet-100 dark:hover:bg-violet-900 transition-colors"
                 >
-                  <UIcon name="i-lucide-git-branch" class="w-3 h-3" />
+                  <UIcon
+                    name="i-lucide-git-branch"
+                    class="w-3 h-3"
+                  />
                   {{ run.workflow_name }}
                 </NuxtLink>
               </div>
@@ -93,7 +102,10 @@ const metaItems = computed(() => {
               </p>
             </div>
 
-            <RunStatusBadge :status="run.status" class="shrink-0" />
+            <RunStatusBadge
+              :status="run.status"
+              class="shrink-0"
+            />
           </div>
 
           <!-- Progress -->
@@ -125,7 +137,10 @@ const metaItems = computed(() => {
               :key="idx"
               class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs text-muted"
             >
-              <UIcon :name="item.icon" class="w-3.5 h-3.5" />
+              <UIcon
+                :name="item.icon"
+                class="w-3.5 h-3.5"
+              />
               {{ item.label }}
             </div>
           </div>
@@ -187,8 +202,13 @@ const metaItems = computed(() => {
           class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden"
         >
           <div class="flex items-center gap-2 px-5 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
-            <UIcon name="i-lucide-file-text" class="w-4 h-4 text-green-600 dark:text-green-400" />
-            <h3 class="text-sm font-semibold">Result</h3>
+            <UIcon
+              name="i-lucide-file-text"
+              class="w-4 h-4 text-green-600 dark:text-green-400"
+            />
+            <h3 class="text-sm font-semibold">
+              Result
+            </h3>
           </div>
           <div class="p-5">
             <p class="text-sm leading-relaxed whitespace-pre-wrap">
@@ -203,8 +223,13 @@ const metaItems = computed(() => {
           class="rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/30 overflow-hidden"
         >
           <div class="flex items-center gap-2 px-5 py-3 border-b border-red-100 dark:border-red-900/50">
-            <UIcon name="i-lucide-x-circle" class="w-4 h-4 text-red-600 dark:text-red-400" />
-            <h3 class="text-sm font-semibold text-red-700 dark:text-red-400">Error</h3>
+            <UIcon
+              name="i-lucide-x-circle"
+              class="w-4 h-4 text-red-600 dark:text-red-400"
+            />
+            <h3 class="text-sm font-semibold text-red-700 dark:text-red-400">
+              Error
+            </h3>
           </div>
           <div class="p-5">
             <p class="text-sm text-red-700 dark:text-red-300">
