@@ -4,6 +4,7 @@ export interface UserOut {
   name: string | null
   tier: string
   credits: number
+  active_org_id: string | null
   is_verified: boolean
   oauth_provider: string | null
   last_login_at: string | null

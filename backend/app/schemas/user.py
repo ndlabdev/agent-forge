@@ -23,6 +23,7 @@ class UserOut(BaseModel):
     name: str | None
     tier: str
     credits: int
+    active_org_id: str | None = None
     is_verified: bool
     oauth_provider: str | None = None
     avatar_url: str | None = None

@@ -7,6 +7,12 @@ const SETTING_GROUPS = Object.freeze([
     ]
   },
   {
+    title: 'Organization',
+    items: [
+      { to: '/settings/organization', label: 'Organization', description: 'Manage your team, members and invitations', icon: 'i-lucide-building-2' }
+    ]
+  },
+  {
     title: 'Billing',
     items: [
       { to: '/settings/billing', label: 'Plans & Credits', description: 'Manage subscription and purchase credits', icon: 'i-lucide-credit-card' }

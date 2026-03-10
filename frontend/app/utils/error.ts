@@ -7,7 +7,7 @@ interface ApiError {
   }
 }
 
-export function getErrorMessage(err: unknown, fallback: string): string {
+export function getErrorMessage(err: unknown, fallback = 'Something went wrong.'): string {
   const e = err as ApiError
   return e?.data?.detail?.message
     ?? e?.data?.detail?.error?.message

@@ -108,17 +108,16 @@ const securityFeatures = [
                   {{ hasActiveKey ? 'Agent runs use your own API key' : 'Add your key to skip credit deductions' }}
                 </p>
               </div>
-              <button
+              <UButton
                 v-if="!showAddForm"
-                class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white/90 text-emerald-700 font-semibold text-sm hover:bg-white transition-colors cursor-pointer shrink-0"
+                label="Add Key"
+                icon="i-lucide-plus"
+                color="neutral"
+                variant="solid"
+                size="sm"
+                class="shrink-0 bg-white/90 text-emerald-700 hover:bg-white"
                 @click="showAddForm = true"
-              >
-                <UIcon
-                  name="i-lucide-plus"
-                  class="w-4 h-4"
-                />
-                Add Key
-              </button>
+              />
             </div>
           </div>
         </div>

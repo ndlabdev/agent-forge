@@ -47,5 +47,19 @@ class OrgInvitationOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class OrgWithRoleOut(BaseModel):
+    """Organization data with the user's role in it."""
+    id: str
+    name: str
+    slug: str
+    credits: int
+    tier: str
+    owner_id: str
+    is_active: bool
+    role: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class AssignRequest(BaseModel):
     user_id: str

@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
-from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut
+from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
@@ -346,6 +346,10 @@ class OrgMemberListResponse(SuccessResponse):
 
 class OrgInvitationListResponse(SuccessResponse):
     data: list[OrgInvitationOut]
+
+
+class OrgWithRoleListResponse(SuccessResponse):
+    data: list[OrgWithRoleOut]
 
 
 # ── Health ─────────────────────────────────────────────────────

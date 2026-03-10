@@ -2,6 +2,7 @@
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserQuery } from '~/queries/useUser'
 import { useCheckoutMutation } from '~/queries/useBilling'
+import { useCurrentOrgQuery } from '~/queries/useOrg'
 import { queryKeys } from '~/queries/keys'
 
 definePageMeta({ middleware: 'auth' })
@@ -9,6 +10,9 @@ definePageMeta({ middleware: 'auth' })
 const { refetch } = useCreditsQuery()
 const { data: userData, isLoading } = useUserQuery()
 const tier = computed(() => userData.value?.data?.tier ?? 'free')
+const { data: orgData } = useCurrentOrgQuery()
+const org = computed(() => orgData.value?.data)
+const isOrgOwner = computed(() => org.value && org.value.owner_id === userData.value?.data?.id)
 const toast = useToast()
 const route = useRoute()
 const queryClient = useQueryClient()
@@ -98,6 +102,12 @@ function buyPack(pack: string) {
             <BillingBalanceCard />
             <BillingCurrentPlan :tier="tier" />
           </div>
+
+          <!-- Org Billing (owner only) -->
+          <BillingOrgSection
+            v-if="isOrgOwner && org"
+            :org="org"
+          />
 
           <!-- Credit Packs -->
           <BillingCreditPacks

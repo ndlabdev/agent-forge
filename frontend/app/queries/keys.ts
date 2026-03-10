@@ -61,6 +61,14 @@ export const queryKeys = {
     filtered: (filters: object) => ['marketplace', filters] as const,
     detail: (id: string) => ['marketplace', id] as const
   },
+  org: {
+    mine: ['org', 'mine'] as const,
+    current: ['org', 'current'] as const,
+    members: ['org', 'members'] as const,
+    invitations: ['org', 'invitations'] as const,
+    assignments: (agentId: string) => ['org', 'assignments', agentId] as const,
+    subscription: ['org', 'subscription'] as const
+  },
   workflows: {
     all: ['workflows'] as const,
     filtered: (filters: object) => ['workflows', filters] as const,

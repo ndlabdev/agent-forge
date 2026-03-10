@@ -1,0 +1,245 @@
+import type { ApiResponse, MessageResponse } from '~/types/api'
+import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentOut } from '~/types/org'
+import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
+import { queryKeys } from '~/queries/keys'
+
+// ── Queries ─────────────────────────────────────────────────
+
+export function useMyOrgsQuery() {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.mine,
+    queryFn: () => api<ApiResponse<OrgWithRoleOut[]>>('/orgs/mine'),
+    staleTime: 2 * 60_000
+  })
+}
+
+export function useCurrentOrgQuery() {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.current,
+    queryFn: () => api<ApiResponse<OrgOut>>('/orgs/current'),
+    staleTime: 5 * 60_000,
+    retry: false
+  })
+}
+
+export function useOrgMembersQuery(enabled?: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.members,
+    queryFn: () => api<ApiResponse<OrgMemberOut[]>>('/orgs/members'),
+    staleTime: 60_000,
+    enabled
+  })
+}
+
+export function useOrgInvitationsQuery(enabled?: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.invitations,
+    queryFn: () => api<ApiResponse<OrgInvitationOut[]>>('/orgs/invitations'),
+    staleTime: 60_000,
+    enabled
+  })
+}
+
+export function useAgentAssignmentsQuery(agentId: Ref<string>, enabled?: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.org.assignments(agentId.value)),
+    queryFn: () => api<ApiResponse<AgentAssignmentOut[]>>(`/orgs/agents/${agentId.value}/assignments`),
+    staleTime: 60_000,
+    enabled
+  })
+}
+
+// ── Mutations ───────────────────────────────────────────────
+
+/**
+ * Helper: reset all org-related queries after switching/creating/leaving.
+ * Uses resetQueries for org.current (may be in error state with retry:false)
+ * so it always refetches instead of staying stuck on a cached 404.
+ */
+function resetOrgQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.resetQueries({ queryKey: queryKeys.org.current })
+  queryClient.invalidateQueries({ queryKey: queryKeys.org.mine })
+  queryClient.invalidateQueries({ queryKey: queryKeys.org.members })
+  queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+  queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
+  queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
+}
+
+export function useCreateOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: { name: string; slug: string }) =>
+      api<ApiResponse<OrgOut>>('/orgs', { method: 'POST', body: data }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useSwitchOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (orgId: string) =>
+      api<MessageResponse>(`/orgs/${orgId}/switch`, { method: 'POST' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useDeselectOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<MessageResponse>('/orgs/deselect', { method: 'POST' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useInviteMemberMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (email: string) =>
+      api<MessageResponse>('/orgs/invitations', { method: 'POST', body: { email } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+    }
+  })
+}
+
+export function useAcceptInvitationMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<MessageResponse>(`/orgs/invitations/${token}/accept`, { method: 'POST' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useRemoveMemberMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api<void>(`/orgs/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.members })
+    }
+  })
+}
+
+export function useLeaveOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<MessageResponse>('/orgs/leave', { method: 'POST' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useDeleteOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<void>('/orgs', { method: 'DELETE' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useAssignAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: { agentId: string; userId: string }) =>
+      api<MessageResponse>(`/orgs/agents/${data.agentId}/assign`, {
+        method: 'POST',
+        body: { user_id: data.userId }
+      }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.assignments(variables.agentId) })
+    }
+  })
+}
+
+export function useUnassignAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: { agentId: string; userId: string }) =>
+      api<void>(`/orgs/agents/${data.agentId}/assign/${data.userId}`, { method: 'DELETE' }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.assignments(variables.agentId) })
+    }
+  })
+}
+
+// ── Org Billing ─────────────────────────────────────────────
+
+export function useOrgCheckoutMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (pack: string) =>
+      api<CheckoutResponse>('/billing/org/checkout', {
+        method: 'POST',
+        body: { pack }
+      })
+  })
+}
+
+export function useOrgSubscribeMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (plan: 'pro' | 'business') =>
+      api<CheckoutResponse>('/billing/org/subscribe', {
+        method: 'POST',
+        body: { plan }
+      })
+  })
+}
+
+export function useOrgPortalMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: () =>
+      api<PortalResponse>('/billing/org/portal', {
+        method: 'POST'
+      })
+  })
+}
+
+export function useOrgSubscriptionQuery(enabled?: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.subscription,
+    queryFn: () => api<SubscriptionResponse>('/billing/org/subscription'),
+    staleTime: 60_000,
+    enabled
+  })
+}

@@ -50,8 +50,16 @@ async def get_current_user(
     return user
 
 
-async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agent:
-    """Verify agent exists and user has access (personal or org)."""
+async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None) -> Agent:
+    """Verify agent exists and user has access (personal or org).
+
+    Args:
+        agent_id: The agent to look up.
+        user_id: The requesting user's ID.
+        db: Database session.
+        user: Optional User object (to read active_org_id). If not provided,
+              will be fetched from DB.
+    """
     _not_found = HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
         detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
@@ -67,16 +75,17 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agen
     if agent:
         return agent
 
-    # 2. Org access — check if user is in an active org
-    member_result = await db.execute(
-        select(OrgMember, Organization)
-        .join(Organization, OrgMember.org_id == Organization.id)
-        .where(and_(OrgMember.user_id == user_id, Organization.is_active == True))  # noqa: E712
-    )
-    row = member_result.one_or_none()
-    if not row:
+    # 2. Org access via active_org_id
+    if not user:
+        user_result = await db.execute(select(User).where(User.id == user_id))
+        user = user_result.scalar_one_or_none()
+    if not user or not user.active_org_id:
         raise _not_found
-    member, org = row
+
+    org_data = await get_active_org(user, db)
+    if not org_data:
+        raise _not_found
+    member, org = org_data
 
     # Load the agent
     agent_result = await db.execute(
@@ -106,15 +115,27 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession) -> Agen
     return agent
 
 
-async def get_user_org(user_id: str, db: AsyncSession) -> tuple[OrgMember, Organization] | None:
-    """Return (OrgMember, Organization) for user, or None if not in an org."""
+async def get_active_org(user: User, db: AsyncSession) -> tuple[OrgMember, Organization] | None:
+    """Return (OrgMember, Organization) for the user's active org, or None."""
+    if not user.active_org_id:
+        return None
+
     result = await db.execute(
         select(OrgMember, Organization)
         .join(Organization, OrgMember.org_id == Organization.id)
-        .where(and_(OrgMember.user_id == user_id, Organization.is_active == True))  # noqa: E712
+        .where(
+            and_(
+                OrgMember.user_id == user.id,
+                OrgMember.org_id == user.active_org_id,
+                Organization.is_active == True,  # noqa: E712
+            )
+        )
     )
     row = result.one_or_none()
     if not row:
+        # active_org_id is stale — clear it
+        user.active_org_id = None
+        await db.commit()
         return None
     return row[0], row[1]
 
@@ -123,8 +144,8 @@ async def require_org_owner(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> tuple[User, OrgMember, Organization]:
-    """Dependency — raises 403 if user is not an org owner."""
-    org_data = await get_user_org(current_user.id, db)
+    """Dependency — raises 403 if user is not an org owner of the active org."""
+    org_data = await get_active_org(current_user, db)
     if not org_data:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

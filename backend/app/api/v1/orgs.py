@@ -3,9 +3,9 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, select
+from sqlalchemy import and_, delete, select, update
 
-from app.api.deps import get_current_user, get_user_org, require_org_owner
+from app.api.deps import get_active_org, get_current_user, require_org_owner
 from app.core.database import get_db
 from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit
 from app.models.agent import Agent
@@ -14,13 +14,21 @@ from app.models.org_invitation import OrgInvitation
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
-from app.schemas.org import AssignRequest, InviteRequest, OrgCreate, OrgInvitationOut, OrgMemberOut, OrgOut
+from app.schemas.org import (
+    AssignRequest,
+    InviteRequest,
+    OrgCreate,
+    OrgInvitationOut,
+    OrgMemberOut,
+    OrgOut,
+    OrgWithRoleOut,
+)
 from app.schemas.responses import (
     MessageResponse,
     OrgInvitationListResponse,
     OrgMemberListResponse,
     OrgResponse,
-    SuccessResponse,
+    OrgWithRoleListResponse,
 )
 
 router = APIRouter()
@@ -35,14 +43,6 @@ async def create_org(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Max 1 org per user
-    existing = await get_user_org(current_user.id, db)
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "ALREADY_IN_ORG", "message": "You are already in an organization"},
-        )
-
     # Check slug uniqueness
     slug_result = await db.execute(select(Organization.id).where(Organization.slug == body.slug))
     if slug_result.scalar_one_or_none():
@@ -67,21 +67,118 @@ async def create_org(
         joined_at=datetime.now(timezone.utc),
     )
     db.add(member)
+
+    # Auto-switch to the new org
+    current_user.active_org_id = org.id
+
     await db.commit()
     await db.refresh(org)
 
     return {"status": "success", "data": OrgOut.model_validate(org).model_dump()}
 
 
+# ── My organizations ────────────────────────────────────────
+
+
+@router.get("/mine", summary="List all organizations the user belongs to", response_model=OrgWithRoleListResponse)
+async def list_my_orgs(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(Organization, OrgMember.role)
+        .join(OrgMember, OrgMember.org_id == Organization.id)
+        .where(
+            and_(
+                OrgMember.user_id == current_user.id,
+                Organization.is_active == True,  # noqa: E712
+            )
+        )
+        .order_by(Organization.created_at.desc())
+    )
+    rows = result.all()
+    data = []
+    for org, role in rows:
+        d = OrgWithRoleOut(
+            id=org.id,
+            name=org.name,
+            slug=org.slug,
+            credits=org.credits,
+            tier=org.tier,
+            owner_id=org.owner_id,
+            is_active=org.is_active,
+            role=role,
+            created_at=org.created_at,
+            updated_at=org.updated_at,
+        ).model_dump()
+        data.append(d)
+
+    return {"status": "success", "data": data}
+
+
+# ── Switch active org ───────────────────────────────────────
+
+
+@router.post("/{org_id}/switch", summary="Switch the active organization", response_model=MessageResponse)
+async def switch_org(
+    org_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # Verify user is a member of this org
+    result = await db.execute(
+        select(OrgMember).where(
+            and_(
+                OrgMember.org_id == org_id,
+                OrgMember.user_id == current_user.id,
+            )
+        )
+    )
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_A_MEMBER", "message": "You are not a member of this organization"},
+        )
+
+    # Verify org is active
+    org_result = await db.execute(
+        select(Organization).where(and_(Organization.id == org_id, Organization.is_active == True))  # noqa: E712
+    )
+    if not org_result.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "ORG_NOT_FOUND", "message": "Organization not found"},
+        )
+
+    current_user.active_org_id = org_id
+    await db.commit()
+
+    return {"status": "success", "message": "Switched active organization"}
+
+
+# ── Deselect org (go personal) ──────────────────────────────
+
+
+@router.post("/deselect", summary="Deselect active organization (switch to personal)", response_model=MessageResponse)
+async def deselect_org(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    current_user.active_org_id = None
+    await db.commit()
+    return {"status": "success", "message": "Switched to personal account"}
+
+
 # ── Get current org ──────────────────────────────────────────
 
 
-@router.get("/current", summary="Get user's current organization", response_model=OrgResponse)
+@router.get("/current", summary="Get user's active organization", response_model=OrgResponse)
 async def get_current_org(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    org_data = await get_user_org(current_user.id, db)
+    org_data = await get_active_org(current_user, db)
     if not org_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -103,7 +200,7 @@ async def invite_member(
 ) -> dict:
     current_user, _, org = owner_data
 
-    # Check if email is already a member
+    # Check if email is already a member of this org
     existing_user = await db.execute(select(User).where(User.email == body.email))
     user = existing_user.scalar_one_or_none()
     if user:
@@ -176,14 +273,6 @@ async def accept_invitation(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(accept_invitation_rate_limit),
 ) -> dict:
-    # Check user not already in an org
-    existing = await get_user_org(current_user.id, db)
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "ALREADY_IN_ORG", "message": "You are already in an organization"},
-        )
-
     result = await db.execute(
         select(OrgInvitation).where(
             and_(
@@ -207,6 +296,18 @@ async def accept_invitation(
             detail={"code": "EMAIL_MISMATCH", "message": "This invitation was sent to a different email address"},
         )
 
+    # Check if already a member of this specific org
+    existing_member = await db.execute(
+        select(OrgMember.id).where(
+            and_(OrgMember.org_id == invitation.org_id, OrgMember.user_id == current_user.id)
+        )
+    )
+    if existing_member.scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "ALREADY_MEMBER", "message": "You are already a member of this organization"},
+        )
+
     invitation.accepted_at = datetime.now(timezone.utc)
 
     member = OrgMember(
@@ -217,6 +318,10 @@ async def accept_invitation(
         joined_at=datetime.now(timezone.utc),
     )
     db.add(member)
+
+    # Auto-switch to the joined org
+    current_user.active_org_id = invitation.org_id
+
     await db.commit()
 
     return {"status": "success", "message": "You have joined the organization"}
@@ -277,25 +382,32 @@ async def remove_member(
         )
 
     # Remove agent assignments for this member
-    from sqlalchemy import delete
     await db.execute(
         delete(AgentAssignment).where(
             and_(AgentAssignment.org_id == org.id, AgentAssignment.user_id == user_id)
         )
     )
     await db.delete(member)
+
+    # Clear the removed member's active_org_id if it pointed to this org
+    await db.execute(
+        update(User).where(
+            and_(User.id == user_id, User.active_org_id == org.id)
+        ).values(active_org_id=None)
+    )
+
     await db.commit()
 
 
 # ── Leave org ────────────────────────────────────────────────
 
 
-@router.post("/leave", summary="Leave the organization", response_model=MessageResponse)
+@router.post("/leave", summary="Leave the active organization", response_model=MessageResponse)
 async def leave_org(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    org_data = await get_user_org(current_user.id, db)
+    org_data = await get_active_org(current_user, db)
     if not org_data:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -309,13 +421,16 @@ async def leave_org(
             detail={"code": "OWNER_CANNOT_LEAVE", "message": "Owner cannot leave. Delete the org instead."},
         )
 
-    from sqlalchemy import delete
     await db.execute(
         delete(AgentAssignment).where(
             and_(AgentAssignment.org_id == org.id, AgentAssignment.user_id == current_user.id)
         )
     )
     await db.delete(member)
+
+    # Clear active org
+    current_user.active_org_id = None
+
     await db.commit()
 
     return {"status": "success", "message": "You have left the organization"}
@@ -329,16 +444,26 @@ async def delete_org(
     owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    _, _, org = owner_data
+    current_user, _, org = owner_data
 
     # Deactivate all org agents
-    from sqlalchemy import update
     await db.execute(
         update(Agent).where(Agent.org_id == org.id).values(is_active=False)
     )
 
-    # Remove all members
-    from sqlalchemy import delete
+    # Clear active_org_id for all members of this org
+    member_ids_result = await db.execute(
+        select(OrgMember.user_id).where(OrgMember.org_id == org.id)
+    )
+    member_ids = [row[0] for row in member_ids_result.all()]
+    if member_ids:
+        await db.execute(
+            update(User).where(
+                and_(User.id.in_(member_ids), User.active_org_id == org.id)
+            ).values(active_org_id=None)
+        )
+
+    # Remove all members and assignments
     await db.execute(delete(AgentAssignment).where(AgentAssignment.org_id == org.id))
     await db.execute(delete(OrgMember).where(OrgMember.org_id == org.id))
 
@@ -356,21 +481,29 @@ async def assign_agent(
     owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _, _, org = owner_data
+    current_user, _, org = owner_data
 
-    # Verify agent belongs to org
+    # Verify agent belongs to org owner
     agent_result = await db.execute(
-        select(Agent).where(and_(Agent.id == agent_id, Agent.org_id == org.id, Agent.is_active == True))  # noqa: E712
+        select(Agent).where(
+            and_(
+                Agent.id == agent_id,
+                Agent.user_id == current_user.id,
+                Agent.is_active == True,  # noqa: E712
+            )
+        )
     )
     if not agent_result.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Org agent not found"},
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
 
-    # Verify target user is a member
+    # Verify target user is a member (not the owner themselves)
     member_result = await db.execute(
-        select(OrgMember).where(and_(OrgMember.org_id == org.id, OrgMember.user_id == body.user_id))
+        select(OrgMember).where(
+            and_(OrgMember.org_id == org.id, OrgMember.user_id == body.user_id, OrgMember.role != "owner")
+        )
     )
     if not member_result.scalar_one_or_none():
         raise HTTPException(

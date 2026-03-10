@@ -1,0 +1,242 @@
+<script setup lang="ts">
+import { useUserQuery } from '~/queries/useUser'
+import {
+  useCurrentOrgQuery,
+  useMyOrgsQuery,
+  useOrgMembersQuery,
+  useOrgInvitationsQuery,
+  useRemoveMemberMutation
+} from '~/queries/useOrg'
+import { getErrorMessage } from '~/utils/error'
+
+definePageMeta({ middleware: 'auth' })
+
+const toast = useToast()
+const { data: userData } = useUserQuery()
+const { data: orgData, isLoading: orgLoading } = useCurrentOrgQuery()
+const { data: myOrgsData, isLoading: myOrgsLoading } = useMyOrgsQuery()
+
+const org = computed(() => orgData.value?.data)
+const hasActiveOrg = computed(() => !!org.value)
+const myOrgs = computed(() => myOrgsData.value?.data ?? [])
+const hasAnyOrg = computed(() => myOrgs.value.length > 0)
+const currentUserId = computed(() => userData.value?.data?.id ?? '')
+const isOwner = computed(() => org.value?.owner_id === currentUserId.value)
+
+const { data: membersData, isLoading: membersLoading } = useOrgMembersQuery(hasActiveOrg)
+const { data: invitationsData, isLoading: invitationsLoading } = useOrgInvitationsQuery(
+  computed(() => hasActiveOrg.value && isOwner.value)
+)
+
+const members = computed(() => membersData.value?.data ?? [])
+const invitations = computed(() => invitationsData.value?.data ?? [])
+
+const { mutateAsync: removeMember } = useRemoveMemberMutation()
+
+async function onRemoveMember(userId: string) {
+  try {
+    await removeMember(userId)
+    toast.add({ title: 'Member removed', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to remove member', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+const showLeaveModal = ref(false)
+const showDeleteModal = ref(false)
+const showCreateModal = ref(false)
+
+const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
+</script>
+
+<template>
+  <UDashboardPanel id="organization">
+    <template #header>
+      <UDashboardNavbar title="Organization">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UButton
+            to="/settings"
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+          >
+            Settings
+          </UButton>
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <!-- Loading -->
+      <div
+        v-if="isLoading"
+        class="max-w-4xl space-y-6"
+      >
+        <USkeleton class="h-16 rounded-xl" />
+        <USkeleton class="h-16 rounded-xl" />
+        <USkeleton class="h-40 rounded-xl" />
+      </div>
+
+      <!-- No orgs at all → full-page create form -->
+      <OrgCreateForm v-else-if="!hasAnyOrg" />
+
+      <!-- Has org(s) → switcher + management -->
+      <div
+        v-else
+        class="max-w-4xl space-y-6"
+      >
+        <!-- Org Switcher -->
+        <div class="space-y-2">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-muted px-1">
+            Your Organizations
+          </h2>
+          <OrgSwitcher @create-new="showCreateModal = true" />
+        </div>
+
+        <!-- Active org management dashboard -->
+        <template v-if="hasActiveOrg && org">
+          <OrgOverview
+            :org="org"
+            :member-count="members.length"
+            :is-owner="isOwner"
+          />
+
+          <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            <!-- Left: Members -->
+            <div class="lg:col-span-3 space-y-4">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-semibold">
+                  Members
+                </h3>
+                <UBadge
+                  v-if="!membersLoading"
+                  color="neutral"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ members.length }}
+                </UBadge>
+              </div>
+
+              <OrgMemberList
+                :members="members"
+                :loading="membersLoading"
+                :current-user-id="currentUserId"
+                :is-owner="isOwner"
+                @remove="onRemoveMember"
+              />
+            </div>
+
+            <!-- Right: Invitations + Actions -->
+            <div class="lg:col-span-2 space-y-5">
+              <template v-if="isOwner">
+                <div class="space-y-3">
+                  <h3 class="text-sm font-semibold">
+                    Invite Member
+                  </h3>
+                  <OrgInviteForm />
+                </div>
+
+                <div class="space-y-3">
+                  <div class="flex items-center gap-2">
+                    <h3 class="text-sm font-semibold">
+                      Pending
+                    </h3>
+                    <UBadge
+                      v-if="!invitationsLoading && invitations.length > 0"
+                      color="warning"
+                      variant="subtle"
+                      size="xs"
+                    >
+                      {{ invitations.length }}
+                    </UBadge>
+                  </div>
+
+                  <OrgInvitationList
+                    :invitations="invitations"
+                    :loading="invitationsLoading"
+                  />
+                </div>
+              </template>
+
+              <!-- Actions -->
+              <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
+                <NuxtLink
+                  to="/settings/billing"
+                  class="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
+                >
+                  <div class="flex items-center justify-center size-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/30 shrink-0">
+                    <UIcon
+                      name="i-lucide-credit-card"
+                      class="size-4 text-emerald-500"
+                    />
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <p class="text-sm font-medium">
+                      Billing
+                    </p>
+                    <p class="text-xs text-muted">
+                      Manage credits and plans
+                    </p>
+                  </div>
+                  <UIcon
+                    name="i-lucide-chevron-right"
+                    class="size-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5"
+                  />
+                </NuxtLink>
+
+                <UButton
+                  v-if="!isOwner"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-log-out"
+                  label="Leave Organization"
+                  class="w-full justify-start px-4 py-3.5 h-auto"
+                  @click="showLeaveModal = true"
+                />
+
+                <UButton
+                  v-if="isOwner"
+                  color="error"
+                  variant="ghost"
+                  icon="i-lucide-trash-2"
+                  label="Delete Organization"
+                  class="w-full justify-start px-4 py-3.5 h-auto"
+                  @click="showDeleteModal = true"
+                />
+              </div>
+            </div>
+          </div>
+        </template>
+
+        <!-- No active org selected → prompt -->
+        <div
+          v-else
+          class="rounded-xl border border-dashed border-default p-8 sm:p-12 text-center"
+        >
+          <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50 mx-auto">
+            <UIcon
+              name="i-lucide-mouse-pointer-click"
+              class="size-6 text-muted"
+            />
+          </div>
+          <p class="text-sm font-medium mt-4">
+            Select an organization above
+          </p>
+          <p class="text-sm text-muted mt-1 max-w-xs mx-auto">
+            Choose an organization from the list to manage its members, invitations, and settings.
+          </p>
+        </div>
+      </div>
+
+      <!-- Modals -->
+      <OrgCreateModal v-model:open="showCreateModal" />
+      <OrgLeaveModal v-model:open="showLeaveModal" />
+      <OrgDeleteModal v-model:open="showDeleteModal" />
+    </template>
+  </UDashboardPanel>
+</template>

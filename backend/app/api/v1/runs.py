@@ -10,7 +10,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
-from app.api.deps import get_current_user, get_owned_agent, get_user_org
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
 from app.config import get_settings

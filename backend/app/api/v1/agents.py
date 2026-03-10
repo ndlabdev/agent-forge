@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
-from app.api.deps import get_current_user, get_owned_agent, get_user_org
+from app.api.deps import get_active_org, get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
@@ -35,7 +35,7 @@ async def list_agents(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Build visibility filter: personal agents + org agents (if in org)
-    org_data = await get_user_org(current_user.id, db)
+    org_data = await get_active_org(current_user, db)
     if org_data:
         member, org = org_data
         if member.role == "owner":
@@ -115,7 +115,7 @@ async def create_agent(
 ) -> dict:
     org_id = None
     if body.org_agent:
-        org_data = await get_user_org(current_user.id, db)
+        org_data = await get_active_org(current_user, db)
         if not org_data:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

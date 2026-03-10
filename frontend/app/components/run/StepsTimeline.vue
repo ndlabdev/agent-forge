@@ -41,8 +41,10 @@ function toolLabel(name: string): string {
       </span>
 
       <!-- Step header -->
-      <button
-        class="flex items-center gap-2 min-h-4.75 w-full text-left group"
+      <UButton
+        variant="ghost"
+        color="neutral"
+        class="flex items-center gap-2 min-h-4.75 w-full text-left group px-0! py-0!"
         @click="toggle(step.step)"
       >
         <UIcon
@@ -86,7 +88,7 @@ function toolLabel(name: string): string {
           class="w-3.5 h-3.5 text-muted ml-auto shrink-0 transition-transform"
           :class="{ 'rotate-180': isExpanded(step.step) }"
         />
-      </button>
+      </UButton>
 
       <!-- Expanded content -->
       <div

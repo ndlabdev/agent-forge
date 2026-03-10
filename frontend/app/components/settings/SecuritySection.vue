@@ -17,9 +17,11 @@ const emit = defineEmits<{
     </h2>
     <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
       <!-- Change password (only for email accounts) -->
-      <button
+      <UButton
         v-if="hasPassword"
-        class="group flex items-center gap-3.5 px-4 py-3.5 w-full text-left transition-colors hover:bg-muted/50"
+        variant="ghost"
+        color="neutral"
+        class="group w-full justify-start gap-3.5 px-4 py-3.5 h-auto"
         @click="emit('changePassword')"
       >
         <div class="flex items-center justify-center size-9 rounded-lg bg-muted/60 group-hover:bg-primary-50 dark:group-hover:bg-primary-950/40 transition-colors shrink-0">
@@ -40,7 +42,7 @@ const emit = defineEmits<{
           name="i-lucide-chevron-right"
           class="size-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5"
         />
-      </button>
+      </UButton>
 
       <!-- Last login -->
       <div class="flex items-center justify-between px-4 py-3.5">

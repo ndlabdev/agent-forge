@@ -12,6 +12,10 @@ from app.models.agent_template import AgentTemplate
 from app.models.agent_webhook import AgentWebhook
 from app.models.workflow import Workflow
 from app.models.workflow_run import WorkflowRun
+from app.models.organization import Organization
+from app.models.org_member import OrgMember
+from app.models.org_invitation import OrgInvitation
+from app.models.agent_assignment import AgentAssignment
 
 __all__ = [
     "User",
@@ -28,4 +32,8 @@ __all__ = [
     "AgentWebhook",
     "Workflow",
     "WorkflowRun",
+    "Organization",
+    "OrgMember",
+    "OrgInvitation",
+    "AgentAssignment",
 ]

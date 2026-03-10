@@ -29,36 +29,29 @@ async function onMarkAllRead() {
           <div class="flex items-center gap-2">
             <!-- Filter tabs -->
             <div class="flex items-center rounded-lg border border-default bg-default p-0.5">
-              <button
-                class="px-3 py-1 text-xs font-medium rounded-md transition-colors"
-                :class="!unreadOnly
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted hover:text-default'
-                "
+              <UButton
+                size="xs"
+                :color="!unreadOnly ? 'primary' : 'neutral'"
+                :variant="!unreadOnly ? 'solid' : 'ghost'"
+                label="All"
                 @click="unreadOnly = false"
-              >
-                All
-              </button>
-              <button
-                class="px-3 py-1 text-xs font-medium rounded-md transition-colors flex items-center gap-1.5"
-                :class="unreadOnly
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-muted hover:text-default'
-                "
+              />
+              <UButton
+                size="xs"
+                :color="unreadOnly ? 'primary' : 'neutral'"
+                :variant="unreadOnly ? 'solid' : 'ghost'"
                 @click="unreadOnly = true"
               >
                 Unread
-                <span
+                <UBadge
                   v-if="unreadCount > 0"
-                  class="inline-flex items-center justify-center size-4.5 rounded-full text-[10px] font-bold tabular-nums"
-                  :class="unreadOnly
-                    ? 'bg-white/20 text-white'
-                    : 'bg-red-100 dark:bg-red-900/40 text-red-600 dark:text-red-400'
-                  "
+                  :color="unreadOnly ? 'neutral' : 'error'"
+                  variant="subtle"
+                  size="xs"
                 >
                   {{ unreadCount > 99 ? '99+' : unreadCount }}
-                </span>
-              </button>
+                </UBadge>
+              </UButton>
             </div>
 
             <!-- Mark all read -->
