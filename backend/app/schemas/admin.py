@@ -1,0 +1,129 @@
+"""Schemas for admin API endpoints."""
+
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+# ── User Management ──────────────────────────────────────────
+
+
+class AdminUserOut(BaseModel):
+    """User item in admin user list."""
+
+    id: str
+    email: str
+    name: str | None
+    tier: str
+    credits: int
+    is_active: bool
+    is_admin: bool
+    is_verified: bool
+    oauth_provider: str | None = None
+    total_agents: int = 0
+    total_runs: int = 0
+    created_at: datetime
+    last_login_at: datetime | None = None
+
+
+class AdminUserUpdate(BaseModel):
+    """Fields an admin can modify on a user."""
+
+    tier: str | None = Field(None, pattern=r"^(free|pro|business)$")
+    credits: int | None = Field(None, ge=0)
+    is_active: bool | None = None
+    is_admin: bool | None = None
+    is_verified: bool | None = None
+
+
+class AdminUserDetail(AdminUserOut):
+    """Extended user detail for admin view."""
+
+    email_notifications: bool
+    email_digest: str
+    stripe_customer_id: str | None = None
+    subscription_status: str | None = None
+
+
+# ── Organization Management ──────────────────────────────────
+
+
+class AdminOrgOut(BaseModel):
+    """Organization item in admin list."""
+
+    id: str
+    name: str
+    slug: str
+    tier: str
+    credits: int
+    is_active: bool
+    owner_email: str | None = None
+    member_count: int = 0
+    created_at: datetime
+
+
+class AdminOrgUpdate(BaseModel):
+    """Fields an admin can modify on an organization."""
+
+    tier: str | None = Field(None, pattern=r"^(free|pro|business)$")
+    credits: int | None = Field(None, ge=0)
+    is_active: bool | None = None
+
+
+# ── Credit Adjustment ────────────────────────────────────────
+
+
+class CreditAdjustment(BaseModel):
+    """Manual credit adjustment by admin."""
+
+    user_id: str | None = None
+    org_id: str | None = None
+    amount: int = Field(..., description="Positive to add, negative to deduct")
+    reason: str = Field(..., min_length=3, max_length=500)
+
+
+# ── Analytics ────────────────────────────────────────────────
+
+
+class AdminOverview(BaseModel):
+    """Platform-wide overview statistics."""
+
+    total_users: int
+    active_users_24h: int
+    new_users_7d: int
+    total_agents: int
+    total_runs_today: int
+    credits_consumed_today: int
+    error_rate_today: float
+
+
+class GrowthPoint(BaseModel):
+    """Single data point for growth charts."""
+
+    date: str
+    count: int
+
+
+class AdminGrowthData(BaseModel):
+    """Growth trends for admin dashboard."""
+
+    users: list[GrowthPoint]
+    runs: list[GrowthPoint]
+    agents: list[GrowthPoint]
+
+
+# ── Admin Audit Log ──────────────────────────────────────────
+
+
+class AdminAuditLogOut(BaseModel):
+    """Admin audit log entry."""
+
+    id: str
+    admin_id: str
+    admin_email: str | None = None
+    action: str
+    target_type: str
+    target_id: str
+    changes: str | None = None
+    ip_address: str | None = None
+    created_at: datetime

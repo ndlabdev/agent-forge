@@ -37,6 +37,7 @@ class User(Base):
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
     email_digest: Mapped[str] = mapped_column(String(10), default="off")
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     last_login_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

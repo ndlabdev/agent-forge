@@ -140,6 +140,18 @@ async def get_active_org(user: User, db: AsyncSession) -> tuple[OrgMember, Organ
     return row[0], row[1]
 
 
+async def require_admin(
+    current_user: User = Depends(get_current_user),
+) -> User:
+    """Dependency — raises 403 if user is not a platform admin."""
+    if not current_user.is_admin:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ADMIN_REQUIRED", "message": "Admin access required"},
+        )
+    return current_user
+
+
 async def require_org_owner(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

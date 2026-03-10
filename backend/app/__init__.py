@@ -110,7 +110,9 @@ def create_app() -> FastAPI:
 
     from app.api.health import router as health_router
     from app.api.v1 import router as v1_router
+    from app.api.admin import router as admin_router
 
     app.include_router(health_router, prefix="/api")
     app.include_router(v1_router, prefix="/api/v1")
+    app.include_router(admin_router, prefix="/api/v1/admin")
     return app

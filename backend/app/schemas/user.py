@@ -29,6 +29,7 @@ class UserOut(BaseModel):
     email_notifications: bool
     email_digest: str
     is_verified: bool
+    is_admin: bool = False
     oauth_provider: str | None = None
     avatar_url: str | None = None
     last_login_at: datetime | None = None
