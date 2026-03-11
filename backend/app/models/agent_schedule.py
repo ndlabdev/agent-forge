@@ -14,6 +14,7 @@ class AgentSchedule(Base):
             "idx_schedules_next_run", "next_run_at",
             postgresql_where="is_active = true",
         ),
+        Index("idx_schedules_agent_user", "agent_id", "user_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

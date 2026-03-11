@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
+from app.utils.query_helpers import escape_like
 from app.schemas.admin import (
     AdminUserDetail,
     AdminUserOut,
@@ -85,7 +86,7 @@ async def list_users(
     filters = []
 
     if search:
-        pattern = f"%{search}%"
+        pattern = f"%{escape_like(search)}%"
         filters.append(or_(User.email.ilike(pattern), User.name.ilike(pattern)))
 
     if tier is not None:

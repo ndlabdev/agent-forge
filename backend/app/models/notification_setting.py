@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String, TIMESTAMP, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Index, String, TIMESTAMP, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -11,6 +11,7 @@ class NotificationSetting(Base):
     __tablename__ = "notification_settings"
     __table_args__ = (
         UniqueConstraint("agent_id", "user_id", name="uq_notification_settings_agent_user"),
+        Index("idx_notification_settings_user", "user_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

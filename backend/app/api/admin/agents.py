@@ -11,6 +11,7 @@ from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
+from app.utils.query_helpers import escape_like
 from app.schemas.admin import (
     AdminAgentDetail,
     AdminAgentOut,
@@ -85,7 +86,7 @@ async def list_agents(
         filters.append(Agent.user_id == user_id)
 
     if owner_email:
-        filters.append(User.email.ilike(f"%{owner_email}%"))
+        filters.append(User.email.ilike(f"%{escape_like(owner_email)}%"))
 
     if runs_min is not None:
         filters.append(Agent.total_runs >= runs_min)
@@ -244,7 +245,7 @@ async def update_agent(
             detail={"code": "NO_CHANGES", "message": "No fields to update"},
         )
 
-    await db.commit()
+    await db.flush()
 
     await admin_service.record_admin_action(
         db, admin.id, "moderate_agent", "agent", agent_id,

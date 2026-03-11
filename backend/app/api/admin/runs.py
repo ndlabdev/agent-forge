@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.run import Run
 from app.models.user import User
+from app.utils.query_helpers import escape_like
 from app.schemas.admin import (
     AdminRunOut,
     RunSortField,
@@ -86,7 +87,7 @@ async def list_runs(
         filters.append(Run.agent_id == agent_id)
 
     if owner_email:
-        filters.append(User.email.ilike(f"%{owner_email}%"))
+        filters.append(User.email.ilike(f"%{escape_like(owner_email)}%"))
 
     if credits_min is not None:
         filters.append(Run.credits_used >= credits_min)

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import secrets
 from datetime import datetime, timezone
@@ -293,8 +294,11 @@ async def forgot_password(
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
-    # Always return success to prevent email enumeration
+    # Always return success to prevent email enumeration.
+    # Use constant-time response to prevent timing attacks.
     if not user or not user.is_active or not user.password_hash:
+        # Simulate email sending delay to prevent timing-based enumeration
+        await asyncio.sleep(0.5 + secrets.randbelow(500) / 1000)
         return {"status": "success", "message": "If that email is registered, a reset link has been sent"}
 
     token = create_password_reset_token(user.id, user.email)
@@ -398,13 +402,21 @@ async def _oauth_upsert_user(
         await db.commit()
         return user
 
-    # 2. Existing user with same email — link account
+    # 2. Existing user with same email — only link if already verified
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user:
+        if not user.is_verified:
+            # Don't auto-link unverified accounts — potential takeover vector
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "UNVERIFIED_ACCOUNT_EXISTS",
+                    "message": "An unverified account with this email exists. Please verify it first or use password login.",
+                },
+            )
         user.oauth_provider = provider
         user.oauth_provider_id = provider_id
-        user.is_verified = True
         user.last_login_at = datetime.now(timezone.utc)
         if avatar_url:
             user.avatar_url = avatar_url

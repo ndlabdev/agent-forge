@@ -55,6 +55,6 @@ async def update_user(
         if hasattr(user, field):
             setattr(user, field, value)
 
-    await db.commit()
+    await db.flush()
     await db.refresh(user)
     return user

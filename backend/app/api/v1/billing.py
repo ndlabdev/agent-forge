@@ -689,11 +689,11 @@ async def _handle_subscription_deleted(subscription: dict, db: AsyncSession) -> 
     org = await _find_org_by_customer_id(customer_id, db)
     if org:
         old_tier = org.tier
-        org.tier = "business"  # org default tier
+        org.tier = "free"
         org.stripe_subscription_id = None
         org.subscription_status = None
         await db.commit()
-        logger.info("Org subscription deleted for org %s: %s → business", org.id, old_tier)
+        logger.info("Org subscription deleted for org %s: %s → free", org.id, old_tier)
         return
 
     user = await _find_user_by_customer_id(customer_id, db)

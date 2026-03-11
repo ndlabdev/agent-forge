@@ -44,7 +44,7 @@ async def record_admin_action(
         ip_address=ip_address,
     )
     db.add(entry)
-    await db.flush()
+    await db.commit()
     logger.info(
         "admin_action admin=%s action=%s target=%s/%s",
         admin_id, action, target_type, target_id,

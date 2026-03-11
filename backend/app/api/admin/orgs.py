@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
+from app.utils.query_helpers import escape_like
 from app.schemas.admin import (
     AdminOrgDetail,
     AdminOrgOut,
@@ -95,7 +96,7 @@ async def list_orgs(
     if owner_email:
         filters.append(
             Organization.owner_id.in_(
-                select(User.id).where(User.email.ilike(f"%{owner_email}%"))
+                select(User.id).where(User.email.ilike(f"%{escape_like(owner_email)}%"))
             )
         )
 
@@ -252,7 +253,7 @@ async def update_org(
             detail={"code": "NO_CHANGES", "message": "No fields changed"},
         )
 
-    await db.commit()
+    await db.flush()
 
     await admin_service.record_admin_action(
         db, admin.id, "update_org", "org", org_id,

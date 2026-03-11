@@ -204,9 +204,19 @@ async def start_workflow_run(
 
     agent_ids = [s["agent_id"] for s in workflow.steps]
     agents_result = await db.execute(
-        select(Agent.model_preference).where(Agent.id.in_(agent_ids))
+        select(Agent.model_preference).where(
+            Agent.id.in_(agent_ids),
+            Agent.user_id == current_user.id,
+            Agent.is_active == True,  # noqa: E712
+        )
     )
     agent_prefs = [row[0] for row in agents_result.all()]
+
+    if len(agent_prefs) != len(agent_ids):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_AGENTS", "message": "Some agents are inactive or not owned by you"},
+        )
 
     # Determine providers needed — resolve "auto"/"" to default (anthropic)
     needed_providers: set[str] = set()

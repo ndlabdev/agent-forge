@@ -1,7 +1,7 @@
 """Admin billing endpoints — credit adjustments and transaction log."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
@@ -97,42 +97,47 @@ async def adjust_credits(
     target_id = data.user_id or data.org_id
 
     if data.user_id:
-        result = await db.execute(select(User).where(User.id == data.user_id))
-        user = result.scalar_one_or_none()
-        if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "USER_NOT_FOUND", "message": "User not found"},
-            )
-
-        new_balance = user.credits + data.amount
-        if new_balance < 0:
+        # Atomic credit update with row-level lock to prevent race conditions
+        result = await db.execute(
+            update(User)
+            .where(User.id == data.user_id, User.credits + data.amount >= 0)
+            .values(credits=User.credits + data.amount)
+            .returning(User.credits)
+        )
+        new_balance = result.scalar_one_or_none()
+        if new_balance is None:
+            # Distinguish between user not found and insufficient credits
+            user_exists = await db.scalar(select(User.id).where(User.id == data.user_id))
+            if not user_exists:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail={"code": "USER_NOT_FOUND", "message": "User not found"},
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Would result in negative balance ({new_balance})"},
+                detail={"code": "INSUFFICIENT_CREDITS", "message": "Would result in negative balance"},
             )
-
-        user.credits = new_balance
         balance_after = new_balance
     else:
+        # Atomic credit update for organization
         result = await db.execute(
-            select(Organization).where(Organization.id == data.org_id)
+            update(Organization)
+            .where(Organization.id == data.org_id, Organization.credits + data.amount >= 0)
+            .values(credits=Organization.credits + data.amount)
+            .returning(Organization.credits)
         )
-        org = result.scalar_one_or_none()
-        if not org:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "ORG_NOT_FOUND", "message": "Organization not found"},
-            )
-
-        new_balance = org.credits + data.amount
-        if new_balance < 0:
+        new_balance = result.scalar_one_or_none()
+        if new_balance is None:
+            org_exists = await db.scalar(select(Organization.id).where(Organization.id == data.org_id))
+            if not org_exists:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail={"code": "ORG_NOT_FOUND", "message": "Organization not found"},
+                )
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Would result in negative balance ({new_balance})"},
+                detail={"code": "INSUFFICIENT_CREDITS", "message": "Would result in negative balance"},
             )
-
-        org.credits = new_balance
         balance_after = new_balance
 
     # Record transaction
@@ -145,8 +150,9 @@ async def adjust_credits(
         description=f"Admin adjustment: {data.reason}",
     )
     db.add(tx)
-    await db.commit()
+    await db.flush()
 
+    # Audit log — committed atomically with credit update and transaction
     await admin_service.record_admin_action(
         db, admin.id, "adjust_credits", target_type, target_id,
         request=request,
