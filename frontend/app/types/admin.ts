@@ -157,6 +157,15 @@ export interface AdminAgentOut {
   created_at: string
 }
 
+export interface AdminAgentDetail extends AdminAgentOut {
+  system_prompt: string
+  tools: string[]
+  max_steps: number
+  max_budget: number
+  version: number
+  updated_at: string | null
+}
+
 export interface AdminAgentUpdate {
   is_active?: boolean
   is_public?: boolean

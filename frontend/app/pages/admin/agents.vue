@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS } from '~/utils/constants'
+import type { AdminAgentOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -14,6 +15,18 @@ const {
   updatingAgentId, toggleActive, getDropdownItems,
   confirmOpen, pendingAction, executeConfirm, cancelConfirm, isPending
 } = useAdminAgentActions()
+
+const detailOpen = ref(false)
+const selectedAgentId = ref<string | null>(null)
+
+function viewAgentDetail(agent: AdminAgentOut) {
+  selectedAgentId.value = agent.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+}
 </script>
 
 <template>
@@ -84,6 +97,7 @@ const {
             :get-dropdown-items="getDropdownItems"
             @sort="handleSort"
             @toggle-active="toggleActive"
+            @view-detail="viewAgentDetail"
             @clear-filters="clearFilters"
           />
 
@@ -105,6 +119,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminAgentDetailModal
+        :open="detailOpen"
+        :agent-id="selectedAgentId"
+        @close="closeDetail"
+      />
 
       <CommonConfirmModal
         :open="confirmOpen"

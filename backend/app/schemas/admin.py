@@ -106,6 +106,17 @@ class AdminAgentOut(BaseModel):
     created_at: datetime
 
 
+class AdminAgentDetail(AdminAgentOut):
+    """Extended agent detail for admin view."""
+
+    system_prompt: str
+    tools: list = []
+    max_steps: int = 10
+    max_budget: float = 0.50
+    version: int = 1
+    updated_at: datetime | None = None
+
+
 class AdminAgentUpdate(BaseModel):
     """Fields an admin can modify on an agent."""
 

@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.admin import (
+    AdminAgentDetail,
     AdminAgentOut,
     AdminAgentUpdate,
     AgentSortField,
@@ -157,6 +158,51 @@ async def list_agents(
             "total": total,
             "total_pages": total_pages,
         },
+    }
+
+
+@router.get("/{agent_id}")
+async def get_agent(
+    agent_id: str,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get full agent details."""
+    result = await db.execute(
+        select(Agent, User.email.label("owner_email"))
+        .join(User, Agent.user_id == User.id)
+        .where(Agent.id == agent_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
+
+    agent = row.Agent
+    return {
+        "status": "success",
+        "data": AdminAgentDetail(
+            id=agent.id,
+            name=agent.name,
+            description=agent.description,
+            system_prompt=agent.system_prompt,
+            model_preference=agent.model_preference,
+            tools=agent.tools or [],
+            max_steps=agent.max_steps,
+            max_budget=float(agent.max_budget),
+            is_active=agent.is_active,
+            is_public=agent.is_public,
+            total_runs=agent.total_runs,
+            success_rate=float(agent.success_rate),
+            clone_count=agent.clone_count,
+            version=agent.version,
+            owner_email=row.owner_email,
+            user_id=agent.user_id,
+            created_at=agent.created_at,
+            updated_at=agent.updated_at,
+        ),
     }
 
 

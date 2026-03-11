@@ -8,6 +8,7 @@ import type {
   AdminUserUpdate,
   AdminUserListParams,
   AdminAgentOut,
+  AdminAgentDetail,
   AdminAgentListParams,
   AdminAgentUpdate,
   PaginationMeta,
@@ -115,6 +116,18 @@ export function useAdminAgentsQuery(params: MaybeRefOrGetter<AdminAgentListParam
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminAgentDetailQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.agentDetail(toValue(agentId))),
+    queryFn: () =>
+      api<ApiResponse<AdminAgentDetail>>(`/admin/agents/${toValue(agentId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(agentId))
   })
 }
 

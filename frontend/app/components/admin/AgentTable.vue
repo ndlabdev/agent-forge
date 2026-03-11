@@ -15,6 +15,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   sort: [field: AgentSortField]
   toggleActive: [agent: AdminAgentOut]
+  viewDetail: [agent: AdminAgentOut]
   clearFilters: []
 }>()
 
@@ -177,6 +178,16 @@ function isSortActive(field: AgentSortField) {
     <!-- Actions column -->
     <template #actions-cell="{ row }">
       <div class="flex items-center justify-end gap-1">
+        <UTooltip text="View details">
+          <UButton
+            icon="i-lucide-eye"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            @click="emit('viewDetail', row.original)"
+          />
+        </UTooltip>
+
         <UTooltip :text="row.original.is_active ? 'Deactivate' : 'Activate'">
           <UButton
             :icon="row.original.is_active ? 'i-lucide-power-off' : 'i-lucide-power'"

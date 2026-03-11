@@ -79,6 +79,7 @@ export const queryKeys = {
     users: (filters: object) => ['admin', 'users', filters] as const,
     userDetail: (id: string) => ['admin', 'users', id] as const,
     agents: (filters: object) => ['admin', 'agents', filters] as const,
+    agentDetail: (id: string) => ['admin', 'agents', id] as const,
     runs: (filters: object) => ['admin', 'runs', filters] as const,
     runDetail: (id: string) => ['admin', 'runs', id] as const,
     orgs: (filters: object) => ['admin', 'orgs', filters] as const,
