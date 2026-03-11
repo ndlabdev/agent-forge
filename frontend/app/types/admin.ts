@@ -71,6 +71,38 @@ export interface AdminOrgOut {
   created_at: string
 }
 
+export interface AdminOrgDetail extends AdminOrgOut {
+  owner_id: string
+  stripe_customer_id: string | null
+  subscription_status: string | null
+  updated_at: string | null
+}
+
+export interface AdminOrgUpdate {
+  tier?: string
+  credits?: number
+  is_active?: boolean
+}
+
+export type OrgSortField = 'name' | 'tier' | 'credits' | 'member_count' | 'created_at'
+
+export interface AdminOrgListParams {
+  search?: string
+  is_active?: boolean
+  tier?: string
+  owner_email?: string
+  credits_min?: number
+  credits_max?: number
+  members_min?: number
+  members_max?: number
+  created_from?: string
+  created_to?: string
+  sort_by?: OrgSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
+}
+
 export interface AdminOverview {
   total_users: number
   active_users_24h: number

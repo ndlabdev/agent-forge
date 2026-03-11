@@ -16,6 +16,9 @@ import type {
   AdminRunDetail,
   AdminRunListParams,
   AdminOrgOut,
+  AdminOrgDetail,
+  AdminOrgUpdate,
+  AdminOrgListParams,
   CreditAdjustment
 } from '~/types/admin'
 import { queryKeys } from '~/queries/keys'
@@ -183,33 +186,51 @@ export function useAdminRunDetailQuery(runId: MaybeRefOrGetter<string>) {
 
 // ── Orgs ─────────────────────────────────────────────────────
 
-interface OrgListParams {
-  search?: string
-  is_active?: boolean
-}
-
 interface OrgListResponse {
   status: string
   data: AdminOrgOut[]
-  meta: { next_cursor: string | null, total: number }
+  meta: PaginationMeta
 }
 
-export function useAdminOrgsQuery(params: MaybeRefOrGetter<OrgListParams> = {}) {
+export function useAdminOrgsQuery(params: MaybeRefOrGetter<AdminOrgListParams> = {}) {
   const { api } = useApi()
 
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: computed(() => queryKeys.admin.orgs(toValue(params))),
-    queryFn: ({ pageParam }) =>
+    queryFn: () =>
       api<OrgListResponse>('/admin/orgs', {
-        params: {
-          ...toValue(params),
-          ...(pageParam ? { cursor: pageParam } : {}),
-          limit: 20
-        }
+        params: { ...toValue(params) }
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 30_000
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminOrgDetailQuery(orgId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.orgDetail(toValue(orgId))),
+    queryFn: () =>
+      api<ApiResponse<AdminOrgDetail>>(`/admin/orgs/${toValue(orgId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(orgId))
+  })
+}
+
+export function useAdminModerateOrgMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ orgId, data }: { orgId: string, data: AdminOrgUpdate }) =>
+      api<MessageResponse>(`/admin/orgs/${orgId}`, {
+        method: 'PATCH',
+        body: data
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'orgs'] })
+    }
   })
 }
 

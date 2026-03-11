@@ -159,6 +159,16 @@ class AdminRunOut(BaseModel):
 # ── Organization Management ──────────────────────────────────
 
 
+class OrgSortField(str, Enum):
+    """Sortable fields for admin org list."""
+
+    NAME = "name"
+    TIER = "tier"
+    CREDITS = "credits"
+    MEMBER_COUNT = "member_count"
+    CREATED_AT = "created_at"
+
+
 class AdminOrgOut(BaseModel):
     """Organization item in admin list."""
 
@@ -171,6 +181,15 @@ class AdminOrgOut(BaseModel):
     owner_email: str | None = None
     member_count: int = 0
     created_at: datetime
+
+
+class AdminOrgDetail(AdminOrgOut):
+    """Extended org detail for admin view."""
+
+    owner_id: str
+    stripe_customer_id: str | None = None
+    subscription_status: str | None = None
+    updated_at: datetime | None = None
 
 
 class AdminOrgUpdate(BaseModel):

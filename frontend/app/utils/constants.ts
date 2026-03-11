@@ -364,6 +364,31 @@ export const ADMIN_USER_COLUMNS = [
   { accessorKey: 'actions', header: '' }
 ]
 
+// ── Admin Orgs ──────────────────────────────────────────────
+
+export const ADMIN_ORG_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' }
+]
+
+export const ADMIN_ORG_TIER_OPTIONS = [
+  { label: 'All Tiers', value: undefined },
+  { label: 'Free', value: 'free' },
+  { label: 'Pro', value: 'pro' },
+  { label: 'Business', value: 'business' }
+]
+
+export const ADMIN_ORG_COLUMNS = [
+  { accessorKey: 'org', header: 'Organization' },
+  { accessorKey: 'tier', header: 'Tier' },
+  { accessorKey: 'credits', header: 'Credits' },
+  { accessorKey: 'members', header: 'Members' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
 // ── Timezone ────────────────────────────────────────────────
 
 export const TIMEZONE_OPTIONS = [
