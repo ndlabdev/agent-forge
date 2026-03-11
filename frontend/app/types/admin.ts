@@ -102,6 +102,7 @@ export interface AdminGrowthData {
 export interface AdminRunOut {
   id: string
   agent_id: string
+  agent_name: string | null
   status: string
   task: string | null
   model_used: string | null
@@ -111,6 +112,34 @@ export interface AdminRunOut {
   duration_ms: number | null
   owner_email: string
   created_at: string
+}
+
+export interface AdminRunDetail extends AdminRunOut {
+  user_id: string
+  result: string | null
+  error_message: string | null
+  steps: unknown[]
+  started_at: string | null
+  completed_at: string | null
+}
+
+export type RunSortField = 'status' | 'model_used' | 'total_tokens' | 'total_cost' | 'credits_used' | 'duration_ms' | 'created_at'
+
+export interface AdminRunListParams {
+  search?: string
+  status?: string
+  model?: string
+  user_id?: string
+  agent_id?: string
+  owner_email?: string
+  credits_min?: number
+  credits_max?: number
+  created_from?: string
+  created_to?: string
+  sort_by?: RunSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
 }
 
 export interface AdminAgentOut {

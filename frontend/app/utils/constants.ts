@@ -321,6 +321,32 @@ export const ADMIN_AGENT_COLUMNS = [
   { accessorKey: 'actions', header: '' }
 ]
 
+// ── Admin Runs ──────────────────────────────────────────────
+
+export const ADMIN_RUN_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Success', value: 'success' },
+  { label: 'Error', value: 'error' },
+  { label: 'Running', value: 'running' },
+  { label: 'Timeout', value: 'timeout' },
+  { label: 'Pending', value: 'pending' }
+]
+
+export const ADMIN_RUN_MODEL_OPTIONS = [
+  { label: 'All Models', value: undefined },
+  ...MODEL_FILTER_OPTIONS
+]
+
+export const ADMIN_RUN_COLUMNS = [
+  { accessorKey: 'task', header: 'Task' },
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'model', header: 'Model' },
+  { accessorKey: 'cost', header: 'Cost' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
 export const PAGE_SIZE_OPTIONS = [
   { label: '10 / page', value: 10 },
   { label: '20 / page', value: 20 },

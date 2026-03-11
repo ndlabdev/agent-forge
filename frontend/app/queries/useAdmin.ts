@@ -12,6 +12,8 @@ import type {
   AdminAgentUpdate,
   PaginationMeta,
   AdminRunOut,
+  AdminRunDetail,
+  AdminRunListParams,
   AdminOrgOut,
   CreditAdjustment
 } from '~/types/admin'
@@ -134,34 +136,35 @@ export function useAdminModerateAgentMutation() {
 
 // ── Runs ─────────────────────────────────────────────────────
 
-interface RunListParams {
-  status?: string
-  model?: string
-  user_id?: string
-}
-
 interface RunListResponse {
   status: string
   data: AdminRunOut[]
-  meta: { next_cursor: string | null, total: number }
+  meta: PaginationMeta
 }
 
-export function useAdminRunsQuery(params: MaybeRefOrGetter<RunListParams> = {}) {
+export function useAdminRunsQuery(params: MaybeRefOrGetter<AdminRunListParams> = {}) {
   const { api } = useApi()
 
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: computed(() => queryKeys.admin.runs(toValue(params))),
-    queryFn: ({ pageParam }) =>
+    queryFn: () =>
       api<RunListResponse>('/admin/runs', {
-        params: {
-          ...toValue(params),
-          ...(pageParam ? { cursor: pageParam } : {}),
-          limit: 20
-        }
+        params: { ...toValue(params) }
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 30_000
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminRunDetailQuery(runId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.runDetail(toValue(runId))),
+    queryFn: () =>
+      api<ApiResponse<AdminRunDetail>>(`/admin/runs/${toValue(runId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(runId))
   })
 }
 

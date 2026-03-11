@@ -113,6 +113,38 @@ class AdminAgentUpdate(BaseModel):
     is_public: bool | None = None
 
 
+# ── Run Management ───────────────────────────────────────────
+
+
+class RunSortField(str, Enum):
+    """Sortable fields for admin run list."""
+
+    STATUS = "status"
+    MODEL = "model_used"
+    TOTAL_TOKENS = "total_tokens"
+    TOTAL_COST = "total_cost"
+    CREDITS_USED = "credits_used"
+    DURATION_MS = "duration_ms"
+    CREATED_AT = "created_at"
+
+
+class AdminRunOut(BaseModel):
+    """Run item in admin run list."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    status: str
+    task: str | None = None
+    model_used: str | None = None
+    total_tokens: int = 0
+    total_cost: float = 0
+    credits_used: int = 0
+    duration_ms: int | None = None
+    owner_email: str
+    created_at: datetime
+
+
 # ── Organization Management ──────────────────────────────────
 
 
