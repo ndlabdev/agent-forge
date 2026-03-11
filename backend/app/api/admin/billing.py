@@ -26,28 +26,35 @@ async def list_transactions(
     db: AsyncSession = Depends(get_db),
 ):
     """List credit transactions across the platform."""
-    query = select(CreditTransaction)
-
+    filters = []
     if user_id:
-        query = query.where(CreditTransaction.user_id == user_id)
+        filters.append(CreditTransaction.user_id == user_id)
     if org_id:
-        query = query.where(CreditTransaction.org_id == org_id)
+        filters.append(CreditTransaction.org_id == org_id)
     if type:
-        query = query.where(CreditTransaction.type == type)
+        filters.append(CreditTransaction.type == type)
 
-    count_query = select(func.count()).select_from(CreditTransaction)
-    if user_id:
-        count_query = count_query.where(CreditTransaction.user_id == user_id)
-    if org_id:
-        count_query = count_query.where(CreditTransaction.org_id == org_id)
-    if type:
-        count_query = count_query.where(CreditTransaction.type == type)
+    count_query = select(func.count()).select_from(CreditTransaction).where(*filters)
     total = await db.scalar(count_query) or 0
 
     offset = (page - 1) * limit
-    query = query.order_by(CreditTransaction.created_at.desc()).offset(offset).limit(limit)
+    query = (
+        select(
+            CreditTransaction,
+            User.email.label("user_email"),
+            User.name.label("user_name"),
+            User.avatar_url.label("user_avatar_url"),
+            Organization.name.label("org_name"),
+        )
+        .outerjoin(User, CreditTransaction.user_id == User.id)
+        .outerjoin(Organization, CreditTransaction.org_id == Organization.id)
+        .where(*filters)
+        .order_by(CreditTransaction.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     result = await db.execute(query)
-    transactions = result.scalars().all()
+    rows = result.all()
 
     return {
         "status": "success",
@@ -56,15 +63,19 @@ async def list_transactions(
                 "id": t.id,
                 "user_id": t.user_id,
                 "org_id": t.org_id,
+                "user_email": user_email,
+                "user_name": user_name,
+                "user_avatar_url": user_avatar_url,
+                "org_name": org_name,
                 "type": t.type,
                 "amount": t.amount,
                 "balance_after": t.balance_after,
                 "description": t.description,
                 "created_at": t.created_at,
             }
-            for t in transactions
+            for t, user_email, user_name, user_avatar_url, org_name in rows
         ],
-        "meta": {"total": total, "page": page, "limit": limit},
+        "meta": {"total": total, "page": page, "limit": limit, "total_pages": -(-total // limit) if total else 1},
     }
 
 

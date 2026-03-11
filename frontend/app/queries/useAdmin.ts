@@ -19,7 +19,9 @@ import type {
   AdminOrgDetail,
   AdminOrgUpdate,
   AdminOrgListParams,
-  CreditAdjustment
+  CreditAdjustment,
+  AdminTransactionOut,
+  AdminTransactionListParams
 } from '~/types/admin'
 import { queryKeys } from '~/queries/keys'
 
@@ -56,7 +58,7 @@ interface UserListResponse {
   meta: PaginationMeta
 }
 
-export function useAdminUsersQuery(params: MaybeRefOrGetter<AdminUserListParams> = {}) {
+export function useAdminUsersQuery(params: MaybeRefOrGetter<AdminUserListParams> = {}, options?: { enabled?: MaybeRefOrGetter<boolean> }) {
   const { api } = useApi()
 
   return useQuery({
@@ -68,7 +70,8 @@ export function useAdminUsersQuery(params: MaybeRefOrGetter<AdminUserListParams>
         }
       }),
     staleTime: 30_000,
-    placeholderData: keepPreviousData
+    placeholderData: keepPreviousData,
+    ...(options?.enabled !== undefined ? { enabled: computed(() => toValue(options.enabled!)) } : {})
   })
 }
 
@@ -192,7 +195,7 @@ interface OrgListResponse {
   meta: PaginationMeta
 }
 
-export function useAdminOrgsQuery(params: MaybeRefOrGetter<AdminOrgListParams> = {}) {
+export function useAdminOrgsQuery(params: MaybeRefOrGetter<AdminOrgListParams> = {}, options?: { enabled?: MaybeRefOrGetter<boolean> }) {
   const { api } = useApi()
 
   return useQuery({
@@ -202,7 +205,8 @@ export function useAdminOrgsQuery(params: MaybeRefOrGetter<AdminOrgListParams> =
         params: { ...toValue(params) }
       }),
     staleTime: 30_000,
-    placeholderData: keepPreviousData
+    placeholderData: keepPreviousData,
+    ...(options?.enabled !== undefined ? { enabled: computed(() => toValue(options.enabled!)) } : {})
   })
 }
 
@@ -235,6 +239,26 @@ export function useAdminModerateOrgMutation() {
 }
 
 // ── Billing ──────────────────────────────────────────────────
+
+interface AdminTransactionListResponse {
+  status: string
+  data: AdminTransactionOut[]
+  meta: PaginationMeta
+}
+
+export function useAdminTransactionsQuery(params: MaybeRefOrGetter<AdminTransactionListParams> = {}) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.transactions(toValue(params))),
+    queryFn: () =>
+      api<AdminTransactionListResponse>('/admin/billing/transactions', {
+        params: { ...toValue(params) }
+      }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
 
 export function useAdminAdjustCreditsMutation() {
   const { api } = useApi()

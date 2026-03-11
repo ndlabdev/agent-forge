@@ -229,6 +229,29 @@ export interface CreditAdjustment {
   reason: string
 }
 
+export interface AdminTransactionOut {
+  id: string
+  user_id: string | null
+  org_id: string | null
+  user_email: string | null
+  user_name: string | null
+  user_avatar_url: string | null
+  org_name: string | null
+  type: string
+  amount: number
+  balance_after: number
+  description: string | null
+  created_at: string
+}
+
+export interface AdminTransactionListParams {
+  page?: number
+  limit?: number
+  user_id?: string
+  org_id?: string
+  type?: string
+}
+
 export interface AdminUserEventOut {
   id: string
   user_id: string
