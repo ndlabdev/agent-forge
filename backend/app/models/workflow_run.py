@@ -5,6 +5,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.models.run import RunStatus
 
 
 class WorkflowRun(Base):
@@ -26,7 +27,7 @@ class WorkflowRun(Base):
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     input: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default=RunStatus.PENDING)
     current_step: Mapped[int] = mapped_column(Integer, default=0)
     total_steps: Mapped[int] = mapped_column(Integer, nullable=False)
     result: Mapped[str | None] = mapped_column(Text)

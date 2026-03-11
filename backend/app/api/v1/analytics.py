@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.schemas.analytics import (
     AgentAnalyticsData,
@@ -90,11 +90,11 @@ async def get_analytics_overview(
     # (SQLAlchemy async session is not safe for concurrent use)
     agg_query = select(
         func.count().label("total_runs"),
-        func.count(case((Run.status == "success", 1))).label("success"),
-        func.count(case((Run.status == "error", 1))).label("error"),
-        func.count(case((Run.status == "timeout", 1))).label("timeout"),
-        func.count(case((Run.status == "pending", 1))).label("pending"),
-        func.count(case((Run.status == "running", 1))).label("running"),
+        func.count(case((Run.status == RunStatus.SUCCESS, 1))).label("success"),
+        func.count(case((Run.status == RunStatus.ERROR, 1))).label("error"),
+        func.count(case((Run.status == RunStatus.TIMEOUT, 1))).label("timeout"),
+        func.count(case((Run.status == RunStatus.PENDING, 1))).label("pending"),
+        func.count(case((Run.status == RunStatus.RUNNING, 1))).label("running"),
         func.coalesce(func.sum(Run.total_tokens), 0).label("total_tokens"),
         func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
         func.coalesce(func.sum(Run.credits_used), 0).label("total_credits_used"),
@@ -129,7 +129,7 @@ async def get_analytics_overview(
             Agent.name.label("agent_name"),
             func.count().label("run_count"),
             func.coalesce(
-                func.avg(case((Run.status == "success", 1.0), else_=0.0)),
+                func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)),
                 0.0,
             ).label("success_rate"),
         )
@@ -148,7 +148,7 @@ async def get_analytics_overview(
         func.coalesce(func.sum(Run.total_tokens), 0).label("total_tokens"),
         func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
         func.coalesce(func.sum(Run.credits_used), 0).label("total_credits_used"),
-        func.count(case((Run.status == "success", 1))).label("success"),
+        func.count(case((Run.status == RunStatus.SUCCESS, 1))).label("success"),
     ).where(*prev_filters)
 
     # Execute all queries — sequential but minimal overhead (same connection)
@@ -239,7 +239,7 @@ async def get_error_trends(
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("total_count"),
-            func.count(case((Run.status.in_(["error", "timeout"]), 1))).label("error_count"),
+            func.count(case((Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}), 1))).label("error_count"),
         )
         .where(*filters)
         .group_by(text("1"))
@@ -248,7 +248,7 @@ async def get_error_trends(
 
     error_runs_query = (
         select(Run.error_message)
-        .where(*filters, Run.status.in_(["error", "timeout"]))
+        .where(*filters, Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}))
     )
 
     daily_rows = (await db.execute(daily_query)).all()
@@ -348,7 +348,7 @@ async def get_model_comparison(
         select(
             func.coalesce(Run.model_used, "unknown").label("model"),
             func.count().label("run_count"),
-            func.coalesce(func.avg(case((Run.status == "success", 1.0), else_=0.0)), 0.0).label("success_rate"),
+            func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("success_rate"),
             func.avg(Run.duration_ms).label("avg_duration_ms"),
             func.coalesce(func.avg(Run.total_tokens), 0.0).label("avg_tokens"),
             func.coalesce(func.avg(Run.total_cost), 0.0).label("avg_cost"),
@@ -397,7 +397,7 @@ async def get_agent_analytics(
     # Aggregates
     agg_query = select(
         func.count().label("total_runs"),
-        func.coalesce(func.avg(case((Run.status == "success", 1.0), else_=0.0)), 0.0).label("success_rate"),
+        func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("success_rate"),
         func.avg(Run.duration_ms).label("avg_duration_ms"),
         func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
     ).where(*filters)
@@ -407,7 +407,7 @@ async def get_agent_analytics(
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("run_count"),
-            func.coalesce(func.avg(case((Run.status == "success", 1.0), else_=0.0)), 0.0).label("sr"),
+            func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("sr"),
             func.coalesce(func.sum(Run.total_cost), 0.0).label("cost"),
         )
         .where(*filters)
@@ -417,7 +417,7 @@ async def get_agent_analytics(
     # Recent errors
     errors_query = (
         select(Run.id, Run.error_message, Run.created_at)
-        .where(*filters, Run.status.in_(["error", "timeout"]))
+        .where(*filters, Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}))
         .order_by(Run.created_at.desc())
         .limit(10)
     )
@@ -483,7 +483,7 @@ async def get_scheduled_vs_manual(
         condition = Run.schedule_id.isnot(None) if is_scheduled else Run.schedule_id.is_(None)
         return select(
             func.count().label("run_count"),
-            func.coalesce(func.avg(case((Run.status == "success", 1.0), else_=0.0)), 0.0).label("success_rate"),
+            func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("success_rate"),
             func.avg(Run.duration_ms).label("avg_duration_ms"),
             func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
         ).where(*filters, condition)

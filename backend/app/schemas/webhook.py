@@ -2,8 +2,9 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
+from app.models.run import RunStatus
 
-VALID_EVENTS = {"success", "error", "timeout"}
+VALID_EVENTS = RunStatus.TERMINAL
 
 
 class WebhookUpdate(BaseModel):

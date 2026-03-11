@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from sqlalchemy import update
 
 from app.core.database import AsyncSessionFactory
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 
 logger = logging.getLogger(__name__)
 
@@ -19,9 +19,9 @@ async def recover_stale_runs() -> int:
     async with AsyncSessionFactory() as db:
         result = await db.execute(
             update(Run)
-            .where(Run.status.in_(["pending", "running"]))
+            .where(Run.status.in_(RunStatus.ACTIVE))
             .values(
-                status="error",
+                status=RunStatus.ERROR,
                 error_message="Server restarted while task was in progress",
                 completed_at=datetime.now(timezone.utc),
             )

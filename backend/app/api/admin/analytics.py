@@ -10,7 +10,7 @@ from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.organization import Organization
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.schemas.admin import AdminGrowthData, AdminOverview, GrowthPoint
 
@@ -58,7 +58,7 @@ async def get_overview(
 
     errors_today = await db.scalar(
         select(func.count()).where(
-            and_(Run.created_at >= today_start, Run.status == "error")
+            and_(Run.created_at >= today_start, Run.status == RunStatus.ERROR)
         )
     ) or 0
     error_rate = round(errors_today / runs_today, 4) if runs_today > 0 else 0.0

@@ -7,6 +7,18 @@ import uuid
 from app.core.database import Base
 
 
+class RunStatus:
+    """Run status constants — single source of truth for all status strings."""
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCESS = "success"
+    ERROR = "error"
+    TIMEOUT = "timeout"
+
+    ACTIVE = frozenset({PENDING, RUNNING})
+    TERMINAL = frozenset({SUCCESS, ERROR, TIMEOUT})
+    ALL = ACTIVE | TERMINAL
+
 class Run(Base):
     __tablename__ = "runs"
     __table_args__ = (
@@ -29,7 +41,7 @@ class Run(Base):
     agent_id: Mapped[str] = mapped_column(String, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     task: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="pending")
+    status: Mapped[str] = mapped_column(String(20), default=RunStatus.PENDING)
     result: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
     steps: Mapped[list] = mapped_column(JSONB, default=list)

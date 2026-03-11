@@ -17,7 +17,7 @@ from app.config import get_settings
 from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunListResponse, RunResponse
@@ -83,12 +83,16 @@ async def create_run(
             )
 
     concurrent_limit = get_concurrent_limit(effective_tier)
-    active_count_result = await db.execute(
-        select(func.count()).select_from(Run).where(
-            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
-        )
+
+    # Atomic check-and-insert: lock active runs to prevent race condition
+    # where two concurrent requests both pass the count check
+    active_runs = await db.execute(
+        select(Run.id).where(
+            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
+        ).with_for_update(skip_locked=True)
     )
-    if active_count_result.scalar() >= concurrent_limit:
+    active_count = len(active_runs.all())
+    if active_count >= concurrent_limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
@@ -101,7 +105,7 @@ async def create_run(
         agent_id=agent_id,
         user_id=current_user.id,
         task=body.task,
-        status="pending",
+        status=RunStatus.PENDING,
     )
     db.add(run)
     await db.commit()
@@ -346,7 +350,7 @@ async def export_run(
         )
     run, agent_name = row
 
-    if run.status in ("pending", "running"):
+    if run.status in RunStatus.ACTIVE:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "RUN_NOT_COMPLETE", "message": "Cannot export a run that is still in progress"},
@@ -372,8 +376,8 @@ async def export_run(
     )
 
 
-_VALID_RUN_STATUSES = {"pending", "running", "success", "error", "timeout"}
-_DONE_STATUSES = {"success", "error", "timeout"}
+_VALID_RUN_STATUSES = RunStatus.ALL
+_DONE_STATUSES = RunStatus.TERMINAL
 
 
 @runs_router.websocket("/{run_id}/ws")

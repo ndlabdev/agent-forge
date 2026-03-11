@@ -100,7 +100,7 @@ const bottomLinks: NavigationMenuItem[] = [{
 
       <template #footer="{ collapsed }">
         <div
-          class="flex flex-1 items-center gap-1"
+          class="flex flex-1 items-center gap-1 truncate"
           :class="collapsed ? 'flex-col py-1' : 'px-2 py-1.5'"
         >
           <UColorModeButton

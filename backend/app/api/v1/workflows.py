@@ -12,7 +12,7 @@ from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.models.workflow import Workflow
@@ -249,7 +249,7 @@ async def start_workflow_run(
     concurrent_limit = get_concurrent_limit(current_user.tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
+            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
         )
     )
     active_runs = active_count_result.scalar() or 0
@@ -373,7 +373,7 @@ async def get_workflow_run(
 # ── WebSocket for workflow run ────────────────────────────────
 
 
-_DONE_STATUSES = {"success", "error", "timeout"}
+_DONE_STATUSES = RunStatus.TERMINAL
 
 
 @workflow_runs_router.websocket("/{workflow_run_id}/ws")

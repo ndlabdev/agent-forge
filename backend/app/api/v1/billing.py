@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 settings = get_settings()
 
+# Set global Stripe timeout to prevent hung threads in executor
+stripe.max_network_retries = 2
+stripe.DEFAULT_TIMEOUT = 30
+
 # Credit packs: key → (credits, price_cents, label)
 CREDIT_PACKS: dict[str, tuple[int, int, str]] = {
     "100": (100, 500, "100 Credits"),

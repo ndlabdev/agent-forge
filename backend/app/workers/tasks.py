@@ -20,7 +20,7 @@ from app.models.agent_webhook import AgentWebhook
 from app.models.notification import Notification
 from app.models.notification_setting import NotificationSetting
 from app.models.organization import Organization
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.utils.crypto import decrypt_api_key
@@ -194,7 +194,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             ))
 
         # Mark run as running — commit credit deduction + transaction + status together
-        run.status = "running"
+        run.status = RunStatus.RUNNING
         run.started_at = datetime.now(timezone.utc)
         run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
         await db.commit()
@@ -216,7 +216,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
             credits_used = 0 if user_api_key else credit_cost
 
-            run.status = "success"
+            run.status = RunStatus.SUCCESS
             run.result = result_text
             run.steps = steps
             run.total_tokens = total_tokens
@@ -242,7 +242,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, total_tokens, total_cost, run.duration_ms)
 
         except TimeoutError:
-            run.status = "timeout"
+            run.status = RunStatus.TIMEOUT
             run.error_message = "Task exceeded time limit"
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
@@ -254,7 +254,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             logger.exception("Run %s failed", run.id)
             # Sanitize error — don't leak internal details to user
             user_message = _sanitize_error(str(exc))
-            run.status = "error"
+            run.status = RunStatus.ERROR
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
@@ -290,7 +290,7 @@ async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) ->
 
 
 async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
-    run.status = "error"
+    run.status = RunStatus.ERROR
     run.error_message = f"{code}: {message}"
     run.completed_at = datetime.now(timezone.utc)
     await db.commit()
@@ -318,12 +318,12 @@ def _sanitize_error(raw: str) -> str:
 # ── Run notifications ─────────────────────────────────────────
 
 
-_EVENT_MAP = {"success": "on_success", "error": "on_failure", "timeout": "on_timeout"}
+_EVENT_MAP = {RunStatus.SUCCESS: "on_success", RunStatus.ERROR: "on_failure", RunStatus.TIMEOUT: "on_timeout"}
 
 _TITLE_MAP = {
-    "success": "Run completed successfully",
-    "error": "Run failed",
-    "timeout": "Run timed out",
+    RunStatus.SUCCESS: "Run completed successfully",
+    RunStatus.ERROR: "Run failed",
+    RunStatus.TIMEOUT: "Run timed out",
 }
 
 
@@ -555,14 +555,14 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
         wf_result = await db.execute(select(Workflow).where(Workflow.id == wf_run.workflow_id))
         workflow = wf_result.scalar_one_or_none()
         if not workflow:
-            wf_run.status = "error"
+            wf_run.status = RunStatus.ERROR
             wf_run.error_message = "Workflow definition not found"
             wf_run.completed_at = datetime.now(timezone.utc)
             await db.commit()
             await _publish(redis_conn, channel, "done", {"status": "error", "result": "Workflow not found"})
             return
 
-        wf_run.status = "running"
+        wf_run.status = RunStatus.RUNNING
         wf_run.started_at = datetime.now(timezone.utc)
         await db.commit()
         await _publish(redis_conn, channel, "status_change", {"status": "running"})
@@ -594,7 +594,7 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
                 agent_id=agent_id,
                 user_id=wf_run.user_id,
                 task=resolved_task,
-                status="pending",
+                status=RunStatus.PENDING,
                 workflow_run_id=wf_run.id,
             )
             db.add(child_run)
@@ -616,11 +616,11 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
             total_credits += child_run.credits_used or 0
             total_cost += float(child_run.total_cost or 0)
 
-            if child_run.status == "success":
+            if child_run.status == RunStatus.SUCCESS:
                 step_results[step_num] = child_run.result or ""
             else:
                 if on_error == "stop":
-                    wf_run.status = "error"
+                    wf_run.status = RunStatus.ERROR
                     wf_run.error_message = f"Step {step_num} failed: {child_run.error_message or child_run.status}"
                     wf_run.total_credits_used = total_credits
                     wf_run.total_cost = total_cost
@@ -636,7 +636,7 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
 
         # All steps completed
         last_result = step_results.get(len(steps), "")
-        wf_run.status = "success"
+        wf_run.status = RunStatus.SUCCESS
         wf_run.result = last_result
         wf_run.total_credits_used = total_credits
         wf_run.total_cost = total_cost
@@ -679,7 +679,7 @@ async def _can_schedule_run(
     active_count = (await db.execute(
         select(sa_func.count()).select_from(Run).where(
             Run.user_id == schedule.user_id,
-            Run.status.in_(["pending", "running"]),
+            Run.status.in_(RunStatus.ACTIVE),
         )
     )).scalar() or 0
 
@@ -752,7 +752,7 @@ async def _process_due_schedules() -> None:
                     agent_id=schedule.agent_id,
                     user_id=schedule.user_id,
                     task=schedule.task_description,
-                    status="pending",
+                    status=RunStatus.PENDING,
                     schedule_id=schedule.id,
                 )
                 db.add(run)
@@ -798,7 +798,7 @@ def send_email_digests_task() -> None:
     - Daily digest: fires once per day at 9:00 UTC
     - Weekly digest: fires on Monday at 9:00 UTC
     """
-    asyncio.get_event_loop().run_until_complete(_send_email_digests())
+    asyncio.run(_send_email_digests())
 
 
 async def _send_email_digests() -> None:
@@ -812,10 +812,7 @@ async def _send_email_digests() -> None:
     if now.hour != 9:
         return
 
-    engine = create_async_engine(settings.DATABASE_URL)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-
-    async with session_factory() as db:
+    async with _get_session_factory()() as db:
         try:
             # Determine which digest types to send this hour
             digest_types = ["daily"]
@@ -849,7 +846,7 @@ async def _send_email_digests() -> None:
                         select(Run).where(
                             Run.user_id == user.id,
                             Run.updated_at >= since,
-                            Run.status.in_(["completed", "failed", "timeout"]),
+                            Run.status.in_(RunStatus.TERMINAL),
                         ).order_by(Run.updated_at.desc()).limit(50)
                     )
                     runs = runs_result.scalars().all()
@@ -858,9 +855,9 @@ async def _send_email_digests() -> None:
                         continue
 
                     # Build summary counts
-                    completed = sum(1 for r in runs if r.status == "completed")
-                    failed = sum(1 for r in runs if r.status == "failed")
-                    timed_out = sum(1 for r in runs if r.status == "timeout")
+                    completed = sum(1 for r in runs if r.status == RunStatus.SUCCESS)
+                    failed = sum(1 for r in runs if r.status == RunStatus.ERROR)
+                    timed_out = sum(1 for r in runs if r.status == RunStatus.TIMEOUT)
                     total = len(runs)
 
                     period = "week" if user.email_digest == "weekly" else "day"
@@ -870,9 +867,9 @@ async def _send_email_digests() -> None:
                     rows = ""
                     for r in runs[:20]:
                         status_color = {
-                            "completed": "#10b981",
-                            "failed": "#ef4444",
-                            "timeout": "#f59e0b",
+                            RunStatus.SUCCESS: "#10b981",
+                            RunStatus.ERROR: "#ef4444",
+                            RunStatus.TIMEOUT: "#f59e0b",
                         }.get(r.status, "#6b7280")
                         task_preview = escape((r.task or "")[:80])
                         rows += (

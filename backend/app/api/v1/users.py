@@ -16,7 +16,7 @@ from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.notification import Notification
 from app.models.notification_setting import NotificationSetting
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.models.workflow import Workflow
@@ -103,7 +103,7 @@ async def get_quotas(
 
     active_runs = (await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == current_user.id, Run.status.in_(["pending", "running"]))
+            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
         )
     )).scalar() or 0
 

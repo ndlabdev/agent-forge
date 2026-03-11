@@ -110,7 +110,7 @@ class AdminAgentDetail(AdminAgentOut):
     """Extended agent detail for admin view."""
 
     system_prompt: str
-    tools: list = []
+    tools: list[str] = Field(default_factory=list)
     max_steps: int = 10
     max_budget: float = 0.50
     version: int = 1

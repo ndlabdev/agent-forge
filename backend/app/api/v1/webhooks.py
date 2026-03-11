@@ -16,7 +16,7 @@ from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
-from app.models.run import Run
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.models.webhook_delivery import WebhookDelivery
@@ -366,7 +366,7 @@ async def trigger_run(
     concurrent_limit = get_concurrent_limit(user.tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == user.id, Run.status.in_(["pending", "running"]))
+            and_(Run.user_id == user.id, Run.status.in_(RunStatus.ACTIVE))
         )
     )
     if active_count_result.scalar() >= concurrent_limit:
@@ -379,7 +379,7 @@ async def trigger_run(
         agent_id=webhook.agent_id,
         user_id=webhook.user_id,
         task=body.task,
-        status="pending",
+        status=RunStatus.PENDING,
     )
     db.add(run)
 

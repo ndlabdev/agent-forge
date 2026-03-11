@@ -20,7 +20,7 @@ async def get_redis() -> Redis:
         else:
             try:
                 await _redis.ping()
-            except Exception:
+            except (ConnectionError, TimeoutError, OSError):
                 _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
     return _redis
 

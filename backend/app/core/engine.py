@@ -19,7 +19,13 @@ MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
 
-_SENSITIVE_KEYS = {"authorization", "api_key", "api-key", "token", "secret", "password", "cookie"}
+_SENSITIVE_KEYS = {
+    "authorization", "api_key", "api-key", "apikey",
+    "token", "access_token", "refresh_token", "bearer",
+    "secret", "client_secret", "private_key",
+    "password", "passwd", "credentials",
+    "cookie", "session_token", "session_key", "x-api-key",
+}
 
 
 def _sanitize_tool_input(input_data: dict) -> dict:
