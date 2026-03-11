@@ -7,8 +7,10 @@ import type {
   AdminUserDetail,
   AdminUserUpdate,
   AdminUserListParams,
-  PaginationMeta,
   AdminAgentOut,
+  AdminAgentListParams,
+  AdminAgentUpdate,
+  PaginationMeta,
   AdminRunOut,
   AdminOrgOut,
   CreditAdjustment
@@ -94,35 +96,23 @@ export function useAdminUpdateUserMutation() {
 
 // ── Agents ───────────────────────────────────────────────────
 
-interface AgentListParams {
-  search?: string
-  is_active?: boolean
-  is_public?: boolean
-  user_id?: string
-}
-
 interface AgentListResponse {
   status: string
   data: AdminAgentOut[]
-  meta: { next_cursor: string | null, total: number }
+  meta: PaginationMeta
 }
 
-export function useAdminAgentsQuery(params: MaybeRefOrGetter<AgentListParams> = {}) {
+export function useAdminAgentsQuery(params: MaybeRefOrGetter<AdminAgentListParams> = {}) {
   const { api } = useApi()
 
-  return useInfiniteQuery({
+  return useQuery({
     queryKey: computed(() => queryKeys.admin.agents(toValue(params))),
-    queryFn: ({ pageParam }) =>
+    queryFn: () =>
       api<AgentListResponse>('/admin/agents', {
-        params: {
-          ...toValue(params),
-          ...(pageParam ? { cursor: pageParam } : {}),
-          limit: 20
-        }
+        params: { ...toValue(params) }
       }),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 30_000
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
   })
 }
 
@@ -131,10 +121,10 @@ export function useAdminModerateAgentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ agentId, is_active, is_public }: { agentId: string, is_active?: boolean, is_public?: boolean }) =>
+    mutationFn: ({ agentId, data }: { agentId: string, data: AdminAgentUpdate }) =>
       api<MessageResponse>(`/admin/agents/${agentId}`, {
         method: 'PATCH',
-        params: { is_active, is_public }
+        body: data
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'agents'] })

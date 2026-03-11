@@ -292,6 +292,35 @@ export const ADMIN_USER_LOGIN_OPTIONS = [
   { label: 'Never logged in', value: 'no' }
 ]
 
+// ── Admin Agents ─────────────────────────────────────────────
+
+export const ADMIN_AGENT_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Active', value: 'active' },
+  { label: 'Disabled', value: 'disabled' }
+]
+
+export const ADMIN_AGENT_VISIBILITY_OPTIONS = [
+  { label: 'All Visibility', value: undefined },
+  { label: 'Public', value: 'public' },
+  { label: 'Private', value: 'private' }
+]
+
+export const ADMIN_AGENT_MODEL_OPTIONS = [
+  { label: 'All Models', value: undefined },
+  { label: 'Auto', value: 'auto' },
+  ...MODEL_FILTER_OPTIONS
+]
+
+export const ADMIN_AGENT_COLUMNS = [
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'model', header: 'Model' },
+  { accessorKey: 'stats', header: 'Stats' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
 export const PAGE_SIZE_OPTIONS = [
   { label: '10 / page', value: 10 },
   { label: '20 / page', value: 20 },

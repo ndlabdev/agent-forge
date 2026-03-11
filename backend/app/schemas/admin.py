@@ -75,6 +75,44 @@ class PaginationMeta(BaseModel):
     total_pages: int
 
 
+# ── Agent Management ─────────────────────────────────────────
+
+
+class AgentSortField(str, Enum):
+    """Sortable fields for admin agent list."""
+
+    NAME = "name"
+    MODEL = "model_preference"
+    TOTAL_RUNS = "total_runs"
+    SUCCESS_RATE = "success_rate"
+    CLONE_COUNT = "clone_count"
+    CREATED_AT = "created_at"
+
+
+class AdminAgentOut(BaseModel):
+    """Agent item in admin agent list."""
+
+    id: str
+    name: str
+    description: str | None = None
+    model_preference: str
+    is_active: bool
+    is_public: bool
+    total_runs: int = 0
+    success_rate: float = 0
+    clone_count: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+class AdminAgentUpdate(BaseModel):
+    """Fields an admin can modify on an agent."""
+
+    is_active: bool | None = None
+    is_public: bool | None = None
+
+
 # ── Organization Management ──────────────────────────────────
 
 

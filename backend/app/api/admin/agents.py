@@ -1,5 +1,8 @@
 """Admin agent moderation endpoints."""
 
+import math
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,104 +11,160 @@ from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
+from app.schemas.admin import (
+    AdminAgentOut,
+    AdminAgentUpdate,
+    AgentSortField,
+    SortOrder,
+)
 from app.services import admin_service
-from app.utils.pagination import decode_cursor, encode_cursor
 
 router = APIRouter()
+
+# Mapping of sort field enum to SQLAlchemy columns
+SORT_FIELD_MAP = {
+    AgentSortField.NAME: Agent.name,
+    AgentSortField.MODEL: Agent.model_preference,
+    AgentSortField.TOTAL_RUNS: Agent.total_runs,
+    AgentSortField.SUCCESS_RATE: Agent.success_rate,
+    AgentSortField.CLONE_COUNT: Agent.clone_count,
+    AgentSortField.CREATED_AT: Agent.created_at,
+}
 
 
 @router.get("")
 async def list_agents(
-    search: str | None = None,
-    is_active: bool | None = None,
-    is_public: bool | None = None,
-    user_id: str | None = None,
-    cursor: str | None = None,
-    limit: int = Query(20, ge=1, le=100),
+    # ── Search ────────────────────────────────────────────
+    search: str | None = Query(None, max_length=200, description="Search by name or description"),
+    # ── Filters ───────────────────────────────────────────
+    is_active: bool | None = Query(None, description="Filter by active status"),
+    is_public: bool | None = Query(None, description="Filter by public/marketplace status"),
+    model_preference: str | None = Query(None, description="Filter by model"),
+    user_id: str | None = Query(None, description="Filter by owner user ID"),
+    owner_email: str | None = Query(None, max_length=200, description="Search by owner email"),
+    runs_min: int | None = Query(None, ge=0, description="Minimum total runs"),
+    runs_max: int | None = Query(None, ge=0, description="Maximum total runs"),
+    created_from: datetime | None = Query(None, description="Created after this date"),
+    created_to: datetime | None = Query(None, description="Created before this date"),
+    # ── Sorting ───────────────────────────────────────────
+    sort_by: AgentSortField = Query(AgentSortField.CREATED_AT, description="Sort field"),
+    sort_order: SortOrder = Query(SortOrder.DESC, description="Sort direction"),
+    # ── Pagination ────────────────────────────────────────
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(20, ge=1, le=100, description="Items per page"),
+    # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    """List all agents across the platform."""
+    """List all agents with advanced filtering, sorting, and pagination."""
+
     query = select(Agent, User.email.label("owner_email")).join(
         User, Agent.user_id == User.id
     )
 
+    # ── Apply filters ─────────────────────────────────────
+    filters = []
+
     if search:
         pattern = f"%{search}%"
-        query = query.where(
+        filters.append(
             or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern))
         )
-    if is_active is not None:
-        query = query.where(Agent.is_active == is_active)
-    if is_public is not None:
-        query = query.where(Agent.is_public == is_public)
-    if user_id:
-        query = query.where(Agent.user_id == user_id)
 
-    if cursor:
-        cursor_dt, cursor_id = decode_cursor(cursor)
-        query = query.where(
-            or_(
-                Agent.created_at < cursor_dt,
-                (Agent.created_at == cursor_dt) & (Agent.id < cursor_id),
-            )
-        )
-
-    count_query = select(func.count()).select_from(Agent)
-    if search:
-        pattern = f"%{search}%"
-        count_query = count_query.where(
-            or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern))
-        )
     if is_active is not None:
-        count_query = count_query.where(Agent.is_active == is_active)
+        filters.append(Agent.is_active == is_active)
+
     if is_public is not None:
-        count_query = count_query.where(Agent.is_public == is_public)
+        filters.append(Agent.is_public == is_public)
+
+    if model_preference is not None:
+        filters.append(Agent.model_preference == model_preference)
+
     if user_id:
-        count_query = count_query.where(Agent.user_id == user_id)
+        filters.append(Agent.user_id == user_id)
+
+    if owner_email:
+        filters.append(User.email.ilike(f"%{owner_email}%"))
+
+    if runs_min is not None:
+        filters.append(Agent.total_runs >= runs_min)
+
+    if runs_max is not None:
+        filters.append(Agent.total_runs <= runs_max)
+
+    if created_from is not None:
+        filters.append(Agent.created_at >= created_from)
+
+    if created_to is not None:
+        filters.append(Agent.created_at <= created_to)
+
+    if filters:
+        query = query.where(*filters)
+
+    # ── Total count (with filters applied) ────────────────
+    count_query = select(func.count()).select_from(
+        select(Agent.id).join(User, Agent.user_id == User.id).subquery()
+    )
+    if filters:
+        count_query = select(func.count()).select_from(
+            select(Agent.id).join(User, Agent.user_id == User.id).where(*filters).subquery()
+        )
     total = await db.scalar(count_query) or 0
 
-    query = query.order_by(Agent.created_at.desc(), Agent.id.desc()).limit(limit + 1)
+    # ── Sorting ───────────────────────────────────────────
+    sort_column = SORT_FIELD_MAP[sort_by]
+
+    if sort_order == SortOrder.ASC:
+        order_clause = sort_column.asc().nullslast()
+    else:
+        order_clause = sort_column.desc().nullslast()
+
+    query = query.order_by(order_clause, Agent.id.desc())
+
+    # ── Offset pagination ─────────────────────────────────
+    offset = (page - 1) * limit
+    query = query.offset(offset).limit(limit)
+
     result = await db.execute(query)
     rows = result.all()
 
-    has_more = len(rows) > limit
-    rows = rows[:limit]
+    agents_out = [
+        AdminAgentOut(
+            id=row.Agent.id,
+            name=row.Agent.name,
+            description=row.Agent.description,
+            model_preference=row.Agent.model_preference,
+            is_active=row.Agent.is_active,
+            is_public=row.Agent.is_public,
+            total_runs=row.Agent.total_runs,
+            success_rate=float(row.Agent.success_rate),
+            clone_count=row.Agent.clone_count,
+            owner_email=row.owner_email,
+            user_id=row.Agent.user_id,
+            created_at=row.Agent.created_at,
+        )
+        for row in rows
+    ]
 
-    next_cursor = None
-    if has_more and rows:
-        last = rows[-1].Agent
-        next_cursor = encode_cursor(last.created_at, last.id)
+    total_pages = math.ceil(total / limit) if total > 0 else 1
 
     return {
         "status": "success",
-        "data": [
-            {
-                "id": row.Agent.id,
-                "name": row.Agent.name,
-                "description": row.Agent.description,
-                "model_preference": row.Agent.model_preference,
-                "is_active": row.Agent.is_active,
-                "is_public": row.Agent.is_public,
-                "total_runs": row.Agent.total_runs,
-                "success_rate": row.Agent.success_rate,
-                "clone_count": row.Agent.clone_count,
-                "owner_email": row.owner_email,
-                "user_id": row.Agent.user_id,
-                "created_at": row.Agent.created_at,
-            }
-            for row in rows
-        ],
-        "meta": {"next_cursor": next_cursor, "total": total},
+        "data": agents_out,
+        "meta": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "total_pages": total_pages,
+        },
     }
 
 
 @router.patch("/{agent_id}")
 async def update_agent(
     agent_id: str,
-    is_active: bool | None = None,
-    is_public: bool | None = None,
-    request: Request = None,
+    data: AdminAgentUpdate,
+    request: Request,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -118,13 +177,20 @@ async def update_agent(
             detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
 
+    updates = data.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_CHANGES", "message": "No fields to update"},
+        )
+
+    # Record changes for audit
     changes = {}
-    if is_active is not None and agent.is_active != is_active:
-        changes["is_active"] = {"from": agent.is_active, "to": is_active}
-        agent.is_active = is_active
-    if is_public is not None and agent.is_public != is_public:
-        changes["is_public"] = {"from": agent.is_public, "to": is_public}
-        agent.is_public = is_public
+    for key, value in updates.items():
+        old_value = getattr(agent, key)
+        if old_value != value:
+            changes[key] = {"from": old_value, "to": value}
+            setattr(agent, key, value)
 
     if not changes:
         raise HTTPException(

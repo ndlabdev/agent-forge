@@ -128,6 +128,30 @@ export interface AdminAgentOut {
   created_at: string
 }
 
+export interface AdminAgentUpdate {
+  is_active?: boolean
+  is_public?: boolean
+}
+
+export type AgentSortField = 'name' | 'model_preference' | 'total_runs' | 'success_rate' | 'clone_count' | 'created_at'
+
+export interface AdminAgentListParams {
+  search?: string
+  is_active?: boolean
+  is_public?: boolean
+  model_preference?: string
+  user_id?: string
+  owner_email?: string
+  runs_min?: number
+  runs_max?: number
+  created_from?: string
+  created_to?: string
+  sort_by?: AgentSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
+}
+
 export interface CreditAdjustment {
   user_id?: string
   org_id?: string
