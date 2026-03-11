@@ -28,17 +28,27 @@ from app.workers.celery_app import celery_app
 
 settings = get_settings()
 
-# Lazy init — engine created after Celery fork, not in parent process.
-# SQLAlchemy async engine must NOT be shared across forked processes.
+# Per-loop engine — each asyncio.run() creates a new event loop,
+# so we must recreate the engine when the loop changes to avoid
+# "Future attached to a different loop" errors.
 _engine = None
 _session_factory = None
+_bound_loop_id: int | None = None
 
 
 def _get_session_factory() -> async_sessionmaker:
-    global _engine, _session_factory
-    if _session_factory is None:
+    global _engine, _session_factory, _bound_loop_id
+    import asyncio
+    current_loop_id = id(asyncio.get_running_loop())
+
+    if _session_factory is None or _bound_loop_id != current_loop_id:
+        # Dispose old engine connections if switching loops
+        if _engine is not None:
+            _engine.sync_engine.dispose(close=False)
         _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
+        _bound_loop_id = current_loop_id
+
     return _session_factory
 
 

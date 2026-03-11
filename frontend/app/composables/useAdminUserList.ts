@@ -7,26 +7,50 @@ interface Filters {
   status: string | undefined
   role: string | undefined
   provider: string | undefined
+  verified: string | undefined
+  hasLogin: string | undefined
+  creditsMin: number | undefined
+  creditsMax: number | undefined
+  createdFrom: string | undefined
+  createdTo: string | undefined
+}
+
+const INITIAL_FILTERS: Filters = {
+  search: '',
+  tier: undefined,
+  status: undefined,
+  role: undefined,
+  provider: undefined,
+  verified: undefined,
+  hasLogin: undefined,
+  creditsMin: undefined,
+  creditsMax: undefined,
+  createdFrom: undefined,
+  createdTo: undefined
 }
 
 export function useAdminUserList() {
   // ── Filters ──────────────────────────────────────────────
-  const filters = reactive<Filters>({
-    search: '',
-    tier: undefined,
-    status: undefined,
-    role: undefined,
-    provider: undefined
-  })
+  const filters = reactive<Filters>({ ...INITIAL_FILTERS })
 
   const searchDebounced = refDebounced(toRef(filters, 'search'), 400)
 
   const hasActiveFilters = computed(() =>
-    !!searchDebounced.value || !!filters.tier || filters.status !== undefined || filters.role !== undefined || !!filters.provider
+    !!searchDebounced.value
+    || !!filters.tier
+    || filters.status !== undefined
+    || filters.role !== undefined
+    || !!filters.provider
+    || filters.verified !== undefined
+    || filters.hasLogin !== undefined
+    || filters.creditsMin !== undefined
+    || filters.creditsMax !== undefined
+    || !!filters.createdFrom
+    || !!filters.createdTo
   )
 
   function clearFilters() {
-    Object.assign(filters, { search: '', tier: undefined, status: undefined, role: undefined, provider: undefined })
+    Object.assign(filters, { ...INITIAL_FILTERS })
   }
 
   // ── Sort ─────────────────────────────────────────────────
@@ -50,7 +74,15 @@ export function useAdminUserList() {
 
   // Reset page on filter/sort/pageSize change
   watch(
-    [searchDebounced, () => filters.tier, () => filters.status, () => filters.role, () => filters.provider, () => sort.by, () => sort.order, pageSize],
+    [
+      searchDebounced,
+      () => filters.tier, () => filters.status, () => filters.role, () => filters.provider,
+      () => filters.verified, () => filters.hasLogin,
+      () => filters.creditsMin, () => filters.creditsMax,
+      () => filters.createdFrom, () => filters.createdTo,
+      () => sort.by, () => sort.order,
+      pageSize
+    ],
     () => { page.value = 1 }
   )
 
@@ -68,6 +100,12 @@ export function useAdminUserList() {
     if (filters.status !== undefined) p.is_active = filters.status === 'active'
     if (filters.role !== undefined) p.is_admin = filters.role === 'admin'
     if (filters.provider) p.oauth_provider = filters.provider
+    if (filters.verified !== undefined) p.is_verified = filters.verified === 'verified'
+    if (filters.hasLogin !== undefined) p.has_login = filters.hasLogin === 'yes'
+    if (filters.creditsMin !== undefined) p.credits_min = filters.creditsMin
+    if (filters.creditsMax !== undefined) p.credits_max = filters.creditsMax
+    if (filters.createdFrom) p.created_from = filters.createdFrom
+    if (filters.createdTo) p.created_to = filters.createdTo
 
     return p
   })

@@ -280,6 +280,18 @@ export const ADMIN_USER_PROVIDER_OPTIONS = [
   { label: 'GitHub', value: 'github' }
 ]
 
+export const ADMIN_USER_VERIFIED_OPTIONS = [
+  { label: 'All', value: undefined },
+  { label: 'Verified', value: 'verified' },
+  { label: 'Unverified', value: 'unverified' }
+]
+
+export const ADMIN_USER_LOGIN_OPTIONS = [
+  { label: 'All', value: undefined },
+  { label: 'Has logged in', value: 'yes' },
+  { label: 'Never logged in', value: 'no' }
+]
+
 export const PAGE_SIZE_OPTIONS = [
   { label: '10 / page', value: 10 },
   { label: '20 / page', value: 20 },

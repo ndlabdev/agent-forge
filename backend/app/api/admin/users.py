@@ -251,12 +251,18 @@ async def update_user(
             detail={"code": "USER_NOT_FOUND", "message": "User not found"},
         )
 
-    # Prevent admin from removing their own admin role
-    if user.id == admin.id and data.is_admin is False:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "CANNOT_SELF_DEMOTE", "message": "You cannot remove your own admin role"},
-        )
+    # Prevent admin from modifying their own critical fields
+    if user.id == admin.id:
+        if data.is_admin is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "CANNOT_SELF_DEMOTE", "message": "You cannot remove your own admin role"},
+            )
+        if data.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "CANNOT_SELF_BAN", "message": "You cannot ban yourself"},
+            )
 
     updates = data.model_dump(exclude_none=True)
     if not updates:

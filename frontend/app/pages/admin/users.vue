@@ -10,7 +10,10 @@ const {
   users, isLoading
 } = useAdminUserList()
 
-const { updatingUserId, toggleActive, getDropdownItems } = useAdminUserActions()
+const {
+  updatingUserId, toggleActive, getDropdownItems,
+  confirmOpen, pendingAction, executeConfirm, cancelConfirm, isPending
+} = useAdminUserActions()
 </script>
 
 <template>
@@ -32,6 +35,12 @@ const { updatingUserId, toggleActive, getDropdownItems } = useAdminUserActions()
           v-model:status="filters.status"
           v-model:role="filters.role"
           v-model:provider="filters.provider"
+          v-model:verified="filters.verified"
+          v-model:has-login="filters.hasLogin"
+          v-model:credits-min="filters.creditsMin"
+          v-model:credits-max="filters.creditsMax"
+          v-model:created-from="filters.createdFrom"
+          v-model:created-to="filters.createdTo"
         />
 
         <!-- Info Bar -->
@@ -98,6 +107,17 @@ const { updatingUserId, toggleActive, getDropdownItems } = useAdminUserActions()
           </div>
         </div>
       </div>
+
+      <CommonConfirmModal
+        :open="confirmOpen"
+        :title="pendingAction?.title ?? ''"
+        :description="pendingAction?.description ?? ''"
+        :confirm-label="pendingAction?.confirmLabel"
+        :confirm-color="pendingAction?.confirmColor"
+        :loading="isPending"
+        @close="cancelConfirm"
+        @confirm="executeConfirm"
+      />
     </template>
   </UDashboardPanel>
 </template>
