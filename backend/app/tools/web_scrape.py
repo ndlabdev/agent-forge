@@ -17,8 +17,9 @@ _MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
 class WebScrapeTool(Tool):
     name = "web_scrape"
     description = (
-        "Fetch and extract readable text content from a web page URL. "
-        "Does not execute JavaScript. Best for articles, docs, and static pages."
+        "Extract readable text from a web page URL. "
+        "Use when you have a specific URL and need its content. "
+        "Does not execute JavaScript."
     )
     input_schema = {
         "type": "object",

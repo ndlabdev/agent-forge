@@ -3,11 +3,11 @@ import type { AdminAuditLogOut } from '~/types/admin'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-const ADMIN_ACTIONS: Record<string, { label: string, icon: string, color: string }> = {
-  update_user: { label: 'Update User', icon: 'i-lucide-user-cog', color: 'text-blue-500' },
-  moderate_agent: { label: 'Moderate Agent', icon: 'i-lucide-bot', color: 'text-violet-500' },
-  update_org: { label: 'Update Organization', icon: 'i-lucide-building-2', color: 'text-cyan-500' },
-  adjust_credits: { label: 'Adjust Credits', icon: 'i-lucide-coins', color: 'text-amber-500' }
+const ADMIN_ACTIONS: Record<string, { label: string, icon: string, color: string, bg: string }> = {
+  update_user: { label: 'Update User', icon: 'i-lucide-user-cog', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30' },
+  moderate_agent: { label: 'Moderate Agent', icon: 'i-lucide-bot', color: 'text-violet-500', bg: 'bg-violet-100 dark:bg-violet-900/30' },
+  update_org: { label: 'Update Organization', icon: 'i-lucide-building-2', color: 'text-cyan-500', bg: 'bg-cyan-100 dark:bg-cyan-900/30' },
+  adjust_credits: { label: 'Adjust Credits', icon: 'i-lucide-coins', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' }
 }
 
 const ADMIN_ACTION_OPTIONS = Object.entries(ADMIN_ACTIONS).map(([value, { label }]) => ({ label, value }))
@@ -19,7 +19,7 @@ const TARGET_TYPE_OPTIONS = [
 ]
 
 function getAdminActionInfo(action: string) {
-  return ADMIN_ACTIONS[action] ?? { label: action, icon: 'i-lucide-shield', color: 'text-muted' }
+  return ADMIN_ACTIONS[action] ?? { label: action, icon: 'i-lucide-shield', color: 'text-muted', bg: 'bg-muted/50' }
 }
 
 const filterAction = ref<string | undefined>()
@@ -153,15 +153,7 @@ function formatChanges(changes: string | null): string {
         >
           <div
             class="flex items-center justify-center size-8 rounded-lg shrink-0 mt-0.5"
-            :class="getAdminActionInfo(entry.action).color.includes('blue')
-              ? 'bg-blue-100 dark:bg-blue-900/30'
-              : getAdminActionInfo(entry.action).color.includes('violet')
-                ? 'bg-violet-100 dark:bg-violet-900/30'
-                : getAdminActionInfo(entry.action).color.includes('cyan')
-                  ? 'bg-cyan-100 dark:bg-cyan-900/30'
-                  : getAdminActionInfo(entry.action).color.includes('amber')
-                    ? 'bg-amber-100 dark:bg-amber-900/30'
-                    : 'bg-muted/50'"
+            :class="getAdminActionInfo(entry.action).bg"
           >
             <UIcon
               :name="getAdminActionInfo(entry.action).icon"

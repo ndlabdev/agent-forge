@@ -17,6 +17,7 @@ class User(Base):
             unique=True,
             postgresql_where="oauth_provider IS NOT NULL",
         ),
+        Index("idx_users_tier", "tier"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

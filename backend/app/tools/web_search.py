@@ -11,8 +11,9 @@ MAX_RESULTS = 10
 class WebSearchTool(Tool):
     name = "web_search"
     description = (
-        "Search the web for current information. "
-        "Returns titles, URLs, and snippets from search results."
+        "Search the web for current information using DuckDuckGo. "
+        "Returns titles, URLs, and snippets. "
+        "Use when you need to find information but don't have a specific URL."
     )
     input_schema = {
         "type": "object",

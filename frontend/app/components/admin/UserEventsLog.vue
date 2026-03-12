@@ -124,15 +124,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
         >
           <div
             class="flex items-center justify-center size-8 rounded-lg shrink-0"
-            :class="getAuditActionInfo(entry.action).color.includes('emerald')
-              ? 'bg-emerald-100 dark:bg-emerald-900/30'
-              : getAuditActionInfo(entry.action).color.includes('blue')
-                ? 'bg-blue-100 dark:bg-blue-900/30'
-                : getAuditActionInfo(entry.action).color.includes('amber')
-                  ? 'bg-amber-100 dark:bg-amber-900/30'
-                  : getAuditActionInfo(entry.action).color.includes('red')
-                    ? 'bg-red-100 dark:bg-red-900/30'
-                    : 'bg-muted/50'"
+            :class="getAuditActionInfo(entry.action).bg"
           >
             <UIcon
               :name="getAuditActionInfo(entry.action).icon"

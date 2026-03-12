@@ -6,6 +6,8 @@ export const agentSchema = v.object({
   name: v.pipe(
     v.string(),
     v.nonEmpty('Name is required'),
+    v.trim(),
+    v.nonEmpty('Name cannot be only whitespace'),
     v.maxLength(200, 'Name must be at most 200 characters')
   ),
   description: v.pipe(

@@ -62,7 +62,7 @@ async def list_versions(
 
     has_more = len(versions) > limit
     items = versions[:limit]
-    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
     return {
         "status": "success",

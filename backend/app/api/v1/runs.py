@@ -207,7 +207,7 @@ async def list_runs(
 
     has_more = len(rows) > limit
     items = rows[:limit]
-    next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more else None
+    next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
     data = []
     for run, agent_name in items:

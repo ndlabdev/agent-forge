@@ -17,10 +17,7 @@ class SlackNotifyTool(Tool):
     description = (
         "Send a message to a Slack channel via an Incoming Webhook URL. "
         "Use to notify teams of results, alerts, or completed tasks. "
-        "The webhook URL must be a valid Slack Incoming Webhook "
-        "(from https://api.slack.com/apps). Supports Slack mrkdwn formatting: "
-        "*bold*, _italic_, `code`, ```code block```. "
-        f"Limited to {_MAX_MESSAGES_PER_RUN} messages per run."
+        "Supports Slack mrkdwn formatting."
     )
     input_schema = {
         "type": "object",
@@ -31,7 +28,8 @@ class SlackNotifyTool(Tool):
             },
             "message": {
                 "type": "string",
-                "description": f"Message text to send (max {_MAX_MESSAGE_LEN} chars). Supports Slack mrkdwn formatting.",
+                "maxLength": _MAX_MESSAGE_LEN,
+                "description": "Message text to send. Supports Slack mrkdwn formatting.",
             },
             "username": {
                 "type": "string",

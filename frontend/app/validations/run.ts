@@ -10,6 +10,8 @@ export const runSchema = v.object({
   task: v.pipe(
     v.string(),
     v.nonEmpty('Task is required'),
+    v.trim(),
+    v.nonEmpty('Task cannot be only whitespace'),
     v.maxLength(10000, 'Task must be at most 10,000 characters')
   )
 })

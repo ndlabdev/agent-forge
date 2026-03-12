@@ -82,7 +82,7 @@ async def list_orgs(
     filters = []
 
     if search:
-        pattern = f"%{search}%"
+        pattern = f"%{escape_like(search)}%"
         filters.append(
             or_(Organization.name.ilike(pattern), Organization.slug.ilike(pattern))
         )

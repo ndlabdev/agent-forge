@@ -27,11 +27,8 @@ _S3_HOST_PATTERNS = (
 class S3UploadTool(Tool):
     name = "s3_upload"
     description = (
-        "Upload content to an S3-compatible storage bucket using a pre-signed URL. "
-        "The pre-signed URL must be generated beforehand and provided as input. "
-        "Supports text and binary content. "
-        f"Max upload size: {_MAX_CONTENT_SIZE // 1024 // 1024}MB. "
-        f"Limited to {_MAX_UPLOADS_PER_RUN} uploads per run."
+        "Upload content to S3-compatible storage using a pre-signed PUT URL. "
+        "Supports AWS S3, Cloudflare R2, GCS, DigitalOcean Spaces, Azure Blob."
     )
     input_schema = {
         "type": "object",

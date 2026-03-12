@@ -15,9 +15,9 @@ _REQUEST_TIMEOUT = 20
 class HttpRequestTool(Tool):
     name = "http_request"
     description = (
-        "Make an HTTP request to an external API or URL. "
-        "Supports GET, POST, PUT, PATCH, DELETE. "
-        "Returns the response status code, headers, and body."
+        "Make an HTTP request to an external API. "
+        "Use for REST API calls, not for reading web pages (use web_scrape instead). "
+        "Returns status code, headers, and body."
     )
     input_schema = {
         "type": "object",

@@ -37,26 +37,19 @@ class DatabaseQueryTool(Tool):
     name = "database_query"
     description = (
         "Execute a read-only SQL query against a user-provided database. "
-        "The connection string must be supplied as input. "
-        "Only SELECT and read-only queries are allowed — "
-        "INSERT, UPDATE, DELETE, DROP, and other write operations are blocked. "
-        f"Returns up to {_MAX_ROWS} rows. Timeout: {_QUERY_TIMEOUT}s."
+        "Write operations (INSERT, UPDATE, DELETE, DROP) are blocked."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "connection_string": {
                 "type": "string",
-                "description": (
-                    "Database connection URL "
-                    "(e.g. postgresql://user:pass@host:5432/dbname, "
-                    "mysql://user:pass@host:3306/dbname, "
-                    "sqlite:///path/to/db.sqlite)"
-                ),
+                "description": "Database connection URL (postgresql://, mysql://, sqlite:///)",
             },
             "query": {
                 "type": "string",
-                "description": f"SQL query to execute (read-only, max {_MAX_QUERY_LENGTH} chars)",
+                "maxLength": _MAX_QUERY_LENGTH,
+                "description": "SQL query to execute (read-only)",
             },
         },
         "required": ["connection_string", "query"],

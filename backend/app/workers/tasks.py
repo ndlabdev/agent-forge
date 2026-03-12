@@ -38,7 +38,6 @@ _bound_loop_id: int | None = None
 
 def _get_session_factory() -> async_sessionmaker:
     global _engine, _session_factory, _bound_loop_id
-    import asyncio
     current_loop_id = id(asyncio.get_running_loop())
 
     if _session_factory is None or _bound_loop_id != current_loop_id:

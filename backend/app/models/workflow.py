@@ -12,6 +12,10 @@ class Workflow(Base):
     __tablename__ = "workflows"
     __table_args__ = (
         Index("idx_workflows_user_created", "user_id", "created_at"),
+        Index(
+            "idx_workflows_user_active", "user_id",
+            postgresql_where="is_active = true",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

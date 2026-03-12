@@ -12,17 +12,16 @@ _MAX_IMAGES_PER_RUN = 5
 class ImageGenerateTool(Tool):
     name = "image_generate"
     description = (
-        "Generate an image from a text prompt using OpenAI's DALL-E 3. "
-        "Returns a URL to the generated image. "
-        "Requires OPENAI_API_KEY to be configured. "
-        f"Limited to {_MAX_IMAGES_PER_RUN} images per run."
+        "Generate an image from a text prompt using DALL-E 3. "
+        "Returns a URL to the generated image. Requires OPENAI_API_KEY."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "prompt": {
                 "type": "string",
-                "description": f"Text description of the image to generate (max {_MAX_PROMPT_LENGTH} chars)",
+                "maxLength": _MAX_PROMPT_LENGTH,
+                "description": "Text description of the image to generate",
             },
             "size": {
                 "type": "string",

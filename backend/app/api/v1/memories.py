@@ -69,7 +69,7 @@ async def list_memories(
 
     has_more = len(memories) > limit
     items = memories[:limit]
-    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
     return {
         "status": "success",

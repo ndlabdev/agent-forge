@@ -16,23 +16,20 @@ class TextToSpeechTool(Tool):
     name = "text_to_speech"
     description = (
         "Convert text to speech audio using OpenAI's TTS API. "
-        "Returns a base64-encoded audio file. "
-        "Requires OPENAI_API_KEY to be configured. "
-        f"Max text length: {_MAX_TEXT_LENGTH} chars. "
-        f"Available voices: {', '.join(_ALLOWED_VOICES)}. "
-        f"Limited to {_MAX_GENERATIONS_PER_RUN} generations per run."
+        "Returns base64-encoded audio. Requires OPENAI_API_KEY."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "text": {
                 "type": "string",
-                "description": f"Text to convert to speech (max {_MAX_TEXT_LENGTH} chars)",
+                "maxLength": _MAX_TEXT_LENGTH,
+                "description": "Text to convert to speech",
             },
             "voice": {
                 "type": "string",
                 "enum": list(_ALLOWED_VOICES),
-                "description": f"Voice to use. Options: {', '.join(_ALLOWED_VOICES)}. Default: alloy",
+                "description": "Voice to use. Default: alloy",
             },
             "format": {
                 "type": "string",
@@ -41,7 +38,9 @@ class TextToSpeechTool(Tool):
             },
             "speed": {
                 "type": "number",
-                "description": "Speech speed multiplier (0.25 to 4.0). Default: 1.0",
+                "minimum": 0.25,
+                "maximum": 4.0,
+                "description": "Speech speed multiplier. Default: 1.0",
             },
         },
         "required": ["text"],
