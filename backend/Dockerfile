@@ -17,6 +17,9 @@ COPY . .
 # Remove write permission on app files
 RUN chown -R appuser:appuser /app
 
+# Create upload directory with correct ownership
+RUN mkdir -p /data/uploads && chown appuser:appuser /data/uploads
+
 # Switch to non-root user
 USER appuser
 

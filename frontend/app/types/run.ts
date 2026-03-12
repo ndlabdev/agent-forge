@@ -27,6 +27,13 @@ export interface ExecutionStep {
   memories_used?: MemoryUsed[]
 }
 
+export interface RunAttachment {
+  id: string
+  filename: string
+  content_type: string
+  size: number
+}
+
 export interface RunOut {
   id: string
   agent_id: string
@@ -41,6 +48,7 @@ export interface RunOut {
   credits_used: number | null
   model_used: string | null
   duration_ms: number | null
+  attachments: RunAttachment[] | null
   workflow_run_id: string | null
   created_at: string
   completed_at: string | null

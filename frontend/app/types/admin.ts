@@ -1,3 +1,11 @@
+export interface ConfirmAction {
+  title: string
+  description: string
+  confirmLabel: string
+  confirmColor: 'error' | 'primary' | 'success' | 'warning'
+  onConfirm: () => Promise<void>
+}
+
 export interface AdminUserOut {
   id: string
   email: string

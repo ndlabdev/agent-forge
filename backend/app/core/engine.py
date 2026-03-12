@@ -8,12 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import llm_router, memory
 from app.core.providers import LLMResponse, get_adapter
-
-logger = logging.getLogger(__name__)
 from app.models.agent import Agent
 from app.models.run import Run
 from app.tools.base import Tool
 from app.tools.registry import get_tools_async
+
+logger = logging.getLogger(__name__)
 
 MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
@@ -96,6 +96,7 @@ class AgentEngine:
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
         tools = await get_tools_async(agent.tools or [])
+        tool_map = {t.name: t for t in tools}
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
 
         # Recall relevant past memories and inject into system prompt
@@ -120,7 +121,12 @@ class AgentEngine:
                 except Exception as exc:
                     logger.warning("Streaming emit failed (non-blocking): %s", exc)
 
-        messages: list[dict] = [{"role": "user", "content": run.task}]
+        # Build user message — inject file contents if attachments exist
+        user_content = run.task
+        if run.attachments:
+            user_content = await _build_message_with_attachments(run.task, run.attachments)
+
+        messages: list[dict] = [{"role": "user", "content": user_content}]
         steps: list[dict[str, Any]] = []
         total_tokens = 0
         total_cost = 0.0
@@ -197,7 +203,7 @@ class AgentEngine:
                     for tc in response.tool_calls:
                         await _emit("tool_call", {"step": step_num, "tool": tc.name})
                         logger.debug("tool_call run=%s step=%d tool=%s", run.id, step_num, tc.name)
-                        tool = _find_tool(tools, tc.name)
+                        tool = tool_map.get(tc.name)
                         if tool is None:
                             result_content = f"Unknown tool: {tc.name}"
                             is_error = True
@@ -252,5 +258,53 @@ class AgentEngine:
         return result_text, result_steps, tokens, cost, model
 
 
-def _find_tool(tools: list[Tool], name: str) -> Tool | None:
-    return next((t for t in tools if t.name == name), None)
+_TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
+_PDF_CONTENT_TYPE = "application/pdf"
+_MAX_PER_FILE_CHARS = 30_000
+_MAX_TOTAL_ATTACHMENT_CHARS = 60_000
+
+
+async def _build_message_with_attachments(task: str, attachments: list[dict]) -> str:
+    """Build user message with file contents injected from disk."""
+    from app.utils.storage import read_text_file, read_pdf_file
+
+    parts = [task, "\n\n---\nAttached files:\n"]
+    total_chars = 0
+
+    for att in attachments:
+        filename = att.get("filename", "unknown")
+        content_type = att.get("content_type", "")
+        storage_path = att.get("storage_path", "")
+
+        if not storage_path:
+            parts.append(f"\n### {filename}\n(file path missing)\n")
+            continue
+
+        if total_chars >= _MAX_TOTAL_ATTACHMENT_CHARS:
+            parts.append(f"\n### {filename}\n(skipped — total attachment size budget exceeded)\n")
+            continue
+
+        remaining = _MAX_TOTAL_ATTACHMENT_CHARS - total_chars
+        per_file_limit = min(_MAX_PER_FILE_CHARS, remaining)
+
+        try:
+            if content_type in _TEXT_CONTENT_TYPES:
+                content = await asyncio.to_thread(read_text_file, storage_path, per_file_limit)
+                total_chars += len(content)
+                parts.append(f"\n### {filename}\n```\n{content}\n```\n")
+            elif content_type == _PDF_CONTENT_TYPE:
+                content = await asyncio.to_thread(read_pdf_file, storage_path)
+                if len(content) > per_file_limit:
+                    content = content[:per_file_limit] + "\n...(truncated)"
+                total_chars += len(content)
+                parts.append(f"\n### {filename}\n{content}\n")
+            else:
+                size = att.get("size", 0)
+                parts.append(f"\n### {filename}\n({content_type}, {size} bytes — binary file, content not shown)\n")
+        except Exception as exc:
+            logger.warning("Failed to read attachment %s: %s", filename, exc)
+            parts.append(f"\n### {filename}\n(could not read file)\n")
+
+    return "".join(parts)
+
+

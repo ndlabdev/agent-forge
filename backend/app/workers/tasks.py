@@ -262,6 +262,10 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
         await db.commit()
 
+        # Clean up uploaded files — content already injected into prompt
+        if run.attachments:
+            await asyncio.to_thread(_cleanup_run_files, run.user_id, run.id)
+
         # Send notification (decoupled — never fails the run)
         await _send_run_notification(db, run, agent, user)
 
@@ -297,6 +301,16 @@ async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:
 
 def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+def _cleanup_run_files(user_id: str, run_id: str) -> None:
+    """Delete uploaded files after run completes. Non-blocking — never fails the run."""
+    try:
+        from app.utils.storage import delete_run_files
+        delete_run_files(user_id, run_id)
+        logger.info("cleanup_files run=%s", run_id)
+    except Exception:
+        logger.warning("cleanup_files_failed run=%s", run_id, exc_info=True)
 
 
 _SAFE_ERROR_PREFIXES = [
@@ -417,8 +431,6 @@ async def _send_webhook_callback(
 
         import hashlib
         import hmac
-        import json
-        import time
         import httpx
         from app.tools._ssrf import check_ssrf
         from app.utils.crypto import decrypt_api_key
@@ -450,14 +462,15 @@ async def _send_webhook_callback(
         }
         if webhook.callback_secret:
             secret = decrypt_api_key(webhook.callback_secret)
-            signature = hmac.new(
+            signature = hmac.HMAC(
                 secret.encode(),
                 json.dumps(payload, sort_keys=True).encode(),
                 hashlib.sha256,
             ).hexdigest()
             headers["X-Webhook-Signature"] = signature
 
-        start_time = time.monotonic()
+        import time as time_mod
+        start_time = time_mod.monotonic()
         error_msg = None
         status_code = None
         success = False
@@ -470,7 +483,7 @@ async def _send_webhook_callback(
         except Exception as e:
             error_msg = str(e)[:500]
 
-        elapsed_ms = int((time.monotonic() - start_time) * 1000)
+        elapsed_ms = int((time_mod.monotonic() - start_time) * 1000)
 
         # Record delivery attempt
         delivery = WebhookDelivery(
@@ -634,7 +647,7 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
                 step_results[step_num] = ""
 
         # All steps completed
-        last_result = step_results.get(len(steps), "")
+        last_result = step_results.get(steps[-1]["step_number"], "") if steps else ""
         wf_run.status = RunStatus.SUCCESS
         wf_run.result = last_result
         wf_run.total_credits_used = total_credits
@@ -786,6 +799,43 @@ async def _process_due_schedules() -> None:
                 logger.exception("Failed to process schedule %s", schedule.id)
 
 
+# ── Upload cleanup (safety net) ───────────────────────────
+
+
+@celery_app.task(name="cleanup_orphan_uploads")
+def cleanup_orphan_uploads_task() -> None:
+    """Remove upload directories older than 1 hour. Safety net for files
+    not cleaned up after run completion (e.g. crash, timeout)."""
+    import os
+    import shutil
+    import time
+
+    upload_dir = settings.UPLOAD_DIR
+    if not os.path.exists(upload_dir):
+        return
+
+    cutoff = time.time() - 3600  # 1 hour
+    cleaned = 0
+
+    for user_dir in os.scandir(upload_dir):
+        if not user_dir.is_dir():
+            continue
+        for run_dir in os.scandir(user_dir.path):
+            if not run_dir.is_dir():
+                continue
+            if run_dir.stat().st_mtime < cutoff:
+                shutil.rmtree(run_dir.path, ignore_errors=True)
+                cleaned += 1
+        # Remove empty user dirs
+        try:
+            os.rmdir(user_dir.path)
+        except OSError:
+            pass
+
+    if cleaned:
+        logger.info("cleanup_orphan_uploads removed=%d", cleaned)
+
+
 # ── Email digests ─────────────────────────────────────────────
 
 
@@ -801,7 +851,6 @@ def send_email_digests_task() -> None:
 
 
 async def _send_email_digests() -> None:
-    from datetime import datetime, timezone, timedelta
     from html import escape
     from app.utils.email import send_email
 
@@ -930,5 +979,3 @@ async def _send_email_digests() -> None:
 
         except Exception:
             logger.exception("Failed to process email digests")
-        finally:
-            await engine.dispose()

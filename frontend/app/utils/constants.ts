@@ -451,3 +451,16 @@ export const TIMEZONE_OPTIONS = [
   { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
   { label: 'Australia/Sydney', value: 'Australia/Sydney' }
 ]
+
+// File upload constraints — synced with backend: app/config.py UPLOAD_*
+export const UPLOAD_MAX_FILES = 5
+export const UPLOAD_MAX_FILE_SIZE_MB = 10
+export const UPLOAD_ALLOWED_TYPES = [
+  'application/pdf',
+  'text/plain',
+  'text/csv',
+  'text/markdown',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]

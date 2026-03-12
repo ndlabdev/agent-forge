@@ -1,17 +1,9 @@
 import { useAdminUpdateUserMutation } from '~/queries/useAdmin'
-import type { AdminUserOut } from '~/types/admin'
+import type { AdminUserOut, ConfirmAction } from '~/types/admin'
 import type { UserOut } from '~/types/user'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 import { getErrorMessage } from '~/utils/error'
-
-export interface ConfirmAction {
-  title: string
-  description: string
-  confirmLabel: string
-  confirmColor: 'error' | 'primary' | 'success' | 'warning'
-  onConfirm: () => Promise<void>
-}
 
 export function useAdminUserActions() {
   const toast = useToast()

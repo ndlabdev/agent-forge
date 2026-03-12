@@ -1,14 +1,6 @@
 import { useAdminModerateAgentMutation } from '~/queries/useAdmin'
-import type { AdminAgentOut } from '~/types/admin'
+import type { AdminAgentOut, ConfirmAction } from '~/types/admin'
 import { getErrorMessage } from '~/utils/error'
-
-export interface ConfirmAction {
-  title: string
-  description: string
-  confirmLabel: string
-  confirmColor: 'error' | 'primary' | 'success' | 'warning'
-  onConfirm: () => Promise<void>
-}
 
 export function useAdminAgentActions() {
   const toast = useToast()

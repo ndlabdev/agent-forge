@@ -15,6 +15,13 @@ class RunCreate(BaseModel):
         return v.strip()
 
 
+class RunAttachment(BaseModel):
+    id: str
+    filename: str
+    content_type: str
+    size: int
+
+
 class RunOut(BaseModel):
     id: str
     agent_id: str
@@ -32,6 +39,7 @@ class RunOut(BaseModel):
     timeout_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    attachments: list[RunAttachment] | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
     created_at: datetime

@@ -391,7 +391,7 @@ async def get_agent_analytics(
     # Verify agent ownership (org-aware — handles personal + org agents)
     await get_owned_agent(agent_id, current_user.id, db)
 
-    period, since = _validated_period(period)
+    period, since, _until = _validated_period(period)
     filters = [Run.agent_id == agent_id, Run.created_at >= since]
 
     # Aggregates

@@ -39,6 +39,10 @@ celery_app.conf.update(
             "task": "send_email_digests",
             "schedule": 3600.0,
         },
+        "cleanup-orphan-uploads": {
+            "task": "cleanup_orphan_uploads",
+            "schedule": 3600.0,
+        },
     },
 )
 

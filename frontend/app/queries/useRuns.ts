@@ -88,18 +88,39 @@ export function useExportRun() {
 }
 
 export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
+  const { api, ensureToken } = useApi()
   const queryClient = useQueryClient()
+  const config = useRuntimeConfig()
 
   return useMutation({
-    mutationFn: (task: string) =>
-      api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
+    mutationFn: async ({ task, files }: { task: string; files?: File[] }) => {
+      if (files?.length) {
+        const formData = new FormData()
+        formData.append('task', task)
+        for (const f of files) {
+          formData.append('files', f)
+        }
+
+        const token = await ensureToken()
+        return $fetch<ApiResponse<RunOut>>(
+          `/agents/${toValue(agentId)}/run/upload`,
+          {
+            baseURL: config.public.apiBase,
+            method: 'POST',
+            body: formData,
+            headers: { Authorization: `Bearer ${token}` },
+          },
+        )
+      }
+
+      return api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
         method: 'POST',
-        body: { task }
-      }),
+        body: { task },
+      })
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
-    }
+    },
   })
 }

@@ -34,6 +34,20 @@ class Settings(BaseSettings):
     GITHUB_CLIENT_ID: str = ""
     GITHUB_CLIENT_SECRET: str = ""
 
+    # File uploads
+    UPLOAD_DIR: str = "/data/uploads"
+    UPLOAD_MAX_FILE_SIZE_MB: int = 10
+    UPLOAD_MAX_FILES_PER_RUN: int = 5
+    UPLOAD_ALLOWED_TYPES: list[str] = [
+        "application/pdf",
+        "text/plain",
+        "text/csv",
+        "text/markdown",
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+    ]
+
     @field_validator("SECRET_KEY", "JWT_SECRET_KEY")
     @classmethod
     def secrets_must_be_strong(cls, v: str, info) -> str:

@@ -1,11 +1,12 @@
 import asyncio
 import json
 import logging
+import uuid
 from datetime import datetime
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
@@ -24,12 +25,16 @@ from app.schemas.responses import RunListResponse, RunResponse
 from app.schemas.run import RunCreate, RunOut
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
+from app.utils.storage import save_upload
 from app.workers.tasks import run_agent_task
 
 logger = logging.getLogger(__name__)
 
 agents_router = APIRouter()
 runs_router = APIRouter()
+
+_VALID_RUN_STATUSES = RunStatus.ALL
+_DONE_STATUSES = RunStatus.TERMINAL
 
 
 def _run_response(run: Run, agent_name: str | None = None) -> dict:
@@ -38,20 +43,20 @@ def _run_response(run: Run, agent_name: str | None = None) -> dict:
     return {"status": "success", "data": data}
 
 
-@agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED, summary="Start a new agent run", response_model=RunResponse)
-async def create_run(
+async def _preflight_and_create_run(
     agent_id: str,
-    body: RunCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(run_rate_limit),
-) -> dict:
+    task: str,
+    current_user: User,
+    db: AsyncSession,
+    attachments: list[dict] | None = None,
+    run_id: str | None = None,
+) -> Run:
+    """Shared run creation logic: validates credits, concurrency, creates Run row."""
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider
     from app.models.organization import Organization
 
-    # Resolve tier and credit source: org pool or personal
     org = None
     if agent.org_id:
         org_result = await db.execute(
@@ -60,10 +65,9 @@ async def create_run(
         org = org_result.scalar_one_or_none()
 
     effective_tier = org.tier if org else current_user.tier
-    model = select_model(effective_tier, agent.model_preference, body.task)
+    model = select_model(effective_tier, agent.model_preference, task)
     credit_cost = get_credit_cost(model)
 
-    # Check if user has an active BYOK key for the model's provider
     byok_result = await db.execute(
         select(UserApiKey.id).where(
             UserApiKey.user_id == current_user.id,
@@ -73,7 +77,6 @@ async def create_run(
     )
     has_byok = byok_result.scalar_one_or_none() is not None
 
-    # Fast-fail credit check — the real atomic deduction happens in tasks.py
     if not has_byok:
         available_credits = org.credits if org else current_user.credits
         if available_credits < credit_cost:
@@ -84,14 +87,17 @@ async def create_run(
 
     concurrent_limit = get_concurrent_limit(effective_tier)
 
-    # Atomic check-and-insert: lock active runs to prevent race condition
-    # where two concurrent requests both pass the count check
-    active_runs = await db.execute(
-        select(Run.id).where(
+    # Advisory lock on user ID prevents TOCTOU race where two concurrent
+    # requests both pass the count check and both create runs.
+    user_lock_key = func.hashtext(current_user.id)
+    await db.execute(select(func.pg_advisory_xact_lock(user_lock_key)))
+
+    active_count_result = await db.execute(
+        select(func.count()).select_from(Run).where(
             and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
-        ).with_for_update(skip_locked=True)
+        )
     )
-    active_count = len(active_runs.all())
+    active_count = active_count_result.scalar() or 0
     if active_count >= concurrent_limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -101,17 +107,91 @@ async def create_run(
             },
         )
 
-    run = Run(
+    run_kwargs: dict = dict(
         agent_id=agent_id,
         user_id=current_user.id,
-        task=body.task,
+        task=task,
         status=RunStatus.PENDING,
+        attachments=attachments,
     )
+    if run_id:
+        run_kwargs["id"] = run_id
+    run = Run(**run_kwargs)
     db.add(run)
     await db.commit()
     await db.refresh(run)
 
     run_agent_task.delay(run.id)
+    return run
+
+
+@agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED, summary="Start a new agent run", response_model=RunResponse)
+async def create_run(
+    agent_id: str,
+    body: RunCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    run = await _preflight_and_create_run(agent_id, body.task, current_user, db)
+    return _run_response(run)
+
+
+@agents_router.post("/{agent_id}/run/upload", status_code=status.HTTP_201_CREATED, summary="Start a run with file attachments", response_model=RunResponse)
+async def create_run_with_files(
+    agent_id: str,
+    task: str = Form(..., min_length=1, max_length=10000),
+    files: list[UploadFile] = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    task = task.strip()
+    if not task:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "INVALID_TASK", "message": "Task cannot be empty or whitespace only"},
+        )
+
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "NO_FILES", "message": "At least one file is required"},
+        )
+
+    settings = get_settings()
+    if len(files) > settings.UPLOAD_MAX_FILES_PER_RUN:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "TOO_MANY_FILES", "message": f"Maximum {settings.UPLOAD_MAX_FILES_PER_RUN} files per run"},
+        )
+
+    # Pre-generate run ID so files are stored under the actual run directory
+    run_id = str(uuid.uuid4())
+
+    attachment_list = []
+    try:
+        for file in files:
+            att = await save_upload(current_user.id, run_id, file)
+            attachment_list.append(att)
+    except ValueError as exc:
+        from app.utils.storage import delete_run_files
+        delete_run_files(current_user.id, run_id)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "UPLOAD_ERROR", "message": str(exc)},
+        )
+
+    try:
+        run = await _preflight_and_create_run(
+            agent_id, task, current_user, db,
+            attachments=attachment_list, run_id=run_id,
+        )
+    except Exception:
+        # Clean up orphaned files if run creation fails (e.g. insufficient credits)
+        from app.utils.storage import delete_run_files
+        delete_run_files(current_user.id, run_id)
+        raise
 
     return _run_response(run)
 
@@ -374,10 +454,6 @@ async def export_run(
         media_type="text/markdown; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="run-{short_id}.md"'},
     )
-
-
-_VALID_RUN_STATUSES = RunStatus.ALL
-_DONE_STATUSES = RunStatus.TERMINAL
 
 
 @runs_router.websocket("/{run_id}/ws")

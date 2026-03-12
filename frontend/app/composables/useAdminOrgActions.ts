@@ -1,14 +1,6 @@
 import { useAdminModerateOrgMutation } from '~/queries/useAdmin'
-import type { AdminOrgOut } from '~/types/admin'
+import type { AdminOrgOut, ConfirmAction } from '~/types/admin'
 import { getErrorMessage } from '~/utils/error'
-
-export interface ConfirmAction {
-  title: string
-  description: string
-  confirmLabel: string
-  confirmColor: 'error' | 'primary' | 'success' | 'warning'
-  onConfirm: () => Promise<void>
-}
 
 export function useAdminOrgActions() {
   const toast = useToast()

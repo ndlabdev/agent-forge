@@ -2,6 +2,8 @@ services:
   backend:
     build: ./backend
     env_file: .env
+    volumes:
+      - uploads_data:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -37,6 +39,8 @@ services:
     build: ./backend
     command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
     env_file: .env
+    volumes:
+      - uploads_data:/data/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -60,3 +64,4 @@ volumes:
   postgres_data:
   redis_data:
   chroma_data:
+  uploads_data:
