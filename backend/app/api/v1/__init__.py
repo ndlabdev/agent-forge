@@ -4,13 +4,14 @@ from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
     agent_templates, agent_versions, webhooks, workflows, marketplace,
-    orgs,
+    orgs, tools,
 )
 
 router = APIRouter()
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
 router.include_router(users.router, prefix="/users", tags=["users"])
+router.include_router(tools.router, prefix="/tools", tags=["tools"])
 router.include_router(agents.router, prefix="/agents", tags=["agents"])
 router.include_router(runs.agents_router, prefix="/agents", tags=["runs"])
 router.include_router(runs.runs_router, prefix="/runs", tags=["runs"])

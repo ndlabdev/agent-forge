@@ -68,7 +68,7 @@ async def list_agents(
     filters = []
 
     if search:
-        pattern = f"%{search}%"
+        pattern = f"%{escape_like(search)}%"
         filters.append(
             or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern))
         )

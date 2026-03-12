@@ -69,7 +69,7 @@ async def list_runs(
     filters = []
 
     if search:
-        pattern = f"%{search}%"
+        pattern = f"%{escape_like(search)}%"
         filters.append(
             or_(Run.task.ilike(pattern), User.email.ilike(pattern))
         )

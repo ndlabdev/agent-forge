@@ -11,9 +11,21 @@ from app.models.user import User
 from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
 from app.schemas.responses import AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
-from app.utils.query_helpers import VALID_TOOLS, VERSIONED_FIELDS, escape_like
+from app.tools.registry import get_active_tool_names
+from app.utils.query_helpers import VERSIONED_FIELDS, escape_like
 
 router = APIRouter()
+
+
+async def _validate_tools(tools: list[str]) -> None:
+    """Validate tool names against active DB tools, raise 422 if any are invalid."""
+    active_tools = await get_active_tool_names()
+    invalid = [t for t in tools if t not in active_tools]
+    if invalid:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "INVALID_TOOLS", "message": f"Unknown or inactive tools: {', '.join(invalid)}"},
+        )
 
 
 def _agent_response(agent: Agent) -> dict:
@@ -68,7 +80,8 @@ async def list_agents(
     if model:
         query = query.where(Agent.model_preference == model)
     if tool:
-        if tool not in VALID_TOOLS:
+        active_tools = await get_active_tool_names()
+        if tool not in active_tools:
             raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         query = query.where(Agent.tools.contains([tool]))
 
@@ -98,7 +111,7 @@ async def list_agents(
 
     has_more = len(agents) > limit
     items = agents[:limit]
-    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more else None
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
     return {
         "status": "success",
@@ -113,6 +126,10 @@ async def create_agent(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Validate tools against active DB tools
+    if body.tools:
+        await _validate_tools(body.tools)
+
     org_id = None
     if body.org_agent:
         org_data = await get_active_org(current_user, db)
@@ -160,6 +177,10 @@ async def update_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
+
+    # Validate tools against active DB tools
+    if body.tools is not None:
+        await _validate_tools(body.tools)
 
     updates = body.model_dump(exclude_unset=True)
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}

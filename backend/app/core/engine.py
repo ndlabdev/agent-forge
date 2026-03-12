@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 from app.models.agent import Agent
 from app.models.run import Run
 from app.tools.base import Tool
-from app.tools.registry import get_tools
+from app.tools.registry import get_tools_async
 
 MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
@@ -95,7 +95,7 @@ class AgentEngine:
         model = llm_router.select_model(user_tier, agent.model_preference, run.task)
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
-        tools = get_tools(agent.tools or [])
+        tools = await get_tools_async(agent.tools or [])
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
 
         # Recall relevant past memories and inject into system prompt

@@ -239,17 +239,17 @@ export const DIGEST_OPTIONS = [
 
 // ── Audit Log ──────────────────────────────────────────────
 
-export const AUDIT_ACTION_LABELS: Record<string, { label: string, icon: string, color: string }> = {
-  login: { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500' },
-  register: { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500' },
-  password_changed: { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500' },
-  sessions_revoked: { label: 'Sessions Revoked', icon: 'i-lucide-shield-off', color: 'text-red-500' },
-  account_deleted: { label: 'Account Deleted', icon: 'i-lucide-user-x', color: 'text-red-500' },
-  oauth_login: { label: 'OAuth Login', icon: 'i-lucide-log-in', color: 'text-emerald-500' }
+export const AUDIT_ACTION_LABELS: Record<string, { label: string, icon: string, color: string, bg: string }> = {
+  login: { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
+  register: { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30' },
+  password_changed: { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' },
+  sessions_revoked: { label: 'Sessions Revoked', icon: 'i-lucide-shield-off', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
+  account_deleted: { label: 'Account Deleted', icon: 'i-lucide-user-x', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
+  oauth_login: { label: 'OAuth Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' }
 }
 
 export function getAuditActionInfo(action: string) {
-  return AUDIT_ACTION_LABELS[action] ?? { label: action, icon: 'i-lucide-activity', color: 'text-muted' }
+  return AUDIT_ACTION_LABELS[action] ?? { label: action, icon: 'i-lucide-activity', color: 'text-muted', bg: 'bg-muted/50' }
 }
 
 // ── Admin ───────────────────────────────────────────────────
@@ -388,6 +388,55 @@ export const ADMIN_ORG_COLUMNS = [
   { accessorKey: 'created', header: 'Created' },
   { accessorKey: 'actions', header: '' }
 ]
+
+// ── Admin Tools ─────────────────────────────────────────────
+
+export const ADMIN_TOOL_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' }
+]
+
+export const ADMIN_TOOL_CATEGORY_OPTIONS = [
+  { label: 'All Categories', value: undefined },
+  { label: 'Web', value: 'web' },
+  { label: 'Communication', value: 'communication' },
+  { label: 'Data Processing', value: 'data' },
+  { label: 'Development', value: 'code' },
+  { label: 'File Management', value: 'file' },
+  { label: 'Integration', value: 'integration' },
+  { label: 'Media', value: 'media' }
+]
+
+export const TOOL_CATEGORY_LABELS: Record<string, string> = {
+  web: 'Web',
+  communication: 'Communication',
+  data: 'Data Processing',
+  code: 'Development',
+  file: 'File Management',
+  integration: 'Integration',
+  media: 'Media'
+}
+
+export const TOOL_CATEGORY_ICONS: Record<string, string> = {
+  web: 'i-lucide-globe',
+  communication: 'i-lucide-mail',
+  data: 'i-lucide-database',
+  code: 'i-lucide-code',
+  file: 'i-lucide-file',
+  integration: 'i-lucide-plug',
+  media: 'i-lucide-image'
+}
+
+export const TOOL_CATEGORY_COLORS: Record<string, string> = {
+  web: 'text-blue-500',
+  communication: 'text-green-500',
+  data: 'text-purple-500',
+  code: 'text-amber-500',
+  file: 'text-cyan-500',
+  integration: 'text-pink-500',
+  media: 'text-orange-500'
+}
 
 // ── Timezone ────────────────────────────────────────────────
 

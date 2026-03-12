@@ -21,7 +21,10 @@ import type {
   AdminOrgListParams,
   CreditAdjustment,
   AdminTransactionOut,
-  AdminTransactionListParams
+  AdminTransactionListParams,
+  AdminToolOut,
+  AdminToolUpdate,
+  AdminToolListParams
 } from '~/types/admin'
 import { queryKeys } from '~/queries/keys'
 
@@ -272,6 +275,73 @@ export function useAdminAdjustCreditsMutation() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin'] })
+    }
+  })
+}
+
+// ── Tools ────────────────────────────────────────────────────
+
+interface ToolListResponse {
+  status: string
+  data: AdminToolOut[]
+  meta: PaginationMeta
+}
+
+export function useAdminToolsQuery(params: MaybeRefOrGetter<AdminToolListParams> = {}) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.tools(toValue(params))),
+    queryFn: () =>
+      api<ToolListResponse>('/admin/tools', {
+        params: { ...toValue(params) }
+      }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminToolDetailQuery(toolId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.toolDetail(toValue(toolId))),
+    queryFn: () =>
+      api<ApiResponse<AdminToolOut>>(`/admin/tools/${toValue(toolId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(toolId))
+  })
+}
+
+export function useAdminUpdateToolMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({ toolId, data }: { toolId: string, data: AdminToolUpdate }) =>
+      api<MessageResponse>(`/admin/tools/${toolId}`, {
+        method: 'PATCH',
+        body: data
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'tools'] })
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
+    }
+  })
+}
+
+export function useAdminToggleToolMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (toolId: string) =>
+      api<MessageResponse>(`/admin/tools/${toolId}/toggle`, {
+        method: 'POST'
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin', 'tools'] })
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
     }
   })
 }

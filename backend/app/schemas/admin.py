@@ -3,6 +3,8 @@
 from datetime import datetime
 from enum import Enum
 
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -264,3 +266,46 @@ class AdminAuditLogOut(BaseModel):
     changes: str | None = None
     ip_address: str | None = None
     created_at: datetime
+
+
+# ── Tool Management ─────────────────────────────────────────
+
+
+class ToolSortField(str, Enum):
+    """Sortable fields for admin tool list."""
+
+    NAME = "name"
+    CATEGORY = "category"
+    IS_ACTIVE = "is_active"
+    SORT_ORDER = "sort_order"
+    CREATED_AT = "created_at"
+
+
+class AdminToolOut(BaseModel):
+    """Tool item in admin tool list."""
+
+    id: str
+    name: str
+    display_name: str
+    description: str
+    input_schema: dict[str, Any]
+    category: str
+    is_active: bool
+    config: dict[str, Any] = Field(default_factory=dict)
+    sort_order: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AdminToolUpdate(BaseModel):
+    """Fields an admin can modify on a tool."""
+
+    display_name: str | None = Field(None, min_length=1, max_length=100)
+    description: str | None = None
+    input_schema: dict[str, Any] | None = None
+    category: str | None = Field(None, min_length=1, max_length=50)
+    is_active: bool | None = None
+    config: dict[str, Any] | None = None
+    sort_order: int | None = None

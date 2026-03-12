@@ -29,6 +29,11 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/admin/orgs',
   onSelect: () => { open.value = false }
 }, {
+  label: 'Tools',
+  icon: 'i-lucide-wrench',
+  to: '/admin/tools',
+  onSelect: () => { open.value = false }
+}, {
   label: 'Billing',
   icon: 'i-lucide-credit-card',
   to: '/admin/billing',

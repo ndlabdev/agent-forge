@@ -10,7 +10,8 @@ from app.models.user import User
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
 from app.schemas.responses import AgentResponse, MarketplaceAgentResponse, MarketplaceListResponse
 from app.utils.pagination import decode_cursor, encode_cursor
-from app.utils.query_helpers import VALID_TOOLS, escape_like
+from app.tools.registry import get_active_tool_names
+from app.utils.query_helpers import escape_like
 
 _CLONE_FIELDS = [
     "name", "description", "system_prompt", "model_preference",
@@ -66,7 +67,8 @@ async def list_marketplace(
     if model:
         filters.append(Agent.model_preference == model)
     if tool:
-        if tool not in VALID_TOOLS:
+        active_tools = await get_active_tool_names()
+        if tool not in active_tools:
             raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         filters.append(Agent.tools.contains([tool]))
 

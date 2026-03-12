@@ -73,6 +73,9 @@ export const queryKeys = {
   auditLogs: {
     all: ['audit-logs'] as const
   },
+  tools: {
+    active: ['tools', 'active'] as const
+  },
   admin: {
     overview: ['admin', 'overview'] as const,
     growth: (days: number) => ['admin', 'growth', days] as const,
@@ -84,6 +87,8 @@ export const queryKeys = {
     runDetail: (id: string) => ['admin', 'runs', id] as const,
     orgs: (filters: object) => ['admin', 'orgs', filters] as const,
     orgDetail: (id: string) => ['admin', 'orgs', id] as const,
+    tools: (filters: object) => ['admin', 'tools', filters] as const,
+    toolDetail: (id: string) => ['admin', 'tools', id] as const,
     transactions: (filters: object) => ['admin', 'transactions', filters] as const,
     userEvents: (filters: object) => ['admin', 'user-events', filters] as const,
     adminActions: (filters: object) => ['admin', 'admin-actions', filters] as const

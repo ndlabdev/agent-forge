@@ -19,6 +19,7 @@ from app.models.agent_assignment import AgentAssignment
 from app.models.audit_log import AuditLog
 from app.models.webhook_delivery import WebhookDelivery
 from app.models.admin_audit_log import AdminAuditLog
+from app.models.tool import Tool
 
 __all__ = [
     "User",
@@ -42,4 +43,5 @@ __all__ = [
     "AuditLog",
     "WebhookDelivery",
     "AdminAuditLog",
+    "Tool",
 ]

@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 ValidModel = Literal[
     "auto",
@@ -18,25 +18,28 @@ ValidModel = Literal[
     "gemini-2.5-pro",
 ]
 
-ValidTool = Literal[
-    "web_search",
-    "web_scrape",
-    "http_request",
-    "email_send",
-    "file_create",
-    "calculator",
-    "json_transform",
-    "regex_tool",
-    "slack_notify",
-]
-
-
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     system_prompt: str = Field(min_length=1, max_length=50000)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Name cannot be empty or whitespace only")
+        return v.strip()
+
     model_preference: ValidModel = "auto"
-    tools: list[ValidTool] = []
+    tools: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("tools")
+    @classmethod
+    def validate_tool_names(cls, v: list[str]) -> list[str]:
+        for name in v:
+            if not name or len(name) > 50:
+                raise ValueError("Each tool name must be 1-50 characters")
+        return v
     max_steps: int = Field(default=10, ge=1, le=50)
     max_budget: float = Field(default=0.50, ge=0.01, le=10.0)
     is_public: bool = False
@@ -48,7 +51,7 @@ class AgentUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     system_prompt: str | None = Field(default=None, min_length=1, max_length=50000)
     model_preference: ValidModel | None = None
-    tools: list[ValidTool] | None = None
+    tools: list[str] | None = Field(default=None, max_length=20)
     max_steps: int | None = Field(default=None, ge=1, le=50)
     max_budget: float | None = Field(default=None, ge=0.01, le=10.0)
     is_public: bool | None = None

@@ -273,3 +273,41 @@ export interface AdminAuditLogOut {
   ip_address: string | null
   created_at: string
 }
+
+// ── Tools ─────────────────────────────────────────────────
+
+export interface AdminToolOut {
+  id: string
+  name: string
+  display_name: string
+  description: string
+  input_schema: Record<string, unknown>
+  category: string
+  is_active: boolean
+  config: Record<string, unknown>
+  sort_order: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminToolUpdate {
+  display_name?: string
+  description?: string
+  input_schema?: Record<string, unknown>
+  category?: string
+  is_active?: boolean
+  config?: Record<string, unknown>
+  sort_order?: number
+}
+
+export type ToolSortField = 'name' | 'category' | 'is_active' | 'sort_order' | 'created_at'
+
+export interface AdminToolListParams {
+  search?: string
+  category?: string
+  is_active?: boolean
+  sort_by?: ToolSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
+}
