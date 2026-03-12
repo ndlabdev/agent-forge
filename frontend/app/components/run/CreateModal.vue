@@ -17,6 +17,7 @@ const form = reactive<RunForm>({
   agent_id: props.agentId ?? '',
   task: ''
 })
+const files = ref<File[]>([])
 
 // Fetch agents for dropdown
 const { data: agentsData } = useAgentsQuery()
@@ -33,6 +34,7 @@ watch(open, (val) => {
   if (val) {
     if (props.agentId) form.agent_id = props.agentId
     form.task = ''
+    files.value = []
   }
 })
 
@@ -46,7 +48,10 @@ function close() {
 
 async function onSubmit() {
   try {
-    const res = await startRun.mutateAsync(form.task.trim())
+    const res = await startRun.mutateAsync({
+      task: form.task.trim(),
+      files: files.value.length > 0 ? files.value : undefined,
+    })
     close()
     await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
@@ -114,6 +119,10 @@ async function onSubmit() {
               Max 10,000 characters
             </template>
           </UFormField>
+
+          <CommonFileDropZone
+            v-model:files="files"
+          />
 
           <div class="flex justify-end gap-3 pt-2">
             <UButton
