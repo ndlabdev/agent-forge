@@ -14,24 +14,17 @@ _REQUEST_TIMEOUT = 30
 
 class PdfReadTool(Tool):
     name = "pdf_read"
-    description = (
-        "Download a PDF from a URL and extract its text content. "
-        "Supports up to 10MB PDF files and 50 pages. "
-        "Returns the extracted text organized by page number."
-    )
+    description = "Download a PDF from a URL and extract its text content."
     input_schema = {
         "type": "object",
         "properties": {
             "url": {
                 "type": "string",
-                "description": "URL of the PDF file to read (must be http or https)",
+                "description": "URL of the PDF file",
             },
             "pages": {
                 "type": "string",
-                "description": (
-                    "Optional page range to extract (e.g. '1-5', '1,3,5', '2-10'). "
-                    "Defaults to all pages (up to 50)."
-                ),
+                "description": "Page range to extract, e.g. '1-5' or '1,3,5'. Default: all",
             },
         },
         "required": ["url"],

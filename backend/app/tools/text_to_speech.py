@@ -14,33 +14,30 @@ _ALLOWED_FORMATS = ("mp3", "opus", "aac", "flac")
 
 class TextToSpeechTool(Tool):
     name = "text_to_speech"
-    description = (
-        "Convert text to speech audio using OpenAI's TTS API. "
-        "Returns base64-encoded audio. Requires OPENAI_API_KEY."
-    )
+    description = "Convert text to speech audio. Returns base64-encoded audio. Requires OPENAI_API_KEY."
     input_schema = {
         "type": "object",
         "properties": {
             "text": {
                 "type": "string",
                 "maxLength": _MAX_TEXT_LENGTH,
-                "description": "Text to convert to speech",
+                "description": "Text to convert",
             },
             "voice": {
                 "type": "string",
                 "enum": list(_ALLOWED_VOICES),
-                "description": "Voice to use. Default: alloy",
+                "description": "Default: alloy",
             },
             "format": {
                 "type": "string",
                 "enum": list(_ALLOWED_FORMATS),
-                "description": "Audio format. Default: mp3",
+                "description": "Default: mp3",
             },
             "speed": {
                 "type": "number",
                 "minimum": 0.25,
                 "maximum": 4.0,
-                "description": "Speech speed multiplier. Default: 1.0",
+                "description": "Speed multiplier. Default: 1.0",
             },
         },
         "required": ["text"],

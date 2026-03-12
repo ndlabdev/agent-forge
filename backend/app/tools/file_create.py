@@ -11,16 +11,13 @@ _ALLOWED_FORMATS = ("text", "markdown", "csv")
 
 class FileCreateTool(Tool):
     name = "file_create"
-    description = (
-        "Create a text, markdown, or CSV file. "
-        "Returns the file content so it can be included in the run result or passed to other tools."
-    )
+    description = "Create a text, markdown, or CSV file and return its content."
     input_schema = {
         "type": "object",
         "properties": {
             "filename": {
                 "type": "string",
-                "description": "File name (e.g. 'report.md', 'data.csv')",
+                "description": "File name with extension",
             },
             "content": {
                 "type": "string",
@@ -29,7 +26,7 @@ class FileCreateTool(Tool):
             "format": {
                 "type": "string",
                 "enum": list(_ALLOWED_FORMATS),
-                "description": "File format: text, markdown, or csv",
+                "description": "File format",
             },
         },
         "required": ["filename", "content", "format"],

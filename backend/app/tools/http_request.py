@@ -16,32 +16,30 @@ class HttpRequestTool(Tool):
     name = "http_request"
     description = (
         "Make an HTTP request to an external API. "
-        "Use for REST API calls, not for reading web pages (use web_scrape instead). "
-        "Returns status code, headers, and body."
+        "For web pages, use web_scrape instead."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "method": {
                 "type": "string",
-                "description": "HTTP method: GET, POST, PUT, PATCH, or DELETE",
                 "enum": list(_ALLOWED_METHODS),
             },
             "url": {
                 "type": "string",
-                "description": "Full URL (must be http or https)",
+                "description": "Full URL",
             },
             "headers": {
                 "type": "object",
-                "description": "Optional request headers as key-value pairs",
+                "description": "Request headers",
             },
             "body": {
                 "type": "object",
-                "description": "Optional JSON request body (for POST, PUT, PATCH)",
+                "description": "JSON request body",
             },
             "params": {
                 "type": "object",
-                "description": "Optional URL query parameters as key-value pairs",
+                "description": "URL query parameters",
             },
         },
         "required": ["method", "url"],

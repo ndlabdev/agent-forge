@@ -10,22 +10,20 @@ MAX_RESULTS = 10
 
 class WebSearchTool(Tool):
     name = "web_search"
-    description = (
-        "Search the web for current information using DuckDuckGo. "
-        "Returns titles, URLs, and snippets. "
-        "Use when you need to find information but don't have a specific URL."
-    )
+    description = "Search the web for current information. Returns titles, URLs, and snippets."
     input_schema = {
         "type": "object",
         "properties": {
             "query": {
                 "type": "string",
-                "description": "The search query",
+                "description": "Search query",
             },
             "max_results": {
                 "type": "integer",
-                "description": f"Number of results to return (1-{MAX_RESULTS}). Default: 5.",
+                "minimum": 1,
+                "maximum": MAX_RESULTS,
                 "default": 5,
+                "description": "Number of results. Default: 5",
             },
         },
         "required": ["query"],

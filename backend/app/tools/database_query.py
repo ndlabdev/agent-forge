@@ -35,21 +35,18 @@ def _contains_write_operation(query: str) -> bool:
 
 class DatabaseQueryTool(Tool):
     name = "database_query"
-    description = (
-        "Execute a read-only SQL query against a user-provided database. "
-        "Write operations (INSERT, UPDATE, DELETE, DROP) are blocked."
-    )
+    description = "Execute a read-only SQL query. Write operations are blocked."
     input_schema = {
         "type": "object",
         "properties": {
             "connection_string": {
                 "type": "string",
-                "description": "Database connection URL (postgresql://, mysql://, sqlite:///)",
+                "description": "Database URL (postgresql://, mysql://, sqlite:///)",
             },
             "query": {
                 "type": "string",
                 "maxLength": _MAX_QUERY_LENGTH,
-                "description": "SQL query to execute (read-only)",
+                "description": "Read-only SQL query",
             },
         },
         "required": ["connection_string", "query"],

@@ -9,10 +9,8 @@ _MAX_INPUT_BYTES = 200_000  # 200KB
 class JsonTransformTool(Tool):
     name = "json_transform"
     description = (
-        "Parse and transform JSON data. Supports extracting values by dot-notation path "
-        "(e.g. 'user.address.city' or 'results.0.title'), filtering arrays by field value, "
-        "listing top-level keys, or pretty-printing. "
-        "Use to process JSON responses from http_request or web APIs."
+        "Parse and transform JSON data. "
+        "Extract values by dot-path, filter arrays, list keys, or pretty-print."
     )
     input_schema = {
         "type": "object",
@@ -24,24 +22,19 @@ class JsonTransformTool(Tool):
             "operation": {
                 "type": "string",
                 "enum": ["extract", "filter", "keys", "pretty"],
-                "description": (
-                    "'extract' gets a value by dot-path, "
-                    "'filter' selects array items where a field matches a value, "
-                    "'keys' lists top-level keys, "
-                    "'pretty' formats JSON for readability"
-                ),
+                "description": "extract: get value by path, filter: match array items, keys: list keys, pretty: format",
             },
             "path": {
                 "type": "string",
-                "description": "For 'extract': dot-notation path like 'user.address.city' or 'results.0.title'",
+                "description": "Dot-notation path (extract)",
             },
             "filter_key": {
                 "type": "string",
-                "description": "For 'filter': the field name to match on, e.g. 'status'",
+                "description": "Field name to match (filter)",
             },
             "filter_value": {
                 "type": "string",
-                "description": "For 'filter': the value to match, e.g. 'active'",
+                "description": "Value to match (filter)",
             },
         },
         "required": ["data", "operation"],

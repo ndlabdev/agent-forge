@@ -13,10 +13,8 @@ _MAX_OPERATIONS_PER_RUN = 15
 class GitHubTool(Tool):
     name = "github"
     description = (
-        "Interact with GitHub repositories — read files, list issues, "
-        "create issues, search code, and get repo info. "
-        "Requires a GitHub personal access token for private repos or write operations. "
-        f"Max {_MAX_OPERATIONS_PER_RUN} operations per run."
+        "Interact with GitHub repositories. "
+        "Requires a personal access token for private repos or write operations."
     )
     input_schema = {
         "type": "object",
@@ -32,11 +30,10 @@ class GitHubTool(Tool):
                     "list_pulls",
                     "create_comment",
                 ],
-                "description": "The GitHub operation to perform",
             },
             "owner": {
                 "type": "string",
-                "description": "Repository owner (user or org)",
+                "description": "Repository owner",
             },
             "repo": {
                 "type": "string",
@@ -44,32 +41,32 @@ class GitHubTool(Tool):
             },
             "token": {
                 "type": "string",
-                "description": "GitHub personal access token (required for private repos or write operations)",
+                "description": "GitHub personal access token",
             },
             "title": {
                 "type": "string",
-                "description": "For create_issue: issue title",
+                "description": "Issue title (create_issue)",
             },
             "body": {
                 "type": "string",
-                "description": "For create_issue/create_comment: body text (markdown supported)",
+                "description": "Body text in markdown (create_issue, create_comment)",
             },
             "path": {
                 "type": "string",
-                "description": "For get_file: file path in the repository",
+                "description": "File path (get_file)",
             },
             "query": {
                 "type": "string",
-                "description": "For search_code: search query",
+                "description": "Search query (search_code)",
             },
             "issue_number": {
                 "type": "integer",
-                "description": "For create_comment: issue or PR number",
+                "description": "Issue/PR number (create_comment)",
             },
             "state": {
                 "type": "string",
                 "enum": ["open", "closed", "all"],
-                "description": "For list_issues/list_pulls: filter by state (default: open)",
+                "description": "State filter. Default: open",
             },
         },
         "required": ["operation", "owner", "repo"],

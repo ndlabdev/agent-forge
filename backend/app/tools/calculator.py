@@ -76,20 +76,16 @@ class _SafeEval(ast.NodeVisitor):
 class CalculatorTool(Tool):
     name = "calculator"
     description = (
-        "Evaluate a mathematical expression safely. "
-        "Supports arithmetic (+, -, *, /, //, %, **), parentheses, "
-        "and functions: abs(), round(), min(), max(), int(), float(). "
-        "Use for precise numeric calculations, currency arithmetic, and unit conversions."
+        "Evaluate a math expression. "
+        "Supports +, -, *, /, //, %, ** and abs, round, min, max, int, float."
     )
     input_schema = {
         "type": "object",
         "properties": {
             "expression": {
                 "type": "string",
-                "description": (
-                    "Mathematical expression to evaluate, e.g. "
-                    "'(1500 * 1.08) / 12' or 'round(3.14159 * 5**2, 2)'"
-                ),
+                "maxLength": _MAX_EXPRESSION_LEN,
+                "description": "Math expression to evaluate",
             },
         },
         "required": ["expression"],

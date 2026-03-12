@@ -15,12 +15,8 @@ _ALLOWED_LANGUAGES = ("python", "javascript")
 class CodeExecuteTool(Tool):
     name = "code_execute"
     description = (
-        "Execute Python or JavaScript code in a sandboxed subprocess. "
-        "The code runs in an isolated environment with no network access "
-        "and limited resources. Use for calculations, data processing, "
-        "or generating outputs. "
-        f"Execution timeout: {_EXECUTION_TIMEOUT}s. "
-        f"Max code size: {_MAX_CODE_LENGTH // 1000}KB."
+        "Execute Python or JavaScript code in a sandboxed environment. "
+        "Use for calculations, data processing, or generating outputs."
     )
     input_schema = {
         "type": "object",
@@ -28,10 +24,11 @@ class CodeExecuteTool(Tool):
             "language": {
                 "type": "string",
                 "enum": list(_ALLOWED_LANGUAGES),
-                "description": "Programming language: python or javascript",
+                "description": "Programming language",
             },
             "code": {
                 "type": "string",
+                "maxLength": _MAX_CODE_LENGTH,
                 "description": "Source code to execute",
             },
         },
