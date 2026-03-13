@@ -19,6 +19,21 @@ const { data, isLoading } = useAdminRunDetailQuery(
 )
 const run = computed(() => data.value?.data)
 
+const toast = useToast()
+const copiedResult = ref(false)
+
+async function onCopyResult() {
+  if (!run.value?.result) return
+  try {
+    await navigator.clipboard.writeText(run.value.result)
+    copiedResult.value = true
+    toast.add({ title: 'Result copied', color: 'success' })
+    setTimeout(() => { copiedResult.value = false }, 2000)
+  } catch {
+    toast.add({ title: 'Failed to copy', color: 'error' })
+  }
+}
+
 const STATUS_BADGE_COLORS: Record<string, BadgeColor> = {
   success: 'success',
   error: 'error',
@@ -109,11 +124,22 @@ const infoItems = computed(() => {
 
         <!-- Result -->
         <div v-if="run.result">
-          <p class="text-xs text-muted mb-1">
-            Result
-          </p>
-          <div class="rounded-lg bg-muted/30 p-3 text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
-            {{ run.result }}
+          <div class="flex items-center justify-between mb-1">
+            <p class="text-xs text-muted">
+              Result
+            </p>
+            <UTooltip text="Copy result">
+              <UButton
+                :icon="copiedResult ? 'i-lucide-check' : 'i-lucide-copy'"
+                size="xs"
+                variant="ghost"
+                :color="copiedResult ? 'success' : 'neutral'"
+                @click="onCopyResult"
+              />
+            </UTooltip>
+          </div>
+          <div class="rounded-lg bg-muted/30 p-3 text-sm max-h-48 overflow-y-auto prose prose-sm dark:prose-invert max-w-none prose-headings:mt-3 prose-headings:mb-1 prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none">
+            <MDC :value="run.result" />
           </div>
         </div>
 

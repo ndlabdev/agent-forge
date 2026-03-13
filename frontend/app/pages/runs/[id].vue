@@ -232,25 +232,10 @@ const errorCategory = computed(() => {
         </div>
 
         <!-- Result -->
-        <div
+        <RunResultCard
           v-if="run.result"
-          class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden"
-        >
-          <div class="flex items-center gap-2 px-5 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
-            <UIcon
-              name="i-lucide-file-text"
-              class="w-4 h-4 text-green-600 dark:text-green-400"
-            />
-            <h3 class="text-sm font-semibold">
-              Result
-            </h3>
-          </div>
-          <div class="p-5">
-            <p class="text-sm leading-relaxed whitespace-pre-wrap">
-              {{ run.result }}
-            </p>
-          </div>
-        </div>
+          :result="run.result"
+        />
 
         <!-- Error -->
         <div
