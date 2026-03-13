@@ -131,7 +131,7 @@ async def update_webhook(
         raw_secret = updates["callback_secret"]
         if raw_secret:
             webhook.callback_secret = encrypt_api_key(raw_secret)
-            webhook.callback_secret_hint = f"...{raw_secret[-8:]}"
+            webhook.callback_secret_hint = f"...{raw_secret[-4:]}"
         else:
             webhook.callback_secret = None
             webhook.callback_secret_hint = None

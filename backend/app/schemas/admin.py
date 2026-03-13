@@ -64,7 +64,6 @@ class AdminUserDetail(AdminUserOut):
 
     email_notifications: bool
     email_digest: str
-    stripe_customer_id: str | None = None
     subscription_status: str | None = None
 
 
@@ -189,7 +188,6 @@ class AdminOrgDetail(AdminOrgOut):
     """Extended org detail for admin view."""
 
     owner_id: str
-    stripe_customer_id: str | None = None
     subscription_status: str | None = None
     updated_at: datetime | None = None
 

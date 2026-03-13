@@ -34,9 +34,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy noeviction
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5

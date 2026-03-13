@@ -206,7 +206,6 @@ async def get_org(
             owner_id=org.owner_id,
             owner_email=row.owner_email,
             member_count=row.member_count,
-            stripe_customer_id=org.stripe_customer_id,
             subscription_status=org.subscription_status,
             created_at=org.created_at,
             updated_at=org.updated_at,

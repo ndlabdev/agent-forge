@@ -227,5 +227,5 @@ async def delete_account(
     # Revoke tokens
     await revoke_refresh_token(user_id)
 
-    logger.info("account_deleted user=%s email=%s", user_id, current_user.email)
+    logger.info("account_deleted user=%s", user_id)
     return {"status": "success", "message": "Account permanently deleted"}

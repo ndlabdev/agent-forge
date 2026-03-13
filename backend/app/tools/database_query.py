@@ -87,8 +87,8 @@ class DatabaseQueryTool(Tool):
             )
         except TimeoutError:
             return f"Error: query timed out after {_QUERY_TIMEOUT}s"
-        except Exception as exc:
-            return f"Error: {exc!s}"[:500]
+        except Exception:
+            return "Error: query execution failed. Check your connection string and SQL syntax."
 
         rows, columns = result
 

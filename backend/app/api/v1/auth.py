@@ -130,7 +130,7 @@ async def register(
     await db.commit()
 
     await _send_verification_email(user)
-    logger.info("user_registered email=%s id=%s", user.email, user.id)
+    logger.info("user_registered user=%s", user.id)
 
     return await _issue_tokens(user, response)
 
@@ -147,14 +147,14 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
-        logger.warning("login_failed email=%s", body.email)
+        logger.warning("login_failed ip=%s", request.client.host if request.client else "unknown")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
         )
 
     if not user.is_active:
-        logger.warning("login_disabled email=%s user=%s", body.email, user.id)
+        logger.warning("login_disabled user=%s", user.id)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "ACCOUNT_DISABLED", "message": "Account has been disabled"},
