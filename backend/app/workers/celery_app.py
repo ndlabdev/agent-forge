@@ -33,6 +33,7 @@ celery_app.conf.update(
     task_time_limit=660,
     # Allow running tasks up to 30s to finish on shutdown
     worker_max_tasks_per_child=None,
+    worker_shutdown_timeout=30,
     # Beat schedule — poll for due agent schedules every 60s
     beat_schedule={
         "process-due-schedules": {

@@ -19,6 +19,7 @@ class Agent(Base):
             "idx_agents_public_active", "created_at",
             postgresql_where="is_public = true AND is_active = true",
         ),
+        Index("idx_agents_model_preference", "model_preference"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

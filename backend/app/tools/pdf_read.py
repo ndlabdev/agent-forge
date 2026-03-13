@@ -36,25 +36,37 @@ class PdfReadTool(Tool):
         pages: str | None = None,
         **kwargs: Any,
     ) -> str:
+        from app.tools._ssrf import safe_async_client
+
         # SSRF check
-        await check_ssrf(url)
+        resolved_ip = await check_ssrf(url)
 
-        # Download PDF
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=True) as client:
-            resp = await client.get(url)
+        # Download PDF with streaming size check
+        async with safe_async_client(resolved_ip, timeout=_REQUEST_TIMEOUT) as client:
+            async with client.stream("GET", url) as resp:
+                if resp.status_code != 200:
+                    return f"Error: failed to download PDF — HTTP {resp.status_code}"
 
-        if resp.status_code != 200:
-            return f"Error: failed to download PDF — HTTP {resp.status_code}"
+                # Check Content-Length header first if available
+                cl = resp.headers.get("content-length")
+                if cl and int(cl) > _MAX_PDF_SIZE:
+                    return f"Error: PDF too large ({int(cl) // 1024 // 1024}MB). Maximum is {_MAX_PDF_SIZE // 1024 // 1024}MB."
 
-        content_length = len(resp.content)
-        if content_length > _MAX_PDF_SIZE:
-            return f"Error: PDF too large ({content_length // 1024 // 1024}MB). Maximum is {_MAX_PDF_SIZE // 1024 // 1024}MB."
+                # Stream with size limit
+                chunks: list[bytes] = []
+                total_size = 0
+                async for chunk in resp.aiter_bytes():
+                    total_size += len(chunk)
+                    if total_size > _MAX_PDF_SIZE:
+                        return f"Error: PDF too large (>{_MAX_PDF_SIZE // 1024 // 1024}MB). Maximum is {_MAX_PDF_SIZE // 1024 // 1024}MB."
+                    chunks.append(chunk)
+                pdf_bytes = b"".join(chunks)
 
         # Extract text in executor (CPU-bound)
         loop = asyncio.get_running_loop()
         try:
             text = await loop.run_in_executor(
-                None, _extract_text, resp.content, pages
+                None, _extract_text, pdf_bytes, pages
             )
         except Exception as exc:
             return f"Error extracting PDF text: {exc!s}"[:500]

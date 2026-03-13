@@ -18,15 +18,15 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., max_length=128)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str | None = None  # optional — can come from HttpOnly cookie
+    refresh_token: str | None = Field(default=None, max_length=2048)  # optional — can come from HttpOnly cookie
 
 
 class VerifyEmailRequest(BaseModel):
-    token: str
+    token: str = Field(..., min_length=1, max_length=2048)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -34,7 +34,7 @@ class ForgotPasswordRequest(BaseModel):
 
 
 class ResetPasswordRequest(BaseModel):
-    token: str
+    token: str = Field(..., min_length=1, max_length=2048)
     new_password: str = Field(..., min_length=8, max_length=128)
 
 

@@ -11,7 +11,7 @@ from app.models.run import RunStatus
 class WorkflowRun(Base):
     __tablename__ = "workflow_runs"
     __table_args__ = (
-        Index("idx_workflow_runs_workflow", "workflow_id"),
+        Index("idx_workflow_runs_workflow_created", "workflow_id", "created_at"),
         Index("idx_workflow_runs_user", "user_id"),
         Index(
             "idx_workflow_runs_active", "status",

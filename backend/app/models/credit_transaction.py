@@ -9,7 +9,7 @@ from app.core.database import Base
 class CreditTransaction(Base):
     __tablename__ = "credit_transactions"
     __table_args__ = (
-        Index("idx_credit_transactions_user", "user_id", postgresql_ops={"created_at": "DESC"}),
+        Index("idx_credit_transactions_user_created", "user_id", "created_at"),
         Index("idx_credit_transactions_org", "org_id"),
         Index("idx_credit_transactions_reference", "reference_id", unique=True, postgresql_where="reference_id IS NOT NULL"),
     )

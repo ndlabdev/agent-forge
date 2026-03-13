@@ -178,7 +178,7 @@ async def create_run_with_files(
             attachment_list.append(att)
     except ValueError as exc:
         from app.utils.storage import delete_run_files
-        delete_run_files(current_user.id, run_id)
+        await asyncio.to_thread(delete_run_files, current_user.id, run_id)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={"code": "UPLOAD_ERROR", "message": str(exc)},
@@ -192,7 +192,7 @@ async def create_run_with_files(
     except Exception:
         # Clean up orphaned files if run creation fails (e.g. insufficient credits)
         from app.utils.storage import delete_run_files
-        delete_run_files(current_user.id, run_id)
+        await asyncio.to_thread(delete_run_files, current_user.id, run_id)
         raise
 
     return _run_response(run)
@@ -471,9 +471,7 @@ async def run_ws(
         await websocket.close(code=4403)
         return
 
-    await websocket.accept()
-
-    # Auth: decode JWT token from query param (must be access token)
+    # Auth: decode JWT token from query param BEFORE accepting connection
     try:
         payload = decode_token(token)
     except HTTPException:
@@ -483,6 +481,8 @@ async def run_ws(
     if payload.get("type") != "access":
         await websocket.close(code=4401)
         return
+
+    await websocket.accept()
 
     user_id: str = payload["sub"]
 

@@ -5,7 +5,19 @@ import ipaddress
 import socket
 from urllib.parse import urlparse
 
+import httpcore
 import httpx
+
+
+def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    """Check if an IP address is private/internal."""
+    return (
+        ip.is_loopback      # 127.x.x.x, ::1
+        or ip.is_private    # 10.x, 172.16-31.x, 192.168.x, fc00::/7
+        or ip.is_link_local # 169.254.x.x (AWS metadata), fe80::/10
+        or ip.is_reserved   # 240.x.x.x and other reserved ranges
+        or ip.is_unspecified  # 0.0.0.0, ::
+    )
 
 
 async def check_ssrf(url: str) -> str:
@@ -33,13 +45,7 @@ async def check_ssrf(url: str) -> str:
         except ValueError:
             continue
 
-        if (
-            ip.is_loopback      # 127.x.x.x, ::1
-            or ip.is_private    # 10.x, 172.16-31.x, 192.168.x, fc00::/7
-            or ip.is_link_local # 169.254.x.x (AWS metadata), fe80::/10
-            or ip.is_reserved   # 240.x.x.x and other reserved ranges
-            or ip.is_unspecified  # 0.0.0.0, ::
-        ):
+        if _is_private_ip(ip):
             raise ValueError(
                 f"Blocked: '{hostname}' resolves to a private/internal address ({ip})"
             )
@@ -50,18 +56,64 @@ async def check_ssrf(url: str) -> str:
     raise ValueError(f"No valid addresses found for '{hostname}'")
 
 
+class _SSRFSafeBackend(httpcore.AsyncNetworkBackend):
+    """Network backend that validates resolved IPs before connecting.
+
+    Prevents DNS rebinding attacks by checking the actual IP at connect time,
+    not just at pre-flight. Uses the system resolver but validates the result
+    before allowing the connection to proceed.
+    """
+
+    async def connect_tcp(
+        self, host: str, port: int, timeout: float | None = None, **kwargs,
+    ) -> httpcore.AsyncNetworkStream:
+        # Resolve the hostname at connect time
+        loop = asyncio.get_running_loop()
+        try:
+            infos = await loop.run_in_executor(
+                None, socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM,
+            )
+        except socket.gaierror as exc:
+            raise httpcore.ConnectError(f"Cannot resolve '{host}': {exc}") from exc
+
+        for family, _type, _proto, _canonname, sockaddr in infos:
+            addr = sockaddr[0]
+            try:
+                ip = ipaddress.ip_address(addr)
+            except ValueError:
+                continue
+
+            if _is_private_ip(ip):
+                raise httpcore.ConnectError(
+                    f"Blocked: '{host}' resolves to a private/internal address ({ip})"
+                )
+
+            # Safe IP — connect directly to this address
+            backend = httpcore.AsyncNetworkBackend()
+            return await backend.connect_tcp(addr, port, timeout=timeout, **kwargs)
+
+        raise httpcore.ConnectError(f"No valid addresses for '{host}'")
+
+
 def safe_async_client(
-    resolved_ip: str,  # noqa: ARG001 — SSRF check already ran; kept for call-site clarity
+    resolved_ip: str | None = None,
     *,
     timeout: float = 20,
 ) -> httpx.AsyncClient:
-    """Create an httpx.AsyncClient safe for fetching user-supplied URLs.
+    """Create an httpx.AsyncClient that prevents SSRF at the network layer.
 
-    Uses the original URL so TLS/SNI certificate validation works correctly.
-    SSRF protection is provided by check_ssrf() which must be called before
-    this function to validate the resolved IP is public.
+    Uses a custom network backend that validates resolved IPs at connect time,
+    preventing DNS rebinding attacks. The original URL is preserved for correct
+    TLS/SNI certificate validation.
+
+    Pre-flight check_ssrf() should still be called for early rejection, but
+    the network backend provides defense-in-depth at actual connection time.
     """
+    transport = httpx.AsyncHTTPTransport(
+        network_backend=_SSRFSafeBackend(),
+    )
     return httpx.AsyncClient(
+        transport=transport,
         timeout=timeout,
         follow_redirects=False,
     )

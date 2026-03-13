@@ -14,14 +14,15 @@ _redis_lock = asyncio.Lock()
 
 async def get_redis() -> Redis:
     global _redis
+    # Fast path: return cached connection without lock or ping
+    if _redis is not None:
+        return _redis
+
     async with _redis_lock:
-        if _redis is None:
-            _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
-        else:
-            try:
-                await _redis.ping()
-            except (ConnectionError, TimeoutError, OSError):
-                _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        # Double-check after acquiring lock
+        if _redis is not None:
+            return _redis
+        _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
     return _redis
 
 

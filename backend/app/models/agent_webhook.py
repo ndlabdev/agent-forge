@@ -12,7 +12,7 @@ from app.core.database import Base
 class AgentWebhook(Base):
     __tablename__ = "agent_webhooks"
     __table_args__ = (
-        Index("idx_webhooks_agent_id", "agent_id"),
+        Index("idx_webhooks_agent_user", "agent_id", "user_id"),
         Index("idx_webhooks_trigger_token", "trigger_token", unique=True),
     )
 

@@ -8,6 +8,13 @@ from app.tools.base import Tool
 _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 _ALLOWED_SCHEMES = {"http", "https"}
 _REQUEST_TIMEOUT = 20
+_MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
+
+# Headers that agents must not set (security-sensitive)
+_BLOCKED_HEADERS = {
+    "host", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+    "x-real-ip", "forwarded", "cf-connecting-ip",
+}
 
 
 class HttpRequestTool(Tool):
@@ -61,41 +68,58 @@ class HttpRequestTool(Tool):
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
         resolved_ip = await check_ssrf(url)
 
-        req_headers = dict(headers or {})
+        # Filter out security-sensitive headers
+        req_headers = {
+            k: v for k, v in (headers or {}).items()
+            if k.lower() not in _BLOCKED_HEADERS
+        }
 
         async with safe_async_client(resolved_ip, timeout=_REQUEST_TIMEOUT) as client:
-            resp = await client.request(
-                method=method,
-                url=url,
-                headers=req_headers,
-                json=body,
-                params=params,
-            )
+            # Stream response to enforce size limit
+            async with client.stream(method, url, headers=req_headers, json=body, params=params) as resp:
+                # Inform LLM about redirects (not followed for SSRF safety)
+                if 300 <= resp.status_code < 400:
+                    location = resp.headers.get("location", "unknown")
+                    return (
+                        f"Status: {resp.status_code} {resp.reason_phrase}\n"
+                        f"Redirect to: {location}\n\n"
+                        f"Redirects are not followed for security. "
+                        f"Make a new request to the redirect URL if needed."
+                    )
 
-        # Inform LLM about redirects (not followed for SSRF safety)
-        if 300 <= resp.status_code < 400:
-            location = resp.headers.get("location", "unknown")
-            return (
-                f"Status: {resp.status_code} {resp.reason_phrase}\n"
-                f"Redirect to: {location}\n\n"
-                f"Redirects are not followed for security. "
-                f"Make a new request to the redirect URL if needed."
-            )
+                # Check Content-Length header first if available
+                content_length = resp.headers.get("content-length")
+                if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
+                    raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
+
+                # Read with size limit
+                chunks: list[bytes] = []
+                total_size = 0
+                async for chunk in resp.aiter_bytes():
+                    total_size += len(chunk)
+                    if total_size > _MAX_RESPONSE_BYTES:
+                        raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
+                    chunks.append(chunk)
+                raw_body = b"".join(chunks)
+
+                resp_status = resp.status_code
+                resp_reason = resp.reason_phrase
+                resp_headers = dict(resp.headers)
 
         # Try to parse response body as JSON for readability
         try:
-            resp_body = json.dumps(resp.json(), indent=2, ensure_ascii=False)
+            resp_body = json.dumps(json.loads(raw_body), indent=2, ensure_ascii=False)
         except Exception:
-            resp_body = resp.text
+            resp_body = raw_body.decode("utf-8", errors="replace")
 
         # Include relevant response headers
         important_headers = {
-            k: v for k, v in resp.headers.items()
+            k: v for k, v in resp_headers.items()
             if k.lower() in {"content-type", "x-request-id", "x-ratelimit-remaining"}
         }
 
         lines = [
-            f"Status: {resp.status_code} {resp.reason_phrase}",
+            f"Status: {resp_status} {resp_reason}",
             f"URL: {url}",
         ]
         if important_headers:

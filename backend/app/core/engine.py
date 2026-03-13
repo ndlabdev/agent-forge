@@ -259,9 +259,7 @@ class AgentEngine:
                 total_cost += step_cost
 
                 if total_cost > effective_max_budget:
-                    raise RuntimeError(
-                        f"Budget limit exceeded: ${total_cost:.4f} > ${effective_max_budget:.4f}"
-                    )
+                    raise RuntimeError("Budget limit exceeded for this run")
 
                 if response.text:
                     last_text = response.text

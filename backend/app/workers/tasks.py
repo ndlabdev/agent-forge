@@ -44,7 +44,7 @@ def _get_session_factory() -> async_sessionmaker:
         # Dispose old engine connections if switching loops
         if _engine is not None:
             _engine.sync_engine.dispose(close=False)
-        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=1800)
+        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=1800, pool_size=5, pool_timeout=30)
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
 
@@ -251,7 +251,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             logger.warning("run_failed run=%s status=timeout duration=%dms", run.id, run.duration_ms)
 
         except Exception as exc:
-            logger.exception("Run %s failed", run.id)
+            logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             # Sanitize error — don't leak internal details to user
             user_message = _sanitize_error(str(exc))
             run.status = RunStatus.ERROR
@@ -315,7 +315,7 @@ def _cleanup_run_files(user_id: str, run_id: str) -> None:
 
 
 _SAFE_ERROR_PREFIXES = [
-    "Budget limit exceeded",
+    "Budget limit exceeded for this run",
     "Max steps",
     "Exceeded MAX_TOOL_CALLS",
 ]
@@ -666,7 +666,12 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
 # ── Scheduled runs ────────────────────────────────────────────
 
 
-@celery_app.task(name="process_due_schedules")
+@celery_app.task(
+    name="process_due_schedules",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
 def process_due_schedules() -> None:
     asyncio.run(_process_due_schedules())
 
@@ -803,7 +808,12 @@ async def _process_due_schedules() -> None:
 # ── Upload cleanup (safety net) ───────────────────────────
 
 
-@celery_app.task(name="cleanup_orphan_uploads")
+@celery_app.task(
+    name="cleanup_orphan_uploads",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
 def cleanup_orphan_uploads_task() -> None:
     """Remove upload directories older than 1 hour. Safety net for files
     not cleaned up after run completion (e.g. crash, timeout)."""
@@ -840,7 +850,12 @@ def cleanup_orphan_uploads_task() -> None:
 # ── Email digests ─────────────────────────────────────────────
 
 
-@celery_app.task(name="send_email_digests")
+@celery_app.task(
+    name="send_email_digests",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
 def send_email_digests_task() -> None:
     """Send daily/weekly email digest summaries to opted-in users.
 
