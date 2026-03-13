@@ -1,22 +1,7 @@
 from datetime import datetime
-from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-ValidModel = Literal[
-    "auto",
-    # Anthropic
-    "claude-haiku-4-5-20251001",
-    "claude-sonnet-4-6",
-    "claude-opus-4-6",
-    # OpenAI
-    "gpt-4o-mini",
-    "gpt-4o",
-    "o3",
-    # Google
-    "gemini-2.0-flash",
-    "gemini-2.5-pro",
-]
 
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -30,7 +15,7 @@ class AgentCreate(BaseModel):
             raise ValueError("Name cannot be empty or whitespace only")
         return v.strip()
 
-    model_preference: ValidModel = "auto"
+    model_preference: str = Field(default="auto", max_length=100)
     tools: list[str] = Field(default_factory=list, max_length=20)
 
     @field_validator("tools")
@@ -50,7 +35,7 @@ class AgentUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     system_prompt: str | None = Field(default=None, min_length=1, max_length=50000)
-    model_preference: ValidModel | None = None
+    model_preference: str | None = Field(default=None, max_length=100)
     tools: list[str] | None = Field(default=None, max_length=20)
     max_steps: int | None = Field(default=None, ge=1, le=50)
     max_budget: float | None = Field(default=None, ge=0.01, le=10.0)

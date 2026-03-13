@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { AgentFilters } from '~/types/agent'
 
+const { modelFilterOptions: agentModelFilterOptions } = useAIModelMaps()
+
 defineProps<{ total: number }>()
 
 const filters = defineModel<AgentFilters>({ required: true })
@@ -41,7 +43,7 @@ function clear() {
 
       <USelect
         :model-value="filters.model"
-        :items="AGENT_MODEL_FILTER_OPTIONS"
+        :items="agentModelFilterOptions"
         value-key="value"
         placeholder="All models"
         icon="i-lucide-cpu"

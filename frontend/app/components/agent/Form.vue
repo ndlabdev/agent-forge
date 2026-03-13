@@ -41,6 +41,9 @@ const toolItems = computed(() => {
     value: t.value
   }))
 })
+
+// Load AI models from API
+const { modelOptions } = useAIModelMaps()
 </script>
 
 <template>
@@ -88,7 +91,7 @@ const toolItems = computed(() => {
     >
       <USelect
         v-model="form.model_preference"
-        :items="MODEL_OPTIONS"
+        :items="modelOptions"
         value-key="value"
         label-key="label"
         class="w-full"

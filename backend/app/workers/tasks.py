@@ -111,9 +111,10 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
         effective_tier = org.tier if org else user.tier
 
-        # Determine model and credit cost before deducting
-        from app.core.llm_router import select_model, get_credit_cost, get_provider
-        model = select_model(effective_tier, agent.model_preference, run.task)
+        # Load AI models from DB into cache
+        from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
+        db_models = await get_models(db)
+        model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
         credit_cost = get_credit_cost(model)
         provider = get_provider(model)
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { MarketplaceAgentOut } from '~/types/agent'
 
+const { modelLabels } = useAIModelMaps()
+
 const props = defineProps<{
   agent: MarketplaceAgentOut
   cloning: boolean
@@ -41,7 +43,7 @@ const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.s
             :color="getModelColor(agent.model_preference)"
             variant="subtle"
           >
-            {{ MODEL_LABELS[agent.model_preference] ?? agent.model_preference }}
+            {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
         </div>
       </div>

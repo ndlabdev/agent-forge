@@ -3,6 +3,8 @@ import { CurveType } from '@unovis/ts'
 import type { AnalyticsPeriod } from '~/types/analytics'
 import { useAgentAnalyticsQuery } from '~/queries/useAnalytics'
 
+const { modelLabels } = useAIModelMaps()
+
 const props = defineProps<{ agentId: string }>()
 
 const period = ref<AnalyticsPeriod>(30)
@@ -205,7 +207,7 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
               name="i-lucide-cpu"
               class="w-3.5 h-3.5 text-muted"
             />
-            <span class="text-sm font-medium">{{ MODEL_LABELS[m.model] ?? m.model }}</span>
+            <span class="text-sm font-medium">{{ modelLabels[m.model] ?? m.model }}</span>
             <span class="text-xs text-muted">{{ m.run_count }} runs</span>
           </div>
         </div>

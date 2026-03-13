@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useRunQuery, useExportRun } from '~/queries/useRuns'
 
+const { modelLabels } = useAIModelMaps()
+
 definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
@@ -46,7 +48,7 @@ const exportItems = [
 
 const modelLabel = computed(() => {
   if (!run.value?.model_used) return null
-  return MODEL_LABELS[run.value.model_used] ?? run.value.model_used
+  return modelLabels[run.value.model_used] ?? run.value.model_used
 })
 
 const metaItems = computed(() => {

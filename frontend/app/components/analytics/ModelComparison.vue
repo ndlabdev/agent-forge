@@ -2,6 +2,8 @@
 import type { AnalyticsFilter } from '~/types/analytics'
 import { useModelComparisonQuery } from '~/queries/useAnalytics'
 
+const { modelLabels } = useAIModelMaps()
+
 const props = defineProps<{
   filter: AnalyticsFilter
   enabled: boolean
@@ -87,7 +89,7 @@ const models = computed(() => data.value?.data?.models ?? [])
                 class="border-b border-default/50 last:border-0"
               >
                 <td class="py-2.5 pr-3">
-                  <span class="font-medium">{{ MODEL_LABELS[m.model] ?? m.model }}</span>
+                  <span class="font-medium">{{ modelLabels[m.model] ?? m.model }}</span>
                 </td>
                 <td class="text-right py-2.5 px-3 tabular-nums">
                   {{ m.run_count }}

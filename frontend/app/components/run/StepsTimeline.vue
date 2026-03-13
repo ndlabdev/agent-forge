@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { ExecutionStep } from '~/types/run'
 
+const { modelLabels } = useAIModelMaps()
+
 defineProps<{ steps: ExecutionStep[] }>()
 const expandedSteps = ref<Set<number>>(new Set())
 
@@ -55,7 +57,7 @@ function toolLabel(name: string): string {
           Step {{ step.step }}
         </span>
         <span class="text-xs text-muted">
-          · {{ MODEL_LABELS[step.model] ?? step.model }}
+          · {{ modelLabels[step.model] ?? step.model }}
         </span>
         <span class="text-xs text-muted">
           · {{ (step.tokens ?? 0).toLocaleString() }} tokens

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { AdminAgentOut, AgentSortField } from '~/types/admin'
-import { ADMIN_AGENT_COLUMNS, MODEL_LABELS } from '~/utils/constants'
+import { ADMIN_AGENT_COLUMNS } from '~/utils/constants'
+
+const { modelLabels } = useAIModelMaps()
 
 const props = defineProps<{
   agents: AdminAgentOut[]
@@ -136,7 +138,7 @@ function isSortActive(field: AgentSortField) {
         variant="subtle"
         size="xs"
       >
-        {{ MODEL_LABELS[row.original.model_preference] || row.original.model_preference }}
+        {{ modelLabels[row.original.model_preference] || row.original.model_preference }}
       </UBadge>
     </template>
 

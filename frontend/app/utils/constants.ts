@@ -1,74 +1,9 @@
 import type { BadgeColor } from '~/types/ui'
 
-export const MODEL_OPTIONS = [
-  { label: 'Auto (smart router)', value: 'auto' },
-  // Anthropic
-  { label: 'Claude Haiku 4.5 (fastest, 1 credit)', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Claude Sonnet 4.6 (balanced, 3 credits)', value: 'claude-sonnet-4-6' },
-  { label: 'Claude Opus 4.6 (smartest, 15 credits)', value: 'claude-opus-4-6' },
-  // OpenAI
-  { label: 'GPT-4o Mini (fast, 1 credit)', value: 'gpt-4o-mini' },
-  { label: 'GPT-4o (balanced, 3 credits)', value: 'gpt-4o' },
-  { label: 'o3 (reasoning, 15 credits)', value: 'o3' },
-  // Google
-  { label: 'Gemini 2.0 Flash (fast, 1 credit)', value: 'gemini-2.0-flash' },
-  { label: 'Gemini 2.5 Pro (balanced, 3 credits)', value: 'gemini-2.5-pro' }
-]
-
-export const MODEL_LABELS: Record<string, string> = {
-  'auto': 'Auto',
-  'claude-haiku-4-5-20251001': 'Haiku 4.5',
-  'claude-sonnet-4-6': 'Sonnet 4.6',
-  'claude-opus-4-6': 'Opus 4.6',
-  'gpt-4o-mini': 'GPT-4o Mini',
-  'gpt-4o': 'GPT-4o',
-  'o3': 'o3',
-  'gemini-2.0-flash': 'Gemini Flash',
-  'gemini-2.5-pro': 'Gemini Pro'
-}
-
-export const MODEL_COLORS: Record<string, string> = {
-  'claude-haiku-4-5-20251001': '#34d399',
-  'claude-sonnet-4-6': '#60a5fa',
-  'claude-opus-4-6': '#c084fc',
-  'gpt-4o-mini': '#f97316',
-  'gpt-4o': '#fb923c',
-  'o3': '#f59e0b',
-  'gemini-2.0-flash': '#38bdf8',
-  'gemini-2.5-pro': '#2dd4bf'
-}
-
-export const MODEL_ICONS: Record<string, string> = {
-  'claude-haiku-4-5-20251001': 'i-lucide-zap',
-  'claude-sonnet-4-6': 'i-lucide-brain',
-  'claude-opus-4-6': 'i-lucide-sparkles',
-  'gpt-4o-mini': 'i-lucide-zap',
-  'gpt-4o': 'i-lucide-brain',
-  'o3': 'i-lucide-sparkles',
-  'gemini-2.0-flash': 'i-lucide-zap',
-  'gemini-2.5-pro': 'i-lucide-brain'
-}
-
-export const MODEL_FILTER_OPTIONS = [
-  { label: 'Haiku 4.5', value: 'claude-haiku-4-5-20251001' },
-  { label: 'Sonnet 4.6', value: 'claude-sonnet-4-6' },
-  { label: 'Opus 4.6', value: 'claude-opus-4-6' },
-  { label: 'GPT-4o Mini', value: 'gpt-4o-mini' },
-  { label: 'GPT-4o', value: 'gpt-4o' },
-  { label: 'o3', value: 'o3' },
-  { label: 'Gemini Flash', value: 'gemini-2.0-flash' },
-  { label: 'Gemini Pro', value: 'gemini-2.5-pro' }
-]
-
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
   { label: 'Last 7 days', value: '7d' },
   { label: 'Last 30 days', value: '30d' }
-]
-
-export const AGENT_MODEL_FILTER_OPTIONS = [
-  { label: 'Auto', value: 'auto' },
-  ...MODEL_FILTER_OPTIONS
 ]
 
 export const AVAILABLE_TOOLS = [
@@ -306,12 +241,6 @@ export const ADMIN_AGENT_VISIBILITY_OPTIONS = [
   { label: 'Private', value: 'private' }
 ]
 
-export const ADMIN_AGENT_MODEL_OPTIONS = [
-  { label: 'All Models', value: undefined },
-  { label: 'Auto', value: 'auto' },
-  ...MODEL_FILTER_OPTIONS
-]
-
 export const ADMIN_AGENT_COLUMNS = [
   { accessorKey: 'agent', header: 'Agent' },
   { accessorKey: 'model', header: 'Model' },
@@ -330,11 +259,6 @@ export const ADMIN_RUN_STATUS_OPTIONS = [
   { label: 'Running', value: 'running' },
   { label: 'Timeout', value: 'timeout' },
   { label: 'Pending', value: 'pending' }
-]
-
-export const ADMIN_RUN_MODEL_OPTIONS = [
-  { label: 'All Models', value: undefined },
-  ...MODEL_FILTER_OPTIONS
 ]
 
 export const ADMIN_RUN_COLUMNS = [

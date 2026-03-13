@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { AdminRunOut, RunSortField } from '~/types/admin'
-import { ADMIN_RUN_COLUMNS, STATUS_LABELS, MODEL_LABELS } from '~/utils/constants'
+import { ADMIN_RUN_COLUMNS, STATUS_LABELS } from '~/utils/constants'
+
+const { modelLabels } = useAIModelMaps()
 import type { BadgeColor } from '~/types/ui'
 
 const props = defineProps<{
@@ -135,7 +137,7 @@ const STATUS_BADGE_COLORS: Record<string, BadgeColor> = {
         variant="subtle"
         size="xs"
       >
-        {{ MODEL_LABELS[row.original.model_used] || row.original.model_used }}
+        {{ modelLabels[row.original.model_used] || row.original.model_used }}
       </UBadge>
       <span
         v-else

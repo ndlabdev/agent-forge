@@ -54,8 +54,10 @@ async def _preflight_and_create_run(
     """Shared run creation logic: validates credits, concurrency, creates Run row."""
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
-    from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider
+    from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider, get_models
     from app.models.organization import Organization
+
+    db_models = await get_models(db)
 
     org = None
     if agent.org_id:
@@ -65,8 +67,8 @@ async def _preflight_and_create_run(
         org = org_result.scalar_one_or_none()
 
     effective_tier = org.tier if org else current_user.tier
-    model = select_model(effective_tier, agent.model_preference, task)
-    credit_cost = get_credit_cost(model)
+    model = select_model(effective_tier, agent.model_preference, task, db_models=db_models)
+    credit_cost = get_credit_cost(model, db_models=db_models)
 
     byok_result = await db.execute(
         select(UserApiKey.id).where(

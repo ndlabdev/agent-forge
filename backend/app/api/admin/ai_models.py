@@ -1,0 +1,224 @@
+"""Admin AI model management endpoints."""
+
+import math
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import require_admin
+from app.core.database import get_db
+from app.models.ai_model import AIModel
+from app.models.user import User
+from app.schemas.admin import (
+    AdminAIModelCreate,
+    AdminAIModelOut,
+    AdminAIModelUpdate,
+    AIModelSortField,
+    SortOrder,
+)
+from app.services import admin_service
+
+router = APIRouter()
+
+
+async def _get_model_or_404(model_id: str, db: AsyncSession) -> AIModel:
+    result = await db.execute(select(AIModel).where(AIModel.id == model_id))
+    model = result.scalar_one_or_none()
+    if not model:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AI_MODEL_NOT_FOUND", "message": "AI model not found"},
+        )
+    return model
+
+
+SORT_FIELD_MAP = {
+    AIModelSortField.MODEL_ID: AIModel.model_id,
+    AIModelSortField.PROVIDER: AIModel.provider,
+    AIModelSortField.CREDIT_COST: AIModel.credit_cost,
+    AIModelSortField.IS_ACTIVE: AIModel.is_active,
+    AIModelSortField.SORT_ORDER: AIModel.sort_order,
+    AIModelSortField.CREATED_AT: AIModel.created_at,
+}
+
+
+@router.get("")
+async def list_ai_models(
+    search: str | None = Query(None, max_length=200),
+    provider: str | None = Query(None, max_length=30),
+    is_active: bool | None = Query(None),
+    sort_by: AIModelSortField = Query(AIModelSortField.SORT_ORDER),
+    sort_order: SortOrder = Query(SortOrder.ASC),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=100),
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    query = select(AIModel)
+    filters = []
+
+    if search:
+        from app.utils.query_helpers import escape_like
+        pattern = f"%{escape_like(search)}%"
+        filters.append(AIModel.model_id.ilike(pattern) | AIModel.display_name.ilike(pattern))
+
+    if provider:
+        filters.append(AIModel.provider == provider)
+
+    if is_active is not None:
+        filters.append(AIModel.is_active == is_active)
+
+    if filters:
+        query = query.where(*filters)
+
+    count_query = select(func.count()).select_from(AIModel)
+    if filters:
+        count_query = select(func.count()).select_from(
+            select(AIModel.id).where(*filters).subquery()
+        )
+    total = await db.scalar(count_query) or 0
+
+    sort_column = SORT_FIELD_MAP[sort_by]
+    order_clause = sort_column.asc() if sort_order == SortOrder.ASC else sort_column.desc()
+    query = query.order_by(order_clause, AIModel.id)
+
+    offset = (page - 1) * limit
+    query = query.offset(offset).limit(limit)
+
+    result = await db.execute(query)
+    models = result.scalars().all()
+
+    return {
+        "status": "success",
+        "data": [AdminAIModelOut.model_validate(m) for m in models],
+        "meta": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "total_pages": math.ceil(total / limit) if total > 0 else 1,
+        },
+    }
+
+
+@router.get("/{model_id}")
+async def get_ai_model(
+    model_id: str,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    model = await _get_model_or_404(model_id, db)
+    return {"status": "success", "data": AdminAIModelOut.model_validate(model)}
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_ai_model(
+    data: AdminAIModelCreate,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    # Check duplicate model_id
+    existing = await db.scalar(
+        select(AIModel.id).where(AIModel.model_id == data.model_id)
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "MODEL_EXISTS", "message": f"Model '{data.model_id}' already exists"},
+        )
+
+    model = AIModel(**data.model_dump())
+    db.add(model)
+    await db.flush()
+
+    await admin_service.record_admin_action(
+        db, admin.id, "create_ai_model", "ai_model", model.id,
+        request=request, changes={"model_id": data.model_id},
+    )
+
+    return {"status": "success", "data": AdminAIModelOut.model_validate(model)}
+
+
+@router.patch("/{model_id}")
+async def update_ai_model(
+    model_id: str,
+    data: AdminAIModelUpdate,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    model = await _get_model_or_404(model_id, db)
+
+    updates = data.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_CHANGES", "message": "No fields to update"},
+        )
+
+    changes = {}
+    for key, value in updates.items():
+        old_value = getattr(model, key)
+        if old_value != value:
+            changes[key] = {"from": old_value, "to": value}
+            setattr(model, key, value)
+
+    if not changes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_CHANGES", "message": "No effective changes"},
+        )
+
+    await db.flush()
+
+    await admin_service.record_admin_action(
+        db, admin.id, "update_ai_model", "ai_model", model_id,
+        request=request, changes=changes,
+    )
+
+    return {"status": "success", "message": "AI model updated"}
+
+
+@router.post("/{model_id}/toggle")
+async def toggle_ai_model(
+    model_id: str,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    model = await _get_model_or_404(model_id, db)
+
+    old_status = model.is_active
+    model.is_active = not old_status
+    await db.flush()
+
+    await admin_service.record_admin_action(
+        db, admin.id, "toggle_ai_model", "ai_model", model_id,
+        request=request,
+        changes={"is_active": {"from": old_status, "to": model.is_active}},
+    )
+
+    return {
+        "status": "success",
+        "message": f"AI model {'activated' if model.is_active else 'deactivated'}",
+        "data": {"is_active": model.is_active},
+    }
+
+
+@router.delete("/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_ai_model(
+    model_id: str,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    model = await _get_model_or_404(model_id, db)
+
+    await admin_service.record_admin_action(
+        db, admin.id, "delete_ai_model", "ai_model", model_id,
+        request=request, changes={"model_id": model.model_id},
+    )
+
+    await db.delete(model)
+    await db.flush()

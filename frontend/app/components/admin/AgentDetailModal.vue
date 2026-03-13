@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAdminAgentDetailQuery } from '~/queries/useAdmin'
-import { MODEL_LABELS, AVAILABLE_TOOLS } from '~/utils/constants'
+
+const { modelLabels } = useAIModelMaps()
 
 const props = defineProps<{
   open: boolean
@@ -25,7 +26,7 @@ const infoItems = computed(() => {
   return [
     { label: 'Agent ID', value: agent.value.id },
     { label: 'Owner', value: agent.value.owner_email },
-    { label: 'Model', value: MODEL_LABELS[agent.value.model_preference] || agent.value.model_preference },
+    { label: 'Model', value: modelLabels[agent.value.model_preference] || agent.value.model_preference },
     { label: 'Status', value: agent.value.is_active ? 'Active' : 'Disabled' },
     { label: 'Visibility', value: agent.value.is_public ? 'Public' : 'Private' },
     { label: 'Version', value: `v${agent.value.version}` },

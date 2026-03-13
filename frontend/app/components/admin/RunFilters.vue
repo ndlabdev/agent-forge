@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import {
-  ADMIN_RUN_STATUS_OPTIONS,
-  ADMIN_RUN_MODEL_OPTIONS
-} from '~/utils/constants'
+import { ADMIN_RUN_STATUS_OPTIONS } from '~/utils/constants'
+
+const { modelFilterOptions } = useAIModelMaps()
+const runModelOptions = computed(() => [
+  { label: 'All Models', value: undefined },
+  ...modelFilterOptions.value
+])
 
 const search = defineModel<string>('search', { default: '' })
 const status = defineModel<string | undefined>('status')
@@ -61,7 +64,7 @@ function clearFilters() {
       />
       <USelect
         :model-value="model"
-        :items="ADMIN_RUN_MODEL_OPTIONS"
+        :items="runModelOptions"
         value-key="value"
         placeholder="Model"
         class="w-44"

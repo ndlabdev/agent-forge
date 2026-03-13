@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AgentTemplateOut } from '~/types/agent-template'
 import { useTemplatesQuery, useCloneTemplateMutation } from '~/queries/useTemplates'
-import { MODEL_LABELS } from '~/utils/constants'
+const { modelLabels } = useAIModelMaps()
 
 const emit = defineEmits<{
   select: [template: AgentTemplateOut]
@@ -102,7 +102,7 @@ const CATEGORY_LABELS: Record<string, string> = {
                 v-if="t.model_preference !== 'auto'"
                 class="text-xs text-muted"
               >
-                {{ MODEL_LABELS[t.model_preference] ?? t.model_preference }}
+                {{ modelLabels[t.model_preference] ?? t.model_preference }}
               </span>
             </div>
 

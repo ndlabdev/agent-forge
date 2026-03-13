@@ -219,7 +219,7 @@ class AgentEngine:
         effective_max_budget = float(agent.max_budget)
 
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
-            nonlocal total_tokens, total_cost, tool_call_count
+            nonlocal total_tokens, total_cost, tool_call_count, messages
 
             last_text = ""
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ModelUsageItem } from '~/types/analytics'
-import { MODEL_COLORS, MODEL_ICONS, MODEL_LABELS } from '~/utils/constants'
+
+const { modelLabels, modelColors, modelIcons } = useAIModelMaps()
 
 const props = defineProps<{
   items: ModelUsageItem[]
@@ -10,8 +11,8 @@ const props = defineProps<{
 const chartData = computed(() => props.items.map(m => m.run_count))
 const chartCategories = computed(() =>
   Object.fromEntries(props.items.map(m => [
-    MODEL_LABELS[m.model] ?? m.model,
-    { name: MODEL_LABELS[m.model] ?? m.model, color: MODEL_COLORS[m.model] ?? '#94a3b8' }
+    modelLabels.value[m.model] ?? m.model,
+    { name: modelLabels.value[m.model] ?? m.model, color: modelColors.value[m.model] ?? '#94a3b8' }
   ]))
 )
 const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0) || 1)
@@ -73,15 +74,15 @@ const totalRuns = computed(() => props.items.reduce((s, m) => s + m.run_count, 0
           >
             <div
               class="flex items-center justify-center w-8 h-8 rounded-lg shrink-0"
-              :style="{ backgroundColor: `${MODEL_COLORS[item.model] ?? '#94a3b8'}18` }"
+              :style="{ backgroundColor: `${modelColors[item.model] ?? '#94a3b8'}18` }"
             >
               <UIcon
-                :name="MODEL_ICONS[item.model] ?? 'i-lucide-cpu'"
+                :name="modelIcons[item.model] ?? 'i-lucide-cpu'"
                 class="w-4 h-4"
-                :style="{ color: MODEL_COLORS[item.model] ?? '#94a3b8' }"
+                :style="{ color: modelColors[item.model] ?? '#94a3b8' }"
               />
             </div>
-            <span class="text-sm font-medium flex-1 truncate">{{ MODEL_LABELS[item.model] ?? item.model }}</span>
+            <span class="text-sm font-medium flex-1 truncate">{{ modelLabels[item.model] ?? item.model }}</span>
             <span class="text-sm font-bold tabular-nums">{{ item.run_count }}</span>
             <span class="text-xs text-muted tabular-nums w-10 text-right">{{ Math.round((item.run_count / totalRuns) * 100) }}%</span>
           </div>

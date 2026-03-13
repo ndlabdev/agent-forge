@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import {
   ADMIN_AGENT_STATUS_OPTIONS,
-  ADMIN_AGENT_VISIBILITY_OPTIONS,
-  ADMIN_AGENT_MODEL_OPTIONS
+  ADMIN_AGENT_VISIBILITY_OPTIONS
 } from '~/utils/constants'
+
+const { modelFilterOptions } = useAIModelMaps()
+const agentModelOptions = computed(() => [
+  { label: 'All Models', value: undefined },
+  { label: 'Auto', value: 'auto' },
+  ...modelFilterOptions.value
+])
 
 const search = defineModel<string>('search', { default: '' })
 const status = defineModel<string | undefined>('status')
@@ -108,7 +114,7 @@ function clearFilters() {
       <div class="flex items-center gap-3 flex-wrap">
         <USelect
           :model-value="model"
-          :items="ADMIN_AGENT_MODEL_OPTIONS"
+          :items="agentModelOptions"
           value-key="value"
           placeholder="Model"
           class="w-44"

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { RunEvent } from '~/types/run'
 
+const { modelLabels } = useAIModelMaps()
+
 defineProps<{ events: RunEvent[] }>()
 
 function iconFor(event: RunEvent['event']): string {
@@ -49,7 +51,7 @@ function labelFor(ev: RunEvent): string {
 
 function subtitleFor(ev: RunEvent): string | null {
   if (ev.event === 'step_start' && ev.data.model) {
-    return MODEL_LABELS[ev.data.model as string] ?? (ev.data.model as string)
+    return modelLabels[ev.data.model as string] ?? (ev.data.model as string)
   }
   return null
 }

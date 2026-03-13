@@ -1,0 +1,55 @@
+import uuid
+
+from sqlalchemy import Boolean, Integer, String, Text, DECIMAL, TIMESTAMP, Index
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.sql import func
+
+from app.core.database import Base
+
+
+class AIModel(Base):
+    __tablename__ = "ai_models"
+    __table_args__ = (
+        Index(
+            "idx_ai_models_active_provider",
+            "provider", "sort_order",
+            postgresql_where="is_active = true",
+        ),
+        Index(
+            "idx_ai_models_active_tier",
+            "is_free_tier", "sort_order",
+            postgresql_where="is_active = true",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    model_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    provider: Mapped[str] = mapped_column(String(30), nullable=False, index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+
+    # Pricing ($ per 1M tokens)
+    input_price: Mapped[float] = mapped_column(DECIMAL(10, 4), nullable=False, default=0)
+    output_price: Mapped[float] = mapped_column(DECIMAL(10, 4), nullable=False, default=0)
+
+    # Credits
+    credit_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_free_tier: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # Capabilities
+    context_window: Mapped[int] = mapped_column(Integer, default=200000)
+    max_output_tokens: Mapped[int] = mapped_column(Integer, default=4096)
+    supports_tools: Mapped[bool] = mapped_column(Boolean, default=True)
+    supports_vision: Mapped[bool] = mapped_column(Boolean, default=True)
+    supports_streaming: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    # UI metadata
+    icon: Mapped[str] = mapped_column(String(50), default="i-lucide-brain")
+    color: Mapped[str] = mapped_column(String(20), default="#60a5fa")
+
+    # Admin
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

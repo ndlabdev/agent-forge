@@ -6,6 +6,7 @@ defineEmits<{ delete: [id: string], run: [id: string] }>()
 
 const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 
+const { modelLabels } = useAIModelMaps()
 const modelColor = computed(() => getModelColor(props.agent.model_preference))
 
 const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate * 100)))
@@ -41,7 +42,7 @@ const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))
             :color="modelColor"
             variant="subtle"
           >
-            {{ MODEL_LABELS[agent.model_preference] ?? agent.model_preference }}
+            {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
           <UBadge
             v-if="agent.is_public"

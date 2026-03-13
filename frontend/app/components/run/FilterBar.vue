@@ -2,6 +2,8 @@
 import type { RunFilters } from '~/types/run'
 import { useAgentsQuery } from '~/queries/useAgents'
 
+const { modelFilterOptions } = useAIModelMaps()
+
 interface StatusOption {
   label: string
   value: string | undefined
@@ -70,7 +72,7 @@ function clear() {
 
       <USelect
         :model-value="filters.model"
-        :items="MODEL_FILTER_OPTIONS"
+        :items="modelFilterOptions"
         value-key="value"
         placeholder="All models"
         icon="i-lucide-cpu"

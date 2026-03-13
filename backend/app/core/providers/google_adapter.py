@@ -171,11 +171,12 @@ class GoogleAdapter(ProviderAdapter):
         input_tokens = 0
         output_tokens = 0
 
-        async for chunk in client.aio.models.generate_content_stream(
+        stream = await client.aio.models.generate_content_stream(
             model=model,
             contents=contents,
             config=config,
-        ):
+        )
+        async for chunk in stream:
             if chunk.usage_metadata:
                 input_tokens = chunk.usage_metadata.prompt_token_count or 0
                 output_tokens = chunk.usage_metadata.candidates_token_count or 0

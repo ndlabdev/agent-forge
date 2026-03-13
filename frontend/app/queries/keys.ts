@@ -76,6 +76,9 @@ export const queryKeys = {
   tools: {
     active: ['tools', 'active'] as const
   },
+  aiModels: {
+    active: ['ai-models', 'active'] as const
+  },
   admin: {
     overview: ['admin', 'overview'] as const,
     growth: (days: number) => ['admin', 'growth', days] as const,
