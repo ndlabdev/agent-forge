@@ -6,32 +6,6 @@ export const DATE_FILTER_OPTIONS = [
   { label: 'Last 30 days', value: '30d' }
 ]
 
-export const AVAILABLE_TOOLS = [
-  // Web & API
-  { value: 'web_search', label: 'Web Search', description: 'Search the internet' },
-  { value: 'web_scrape', label: 'Web Scrape', description: 'Extract content from URLs' },
-  { value: 'http_request', label: 'HTTP Request', description: 'Call external APIs' },
-  // Code & Data
-  { value: 'code_execute', label: 'Code Execute', description: 'Run Python or JavaScript code in sandbox' },
-  { value: 'database_query', label: 'Database Query', description: 'Execute read-only SQL queries' },
-  { value: 'json_transform', label: 'JSON Transform', description: 'Extract, filter & transform JSON data' },
-  { value: 'calculator', label: 'Calculator', description: 'Evaluate math expressions safely' },
-  { value: 'regex_tool', label: 'Regex', description: 'Pattern matching & text replacement' },
-  // Files & Media
-  { value: 'file_create', label: 'File Create', description: 'Create text/CSV/markdown files' },
-  { value: 'pdf_read', label: 'PDF Read', description: 'Extract text content from PDF files' },
-  { value: 'image_generate', label: 'Image Generate', description: 'Generate images with DALL-E 3' },
-  { value: 'text_to_speech', label: 'Text to Speech', description: 'Convert text to audio with OpenAI TTS' },
-  // Integrations
-  { value: 'email_send', label: 'Email Send', description: 'Send emails via Resend' },
-  { value: 'slack_notify', label: 'Slack Notify', description: 'Send messages to Slack channels' },
-  { value: 'github', label: 'GitHub', description: 'Interact with GitHub repos, issues & PRs' },
-  { value: 'google_sheets', label: 'Google Sheets', description: 'Read & write Google Spreadsheets' },
-  { value: 's3_upload', label: 'S3 Upload', description: 'Upload files to S3-compatible storage' }
-]
-
-export const TOOL_FILTER_OPTIONS = AVAILABLE_TOOLS.map(({ value, label }) => ({ label, value }))
-
 // ── Provider ────────────────────────────────────────────────
 
 export const PROVIDER_OPTIONS = [

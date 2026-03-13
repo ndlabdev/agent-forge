@@ -51,7 +51,7 @@ function labelFor(ev: RunEvent): string {
 
 function subtitleFor(ev: RunEvent): string | null {
   if (ev.event === 'step_start' && ev.data.model) {
-    return modelLabels[ev.data.model as string] ?? (ev.data.model as string)
+    return modelLabels.value[ev.data.model as string] ?? (ev.data.model as string)
   }
   return null
 }

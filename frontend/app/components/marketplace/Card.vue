@@ -11,8 +11,9 @@ const props = defineProps<{
 
 defineEmits<{ clone: [id: string] }>()
 
+const { toolLabels: toolLabelMap } = useToolMaps()
 const toolLabels = computed(() =>
-  props.agent.tools.map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t)
+  props.agent.tools.map(t => toolLabelMap.value[t] ?? t)
 )
 const visibleTools = computed(() => toolLabels.value.slice(0, 3))
 const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))

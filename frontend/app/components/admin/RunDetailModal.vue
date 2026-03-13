@@ -48,7 +48,7 @@ const infoItems = computed(() => {
     { label: 'Run ID', value: run.value.id },
     { label: 'Agent', value: run.value.agent_name || run.value.agent_id },
     { label: 'Owner', value: run.value.owner_email },
-    { label: 'Model', value: run.value.model_used ? (modelLabels[run.value.model_used] || run.value.model_used) : '—' },
+    { label: 'Model', value: run.value.model_used ? (modelLabels.value[run.value.model_used] || run.value.model_used) : '—' },
     { label: 'Credits', value: `${run.value.credits_used} credits` },
     { label: 'Tokens', value: formatNumber(run.value.total_tokens) },
     { label: 'Cost', value: formatCost(run.value.total_cost) },

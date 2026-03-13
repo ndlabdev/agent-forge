@@ -2,6 +2,7 @@
 import { useAdminAgentDetailQuery } from '~/queries/useAdmin'
 
 const { modelLabels } = useAIModelMaps()
+const { toolLabels: TOOL_LABELS } = useToolMaps()
 
 const props = defineProps<{
   open: boolean
@@ -17,16 +18,12 @@ const { data, isLoading } = useAdminAgentDetailQuery(
 )
 const agent = computed(() => data.value?.data)
 
-const TOOL_LABELS: Record<string, string> = Object.fromEntries(
-  AVAILABLE_TOOLS.map(t => [t.value, t.label])
-)
-
 const infoItems = computed(() => {
   if (!agent.value) return []
   return [
     { label: 'Agent ID', value: agent.value.id },
     { label: 'Owner', value: agent.value.owner_email },
-    { label: 'Model', value: modelLabels[agent.value.model_preference] || agent.value.model_preference },
+    { label: 'Model', value: modelLabels.value[agent.value.model_preference] || agent.value.model_preference },
     { label: 'Status', value: agent.value.is_active ? 'Active' : 'Disabled' },
     { label: 'Visibility', value: agent.value.is_public ? 'Public' : 'Private' },
     { label: 'Version', value: `v${agent.value.version}` },
@@ -42,7 +39,7 @@ const infoItems = computed(() => {
 
 const toolLabels = computed(() => {
   if (!agent.value?.tools?.length) return []
-  return agent.value.tools.map(t => TOOL_LABELS[t] || t)
+  return agent.value.tools.map(t => TOOL_LABELS.value[t] || t)
 })
 </script>
 

@@ -48,7 +48,7 @@ const exportItems = [
 
 const modelLabel = computed(() => {
   if (!run.value?.model_used) return null
-  return modelLabels[run.value.model_used] ?? run.value.model_used
+  return modelLabels.value[run.value.model_used] ?? run.value.model_used
 })
 
 const metaItems = computed(() => {

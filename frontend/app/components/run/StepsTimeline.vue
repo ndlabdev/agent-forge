@@ -2,6 +2,7 @@
 import type { ExecutionStep } from '~/types/run'
 
 const { modelLabels } = useAIModelMaps()
+const { toolLabels: toolLabelMap } = useToolMaps()
 
 defineProps<{ steps: ExecutionStep[] }>()
 const expandedSteps = ref<Set<number>>(new Set())
@@ -19,7 +20,7 @@ function isExpanded(stepNum: number) {
 }
 
 function toolLabel(name: string): string {
-  return TOOL_FILTER_OPTIONS.find(t => t.value === name)?.label ?? name
+  return toolLabelMap.value[name] ?? name
 }
 </script>
 

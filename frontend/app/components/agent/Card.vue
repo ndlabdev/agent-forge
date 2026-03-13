@@ -11,11 +11,12 @@ const modelColor = computed(() => getModelColor(props.agent.model_preference))
 
 const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate * 100)))
 
-const toolLabels = computed(() =>
-  props.agent.tools.map(t => TOOL_FILTER_OPTIONS.find(o => o.value === t)?.label ?? t)
+const { toolLabels: toolLabelMap } = useToolMaps()
+const toolLabelList = computed(() =>
+  props.agent.tools.map(t => toolLabelMap.value[t] ?? t)
 )
-const visibleTools = computed(() => toolLabels.value.slice(0, 3))
-const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))
+const visibleTools = computed(() => toolLabelList.value.slice(0, 3))
+const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
 </script>
 
 <template>

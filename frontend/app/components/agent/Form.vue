@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AgentOut } from '~/types/agent'
 import { agentSchema, type AgentForm } from '~/validations/agent'
-import { useActiveToolsQuery } from '~/queries/useTools'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
@@ -23,24 +22,9 @@ const form = reactive<AgentForm>({
   is_public: props.initial?.is_public ?? false
 })
 
-// Load tools from API, fallback to hardcoded constants
-const { data: toolsData } = useActiveToolsQuery()
-
-const toolItems = computed(() => {
-  const apiTools = toolsData.value?.data
-  if (apiTools?.length) {
-    return apiTools.map(t => ({
-      label: t.display_name,
-      description: t.description,
-      value: t.name
-    }))
-  }
-  return AVAILABLE_TOOLS.map(t => ({
-    label: t.label,
-    description: t.description,
-    value: t.value
-  }))
-})
+// Load tools from API
+const { toolFormItems } = useToolMaps()
+const toolItems = toolFormItems
 
 // Load AI models from API
 const { modelOptions } = useAIModelMaps()

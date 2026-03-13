@@ -2,6 +2,7 @@
 import type { AgentFilters } from '~/types/agent'
 
 const { modelFilterOptions: agentModelFilterOptions } = useAIModelMaps()
+const { toolFilterOptions } = useToolMaps()
 
 defineProps<{ total: number }>()
 
@@ -53,7 +54,7 @@ function clear() {
 
       <USelect
         :model-value="filters.tool"
-        :items="TOOL_FILTER_OPTIONS"
+        :items="toolFilterOptions"
         value-key="value"
         placeholder="All tools"
         icon="i-lucide-wrench"
