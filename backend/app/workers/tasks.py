@@ -44,7 +44,7 @@ def _get_session_factory() -> async_sessionmaker:
         # Dispose old engine connections if switching loops
         if _engine is not None:
             _engine.sync_engine.dispose(close=False)
-        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True)
+        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=1800)
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
 

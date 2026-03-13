@@ -27,6 +27,10 @@ celery_app.conf.update(
     # Process one task at a time per worker (long-running tasks)
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
+    result_expires=3600,
+    task_reject_on_worker_lost=True,
+    task_soft_time_limit=600,
+    task_time_limit=660,
     # Allow running tasks up to 30s to finish on shutdown
     worker_max_tasks_per_child=None,
     # Beat schedule — poll for due agent schedules every 60s

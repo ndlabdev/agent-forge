@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-MAX_OUTPUT_BYTES = 50 * 1024  # 50KB per tool result
+MAX_OUTPUT_BYTES = 10 * 1024  # 10KB per tool result
 TOOL_TIMEOUT_SECONDS = 30
 
 
@@ -28,7 +28,7 @@ class Tool(ABC):
             encoded = result.encode("utf-8")
             if len(encoded) > MAX_OUTPUT_BYTES:
                 result = encoded[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore")
-                result += "\n\n[output truncated — exceeded 50KB limit]"
+                result += f"\n\n[output truncated — exceeded {MAX_OUTPUT_BYTES // 1024}KB limit]"
 
             return ToolResult(content=result)
 

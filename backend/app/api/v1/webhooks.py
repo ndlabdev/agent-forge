@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime, timezone
 
 import httpx
+import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -361,8 +362,11 @@ async def trigger_run(
                 detail={"code": "INSUFFICIENT_CREDITS", "message": f"Agent owner needs {credit_cost} credits"},
             )
 
-    # Check concurrent run limit
+    # Advisory lock to prevent TOCTOU race on concurrent run count
     from app.core.llm_router import get_concurrent_limit
+    await db.execute(sa.text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": hash(str(webhook.user_id)) % (2**31)})
+
+    # Check concurrent run limit
     concurrent_limit = get_concurrent_limit(user.tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(

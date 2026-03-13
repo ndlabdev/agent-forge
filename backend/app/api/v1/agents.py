@@ -39,7 +39,7 @@ def _agent_response(agent: Agent) -> dict:
 async def list_agents(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
-    search: str | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=200),
     model: str | None = Query(default=None),
     tool: str | None = Query(default=None),
     include_total: bool = Query(default=True, description="Set false to skip total count (faster for large datasets)"),

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class OrgCreate(BaseModel):
@@ -33,7 +33,7 @@ class OrgMemberOut(BaseModel):
 
 
 class InviteRequest(BaseModel):
-    email: str = Field(..., max_length=255)
+    email: EmailStr = Field(..., max_length=255)
 
 
 class OrgInvitationOut(BaseModel):

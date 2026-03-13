@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -19,12 +20,18 @@ MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
 
+# ── Token optimization constants ─────────────────────────────
+_CHARS_PER_TOKEN = 4  # conservative estimate for token counting
+_MAX_TOOL_RESULT_CHARS_IN_HISTORY = 2_000  # truncate old tool results in history
+_MAX_HISTORY_TOKENS = 80_000  # compress history when exceeding this
+
 _SENSITIVE_KEYS = {
     "authorization", "api_key", "api-key", "apikey",
     "token", "access_token", "refresh_token", "bearer",
     "secret", "client_secret", "private_key",
     "password", "passwd", "credentials",
     "cookie", "session_token", "session_key", "x-api-key",
+    "connection_string", "database_url", "db_url",
 }
 
 
@@ -32,16 +39,93 @@ def _sanitize_tool_input(input_data: dict) -> dict:
     """Redact sensitive values from tool inputs before storage."""
     sanitized = {}
     for key, value in input_data.items():
-        if key == "headers" and isinstance(value, dict):
-            sanitized[key] = {
-                k: "***REDACTED***" if k.lower() in _SENSITIVE_KEYS else v
-                for k, v in value.items()
-            }
-        elif key.lower() in _SENSITIVE_KEYS:
+        if key.lower() in _SENSITIVE_KEYS:
             sanitized[key] = "***REDACTED***"
+        elif isinstance(value, dict):
+            sanitized[key] = _sanitize_tool_input(value)
         else:
             sanitized[key] = value
     return sanitized
+
+
+def _estimate_tokens(text: str) -> int:
+    """Fast approximate token count (1 token ≈ 4 chars)."""
+    return len(text) // _CHARS_PER_TOKEN + 1
+
+
+def _estimate_message_tokens(msg: dict) -> int:
+    """Estimate tokens for a single message dict."""
+    content = msg.get("content", "")
+    if isinstance(content, str):
+        return _estimate_tokens(content)
+    # Structured content (Anthropic tool_result blocks, OpenAI tool_calls, etc.)
+    return _estimate_tokens(json.dumps(content, default=str))
+
+
+def _estimate_history_tokens(messages: list[dict]) -> int:
+    """Estimate total tokens across all messages."""
+    return sum(_estimate_message_tokens(m) for m in messages)
+
+
+def _truncate_tool_result_in_history(result: str, max_chars: int = _MAX_TOOL_RESULT_CHARS_IN_HISTORY) -> str:
+    """Truncate a tool result string for history, preserving start and end."""
+    if len(result) <= max_chars:
+        return result
+    half = max_chars // 2
+    return result[:half] + "\n\n[...truncated for token efficiency...]\n\n" + result[-half:]
+
+
+def _compress_old_tool_results(messages: list[dict]) -> list[dict]:
+    """Truncate tool results from older messages to reduce token usage.
+
+    Keeps the most recent tool result messages at full size,
+    truncates older ones aggressively.
+    """
+    # Find indices of tool result messages (user messages with tool_result content)
+    tool_msg_indices = []
+    for i, msg in enumerate(messages):
+        content = msg.get("content", "")
+        # Anthropic: user message with list content containing tool_result blocks
+        if isinstance(content, list) and any(
+            isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+        ):
+            tool_msg_indices.append(i)
+        # OpenAI: role=tool messages
+        elif msg.get("role") == "tool" and isinstance(content, str):
+            tool_msg_indices.append(i)
+        # Google/generic: user messages with parts containing function_response
+        elif msg.get("role") == "user" and isinstance(msg.get("parts"), list) and any(
+            isinstance(p, dict) and "function_response" in p for p in msg["parts"]
+        ):
+            tool_msg_indices.append(i)
+
+    if len(tool_msg_indices) <= 2:
+        return messages  # keep recent results intact
+
+    # Truncate all except the last 2 tool result groups
+    indices_to_truncate = set(tool_msg_indices[:-2])
+    compressed = []
+    for i, msg in enumerate(messages):
+        if i not in indices_to_truncate:
+            compressed.append(msg)
+            continue
+
+        content = msg.get("content", "")
+        if isinstance(content, list):
+            # Anthropic tool_result blocks
+            new_content = []
+            for block in content:
+                if isinstance(block, dict) and block.get("type") == "tool_result":
+                    block = {**block, "content": _truncate_tool_result_in_history(str(block.get("content", "")))}
+                new_content.append(block)
+            compressed.append({**msg, "content": new_content})
+        elif msg.get("role") == "tool" and isinstance(content, str):
+            # OpenAI tool messages
+            compressed.append({**msg, "content": _truncate_tool_result_in_history(content)})
+        else:
+            compressed.append(msg)
+
+    return compressed
 
 
 async def _call_with_streaming(
@@ -141,6 +225,18 @@ class AgentEngine:
 
             for step_num in range(1, effective_max_steps + 1):
                 await _emit("step_start", {"step": step_num, "model": model})
+
+                # Compress old tool results if history is getting large
+                if step_num > 2:
+                    est_tokens = _estimate_history_tokens(messages)
+                    if est_tokens > _MAX_HISTORY_TOKENS:
+                        messages = _compress_old_tool_results(messages)
+                        if logger.isEnabledFor(logging.DEBUG):
+                            logger.debug(
+                                "history_compressed run=%s step=%d before=%d after=%d",
+                                run.id, step_num, est_tokens, _estimate_history_tokens(messages),
+                            )
+
                 t0 = time.monotonic()
                 response = await _call_with_streaming(
                     model=model,
@@ -230,9 +326,16 @@ class AgentEngine:
 
                     steps.append(step_record)
 
-                    # Feed results back to LLM and continue loop
+                    # Feed results back to LLM — truncate large results for context efficiency
+                    truncated_results = []
+                    for trd in tool_results_data:
+                        truncated_results.append({
+                            **trd,
+                            "result": _truncate_tool_result_in_history(trd["result"]),
+                        })
+
                     messages.append(adapter.format_assistant_message(response))
-                    messages.extend(adapter.format_tool_results(tool_results_data))
+                    messages.extend(adapter.format_tool_results(truncated_results))
                     continue
 
                 # ── Normal end ────────────────────────────────────────────
@@ -260,8 +363,8 @@ class AgentEngine:
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
 _PDF_CONTENT_TYPE = "application/pdf"
-_MAX_PER_FILE_CHARS = 30_000
-_MAX_TOTAL_ATTACHMENT_CHARS = 60_000
+_MAX_PER_FILE_CHARS = 12_000
+_MAX_TOTAL_ATTACHMENT_CHARS = 24_000
 
 
 async def _build_message_with_attachments(task: str, attachments: list[dict]) -> str:

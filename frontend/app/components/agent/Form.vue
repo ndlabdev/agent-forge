@@ -79,12 +79,7 @@ const toolItems = computed(() => {
       name="system_prompt"
       required
     >
-      <UTextarea
-        v-model="form.system_prompt"
-        placeholder="You are a helpful assistant that..."
-        :rows="6"
-        class="w-full text-sm"
-      />
+      <AgentSystemPromptEditor v-model="form.system_prompt" />
     </UFormField>
 
     <UFormField

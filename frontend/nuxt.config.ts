@@ -5,7 +5,8 @@ export default defineNuxtConfig({
     '@peterbud/nuxt-query',
     '@vueuse/nuxt',
     '@nuxt/eslint',
-    'nuxt-charts'
+    'nuxt-charts',
+    '@nuxtjs/mdc'
   ],
 
   ssr: false,
