@@ -28,85 +28,96 @@ function toolLabel(name: string): string {
     <div
       v-for="(step, idx) in steps"
       :key="step.step"
-      class="relative pl-7"
+      class="relative pl-6 sm:pl-7"
       :class="idx < steps.length - 1 ? 'pb-4' : ''"
     >
       <!-- Vertical line -->
       <span
         v-if="idx < steps.length - 1"
-        class="absolute left-2.25 top-5 bottom-0 w-px bg-gray-200 dark:bg-gray-700"
+        class="absolute left-2 sm:left-2.25 top-5 bottom-0 w-px bg-gray-200 dark:bg-gray-700"
       />
 
       <!-- Dot -->
-      <span class="absolute left-0 top-1 flex items-center justify-center w-4.75 h-4.75 rounded-full bg-white dark:bg-gray-900 ring-2 ring-gray-200 dark:ring-gray-700">
-        <span class="w-2 h-2 rounded-full bg-indigo-500" />
+      <span class="absolute left-0 top-1 flex items-center justify-center w-4 h-4 sm:w-4.75 sm:h-4.75 rounded-full bg-white dark:bg-gray-900 ring-2 ring-gray-200 dark:ring-gray-700">
+        <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-indigo-500" />
       </span>
 
       <!-- Step header -->
-      <UButton
-        variant="ghost"
-        color="neutral"
-        class="flex items-center gap-2 min-h-4.75 w-full text-left group px-0! py-0!"
+      <button
+        class="w-full text-left min-h-4.75 rounded-md hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors -ml-1 pl-1"
         @click="toggle(step.step)"
       >
-        <UIcon
-          name="i-lucide-cpu"
-          class="w-3.5 h-3.5 text-indigo-500 shrink-0"
-        />
-        <span class="text-sm font-medium">
-          Step {{ step.step }}
-        </span>
-        <span class="text-xs text-muted">
-          · {{ modelLabels[step.model] ?? step.model }}
-        </span>
-        <span class="text-xs text-muted">
-          · {{ (step.tokens ?? 0).toLocaleString() }} tokens
-        </span>
-        <span
-          v-if="step.latency_ms"
-          class="text-xs text-muted"
-        >
-          · {{ formatDuration(step.latency_ms) }}
-        </span>
-        <span
-          v-if="step.cost"
-          class="text-xs text-muted"
-        >
-          · {{ formatCost(step.cost) }}
-        </span>
-
-        <!-- Tool badges -->
-        <span
-          v-for="tc in step.tool_calls"
-          :key="tc.id"
-          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium"
-          :class="tc.is_error
-            ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
-            : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
-        >
+        <!-- Row 1: Step label + chevron -->
+        <div class="flex items-center gap-1.5 sm:gap-2">
           <UIcon
-            name="i-lucide-wrench"
-            class="w-2.5 h-2.5"
+            name="i-lucide-cpu"
+            class="w-3.5 h-3.5 text-indigo-500 shrink-0"
           />
-          {{ toolLabel(tc.name) }}
-        </span>
+          <span class="text-sm font-medium whitespace-nowrap">
+            Step {{ step.step }}
+          </span>
+          <span class="text-xs text-muted truncate hidden sm:inline">
+            · {{ modelLabels[step.model] ?? step.model }}
+          </span>
+          <span class="text-xs text-muted whitespace-nowrap hidden sm:inline">
+            · {{ (step.tokens ?? 0).toLocaleString() }} tokens
+          </span>
+          <span
+            v-if="step.latency_ms"
+            class="text-xs text-muted whitespace-nowrap hidden md:inline"
+          >
+            · {{ formatDuration(step.latency_ms) }}
+          </span>
+          <span
+            v-if="step.cost"
+            class="text-xs text-muted whitespace-nowrap hidden md:inline"
+          >
+            · {{ formatCost(step.cost) }}
+          </span>
 
-        <UIcon
-          name="i-lucide-chevron-down"
-          class="w-3.5 h-3.5 text-muted ml-auto shrink-0 transition-transform"
-          :class="{ 'rotate-180': isExpanded(step.step) }"
-        />
-      </UButton>
+          <UIcon
+            name="i-lucide-chevron-down"
+            class="w-3.5 h-3.5 text-muted ml-auto shrink-0 transition-transform"
+            :class="{ 'rotate-180': isExpanded(step.step) }"
+          />
+        </div>
+
+        <!-- Row 2: Mobile meta + tool badges -->
+        <div class="flex items-center gap-1.5 flex-wrap mt-1">
+          <!-- Mobile-only meta -->
+          <span class="text-[11px] text-muted sm:hidden">
+            {{ modelLabels[step.model] ?? step.model }}
+            · {{ (step.tokens ?? 0).toLocaleString() }} tok
+            <template v-if="step.latency_ms"> · {{ formatDuration(step.latency_ms) }}</template>
+          </span>
+
+          <!-- Tool badges (all screens) -->
+          <span
+            v-for="tc in step.tool_calls"
+            :key="tc.id"
+            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium"
+            :class="tc.is_error
+              ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
+              : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
+          >
+            <UIcon
+              name="i-lucide-wrench"
+              class="w-2.5 h-2.5"
+            />
+            {{ toolLabel(tc.name) }}
+          </span>
+        </div>
+      </button>
 
       <!-- Expanded content -->
       <div
         v-if="isExpanded(step.step)"
-        class="mt-2 space-y-3"
+        class="mt-2 space-y-3 min-w-0"
       >
         <!-- Step metrics -->
         <div
           v-if="step.input_tokens || step.output_tokens || step.latency_ms || step.cost"
-          class="flex items-center gap-3 flex-wrap"
+          class="flex items-center gap-2 sm:gap-3 flex-wrap"
         >
           <span
             v-if="step.input_tokens"
@@ -183,7 +194,7 @@ function toolLabel(name: string): string {
         <!-- Output -->
         <div
           v-if="step.output"
-          class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-3"
+          class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 p-3 min-w-0"
         >
           <p class="text-xs font-medium text-muted mb-1">
             Output
@@ -197,7 +208,7 @@ function toolLabel(name: string): string {
         <div
           v-for="tc in step.tool_calls"
           :key="tc.id"
-          class="rounded-lg border p-3"
+          class="rounded-lg border p-3 min-w-0"
           :class="tc.is_error
             ? 'border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-950/20'
             : 'border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50'"
@@ -228,7 +239,7 @@ function toolLabel(name: string): string {
             <p class="text-[11px] font-medium text-muted mb-1">
               Input
             </p>
-            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto">{{ JSON.stringify(tc.input, null, 2) }}</pre>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-break-word">{{ JSON.stringify(tc.input, null, 2) }}</pre>
           </div>
 
           <!-- Result -->
@@ -236,7 +247,7 @@ function toolLabel(name: string): string {
             <p class="text-[11px] font-medium text-muted mb-1">
               Result
             </p>
-            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-h-40">{{ tc.result }}</pre>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-break-word max-h-40">{{ tc.result }}</pre>
           </div>
         </div>
       </div>

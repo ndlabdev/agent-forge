@@ -2,9 +2,7 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
-
-from app.tools._ssrf import check_ssrf
+from app.tools._ssrf import check_ssrf, safe_async_client
 from app.tools.base import Tool
 
 _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
@@ -63,16 +61,12 @@ class HttpRequestTool(Tool):
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
         resolved_ip = await check_ssrf(url)
 
-        # Connect to the pre-resolved IP to prevent DNS rebinding attacks.
-        # Replace hostname with resolved IP in URL and set Host header explicitly.
-        safe_url = parsed._replace(netloc=f"{resolved_ip}:{parsed.port}" if parsed.port else resolved_ip).geturl()
         req_headers = dict(headers or {})
-        req_headers.setdefault("Host", parsed.hostname)
 
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
+        async with safe_async_client(resolved_ip, timeout=_REQUEST_TIMEOUT) as client:
             resp = await client.request(
                 method=method,
-                url=safe_url,
+                url=url,
                 headers=req_headers,
                 json=body,
                 params=params,

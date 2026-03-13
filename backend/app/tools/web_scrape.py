@@ -1,10 +1,9 @@
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
 from bs4 import BeautifulSoup
 
-from app.tools._ssrf import check_ssrf
+from app.tools._ssrf import check_ssrf, safe_async_client
 from app.tools.base import Tool
 
 # Tags that never contain useful readable content
@@ -34,21 +33,15 @@ class WebScrapeTool(Tool):
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
         resolved_ip = await check_ssrf(url)
 
-        # Connect to resolved IP to prevent SSRF via DNS rebinding / redirect
-        safe_url = parsed._replace(
-            netloc=f"{resolved_ip}:{parsed.port}" if parsed.port else resolved_ip
-        ).geturl()
-
         headers = {
-            "Host": parsed.hostname,
             "User-Agent": "Mozilla/5.0 (compatible; AgentForge/1.0; +https://agentforge.dev)",
             "Accept": "text/html,application/xhtml+xml",
             "Accept-Language": "en-US,en;q=0.9",
         }
 
-        async with httpx.AsyncClient(timeout=_FETCH_TIMEOUT, follow_redirects=False) as client:
+        async with safe_async_client(resolved_ip, timeout=_FETCH_TIMEOUT) as client:
             # Stream response to enforce size limit before buffering
-            async with client.stream("GET", safe_url, headers=headers) as resp:
+            async with client.stream("GET", url, headers=headers) as resp:
                 # Inform LLM about redirects (not followed for SSRF safety)
                 if 300 <= resp.status_code < 400:
                     location = resp.headers.get("location", "unknown")
