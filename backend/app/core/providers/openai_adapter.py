@@ -27,6 +27,8 @@ def _get_client() -> openai.AsyncOpenAI:
     if _client is None:
         with _client_lock:
             if _client is None:
+                if not settings.OPENAI_API_KEY:
+                    raise ValueError("OPENAI_API_KEY is not configured")
                 _client = openai.AsyncOpenAI(
                     api_key=settings.OPENAI_API_KEY, timeout=_LLM_TIMEOUT,
                 )
@@ -234,8 +236,7 @@ class OpenAIAdapter(ProviderAdapter):
 
         # Streaming path: raw_response is None, build from LLMResponse fields
         if response.raw_response is None:
-            if response.text:
-                msg["content"] = response.text
+            msg["content"] = response.text if response.text else None
             if response.tool_calls:
                 msg["tool_calls"] = [
                     {
@@ -252,8 +253,7 @@ class OpenAIAdapter(ProviderAdapter):
 
         # Non-streaming path: use raw SDK response
         choice = response.raw_response.choices[0]
-        if choice.message.content:
-            msg["content"] = choice.message.content
+        msg["content"] = choice.message.content
         if choice.message.tool_calls:
             msg["tool_calls"] = [
                 {

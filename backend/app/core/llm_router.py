@@ -132,6 +132,15 @@ def get_credit_cost(model: str, db_models: dict[str, _ModelInfo] | None = None) 
     return 1
 
 
+def get_max_output_tokens(model: str, db_models: dict[str, _ModelInfo] | None = None) -> int:
+    """Return max output tokens for a model from DB config."""
+    if db_models and model in db_models:
+        return db_models[model].max_output_tokens
+    if model in _cache.models:
+        return _cache.models[model].max_output_tokens
+    return 4096
+
+
 def get_concurrent_limit(tier: str) -> int:
     """Return max concurrent runs for a tier."""
     return TIER_CONCURRENT_LIMITS.get(tier, 3)

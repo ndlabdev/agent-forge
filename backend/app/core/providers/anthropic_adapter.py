@@ -23,6 +23,8 @@ def _get_client() -> anthropic.AsyncAnthropic:
     if _client is None:
         with _client_lock:
             if _client is None:
+                if not settings.ANTHROPIC_API_KEY:
+                    raise ValueError("ANTHROPIC_API_KEY is not configured")
                 _client = anthropic.AsyncAnthropic(
                     api_key=settings.ANTHROPIC_API_KEY, timeout=_LLM_TIMEOUT,
                 )

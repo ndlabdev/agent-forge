@@ -136,6 +136,7 @@ async def _call_with_streaming(
     api_key: str | None,
     emit: Callable[[str, dict], Awaitable[None]] | None,
     step_num: int,
+    max_tokens: int = 4096,
 ) -> LLMResponse:
     """Call LLM with streaming if emit is available, otherwise fallback to regular call."""
     if emit:
@@ -145,6 +146,7 @@ async def _call_with_streaming(
             system_prompt=system_prompt,
             messages=messages,
             tools=tools,
+            max_tokens=max_tokens,
             api_key=api_key,
             response_holder=holder,
         ):
@@ -157,6 +159,7 @@ async def _call_with_streaming(
         system_prompt=system_prompt,
         messages=messages,
         tools=tools,
+        max_tokens=max_tokens,
         api_key=api_key,
     )
 
@@ -246,6 +249,7 @@ class AgentEngine:
                     api_key=user_api_key,
                     emit=_emit if emit else None,
                     step_num=step_num,
+                    max_tokens=llm_router.get_max_output_tokens(model),
                 )
                 latency_ms = round((time.monotonic() - t0) * 1000)
 
