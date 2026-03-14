@@ -32,6 +32,7 @@ export interface RunAttachment {
   filename: string
   content_type: string
   size: number
+  source: 'upload' | 'tool'
 }
 
 export interface RunOut {

@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,17 @@ logger = logging.getLogger(__name__)
 MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
+
+
+@dataclass(frozen=True, slots=True)
+class EngineResult:
+    """Structured return value from AgentEngine.run()."""
+    result: str
+    steps: list[dict[str, Any]]
+    total_tokens: int
+    total_cost: float
+    model_used: str
+    attachments: list[dict[str, Any]] = field(default_factory=list)
 
 # ── Token optimization constants ─────────────────────────────
 _CHARS_PER_TOKEN = 4  # conservative estimate for token counting
@@ -173,16 +185,17 @@ class AgentEngine:
         db: AsyncSession,
         emit: Callable[[str, dict], Awaitable[None]] | None = None,
         user_api_key: str | None = None,
-    ) -> tuple[str, list[dict[str, Any]], int, float, str]:
+    ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
-        Returns: (result, steps, total_tokens, total_cost, model_used)
         Raises: TimeoutError, RuntimeError
         """
         model = llm_router.select_model(user_tier, agent.model_preference, run.task)
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
         tools = await get_tools_async(agent.tools or [])
+        for t in tools:
+            t.set_run_context(run.id, run.user_id)
         tool_map = {t.name: t for t in tools}
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
 
@@ -215,6 +228,7 @@ class AgentEngine:
 
         messages: list[dict] = [{"role": "user", "content": user_content}]
         steps: list[dict[str, Any]] = []
+        generated_attachments: list[dict[str, Any]] = []
         total_tokens = 0
         total_cost = 0.0
         tool_call_count = 0
@@ -310,6 +324,12 @@ class AgentEngine:
                             result_content = result.content
                             is_error = result.is_error
 
+                            # Collect generated file attachments
+                            if not is_error:
+                                att = result.metadata.get("attachment")
+                                if att:
+                                    generated_attachments.append(att)
+
                         await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
                         step_record["tool_calls"].append({
@@ -360,7 +380,14 @@ class AgentEngine:
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS
         )
-        return result_text, result_steps, tokens, cost, model
+        return EngineResult(
+            result=result_text,
+            steps=result_steps,
+            total_tokens=tokens,
+            total_cost=cost,
+            model_used=model,
+            attachments=generated_attachments,
+        )
 
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}

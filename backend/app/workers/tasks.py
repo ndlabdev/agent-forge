@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 
 from app.config import get_settings
 from app.core import memory
-from app.core.engine import AgentEngine, TIMEOUT_SECONDS
+from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
@@ -201,11 +201,18 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         await emit("status_change", {"status": "running"})
         logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
 
+        # Remember user-uploaded file paths for cleanup after engine finishes.
+        # Tool-generated files are added during execution and must persist.
+        user_upload_paths = [
+            a.get("storage_path") for a in (run.attachments or [])
+            if a.get("storage_path")
+        ]
+
         # Execute engine
         start_ms = _now_ms()
         try:
             engine = AgentEngine()
-            result_text, steps, total_tokens, total_cost, model_used = await engine.run(
+            engine_result = await engine.run(
                 agent=agent,
                 run=run,
                 user_tier=effective_tier,
@@ -216,30 +223,35 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
             credits_used = 0 if user_api_key else credit_cost
 
+            # Merge tool-generated file attachments with user-uploaded ones
+            if engine_result.attachments:
+                existing = run.attachments or []
+                run.attachments = existing + engine_result.attachments
+
             run.status = RunStatus.SUCCESS
-            run.result = result_text
-            run.steps = steps
-            run.total_tokens = total_tokens
-            run.total_cost = total_cost
+            run.result = engine_result.result
+            run.steps = engine_result.steps
+            run.total_tokens = engine_result.total_tokens
+            run.total_cost = engine_result.total_cost
             run.credits_used = credits_used
-            run.model_used = model_used
+            run.model_used = engine_result.model_used
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
 
             await _update_agent_stats(db, agent.id, success=True)
 
             # Store run as long-term memory (ChromaDB + PostgreSQL audit)
-            embedding_id = await memory.store(agent.id, run.id, run.task, result_text)
+            embedding_id = await memory.store(agent.id, run.id, run.task, engine_result.result)
             db.add(AgentMemory(
                 agent_id=agent.id,
                 run_id=run.id,
-                content=f"Task: {run.task[:300]}\n\nResult: {result_text[:500]}",
+                content=f"Task: {run.task[:300]}\n\nResult: {engine_result.result[:500]}",
                 memory_type="run",
                 embedding_id=embedding_id,
             ))
 
-            await emit("done", {"status": "success", "result": result_text})
-            logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, total_tokens, total_cost, run.duration_ms)
+            await emit("done", {"status": "success", "result": engine_result.result})
+            logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, engine_result.total_tokens, engine_result.total_cost, run.duration_ms)
 
         except TimeoutError:
             run.status = RunStatus.TIMEOUT
@@ -263,9 +275,10 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
         await db.commit()
 
-        # Clean up uploaded files — content already injected into prompt
-        if run.attachments:
-            await asyncio.to_thread(_cleanup_run_files, run.user_id, run.id)
+        # Clean up user-uploaded files (content already injected into prompt).
+        # Tool-generated files must persist for user download.
+        if user_upload_paths:
+            await asyncio.to_thread(_cleanup_specific_files, user_upload_paths)
 
         # Send notification (decoupled — never fails the run)
         await _send_run_notification(db, run, agent, user)
@@ -312,6 +325,20 @@ def _cleanup_run_files(user_id: str, run_id: str) -> None:
         logger.info("cleanup_files run=%s", run_id)
     except Exception:
         logger.warning("cleanup_files_failed run=%s", run_id, exc_info=True)
+
+
+def _cleanup_specific_files(storage_paths: list[str]) -> None:
+    """Delete specific files by their relative storage paths."""
+    from app.utils.storage import resolve_path
+
+    for rel_path in storage_paths:
+        try:
+            full_path = resolve_path(rel_path)
+            full_path.unlink()
+        except FileNotFoundError:
+            pass
+        except Exception:
+            logger.warning("cleanup_file_failed path=%s", rel_path, exc_info=True)
 
 
 _SAFE_ERROR_PREFIXES = [

@@ -20,6 +20,7 @@ class RunAttachment(BaseModel):
     filename: str
     content_type: str
     size: int
+    source: str = "upload"
 
 
 class RunOut(BaseModel):

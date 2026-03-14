@@ -19,18 +19,30 @@ class Tool(ABC):
     description: str
     input_schema: dict
 
+    # Run context — set by engine before execution
+    _run_id: str | None = None
+    _user_id: str | None = None
+
+    def set_run_context(self, run_id: str, user_id: str) -> None:
+        self._run_id = run_id
+        self._user_id = user_id
+
     async def execute(self, **kwargs: Any) -> ToolResult:
         """Run tool with timeout + output size limit. Never raises."""
         try:
-            result = await asyncio.wait_for(self._run(**kwargs), timeout=TOOL_TIMEOUT_SECONDS)
+            raw = await asyncio.wait_for(self._run(**kwargs), timeout=TOOL_TIMEOUT_SECONDS)
 
-            # Truncate oversized output
-            encoded = result.encode("utf-8")
+            # Tools may return a full ToolResult (with metadata) or a plain string
+            if isinstance(raw, ToolResult):
+                return raw
+
+            # Truncate oversized string output
+            encoded = raw.encode("utf-8")
             if len(encoded) > MAX_OUTPUT_BYTES:
-                result = encoded[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore")
-                result += f"\n\n[output truncated — exceeded {MAX_OUTPUT_BYTES // 1024}KB limit]"
+                raw = encoded[:MAX_OUTPUT_BYTES].decode("utf-8", errors="ignore")
+                raw += f"\n\n[output truncated — exceeded {MAX_OUTPUT_BYTES // 1024}KB limit]"
 
-            return ToolResult(content=result)
+            return ToolResult(content=raw)
 
         except TimeoutError:
             return ToolResult(
@@ -41,7 +53,7 @@ class Tool(ABC):
             return ToolResult(content=f"Tool '{self.name}' error: {exc!s}"[:500], is_error=True)
 
     @abstractmethod
-    async def _run(self, **kwargs: Any) -> str:
+    async def _run(self, **kwargs: Any) -> str | ToolResult:
         pass
 
     def to_anthropic_schema(self) -> dict:

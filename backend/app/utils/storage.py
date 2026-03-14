@@ -104,6 +104,7 @@ async def save_upload(
         "content_type": content_type,
         "size": total_size,
         "storage_path": relative_path,
+        "source": "upload",
     }
 
 
