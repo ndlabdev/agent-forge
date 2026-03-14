@@ -15,10 +15,7 @@ _MAX_OPERATIONS_PER_RUN = 10
 
 class GoogleSheetsTool(Tool):
     name = "google_sheets"
-    description = (
-        "Read from or write to a Google Spreadsheet. "
-        "Requires a service account JSON key and the spreadsheet ID."
-    )
+    description = "Read or write Google Sheets. Requires service account key."
     input_schema = {
         "type": "object",
         "properties": {
@@ -28,19 +25,18 @@ class GoogleSheetsTool(Tool):
             },
             "spreadsheet_id": {
                 "type": "string",
-                "description": "Spreadsheet ID from the URL",
             },
             "range": {
                 "type": "string",
-                "description": "Cell range in A1 notation",
+                "description": "A1 notation",
             },
             "service_account_key": {
                 "type": "string",
-                "description": "Service account JSON key as string",
+                "description": "JSON key string",
             },
             "values": {
                 "type": "array",
-                "description": "2D array for write operation",
+                "description": "2D array for write",
                 "items": {"type": "array", "items": {}},
             },
         },

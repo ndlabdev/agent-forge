@@ -14,23 +14,21 @@ _REQUEST_TIMEOUT = 15
 
 class SlackNotifyTool(Tool):
     name = "slack_notify"
-    description = "Send a message to a Slack channel via Incoming Webhook."
+    description = "Send Slack message via Incoming Webhook."
     input_schema = {
         "type": "object",
         "properties": {
             "webhook_url": {
                 "type": "string",
-                "description": "Slack Incoming Webhook URL",
             },
             "message": {
                 "type": "string",
                 "maxLength": _MAX_MESSAGE_LEN,
-                "description": "Message text (mrkdwn supported)",
             },
             "username": {
                 "type": "string",
                 "maxLength": 80,
-                "description": "Display name override",
+                "description": "Bot name override",
             },
         },
         "required": ["webhook_url", "message"],

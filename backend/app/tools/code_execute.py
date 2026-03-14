@@ -14,22 +14,17 @@ _ALLOWED_LANGUAGES = ("python", "javascript")
 
 class CodeExecuteTool(Tool):
     name = "code_execute"
-    description = (
-        "Execute Python or JavaScript code in a sandboxed environment. "
-        "Use for calculations, data processing, or generating outputs."
-    )
+    description = "Run Python or JavaScript in a sandbox."
     input_schema = {
         "type": "object",
         "properties": {
             "language": {
                 "type": "string",
                 "enum": list(_ALLOWED_LANGUAGES),
-                "description": "Programming language",
             },
             "code": {
                 "type": "string",
                 "maxLength": _MAX_CODE_LENGTH,
-                "description": "Source code to execute",
             },
         },
         "required": ["language", "code"],

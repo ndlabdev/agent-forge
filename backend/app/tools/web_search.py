@@ -10,20 +10,18 @@ MAX_RESULTS = 10
 
 class WebSearchTool(Tool):
     name = "web_search"
-    description = "Search the web for current information. Returns titles, URLs, and snippets."
+    description = "Search the web. Returns titles, URLs, and snippets."
     input_schema = {
         "type": "object",
         "properties": {
             "query": {
                 "type": "string",
-                "description": "Search query",
             },
             "max_results": {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": MAX_RESULTS,
                 "default": 5,
-                "description": "Number of results. Default: 5",
             },
         },
         "required": ["query"],

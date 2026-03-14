@@ -18,27 +18,24 @@ _FLAG_MAP = {
 
 class RegexTool(Tool):
     name = "regex_tool"
-    description = "Apply a regular expression pattern to text. Python re syntax."
+    description = "Apply regex to text. Python re syntax."
     input_schema = {
         "type": "object",
         "properties": {
             "pattern": {
                 "type": "string",
                 "maxLength": _MAX_PATTERN_LEN,
-                "description": "Regex pattern",
             },
             "text": {
                 "type": "string",
-                "description": "Text to search",
             },
             "operation": {
                 "type": "string",
                 "enum": ["findall", "search", "match", "sub"],
-                "description": "findall: all matches, search: first match, match: from start, sub: replace",
             },
             "replacement": {
                 "type": "string",
-                "description": "Replacement string for sub (supports \\1 backreferences)",
+                "description": "For sub",
             },
             "flags": {
                 "type": "array",

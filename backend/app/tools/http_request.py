@@ -19,10 +19,7 @@ _BLOCKED_HEADERS = {
 
 class HttpRequestTool(Tool):
     name = "http_request"
-    description = (
-        "Make an HTTP request to an external API. "
-        "For web pages, use web_scrape instead."
-    )
+    description = "HTTP request to an API. For web pages use web_scrape."
     input_schema = {
         "type": "object",
         "properties": {
@@ -32,19 +29,15 @@ class HttpRequestTool(Tool):
             },
             "url": {
                 "type": "string",
-                "description": "Full URL",
             },
             "headers": {
                 "type": "object",
-                "description": "Request headers",
             },
             "body": {
                 "type": "object",
-                "description": "JSON request body",
             },
             "params": {
                 "type": "object",
-                "description": "URL query parameters",
             },
         },
         "required": ["method", "url"],

@@ -8,33 +8,26 @@ _MAX_INPUT_BYTES = 200_000  # 200KB
 
 class JsonTransformTool(Tool):
     name = "json_transform"
-    description = (
-        "Parse and transform JSON data. "
-        "Extract values by dot-path, filter arrays, list keys, or pretty-print."
-    )
+    description = "Transform JSON: extract by path, filter arrays, list keys, or format."
     input_schema = {
         "type": "object",
         "properties": {
             "data": {
                 "type": "string",
-                "description": "JSON string to process",
             },
             "operation": {
                 "type": "string",
                 "enum": ["extract", "filter", "keys", "pretty"],
-                "description": "extract: get value by path, filter: match array items, keys: list keys, pretty: format",
             },
             "path": {
                 "type": "string",
-                "description": "Dot-notation path (extract)",
+                "description": "Dot-path for extract",
             },
             "filter_key": {
                 "type": "string",
-                "description": "Field name to match (filter)",
             },
             "filter_value": {
                 "type": "string",
-                "description": "Value to match (filter)",
             },
         },
         "required": ["data", "operation"],

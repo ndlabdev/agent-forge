@@ -21,7 +21,6 @@ def upgrade() -> None:
         "idx_credit_transactions_user_created",
         "credit_transactions",
         ["user_id", "created_at"],
-        postgresql_concurrently=True,
     )
 
     # Add model_used index for runs filter queries
@@ -29,7 +28,6 @@ def upgrade() -> None:
         "idx_runs_model_used",
         "runs",
         ["model_used"],
-        postgresql_concurrently=True,
     )
 
     # Add model_preference index for agent filter queries
@@ -37,7 +35,6 @@ def upgrade() -> None:
         "idx_agents_model_preference",
         "agents",
         ["model_preference"],
-        postgresql_concurrently=True,
     )
 
     # Replace single agent_id webhook index with composite (agent_id, user_id)
@@ -46,7 +43,6 @@ def upgrade() -> None:
         "idx_webhooks_agent_user",
         "agent_webhooks",
         ["agent_id", "user_id"],
-        postgresql_concurrently=True,
     )
 
     # Replace single workflow_id index with composite (workflow_id, created_at)
@@ -55,7 +51,6 @@ def upgrade() -> None:
         "idx_workflow_runs_workflow_created",
         "workflow_runs",
         ["workflow_id", "created_at"],
-        postgresql_concurrently=True,
     )
 
 

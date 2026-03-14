@@ -18,24 +18,22 @@ _EMAIL_RE = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
 
 class EmailSendTool(Tool):
     name = "email_send"
-    description = "Send an email via Resend API. Requires RESEND_API_KEY."
+    description = "Send email via Resend. Requires RESEND_API_KEY."
     input_schema = {
         "type": "object",
         "properties": {
             "to": {
                 "type": "string",
                 "format": "email",
-                "description": "Recipient email address",
             },
             "subject": {
                 "type": "string",
                 "maxLength": 200,
-                "description": "Email subject line",
             },
             "body": {
                 "type": "string",
                 "maxLength": 50000,
-                "description": "Email body, plain text or HTML",
+                "description": "Plain text or HTML",
             },
         },
         "required": ["to", "subject", "body"],

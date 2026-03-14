@@ -12,10 +12,7 @@ _MAX_OPERATIONS_PER_RUN = 15
 
 class GitHubTool(Tool):
     name = "github"
-    description = (
-        "Interact with GitHub repositories. "
-        "Requires a personal access token for private repos or write operations."
-    )
+    description = "GitHub API: repos, issues, PRs, files, code search. Token needed for private repos."
     input_schema = {
         "type": "object",
         "properties": {
@@ -33,40 +30,31 @@ class GitHubTool(Tool):
             },
             "owner": {
                 "type": "string",
-                "description": "Repository owner",
             },
             "repo": {
                 "type": "string",
-                "description": "Repository name",
             },
             "token": {
                 "type": "string",
-                "description": "GitHub personal access token",
             },
             "title": {
                 "type": "string",
-                "description": "Issue title (create_issue)",
             },
             "body": {
                 "type": "string",
-                "description": "Body text in markdown (create_issue, create_comment)",
             },
             "path": {
                 "type": "string",
-                "description": "File path (get_file)",
             },
             "query": {
                 "type": "string",
-                "description": "Search query (search_code)",
             },
             "issue_number": {
                 "type": "integer",
-                "description": "Issue/PR number (create_comment)",
             },
             "state": {
                 "type": "string",
                 "enum": ["open", "closed", "all"],
-                "description": "State filter. Default: open",
             },
         },
         "required": ["operation", "owner", "repo"],
