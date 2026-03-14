@@ -1,0 +1,108 @@
+<script setup lang="ts">
+import type { RunOut } from '~/types/run'
+
+const props = defineProps<{
+  run: RunOut
+}>()
+
+const { modelLabels } = useAIModelMaps()
+
+const modelLabel = computed(() => {
+  if (!props.run.model_used) return null
+  return modelLabels.value[props.run.model_used] ?? props.run.model_used
+})
+
+const metaItems = computed(() => {
+  const items = []
+  if (props.run.model_used) {
+    items.push({ icon: 'i-lucide-cpu', label: modelLabel.value })
+  }
+  if (props.run.duration_ms) {
+    items.push({ icon: 'i-lucide-timer', label: formatDuration(props.run.duration_ms) })
+  }
+  if (props.run.total_tokens) {
+    items.push({ icon: 'i-lucide-hash', label: `${props.run.total_tokens.toLocaleString()} tokens` })
+  }
+  if (props.run.total_cost) {
+    items.push({ icon: 'i-lucide-dollar-sign', label: formatCost(props.run.total_cost) })
+  }
+  if (props.run.credits_used != null) {
+    items.push({ icon: 'i-lucide-coins', label: formatCredits(props.run.credits_used) })
+  }
+  return items
+})
+</script>
+
+<template>
+  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">
+    <div class="flex items-start justify-between gap-4">
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center gap-3 mb-2">
+          <NuxtLink
+            v-if="run.agent_name"
+            :to="`/agents/${run.agent_id}`"
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-primary-50 dark:bg-primary-950 text-primary-600 dark:text-primary-400 text-xs font-medium hover:bg-primary-100 dark:hover:bg-primary-900 transition-colors"
+          >
+            <UIcon
+              name="i-lucide-bot"
+              class="w-3 h-3"
+            />
+            {{ run.agent_name }}
+          </NuxtLink>
+          <span
+            v-else
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-gray-100 dark:bg-gray-800 text-xs text-muted"
+          >
+            <UIcon
+              name="i-lucide-bot-off"
+              class="w-3 h-3"
+            />
+            Deleted agent
+          </span>
+          <NuxtLink
+            v-if="run.workflow_run_id"
+            :to="`/workflows/runs/${run.workflow_run_id}`"
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950 text-violet-600 dark:text-violet-400 text-xs font-medium hover:bg-violet-100 dark:hover:bg-violet-900 transition-colors"
+          >
+            <UIcon
+              name="i-lucide-git-branch"
+              class="w-3 h-3"
+            />
+            Workflow Run
+          </NuxtLink>
+        </div>
+
+        <h1 class="text-lg font-semibold leading-snug">
+          {{ run.task }}
+        </h1>
+
+        <p class="text-xs text-muted mt-2">
+          {{ formatDateTime(run.created_at) }}
+        </p>
+      </div>
+
+      <RunStatusBadge
+        :status="run.status"
+        class="shrink-0"
+      />
+    </div>
+
+    <!-- Meta pills -->
+    <div
+      v-if="metaItems.length"
+      class="flex items-center gap-3 flex-wrap mt-4 pt-4 border-t border-gray-100 dark:border-gray-800"
+    >
+      <div
+        v-for="item in metaItems"
+        :key="item.icon"
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs text-muted"
+      >
+        <UIcon
+          :name="item.icon"
+          class="w-3.5 h-3.5"
+        />
+        {{ item.label }}
+      </div>
+    </div>
+  </div>
+</template>

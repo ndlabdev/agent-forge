@@ -1,0 +1,146 @@
+"""Unified LLM provider error classification.
+
+Maps provider-specific exceptions (OpenAI, Anthropic, Google) to user-friendly
+messages with consistent status codes. Keeps internal details out of user-facing
+error messages while providing actionable information.
+"""
+
+from __future__ import annotations
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def classify_llm_error(exc: Exception) -> str:
+    """Convert a provider exception into a user-friendly error message.
+
+    Checks exception class hierarchy and status codes from all three providers
+    (OpenAI, Anthropic, Google) to produce a clear, actionable message.
+    """
+    exc_type = type(exc).__name__
+    exc_module = type(exc).__module__ or ""
+    status_code = _extract_status_code(exc)
+
+    # ── Status-code based classification (works across all providers) ──
+    if status_code:
+        msg = _STATUS_CODE_MESSAGES.get(status_code)
+        if msg:
+            return msg
+
+    # ── Exception-class based classification ──────────────────────────
+    # Anthropic SDK
+    if "anthropic" in exc_module:
+        return _classify_anthropic(exc, exc_type, status_code)
+
+    # OpenAI SDK
+    if "openai" in exc_module:
+        return _classify_openai(exc, exc_type, status_code)
+
+    # Google GenAI SDK
+    if "google" in exc_module:
+        return _classify_google(exc, exc_type, status_code)
+
+    # ── Fallback: keyword matching on error message ───────────────────
+    raw = str(exc).lower()
+    for keyword, message in _KEYWORD_FALLBACKS:
+        if keyword in raw:
+            return message
+
+    return ""
+
+
+def _extract_status_code(exc: Exception) -> int | None:
+    """Extract HTTP status code from provider exception."""
+    # Anthropic & OpenAI: .status_code attribute
+    if hasattr(exc, "status_code"):
+        return getattr(exc, "status_code", None)
+    # Google: .code attribute
+    if hasattr(exc, "code"):
+        return getattr(exc, "code", None)
+    return None
+
+
+# ── Status code → user message ────────────────────────────────────────
+
+_STATUS_CODE_MESSAGES: dict[int, str] = {
+    400: "The AI provider rejected the request. This may be due to invalid input or unsupported parameters.",
+    401: "AI provider authentication failed. Please check your API key.",
+    403: "AI provider access denied. Your API key may lack the required permissions.",
+    404: "The requested AI model was not found. Please try a different model.",
+    408: "Request to AI provider timed out. Please try again.",
+    429: "AI provider rate limit exceeded. Please wait a moment and try again.",
+    500: "AI provider internal error. Please try again.",
+    502: "AI provider is temporarily unavailable. Please try again.",
+    503: "AI provider is overloaded. Please try again later.",
+    529: "AI provider is overloaded. Please try again later.",
+}
+
+
+# ── Provider-specific classifiers ─────────────────────────────────────
+
+def _classify_anthropic(exc: Exception, exc_type: str, status_code: int | None) -> str:
+    type_map = {
+        "RateLimitError": "Anthropic rate limit exceeded. Please wait a moment and try again.",
+        "AuthenticationError": "Anthropic authentication failed. Please check your API key.",
+        "PermissionDeniedError": "Anthropic access denied. Your API key may lack permissions.",
+        "BadRequestError": "Anthropic rejected the request. The input may be too long or contain unsupported content.",
+        "APIConnectionError": "Could not connect to Anthropic. Please check your network and try again.",
+        "APITimeoutError": "Request to Anthropic timed out. Please try again.",
+        "InternalServerError": "Anthropic internal error. Please try again.",
+        "APIStatusError": f"Anthropic API error (HTTP {status_code}). Please try again.",
+    }
+    return type_map.get(exc_type, f"Anthropic error: {exc_type}. Please try again.")
+
+
+def _classify_openai(exc: Exception, exc_type: str, status_code: int | None) -> str:
+    type_map = {
+        "RateLimitError": "OpenAI rate limit exceeded. Please wait a moment and try again.",
+        "AuthenticationError": "OpenAI authentication failed. Please check your API key.",
+        "PermissionDeniedError": "OpenAI access denied. Your API key may lack permissions.",
+        "BadRequestError": "OpenAI rejected the request. The input may be too long or contain unsupported content.",
+        "APIConnectionError": "Could not connect to OpenAI. Please check your network and try again.",
+        "APITimeoutError": "Request to OpenAI timed out. Please try again.",
+        "InternalServerError": "OpenAI internal error. Please try again.",
+        "NotFoundError": "The requested OpenAI model was not found. Please try a different model.",
+        "APIStatusError": f"OpenAI API error (HTTP {status_code}). Please try again.",
+    }
+    return type_map.get(exc_type, f"OpenAI error: {exc_type}. Please try again.")
+
+
+def _classify_google(exc: Exception, exc_type: str, status_code: int | None) -> str:
+    # Google genai uses ClientError / ServerError with .code
+    raw = str(exc).lower()
+
+    if status_code == 429 or "resource_exhausted" in raw:
+        return "Google AI rate limit or quota exceeded. Please wait a moment and try again."
+    if status_code == 401 or "unauthenticated" in raw:
+        return "Google AI authentication failed. Please check your API key."
+    if status_code == 403 or "permission_denied" in raw:
+        return "Google AI access denied. Your API key may lack permissions."
+    if status_code == 400 or "invalid_argument" in raw:
+        return "Google AI rejected the request. The input may be too long or contain unsupported content."
+    if status_code == 404 or "not_found" in raw:
+        return "The requested Google AI model was not found. Please try a different model."
+    if "safety" in raw:
+        return "Google AI blocked the response due to safety filters. Try rephrasing your request."
+    if status_code and status_code >= 500:
+        return "Google AI internal error. Please try again."
+
+    return f"Google AI error (HTTP {status_code or '?'}). Please try again."
+
+
+# ── Keyword fallbacks (for errors that escape provider classification) ─
+
+_KEYWORD_FALLBACKS: list[tuple[str, str]] = [
+    ("rate limit", "AI provider rate limit exceeded. Please wait a moment and try again."),
+    ("quota", "AI provider quota exceeded. Please check your plan or try again later."),
+    ("safety", "The AI model declined to respond due to content safety filters."),
+    ("content filter", "The AI model blocked the response. Try rephrasing your request."),
+    ("context length", "Input too long for this AI model. Try a shorter prompt or fewer attachments."),
+    ("token limit", "Input exceeds the model's token limit. Try a shorter prompt."),
+    ("cannot resolve hostname", "Could not resolve the provided URL. Please check the address."),
+    ("resolves to a private", "The URL points to an internal address and is blocked for security."),
+    ("timeout", "Request to AI provider timed out. Please try again."),
+    ("connection", "Could not connect to AI provider. Please try again."),
+]

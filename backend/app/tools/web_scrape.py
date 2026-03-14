@@ -3,7 +3,7 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
-from app.tools._ssrf import check_ssrf, safe_async_client
+from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
 from app.tools.base import Tool
 
 # Tags that never contain useful readable content
@@ -27,6 +27,7 @@ class WebScrapeTool(Tool):
     }
 
     async def _run(self, url: str, **kwargs: Any) -> str:
+        url = normalize_url(url)
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
@@ -38,7 +39,7 @@ class WebScrapeTool(Tool):
             "Accept-Language": "en-US,en;q=0.9",
         }
 
-        async with safe_async_client(resolved_ip, timeout=_FETCH_TIMEOUT) as client:
+        async with safe_async_client(timeout=_FETCH_TIMEOUT) as client:
             # Stream response to enforce size limit before buffering
             async with client.stream("GET", url, headers=headers) as resp:
                 # Inform LLM about redirects (not followed for SSRF safety)

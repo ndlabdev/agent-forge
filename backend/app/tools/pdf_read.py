@@ -41,7 +41,7 @@ class PdfReadTool(Tool):
         resolved_ip = await check_ssrf(url)
 
         # Download PDF with streaming size check
-        async with safe_async_client(resolved_ip, timeout=_REQUEST_TIMEOUT) as client:
+        async with safe_async_client(timeout=_REQUEST_TIMEOUT) as client:
             async with client.stream("GET", url) as resp:
                 if resp.status_code != 200:
                     return f"Error: failed to download PDF — HTTP {resp.status_code}"

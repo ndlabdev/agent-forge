@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import os
 import socket
 from urllib.parse import urlparse
 
-import httpcore
 import httpx
 
 
@@ -56,64 +56,32 @@ async def check_ssrf(url: str) -> str:
     raise ValueError(f"No valid addresses found for '{hostname}'")
 
 
-class _SSRFSafeBackend(httpcore.AsyncNetworkBackend):
-    """Network backend that validates resolved IPs before connecting.
+_SSL_CA_FILE = "/etc/ssl/certs/ca-certificates.crt"
+_SSL_VERIFY: str | bool = _SSL_CA_FILE if os.path.exists(_SSL_CA_FILE) else True
 
-    Prevents DNS rebinding attacks by checking the actual IP at connect time,
-    not just at pre-flight. Uses the system resolver but validates the result
-    before allowing the connection to proceed.
-    """
 
-    async def connect_tcp(
-        self, host: str, port: int, timeout: float | None = None, **kwargs,
-    ) -> httpcore.AsyncNetworkStream:
-        # Resolve the hostname at connect time
-        loop = asyncio.get_running_loop()
-        try:
-            infos = await loop.run_in_executor(
-                None, socket.getaddrinfo, host, port, 0, socket.SOCK_STREAM,
-            )
-        except socket.gaierror as exc:
-            raise httpcore.ConnectError(f"Cannot resolve '{host}': {exc}") from exc
-
-        for family, _type, _proto, _canonname, sockaddr in infos:
-            addr = sockaddr[0]
-            try:
-                ip = ipaddress.ip_address(addr)
-            except ValueError:
-                continue
-
-            if _is_private_ip(ip):
-                raise httpcore.ConnectError(
-                    f"Blocked: '{host}' resolves to a private/internal address ({ip})"
-                )
-
-            # Safe IP — connect directly to this address
-            backend = httpcore.AsyncNetworkBackend()
-            return await backend.connect_tcp(addr, port, timeout=timeout, **kwargs)
-
-        raise httpcore.ConnectError(f"No valid addresses for '{host}'")
+def normalize_url(url: str) -> str:
+    """Prepend https:// if no scheme is provided."""
+    if not url.startswith(("http://", "https://")):
+        return f"https://{url}"
+    return url
 
 
 def safe_async_client(
-    resolved_ip: str | None = None,
     *,
     timeout: float = 20,
 ) -> httpx.AsyncClient:
-    """Create an httpx.AsyncClient that prevents SSRF at the network layer.
+    """Create an httpx.AsyncClient safe for user-supplied URLs.
 
-    Uses a custom network backend that validates resolved IPs at connect time,
-    preventing DNS rebinding attacks. The original URL is preserved for correct
-    TLS/SNI certificate validation.
+    SSRF protection is enforced by the pre-flight check_ssrf() call which
+    validates that the hostname resolves to a public IP before any request
+    is made. This client disables redirects to prevent redirect-based SSRF.
 
-    Pre-flight check_ssrf() should still be called for early rejection, but
-    the network backend provides defense-in-depth at actual connection time.
+    Uses system CA certificates for SSL verification (certifi bundle may be
+    outdated in Docker images).
     """
-    transport = httpx.AsyncHTTPTransport(
-        network_backend=_SSRFSafeBackend(),
-    )
     return httpx.AsyncClient(
-        transport=transport,
         timeout=timeout,
         follow_redirects=False,
+        verify=_SSL_VERIFY,
     )

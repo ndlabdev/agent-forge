@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from app.config import get_settings
 from app.core import memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
+from app.core.providers.errors import classify_llm_error
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
@@ -265,7 +266,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         except Exception as exc:
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             # Sanitize error — don't leak internal details to user
-            user_message = _sanitize_error(str(exc))
+            user_message = _sanitize_error(exc)
             run.status = RunStatus.ERROR
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
@@ -345,14 +346,29 @@ _SAFE_ERROR_PREFIXES = [
     "Budget limit exceeded for this run",
     "Max steps",
     "Exceeded MAX_TOOL_CALLS",
+    "Gemini returned no candidates",
+    "Gemini returned empty content",
 ]
 
 
-def _sanitize_error(raw: str) -> str:
-    """Return a user-safe error message. Hide internal details."""
+def _sanitize_error(exc: Exception) -> str:
+    """Return a user-safe error message. Hide internal details.
+
+    Uses exception class + status code for provider errors (OpenAI, Anthropic,
+    Google) via classify_llm_error(), then falls back to prefix matching for
+    engine-level errors.
+    """
+    # Try provider-specific classification first (uses exception class + status code)
+    provider_msg = classify_llm_error(exc)
+    if provider_msg:
+        return provider_msg
+
+    # Engine-level errors that are safe to show as-is
+    raw = str(exc)
     for prefix in _SAFE_ERROR_PREFIXES:
         if raw.startswith(prefix):
             return raw[:200]
+
     return "An internal error occurred while running your agent. Please try again."
 
 

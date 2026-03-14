@@ -93,7 +93,11 @@ class GoogleAdapter(ProviderAdapter):
             config=config,
         )
 
+        if not response.candidates:
+            raise RuntimeError("Gemini returned no candidates")
         candidate = response.candidates[0]
+        if not candidate.content or not candidate.content.parts:
+            raise RuntimeError("Gemini returned empty content")
 
         # Extract text and tool calls from parts
         text_parts = []
@@ -184,7 +188,11 @@ class GoogleAdapter(ProviderAdapter):
             if not chunk.candidates:
                 continue
 
-            for part in chunk.candidates[0].content.parts:
+            candidate = chunk.candidates[0]
+            if not candidate.content or not candidate.content.parts:
+                continue
+
+            for part in candidate.content.parts:
                 if part.text:
                     text_parts.append(part.text)
                     yield StreamEvent(type="text_delta", text=part.text)
@@ -235,6 +243,8 @@ class GoogleAdapter(ProviderAdapter):
 
         # Non-streaming path: use raw SDK response
         candidate = response.raw_response.candidates[0]
+        if not candidate.content or not candidate.content.parts:
+            return {"role": "model", "parts": []}
         return {"role": "model", "parts": candidate.content.parts}
 
     def _build_contents(self, messages: list[dict]) -> list:

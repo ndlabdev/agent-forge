@@ -2,7 +2,7 @@ import json
 from typing import Any
 from urllib.parse import urlparse
 
-from app.tools._ssrf import check_ssrf, safe_async_client
+from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
 from app.tools.base import Tool
 
 _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
@@ -56,6 +56,7 @@ class HttpRequestTool(Tool):
         if method not in _ALLOWED_METHODS:
             raise ValueError(f"Method '{method}' not allowed. Use: {', '.join(_ALLOWED_METHODS)}")
 
+        url = normalize_url(url)
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
@@ -67,7 +68,7 @@ class HttpRequestTool(Tool):
             if k.lower() not in _BLOCKED_HEADERS
         }
 
-        async with safe_async_client(resolved_ip, timeout=_REQUEST_TIMEOUT) as client:
+        async with safe_async_client(timeout=_REQUEST_TIMEOUT) as client:
             # Stream response to enforce size limit
             async with client.stream(method, url, headers=req_headers, json=body, params=params) as resp:
                 # Inform LLM about redirects (not followed for SSRF safety)
