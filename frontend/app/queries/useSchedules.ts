@@ -61,6 +61,22 @@ export function useDeleteScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+export function useReorderSchedulesMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (scheduleIds: string[]) =>
+      api<ScheduleListResponse>(`/agents/${toValue(agentId)}/schedules/reorder`, {
+        method: 'PATCH',
+        body: { schedule_ids: scheduleIds }
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
+  })
+}
+
 export function useToggleScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()

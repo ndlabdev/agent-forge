@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import type { ScheduleOut } from '~/types/schedule'
-import { useSchedulesQuery, useDeleteScheduleMutation, useToggleScheduleMutation } from '~/queries/useSchedules'
+import {
+  useSchedulesQuery,
+  useDeleteScheduleMutation,
+  useToggleScheduleMutation,
+  useReorderSchedulesMutation
+} from '~/queries/useSchedules'
+import { cronToLabel } from '~/utils/cron'
 
 const props = defineProps<{ agentId: string }>()
 
@@ -14,6 +20,7 @@ const totalPages = computed(() => Math.ceil(total.value / 5))
 
 const deleteMutation = useDeleteScheduleMutation(() => props.agentId)
 const toggleMutation = useToggleScheduleMutation(() => props.agentId)
+const reorderMutation = useReorderSchedulesMutation(() => props.agentId)
 
 // Modal state
 const showModal = ref(false)
@@ -27,6 +34,21 @@ function openCreate() {
 function openEdit(schedule: ScheduleOut) {
   editingSchedule.value = schedule
   showModal.value = true
+}
+
+// Move up/down
+function moveUp(idx: number) {
+  if (idx <= 0) return
+  const ids = schedules.value.map(s => s.id)
+  ;[ids[idx - 1], ids[idx]] = [ids[idx]!, ids[idx - 1]!]
+  reorderMutation.mutate(ids)
+}
+
+function moveDown(idx: number) {
+  if (idx >= schedules.value.length - 1) return
+  const ids = schedules.value.map(s => s.id)
+  ;[ids[idx], ids[idx + 1]] = [ids[idx + 1]!, ids[idx]!]
+  reorderMutation.mutate(ids)
 }
 
 // Confirm delete
@@ -60,7 +82,7 @@ async function onToggle(scheduleId: string) {
 }
 
 function cronLabel(expr: string): string {
-  return CRON_LABELS[expr] ?? expr
+  return cronToLabel(expr)
 }
 </script>
 
@@ -110,11 +132,36 @@ function cronLabel(expr: string): string {
       class="space-y-3"
     >
       <div
-        v-for="schedule in schedules"
+        v-for="(schedule, idx) in schedules"
         :key="schedule.id"
         class="group rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-shadow hover:shadow-sm"
       >
         <div class="flex items-start justify-between gap-3">
+          <!-- Up/Down buttons -->
+          <div
+            v-if="schedules.length > 1"
+            class="flex flex-col gap-0.5 shrink-0"
+          >
+            <UButton
+              icon="i-lucide-chevron-up"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :disabled="idx === 0 || reorderMutation.isPending.value"
+              aria-label="Move up"
+              @click="moveUp(idx)"
+            />
+            <UButton
+              icon="i-lucide-chevron-down"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :disabled="idx === schedules.length - 1 || reorderMutation.isPending.value"
+              aria-label="Move down"
+              @click="moveDown(idx)"
+            />
+          </div>
+
           <div class="flex-1 min-w-0">
             <!-- Cron + status -->
             <div class="flex items-center gap-2 mb-1">

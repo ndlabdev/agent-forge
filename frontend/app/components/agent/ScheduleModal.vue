@@ -1,7 +1,19 @@
 <script setup lang="ts">
 import type { ScheduleOut } from '~/types/schedule'
+import type { FrequencyType, FriendlySchedule } from '~/utils/cron'
 import { scheduleSchema, type ScheduleForm } from '~/validations/schedule'
 import { useCreateScheduleMutation, useUpdateScheduleMutation } from '~/queries/useSchedules'
+import {
+  FREQUENCY_OPTIONS,
+  DAY_LABELS,
+  HOUR_OPTIONS,
+  MINUTE_OPTIONS,
+  DAY_OF_MONTH_OPTIONS,
+  defaultSchedule,
+  toCron,
+  fromCron,
+  cronToLabel
+} from '~/utils/cron'
 
 const props = defineProps<{
   open: boolean
@@ -19,7 +31,8 @@ const toast = useToast()
 const createMutation = useCreateScheduleMutation(() => props.agentId)
 const updateMutation = useUpdateScheduleMutation(() => props.agentId)
 
-const preset = ref('0 9 * * *')
+// Friendly schedule state
+const friendly = reactive<FriendlySchedule>(defaultSchedule())
 
 const form = reactive<ScheduleForm>({
   cron_expression: '0 9 * * *',
@@ -29,30 +42,49 @@ const form = reactive<ScheduleForm>({
 
 const isEditing = computed(() => !!props.schedule)
 
+// Sync friendly schedule → cron expression
+watch(() => friendly, () => {
+  form.cron_expression = toCron(friendly)
+}, { deep: true })
+
+// Human-readable preview derived from the cron expression
+const schedulePreview = computed(() => cronToLabel(form.cron_expression))
+
 // Reset form when opening
 watch(() => props.open, (val) => {
   if (val) {
     if (props.schedule) {
-      const matchedPreset = CRON_PRESETS.find(p => p.value === props.schedule!.cron_expression)
-      preset.value = matchedPreset ? props.schedule!.cron_expression : 'custom'
-      form.cron_expression = props.schedule!.cron_expression
-      form.task_description = props.schedule!.task_description
-      form.timezone = props.schedule!.timezone
+      const parsed = fromCron(props.schedule.cron_expression)
+      if (parsed) {
+        Object.assign(friendly, parsed)
+      } else {
+        // Cron too complex for friendly UI — use daily default
+        Object.assign(friendly, defaultSchedule())
+      }
+      form.cron_expression = props.schedule.cron_expression
+      form.task_description = props.schedule.task_description
+      form.timezone = props.schedule.timezone
     } else {
-      preset.value = '0 9 * * *'
-      form.cron_expression = '0 9 * * *'
+      Object.assign(friendly, defaultSchedule())
+      form.cron_expression = toCron(friendly)
       form.task_description = ''
       form.timezone = 'UTC'
     }
   }
 })
 
-// Sync preset → cron_expression
-watch(preset, (val) => {
-  if (val !== 'custom') {
-    form.cron_expression = val
+function setFrequency(val: FrequencyType) {
+  friendly.frequency = val
+}
+
+function toggleDay(day: number) {
+  const idx = friendly.daysOfWeek.indexOf(day)
+  if (idx >= 0) {
+    friendly.daysOfWeek.splice(idx, 1)
+  } else {
+    friendly.daysOfWeek.push(day)
   }
-})
+}
 
 const isPending = computed(() =>
   createMutation.isPending.value || updateMutation.isPending.value
@@ -109,38 +141,123 @@ async function onSubmit() {
         <UForm
           :schema="scheduleSchema"
           :state="form"
-          class="space-y-4"
+          class="space-y-5"
           @submit="onSubmit"
         >
-          <UFormField
-            label="Frequency"
-            name="preset"
-          >
-            <USelect
-              v-model="preset"
-              :items="CRON_PRESETS"
-              value-key="value"
-              label-key="label"
-              class="w-full"
-            />
-          </UFormField>
+          <!-- Frequency type selector -->
+          <div>
+            <label class="block text-sm font-medium mb-2">Frequency</label>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button
+                v-for="opt in FREQUENCY_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="flex flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-xs font-medium transition-all cursor-pointer"
+                :class="friendly.frequency === opt.value
+                  ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary'
+                  : 'border-gray-200 dark:border-gray-700 text-muted hover:border-gray-300 dark:hover:border-gray-600'"
+                @click="setFrequency(opt.value)"
+              >
+                <UIcon
+                  :name="opt.icon"
+                  class="w-4 h-4"
+                />
+                {{ opt.label }}
+              </button>
+            </div>
+          </div>
 
-          <UFormField
-            v-if="preset === 'custom'"
-            label="Cron Expression"
-            name="cron_expression"
-            required
-          >
-            <UInput
-              v-model="form.cron_expression"
-              placeholder="0 9 * * *"
-              class="w-full font-mono"
-            />
-            <template #hint>
-              Format: minute hour day-of-month month day-of-week
-            </template>
-          </UFormField>
+          <!-- Time configuration -->
+          <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-4">
+            <!-- Hourly: minute picker -->
+            <div
+              v-if="friendly.frequency === 'hourly'"
+              class="flex items-center gap-3"
+            >
+              <span class="text-sm text-muted whitespace-nowrap">Run at minute</span>
+              <USelect
+                :model-value="friendly.minute"
+                :items="MINUTE_OPTIONS"
+                value-key="value"
+                label-key="label"
+                class="w-24"
+                @update:model-value="friendly.minute = Number($event)"
+              />
+              <span class="text-sm text-muted">of every hour</span>
+            </div>
 
+            <!-- Daily / Weekly / Monthly: time picker -->
+            <div
+              v-if="friendly.frequency !== 'hourly'"
+              class="flex items-center gap-3 flex-wrap"
+            >
+              <span class="text-sm text-muted whitespace-nowrap">Run at</span>
+              <USelect
+                :model-value="friendly.hour"
+                :items="HOUR_OPTIONS"
+                value-key="value"
+                label-key="label"
+                class="w-28"
+                @update:model-value="friendly.hour = Number($event)"
+              />
+              <span class="text-sm text-muted">:</span>
+              <USelect
+                :model-value="friendly.minute"
+                :items="MINUTE_OPTIONS"
+                value-key="value"
+                label-key="label"
+                class="w-24"
+                @update:model-value="friendly.minute = Number($event)"
+              />
+            </div>
+
+            <!-- Weekly: day selector -->
+            <div v-if="friendly.frequency === 'weekly'">
+              <label class="block text-sm text-muted mb-2">Repeat on</label>
+              <div class="flex gap-1.5">
+                <button
+                  v-for="(label, idx) in DAY_LABELS"
+                  :key="idx"
+                  type="button"
+                  class="flex items-center justify-center w-10 h-10 rounded-full text-xs font-medium transition-all cursor-pointer"
+                  :class="friendly.daysOfWeek.includes(idx)
+                    ? 'bg-primary text-white'
+                    : 'bg-gray-100 dark:bg-gray-800 text-muted hover:bg-gray-200 dark:hover:bg-gray-700'"
+                  @click="toggleDay(idx)"
+                >
+                  {{ label.slice(0, 2) }}
+                </button>
+              </div>
+            </div>
+
+            <!-- Monthly: day of month -->
+            <div
+              v-if="friendly.frequency === 'monthly'"
+              class="flex items-center gap-3"
+            >
+              <span class="text-sm text-muted whitespace-nowrap">On day</span>
+              <USelect
+                :model-value="friendly.dayOfMonth"
+                :items="DAY_OF_MONTH_OPTIONS"
+                value-key="value"
+                label-key="label"
+                class="w-24"
+                @update:model-value="friendly.dayOfMonth = Number($event)"
+              />
+              <span class="text-sm text-muted">of every month</span>
+            </div>
+
+            <!-- Schedule preview -->
+            <div class="flex items-center gap-2 rounded-md bg-gray-50 dark:bg-gray-800/50 px-3 py-2">
+              <UIcon
+                name="i-lucide-info"
+                class="w-3.5 h-3.5 text-muted shrink-0"
+              />
+              <span class="text-xs text-muted">{{ schedulePreview }}</span>
+            </div>
+          </div>
+
+          <!-- Task description -->
           <UFormField
             label="Task"
             name="task_description"
@@ -154,6 +271,7 @@ async function onSubmit() {
             />
           </UFormField>
 
+          <!-- Timezone -->
           <UFormField
             label="Timezone"
             name="timezone"

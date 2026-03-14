@@ -26,23 +26,6 @@ export const PROVIDER_KEY_PLACEHOLDERS: Record<string, string> = {
   google: 'AI...'
 }
 
-// ── Schedule ─────────────────────────────────────────────────
-
-export const CRON_PRESETS = [
-  { label: 'Every hour', value: '0 * * * *' },
-  { label: 'Every day at 9:00 AM', value: '0 9 * * *' },
-  { label: 'Every day at 6:00 PM', value: '0 18 * * *' },
-  { label: 'Every Monday at 9:00 AM', value: '0 9 * * 1' },
-  { label: 'Custom', value: 'custom' }
-]
-
-export const CRON_LABELS: Record<string, string> = {
-  '0 * * * *': 'Every hour',
-  '0 9 * * *': 'Every day at 9:00 AM',
-  '0 18 * * *': 'Every day at 6:00 PM',
-  '0 9 * * 1': 'Every Monday at 9:00 AM'
-}
-
 // ── Tiers ────────────────────────────────────────────────────
 
 export const TIER_MAP = Object.freeze({

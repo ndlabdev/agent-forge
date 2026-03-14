@@ -5,6 +5,7 @@ export interface ScheduleOut {
   task_description: string
   timezone: string
   is_active: boolean
+  position: number
   next_run_at: string | null
   last_run_at: string | null
   total_runs: number

@@ -66,6 +66,20 @@ class ScheduleUpdate(BaseModel):
         return v
 
 
+class ScheduleReorder(BaseModel):
+    schedule_ids: list[str] = Field(min_length=1, max_length=5)
+
+    @field_validator("schedule_ids")
+    @classmethod
+    def validate_ids(cls, v: list[str]) -> list[str]:
+        if len(v) != len(set(v)):
+            raise ValueError("Duplicate schedule IDs not allowed")
+        for sid in v:
+            if not (1 <= len(sid) <= 36):
+                raise ValueError("Invalid schedule ID format")
+        return v
+
+
 class ScheduleOut(BaseModel):
     id: str
     agent_id: str
@@ -73,6 +87,7 @@ class ScheduleOut(BaseModel):
     task_description: str
     timezone: str
     is_active: bool
+    position: int
     next_run_at: datetime | None
     last_run_at: datetime | None
     total_runs: int

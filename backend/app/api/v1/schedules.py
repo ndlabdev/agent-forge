@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.models.agent_schedule import AgentSchedule
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
-from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleUpdate
+from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleReorder, ScheduleUpdate
 
 router = APIRouter()
 
@@ -76,7 +76,7 @@ async def list_schedules(
     result = await db.execute(
         select(AgentSchedule)
         .where(base)
-        .order_by(AgentSchedule.created_at.desc())
+        .order_by(AgentSchedule.position.asc(), AgentSchedule.created_at.desc())
         .offset(offset)
         .limit(limit)
     )
@@ -103,14 +103,23 @@ async def create_schedule(
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
 
-    # Limit schedules per agent
-    count_result = await db.execute(
-        select(func.count()).select_from(AgentSchedule).where(
+    # Limit schedules per agent + get max position in one query
+    agg_result = await db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.max(AgentSchedule.position), -1),
+        )
+        .select_from(AgentSchedule)
+        .where(
             AgentSchedule.agent_id == agent_id,
             AgentSchedule.user_id == current_user.id,
         )
     )
-    if (count_result.scalar() or 0) >= _MAX_SCHEDULES_PER_AGENT:
+    row = agg_result.one()
+    current_count = row[0] or 0
+    max_position = row[1]
+
+    if current_count >= _MAX_SCHEDULES_PER_AGENT:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -120,6 +129,7 @@ async def create_schedule(
         )
 
     next_run = _compute_next_run(body.cron_expression, body.timezone)
+    next_position = max_position + 1
 
     schedule = AgentSchedule(
         agent_id=agent_id,
@@ -128,12 +138,49 @@ async def create_schedule(
         task_description=body.task_description,
         timezone=body.timezone,
         next_run_at=next_run,
+        position=next_position,
     )
     db.add(schedule)
     await db.commit()
     await db.refresh(schedule)
 
     return _schedule_response(schedule)
+
+
+@router.patch(
+    "/{agent_id}/schedules/reorder",
+    summary="Reorder schedules",
+    response_model=ScheduleListResponse,
+)
+async def reorder_schedules(
+    agent_id: str,
+    body: ScheduleReorder,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await get_owned_agent(agent_id, current_user.id, db)
+
+    base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
+    result = await db.execute(select(AgentSchedule).where(base))
+    schedules_map = {s.id: s for s in result.scalars().all()}
+
+    if set(body.schedule_ids) != set(schedules_map.keys()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_SCHEDULE_IDS", "message": "Must include all schedule IDs"},
+        )
+
+    for idx, sid in enumerate(body.schedule_ids):
+        schedules_map[sid].position = idx
+
+    await db.commit()
+
+    ordered = [schedules_map[sid] for sid in body.schedule_ids]
+    return {
+        "status": "success",
+        "data": [ScheduleOut.model_validate(s).model_dump() for s in ordered],
+        "meta": {"total": len(ordered), "page": 1, "limit": len(ordered)},
+    }
 
 
 @router.put(
@@ -208,3 +255,5 @@ async def toggle_schedule(
     await db.refresh(schedule)
 
     return _schedule_response(schedule)
+
+

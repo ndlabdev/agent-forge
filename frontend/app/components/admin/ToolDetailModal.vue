@@ -27,7 +27,7 @@ const tool = computed(() => data.value?.data)
   <UModal
     v-model:open="open"
     title="Tool Details"
-    :ui="{ width: 'sm:max-w-2xl' }"
+    :ui="{ content: 'sm:max-w-2xl' }"
   >
     <template #body>
       <div
