@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import DECIMAL, Integer, String, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import DECIMAL, CheckConstraint, Integer, String, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -17,6 +17,11 @@ class WorkflowRun(Base):
             "idx_workflow_runs_active", "status",
             postgresql_where="status IN ('pending', 'running')",
         ),
+        CheckConstraint(
+            "status IN ('pending', 'running', 'success', 'error', 'timeout')",
+            name="ck_workflow_runs_status_valid",
+        ),
+        CheckConstraint("total_credits_used >= 0", name="ck_workflow_runs_credits_non_neg"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

@@ -53,7 +53,7 @@ defineProps<{
       <div class="min-h-4.75 flex items-start gap-2">
         <div class="flex-1 min-w-0">
           <span class="text-sm font-medium">
-            Step {{ step.step_number }}
+            Step {{ step.step_number }}{{ step.agent_name ? ` — ${step.agent_name}` : '' }}
           </span>
           <p class="text-xs text-muted mt-0.5 line-clamp-2">
             {{ step.task_template }}

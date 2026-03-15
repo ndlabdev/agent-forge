@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { runSchema, type RunForm } from '~/validations/run'
-import { useAgentsQuery } from '~/queries/useAgents'
 import { useStartRunMutation } from '~/queries/useRuns'
 
 const props = defineProps<{
@@ -18,13 +17,6 @@ const form = reactive<RunForm>({
   task: ''
 })
 const files = ref<File[]>([])
-
-// Fetch agents for dropdown
-const { data: agentsData } = useAgentsQuery()
-const agentOptions = computed(() => {
-  const agents = agentsData.value?.pages.flatMap(p => p.data) ?? []
-  return agents.map(a => ({ label: a.name, value: a.id }))
-})
 
 // Mutation — uses computed agentId
 const startRun = useStartRunMutation(computed(() => form.agent_id))
@@ -94,11 +86,9 @@ async function onSubmit() {
             name="agent_id"
             required
           >
-            <USelectMenu
+            <AgentSelectMenu
               v-model="form.agent_id"
-              :items="agentOptions"
               placeholder="Select an agent..."
-              value-key="value"
               class="w-full"
             />
           </UFormField>

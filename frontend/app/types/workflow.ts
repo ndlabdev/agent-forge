@@ -3,6 +3,7 @@ import type { RunStatus } from '~/types/run'
 export interface WorkflowStepDef {
   step_number: number
   agent_id: string
+  agent_name?: string
   task_template: string
   on_error: 'stop' | 'skip'
 }

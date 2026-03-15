@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, Integer, String, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import Boolean, CheckConstraint, Integer, String, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -13,9 +13,11 @@ class Workflow(Base):
     __table_args__ = (
         Index("idx_workflows_user_created", "user_id", "created_at"),
         Index(
-            "idx_workflows_user_active", "user_id",
+            "idx_workflows_user_active_created", "user_id", "created_at",
             postgresql_where="is_active = true",
         ),
+        Index("idx_workflows_steps_gin", "steps", postgresql_using="gin", postgresql_ops={"steps": "jsonb_path_ops"}),
+        CheckConstraint("total_runs >= 0", name="ck_workflows_total_runs_non_neg"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

@@ -24,12 +24,13 @@ export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
   })
 }
 
-export function useAgentQuery(id: MaybeRefOrGetter<string>) {
+export function useAgentQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
   const { api } = useApi()
 
   return useQuery({
     queryKey: computed(() => queryKeys.agents.detail(toValue(id))),
     queryFn: () => api<ApiResponse<AgentOut>>(`/agents/${toValue(id)}`),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
     staleTime: 60_000
   })
 }

@@ -72,9 +72,13 @@ async def list_workflows(
     items = workflows[:limit]
     next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
+    # Resolve agent names for all steps
+    data = [WorkflowOut.model_validate(w).model_dump() for w in items]
+    data = await _enrich_steps_with_agent_names(db, data)
+
     return {
         "status": "success",
-        "data": [WorkflowOut.model_validate(w).model_dump() for w in items],
+        "data": data,
         "meta": {"next_cursor": next_cursor, "total": total},
     }
 
@@ -112,7 +116,7 @@ async def create_workflow(
     await db.commit()
     await db.refresh(workflow)
 
-    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+    return await _workflow_response(db, workflow)
 
 
 @workflows_router.get("/{workflow_id}", summary="Get workflow", response_model=WorkflowResponse)
@@ -122,7 +126,7 @@ async def get_workflow(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
-    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+    return await _workflow_response(db, workflow)
 
 
 @workflows_router.put("/{workflow_id}", summary="Update workflow", response_model=WorkflowResponse)
@@ -161,7 +165,7 @@ async def update_workflow(
     await db.commit()
     await db.refresh(workflow)
 
-    return {"status": "success", "data": WorkflowOut.model_validate(workflow).model_dump()}
+    return await _workflow_response(db, workflow)
 
 
 @workflows_router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete workflow")
@@ -468,6 +472,39 @@ async def workflow_run_ws(
 
 
 # ── Helpers ───────────────────────────────────────────────────
+
+
+async def _workflow_response(db: AsyncSession, workflow: Workflow) -> dict:
+    """Serialize a single workflow and enrich steps with agent names."""
+    data = WorkflowOut.model_validate(workflow).model_dump()
+    await _enrich_steps_with_agent_names(db, [data])
+    return {"status": "success", "data": data}
+
+
+async def _enrich_steps_with_agent_names(
+    db: AsyncSession, workflows_data: list[dict],
+) -> list[dict]:
+    """Add agent_name to each step dict in workflow responses."""
+    agent_ids: set[str] = set()
+    for w in workflows_data:
+        for step in w.get("steps", []):
+            if aid := step.get("agent_id"):
+                agent_ids.add(aid)
+    if not agent_ids:
+        return workflows_data
+
+    result = await db.execute(
+        select(Agent.id, Agent.name).where(
+            Agent.id.in_(agent_ids),
+            Agent.is_active == True,  # noqa: E712
+        )
+    )
+    name_map = dict(result.all())
+
+    for w in workflows_data:
+        for step in w.get("steps", []):
+            step["agent_name"] = name_map.get(step.get("agent_id", ""), "Unknown Agent")
+    return workflows_data
 
 
 async def _get_owned_workflow(workflow_id: str, user_id: str, db: AsyncSession) -> Workflow:

@@ -5,31 +5,41 @@ const props = defineProps<{ workflow: WorkflowOut }>()
 defineEmits<{ delete: [id: string] }>()
 
 const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
+
+const visibleSteps = computed(() => props.workflow.steps.slice(0, 3))
+const extraCount = computed(() => Math.max(0, props.workflow.steps.length - 3))
 </script>
 
 <template>
-  <div class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700">
+  <NuxtLink
+    :to="`/workflows/${workflow.id}`"
+    class="group relative flex flex-col rounded-xl border border-default bg-default transition-all hover:shadow-md hover:border-[var(--ui-border-accented)]"
+  >
     <!-- Header -->
     <div class="flex items-start gap-3 p-4 pb-3">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-950 shrink-0">
+      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-950/50 shrink-0">
         <UIcon
-          name="i-lucide-git-branch"
+          name="i-lucide-workflow"
           class="w-4.5 h-4.5 text-violet-600 dark:text-violet-400"
         />
       </div>
 
       <div class="flex-1 min-w-0">
-        <NuxtLink
-          :to="`/workflows/${workflow.id}`"
-          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
-        >
+        <span class="text-sm font-semibold truncate block group-hover:text-[var(--ui-primary)] transition-colors">
           {{ workflow.name }}
-        </NuxtLink>
+        </span>
         <div class="flex items-center gap-1.5 mt-1">
           <UBadge
-            size="xs"
-            color="neutral"
+            :color="workflow.is_active ? 'success' : 'neutral'"
             variant="subtle"
+            size="xs"
+          >
+            {{ workflow.is_active ? 'Active' : 'Inactive' }}
+          </UBadge>
+          <UBadge
+            color="neutral"
+            variant="outline"
+            size="xs"
           >
             {{ workflow.steps.length }} {{ workflow.steps.length === 1 ? 'step' : 'steps' }}
           </UBadge>
@@ -40,19 +50,6 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
         <UTooltip
           arrow
-          text="Edit"
-        >
-          <UButton
-            :to="`/workflows/${workflow.id}`"
-            icon="i-lucide-pencil"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Edit workflow"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
           text="Delete"
         >
           <UButton
@@ -61,7 +58,7 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
             color="error"
             variant="ghost"
             aria-label="Delete workflow"
-            @click="$emit('delete', workflow.id)"
+            @click.prevent="$emit('delete', workflow.id)"
           />
         </UTooltip>
       </div>
@@ -70,40 +67,59 @@ const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
     <!-- Description -->
     <p
       v-if="workflow.description"
-      class="text-xs leading-4 text-muted px-4 pb-3 max-h-9 overflow-hidden line-clamp-2"
+      class="text-xs leading-relaxed text-muted px-4 pb-3 line-clamp-2"
     >
       {{ workflow.description }}
     </p>
 
-    <!-- Steps preview -->
-    <div class="flex items-center gap-1 px-4 pb-3 flex-wrap">
-      <span
-        v-for="(step, idx) in workflow.steps.slice(0, 4)"
-        :key="idx"
-        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
-      >
-        {{ step.step_number }}
-      </span>
-      <span
-        v-if="workflow.steps.length > 4"
-        class="text-[11px] text-muted"
-      >
-        +{{ workflow.steps.length - 4 }}
-      </span>
+    <!-- Pipeline visualization -->
+    <div class="px-4 pb-3">
+      <div class="flex items-center gap-1.5 overflow-hidden">
+        <template
+          v-for="(step, idx) in visibleSteps"
+          :key="idx"
+        >
+          <!-- Connector arrow -->
+          <UIcon
+            v-if="idx > 0"
+            name="i-lucide-chevron-right"
+            class="w-3 h-3 text-muted/50 shrink-0"
+          />
+          <!-- Step pill -->
+          <span
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-elevated text-[11px] text-muted font-medium truncate max-w-28 shrink-0"
+          >
+            <UIcon
+              name="i-lucide-bot"
+              class="w-3 h-3 shrink-0 text-violet-500/70"
+            />
+            <span class="truncate">{{ step.agent_name || `Step ${step.step_number}` }}</span>
+          </span>
+        </template>
+        <template v-if="extraCount > 0">
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="w-3 h-3 text-muted/50 shrink-0"
+          />
+          <span class="inline-flex items-center px-2 py-1 rounded-md bg-elevated text-[11px] text-muted font-medium shrink-0">
+            +{{ extraCount }}
+          </span>
+        </template>
+      </div>
     </div>
 
     <!-- Footer stats -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
+    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-default text-xs text-muted mt-auto">
       <span class="flex items-center gap-1">
         <UIcon
           name="i-lucide-play"
           class="w-3.5 h-3.5"
         />
-        {{ workflow.total_runs }} runs
+        {{ workflow.total_runs }} {{ workflow.total_runs === 1 ? 'run' : 'runs' }}
       </span>
       <span class="ml-auto">
         {{ timeAgo }}
       </span>
     </div>
-  </div>
+  </NuxtLink>
 </template>

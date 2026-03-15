@@ -30,8 +30,9 @@ async function confirmDelete() {
     await deleteAgent.mutateAsync(props.agent.id)
     toast.add({ title: 'Agent deleted', color: 'success' })
     emit('deleted')
-  } catch {
-    toast.add({ title: 'Failed to delete agent', color: 'error' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete agent.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
   } finally {
     close()
   }

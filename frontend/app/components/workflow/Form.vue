@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
-import type { AgentOut } from '~/types/agent'
 import { workflowSchema, type WorkflowForm } from '~/validations/workflow'
-import { useAgentsQuery } from '~/queries/useAgents'
 
 const props = defineProps<{
   initial?: Partial<WorkflowOut>
@@ -13,15 +11,11 @@ const emit = defineEmits<{
   submit: [data: WorkflowForm]
 }>()
 
-const { data: agentsData } = useAgentsQuery()
-
-const agents = computed<AgentOut[]>(() => {
-  if (!agentsData.value?.pages) return []
-  return agentsData.value.pages.flatMap(p => p.data)
-})
-
-const agentOptions = computed(() =>
-  agents.value.map(a => ({ label: a.name, value: a.id }))
+// Track agent names for pipeline preview (seeded from backend response)
+const agentNameMap = reactive<Record<string, string>>(
+  Object.fromEntries(
+    props.initial?.steps?.filter(s => s.agent_name).map(s => [s.agent_id, s.agent_name!]) ?? []
+  )
 )
 
 const form = reactive<WorkflowForm>({
@@ -50,13 +44,21 @@ function moveStep(idx: number, dir: -1 | 1) {
   form.steps[idx] = form.steps[target]!
   form.steps[target] = temp
 }
+
+function getAgentName(agentId: string): string {
+  return agentNameMap[agentId] ?? ''
+}
+
+function onAgentSelect(id: string, name: string) {
+  agentNameMap[id] = name
+}
 </script>
 
 <template>
   <UForm
     :schema="workflowSchema"
     :state="form"
-    class="space-y-5"
+    class="space-y-6"
     @submit="emit('submit', { ...form })"
   >
     <UFormField
@@ -83,10 +85,10 @@ function moveStep(idx: number, dir: -1 | 1) {
       />
     </UFormField>
 
-    <!-- Steps -->
-    <div class="space-y-3">
+    <!-- Steps pipeline -->
+    <div class="space-y-4">
       <div class="flex items-center justify-between">
-        <label class="text-sm font-medium">Steps</label>
+        <label class="text-sm font-medium">Pipeline Steps</label>
         <UButton
           icon="i-lucide-plus"
           size="xs"
@@ -99,95 +101,164 @@ function moveStep(idx: number, dir: -1 | 1) {
         </UButton>
       </div>
 
+      <!-- Pipeline preview bar -->
       <div
-        v-for="(step, idx) in form.steps"
-        :key="idx"
-        class="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/30 p-4 space-y-3"
+        v-if="form.steps.length > 1"
+        class="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-elevated overflow-x-auto"
       >
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-muted">Step {{ idx + 1 }}</span>
-          <div class="flex items-center gap-1">
-            <UButton
-              icon="i-lucide-chevron-up"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="idx === 0"
-              @click="moveStep(idx, -1)"
+        <template
+          v-for="(step, idx) in form.steps"
+          :key="idx"
+        >
+          <UIcon
+            v-if="idx > 0"
+            name="i-lucide-arrow-right"
+            class="w-3.5 h-3.5 text-muted/50 shrink-0"
+          />
+          <span
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0"
+            :class="step.agent_id ? 'bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300' : 'bg-default text-muted'"
+          >
+            <UIcon
+              name="i-lucide-bot"
+              class="w-3 h-3 shrink-0"
             />
-            <UButton
-              icon="i-lucide-chevron-down"
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              :disabled="idx === form.steps.length - 1"
-              @click="moveStep(idx, 1)"
-            />
-            <UButton
-              icon="i-lucide-trash-2"
-              size="xs"
-              variant="ghost"
-              color="error"
-              :disabled="form.steps.length <= 1"
-              @click="removeStep(idx)"
-            />
+            {{ step.agent_id ? getAgentName(step.agent_id) || 'Agent' : `Step ${idx + 1}` }}
+          </span>
+        </template>
+      </div>
+
+      <!-- Step cards -->
+      <div class="relative space-y-0">
+        <div
+          v-for="(step, idx) in form.steps"
+          :key="idx"
+          class="relative"
+        >
+          <!-- Vertical connector -->
+          <div
+            v-if="idx > 0"
+            class="flex justify-center py-1"
+          >
+            <div class="flex flex-col items-center">
+              <div class="w-px h-3 bg-border" />
+              <UIcon
+                name="i-lucide-chevron-down"
+                class="w-4 h-4 text-muted/60 -my-1"
+              />
+              <div class="w-px h-1 bg-border" />
+            </div>
+          </div>
+
+          <!-- Step card -->
+          <div class="rounded-xl border border-default bg-default p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 text-xs font-bold">
+                  {{ idx + 1 }}
+                </span>
+                <span class="text-xs font-semibold text-muted">
+                  {{ step.agent_id ? getAgentName(step.agent_id) || 'Select agent' : 'Configure step' }}
+                </span>
+              </div>
+              <div class="flex items-center gap-0.5">
+                <UTooltip
+                  arrow
+                  text="Move up"
+                >
+                  <UButton
+                    icon="i-lucide-chevron-up"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :disabled="idx === 0"
+                    @click="moveStep(idx, -1)"
+                  />
+                </UTooltip>
+                <UTooltip
+                  arrow
+                  text="Move down"
+                >
+                  <UButton
+                    icon="i-lucide-chevron-down"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :disabled="idx === form.steps.length - 1"
+                    @click="moveStep(idx, 1)"
+                  />
+                </UTooltip>
+                <UTooltip
+                  arrow
+                  text="Remove step"
+                >
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    size="xs"
+                    variant="ghost"
+                    color="error"
+                    :disabled="form.steps.length <= 1"
+                    @click="removeStep(idx)"
+                  />
+                </UTooltip>
+              </div>
+            </div>
+
+            <UFormField
+              label="Agent"
+              :name="`steps.${idx}.agent_id`"
+              required
+            >
+              <AgentSelectMenu
+                v-model="step.agent_id"
+                :default-label="agentNameMap[step.agent_id]"
+                placeholder="Select an agent"
+                class="w-full"
+                @select="onAgentSelect"
+              />
+            </UFormField>
+
+            <UFormField
+              label="Task Template"
+              :name="`steps.${idx}.task_template`"
+              required
+            >
+              <UTextarea
+                v-model="step.task_template"
+                placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
+                :rows="3"
+                class="w-full text-sm"
+              />
+            </UFormField>
+
+            <UFormField
+              label="On Error"
+              :name="`steps.${idx}.on_error`"
+            >
+              <USelect
+                v-model="step.on_error"
+                :items="[
+                  { label: 'Stop workflow', value: 'stop' },
+                  { label: 'Skip and continue', value: 'skip' }
+                ]"
+                value-key="value"
+                label-key="label"
+                class="w-full"
+              />
+            </UFormField>
           </div>
         </div>
-
-        <UFormField
-          :label="`Agent`"
-          :name="`steps.${idx}.agent_id`"
-          required
-        >
-          <USelect
-            v-model="step.agent_id"
-            :items="agentOptions"
-            value-key="value"
-            label-key="label"
-            placeholder="Select an agent"
-            class="w-full"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="`Task Template`"
-          :name="`steps.${idx}.task_template`"
-          required
-        >
-          <UTextarea
-            v-model="step.task_template"
-            placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
-            :rows="3"
-            class="w-full text-sm"
-          />
-        </UFormField>
-
-        <UFormField
-          :label="`On Error`"
-          :name="`steps.${idx}.on_error`"
-        >
-          <USelect
-            v-model="step.on_error"
-            :items="[
-              { label: 'Stop workflow', value: 'stop' },
-              { label: 'Skip and continue', value: 'skip' }
-            ]"
-            value-key="value"
-            label-key="label"
-            class="w-full"
-          />
-        </UFormField>
       </div>
 
       <p class="text-xs text-muted">
         Use
         <code
-          class="px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-800"
+          class="px-1 py-0.5 rounded bg-elevated"
           v-text="'{{input}}'"
         />
         to reference the workflow input, and
         <code
-          class="px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-800"
+          class="px-1 py-0.5 rounded bg-elevated"
           v-text="'{{step_N.result}}'"
         />
         to reference a previous step's output.

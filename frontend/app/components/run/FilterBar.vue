@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
-import { useAgentsQuery } from '~/queries/useAgents'
 
 const { modelFilterOptions } = useAIModelMaps()
 
@@ -13,13 +12,6 @@ interface StatusOption {
 defineProps<{ statusOptions: StatusOption[] }>()
 
 const filters = defineModel<RunFilters>({ required: true })
-
-// Agent options
-const { data: agentsData } = useAgentsQuery()
-const agentItems = computed(() => {
-  const agents = agentsData.value?.pages.flatMap(p => p.data) ?? []
-  return agents.map(a => ({ label: a.name, value: a.id }))
-})
 
 const hasAdvancedFilters = computed(() =>
   !!(filters.value.agent || filters.value.model || filters.value.datePreset)
@@ -60,10 +52,8 @@ function clear() {
 
     <!-- Advanced filters -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
-      <USelect
-        :model-value="filters.agent"
-        :items="agentItems"
-        value-key="value"
+      <AgentSelectMenu
+        :model-value="filters.agent ?? ''"
         placeholder="All agents"
         icon="i-lucide-bot"
         class="w-full"
