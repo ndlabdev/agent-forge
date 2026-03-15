@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.auth import _PASSWORD_FIELD
+
 
 class UserUpdate(BaseModel):
     name: str | None = Field(None, max_length=100)
@@ -11,7 +13,7 @@ class UserUpdate(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
-    new_password: str = Field(..., min_length=8, max_length=128)
+    new_password: str = _PASSWORD_FIELD
 
 
 class DeleteAccountRequest(BaseModel):
@@ -30,7 +32,9 @@ class UserOut(BaseModel):
     email_digest: str
     is_verified: bool
     is_admin: bool = False
+    has_password: bool = True
     oauth_provider: str | None = None
+    oauth_providers: list[str] = []
     avatar_url: str | None = None
     last_login_at: datetime | None = None
     created_at: datetime

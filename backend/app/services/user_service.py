@@ -6,10 +6,25 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
+from app.models.oauth_account import OAuthAccount
 from app.models.run import Run
 from app.models.user import User
 
 logger = logging.getLogger(__name__)
+
+
+async def get_oauth_providers(db: AsyncSession, user_ids: list[str]) -> dict[str, list[str]]:
+    """Batch-load oauth providers for a list of user IDs."""
+    if not user_ids:
+        return {}
+    result = await db.execute(
+        select(OAuthAccount.user_id, OAuthAccount.provider)
+        .where(OAuthAccount.user_id.in_(user_ids))
+    )
+    providers: dict[str, list[str]] = {}
+    for uid, provider in result.all():
+        providers.setdefault(uid, []).append(provider)
+    return providers
 
 
 async def get_by_id(db: AsyncSession, user_id: str) -> User | None:

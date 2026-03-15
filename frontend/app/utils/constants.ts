@@ -165,6 +165,11 @@ export const ADMIN_USER_ROLE_OPTIONS = [
   { label: 'User', value: 'user' }
 ]
 
+export const OAUTH_PROVIDER_LABELS: Record<string, string> = {
+  google: 'Google',
+  github: 'GitHub',
+}
+
 export const ADMIN_USER_PROVIDER_OPTIONS = [
   { label: 'All Providers', value: undefined },
   { label: 'Email', value: 'email' },

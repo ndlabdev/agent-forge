@@ -142,12 +142,13 @@ function isSortActive(field: UserSortField) {
               {{ row.original.email }}
             </p>
             <UBadge
-              v-if="row.original.oauth_provider"
+              v-for="provider in (row.original.oauth_providers ?? [])"
+              :key="provider"
               color="neutral"
               variant="subtle"
               size="xs"
             >
-              {{ row.original.oauth_provider }}
+              {{ provider }}
             </UBadge>
           </div>
         </div>

@@ -1,5 +1,6 @@
 export interface AgentOut {
   id: string
+  org_id: string | null
   name: string
   description: string | null
   system_prompt: string
@@ -31,6 +32,7 @@ export interface AgentCreate {
   max_steps: number
   max_budget: number
   is_public: boolean
+  org_agent?: boolean
 }
 
 export interface MarketplaceAgentOut {

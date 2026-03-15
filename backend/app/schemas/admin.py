@@ -42,7 +42,9 @@ class AdminUserOut(BaseModel):
     is_active: bool
     is_admin: bool
     is_verified: bool
+    has_password: bool = True
     oauth_provider: str | None = None
+    oauth_providers: list[str] = []
     total_agents: int = 0
     total_runs: int = 0
     created_at: datetime

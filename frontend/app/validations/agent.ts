@@ -31,7 +31,8 @@ export const agentSchema = v.object({
     v.minValue(0.01, 'Must be at least 0.01'),
     v.maxValue(10, 'Must be at most 10')
   ),
-  is_public: v.boolean()
+  is_public: v.boolean(),
+  org_agent: v.boolean()
 })
 
 export type AgentForm = v.InferOutput<typeof agentSchema>

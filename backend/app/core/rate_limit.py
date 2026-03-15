@@ -106,3 +106,14 @@ async def test_email_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:test_email:{current_user.id}", limit=3, window_seconds=3600)
+
+
+async def oauth_callback_rate_limit(request: Request) -> None:
+    ip = _get_client_ip(request)
+    await check_rate_limit(f"rl:oauth:{ip}", limit=10, window_seconds=900)
+
+
+async def set_password_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:set_pwd:{current_user.id}", limit=3, window_seconds=3600)

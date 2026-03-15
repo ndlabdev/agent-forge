@@ -10,15 +10,18 @@ logger = logging.getLogger(__name__)
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import (
     forgot_password_rate_limit,
     login_rate_limit,
+    oauth_callback_rate_limit,
     register_rate_limit,
     resend_verification_rate_limit,
     reset_password_rate_limit,
+    set_password_rate_limit,
 )
 from app.api.deps import get_current_user
 from app.core.redis_client import (
@@ -33,6 +36,7 @@ from app.core.redis_client import (
     verify_refresh_token,
     verify_verification_token,
 )
+from app.models.oauth_account import OAuthAccount
 from app.models.user import User
 from app.schemas.auth import (
     ForgotPasswordRequest,
@@ -40,6 +44,7 @@ from app.schemas.auth import (
     RefreshRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenData,
     VerifyEmailRequest,
 )
@@ -367,6 +372,26 @@ async def reset_password(
     return {"status": "success", "message": "Password has been reset successfully"}
 
 
+@router.post("/set-password", summary="Set password for OAuth-only accounts", response_model=MessageResponse)
+async def set_password(
+    body: SetPasswordRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(set_password_rate_limit),
+) -> dict:
+    if current_user.password_hash:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "PASSWORD_ALREADY_SET", "message": "Account already has a password. Use change-password instead."},
+        )
+
+    current_user.password_hash = hash_password(body.new_password)
+    await db.commit()
+
+    logger.info("set_password user=%s", current_user.id)
+    return {"status": "success", "message": "Password has been set successfully"}
+
+
 # ── OAuth helpers ─────────────────────────────────────────────
 
 
@@ -389,10 +414,13 @@ async def _oauth_upsert_user(
     email: str,
     name: str | None,
     avatar_url: str | None,
+    _retry: int = 0,
 ) -> User:
-    # 1. Returning user — match by provider + provider_id
+    # 1. Returning user — match by oauth_accounts(provider, provider_id)
     result = await db.execute(
-        select(User).where(User.oauth_provider == provider, User.oauth_provider_id == provider_id)
+        select(User)
+        .join(OAuthAccount, OAuthAccount.user_id == User.id)
+        .where(OAuthAccount.provider == provider, OAuthAccount.provider_id == provider_id)
     )
     user = result.scalar_one_or_none()
     if user:
@@ -402,38 +430,64 @@ async def _oauth_upsert_user(
         await db.commit()
         return user
 
-    # 2. Existing user with same email — only link if already verified
+    # 2. Existing user with same email — link this provider if verified
     result = await db.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user:
         if not user.is_verified:
             # Don't auto-link unverified accounts — potential takeover vector
+            # Fire verification email in background (don't block error response)
+            asyncio.create_task(_send_verification_email(user))
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={
                     "code": "UNVERIFIED_ACCOUNT_EXISTS",
-                    "message": "An unverified account with this email exists. Please verify it first or use password login.",
+                    "message": (
+                        "An unverified account with this email exists. "
+                        "A new verification email has been sent. "
+                        "Please verify your email first, then try again."
+                    ),
                 },
             )
-        user.oauth_provider = provider
-        user.oauth_provider_id = provider_id
+        # Link new provider to existing verified account
+        oauth_account = OAuthAccount(user_id=user.id, provider=provider, provider_id=provider_id)
+        db.add(oauth_account)
         user.last_login_at = datetime.now(timezone.utc)
         if avatar_url:
             user.avatar_url = avatar_url
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            if _retry >= 1:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Account linking conflict. Please try again.")
+            return await _oauth_upsert_user(
+                db, provider=provider, provider_id=provider_id,
+                email=email, name=name, avatar_url=avatar_url, _retry=_retry + 1,
+            )
         return user
 
-    # 3. New user
+    # 3. New user + new oauth_account
     user = User(
         email=email,
         password_hash=None,
         name=name,
-        oauth_provider=provider,
-        oauth_provider_id=provider_id,
         avatar_url=avatar_url,
         is_verified=True,
     )
     db.add(user)
+    try:
+        await db.flush()  # get user.id before creating OAuthAccount
+    except IntegrityError:
+        await db.rollback()
+        if _retry >= 1:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Account creation conflict. Please try again.")
+        return await _oauth_upsert_user(
+            db, provider=provider, provider_id=provider_id,
+            email=email, name=name, avatar_url=avatar_url, _retry=_retry + 1,
+        )
+    oauth_account = OAuthAccount(user_id=user.id, provider=provider, provider_id=provider_id)
+    db.add(oauth_account)
     await db.commit()
     await db.refresh(user)
     return user
@@ -469,6 +523,7 @@ async def google_callback(
     state: str,
     response: Response,
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(oauth_callback_rate_limit),
 ) -> dict:
     if not state.startswith("google:"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid state")
@@ -554,6 +609,7 @@ async def github_callback(
     state: str,
     response: Response,
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(oauth_callback_rate_limit),
 ) -> dict:
     if not state.startswith("github:"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid state")

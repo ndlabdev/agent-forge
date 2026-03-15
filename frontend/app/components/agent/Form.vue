@@ -1,15 +1,20 @@
 <script setup lang="ts">
 import type { AgentOut } from '~/types/agent'
 import { agentSchema, type AgentForm } from '~/validations/agent'
+import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
   loading?: boolean
+  isEdit?: boolean
 }>()
 
 const emit = defineEmits<{
   submit: [data: AgentForm]
 }>()
+
+const { data: userData } = useUserQuery()
+const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
 
 const form = reactive<AgentForm>({
   name: props.initial?.name ?? '',
@@ -19,7 +24,8 @@ const form = reactive<AgentForm>({
   tools: props.initial?.tools ?? ['web_search'],
   max_steps: props.initial?.max_steps ?? 10,
   max_budget: props.initial?.max_budget ?? 0.50,
-  is_public: props.initial?.is_public ?? false
+  is_public: props.initial?.is_public ?? false,
+  org_agent: false,
 })
 
 // Load tools from API
@@ -120,6 +126,18 @@ const { modelOptions } = useAIModelMaps()
         />
       </UFormField>
     </div>
+
+    <UFormField
+      v-if="isInOrg && !isEdit"
+      label="Organization Agent"
+      name="org_agent"
+      description="Organization agents can be shared with team members"
+    >
+      <div class="flex items-center gap-3">
+        <USwitch v-model="form.org_agent" />
+        <span class="text-sm">{{ form.org_agent ? 'Organization' : 'Personal' }}</span>
+      </div>
+    </UFormField>
 
     <UFormField
       label="Visibility"

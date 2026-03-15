@@ -1,19 +1,12 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field
+
+_PASSWORD_FIELD = Field(..., min_length=8, max_length=128)
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = _PASSWORD_FIELD
     name: str | None = Field(default=None, max_length=200)
-
-    @field_validator("password")
-    @classmethod
-    def password_length(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("Password must be at least 8 characters")
-        if len(v) > 128:
-            raise ValueError("Password must be at most 128 characters")
-        return v
 
 
 class LoginRequest(BaseModel):
@@ -35,7 +28,11 @@ class ForgotPasswordRequest(BaseModel):
 
 class ResetPasswordRequest(BaseModel):
     token: str = Field(..., min_length=1, max_length=2048)
-    new_password: str = Field(..., min_length=8, max_length=128)
+    new_password: str = _PASSWORD_FIELD
+
+
+class SetPasswordRequest(BaseModel):
+    new_password: str = _PASSWORD_FIELD
 
 
 class TokenData(BaseModel):

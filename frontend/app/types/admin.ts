@@ -15,7 +15,9 @@ export interface AdminUserOut {
   is_active: boolean
   is_admin: boolean
   is_verified: boolean
+  has_password: boolean
   oauth_provider: string | null
+  oauth_providers: string[]
   total_agents: number
   total_runs: number
   created_at: string

@@ -46,7 +46,7 @@ const showDeleteModal = ref(false)
           <SettingsNavGroups />
 
           <SettingsSecuritySection
-            :has-password="!user.oauth_provider"
+            :has-password="user.has_password"
             :last-login="lastLogin"
             @change-password="showPasswordModal = true"
             @revoke-sessions="showRevokeModal = true"
@@ -63,7 +63,7 @@ const showDeleteModal = ref(false)
       <LazySettingsRevokeSessionsModal v-model:open="showRevokeModal" />
       <LazySettingsDeleteAccountModal
         v-model:open="showDeleteModal"
-        :has-password="!user?.oauth_provider"
+        :has-password="user?.has_password ?? false"
       />
     </template>
   </UDashboardPanel>

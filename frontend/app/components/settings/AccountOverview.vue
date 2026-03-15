@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { UserOut } from '~/types/user'
-import { getTier } from '~/utils/constants'
+import { getTier, OAUTH_PROVIDER_LABELS } from '~/utils/constants'
 
 const props = defineProps<{
   user: UserOut
@@ -13,10 +13,13 @@ const memberSince = computed(() =>
   new Date(props.user.created_at).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
 )
 
-const loginMethod = computed(() => {
-  if (props.user.oauth_provider === 'google') return 'Google'
-  if (props.user.oauth_provider === 'github') return 'GitHub'
-  return 'Email & Password'
+const loginMethods = computed(() => {
+  const methods: string[] = []
+  if (props.user.has_password) methods.push('Email & Password')
+  for (const p of props.user.oauth_providers ?? []) {
+    methods.push(OAUTH_PROVIDER_LABELS[p] ?? p)
+  }
+  return methods.length ? methods.join(', ') : 'Email & Password'
 })
 </script>
 
@@ -49,7 +52,7 @@ const loginMethod = computed(() => {
     </div>
     <div class="flex items-center justify-between px-4 py-3">
       <span class="text-sm text-muted">Login method</span>
-      <span class="text-sm">{{ loginMethod }}</span>
+      <span class="text-sm">{{ loginMethods }}</span>
     </div>
     <div class="flex items-center justify-between px-4 py-3">
       <span class="text-sm text-muted">Joined</span>

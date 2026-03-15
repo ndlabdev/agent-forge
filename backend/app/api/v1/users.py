@@ -23,6 +23,7 @@ from app.models.workflow import Workflow
 from app.models.workflow_run import WorkflowRun
 from app.schemas.responses import MessageResponse, QuotasResponse, UserResponse
 from app.schemas.user import ChangePasswordRequest, DeleteAccountRequest, UserOut, UserUpdate
+from app.services import user_service
 from app.utils.email import send_email
 from app.utils.security import hash_password, verify_password
 
@@ -30,11 +31,23 @@ settings = get_settings()
 router = APIRouter()
 
 
+async def _build_user_out(user: User, db: AsyncSession) -> UserOut:
+    """Build UserOut with has_password and oauth_providers from oauth_accounts table."""
+    providers_map = await user_service.get_oauth_providers(db, [user.id])
+    out = UserOut.model_validate(user)
+    out.has_password = user.password_hash is not None
+    out.oauth_providers = providers_map.get(user.id, [])
+    return out
+
+
 @router.get("/me", summary="Get current user profile", response_model=UserResponse)
-async def get_me(current_user: User = Depends(get_current_user)) -> dict:
+async def get_me(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
     return {
         "status": "success",
-        "data": UserOut.model_validate(current_user).model_dump(),
+        "data": await _build_user_out(current_user, db),
     }
 
 
@@ -56,7 +69,7 @@ async def update_profile(
 
     return {
         "status": "success",
-        "data": UserOut.model_validate(current_user).model_dump(),
+        "data": await _build_user_out(current_user, db),
     }
 
 

@@ -46,6 +46,14 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
           <UBadge
+            v-if="agent.org_id"
+            size="xs"
+            color="warning"
+            variant="subtle"
+          >
+            Organization
+          </UBadge>
+          <UBadge
             v-if="agent.is_public"
             size="xs"
             color="info"

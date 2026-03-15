@@ -88,6 +88,14 @@ const agentStats = computed(() =>
                   v{{ agent.version }}
                 </UBadge>
                 <UBadge
+                  v-if="agent.org_id"
+                  color="warning"
+                  variant="subtle"
+                  size="xs"
+                >
+                  Organization
+                </UBadge>
+                <UBadge
                   v-if="agent.is_public"
                   color="success"
                   variant="subtle"
@@ -182,6 +190,7 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'config'"
                     :initial="agent"
                     :loading="updateAgent.isPending.value"
+                    is-edit
                     @submit="onSave"
                   />
                 </KeepAlive>

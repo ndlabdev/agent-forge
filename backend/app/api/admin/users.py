@@ -4,12 +4,13 @@ import math
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.core.database import get_db
 from app.models.agent import Agent
+from app.models.oauth_account import OAuthAccount
 from app.models.run import Run
 from app.models.user import User
 from app.utils.query_helpers import escape_like
@@ -103,9 +104,12 @@ async def list_users(
 
     if oauth_provider is not None:
         if oauth_provider == "email":
-            filters.append(User.oauth_provider.is_(None))
+            filters.append(~exists().where(OAuthAccount.user_id == User.id))
         else:
-            filters.append(User.oauth_provider == oauth_provider)
+            filters.append(exists().where(
+                OAuthAccount.user_id == User.id,
+                OAuthAccount.provider == oauth_provider,
+            ))
 
     if credits_min is not None:
         filters.append(User.credits >= credits_min)
@@ -164,6 +168,9 @@ async def list_users(
     result = await db.execute(query)
     rows = result.all()
 
+    user_ids = [row.User.id for row in rows]
+    providers_map = await user_service.get_oauth_providers(db, user_ids)
+
     users_out = [
         AdminUserOut(
             id=row.User.id,
@@ -174,7 +181,9 @@ async def list_users(
             is_active=row.User.is_active,
             is_admin=row.User.is_admin,
             is_verified=row.User.is_verified,
+            has_password=row.User.password_hash is not None,
             oauth_provider=row.User.oauth_provider,
+            oauth_providers=providers_map.get(row.User.id, []),
             total_agents=row.total_agents,
             total_runs=row.total_runs,
             created_at=row.User.created_at,
@@ -212,6 +221,7 @@ async def get_user(
         )
 
     user = user_data["user"]
+    providers_map = await user_service.get_oauth_providers(db, [user.id])
     return {
         "status": "success",
         "data": AdminUserDetail(
@@ -223,7 +233,9 @@ async def get_user(
             is_active=user.is_active,
             is_admin=user.is_admin,
             is_verified=user.is_verified,
+            has_password=user.password_hash is not None,
             oauth_provider=user.oauth_provider,
+            oauth_providers=providers_map.get(user.id, []),
             email_notifications=user.email_notifications,
             email_digest=user.email_digest,
             subscription_status=user.subscription_status,
@@ -281,6 +293,8 @@ async def update_user(
         request=request, changes=changes,
     )
 
+    user_data = await user_service.get_user_with_counts(db, updated_user.id)
+    providers_map = await user_service.get_oauth_providers(db, [updated_user.id])
     return {
         "status": "success",
         "data": AdminUserOut(
@@ -292,9 +306,11 @@ async def update_user(
             is_active=updated_user.is_active,
             is_admin=updated_user.is_admin,
             is_verified=updated_user.is_verified,
+            has_password=updated_user.password_hash is not None,
             oauth_provider=updated_user.oauth_provider,
-            total_agents=0,
-            total_runs=0,
+            oauth_providers=providers_map.get(updated_user.id, []),
+            total_agents=user_data["total_agents"] if user_data else 0,
+            total_runs=user_data["total_runs"] if user_data else 0,
             created_at=updated_user.created_at,
             last_login_at=updated_user.last_login_at,
         ),
