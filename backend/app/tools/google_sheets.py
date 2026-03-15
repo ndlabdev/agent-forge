@@ -15,7 +15,7 @@ _MAX_OPERATIONS_PER_RUN = 10
 
 class GoogleSheetsTool(Tool):
     name = "google_sheets"
-    description = "Read or write Google Sheets. Requires service account key."
+    description = "Read from or write to a Google Spreadsheet."
     input_schema = {
         "type": "object",
         "properties": {

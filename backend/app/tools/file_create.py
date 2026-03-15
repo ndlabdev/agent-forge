@@ -27,7 +27,7 @@ _FORMAT_CONTENT_TYPES = {
 
 class FileCreateTool(Tool):
     name = "file_create"
-    description = "Create a text, markdown, or CSV file."
+    description = "Create a downloadable text, markdown, or CSV file."
     input_schema = {
         "type": "object",
         "properties": {

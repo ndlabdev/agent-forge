@@ -20,7 +20,7 @@ _BLOCKED_HEADERS = {
 
 class HttpRequestTool(Tool):
     name = "http_request"
-    description = "HTTP request to an API. For web pages use web_scrape."
+    description = "Make an HTTP request to an API endpoint. For web pages, use web_scrape instead."
     input_schema = {
         "type": "object",
         "properties": {

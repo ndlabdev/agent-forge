@@ -75,7 +75,7 @@ class _SafeEval(ast.NodeVisitor):
 
 class CalculatorTool(Tool):
     name = "calculator"
-    description = "Evaluate math. Supports +, -, *, /, //, %, **, abs, round, min, max."
+    description = "Evaluate a math expression. Supports +, -, *, /, //, %, **, abs, round, min, max."
     input_schema = {
         "type": "object",
         "properties": {

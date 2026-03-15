@@ -16,7 +16,7 @@ _MAX_REDIRECTS = 5
 
 class WebScrapeTool(Tool):
     name = "web_scrape"
-    description = "Extract text from a web page. No JavaScript."
+    description = "Extract readable text from a web page. Does not run JavaScript."
     input_schema = {
         "type": "object",
         "properties": {

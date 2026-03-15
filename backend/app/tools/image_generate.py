@@ -11,7 +11,7 @@ _MAX_IMAGES_PER_RUN = 5
 
 class ImageGenerateTool(Tool):
     name = "image_generate"
-    description = "Generate image from text via DALL-E 3. Requires OPENAI_API_KEY."
+    description = "Generate an image from a text description."
     input_schema = {
         "type": "object",
         "properties": {

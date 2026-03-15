@@ -14,7 +14,7 @@ _ALLOWED_FORMATS = ("mp3", "opus", "aac", "flac")
 
 class TextToSpeechTool(Tool):
     name = "text_to_speech"
-    description = "Text to speech via OpenAI TTS. Returns base64 audio. Requires OPENAI_API_KEY."
+    description = "Convert text to speech audio."
     input_schema = {
         "type": "object",
         "properties": {

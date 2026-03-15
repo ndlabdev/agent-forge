@@ -8,7 +8,7 @@ _MAX_INPUT_BYTES = 200_000  # 200KB
 
 class JsonTransformTool(Tool):
     name = "json_transform"
-    description = "Transform JSON: extract by path, filter arrays, list keys, or format."
+    description = "Transform JSON: extract value by dot-path, filter arrays, list keys, or pretty-print."
     input_schema = {
         "type": "object",
         "properties": {

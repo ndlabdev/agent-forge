@@ -1,7 +1,7 @@
 """Add oauth_accounts table for multi-provider OAuth support
 
 Revision ID: d5e6f7g8h9i0
-Revises: c4d5e6f7g8h9
+Revises: b8c3d9e4f5a6
 Create Date: 2026-03-15
 
 """
@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 revision: str = "d5e6f7g8h9i0"
-down_revision: str = "c4d5e6f7g8h9"
+down_revision: str = "b8c3d9e4f5a6"
 branch_labels = None
 depends_on = None
 

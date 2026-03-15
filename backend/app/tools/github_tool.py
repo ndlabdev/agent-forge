@@ -12,7 +12,7 @@ _MAX_OPERATIONS_PER_RUN = 15
 
 class GitHubTool(Tool):
     name = "github"
-    description = "GitHub API: repos, issues, PRs, files, code search. Token needed for private repos."
+    description = "Interact with GitHub: browse repos, manage issues/PRs, read files, and search code."
     input_schema = {
         "type": "object",
         "properties": {

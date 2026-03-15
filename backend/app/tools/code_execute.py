@@ -14,7 +14,7 @@ _ALLOWED_LANGUAGES = ("python", "javascript")
 
 class CodeExecuteTool(Tool):
     name = "code_execute"
-    description = "Run Python or JavaScript in a sandbox."
+    description = "Run Python or JavaScript code in a sandbox. Use for calculations or data processing."
     input_schema = {
         "type": "object",
         "properties": {

@@ -14,7 +14,7 @@ _REQUEST_TIMEOUT = 30
 
 class PdfReadTool(Tool):
     name = "pdf_read"
-    description = "Download PDF from URL and extract text."
+    description = "Extract text content from a PDF at a given URL."
     input_schema = {
         "type": "object",
         "properties": {

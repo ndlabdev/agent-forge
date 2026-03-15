@@ -35,7 +35,7 @@ def _contains_write_operation(query: str) -> bool:
 
 class DatabaseQueryTool(Tool):
     name = "database_query"
-    description = "Execute read-only SQL. Writes blocked."
+    description = "Execute a read-only SQL query against a database. Write operations are blocked."
     input_schema = {
         "type": "object",
         "properties": {

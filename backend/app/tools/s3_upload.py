@@ -26,7 +26,7 @@ _S3_HOST_PATTERNS = (
 
 class S3UploadTool(Tool):
     name = "s3_upload"
-    description = "Upload via S3 pre-signed PUT URL."
+    description = "Upload content to cloud storage using a pre-signed URL."
     input_schema = {
         "type": "object",
         "properties": {

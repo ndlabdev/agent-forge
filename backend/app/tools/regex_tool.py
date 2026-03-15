@@ -18,7 +18,7 @@ _FLAG_MAP = {
 
 class RegexTool(Tool):
     name = "regex_tool"
-    description = "Apply regex to text. Python re syntax."
+    description = "Apply a regex pattern to text. Supports findall, search, match, and substitution."
     input_schema = {
         "type": "object",
         "properties": {

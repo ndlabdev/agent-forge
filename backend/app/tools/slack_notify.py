@@ -14,7 +14,7 @@ _REQUEST_TIMEOUT = 15
 
 class SlackNotifyTool(Tool):
     name = "slack_notify"
-    description = "Send Slack message via Incoming Webhook."
+    description = "Send a message to a Slack channel."
     input_schema = {
         "type": "object",
         "properties": {
