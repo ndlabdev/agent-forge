@@ -1,5 +1,5 @@
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
@@ -11,6 +11,7 @@ _NOISE_TAGS = ["script", "style", "noscript", "nav", "footer", "header", "aside"
 _ALLOWED_SCHEMES = {"http", "https"}
 _FETCH_TIMEOUT = 20  # seconds
 _MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
+_MAX_REDIRECTS = 5
 
 
 class WebScrapeTool(Tool):
@@ -31,7 +32,7 @@ class WebScrapeTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
-        resolved_ip = await check_ssrf(url)
+        await check_ssrf(url)
 
         headers = {
             "User-Agent": "Mozilla/5.0 (compatible; AgentForge/1.0; +https://agentforge.dev)",
@@ -39,41 +40,50 @@ class WebScrapeTool(Tool):
             "Accept-Language": "en-US,en;q=0.9",
         }
 
+        # Follow redirects manually — each hop validated against SSRF
+        current_url = url
         async with safe_async_client(timeout=_FETCH_TIMEOUT) as client:
-            # Stream response to enforce size limit before buffering
-            async with client.stream("GET", url, headers=headers) as resp:
-                # Inform LLM about redirects (not followed for SSRF safety)
-                if 300 <= resp.status_code < 400:
-                    location = resp.headers.get("location", "unknown")
-                    return (
-                        f"Page redirects to: {location}\n"
-                        f"Redirects are not followed for security. "
-                        f"Try scraping the redirect URL directly."
-                    )
+            for _ in range(_MAX_REDIRECTS):
+                async with client.stream("GET", current_url, headers=headers) as resp:
+                    if 300 <= resp.status_code < 400:
+                        location = resp.headers.get("location")
+                        if not location:
+                            raise ValueError(f"Redirect with no Location header (HTTP {resp.status_code})")
+                        # Resolve relative redirects
+                        next_url = urljoin(current_url, location)
+                        next_parsed = urlparse(next_url)
+                        if next_parsed.scheme not in _ALLOWED_SCHEMES:
+                            raise ValueError(f"Redirect to disallowed scheme: {next_parsed.scheme}")
+                        # SSRF check on redirect target
+                        await check_ssrf(next_url)
+                        current_url = next_url
+                        continue
 
-                resp.raise_for_status()
+                    resp.raise_for_status()
 
-                # Check Content-Length header first if available
-                content_length = resp.headers.get("content-length")
-                if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
-                    raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
+                    # Check Content-Length header first if available
+                    content_length = resp.headers.get("content-length")
+                    if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
+                        raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
 
-                # Read with size limit
-                chunks: list[bytes] = []
-                total_size = 0
-                async for chunk in resp.aiter_bytes():
-                    total_size += len(chunk)
-                    if total_size > _MAX_RESPONSE_BYTES:
-                        raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
-                    chunks.append(chunk)
-                raw_body = b"".join(chunks)
+                    # Read with size limit
+                    chunks: list[bytes] = []
+                    total_size = 0
+                    async for chunk in resp.aiter_bytes():
+                        total_size += len(chunk)
+                        if total_size > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
+                        chunks.append(chunk)
+                    raw_body = b"".join(chunks)
 
-                content_type = resp.headers.get("content-type", "")
-                if "text/html" not in content_type and "text/plain" not in content_type:
-                    raise ValueError(f"Unsupported content type: {content_type}")
+                    content_type = resp.headers.get("content-type", "")
+                    if "text/html" not in content_type and "text/plain" not in content_type:
+                        raise ValueError(f"Unsupported content type: {content_type}")
 
-                # Detect encoding from response headers
-                encoding = resp.charset_encoding or "utf-8"
+                    encoding = resp.charset_encoding or "utf-8"
+                    break
+            else:
+                raise ValueError(f"Too many redirects (>{_MAX_REDIRECTS})")
 
         soup = BeautifulSoup(raw_body.decode(encoding, errors="replace"), "lxml")
 
@@ -95,5 +105,5 @@ class WebScrapeTool(Tool):
         lines = [line for line in text.splitlines() if line.strip()]
         cleaned = "\n".join(lines)
 
-        header = f"URL: {url}\nTitle: {title}\n\n"
+        header = f"URL: {current_url}\nTitle: {title}\n\n"
         return header + cleaned

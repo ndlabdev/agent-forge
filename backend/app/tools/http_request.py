@@ -1,6 +1,6 @@
 import json
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
 from app.tools.base import Tool
@@ -9,6 +9,7 @@ _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
 _ALLOWED_SCHEMES = {"http", "https"}
 _REQUEST_TIMEOUT = 20
 _MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
+_MAX_REDIRECTS = 5
 
 # Headers that agents must not set (security-sensitive)
 _BLOCKED_HEADERS = {
@@ -60,7 +61,7 @@ class HttpRequestTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
-        resolved_ip = await check_ssrf(url)
+        await check_ssrf(url)
 
         # Filter out security-sensitive headers
         req_headers = {
@@ -68,37 +69,53 @@ class HttpRequestTool(Tool):
             if k.lower() not in _BLOCKED_HEADERS
         }
 
+        # Follow redirects manually — each hop validated against SSRF
+        current_url = url
+        # Only send body/params on the first request (not on redirect GETs)
+        req_body = body
+        req_params = params
+        req_method = method
+
         async with safe_async_client(timeout=_REQUEST_TIMEOUT) as client:
-            # Stream response to enforce size limit
-            async with client.stream(method, url, headers=req_headers, json=body, params=params) as resp:
-                # Inform LLM about redirects (not followed for SSRF safety)
-                if 300 <= resp.status_code < 400:
-                    location = resp.headers.get("location", "unknown")
-                    return (
-                        f"Status: {resp.status_code} {resp.reason_phrase}\n"
-                        f"Redirect to: {location}\n\n"
-                        f"Redirects are not followed for security. "
-                        f"Make a new request to the redirect URL if needed."
-                    )
+            for _ in range(_MAX_REDIRECTS):
+                async with client.stream(req_method, current_url, headers=req_headers, json=req_body, params=req_params) as resp:
+                    if 300 <= resp.status_code < 400:
+                        location = resp.headers.get("location")
+                        if not location:
+                            raise ValueError(f"Redirect with no Location header (HTTP {resp.status_code})")
+                        next_url = urljoin(current_url, location)
+                        next_parsed = urlparse(next_url)
+                        if next_parsed.scheme not in _ALLOWED_SCHEMES:
+                            raise ValueError(f"Redirect to disallowed scheme: {next_parsed.scheme}")
+                        await check_ssrf(next_url)
+                        current_url = next_url
+                        # Redirects follow as GET without body (RFC 7231)
+                        req_method = "GET"
+                        req_body = None
+                        req_params = None
+                        continue
 
-                # Check Content-Length header first if available
-                content_length = resp.headers.get("content-length")
-                if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
-                    raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
+                    # Check Content-Length header first if available
+                    content_length = resp.headers.get("content-length")
+                    if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
+                        raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
 
-                # Read with size limit
-                chunks: list[bytes] = []
-                total_size = 0
-                async for chunk in resp.aiter_bytes():
-                    total_size += len(chunk)
-                    if total_size > _MAX_RESPONSE_BYTES:
-                        raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
-                    chunks.append(chunk)
-                raw_body = b"".join(chunks)
+                    # Read with size limit
+                    chunks: list[bytes] = []
+                    total_size = 0
+                    async for chunk in resp.aiter_bytes():
+                        total_size += len(chunk)
+                        if total_size > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
+                        chunks.append(chunk)
+                    raw_body = b"".join(chunks)
 
-                resp_status = resp.status_code
-                resp_reason = resp.reason_phrase
-                resp_headers = dict(resp.headers)
+                    resp_status = resp.status_code
+                    resp_reason = resp.reason_phrase
+                    resp_headers = dict(resp.headers)
+                    break
+            else:
+                raise ValueError(f"Too many redirects (>{_MAX_REDIRECTS})")
 
         # Try to parse response body as JSON for readability
         try:
@@ -114,7 +131,7 @@ class HttpRequestTool(Tool):
 
         lines = [
             f"Status: {resp_status} {resp_reason}",
-            f"URL: {url}",
+            f"URL: {current_url}",
         ]
         if important_headers:
             lines.append(f"Headers: {json.dumps(important_headers)}")

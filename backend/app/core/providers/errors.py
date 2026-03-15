@@ -3,6 +3,10 @@
 Maps provider-specific exceptions (OpenAI, Anthropic, Google) to user-friendly
 messages with consistent status codes. Keeps internal details out of user-facing
 error messages while providing actionable information.
+
+When is_byok=True (user's own API key), auth errors tell the user to check
+their key. When is_byok=False (platform key), auth errors report a platform
+issue — the user can't fix it themselves.
 """
 
 from __future__ import annotations
@@ -12,7 +16,7 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def classify_llm_error(exc: Exception) -> str:
+def classify_llm_error(exc: Exception, *, is_byok: bool = False) -> str:
     """Convert a provider exception into a user-friendly error message.
 
     Checks exception class hierarchy and status codes from all three providers
@@ -24,22 +28,22 @@ def classify_llm_error(exc: Exception) -> str:
 
     # ── Status-code based classification (works across all providers) ──
     if status_code:
-        msg = _STATUS_CODE_MESSAGES.get(status_code)
+        msg = _status_code_message(status_code, is_byok)
         if msg:
             return msg
 
     # ── Exception-class based classification ──────────────────────────
     # Anthropic SDK
     if "anthropic" in exc_module:
-        return _classify_anthropic(exc, exc_type, status_code)
+        return _classify_anthropic(exc_type, status_code, is_byok)
 
     # OpenAI SDK
     if "openai" in exc_module:
-        return _classify_openai(exc, exc_type, status_code)
+        return _classify_openai(exc_type, status_code, is_byok)
 
     # Google GenAI SDK
     if "google" in exc_module:
-        return _classify_google(exc, exc_type, status_code)
+        return _classify_google(exc, status_code, is_byok)
 
     # ── Fallback: keyword matching on error message ───────────────────
     raw = str(exc).lower()
@@ -63,10 +67,21 @@ def _extract_status_code(exc: Exception) -> int | None:
 
 # ── Status code → user message ────────────────────────────────────────
 
-_STATUS_CODE_MESSAGES: dict[int, str] = {
+def _status_code_message(status_code: int, is_byok: bool) -> str | None:
+    """Map HTTP status code to user message, varying by key ownership."""
+    if status_code == 401:
+        if is_byok:
+            return "AI provider authentication failed. Please check your API key in Settings."
+        return "AI provider authentication failed. Please contact support or try again later."
+    if status_code == 403:
+        if is_byok:
+            return "AI provider access denied. Your API key may lack the required permissions."
+        return "AI provider access denied. Please contact support or try again later."
+    return _SHARED_STATUS_MESSAGES.get(status_code)
+
+
+_SHARED_STATUS_MESSAGES: dict[int, str] = {
     400: "The AI provider rejected the request. This may be due to invalid input or unsupported parameters.",
-    401: "AI provider authentication failed. Please check your API key.",
-    403: "AI provider access denied. Your API key may lack the required permissions.",
     404: "The requested AI model was not found. Please try a different model.",
     408: "Request to AI provider timed out. Please try again.",
     429: "AI provider rate limit exceeded. Please wait a moment and try again.",
@@ -79,11 +94,25 @@ _STATUS_CODE_MESSAGES: dict[int, str] = {
 
 # ── Provider-specific classifiers ─────────────────────────────────────
 
-def _classify_anthropic(exc: Exception, exc_type: str, status_code: int | None) -> str:
+def _auth_message(provider: str, is_byok: bool) -> str:
+    if is_byok:
+        return f"{provider} authentication failed. Please check your API key in Settings."
+    return f"{provider} authentication error. Please contact support or try again later."
+
+
+def _permission_message(provider: str, is_byok: bool) -> str:
+    if is_byok:
+        return f"{provider} access denied. Your API key may lack permissions."
+    return f"{provider} access denied. Please contact support or try again later."
+
+
+def _classify_anthropic(exc_type: str, status_code: int | None, is_byok: bool) -> str:
+    if exc_type == "AuthenticationError":
+        return _auth_message("Anthropic", is_byok)
+    if exc_type == "PermissionDeniedError":
+        return _permission_message("Anthropic", is_byok)
     type_map = {
         "RateLimitError": "Anthropic rate limit exceeded. Please wait a moment and try again.",
-        "AuthenticationError": "Anthropic authentication failed. Please check your API key.",
-        "PermissionDeniedError": "Anthropic access denied. Your API key may lack permissions.",
         "BadRequestError": "Anthropic rejected the request. The input may be too long or contain unsupported content.",
         "APIConnectionError": "Could not connect to Anthropic. Please check your network and try again.",
         "APITimeoutError": "Request to Anthropic timed out. Please try again.",
@@ -93,11 +122,13 @@ def _classify_anthropic(exc: Exception, exc_type: str, status_code: int | None) 
     return type_map.get(exc_type, f"Anthropic error: {exc_type}. Please try again.")
 
 
-def _classify_openai(exc: Exception, exc_type: str, status_code: int | None) -> str:
+def _classify_openai(exc_type: str, status_code: int | None, is_byok: bool) -> str:
+    if exc_type == "AuthenticationError":
+        return _auth_message("OpenAI", is_byok)
+    if exc_type == "PermissionDeniedError":
+        return _permission_message("OpenAI", is_byok)
     type_map = {
         "RateLimitError": "OpenAI rate limit exceeded. Please wait a moment and try again.",
-        "AuthenticationError": "OpenAI authentication failed. Please check your API key.",
-        "PermissionDeniedError": "OpenAI access denied. Your API key may lack permissions.",
         "BadRequestError": "OpenAI rejected the request. The input may be too long or contain unsupported content.",
         "APIConnectionError": "Could not connect to OpenAI. Please check your network and try again.",
         "APITimeoutError": "Request to OpenAI timed out. Please try again.",
@@ -108,16 +139,16 @@ def _classify_openai(exc: Exception, exc_type: str, status_code: int | None) -> 
     return type_map.get(exc_type, f"OpenAI error: {exc_type}. Please try again.")
 
 
-def _classify_google(exc: Exception, exc_type: str, status_code: int | None) -> str:
+def _classify_google(exc: Exception, status_code: int | None, is_byok: bool) -> str:
     # Google genai uses ClientError / ServerError with .code
     raw = str(exc).lower()
 
     if status_code == 429 or "resource_exhausted" in raw:
         return "Google AI rate limit or quota exceeded. Please wait a moment and try again."
     if status_code == 401 or "unauthenticated" in raw:
-        return "Google AI authentication failed. Please check your API key."
+        return _auth_message("Google AI", is_byok)
     if status_code == 403 or "permission_denied" in raw:
-        return "Google AI access denied. Your API key may lack permissions."
+        return _permission_message("Google AI", is_byok)
     if status_code == 400 or "invalid_argument" in raw:
         return "Google AI rejected the request. The input may be too long or contain unsupported content."
     if status_code == 404 or "not_found" in raw:

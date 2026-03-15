@@ -266,7 +266,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         except Exception as exc:
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             # Sanitize error — don't leak internal details to user
-            user_message = _sanitize_error(exc)
+            user_message = _sanitize_error(exc, is_byok=bool(user_api_key))
             run.status = RunStatus.ERROR
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
@@ -351,15 +351,19 @@ _SAFE_ERROR_PREFIXES = [
 ]
 
 
-def _sanitize_error(exc: Exception) -> str:
+def _sanitize_error(exc: Exception, *, is_byok: bool = False) -> str:
     """Return a user-safe error message. Hide internal details.
 
     Uses exception class + status code for provider errors (OpenAI, Anthropic,
     Google) via classify_llm_error(), then falls back to prefix matching for
     engine-level errors.
+
+    When is_byok=True, auth/key errors tell the user to check *their* key.
+    When is_byok=False (platform key), auth errors are reported as a
+    platform-side issue so users don't try to fix something they can't.
     """
     # Try provider-specific classification first (uses exception class + status code)
-    provider_msg = classify_llm_error(exc)
+    provider_msg = classify_llm_error(exc, is_byok=is_byok)
     if provider_msg:
         return provider_msg
 
