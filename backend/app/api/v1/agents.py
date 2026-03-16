@@ -19,9 +19,9 @@ from app.utils.query_helpers import VERSIONED_FIELDS, escape_like
 router = APIRouter()
 
 
-async def _validate_tools(tools: list[str]) -> None:
-    """Validate tool names against active DB tools, raise 422 if any are invalid."""
-    active_tools = await get_active_tool_names()
+async def _validate_tools(tools: list[str], user_id: str | None = None) -> None:
+    """Validate tool names against active DB tools + user's custom tools."""
+    active_tools = await get_active_tool_names(user_id=user_id)
     invalid = [t for t in tools if t not in active_tools]
     if invalid:
         raise HTTPException(
@@ -130,7 +130,7 @@ async def create_agent(
 ) -> dict:
     # Validate tools against active DB tools
     if body.tools:
-        await _validate_tools(body.tools)
+        await _validate_tools(body.tools, user_id=current_user.id)
 
     org_id = None
     if body.org_agent:
@@ -182,7 +182,7 @@ async def update_agent(
 
     # Validate tools against active DB tools
     if body.tools is not None:
-        await _validate_tools(body.tools)
+        await _validate_tools(body.tools, user_id=current_user.id)
 
     updates = body.model_dump(exclude_unset=True)
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}

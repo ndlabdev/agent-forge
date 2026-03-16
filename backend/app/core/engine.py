@@ -193,7 +193,7 @@ class AgentEngine:
         model = llm_router.select_model(user_tier, agent.model_preference, run.task)
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
-        tools = await get_tools_async(agent.tools or [])
+        tools = await get_tools_async(agent.tools or [], user_id=run.user_id)
         for t in tools:
             t.set_run_context(run.id, run.user_id)
         tool_map = {t.name: t for t in tools}

@@ -4,4 +4,5 @@ export interface ToolOut {
   description: string
   input_schema: Record<string, unknown>
   category: string
+  is_custom?: boolean
 }

@@ -1,0 +1,214 @@
+"""Runtime executor for user-defined custom HTTP tools."""
+
+from __future__ import annotations
+
+import base64
+import re
+from typing import Any
+from urllib.parse import quote, urljoin, urlparse
+
+from app.tools._http_helpers import format_http_response
+from app.tools._ssrf import check_ssrf, safe_async_client
+from app.tools.base import Tool
+
+_ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
+_ALLOWED_SCHEMES = {"http", "https"}
+_MAX_RESPONSE_BYTES = 5 * 1024 * 1024  # 5 MB
+_MAX_REDIRECTS = 5
+
+# Headers that must not be set by templates (security-sensitive)
+_BLOCKED_HEADERS = {
+    "host", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto",
+    "x-real-ip", "forwarded", "cf-connecting-ip",
+}
+
+# Pattern for {{param}} placeholders
+_PLACEHOLDER_RE = re.compile(r"\{\{(\w+)\}\}")
+
+
+def _resolve_placeholders(template: str, params: dict[str, Any], *, url_encode: bool = False) -> str:
+    """Replace {{param}} placeholders with actual values.
+
+    If url_encode=True, values are percent-encoded for safe URL insertion.
+    """
+    def replacer(match: re.Match) -> str:
+        key = match.group(1)
+        value = str(params.get(key, ""))
+        return quote(value, safe="") if url_encode else value
+    return _PLACEHOLDER_RE.sub(replacer, template)
+
+
+def _resolve_dict_placeholders(template: dict, params: dict[str, Any]) -> dict:
+    """Recursively resolve {{param}} placeholders in a dict."""
+    resolved = {}
+    for k, v in template.items():
+        if isinstance(v, str):
+            resolved[k] = _resolve_placeholders(v, params)
+        elif isinstance(v, dict):
+            resolved[k] = _resolve_dict_placeholders(v, params)
+        elif isinstance(v, list):
+            resolved[k] = [
+                _resolve_placeholders(item, params) if isinstance(item, str) else item
+                for item in v
+            ]
+        else:
+            resolved[k] = v
+    return resolved
+
+
+class CustomToolExecutor(Tool):
+    """Executes a user-defined HTTP tool at runtime."""
+
+    def __init__(
+        self,
+        *,
+        tool_name: str,
+        tool_description: str,
+        tool_input_schema: dict,
+        http_method: str,
+        url_template: str,
+        headers_template: dict[str, str],
+        body_template: dict | None,
+        query_params_template: dict[str, str] | None,
+        auth_type: str | None,
+        auth_config: dict | None,
+        timeout_seconds: int,
+    ) -> None:
+        self.name = tool_name
+        self.description = tool_description
+        self.input_schema = tool_input_schema
+        self._http_method = http_method.upper()
+        self._url_template = url_template
+        self._headers_template = headers_template
+        self._body_template = body_template
+        self._query_params_template = query_params_template
+        self._auth_type = auth_type
+        self._auth_config = auth_config or {}
+        self._timeout = min(timeout_seconds, 30)
+
+    @classmethod
+    def from_model(cls, model: Any) -> CustomToolExecutor:
+        """Create executor from a CustomTool ORM model."""
+        return cls(
+            tool_name=model.name,
+            tool_description=model.description,
+            tool_input_schema=model.input_schema,
+            http_method=model.http_method,
+            url_template=model.url_template,
+            headers_template=model.headers_template or {},
+            body_template=model.body_template,
+            query_params_template=model.query_params_template,
+            auth_type=model.auth_type,
+            auth_config=model.auth_config,
+            timeout_seconds=model.timeout_seconds,
+        )
+
+    async def _run(self, **kwargs: Any) -> str:
+        # Resolve URL placeholders (URL-encode values to prevent injection)
+        url = _resolve_placeholders(self._url_template, kwargs, url_encode=True)
+        parsed = urlparse(url)
+        if parsed.scheme not in _ALLOWED_SCHEMES:
+            raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
+        await check_ssrf(url)
+
+        # Resolve headers
+        req_headers: dict[str, str] = {}
+        if self._headers_template:
+            req_headers = _resolve_dict_placeholders(self._headers_template, kwargs)
+        # Filter blocked headers
+        req_headers = {
+            k: v for k, v in req_headers.items()
+            if k.lower() not in _BLOCKED_HEADERS
+        }
+
+        # Apply authentication
+        req_headers = self._apply_auth(req_headers)
+
+        # Resolve query params
+        req_params: dict[str, str] | None = None
+        if self._query_params_template:
+            req_params = _resolve_dict_placeholders(self._query_params_template, kwargs)
+
+        # Resolve body
+        req_body: dict | None = None
+        if self._body_template and self._http_method in {"POST", "PUT", "PATCH"}:
+            req_body = _resolve_dict_placeholders(self._body_template, kwargs)
+
+        # Execute HTTP request with SSRF-safe redirects
+        current_url = url
+        current_method = self._http_method
+        current_body = req_body
+        current_params = req_params
+
+        async with safe_async_client(timeout=self._timeout) as client:
+            for _ in range(_MAX_REDIRECTS):
+                async with client.stream(
+                    current_method, current_url,
+                    headers=req_headers, json=current_body, params=current_params,
+                ) as resp:
+                    if 300 <= resp.status_code < 400:
+                        location = resp.headers.get("location")
+                        if not location:
+                            raise ValueError(f"Redirect with no Location header (HTTP {resp.status_code})")
+                        next_url = urljoin(current_url, location)
+                        next_parsed = urlparse(next_url)
+                        if next_parsed.scheme not in _ALLOWED_SCHEMES:
+                            raise ValueError(f"Redirect to disallowed scheme: {next_parsed.scheme}")
+                        await check_ssrf(next_url)
+                        current_url = next_url
+                        current_method = "GET"
+                        current_body = None
+                        current_params = None
+                        continue
+
+                    # Check size (content-length may be absent or malformed)
+                    content_length = resp.headers.get("content-length")
+                    if content_length:
+                        try:
+                            cl = int(content_length)
+                        except ValueError:
+                            cl = 0
+                        if cl > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large ({cl} bytes).")
+
+                    chunks: list[bytes] = []
+                    total_size = 0
+                    async for chunk in resp.aiter_bytes():
+                        total_size += len(chunk)
+                        if total_size > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large (>{_MAX_RESPONSE_BYTES // 1024 // 1024}MB).")
+                        chunks.append(chunk)
+                    raw_body = b"".join(chunks)
+
+                    resp_status = resp.status_code
+                    resp_reason = resp.reason_phrase
+                    resp_headers = dict(resp.headers)
+                    break
+            else:
+                raise ValueError(f"Too many redirects (>{_MAX_REDIRECTS})")
+
+        return format_http_response(resp_status, resp_reason, current_url, resp_headers, raw_body)
+
+    def _apply_auth(self, headers: dict[str, str]) -> dict[str, str]:
+        """Apply authentication configuration to request headers."""
+        if not self._auth_type or self._auth_type == "none":
+            return headers
+
+        if self._auth_type == "bearer":
+            token = self._auth_config.get("token", "")
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+
+        elif self._auth_type == "api_key":
+            header_name = self._auth_config.get("header_name", "X-API-Key")
+            key_value = self._auth_config.get("key", "")
+            if key_value:
+                headers[header_name] = key_value
+
+        elif self._auth_type == "basic":
+            username = self._auth_config.get("username", "")
+            password = self._auth_config.get("password", "")
+            credentials = base64.b64encode(f"{username}:{password}".encode()).decode()
+            headers["Authorization"] = f"Basic {credentials}"
+
+        return headers

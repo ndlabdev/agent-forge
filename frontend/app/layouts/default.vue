@@ -28,6 +28,11 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/workflows',
   onSelect: () => { open.value = false }
 }, {
+  label: 'Custom Tools',
+  icon: 'i-lucide-wrench',
+  to: '/custom-tools',
+  onSelect: () => { open.value = false }
+}, {
   label: 'Marketplace',
   icon: 'i-lucide-store',
   to: '/marketplace',

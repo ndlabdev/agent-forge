@@ -107,35 +107,120 @@ async def _load_tool_metadata() -> dict[str, dict]:
     return _cache
 
 
-async def get_active_tool_names() -> set[str]:
-    """Return names of all active tools from DB."""
+async def get_active_tool_names(user_id: str | None = None) -> set[str]:
+    """Return names of all active tools from DB, optionally including user's custom tools."""
     metadata = await _load_tool_metadata()
-    return {name for name in _FACTORIES if name in metadata}
+    names = {name for name in _FACTORIES if name in metadata}
+
+    if user_id:
+        custom_names = await _get_custom_tool_names(user_id)
+        names.update(custom_names)
+
+    return names
 
 
-async def get_tools_async(names: list[str]) -> list[Tool]:
-    """Return fresh Tool instances with DB metadata overrides for active tools."""
+async def _get_user_org_id(user_id: str) -> str | None:
+    """Fetch user's active_org_id from DB."""
+    from app.core.database import AsyncSessionFactory
+    from app.models.user import User
+    from sqlalchemy import select
+
+    async with AsyncSessionFactory() as session:
+        result = await session.execute(
+            select(User.active_org_id).where(User.id == user_id)
+        )
+        return result.scalar_one_or_none()
+
+
+async def _get_custom_tool_names(user_id: str) -> set[str]:
+    """Return names of active custom tools for a user (personal + org)."""
+    try:
+        from app.core.database import AsyncSessionFactory
+        from app.models.custom_tool import CustomTool as CustomToolModel
+        from app.utils.query_helpers import custom_tool_visibility_filter
+        from sqlalchemy import select
+
+        active_org_id = await _get_user_org_id(user_id)
+        tool_filter = custom_tool_visibility_filter(
+            CustomToolModel, user_id=user_id, org_id=active_org_id,
+        )
+
+        async with AsyncSessionFactory() as session:
+            result = await session.execute(
+                select(CustomToolModel.name).where(tool_filter)
+            )
+            return {row[0] for row in result.all()}
+    except Exception:
+        logger.warning("Failed to load custom tool names for user=%s", user_id, exc_info=True)
+        return set()
+
+
+async def _load_custom_tools(user_id: str, names: list[str]) -> list[Tool]:
+    """Load custom tool executors from DB for the given names."""
+    if not names:
+        return []
+
+    try:
+        from app.core.database import AsyncSessionFactory
+        from app.models.custom_tool import CustomTool as CustomToolModel
+        from app.tools.custom_tool_executor import CustomToolExecutor
+        from app.utils.query_helpers import custom_tool_visibility_filter
+        from sqlalchemy import select
+
+        active_org_id = await _get_user_org_id(user_id)
+        tool_filter = custom_tool_visibility_filter(
+            CustomToolModel, user_id=user_id, org_id=active_org_id,
+        )
+
+        async with AsyncSessionFactory() as session:
+            result = await session.execute(
+                select(CustomToolModel).where(
+                    CustomToolModel.name.in_(names),
+                    tool_filter,
+                )
+            )
+            rows = result.scalars().all()
+
+        return [CustomToolExecutor.from_model(row) for row in rows]
+    except Exception:
+        logger.warning("Failed to load custom tools for user=%s", user_id, exc_info=True)
+        return []
+
+
+async def get_tools_async(names: list[str], user_id: str | None = None) -> list[Tool]:
+    """Return fresh Tool instances with DB metadata overrides for active tools.
+
+    If user_id is provided, also loads custom tools for names not found in built-in factories.
+    """
     metadata = await _load_tool_metadata()
     tools = []
+    custom_names = []
 
     for name in names:
-        if name not in _FACTORIES:
-            continue
-        # Skip tools disabled in DB
-        if name not in metadata:
-            logger.debug("tool_skipped name=%s reason=inactive_in_db", name)
-            continue
+        if name in _FACTORIES:
+            # Skip tools disabled in DB
+            if name not in metadata:
+                logger.debug("tool_skipped name=%s reason=inactive_in_db", name)
+                continue
 
-        tool = _FACTORIES[name]()
+            tool = _FACTORIES[name]()
 
-        # Override description and input_schema from DB if available
-        meta = metadata[name]
-        if meta.get("description"):
-            tool.description = meta["description"]
-        if meta.get("input_schema"):
-            tool.input_schema = meta["input_schema"]
+            # Override description and input_schema from DB if available
+            meta = metadata[name]
+            if meta.get("description"):
+                tool.description = meta["description"]
+            if meta.get("input_schema"):
+                tool.input_schema = meta["input_schema"]
 
-        tools.append(tool)
+            tools.append(tool)
+        else:
+            # Not a built-in tool — could be a custom tool
+            custom_names.append(name)
+
+    # Load custom tools if user_id provided
+    if user_id and custom_names:
+        custom_tools = await _load_custom_tools(user_id, custom_names)
+        tools.extend(custom_tools)
 
     return tools
 

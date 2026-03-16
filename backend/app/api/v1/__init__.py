@@ -4,7 +4,7 @@ from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
     agent_templates, agent_versions, webhooks, workflows, marketplace,
-    orgs, tools, files, ai_models,
+    orgs, tools, files, ai_models, custom_tools,
 )
 
 router = APIRouter()
@@ -32,4 +32,5 @@ router.include_router(workflows.workflow_runs_router, prefix="/workflow-runs", t
 router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
 router.include_router(audit_logs.router, prefix="/audit-logs", tags=["audit-logs"])
+router.include_router(custom_tools.router, prefix="/custom-tools", tags=["custom-tools"])
 router.include_router(files.router, prefix="/files", tags=["files"])

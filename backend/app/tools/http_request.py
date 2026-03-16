@@ -1,7 +1,7 @@
-import json
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
+from app.tools._http_helpers import format_http_response
 from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
 from app.tools.base import Tool
 
@@ -117,24 +117,4 @@ class HttpRequestTool(Tool):
             else:
                 raise ValueError(f"Too many redirects (>{_MAX_REDIRECTS})")
 
-        # Try to parse response body as JSON for readability
-        try:
-            resp_body = json.dumps(json.loads(raw_body), indent=2, ensure_ascii=False)
-        except Exception:
-            resp_body = raw_body.decode("utf-8", errors="replace")
-
-        # Include relevant response headers
-        important_headers = {
-            k: v for k, v in resp_headers.items()
-            if k.lower() in {"content-type", "x-request-id", "x-ratelimit-remaining"}
-        }
-
-        lines = [
-            f"Status: {resp_status} {resp_reason}",
-            f"URL: {current_url}",
-        ]
-        if important_headers:
-            lines.append(f"Headers: {json.dumps(important_headers)}")
-        lines.append(f"\nBody:\n{resp_body}")
-
-        return "\n".join(lines)
+        return format_http_response(resp_status, resp_reason, current_url, resp_headers, raw_body)

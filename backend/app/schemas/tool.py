@@ -12,5 +12,6 @@ class ToolOut(BaseModel):
     description: str
     input_schema: dict[str, Any]
     category: str
+    is_custom: bool = False
 
     model_config = {"from_attributes": True}

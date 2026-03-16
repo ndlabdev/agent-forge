@@ -25,18 +25,40 @@ export function useToolMaps() {
     })),
   )
 
-  const toolFormItems = computed(() =>
-    tools.value.map(t => ({
+  const builtInTools = computed(() =>
+    tools.value.filter(t => !t.is_custom),
+  )
+
+  const customTools = computed(() =>
+    tools.value.filter(t => t.is_custom),
+  )
+
+  const toolFormItems = computed(() => {
+    const items = builtInTools.value.map(t => ({
       label: t.display_name,
       description: t.description,
       value: t.name,
-    })),
-  )
+    }))
+
+    if (customTools.value.length > 0) {
+      items.push(
+        ...customTools.value.map(t => ({
+          label: `${t.display_name} (Custom)`,
+          description: t.description,
+          value: t.name,
+        })),
+      )
+    }
+
+    return items
+  })
 
   return {
     tools,
     toolLabels,
     toolFilterOptions,
     toolFormItems,
+    builtInTools,
+    customTools,
   }
 }

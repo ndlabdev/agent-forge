@@ -76,6 +76,11 @@ export const queryKeys = {
   tools: {
     active: ['tools', 'active'] as const
   },
+  customTools: {
+    all: ['custom-tools'] as const,
+    filtered: (filters: object) => ['custom-tools', filters] as const,
+    detail: (id: string) => ['custom-tools', id] as const
+  },
   aiModels: {
     active: ['ai-models', 'active'] as const
   },
