@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit
 from app.models.custom_tool import CustomTool
 from app.models.user import User
 from app.schemas.custom_tool import (
@@ -20,6 +21,7 @@ from app.schemas.custom_tool import (
     CustomToolUpdate,
 )
 from app.tools.registry import ALL_TOOL_NAMES
+from app.utils.crypto import decrypt_api_key, encrypt_api_key
 from app.utils.query_helpers import custom_tool_visibility_filter, escape_like
 
 router = APIRouter()
@@ -28,8 +30,9 @@ router = APIRouter()
 def _tool_response(tool: CustomTool) -> dict:
     out = CustomToolOut.model_validate(tool).model_dump()
     out["has_auth"] = tool.auth_type is not None and tool.auth_type != "none"
-    # Never expose auth secrets
+    # Never expose auth secrets (belt-and-suspenders: schema already excludes these)
     out.pop("auth_config", None)
+    out.pop("auth_config_encrypted", None)
     return {"status": "success", "data": out}
 
 
@@ -98,21 +101,31 @@ async def create_custom_tool(
             },
         )
 
-    # Check unique name per user
+    # Check unique name per user (include inactive to avoid DB constraint violation on soft-deleted tools)
     existing = await db.execute(
-        select(CustomTool.id).where(
+        select(CustomTool.id, CustomTool.is_active).where(
             and_(
                 CustomTool.user_id == current_user.id,
                 CustomTool.name == body.name,
-                CustomTool.is_active == True,  # noqa: E712
             )
         )
     )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "NAME_EXISTS", "message": f"You already have a custom tool named '{body.name}'"},
+    existing_row = existing.first()
+    if existing_row:
+        if existing_row.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "NAME_EXISTS", "message": f"You already have a custom tool named '{body.name}'"},
+            )
+        # Reactivate soft-deleted tool by removing it first (avoids unique constraint)
+        await db.execute(
+            select(CustomTool).where(CustomTool.id == existing_row.id)
         )
+        deleted_tool = (await db.execute(
+            select(CustomTool).where(CustomTool.id == existing_row.id)
+        )).scalar_one()
+        await db.delete(deleted_tool)
+        await db.flush()
 
     org_id = None
     if body.org_tool:
@@ -124,6 +137,11 @@ async def create_custom_tool(
             )
         _, org = org_data
         org_id = org.id
+
+    # Encrypt auth secrets before storage
+    encrypted_auth = None
+    if body.auth_config and body.auth_type and body.auth_type != "none":
+        encrypted_auth = encrypt_api_key(json.dumps(body.auth_config))
 
     tool = CustomTool(
         user_id=current_user.id,
@@ -138,7 +156,7 @@ async def create_custom_tool(
         body_template=body.body_template,
         query_params_template=body.query_params_template,
         auth_type=body.auth_type,
-        auth_config=body.auth_config,
+        auth_config_encrypted=encrypted_auth,
         timeout_seconds=body.timeout_seconds,
         test_payload=body.test_payload,
     )
@@ -175,6 +193,17 @@ async def update_custom_tool(
         )
 
     updates = body.model_dump(exclude_unset=True)
+
+    # Encrypt auth_config if provided
+    if "auth_config" in updates and updates["auth_config"]:
+        auth_type = updates.get("auth_type", tool.auth_type)
+        if auth_type and auth_type != "none":
+            updates["auth_config_encrypted"] = encrypt_api_key(json.dumps(updates.pop("auth_config")))
+        else:
+            updates.pop("auth_config", None)
+    else:
+        updates.pop("auth_config", None)
+
     for field, value in updates.items():
         setattr(tool, field, value)
 
@@ -209,6 +238,9 @@ async def test_custom_tool(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Rate limit: 10 tool tests per minute per user (prevents HTTP proxy abuse)
+    await check_rate_limit(f"rl:tool_test:{current_user.id}", limit=10, window_seconds=60)
+
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
 
     from app.tools.custom_tool_executor import CustomToolExecutor

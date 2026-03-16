@@ -19,6 +19,7 @@ class CustomTool(Base):
             "idx_custom_tools_user_active", "user_id",
             postgresql_where="is_active = true",
         ),
+        Index("idx_custom_tools_org_id", "org_id", postgresql_where="org_id IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -34,7 +35,7 @@ class CustomTool(Base):
     body_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     query_params_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     auth_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    auth_config: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    auth_config_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     test_payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

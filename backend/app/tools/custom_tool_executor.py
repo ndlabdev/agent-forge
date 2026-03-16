@@ -88,7 +88,20 @@ class CustomToolExecutor(Tool):
 
     @classmethod
     def from_model(cls, model: Any) -> CustomToolExecutor:
-        """Create executor from a CustomTool ORM model."""
+        """Create executor from a CustomTool ORM model.
+
+        Decrypts auth_config_encrypted if present.
+        """
+        import json as _json
+
+        auth_config: dict | None = None
+        if model.auth_config_encrypted:
+            from app.utils.crypto import decrypt_api_key
+            try:
+                auth_config = _json.loads(decrypt_api_key(model.auth_config_encrypted))
+            except Exception:
+                auth_config = None
+
         return cls(
             tool_name=model.name,
             tool_description=model.description,
@@ -99,7 +112,7 @@ class CustomToolExecutor(Tool):
             body_template=model.body_template,
             query_params_template=model.query_params_template,
             auth_type=model.auth_type,
-            auth_config=model.auth_config,
+            auth_config=auth_config,
             timeout_seconds=model.timeout_seconds,
         )
 

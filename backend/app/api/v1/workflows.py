@@ -403,8 +403,7 @@ async def workflow_run_ws(
         await websocket.close(code=4403)
         return
 
-    await websocket.accept()
-
+    # Auth: decode JWT token BEFORE accepting connection (prevents resource exhaustion)
     try:
         payload = decode_token(token)
     except HTTPException:
@@ -414,6 +413,8 @@ async def workflow_run_ws(
     if payload.get("type") != "access":
         await websocket.close(code=4401)
         return
+
+    await websocket.accept()
 
     user_id: str = payload["sub"]
 
@@ -456,11 +457,12 @@ async def workflow_run_ws(
                     async for message in ps.listen():
                         if message["type"] != "message":
                             continue
-                        await websocket.send_text(message["data"])
+                        # Validate JSON before forwarding to client
                         try:
                             event_payload = json.loads(message["data"])
                         except json.JSONDecodeError:
                             continue
+                        await websocket.send_text(message["data"])
                         if event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:

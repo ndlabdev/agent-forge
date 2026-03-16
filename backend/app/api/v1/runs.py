@@ -533,12 +533,13 @@ async def run_ws(
                     async for message in ps.listen():
                         if message["type"] != "message":
                             continue
-                        await websocket.send_text(message["data"])
+                        # Validate JSON before forwarding to client
                         try:
                             event_payload = json.loads(message["data"])
                         except json.JSONDecodeError:
                             logger.warning("Malformed JSON from Redis pubsub: %s", message["data"][:200])
                             continue
+                        await websocket.send_text(message["data"])
                         if event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:
