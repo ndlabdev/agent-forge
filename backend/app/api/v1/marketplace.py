@@ -31,6 +31,8 @@ def _marketplace_agent(agent: Agent, creator_name: str, creator_id: str) -> dict
         total_runs=agent.total_runs,
         success_rate=float(agent.success_rate),
         clone_count=agent.clone_count,
+        avg_rating=float(agent.avg_rating),
+        review_count=agent.review_count,
         creator_name=creator_name,
         creator_id=creator_id,
         created_at=agent.created_at,

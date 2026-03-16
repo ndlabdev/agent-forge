@@ -22,6 +22,7 @@ from app.models.admin_audit_log import AdminAuditLog
 from app.models.tool import Tool
 from app.models.ai_model import AIModel
 from app.models.custom_tool import CustomTool
+from app.models.review import Review
 
 __all__ = [
     "User",
@@ -48,4 +49,5 @@ __all__ = [
     "Tool",
     "AIModel",
     "CustomTool",
+    "Review",
 ]

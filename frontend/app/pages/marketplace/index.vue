@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { AgentFilters } from '~/types/agent'
+import type { MarketplaceFilters } from '~/types/agent'
 import { useMarketplaceQuery, useCloneAgentMutation } from '~/queries/useMarketplace'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-const filters = ref<AgentFilters>({})
+const filters = ref<MarketplaceFilters>({})
 
 const {
   data: marketplaceData,
@@ -47,9 +47,26 @@ function clearFilters() {
 <template>
   <UDashboardPanel id="marketplace">
     <template #header>
-      <UDashboardNavbar title="Marketplace">
+      <UDashboardNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
+          <div class="flex items-center gap-2">
+            <div class="flex items-center justify-center w-7 h-7 rounded-lg bg-linear-to-br from-primary-500 to-primary-600">
+              <UIcon name="i-lucide-store" class="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h1 class="text-sm font-semibold">Marketplace</h1>
+            </div>
+          </div>
+        </template>
+
+        <template #trailing>
+          <span
+            v-if="!isLoading && total > 0"
+            class="text-xs text-muted font-medium bg-gray-100 dark:bg-gray-800 px-2.5 py-1 rounded-full"
+          >
+            {{ total }} agent{{ total !== 1 ? 's' : '' }}
+          </span>
         </template>
       </UDashboardNavbar>
     </template>
@@ -57,33 +74,47 @@ function clearFilters() {
     <template #body>
       <div class="space-y-5">
         <!-- Loading -->
-        <div
-          v-if="isLoading"
-          class="space-y-4"
-        >
+        <div v-if="isLoading" class="space-y-4">
           <div class="flex gap-3">
-            <USkeleton
-              v-for="i in 3"
-              :key="i"
-              class="h-9 w-36 rounded-lg"
-            />
+            <USkeleton v-for="i in 3" :key="i" class="h-9 w-36 rounded-lg" />
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <USkeleton
-              v-for="i in 6"
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
+            <div
+              v-for="i in 8"
               :key="i"
-              class="h-44 rounded-lg"
-            />
+              class="rounded-2xl border border-gray-200 dark:border-gray-800 p-4 space-y-3"
+            >
+              <div class="flex items-start gap-3">
+                <USkeleton class="w-10 h-10 rounded-xl" />
+                <div class="flex-1 space-y-2">
+                  <USkeleton class="h-4 w-3/4 rounded" />
+                  <USkeleton class="h-3 w-1/2 rounded" />
+                </div>
+              </div>
+              <USkeleton class="h-3 w-full rounded" />
+              <USkeleton class="h-3 w-2/3 rounded" />
+              <div class="flex gap-2 pt-2 border-t border-gray-100 dark:border-gray-800">
+                <USkeleton class="h-3 w-12 rounded" />
+                <USkeleton class="h-3 w-12 rounded" />
+                <USkeleton class="h-3 w-12 rounded" />
+              </div>
+            </div>
           </div>
         </div>
 
         <!-- Empty (no public agents, no filters) -->
-        <UEmpty
+        <div
           v-else-if="total === 0 && !hasFilters"
-          icon="i-lucide-store"
-          title="No public agents yet"
-          description="Public agents from the community will appear here."
-        />
+          class="flex flex-col items-center justify-center py-20"
+        >
+          <div class="flex items-center justify-center w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 mb-4">
+            <UIcon name="i-lucide-store" class="w-8 h-8 text-muted" />
+          </div>
+          <h3 class="text-base font-semibold mb-1">No public agents yet</h3>
+          <p class="text-sm text-muted max-w-sm text-center">
+            Public agents from the community will appear here. Publish your first agent to get started!
+          </p>
+        </div>
 
         <!-- Content -->
         <template v-else>
@@ -94,7 +125,7 @@ function clearFilters() {
 
           <div
             v-if="agents.length > 0"
-            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+            class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4"
           >
             <MarketplaceCard
               v-for="agent in agents"
@@ -109,23 +140,18 @@ function clearFilters() {
           <!-- No results for filter -->
           <div
             v-if="agents.length === 0 && !isLoading"
-            class="text-center py-12"
+            class="flex flex-col items-center justify-center py-16"
           >
-            <UIcon
-              name="i-lucide-search-x"
-              class="w-10 h-10 text-muted mx-auto mb-3"
-            />
-            <p class="text-sm font-medium">
-              No agents found
-            </p>
-            <p class="text-xs text-muted mt-1">
-              Try adjusting your filters.
-            </p>
+            <div class="flex items-center justify-center w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 mb-4">
+              <UIcon name="i-lucide-search-x" class="w-7 h-7 text-muted" />
+            </div>
+            <p class="text-sm font-medium mb-1">No agents found</p>
+            <p class="text-xs text-muted mb-4">Try adjusting your search or filters.</p>
             <UButton
-              variant="outline"
+              variant="soft"
               color="neutral"
               size="sm"
-              class="mt-4"
+              icon="i-lucide-x"
               @click="clearFilters"
             >
               Clear all filters
@@ -135,16 +161,16 @@ function clearFilters() {
           <!-- Load more -->
           <div
             v-if="hasNextPage"
-            class="flex justify-center pt-2"
+            class="flex justify-center pt-4 pb-2"
           >
             <UButton
-              variant="outline"
+              variant="soft"
               color="neutral"
               :loading="isFetchingNextPage"
               icon="i-lucide-chevrons-down"
               @click="fetchNextPage()"
             >
-              Load more
+              Load more agents
             </UButton>
           </div>
         </template>

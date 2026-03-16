@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
-    agent_templates, agent_versions, webhooks, workflows, marketplace,
+    agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools,
 )
 
@@ -30,6 +30,7 @@ router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhoo
 router.include_router(workflows.workflows_router, prefix="/workflows", tags=["workflows"])
 router.include_router(workflows.workflow_runs_router, prefix="/workflow-runs", tags=["workflow-runs"])
 router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
+router.include_router(reviews.router, prefix="/marketplace", tags=["reviews"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
 router.include_router(audit_logs.router, prefix="/audit-logs", tags=["audit-logs"])
 router.include_router(custom_tools.router, prefix="/custom-tools", tags=["custom-tools"])

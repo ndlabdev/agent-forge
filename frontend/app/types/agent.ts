@@ -44,6 +44,8 @@ export interface MarketplaceAgentOut {
   total_runs: number
   success_rate: number
   clone_count: number
+  avg_rating: number
+  review_count: number
   creator_name: string
   creator_id: string
   created_at: string

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.schemas.audit_log import AuditLogOut
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
+from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
@@ -117,6 +118,26 @@ class MarketplaceListMeta(BaseModel):
 class MarketplaceListResponse(SuccessResponse):
     data: list[MarketplaceAgentOut]
     meta: MarketplaceListMeta
+
+
+# ── Reviews ──────────────────────────────────────────────────
+
+
+class ReviewResponse(SuccessResponse):
+    data: ReviewOut
+
+
+class ReviewListMeta(BaseModel):
+    next_cursor: str | None
+
+
+class ReviewListResponse(SuccessResponse):
+    data: list[ReviewOut]
+    meta: ReviewListMeta
+
+
+class ReviewSummaryResponse(SuccessResponse):
+    data: ReviewSummary
 
 
 # ── Agent Versions ────────────────────────────────────────────

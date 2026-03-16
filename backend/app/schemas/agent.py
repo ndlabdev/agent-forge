@@ -72,6 +72,8 @@ class MarketplaceAgentOut(BaseModel):
     total_runs: int
     success_rate: float
     clone_count: int
+    avg_rating: float
+    review_count: int
     creator_name: str
     creator_id: str
     created_at: datetime

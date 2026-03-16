@@ -1,4 +1,4 @@
-from sqlalchemy import String, Boolean, Integer, Text, ForeignKey, DECIMAL, TIMESTAMP, Index
+from sqlalchemy import String, Boolean, Integer, Numeric, Text, ForeignKey, DECIMAL, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -35,6 +35,8 @@ class Agent(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False)
     clone_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    avg_rating: Mapped[float] = mapped_column(Numeric(3, 2), default=0, server_default="0")
+    review_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     total_runs: Mapped[int] = mapped_column(Integer, default=0)
     success_rate: Mapped[float] = mapped_column(DECIMAL(5, 2), default=0)
