@@ -26,6 +26,7 @@ from app.models.review import Review
 from app.models.knowledge_base import KnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.agent_knowledge_base import AgentKnowledgeBase
+from app.models.usage_alert import UsageAlert
 
 __all__ = [
     "User",
@@ -57,4 +58,5 @@ __all__ = [
     "KBDocument",
     "KBDocumentStatus",
     "AgentKnowledgeBase",
+    "UsageAlert",
 ]

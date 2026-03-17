@@ -15,7 +15,8 @@ const SETTING_GROUPS = Object.freeze([
   {
     title: 'Billing',
     items: [
-      { to: '/settings/billing', label: 'Plans & Credits', description: 'Manage subscription and purchase credits', icon: 'i-lucide-credit-card' }
+      { to: '/settings/billing', label: 'Plans & Credits', description: 'Manage subscription and purchase credits', icon: 'i-lucide-credit-card' },
+      { to: '/settings/usage-alerts', label: 'Usage Alerts', description: 'Credit alerts and monthly budget limits', icon: 'i-lucide-bell-ring' }
     ]
   },
   {

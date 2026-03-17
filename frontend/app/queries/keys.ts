@@ -114,6 +114,9 @@ export const queryKeys = {
     documents: (kbId: string) => ['knowledge-bases', kbId, 'documents'] as const,
     byAgent: (agentId: string) => ['knowledge-bases', 'agent', agentId] as const
   },
+  usageAlerts: {
+    settings: ['usage-alerts'] as const
+  },
   workflows: {
     all: ['workflows'] as const,
     filtered: (filters: object) => ['workflows', filters] as const,

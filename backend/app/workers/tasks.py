@@ -3,6 +3,7 @@ import json
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone, timedelta
+from html import escape as html_escape
 
 import redis.asyncio as aioredis
 
@@ -23,8 +24,10 @@ from app.models.notification_setting import NotificationSetting
 from app.models.organization import Organization
 from app.models.run import Run, RunStatus
 from app.models.user import User
+from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
 from app.utils.crypto import decrypt_api_key
+from app.utils.email import send_email
 from app.workers.celery_app import celery_app
 
 settings = get_settings()
@@ -139,6 +142,25 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 return
             byok_key.last_used_at = datetime.now(timezone.utc)
 
+        # Monthly budget cap check (personal runs only, not BYOK, not org)
+        usage_alert: UsageAlert | None = None
+        if not user_api_key and not org:
+            alert_result = await db.execute(
+                select(UsageAlert).where(UsageAlert.user_id == user.id)
+            )
+            usage_alert = alert_result.scalar_one_or_none()
+            if usage_alert and usage_alert.monthly_budget_enabled and usage_alert.monthly_budget_limit > 0:
+                from app.api.v1.usage_alerts import _get_monthly_spending
+                monthly = await _get_monthly_spending(db, user.id)
+                if monthly + credit_cost > usage_alert.monthly_budget_limit:
+                    logger.warning("budget_exceeded user=%s monthly=%d limit=%d run=%s",
+                                   user.id, monthly, usage_alert.monthly_budget_limit, run.id)
+                    await _fail(db, run, "BUDGET_EXCEEDED",
+                                f"Monthly budget limit of {usage_alert.monthly_budget_limit} credits exceeded "
+                                f"({monthly} used). Adjust in Settings > Usage Alerts.")
+                    await emit("done", {"status": "error", "result": "BUDGET_EXCEEDED"})
+                    return
+
         # Credit deduction + status update in a single commit
         if user_api_key:
             pass  # BYOK — no credit deduction needed
@@ -201,6 +223,13 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         await db.commit()
         await emit("status_change", {"status": "running"})
         logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
+
+        # Check usage alerts (non-blocking)
+        if not user_api_key:
+            try:
+                await _check_usage_alerts(db, user, usage_alert)
+            except Exception:
+                logger.debug("usage_alert_check_failed user=%s", user.id, exc_info=True)
 
         # Remember user-uploaded file paths for cleanup after engine finishes.
         # Tool-generated files are added during execution and must persist.
@@ -374,6 +403,99 @@ def _sanitize_error(exc: Exception, *, is_byok: bool = False) -> str:
             return raw[:200]
 
     return "An internal error occurred while running your agent. Please try again."
+
+
+# ── Usage alerts ──────────────────────────────────────────────
+
+_ALERT_COOLDOWN = timedelta(hours=24)
+
+
+async def _check_usage_alerts(
+    db: AsyncSession, user: User, alert: UsageAlert | None = None
+) -> None:
+    """Check if user's credit balance or monthly spending triggers an alert."""
+    if alert is None:
+        result = await db.execute(
+            select(UsageAlert).where(UsageAlert.user_id == user.id)
+        )
+        alert = result.scalar_one_or_none()
+    if not alert:
+        return
+
+    now = datetime.now(timezone.utc)
+
+    # Low credit alert
+    if (
+        alert.low_credit_enabled
+        and user.credits <= alert.low_credit_threshold
+        and (not alert.last_low_credit_alert_at or now - alert.last_low_credit_alert_at >= _ALERT_COOLDOWN)
+    ):
+        await _send_usage_notification(
+            db, user, alert,
+            title=f"Low credit balance: {user.credits} credits remaining",
+            body=f"Your credit balance has dropped to {user.credits}. "
+                 f"Your alert threshold is set to {alert.low_credit_threshold} credits.",
+            event="low_credits",
+        )
+        alert.last_low_credit_alert_at = now
+
+    # Monthly budget alert (warn at 80% and 100%)
+    if alert.monthly_budget_enabled and alert.monthly_budget_limit > 0:
+        from app.api.v1.usage_alerts import _get_monthly_spending
+        monthly = await _get_monthly_spending(db, user.id)
+        threshold_80 = int(alert.monthly_budget_limit * 0.8)
+
+        if (
+            monthly >= alert.monthly_budget_limit
+            and (not alert.last_budget_alert_at or now - alert.last_budget_alert_at >= _ALERT_COOLDOWN)
+        ):
+            await _send_usage_notification(
+                db, user, alert,
+                title=f"Monthly budget reached: {monthly}/{alert.monthly_budget_limit} credits",
+                body=f"You have spent {monthly} credits this month, reaching your "
+                     f"budget limit of {alert.monthly_budget_limit}. New runs will be blocked.",
+                event="budget_exceeded",
+            )
+            alert.last_budget_alert_at = now
+        elif (
+            monthly >= threshold_80
+            and (not alert.last_budget_alert_at or now - alert.last_budget_alert_at >= _ALERT_COOLDOWN)
+        ):
+            await _send_usage_notification(
+                db, user, alert,
+                title=f"Monthly budget warning: {monthly}/{alert.monthly_budget_limit} credits (80%)",
+                body=f"You have used {monthly} of your {alert.monthly_budget_limit} credit budget this month.",
+                event="budget_warning",
+            )
+            alert.last_budget_alert_at = now
+
+    await db.commit()
+
+
+async def _send_usage_notification(
+    db: AsyncSession, user: User, alert: UsageAlert, *, title: str, body: str, event: str
+) -> None:
+    """Create in-app and/or email notification for usage alerts."""
+    if alert.alert_in_app:
+        db.add(Notification(
+            user_id=user.id,
+            event=event,
+            title=title,
+            body=body,
+        ))
+
+    if alert.alert_email and user.email and user.email_notifications:
+        try:
+            html = (
+                f"<h2>{html_escape(title)}</h2>"
+                f"<p>{html_escape(body)}</p>"
+                f"<p><a href=\"{html_escape(settings.FRONTEND_URL)}/settings/usage-alerts\">Manage alert settings</a></p>"
+            )
+            await send_email(user.email, title, html)
+        except Exception:
+            logger.debug("usage_alert_email_failed user=%s event=%s", user.id, event, exc_info=True)
+
+    logger.info("usage_alert_sent user=%s event=%s", user.id, event)
 
 
 # ── Run notifications ─────────────────────────────────────────
