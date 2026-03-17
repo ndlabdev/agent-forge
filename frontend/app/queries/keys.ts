@@ -117,6 +117,9 @@ export const queryKeys = {
   usageAlerts: {
     settings: ['usage-alerts'] as const
   },
+  platformKeys: {
+    all: ['platform-keys'] as const
+  },
   orgActivities: {
     all: ['org-activities'] as const,
     filtered: (filters: object) => ['org-activities', filters] as const

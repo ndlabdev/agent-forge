@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from app.schemas.audit_log import AuditLogOut
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
+from app.schemas.platform_key import PlatformKeyCreated, PlatformKeyOut
 from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
@@ -398,6 +399,21 @@ class OrgActivityListMeta(BaseModel):
 class OrgActivityListResponse(SuccessResponse):
     data: list  # OrgActivityOut with actor_name/actor_avatar
     meta: OrgActivityListMeta
+
+
+# ── Platform API Keys ──────────────────────────────────────────
+
+
+class PlatformKeyResponse(SuccessResponse):
+    data: PlatformKeyOut
+
+
+class PlatformKeyCreatedResponse(SuccessResponse):
+    data: PlatformKeyCreated
+
+
+class PlatformKeyListResponse(SuccessResponse):
+    data: list[PlatformKeyOut]
 
 
 # ── Health ─────────────────────────────────────────────────────

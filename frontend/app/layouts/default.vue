@@ -52,6 +52,11 @@ const mainLinks: NavigationMenuItem[] = [{
   icon: 'i-lucide-activity',
   to: '/activity',
   onSelect: () => { open.value = false }
+}, {
+  label: 'Developers',
+  icon: 'i-lucide-terminal',
+  to: '/developers',
+  onSelect: () => { open.value = false }
 }]
 
 const bottomLinks = computed<NavigationMenuItem[]>(() => {

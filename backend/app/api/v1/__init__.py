@@ -4,7 +4,7 @@ from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, schedules, notification_settings, notifications,
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
-    orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities,
+    orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
 )
 
 router = APIRouter()
@@ -38,4 +38,5 @@ router.include_router(knowledge_bases.router, prefix="/knowledge-bases", tags=["
 router.include_router(knowledge_bases.agent_kb_router, prefix="/agents", tags=["knowledge-bases"])
 router.include_router(usage_alerts.router, prefix="/usage-alerts", tags=["usage-alerts"])
 router.include_router(org_activities.router, prefix="/org-activities", tags=["org-activities"])
+router.include_router(platform_keys.router, prefix="/platform-keys", tags=["platform-keys"])
 router.include_router(files.router, prefix="/files", tags=["files"])

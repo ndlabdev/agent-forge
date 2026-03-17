@@ -11,11 +11,11 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_owned_agent, require_scope
+from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
 from app.config import get_settings
-from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
@@ -142,7 +142,7 @@ async def _preflight_and_create_run(
 async def create_run(
     agent_id: str,
     body: RunCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
@@ -155,7 +155,7 @@ async def create_run_with_files(
     agent_id: str,
     task: str = Form(..., min_length=1, max_length=10000),
     files: list[UploadFile] = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
@@ -218,7 +218,7 @@ async def list_runs(
     model: str | None = Query(default=None),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     base_filter = Run.user_id == current_user.id
@@ -322,7 +322,7 @@ async def list_runs(
 @runs_router.get("/{run_id}", summary="Get run details by ID", response_model=RunResponse)
 async def get_run(
     run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
@@ -427,7 +427,7 @@ def _render_markdown(run: Run, agent_name: str | None) -> str:
 async def export_run(
     run_id: str,
     format: Literal["markdown", "json"] = Query(default="markdown"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     result = await db.execute(

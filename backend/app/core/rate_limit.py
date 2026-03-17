@@ -1,6 +1,6 @@
 from fastapi import Depends, HTTPException, Request, status
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_user_or_api_key
 from app.config import get_settings
 from app.core.redis_client import get_redis
 from app.models.user import User
@@ -58,9 +58,11 @@ async def login_rate_limit(request: Request) -> None:
 
 async def run_rate_limit(
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ) -> None:
     await check_rate_limit(f"rl:run:{current_user.id}", limit=10, window_seconds=60)
+    # Also apply per-API-key rate limit if authenticated via API key
+    await _check_api_key_rate_limit(request)
 
 
 async def change_password_rate_limit(
@@ -117,3 +119,15 @@ async def set_password_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:set_pwd:{current_user.id}", limit=3, window_seconds=3600)
+
+
+async def _check_api_key_rate_limit(request: Request) -> None:
+    """Rate limit per platform API key — 60 req/min."""
+    api_key_id = getattr(request.state, "api_key_id", None)
+    if api_key_id:
+        await check_rate_limit(f"rl:apikey:{api_key_id}", limit=60, window_seconds=60)
+
+
+async def api_key_rate_limit(request: Request) -> None:
+    """Dependency version of API key rate limiter for standalone use."""
+    await _check_api_key_rate_limit(request)

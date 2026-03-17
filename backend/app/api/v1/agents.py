@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 
-from app.api.deps import get_active_org, get_current_user, get_owned_agent
+from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
@@ -46,7 +46,7 @@ async def list_agents(
     model: str | None = Query(default=None),
     tool: str | None = Query(default=None),
     include_total: bool = Query(default=True, description="Set false to skip total count (faster for large datasets)"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Build visibility filter: personal agents + org agents (if in org)
@@ -126,7 +126,7 @@ async def list_agents(
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create a new agent", response_model=AgentResponse)
 async def create_agent(
     body: AgentCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Validate tools against active DB tools
@@ -175,7 +175,7 @@ async def create_agent(
 @router.get("/{agent_id}", summary="Get agent by ID", response_model=AgentResponse)
 async def get_agent(
     agent_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
@@ -186,7 +186,7 @@ async def get_agent(
 async def update_agent(
     agent_id: str,
     body: AgentUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
@@ -229,7 +229,7 @@ async def update_agent(
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an agent (soft delete)")
 async def delete_agent(
     agent_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     agent = await get_owned_agent(agent_id, current_user.id, db)

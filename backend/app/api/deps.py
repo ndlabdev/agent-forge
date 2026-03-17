@@ -1,26 +1,28 @@
 import logging
+from datetime import datetime, timedelta, timezone
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, HTTPException, Request, Security, status
+from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select, update
 
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
+from app.models.platform_api_key import PlatformApiKey
 from app.models.user import User
-from app.utils.security import decode_token
+from app.utils.security import decode_token, hash_token
 
 logger = logging.getLogger(__name__)
 _bearer = HTTPBearer()
+_bearer_optional = HTTPBearer(auto_error=False)
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
-    db: AsyncSession = Depends(get_db),
-) -> User:
+async def _authenticate_jwt(credentials: HTTPAuthorizationCredentials, db: AsyncSession) -> User:
+    """Shared JWT authentication logic used by both strict and optional auth."""
     payload = decode_token(credentials.credentials)
 
     if payload.get("type") != "access":
@@ -48,6 +50,13 @@ async def get_current_user(
         )
 
     return user
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    return await _authenticate_jwt(credentials, db)
 
 
 async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None) -> Agent:
@@ -170,3 +179,100 @@ async def require_org_owner(
             detail={"code": "NOT_OWNER", "message": "Only the organization owner can perform this action"},
         )
     return current_user, member, org
+
+
+# ── Dual Auth: JWT + Platform API Key ────────────────────────
+
+
+async def _authenticate_api_key(api_key: str, request: Request, db: AsyncSession) -> User:
+    """Authenticate via X-API-Key header."""
+    hashed = hash_token(api_key)
+
+    # Single JOIN query: key + user in one round-trip
+    result = await db.execute(
+        select(PlatformApiKey, User)
+        .join(User, PlatformApiKey.user_id == User.id)
+        .where(
+            and_(PlatformApiKey.hashed_key == hashed, PlatformApiKey.is_active == True)  # noqa: E712
+        )
+    )
+    row = result.one_or_none()
+
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_API_KEY", "message": "Invalid or revoked API key"},
+        )
+
+    key_row, user = row
+
+    # Check expiration (asyncpg returns aware datetimes for TIMESTAMP WITH TZ)
+    if key_row.expires_at:
+        exp = key_row.expires_at if key_row.expires_at.tzinfo else key_row.expires_at.replace(tzinfo=timezone.utc)
+        if exp < datetime.now(timezone.utc):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "EXPIRED_API_KEY", "message": "API key has expired"},
+            )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "USER_NOT_FOUND", "message": "API key owner not found or inactive"},
+        )
+
+    # Update last_used_at (throttled: skip if updated within last 5 minutes)
+    now = datetime.now(timezone.utc)
+    threshold = now - timedelta(minutes=5)
+    update_result = await db.execute(
+        update(PlatformApiKey)
+        .where(
+            PlatformApiKey.id == key_row.id,
+            or_(PlatformApiKey.last_used_at == None, PlatformApiKey.last_used_at < threshold),  # noqa: E711
+        )
+        .values(last_used_at=now)
+    )
+    if update_result.rowcount:
+        await db.commit()
+
+    # Attach scopes and key ID to request state
+    request.state.api_key_scopes = key_row.scopes
+    request.state.api_key_id = key_row.id
+    return user
+
+
+async def get_current_user_or_api_key(
+    request: Request,
+    api_key: str | None = Security(_api_key_header),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_optional),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Authenticate via either X-API-Key header or Bearer JWT token."""
+    if api_key:
+        return await _authenticate_api_key(api_key, request, db)
+    if credentials:
+        return await _authenticate_jwt(credentials, db)
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"code": "AUTH_REQUIRED", "message": "Provide an X-API-Key header or Bearer token"},
+    )
+
+
+def require_scope(scope: str):
+    """Dependency factory — checks that the API key has the required scope.
+    JWT-authenticated users get all scopes implicitly."""
+
+    async def _check(
+        request: Request,
+        user: User = Depends(get_current_user_or_api_key),
+    ) -> User:
+        scopes = getattr(request.state, "api_key_scopes", None)
+        if scopes is not None and scope not in scopes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "INSUFFICIENT_SCOPE", "message": f"API key missing required scope: {scope}"},
+            )
+        return user
+
+    return _check

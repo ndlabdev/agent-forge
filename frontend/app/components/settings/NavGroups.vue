@@ -22,7 +22,8 @@ const SETTING_GROUPS = Object.freeze([
   {
     title: 'Developer',
     items: [
-      { to: '/settings/api-keys', label: 'API Keys', description: 'Bring your own LLM provider keys', icon: 'i-lucide-key-round' }
+      { to: '/settings/api-keys', label: 'API Keys', description: 'Bring your own LLM provider keys', icon: 'i-lucide-key-round' },
+      { to: '/settings/developer', label: 'Platform API Keys', description: 'Generate keys for programmatic API access', icon: 'i-lucide-terminal' }
     ]
   },
   {
