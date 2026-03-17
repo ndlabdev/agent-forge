@@ -26,6 +26,7 @@ from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
+from app.utils.activity import record_activity
 from app.utils.crypto import decrypt_api_key
 from app.utils.email import send_email
 from app.workers.celery_app import celery_app
@@ -309,6 +310,25 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         # Tool-generated files must persist for user download.
         if user_upload_paths:
             await asyncio.to_thread(_cleanup_specific_files, user_upload_paths)
+
+        # Record org activity (decoupled — never fails the run)
+        if agent.org_id:
+            try:
+                event_map = {
+                    RunStatus.SUCCESS: "run.completed",
+                    RunStatus.ERROR: "run.failed",
+                    RunStatus.TIMEOUT: "run.timeout",
+                }
+                await record_activity(
+                    db, org_id=agent.org_id, actor_id=user.id,
+                    event_type=event_map.get(run.status, "run.completed"),
+                    target_type="run", target_id=run.id, target_name=agent.name,
+                    summary=f"run of {agent.name} {run.status.value}",
+                    metadata={"duration_ms": run.duration_ms, "model": run.model_used},
+                )
+                await db.commit()
+            except Exception:
+                logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
 
         # Send notification (decoupled — never fails the run)
         await _send_run_notification(db, run, agent, user)

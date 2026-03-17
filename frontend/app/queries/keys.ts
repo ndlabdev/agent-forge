@@ -117,6 +117,10 @@ export const queryKeys = {
   usageAlerts: {
     settings: ['usage-alerts'] as const
   },
+  orgActivities: {
+    all: ['org-activities'] as const,
+    filtered: (filters: object) => ['org-activities', filters] as const
+  },
   workflows: {
     all: ['workflows'] as const,
     filtered: (filters: object) => ['workflows', filters] as const,

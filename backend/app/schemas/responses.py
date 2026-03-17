@@ -387,6 +387,19 @@ class AuditLogListResponse(SuccessResponse):
     meta: AuditLogListMeta
 
 
+# ── Org Activities ─────────────────────────────────────────────
+
+
+class OrgActivityListMeta(BaseModel):
+    next_cursor: str | None
+    total: int
+
+
+class OrgActivityListResponse(SuccessResponse):
+    data: list  # OrgActivityOut with actor_name/actor_avatar
+    meta: OrgActivityListMeta
+
+
 # ── Health ─────────────────────────────────────────────────────
 
 

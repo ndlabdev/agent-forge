@@ -14,6 +14,7 @@ from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
 from app.schemas.responses import AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.tools.registry import get_active_tool_names
+from app.utils.activity import record_activity
 from app.utils.query_helpers import VERSIONED_FIELDS, escape_like
 
 router = APIRouter()
@@ -158,6 +159,16 @@ async def create_agent(
     db.add(agent)
     await db.commit()
     await db.refresh(agent)
+
+    if agent.org_id:
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id,
+            event_type="agent.created", target_type="agent",
+            target_id=agent.id, target_name=agent.name,
+            summary=f"created agent {agent.name}",
+        )
+        await db.commit()
+
     return _agent_response(agent)
 
 
@@ -202,6 +213,16 @@ async def update_agent(
 
     await db.commit()
     await db.refresh(agent)
+
+    if agent.org_id:
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id,
+            event_type="agent.updated", target_type="agent",
+            target_id=agent.id, target_name=agent.name,
+            summary=f"updated agent {agent.name}",
+        )
+        await db.commit()
+
     return _agent_response(agent)
 
 
@@ -232,7 +253,18 @@ async def delete_agent(
             },
         )
 
+    agent_name = agent.name
+    agent_org_id = agent.org_id
     agent.is_active = False
     await db.commit()
+
+    if agent_org_id:
+        await record_activity(
+            db, org_id=agent_org_id, actor_id=current_user.id,
+            event_type="agent.deleted", target_type="agent",
+            target_id=agent_id, target_name=agent_name,
+            summary=f"deleted agent {agent_name}",
+        )
+        await db.commit()
 
 

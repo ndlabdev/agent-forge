@@ -7,6 +7,7 @@ from sqlalchemy import and_, delete, select, update
 
 from app.api.deps import get_active_org, get_current_user, require_org_owner
 from app.core.database import get_db
+from app.utils.activity import record_activity
 from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
@@ -324,6 +325,14 @@ async def accept_invitation(
 
     await db.commit()
 
+    await record_activity(
+        db, org_id=invitation.org_id, actor_id=current_user.id,
+        event_type="member.joined", target_type="member",
+        target_id=current_user.id, target_name=current_user.name or current_user.email,
+        summary=f"{current_user.name or current_user.email} joined the organization",
+    )
+    await db.commit()
+
     return {"status": "success", "message": "You have joined the organization"}
 
 
@@ -387,6 +396,10 @@ async def remove_member(
             and_(AgentAssignment.org_id == org.id, AgentAssignment.user_id == user_id)
         )
     )
+    # Get member name before deletion for activity feed
+    removed_user = await db.get(User, user_id)
+    removed_name = (removed_user.name or removed_user.email) if removed_user else "Unknown"
+
     await db.delete(member)
 
     # Clear the removed member's active_org_id if it pointed to this org
@@ -396,6 +409,14 @@ async def remove_member(
         ).values(active_org_id=None)
     )
 
+    await db.commit()
+
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id,
+        event_type="member.removed", target_type="member",
+        target_id=user_id, target_name=removed_name,
+        summary=f"removed {removed_name} from the organization",
+    )
     await db.commit()
 
 

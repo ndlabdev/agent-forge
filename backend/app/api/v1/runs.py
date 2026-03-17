@@ -25,6 +25,7 @@ from app.schemas.responses import RunListResponse, RunResponse
 from app.schemas.run import RunCreate, RunOut
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
+from app.utils.activity import record_activity
 from app.utils.storage import save_upload
 from app.workers.tasks import run_agent_task
 
@@ -122,6 +123,16 @@ async def _preflight_and_create_run(
     db.add(run)
     await db.commit()
     await db.refresh(run)
+
+    # Record org activity if agent belongs to an org
+    if agent.org_id:
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id,
+            event_type="run.started", target_type="run",
+            target_id=run.id, target_name=agent.name,
+            summary=f"started a run of {agent.name}",
+        )
+        await db.commit()
 
     run_agent_task.delay(run.id)
     return run

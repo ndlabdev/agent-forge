@@ -47,6 +47,11 @@ const mainLinks: NavigationMenuItem[] = [{
   icon: 'i-lucide-bar-chart-2',
   to: '/analytics',
   onSelect: () => { open.value = false }
+}, {
+  label: 'Activity',
+  icon: 'i-lucide-activity',
+  to: '/activity',
+  onSelect: () => { open.value = false }
 }]
 
 const bottomLinks = computed<NavigationMenuItem[]>(() => {
