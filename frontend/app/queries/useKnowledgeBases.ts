@@ -1,19 +1,28 @@
-import type { KBOut, KBDocumentOut, KBCreate, KBUpdate, AgentKBAssign } from '~/types/knowledge-base'
+import type { KBOut, KBDocumentOut, KBCreate, KBUpdate, AgentKBAssign, KBFilters } from '~/types/knowledge-base'
 import type { ApiResponse } from '~/types/api'
+import { keepPreviousData } from '@tanstack/vue-query'
 import { queryKeys } from '~/queries/keys'
 
-export function useKnowledgeBasesQuery(filters: MaybeRef<{ search?: string }> = {}) {
+export function useKnowledgeBasesQuery(
+  options: MaybeRef<KBFilters & { enabled?: MaybeRefOrGetter<boolean> }> = {}
+) {
   const { api } = useApi()
+  const opts = toValue(options)
 
   return useQuery({
-    queryKey: computed(() => queryKeys.knowledgeBases.filtered(toValue(filters))),
+    queryKey: computed(() => queryKeys.knowledgeBases.filtered(toValue(options))),
     queryFn: () => {
-      const f = toValue(filters)
+      const f = toValue(options)
       const params = new URLSearchParams()
       if (f.search) params.set('search', f.search)
+      if (f.sort) params.set('sort', f.sort)
+      if (f.order) params.set('order', f.order)
+      if (f.has_documents != null) params.set('has_documents', String(f.has_documents))
       const qs = params.toString()
       return api<ApiResponse<KBOut[]>>(`/knowledge-bases${qs ? `?${qs}` : ''}`)
     },
+    enabled: opts.enabled != null ? computed(() => toValue(opts.enabled!)) : undefined,
+    placeholderData: keepPreviousData,
     staleTime: 2 * 60_000
   })
 }

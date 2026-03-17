@@ -24,7 +24,7 @@ from app.models.ai_model import AIModel
 from app.models.custom_tool import CustomTool
 from app.models.review import Review
 from app.models.knowledge_base import KnowledgeBase
-from app.models.kb_document import KBDocument
+from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 
 __all__ = [
@@ -55,5 +55,6 @@ __all__ = [
     "Review",
     "KnowledgeBase",
     "KBDocument",
+    "KBDocumentStatus",
     "AgentKnowledgeBase",
 ]

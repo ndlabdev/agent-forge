@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import uuid
 
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_active_org, get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent_knowledge_base import AgentKnowledgeBase
-from app.models.kb_document import KBDocument
+from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
 from app.models.user import User
 from app.schemas.knowledge_base import (
@@ -24,6 +25,8 @@ from app.schemas.knowledge_base import (
     MAX_DOCUMENT_SIZE_MB,
 )
 from app.utils.pagination import decode_cursor, encode_cursor
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -95,27 +98,49 @@ async def create_kb(
     return _kb_response(kb)
 
 
+_KB_SORT_COLUMNS = {
+    "created_at": KnowledgeBase.created_at,
+    "name": KnowledgeBase.name,
+    "total_documents": KnowledgeBase.total_documents,
+    "total_size_bytes": KnowledgeBase.total_size_bytes,
+}
+
+
 @router.get("", summary="List knowledge bases")
 async def list_kbs(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     search: str | None = Query(default=None, max_length=200),
+    sort: str = Query(default="created_at", pattern="^(created_at|name|total_documents|total_size_bytes)$"),
+    order: str = Query(default="desc", pattern="^(asc|desc)$"),
+    has_documents: bool | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    query = (
-        select(KnowledgeBase)
-        .where(
-            KnowledgeBase.user_id == current_user.id,
-            KnowledgeBase.is_active == True,  # noqa: E712
-        )
-        .order_by(KnowledgeBase.created_at.desc(), KnowledgeBase.id.desc())
-        .limit(limit + 1)
-    )
+    base_filter = [
+        KnowledgeBase.user_id == current_user.id,
+        KnowledgeBase.is_active == True,  # noqa: E712
+    ]
 
     if search:
         from app.utils.query_helpers import escape_like
-        query = query.where(KnowledgeBase.name.ilike(f"%{escape_like(search)}%"))
+        base_filter.append(KnowledgeBase.name.ilike(f"%{escape_like(search)}%"))
+
+    if has_documents is True:
+        base_filter.append(KnowledgeBase.total_documents > 0)
+    elif has_documents is False:
+        base_filter.append(KnowledgeBase.total_documents == 0)
+
+    # Sort
+    sort_col = _KB_SORT_COLUMNS.get(sort, KnowledgeBase.created_at)
+    order_col = sort_col.desc() if order == "desc" else sort_col.asc()
+
+    query = (
+        select(KnowledgeBase)
+        .where(*base_filter)
+        .order_by(order_col, KnowledgeBase.id.desc())
+        .limit(limit + 1)
+    )
 
     if cursor:
         cursor_dt, cursor_id = decode_cursor(cursor)
@@ -135,10 +160,7 @@ async def list_kbs(
 
     # Get total count
     total_result = await db.execute(
-        select(func.count()).select_from(KnowledgeBase).where(
-            KnowledgeBase.user_id == current_user.id,
-            KnowledgeBase.is_active == True,  # noqa: E712
-        )
+        select(func.count()).select_from(KnowledgeBase).where(*base_filter)
     )
     total = total_result.scalar() or 0
 
@@ -289,9 +311,6 @@ async def upload_document(
                         },
                     )
                 await f.write(chunk)
-    except HTTPException:
-        await asyncio.to_thread(file_path.unlink, missing_ok=True)
-        raise
     except Exception:
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
         raise
@@ -323,7 +342,7 @@ async def upload_document(
         content_type=content_type,
         size_bytes=total_size,
         storage_path=relative_path,
-        status="pending",
+        status=KBDocumentStatus.PENDING,
     )
     db.add(doc)
     await db.commit()
@@ -384,7 +403,7 @@ async def delete_document(
         )
 
     # Update KB totals
-    if doc.status == "ready":
+    if doc.status == KBDocumentStatus.READY:
         from sqlalchemy import update as sa_update
         await db.execute(
             sa_update(KnowledgeBase)
@@ -407,8 +426,8 @@ async def delete_document(
         try:
             full_path = resolve_path(doc.storage_path)
             await asyncio.to_thread(full_path.unlink, missing_ok=True)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to delete file %s: %s", doc.storage_path, exc)
 
     asyncio.create_task(_cleanup())
 

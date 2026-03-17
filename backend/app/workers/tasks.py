@@ -911,10 +911,9 @@ def process_kb_document_task(self, doc_id: str) -> None:
 
 
 async def _process_kb_document(doc_id: str) -> None:
-    from app.models.kb_document import KBDocument
+    from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
     from app.core.kb import chunk_text, store_chunks
-    from app.utils.storage import resolve_path
 
     async with _get_session_factory()() as db:
         result = await db.execute(select(KBDocument).where(KBDocument.id == doc_id))
@@ -923,7 +922,7 @@ async def _process_kb_document(doc_id: str) -> None:
             return
 
         # Mark as processing
-        doc.status = "processing"
+        doc.status = KBDocumentStatus.PROCESSING
         await db.commit()
 
         try:
@@ -937,7 +936,7 @@ async def _process_kb_document(doc_id: str) -> None:
                 text = await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
 
             if not text or not text.strip():
-                doc.status = "error"
+                doc.status = KBDocumentStatus.ERROR
                 doc.error_message = "No text content could be extracted from the file"
                 await db.commit()
                 return
@@ -945,7 +944,7 @@ async def _process_kb_document(doc_id: str) -> None:
             # Chunk the text
             chunks = chunk_text(text)
             if not chunks:
-                doc.status = "error"
+                doc.status = KBDocumentStatus.ERROR
                 doc.error_message = "Text extraction produced no usable chunks"
                 await db.commit()
                 return
@@ -955,7 +954,7 @@ async def _process_kb_document(doc_id: str) -> None:
 
             # Update document status
             doc.chunk_count = stored
-            doc.status = "ready"
+            doc.status = KBDocumentStatus.READY
             doc.error_message = None
 
             # Update KB total_documents count
@@ -977,7 +976,7 @@ async def _process_kb_document(doc_id: str) -> None:
 
         except Exception as exc:
             logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
-            doc.status = "error"
+            doc.status = KBDocumentStatus.ERROR
             doc.error_message = str(exc)[:500]
             await db.commit()
 

@@ -38,3 +38,10 @@ export interface KBUpdate {
 export interface AgentKBAssign {
   kb_ids: string[]
 }
+
+export interface KBFilters {
+  search?: string
+  sort?: 'created_at' | 'name' | 'total_documents' | 'total_size_bytes'
+  order?: 'asc' | 'desc'
+  has_documents?: boolean
+}

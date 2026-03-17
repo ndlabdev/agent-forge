@@ -6,6 +6,17 @@ import uuid
 from app.core.database import Base
 
 
+class KBDocumentStatus:
+    """Document processing status constants."""
+    PENDING = "pending"
+    PROCESSING = "processing"
+    READY = "ready"
+    ERROR = "error"
+
+    ACTIVE = frozenset({PENDING, PROCESSING})
+    TERMINAL = frozenset({READY, ERROR})
+
+
 class KBDocument(Base):
     __tablename__ = "kb_documents"
     __table_args__ = (

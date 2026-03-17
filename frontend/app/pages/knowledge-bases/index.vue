@@ -1,20 +1,24 @@
 <script setup lang="ts">
-import type { KBOut } from '~/types/knowledge-base'
+import type { KBOut, KBFilters } from '~/types/knowledge-base'
 import { useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-const filters = ref<{ search?: string }>({})
-const { data: kbsData, isLoading } = useKnowledgeBasesQuery(filters)
+const filters = ref<KBFilters>({})
+const queryFilters = computed(() => ({
+  search: filters.value.search || undefined,
+  sort: filters.value.sort || undefined,
+  order: filters.value.order || undefined,
+  has_documents: filters.value.has_documents
+}))
+const { data: kbsData, isLoading } = useKnowledgeBasesQuery(queryFilters)
 
 const kbs = computed(() => kbsData.value?.data ?? [])
 const deleteTarget = ref<KBOut | null>(null)
 
-const hasFilters = computed(() => !!filters.value.search)
-
-function clearFilters() {
-  filters.value = {}
-}
+const hasFilters = computed(() =>
+  !!(filters.value.search || filters.value.sort !== undefined || filters.value.order !== undefined || filters.value.has_documents != null)
+)
 </script>
 
 <template>
@@ -39,13 +43,13 @@ function clearFilters() {
       <div class="space-y-5">
         <!-- Loading -->
         <div v-if="isLoading" class="space-y-4">
-          <USkeleton class="h-9 w-64 rounded-lg" />
+          <USkeleton class="h-9 w-full rounded-lg" />
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <USkeleton v-for="i in 3" :key="i" class="h-36 rounded-lg" />
           </div>
         </div>
 
-        <!-- Empty -->
+        <!-- Empty (no KBs at all) -->
         <UEmpty
           v-else-if="kbs.length === 0 && !hasFilters"
           icon="i-lucide-database"
@@ -58,27 +62,7 @@ function clearFilters() {
 
         <!-- Content -->
         <template v-else>
-          <div class="flex items-center gap-3">
-            <UInput
-              :model-value="filters.search ?? ''"
-              placeholder="Search knowledge bases..."
-              icon="i-lucide-search"
-              class="w-64"
-              @update:model-value="filters = { ...filters, search: $event || undefined }"
-            />
-            <UBadge
-              v-if="hasFilters"
-              color="neutral"
-              variant="subtle"
-              class="cursor-pointer"
-              @click="clearFilters"
-            >
-              Clear filters
-            </UBadge>
-            <span class="text-xs text-muted ml-auto">
-              {{ kbs.length }} KB{{ kbs.length !== 1 ? 's' : '' }}
-            </span>
-          </div>
+          <KbFilterBar v-model="filters" :total="kbs.length" />
 
           <div
             v-if="kbs.length > 0"
@@ -101,7 +85,7 @@ function clearFilters() {
               color="neutral"
               size="sm"
               class="mt-4"
-              @click="clearFilters"
+              @click="filters = {}"
             >
               Clear all filters
             </UButton>

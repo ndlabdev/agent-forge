@@ -266,19 +266,12 @@ async def seed(user_id: str | None = None):
             for agent in agents[:3]:
                 kbs_to_assign = random.sample(new_kbs, min(random.randint(1, 2), len(new_kbs)))
                 for kb in kbs_to_assign:
-                    existing_assign = await session.execute(
-                        select(AgentKnowledgeBase).where(
-                            AgentKnowledgeBase.agent_id == agent.id,
-                            AgentKnowledgeBase.kb_id == kb.id,
-                        )
-                    )
-                    if not existing_assign.scalar_one_or_none():
-                        session.add(AgentKnowledgeBase(
-                            id=str(uuid.uuid4()),
-                            agent_id=agent.id,
-                            kb_id=kb.id,
-                        ))
-                        assignment_count += 1
+                    session.add(AgentKnowledgeBase(
+                        id=str(uuid.uuid4()),
+                        agent_id=agent.id,
+                        kb_id=kb.id,
+                    ))
+                    assignment_count += 1
 
             await session.flush()
             print(f"Assigned KBs to agents: {assignment_count} assignments.")

@@ -136,46 +136,40 @@ async def recall_kb(kb_ids: list[str], query: str, n: int = _MAX_RECALL) -> list
     if not kb_ids:
         return []
 
-    def _query() -> list[KBChunk]:
-        client = get_chroma_client()
-        all_chunks: list[KBChunk] = []
-
-        for kb_id in kb_ids:
+    def _query_single(kb_id: str) -> list[KBChunk]:
+        """Query a single KB collection. Designed for concurrent execution."""
+        try:
+            client = get_chroma_client()
+            col_name = kb_collection_name(kb_id)
             try:
-                col_name = kb_collection_name(kb_id)
-                try:
-                    col = client.get_collection(col_name)
-                except Exception:
-                    continue  # Collection doesn't exist yet
+                col = client.get_collection(col_name)
+            except Exception:
+                return []  # Collection doesn't exist yet
 
-                count = col.count()
-                if count == 0:
-                    continue
+            results = col.query(query_texts=[query], n_results=n)
 
-                results = col.query(
-                    query_texts=[query],
-                    n_results=min(n, count),
-                )
+            docs = results.get("documents", [[]])[0]
+            metas = results.get("metadatas", [[]])[0]
+            dists = results.get("distances", [[]])[0]
 
-                docs = results.get("documents", [[]])[0]
-                metas = results.get("metadatas", [[]])[0]
-                dists = results.get("distances", [[]])[0]
+            return [
+                KBChunk(content=doc, distance=dist, metadata={**meta, "kb_id": kb_id})
+                for doc, meta, dist in zip(docs, metas, dists)
+            ]
+        except Exception as exc:
+            logger.warning("ChromaDB recall_kb failed kb=%s: %s", kb_id, exc)
+            return []
 
-                for doc, meta, dist in zip(docs, metas, dists):
-                    all_chunks.append(KBChunk(
-                        content=doc,
-                        distance=dist,
-                        metadata={**meta, "kb_id": kb_id},
-                    ))
-            except Exception as exc:
-                logger.warning("ChromaDB recall_kb failed kb=%s: %s", kb_id, exc)
-
+    try:
+        loop = asyncio.get_running_loop()
+        # Query all KB collections concurrently
+        chunk_lists = await asyncio.gather(
+            *(loop.run_in_executor(None, _query_single, kb_id) for kb_id in kb_ids)
+        )
+        all_chunks = [c for chunks in chunk_lists for c in chunks]
         # Sort by distance (lower = more relevant), return top n
         all_chunks.sort(key=lambda c: c.distance)
         return all_chunks[:n]
-
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, _query)
     except Exception as exc:
         logger.error("recall_kb failed: %s", exc)
         return []

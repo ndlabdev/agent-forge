@@ -7,15 +7,16 @@ const props = defineProps<{
 }>()
 
 const toast = useToast()
+const showAssignModal = ref(false)
+
 const { data: agentKBsData, isLoading } = useAgentKBsQuery(() => props.agentId)
-const { data: allKBsData } = useKnowledgeBasesQuery()
+const { data: allKBsData } = useKnowledgeBasesQuery({ enabled: showAssignModal })
 const assignMutation = useAssignKBsMutation(() => props.agentId)
 
 const assignedKBs = computed(() => agentKBsData.value?.data ?? [])
 const allKBs = computed(() => allKBsData.value?.data ?? [])
 
 const selectedIds = ref<string[]>([])
-const showAssignModal = ref(false)
 
 watch(assignedKBs, (val) => {
   selectedIds.value = val.map(kb => kb.id)
