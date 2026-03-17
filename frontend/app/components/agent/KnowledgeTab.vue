@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { KBOut } from '~/types/knowledge-base'
 import { useAgentKBsQuery, useAssignKBsMutation, useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
 
 const props = defineProps<{
@@ -8,28 +7,22 @@ const props = defineProps<{
 
 const toast = useToast()
 const showAssignModal = ref(false)
+const removingId = ref<string | null>(null)
 
 const { data: agentKBsData, isLoading } = useAgentKBsQuery(() => props.agentId)
 const { data: allKBsData } = useKnowledgeBasesQuery({ enabled: showAssignModal })
 const assignMutation = useAssignKBsMutation(() => props.agentId)
 
 const assignedKBs = computed(() => agentKBsData.value?.data ?? [])
-const allKBs = computed(() => allKBsData.value?.data ?? [])
-
-const selectedIds = ref<string[]>([])
-
-watch(assignedKBs, (val) => {
-  selectedIds.value = val.map(kb => kb.id)
-}, { immediate: true })
+const assignedIds = computed(() => assignedKBs.value.map(kb => kb.id))
 
 const availableKBs = computed(() =>
-  allKBs.value.filter(kb => !selectedIds.value.includes(kb.id))
+  (allKBsData.value?.data ?? []).filter(kb => !assignedIds.value.includes(kb.id))
 )
 
 async function onAssign(kbId: string) {
   try {
-    const newIds = [...selectedIds.value, kbId]
-    await assignMutation.mutateAsync({ kb_ids: newIds })
+    await assignMutation.mutateAsync({ kb_ids: [...assignedIds.value, kbId] })
     toast.add({ title: 'Knowledge base assigned', color: 'success' })
     showAssignModal.value = false
   } catch (err: unknown) {
@@ -39,13 +32,15 @@ async function onAssign(kbId: string) {
 }
 
 async function onRemove(kbId: string) {
+  removingId.value = kbId
   try {
-    const newIds = selectedIds.value.filter(id => id !== kbId)
-    await assignMutation.mutateAsync({ kb_ids: newIds })
+    await assignMutation.mutateAsync({ kb_ids: assignedIds.value.filter(id => id !== kbId) })
     toast.add({ title: 'Knowledge base removed', color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to remove knowledge base.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    removingId.value = null
   }
 }
 </script>
@@ -67,27 +62,48 @@ async function onRemove(kbId: string) {
     </div>
 
     <!-- Loading -->
-    <div v-if="isLoading" class="space-y-3">
-      <USkeleton v-for="i in 2" :key="i" class="h-16 rounded-lg" />
+    <div
+      v-if="isLoading"
+      class="space-y-3"
+    >
+      <USkeleton
+        v-for="i in 2"
+        :key="i"
+        class="h-16 rounded-lg"
+      />
     </div>
 
     <!-- Empty -->
-    <div v-else-if="assignedKBs.length === 0" class="text-center py-8">
-      <UIcon name="i-lucide-database" class="w-8 h-8 text-muted mx-auto mb-2" />
-      <p class="text-sm text-muted">No knowledge bases assigned</p>
+    <div
+      v-else-if="assignedKBs.length === 0"
+      class="text-center py-8"
+    >
+      <UIcon
+        name="i-lucide-database"
+        class="w-8 h-8 text-muted mx-auto mb-2"
+      />
+      <p class="text-sm text-muted">
+        No knowledge bases assigned
+      </p>
       <p class="text-xs text-muted mt-1">
         Assign a knowledge base to give your agent access to document context.
       </p>
     </div>
 
     <!-- Assigned KBs -->
-    <div v-else class="space-y-2">
+    <div
+      v-else
+      class="space-y-2"
+    >
       <div
         v-for="kb in assignedKBs"
         :key="kb.id"
         class="flex items-center gap-3 p-3 sm:p-4 rounded-lg border border-gray-200 dark:border-gray-800"
       >
-        <UIcon name="i-lucide-database" class="w-5 h-5 text-primary shrink-0" />
+        <UIcon
+          name="i-lucide-database"
+          class="w-5 h-5 text-primary shrink-0"
+        />
         <div class="flex-1 min-w-0">
           <NuxtLink
             :to="`/knowledge-bases/${kb.id}`"
@@ -104,14 +120,15 @@ async function onRemove(kbId: string) {
           size="xs"
           color="error"
           variant="ghost"
-          :loading="assignMutation.isPending.value"
+          :loading="removingId === kb.id"
+          :disabled="removingId !== null && removingId !== kb.id"
           @click="onRemove(kb.id)"
         />
       </div>
     </div>
 
     <!-- Assign Modal -->
-    <UModal :open="showAssignModal" @close="showAssignModal = false">
+    <UModal v-model:open="showAssignModal">
       <template #header>
         <div class="flex items-center gap-2">
           <UIcon name="i-lucide-database" class="w-5 h-5 text-primary" />
