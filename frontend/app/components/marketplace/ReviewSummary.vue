@@ -32,9 +32,9 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
 
   <div v-else-if="summary" class="space-y-4">
     <!-- Headline rating -->
-    <div class="flex items-center gap-4">
-      <div class="flex flex-col items-center justify-center w-18 h-18 rounded-2xl bg-yellow-50 dark:bg-yellow-950/30">
-        <span class="text-3xl font-bold text-yellow-500 dark:text-yellow-400">
+    <div class="flex items-center gap-3 sm:gap-4">
+      <div class="flex flex-col items-center justify-center w-14 h-14 sm:w-18 sm:h-18 rounded-xl sm:rounded-2xl bg-yellow-50 dark:bg-yellow-950/30">
+        <span class="text-2xl sm:text-3xl font-bold text-yellow-500 dark:text-yellow-400">
           {{ summary.avg_rating.toFixed(1) }}
         </span>
       </div>
@@ -42,20 +42,20 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
         <MarketplaceStarRating
           :model-value="summary.avg_rating"
           readonly
-          size="md"
+          size="sm"
         />
-        <p class="text-sm text-muted mt-1">
+        <p class="text-xs sm:text-sm text-muted mt-1">
           {{ totalReviews }} {{ totalReviews === 1 ? 'review' : 'reviews' }}
         </p>
       </div>
     </div>
 
     <!-- Distribution bars -->
-    <div class="space-y-2">
+    <div class="space-y-1.5 sm:space-y-2">
       <div
         v-for="star in [5, 4, 3, 2, 1]"
         :key="star"
-        class="flex items-center gap-2.5 text-xs group"
+        class="flex items-center gap-2 sm:gap-2.5 text-xs group"
       >
         <div class="flex items-center gap-1 w-8 justify-end">
           <span class="text-muted font-medium">{{ star }}</span>

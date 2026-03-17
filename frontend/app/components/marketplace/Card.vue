@@ -91,12 +91,11 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
     </div>
 
     <!-- Description -->
-    <p
-      v-if="agent.description"
-      class="text-xs leading-relaxed text-muted px-4 pb-3 line-clamp-2"
-    >
-      {{ agent.description }}
-    </p>
+    <div v-if="agent.description" class="px-4 pb-3">
+      <p class="text-xs text-muted line-clamp-2">
+        {{ agent.description }}
+      </p>
+    </div>
 
     <!-- Tools -->
     <div
