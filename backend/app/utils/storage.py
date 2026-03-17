@@ -27,7 +27,7 @@ _ALLOWED_EXTENSIONS = frozenset({
 })
 
 
-def _sanitize_filename(name: str) -> str:
+def sanitize_filename(name: str) -> str:
     """Sanitize filename: strip path separators, replace unsafe chars, limit length."""
     name = os.path.basename(name)
     name = _FILENAME_RE.sub("_", name)
@@ -58,7 +58,7 @@ async def save_upload(
             f"Allowed: {', '.join(settings.UPLOAD_ALLOWED_TYPES)}"
         )
 
-    safe_name = _sanitize_filename(file.filename or "upload")
+    safe_name = sanitize_filename(file.filename or "upload")
 
     # Validate file extension (second layer — prevents MIME spoofing)
     _, ext = os.path.splitext(safe_name)

@@ -1,0 +1,68 @@
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+# Tier limits: max KBs and total storage per user
+KB_TIER_LIMITS = {
+    "free": {"max_kbs": 3, "max_storage_mb": 50},
+    "pro": {"max_kbs": 10, "max_storage_mb": 500},
+    "business": {"max_kbs": 50, "max_storage_mb": 5000},
+}
+
+# Max document size per upload (10 MB)
+MAX_DOCUMENT_SIZE_MB = 10
+
+# Allowed document MIME types
+ALLOWED_DOCUMENT_TYPES = {
+    "application/pdf",
+    "text/plain",
+    "text/csv",
+    "text/markdown",
+}
+
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".csv", ".md"}
+
+
+class KBCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+class KBUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+
+
+class KBOut(BaseModel):
+    id: str
+    user_id: str
+    org_id: str | None = None
+    name: str
+    description: str | None = None
+    total_documents: int
+    total_size_bytes: int
+    status: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class KBDocumentOut(BaseModel):
+    id: str
+    kb_id: str
+    user_id: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    chunk_count: int
+    status: str
+    error_message: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AgentKBAssign(BaseModel):
+    kb_ids: list[str] = Field(default_factory=list, max_length=10)

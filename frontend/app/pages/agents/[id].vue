@@ -35,6 +35,7 @@ const navItems = Object.freeze([
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
+  { label: 'Knowledge', value: 'knowledge', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
   { label: 'Memory', value: 'memory', icon: 'i-lucide-brain', title: 'Memory', description: 'View and manage stored knowledge and context.' },
   { label: 'Monitoring', value: 'monitoring', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
   { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.' },
@@ -198,6 +199,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentScheduleList
                     v-if="activeTab === 'schedules'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentKnowledgeTab
+                    v-if="activeTab === 'knowledge'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

@@ -28,6 +28,11 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/workflows',
   onSelect: () => { open.value = false }
 }, {
+  label: 'Knowledge Bases',
+  icon: 'i-lucide-database',
+  to: '/knowledge-bases',
+  onSelect: () => { open.value = false }
+}, {
   label: 'Custom Tools',
   icon: 'i-lucide-wrench',
   to: '/custom-tools',

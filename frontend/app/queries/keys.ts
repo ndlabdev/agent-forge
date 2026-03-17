@@ -107,6 +107,13 @@ export const queryKeys = {
     userEvents: (filters: object) => ['admin', 'user-events', filters] as const,
     adminActions: (filters: object) => ['admin', 'admin-actions', filters] as const
   },
+  knowledgeBases: {
+    all: ['knowledge-bases'] as const,
+    filtered: (filters: object) => ['knowledge-bases', filters] as const,
+    detail: (id: string) => ['knowledge-bases', id] as const,
+    documents: (kbId: string) => ['knowledge-bases', kbId, 'documents'] as const,
+    byAgent: (agentId: string) => ['knowledge-bases', 'agent', agentId] as const
+  },
   workflows: {
     all: ['workflows'] as const,
     filtered: (filters: object) => ['workflows', filters] as const,

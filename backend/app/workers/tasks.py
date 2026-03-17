@@ -880,6 +880,9 @@ def cleanup_orphan_uploads_task() -> None:
         for run_dir in os.scandir(user_dir.path):
             if not run_dir.is_dir():
                 continue
+            # Skip KB document storage — these are long-lived
+            if run_dir.name == "kb":
+                continue
             if run_dir.stat().st_mtime < cutoff:
                 shutil.rmtree(run_dir.path, ignore_errors=True)
                 cleaned += 1
@@ -891,6 +894,92 @@ def cleanup_orphan_uploads_task() -> None:
 
     if cleaned:
         logger.info("cleanup_orphan_uploads removed=%d", cleaned)
+
+
+# ── Knowledge Base document processing ─────────────────────
+
+
+@celery_app.task(
+    name="process_kb_document",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def process_kb_document_task(self, doc_id: str) -> None:
+    asyncio.run(_process_kb_document(doc_id))
+
+
+async def _process_kb_document(doc_id: str) -> None:
+    from app.models.kb_document import KBDocument
+    from app.models.knowledge_base import KnowledgeBase
+    from app.core.kb import chunk_text, store_chunks
+    from app.utils.storage import resolve_path
+
+    async with _get_session_factory()() as db:
+        result = await db.execute(select(KBDocument).where(KBDocument.id == doc_id))
+        doc = result.scalar_one_or_none()
+        if not doc:
+            return
+
+        # Mark as processing
+        doc.status = "processing"
+        await db.commit()
+
+        try:
+            # Read file content based on type
+            if doc.content_type == "application/pdf":
+                from app.utils.storage import read_pdf_file
+                text = await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
+            else:
+                # text/plain, text/csv, text/markdown
+                from app.utils.storage import read_text_file
+                text = await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
+
+            if not text or not text.strip():
+                doc.status = "error"
+                doc.error_message = "No text content could be extracted from the file"
+                await db.commit()
+                return
+
+            # Chunk the text
+            chunks = chunk_text(text)
+            if not chunks:
+                doc.status = "error"
+                doc.error_message = "Text extraction produced no usable chunks"
+                await db.commit()
+                return
+
+            # Store chunks in ChromaDB
+            stored = await asyncio.to_thread(store_chunks, doc.kb_id, doc.id, chunks)
+
+            # Update document status
+            doc.chunk_count = stored
+            doc.status = "ready"
+            doc.error_message = None
+
+            # Update KB total_documents count
+            from sqlalchemy import update as sa_update
+            await db.execute(
+                sa_update(KnowledgeBase)
+                .where(KnowledgeBase.id == doc.kb_id)
+                .values(
+                    total_documents=KnowledgeBase.total_documents + 1,
+                    total_size_bytes=KnowledgeBase.total_size_bytes + doc.size_bytes,
+                )
+            )
+            await db.commit()
+
+            logger.info(
+                "kb_doc_processed doc=%s kb=%s chunks=%d size=%d",
+                doc.id, doc.kb_id, stored, doc.size_bytes,
+            )
+
+        except Exception as exc:
+            logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
+            doc.status = "error"
+            doc.error_message = str(exc)[:500]
+            await db.commit()
 
 
 # ── Email digests ─────────────────────────────────────────────

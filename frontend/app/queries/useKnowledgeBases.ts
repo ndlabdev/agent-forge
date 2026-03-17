@@ -1,0 +1,149 @@
+import type { KBOut, KBDocumentOut, KBCreate, KBUpdate, AgentKBAssign } from '~/types/knowledge-base'
+import type { ApiResponse } from '~/types/api'
+import { queryKeys } from '~/queries/keys'
+
+export function useKnowledgeBasesQuery(filters: MaybeRef<{ search?: string }> = {}) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.knowledgeBases.filtered(toValue(filters))),
+    queryFn: () => {
+      const f = toValue(filters)
+      const params = new URLSearchParams()
+      if (f.search) params.set('search', f.search)
+      const qs = params.toString()
+      return api<ApiResponse<KBOut[]>>(`/knowledge-bases${qs ? `?${qs}` : ''}`)
+    },
+    staleTime: 2 * 60_000
+  })
+}
+
+export function useKnowledgeBaseQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.knowledgeBases.detail(toValue(id))),
+    queryFn: () => api<ApiResponse<KBOut>>(`/knowledge-bases/${toValue(id)}`),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
+    staleTime: 60_000
+  })
+}
+
+export function useKBDocumentsQuery(kbId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.knowledgeBases.documents(toValue(kbId))),
+    queryFn: () => api<ApiResponse<KBDocumentOut[]>>(`/knowledge-bases/${toValue(kbId)}/documents`),
+    staleTime: 10_000,
+    refetchInterval: (query) => {
+      // Poll while any document is still processing
+      const docs = query.state.data?.data
+      if (docs && docs.some(d => d.status === 'pending' || d.status === 'processing')) {
+        return 5_000
+      }
+      return false
+    }
+  })
+}
+
+export function useCreateKBMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: KBCreate) =>
+      api<ApiResponse<KBOut>>('/knowledge-bases', { method: 'POST', body: data }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
+    }
+  })
+}
+
+export function useUpdateKBMutation(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: KBUpdate) =>
+      api<ApiResponse<KBOut>>(`/knowledge-bases/${toValue(id)}`, { method: 'PUT', body: data }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.detail(toValue(id)) })
+    }
+  })
+}
+
+export function useDeleteKBMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (id: string) =>
+      api(`/knowledge-bases/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
+    }
+  })
+}
+
+export function useUploadKBDocumentMutation(kbId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      return api<ApiResponse<KBDocumentOut>>(`/knowledge-bases/${toValue(kbId)}/documents`, {
+        method: 'POST',
+        body: formData
+      })
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.documents(toValue(kbId)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.detail(toValue(kbId)) })
+    }
+  })
+}
+
+export function useDeleteKBDocumentMutation(kbId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (docId: string) =>
+      api(`/knowledge-bases/${toValue(kbId)}/documents/${docId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.documents(toValue(kbId)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.detail(toValue(kbId)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
+    }
+  })
+}
+
+export function useAgentKBsQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.knowledgeBases.byAgent(toValue(agentId))),
+    queryFn: () => api<ApiResponse<KBOut[]>>(`/agents/${toValue(agentId)}/knowledge-bases`),
+    staleTime: 60_000
+  })
+}
+
+export function useAssignKBsMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: AgentKBAssign) =>
+      api<ApiResponse<KBOut[]>>(`/agents/${toValue(agentId)}/knowledge-bases`, {
+        method: 'PUT',
+        body: data
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.byAgent(toValue(agentId)) })
+    }
+  })
+}

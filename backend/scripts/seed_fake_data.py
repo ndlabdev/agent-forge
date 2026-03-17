@@ -293,16 +293,19 @@ def _make_workflow_run(wf: Workflow, user_id: str, agents: list[Agent], session,
     )
 
 
-async def seed():
+async def seed(user_id: str | None = None):
     print("Starting seed...")
 
     async with AsyncSessionFactory() as session:
-        # Find the first user
-        result = await session.execute(select(User).limit(1))
+        # Find user by ID or fallback to first user
+        if user_id:
+            result = await session.execute(select(User).where(User.id == user_id))
+        else:
+            result = await session.execute(select(User).limit(1))
         user = result.scalar_one_or_none()
 
         if not user:
-            print("No user found. Please register a user first via the app.")
+            print(f"No user found{f' with id {user_id}' if user_id else ''}. Please register a user first via the app.")
             return
 
         print(f"Using user: {user.email} (id: {user.id})")
@@ -463,4 +466,9 @@ async def seed():
 
 
 if __name__ == "__main__":
-    asyncio.run(seed())
+    import sys
+    _uid = None
+    for i, arg in enumerate(sys.argv):
+        if arg == "--user-id" and i + 1 < len(sys.argv):
+            _uid = sys.argv[i + 1]
+    asyncio.run(seed(user_id=_uid))
