@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 
 import httpx
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -302,14 +302,18 @@ async def test_webhook(
 
 @management_router.get(
     "/{agent_id}/webhooks/deliveries",
-    summary="List recent webhook delivery attempts",
+    summary="List webhook delivery attempts",
 )
 async def list_deliveries(
     agent_id: str,
+    cursor: str | None = Query(default=None),
+    limit: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Return recent delivery log entries for an agent's webhook."""
+    """Return paginated delivery log entries for an agent's webhook."""
+    from app.utils.pagination import decode_cursor, encode_cursor
+
     await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
@@ -319,24 +323,37 @@ async def list_deliveries(
     )
     webhook_id = result.scalar_one_or_none()
     if not webhook_id:
-        return {"status": "success", "data": [], "meta": {"total": 0}}
-
-    deliveries_result = await db.execute(
-        select(WebhookDelivery)
-        .where(WebhookDelivery.webhook_id == webhook_id)
-        .order_by(WebhookDelivery.created_at.desc())
-        .limit(50)
-    )
-    deliveries = deliveries_result.scalars().all()
+        return {"status": "success", "data": [], "meta": {"next_cursor": None, "total": 0}}
 
     total = (await db.execute(
         select(func.count()).select_from(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
     )).scalar() or 0
 
+    query = (
+        select(WebhookDelivery)
+        .where(WebhookDelivery.webhook_id == webhook_id)
+        .order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc())
+        .limit(limit + 1)
+    )
+
+    if cursor:
+        cursor_ts, cursor_id = decode_cursor(cursor)
+        query = query.where(
+            sa.or_(
+                WebhookDelivery.created_at < cursor_ts,
+                sa.and_(WebhookDelivery.created_at == cursor_ts, WebhookDelivery.id < cursor_id),
+            )
+        )
+
+    rows = (await db.execute(query)).scalars().all()
+    has_more = len(rows) > limit
+    items = rows[:limit]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
+
     return {
         "status": "success",
-        "data": [WebhookDeliveryOut.model_validate(d).model_dump() for d in deliveries],
-        "meta": {"total": total},
+        "data": [WebhookDeliveryOut.model_validate(d).model_dump() for d in items],
+        "meta": {"next_cursor": next_cursor, "total": total},
     }
 
 

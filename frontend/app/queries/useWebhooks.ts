@@ -73,16 +73,21 @@ export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
 interface WebhookDeliveryListResponse {
   status: string
   data: WebhookDelivery[]
-  meta: { total: number }
+  meta: { next_cursor: string | null; total: number }
 }
 
 export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
 
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: computed(() => queryKeys.webhooks.deliveries(toValue(agentId))),
-    queryFn: () =>
-      api<WebhookDeliveryListResponse>(`/agents/${toValue(agentId)}/webhooks/deliveries`),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const params = new URLSearchParams({ limit: '20' })
+      if (pageParam) params.set('cursor', pageParam)
+      return api<WebhookDeliveryListResponse>(`/agents/${toValue(agentId)}/webhooks/deliveries?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
     staleTime: 30_000
   })
 }
