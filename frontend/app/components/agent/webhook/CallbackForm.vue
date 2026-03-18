@@ -86,7 +86,7 @@ async function onTest() {
   showPayload.value = false
   showResponse.value = false
   try {
-    const res = await testMutation.mutateAsync()
+    const res = await testMutation.mutateAsync(form.callback_url)
     testResult.value = res.data
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to send test.')

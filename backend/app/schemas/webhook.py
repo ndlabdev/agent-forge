@@ -49,5 +49,16 @@ class WebhookOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class WebhookTestRequest(BaseModel):
+    callback_url: HttpUrl | None = None
+
+    @field_validator("callback_url")
+    @classmethod
+    def callback_url_must_be_https(cls, v: HttpUrl | None) -> HttpUrl | None:
+        if v is not None and str(v).startswith("http://"):
+            raise ValueError("Callback URL must use HTTPS")
+        return v
+
+
 class WebhookTriggerRequest(BaseModel):
     task: str = Field(min_length=1, max_length=10000)

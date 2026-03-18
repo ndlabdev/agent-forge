@@ -25,7 +25,7 @@ from app.models.webhook_delivery import WebhookDelivery
 from app.schemas.responses import RunResponse, WebhookResponse
 from app.schemas.webhook_delivery import WebhookDeliveryOut
 from app.schemas.run import RunOut
-from app.schemas.webhook import WebhookOut, WebhookTriggerRequest, WebhookUpdate
+from app.schemas.webhook import WebhookOut, WebhookTestRequest, WebhookTriggerRequest, WebhookUpdate
 from app.tools._ssrf import check_ssrf
 from app.utils.crypto import decrypt_api_key, encrypt_api_key
 from app.workers.tasks import run_agent_task
@@ -189,6 +189,7 @@ async def regenerate_token(
 )
 async def test_webhook(
     agent_id: str,
+    body: WebhookTestRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -204,10 +205,20 @@ async def test_webhook(
     )
     webhook = result.scalar_one_or_none()
 
-    if not webhook or not webhook.callback_url:
+    # Use URL from request body (unsaved form) or fall back to saved DB URL
+    test_url = str(body.callback_url) if body and body.callback_url else None
+    target_url = test_url or (webhook.callback_url if webhook else None)
+
+    if not target_url:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "NO_CALLBACK_URL", "message": "No callback URL configured"},
+        )
+
+    if not webhook:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"},
         )
 
     payload = {
@@ -238,11 +249,11 @@ async def test_webhook(
 
     try:
         # SSRF check — prevent targeting internal services
-        await check_ssrf(webhook.callback_url)
+        await check_ssrf(target_url)
 
         start = time.monotonic()
         async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(webhook.callback_url, json=payload, headers=headers)
+            resp = await client.post(target_url, json=payload, headers=headers)
         duration_ms = int((time.monotonic() - start) * 1000)
 
         status_code = resp.status_code
@@ -259,7 +270,7 @@ async def test_webhook(
             webhook_id=webhook.id,
             run_id=None,
             event="test",
-            url=webhook.callback_url[:2048],
+            url=target_url[:2048],
             status_code=status_code,
             success=delivered,
             error_message=error_msg,

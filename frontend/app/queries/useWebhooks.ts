@@ -54,10 +54,13 @@ export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (callbackUrl?: string) =>
       api<ApiResponse<WebhookTestResult>>(
         `/agents/${toValue(agentId)}/webhooks/test`,
-        { method: 'POST' }
+        {
+          method: 'POST',
+          body: callbackUrl ? { callback_url: callbackUrl } : {}
+        }
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({
