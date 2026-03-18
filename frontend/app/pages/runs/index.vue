@@ -29,6 +29,27 @@ const statusOptions = computed(() => [
 function clearFilters() {
   filters.value = {}
 }
+
+// Run comparison selection
+const MAX_COMPARE = 5
+const selectedIds = ref<Set<string>>(new Set())
+const compareMode = ref(false)
+
+function toggleSelect(id: string) {
+  const s = new Set(selectedIds.value)
+  if (s.has(id)) s.delete(id)
+  else if (s.size < MAX_COMPARE) s.add(id)
+  selectedIds.value = s
+}
+
+function exitCompareMode() {
+  compareMode.value = false
+  selectedIds.value = new Set()
+}
+
+const compareUrl = computed(() =>
+  `/runs/compare?ids=${[...selectedIds.value].join(',')}`
+)
 </script>
 
 <template>
@@ -40,7 +61,36 @@ function clearFilters() {
         </template>
         <template #right>
           <UButton
+            v-if="!compareMode"
+            icon="i-lucide-git-compare-arrows"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="compareMode = true"
+          >
+            Compare
+          </UButton>
+          <template v-else>
+            <UButton
+              color="neutral"
+              variant="ghost"
+              size="sm"
+              @click="exitCompareMode"
+            >
+              Cancel
+            </UButton>
+            <UButton
+              :to="compareUrl"
+              icon="i-lucide-git-compare-arrows"
+              size="sm"
+              :disabled="selectedIds.size < 2"
+            >
+              Compare {{ selectedIds.size }} runs
+            </UButton>
+          </template>
+          <UButton
             icon="i-lucide-play"
+            size="sm"
             @click="showRunModal = true"
           >
             New Run
@@ -86,6 +136,18 @@ function clearFilters() {
             :status-options="statusOptions"
           />
 
+          <!-- Compare mode hint -->
+          <div
+            v-if="compareMode && runs.length > 0"
+            class="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary-50 dark:bg-primary-950/30 px-4 py-2.5 text-xs text-primary"
+          >
+            <UIcon
+              name="i-lucide-info"
+              class="size-4 shrink-0"
+            />
+            Click on runs to select them for comparison (2–5 runs). {{ selectedIds.size }} selected.
+          </div>
+
           <!-- Runs list -->
           <div
             v-if="runs.length > 0"
@@ -95,6 +157,9 @@ function clearFilters() {
               v-for="run in runs"
               :key="run.id"
               :run="run"
+              :selectable="compareMode"
+              :selected="selectedIds.has(run.id)"
+              @toggle-select="toggleSelect(run.id)"
             />
           </div>
 

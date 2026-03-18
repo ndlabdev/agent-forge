@@ -1,20 +1,63 @@
 <script setup lang="ts">
 import type { RunOut } from '~/types/run'
 
-const props = defineProps<{ run: RunOut }>()
+const props = withDefaults(defineProps<{
+  run: RunOut
+  selectable?: boolean
+  selected?: boolean
+}>(), {
+  selectable: false,
+  selected: false
+})
+
+const emit = defineEmits<{ 'toggle-select': [] }>()
 
 const statusIndicator = computed(() => getStatusIndicator(props.run.status))
 
 const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
+
+function handleClick(e: MouseEvent) {
+  if (props.selectable) {
+    e.preventDefault()
+    emit('toggle-select')
+  }
+}
 </script>
 
 <template>
   <NuxtLink
-    :to="`/runs/${run.id}`"
-    class="group flex items-center gap-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+    :to="selectable ? undefined : `/runs/${run.id}`"
+    class="group flex items-center gap-4 rounded-xl border p-4 transition-all"
+    :class="[
+      selected
+        ? 'border-primary bg-primary-50 dark:bg-primary-950/30 shadow-sm'
+        : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700',
+      selectable ? 'cursor-pointer' : ''
+    ]"
+    @click="handleClick"
   >
+    <!-- Checkbox (compare mode) -->
+    <div
+      v-if="selectable"
+      class="flex items-center justify-center shrink-0"
+    >
+      <div
+        class="w-5 h-5 rounded border-2 flex items-center justify-center transition-colors"
+        :class="selected ? 'border-primary bg-primary text-white' : 'border-gray-300 dark:border-gray-600'"
+      >
+        <UIcon
+          v-if="selected"
+          name="i-lucide-check"
+          class="w-3 h-3"
+        />
+      </div>
+    </div>
+
     <!-- Status indicator dot -->
-    <div class="flex items-center justify-center shrink-0">
+    <div
+      v-else
+      class="flex items-center justify-center shrink-0"
+    >
       <span
         class="w-2.5 h-2.5 rounded-full ring-4"
         :class="[statusIndicator.color, statusIndicator.ring, { 'animate-pulse': run.status === 'running' }]"
@@ -55,8 +98,9 @@ const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
       class="shrink-0"
     />
 
-    <!-- Arrow -->
+    <!-- Arrow (only in normal mode) -->
     <UIcon
+      v-if="!selectable"
       name="i-lucide-chevron-right"
       class="w-4 h-4 text-muted shrink-0 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all"
     />
