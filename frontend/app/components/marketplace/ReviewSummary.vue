@@ -65,7 +65,7 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
           <div
             class="h-full rounded-full transition-all duration-500 ease-out"
             :class="star >= 4 ? 'bg-yellow-400' : star === 3 ? 'bg-yellow-300' : 'bg-gray-300 dark:bg-gray-600'"
-            :style="{ width: `${(summary.distribution[String(star)] / maxCount) * 100}%` }"
+            :style="{ width: `${((summary.distribution[String(star)] ?? 0) / maxCount) * 100}%` }"
           />
         </div>
         <span class="w-7 text-right text-muted font-medium tabular-nums">

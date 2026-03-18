@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from '#ui/types'
+import type { TwoFactorStep } from '~/types/ui'
 import { twoFactorPasswordSchema, type TwoFactorPasswordForm } from '~/validations/auth'
 import { useSetup2FAMutation, useConfirm2FAMutation } from '~/queries/useTwoFactor'
 
@@ -9,8 +10,7 @@ const toast = useToast()
 const setupMutation = useSetup2FAMutation()
 const confirmMutation = useConfirm2FAMutation()
 
-type Step = 'password' | 'scan' | 'verify' | 'backup'
-const step = ref<Step>('password')
+const step = ref<TwoFactorStep>('password')
 
 const passwordForm = reactive({ password: '' })
 const pinValue = ref<number[]>([])

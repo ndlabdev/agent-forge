@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { CurveType } from '@unovis/ts'
 import type { AdminGrowthData } from '~/types/admin'
+import type { GrowthTabKey } from '~/types/ui'
 
 const props = defineProps<{
   growth: AdminGrowthData
   loading: boolean
 }>()
 
-type TabKey = 'users' | 'runs' | 'agents'
+const activeTab = ref<GrowthTabKey>('users')
 
-const activeTab = ref<TabKey>('users')
-
-const tabs: { key: TabKey, label: string, icon: string, color: string }[] = [
+const tabs: { key: GrowthTabKey, label: string, icon: string, color: string }[] = [
   { key: 'users', label: 'Users', icon: 'i-lucide-users', color: '#3b82f6' },
   { key: 'runs', label: 'Runs', icon: 'i-lucide-play-circle', color: '#8b5cf6' },
   { key: 'agents', label: 'Agents', icon: 'i-lucide-bot', color: '#f59e0b' }

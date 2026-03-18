@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { EndpointDef } from '~/types/ui'
 import { VALID_SCOPES } from '~/types/platform-key'
 
 definePageMeta({ middleware: 'auth' })
@@ -12,15 +13,6 @@ const tabs = [
 ]
 
 const { baseUrl, curlExample, pythonExample, jsExample, errorResponsesExample } = useDeveloperExamples()
-
-interface EndpointDef {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE'
-  path: string
-  scope: string
-  description: string
-  requestBody?: string
-  responseBody: string
-}
 
 const agentEndpoints: EndpointDef[] = [
   {

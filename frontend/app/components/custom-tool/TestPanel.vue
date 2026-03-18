@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import type { CustomToolOut, CustomToolTestResponse } from '~/types/custom-tool'
+import * as v from 'valibot'
+import type { FormSubmitEvent } from '#ui/types'
+import type { CustomToolOut, CustomToolTestResponse, InputSchemaDefinition } from '~/types/custom-tool'
 import { useTestCustomToolMutation } from '~/queries/useCustomTools'
 
 const props = defineProps<{ tool: CustomToolOut }>()
@@ -9,7 +11,7 @@ const testResult = ref<CustomToolTestResponse | null>(null)
 
 // Build dynamic input fields from input_schema
 const inputFields = computed(() => {
-  const schema = props.tool.input_schema as { properties?: Record<string, { type?: string; description?: string }>; required?: string[] }
+  const schema = props.tool.input_schema as InputSchemaDefinition
   const properties = schema.properties ?? {}
   const required = new Set(schema.required ?? [])
   return Object.entries(properties).map(([name, prop]) => ({
@@ -20,36 +22,67 @@ const inputFields = computed(() => {
   }))
 })
 
-const inputValues = reactive<Record<string, string>>({})
-
-// Initialize from test_payload or empty
-watchEffect(() => {
-  const payload = props.tool.test_payload ?? {}
+// Build dynamic Valibot schema from input_schema
+const validationSchema = computed(() => {
+  const shape: Record<string, v.GenericSchema> = {}
   for (const field of inputFields.value) {
-    inputValues[field.name] = String(payload[field.name] ?? '')
+    shape[field.name] = field.required
+      ? v.pipe(v.string(), v.nonEmpty(`${field.name} is required`))
+      : v.string()
   }
+  return v.object(shape)
 })
 
-async function runTest() {
+const inputValues = reactive<Record<string, string>>({})
+
+// Initialize from test_payload — only re-run when tool changes
+watch(() => [props.tool.id, props.tool.test_payload] as const, ([, payload]) => {
+  const data = (payload ?? {}) as Record<string, unknown>
+  for (const field of inputFields.value) {
+    inputValues[field.name] = String(data[field.name] ?? '')
+  }
+}, { immediate: true })
+
+// Computed values for template — avoid recalculating on each render
+const formattedHeaders = computed(() =>
+  testResult.value ? JSON.stringify(testResult.value.headers, null, 2) : ''
+)
+const hasHeaders = computed(() =>
+  testResult.value ? Object.keys(testResult.value.headers).length > 0 : false
+)
+
+function errorResult(err: unknown): CustomToolTestResponse {
+  return {
+    status_code: 0,
+    headers: {},
+    body: '',
+    latency_ms: 0,
+    is_error: true,
+    error_message: getErrorMessage(err, 'Test failed')
+  }
+}
+
+async function onSubmit(event: FormSubmitEvent<{ [x: string]: unknown }>) {
   const params: Record<string, unknown> = {}
   for (const field of inputFields.value) {
-    if (inputValues[field.name]) {
-      params[field.name] = inputValues[field.name]
-    }
+    const val = event.data[field.name]
+    if (val) params[field.name] = val
   }
 
   try {
     const response = await testMutation.mutateAsync(params)
     testResult.value = response.data
   } catch (err: unknown) {
-    testResult.value = {
-      status_code: 0,
-      headers: {},
-      body: '',
-      latency_ms: 0,
-      is_error: true,
-      error_message: getErrorMessage(err, 'Test failed')
-    }
+    testResult.value = errorResult(err)
+  }
+}
+
+async function runTestNoParams() {
+  try {
+    const response = await testMutation.mutateAsync({})
+    testResult.value = response.data
+  } catch (err: unknown) {
+    testResult.value = errorResult(err)
   }
 }
 </script>
@@ -61,15 +94,19 @@ async function runTest() {
     </h3>
 
     <!-- Input fields -->
-    <div
+    <UForm
       v-if="inputFields.length > 0"
+      :schema="validationSchema"
+      :state="inputValues"
       class="space-y-3"
+      @submit="onSubmit"
     >
       <UFormField
         v-for="field in inputFields"
         :key="field.name"
         :label="field.name"
         :description="field.description"
+        :name="field.name"
         :required="field.required"
       >
         <UInput
@@ -78,22 +115,28 @@ async function runTest() {
           class="w-full"
         />
       </UFormField>
-    </div>
 
-    <p
-      v-else
-      class="text-xs text-muted"
-    >
-      This tool has no input parameters.
-    </p>
+      <UButton
+        type="submit"
+        icon="i-lucide-play"
+        :loading="testMutation.isPending.value"
+      >
+        Run Test
+      </UButton>
+    </UForm>
 
-    <UButton
-      icon="i-lucide-play"
-      :loading="testMutation.isPending.value"
-      @click="runTest"
-    >
-      Run Test
-    </UButton>
+    <template v-else>
+      <p class="text-xs text-muted">
+        This tool has no input parameters.
+      </p>
+      <UButton
+        icon="i-lucide-play"
+        :loading="testMutation.isPending.value"
+        @click="runTestNoParams"
+      >
+        Run Test
+      </UButton>
+    </template>
 
     <!-- Test Result -->
     <div
@@ -118,13 +161,13 @@ async function runTest() {
       </div>
 
       <div
-        v-if="Object.keys(testResult.headers).length > 0"
+        v-if="hasHeaders"
         class="space-y-1"
       >
         <p class="text-xs font-medium text-muted">
           Response Headers
         </p>
-        <pre class="text-xs bg-gray-50 dark:bg-gray-950 p-3 rounded-lg overflow-auto max-h-24">{{ JSON.stringify(testResult.headers, null, 2) }}</pre>
+        <pre class="text-xs bg-gray-50 dark:bg-gray-950 p-3 rounded-lg overflow-auto max-h-24">{{ formattedHeaders }}</pre>
       </div>
 
       <div v-if="testResult.body">

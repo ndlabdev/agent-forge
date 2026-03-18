@@ -1,17 +1,9 @@
 <script setup lang="ts">
-type StatColor = 'amber' | 'blue' | 'green' | 'violet'
+import type { DashboardStatColor, DashboardStatItem } from '~/types/ui'
 
-interface StatItem {
-  label: string
-  value: string | number
-  icon: string
-  color: StatColor
-  change?: number | null // percentage change vs previous period
-}
+defineProps<{ stats: DashboardStatItem[] }>()
 
-defineProps<{ stats: StatItem[] }>()
-
-const colorMap: Record<StatColor, { bg: string, text: string }> = {
+const colorMap: Record<DashboardStatColor, { bg: string, text: string }> = {
   amber: { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-600 dark:text-amber-400' },
   blue: { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-600 dark:text-blue-400' },
   green: { bg: 'bg-green-100 dark:bg-green-900/30', text: 'text-green-600 dark:text-green-400' },

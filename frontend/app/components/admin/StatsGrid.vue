@@ -1,22 +1,12 @@
 <script setup lang="ts">
 import type { AdminOverview } from '~/types/admin'
+import type { AdminStatColor, AdminStatItem } from '~/types/ui'
 
 defineProps<{
   overview: AdminOverview
 }>()
 
-type StatColor = 'blue' | 'green' | 'amber' | 'violet' | 'rose' | 'cyan'
-
-interface StatItem {
-  label: string
-  value: string
-  icon: string
-  color: StatColor
-  change: number | null
-  suffix?: string
-}
-
-const colorMap: Record<StatColor, { bg: string, icon: string }> = {
+const colorMap: Record<AdminStatColor, { bg: string, icon: string }> = {
   blue: { bg: 'bg-blue-50 dark:bg-blue-950/40', icon: 'text-blue-600 dark:text-blue-400' },
   green: { bg: 'bg-green-50 dark:bg-green-950/40', icon: 'text-green-600 dark:text-green-400' },
   amber: { bg: 'bg-amber-50 dark:bg-amber-950/40', icon: 'text-amber-600 dark:text-amber-400' },
@@ -30,15 +20,15 @@ const colorMap: Record<StatColor, { bg: string, icon: string }> = {
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
     <div
       v-for="stat in ([
-        { label: 'Total Users', value: formatNumber(overview.total_users), icon: 'i-lucide-users', color: 'blue' as StatColor, change: null },
-        { label: 'Active (24h)', value: formatNumber(overview.active_users_24h), icon: 'i-lucide-activity', color: 'green' as StatColor, change: overview.active_users_24h_change, suffix: 'vs prev 24h' },
-        { label: 'New Users (7d)', value: formatNumber(overview.new_users_7d), icon: 'i-lucide-user-plus', color: 'cyan' as StatColor, change: overview.new_users_7d_change, suffix: 'vs prev week' },
-        { label: 'Runs Today', value: formatNumber(overview.total_runs_today), icon: 'i-lucide-play-circle', color: 'violet' as StatColor, change: overview.total_runs_today_change, suffix: 'vs yesterday' },
-        { label: 'Credits Used', value: formatNumber(overview.credits_consumed_today), icon: 'i-lucide-coins', color: 'amber' as StatColor, change: overview.credits_consumed_today_change, suffix: 'vs yesterday' },
-        { label: 'Revenue Today', value: `$${overview.revenue_today.toFixed(2)}`, icon: 'i-lucide-dollar-sign', color: 'green' as StatColor, change: overview.revenue_today_change, suffix: 'vs yesterday' },
-        { label: 'Error Rate', value: `${(overview.error_rate_today * 100).toFixed(1)}%`, icon: 'i-lucide-alert-triangle', color: 'rose' as StatColor, change: null },
-        { label: 'Platform', value: `${formatNumber(overview.total_agents)} agents · ${formatNumber(overview.total_orgs)} orgs`, icon: 'i-lucide-server', color: 'blue' as StatColor, change: null }
-      ] as StatItem[])"
+        { label: 'Total Users', value: formatNumber(overview.total_users), icon: 'i-lucide-users', color: 'blue' as AdminStatColor, change: null },
+        { label: 'Active (24h)', value: formatNumber(overview.active_users_24h), icon: 'i-lucide-activity', color: 'green' as AdminStatColor, change: overview.active_users_24h_change, suffix: 'vs prev 24h' },
+        { label: 'New Users (7d)', value: formatNumber(overview.new_users_7d), icon: 'i-lucide-user-plus', color: 'cyan' as AdminStatColor, change: overview.new_users_7d_change, suffix: 'vs prev week' },
+        { label: 'Runs Today', value: formatNumber(overview.total_runs_today), icon: 'i-lucide-play-circle', color: 'violet' as AdminStatColor, change: overview.total_runs_today_change, suffix: 'vs yesterday' },
+        { label: 'Credits Used', value: formatNumber(overview.credits_consumed_today), icon: 'i-lucide-coins', color: 'amber' as AdminStatColor, change: overview.credits_consumed_today_change, suffix: 'vs yesterday' },
+        { label: 'Revenue Today', value: `$${overview.revenue_today.toFixed(2)}`, icon: 'i-lucide-dollar-sign', color: 'green' as AdminStatColor, change: overview.revenue_today_change, suffix: 'vs yesterday' },
+        { label: 'Error Rate', value: `${(overview.error_rate_today * 100).toFixed(1)}%`, icon: 'i-lucide-alert-triangle', color: 'rose' as AdminStatColor, change: null },
+        { label: 'Platform', value: `${formatNumber(overview.total_agents)} agents · ${formatNumber(overview.total_orgs)} orgs`, icon: 'i-lucide-server', color: 'blue' as AdminStatColor, change: null }
+      ] as AdminStatItem[])"
       :key="stat.label"
       class="rounded-xl border border-default bg-default p-4 transition-shadow hover:shadow-sm"
     >

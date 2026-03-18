@@ -17,11 +17,10 @@ const hasLink = computed(() =>
   !!(props.activity.target_id && targetRoutes[props.activity.target_type]),
 )
 
-const targetRoute = computed(() =>
-  hasLink.value
-    ? targetRoutes[props.activity.target_type](props.activity.target_id!)
-    : undefined,
-)
+const targetRoute = computed(() => {
+  const fn = targetRoutes[props.activity.target_type]
+  return fn && props.activity.target_id ? fn(props.activity.target_id) : undefined
+})
 </script>
 
 <template>

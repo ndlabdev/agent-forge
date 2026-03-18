@@ -1,13 +1,8 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
+import type { StatusOption } from '~/types/ui'
 
 const { modelFilterOptions } = useAIModelMaps()
-
-interface StatusOption {
-  label: string
-  value: string | undefined
-  count: number
-}
 
 defineProps<{ statusOptions: StatusOption[] }>()
 

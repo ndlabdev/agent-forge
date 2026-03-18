@@ -71,5 +71,5 @@ export function getActivityBadgeColor(eventType: string): 'success' | 'error' | 
 
 export function getActivityEventLabel(eventType: string): string {
   const parts = eventType.split('.')
-  return parts[1] ?? parts[0]
+  return parts[1] || parts[0] || eventType
 }

@@ -67,3 +67,8 @@ export interface InputParameter {
   description: string
   required: boolean
 }
+
+export interface InputSchemaDefinition {
+  properties?: Record<string, { type?: string; description?: string }>
+  required?: string[]
+}

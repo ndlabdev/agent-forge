@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CustomToolCreate } from '~/types/custom-tool'
+import type { CustomToolCreate, CustomToolUpdate } from '~/types/custom-tool'
 import { useCreateCustomToolMutation } from '~/queries/useCustomTools'
 
 definePageMeta({ middleware: 'auth' })
@@ -7,7 +7,7 @@ definePageMeta({ middleware: 'auth' })
 const toast = useToast()
 const createTool = useCreateCustomToolMutation()
 
-async function onCreate(data: CustomToolCreate) {
+async function onCreate(data: CustomToolCreate | CustomToolUpdate) {
   try {
     await createTool.mutateAsync(data as CustomToolCreate)
     toast.add({ title: 'Custom tool created', color: 'success' })
