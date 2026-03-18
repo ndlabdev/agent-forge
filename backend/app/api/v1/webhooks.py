@@ -3,6 +3,7 @@ import hmac
 import json
 import logging
 import secrets
+import time
 from datetime import datetime, timezone
 
 import httpx
@@ -220,33 +221,68 @@ async def test_webhook(
     }
 
     headers = {"Content-Type": "application/json"}
+    has_signature = False
     if webhook.callback_secret:
         secret = decrypt_api_key(webhook.callback_secret)
         signature = hmac.new(
             secret.encode(), json.dumps(payload, sort_keys=True).encode(), hashlib.sha256
         ).hexdigest()
         headers["X-Webhook-Signature"] = signature
+        has_signature = True
+
+    status_code = None
+    delivered = False
+    error_msg = None
+    duration_ms = 0
+    response_body = None
 
     try:
         # SSRF check — prevent targeting internal services
         await check_ssrf(webhook.callback_url)
 
+        start = time.monotonic()
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.post(webhook.callback_url, json=payload, headers=headers)
-        return {
-            "status": "success",
-            "data": {"status_code": resp.status_code, "delivered": resp.status_code < 400},
-        }
-    except ValueError as exc:
-        return {
-            "status": "success",
-            "data": {"status_code": None, "delivered": False, "error": "Callback URL blocked by security policy"},
-        }
-    except httpx.RequestError:
-        return {
-            "status": "success",
-            "data": {"status_code": None, "delivered": False, "error": "Connection failed"},
-        }
+        duration_ms = int((time.monotonic() - start) * 1000)
+
+        status_code = resp.status_code
+        delivered = resp.status_code < 400
+        response_body = resp.text[:500] if resp.text else None
+    except ValueError:
+        error_msg = "Callback URL blocked by security policy"
+    except httpx.RequestError as exc:
+        error_msg = f"Connection failed: {type(exc).__name__}"
+
+    # Record delivery in log
+    delivery = WebhookDelivery(
+        webhook_id=webhook.id,
+        run_id=None,
+        event="test",
+        url=webhook.callback_url,
+        status_code=status_code,
+        success=delivered,
+        error_message=error_msg,
+        duration_ms=duration_ms,
+    )
+    db.add(delivery)
+
+    if delivered:
+        webhook.last_callback_at = datetime.now(timezone.utc)
+
+    await db.commit()
+
+    return {
+        "status": "success",
+        "data": {
+            "status_code": status_code,
+            "delivered": delivered,
+            "error": error_msg,
+            "duration_ms": duration_ms,
+            "request_payload": payload,
+            "response_body": response_body,
+            "has_signature": has_signature,
+        },
+    }
 
 
 @management_router.get(

@@ -51,13 +51,19 @@ export function useRegenerateTokenMutation(agentId: MaybeRefOrGetter<string>) {
 
 export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
+  const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: () =>
       api<ApiResponse<WebhookTestResult>>(
         `/agents/${toValue(agentId)}/webhooks/test`,
         { method: 'POST' }
-      )
+      ),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.webhooks.deliveries(toValue(agentId))
+      })
+    }
   })
 }
 

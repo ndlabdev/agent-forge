@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { WebhookOut, WebhookUpdate } from '~/types/webhook'
+import type { WebhookOut, WebhookUpdate, WebhookTestResult } from '~/types/webhook'
 import type { FormSubmitEvent } from '#ui/types'
 import { webhookCallbackSchema, type WebhookCallbackForm } from '~/validations/webhook'
 import { useUpdateWebhookMutation, useTestWebhookMutation } from '~/queries/useWebhooks'
@@ -60,135 +60,315 @@ async function onSubmit(event: FormSubmitEvent<WebhookCallbackForm>) {
   }
 }
 
+const testResult = ref<WebhookTestResult | null>(null)
+const showPayload = ref(false)
+const showResponse = ref(false)
+
 async function onTest() {
+  testResult.value = null
   try {
     const res = await testMutation.mutateAsync()
-    if (res.data.delivered) {
-      toast.add({ title: `Test delivered (${res.data.status_code})`, color: 'success' })
-    } else {
-      toast.add({
-        title: 'Test failed',
-        description: res.data.error ?? `Status ${res.data.status_code}`,
-        color: 'error'
-      })
-    }
+    testResult.value = res.data
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to send test.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
+
+function dismissResult() {
+  testResult.value = null
+  showPayload.value = false
+  showResponse.value = false
+}
 </script>
 
 <template>
-  <UForm
-    :schema="webhookCallbackSchema"
-    :state="form"
-    class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 space-y-5"
-    @submit="onSubmit"
-  >
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-2">
-        <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10">
-          <UIcon
-            name="i-lucide-arrow-up-right"
-            class="w-4 h-4 text-primary"
-          />
+  <div class="space-y-4">
+    <UForm
+      :schema="webhookCallbackSchema"
+      :state="form"
+      class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 space-y-5"
+      @submit="onSubmit"
+    >
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10">
+            <UIcon
+              name="i-lucide-arrow-up-right"
+              class="w-4 h-4 text-primary"
+            />
+          </div>
+          <div>
+            <h3 class="text-sm font-semibold">
+              Callback Settings
+            </h3>
+            <p class="text-xs text-muted">
+              Receive notifications when runs complete
+            </p>
+          </div>
         </div>
-        <div>
-          <h3 class="text-sm font-semibold">
-            Callback Settings
-          </h3>
-          <p class="text-xs text-muted">
-            Receive notifications when runs complete
-          </p>
-        </div>
-      </div>
-      <USwitch
-        v-model="form.is_active"
-        size="sm"
-      />
-    </div>
-
-    <!-- Callback URL -->
-    <UFormField
-      label="Callback URL"
-      name="callback_url"
-      description="We'll send a POST request to this URL when a run completes."
-      required
-    >
-      <UInput
-        v-model="form.callback_url"
-        placeholder="https://your-server.com/webhook"
-        class="w-full"
-      />
-    </UFormField>
-
-    <!-- Callback Secret -->
-    <UFormField
-      label="Signing Secret"
-      name="callback_secret"
-    >
-      <template #description>
-        Sign payloads with HMAC-SHA256. Verify via <code class="text-xs font-mono">X-Webhook-Signature</code> header.
-        <span
-          v-if="webhook.callback_secret_hint"
-          class="ml-1"
-        >Current: <code class="text-xs font-mono">{{ webhook.callback_secret_hint }}</code></span>
-      </template>
-      <UInput
-        v-model="form.callback_secret"
-        placeholder="Leave empty to keep current"
-        type="password"
-        class="w-full"
-      />
-    </UFormField>
-
-    <!-- Events -->
-    <UFormField
-      label="Events"
-      name="events"
-      required
-    >
-      <div class="flex flex-col gap-2">
-        <UCheckbox
-          v-for="event in EVENTS"
-          :key="event.key"
-          :model-value="form.events.includes(event.key)"
-          :label="event.label"
-          @update:model-value="toggleEvent(event.key, $event)"
+        <USwitch
+          v-model="form.is_active"
+          size="sm"
         />
       </div>
-    </UFormField>
 
-    <!-- Last callback info -->
-    <p
-      v-if="webhook.last_callback_at"
-      class="text-xs text-muted"
+      <!-- Callback URL -->
+      <UFormField
+        label="Callback URL"
+        name="callback_url"
+        description="We'll send a POST request to this URL when a run completes."
+        required
+      >
+        <UInput
+          v-model="form.callback_url"
+          placeholder="https://your-server.com/webhook"
+          class="w-full"
+        />
+      </UFormField>
+
+      <!-- Callback Secret -->
+      <UFormField
+        label="Signing Secret"
+        name="callback_secret"
+      >
+        <template #description>
+          Sign payloads with HMAC-SHA256. Verify via <code class="text-xs font-mono">X-Webhook-Signature</code> header.
+          <span
+            v-if="webhook.callback_secret_hint"
+            class="ml-1"
+          >Current: <code class="text-xs font-mono">{{ webhook.callback_secret_hint }}</code></span>
+        </template>
+        <UInput
+          v-model="form.callback_secret"
+          placeholder="Leave empty to keep current"
+          type="password"
+          class="w-full"
+        />
+      </UFormField>
+
+      <!-- Events -->
+      <UFormField
+        label="Events"
+        name="events"
+        required
+      >
+        <div class="flex flex-col gap-2">
+          <UCheckbox
+            v-for="event in EVENTS"
+            :key="event.key"
+            :model-value="form.events.includes(event.key)"
+            :label="event.label"
+            @update:model-value="toggleEvent(event.key, $event)"
+          />
+        </div>
+      </UFormField>
+
+      <!-- Last callback info -->
+      <p
+        v-if="webhook.last_callback_at"
+        class="text-xs text-muted"
+      >
+        Last callback: {{ formatTimeAgo(webhook.last_callback_at) }}
+      </p>
+
+      <!-- Actions -->
+      <div class="flex items-center gap-2 pt-1">
+        <UButton
+          icon="i-lucide-save"
+          size="sm"
+          type="submit"
+          :loading="updateMutation.isPending.value"
+        >
+          Save Settings
+        </UButton>
+        <UButton
+          v-if="form.callback_url"
+          icon="i-lucide-send"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :loading="testMutation.isPending.value"
+          @click="onTest"
+        >
+          Send Test
+        </UButton>
+      </div>
+    </UForm>
+
+    <!-- Test Result Panel -->
+    <Transition
+      enter-active-class="transition duration-200 ease-out"
+      enter-from-class="opacity-0 -translate-y-1"
+      enter-to-class="opacity-100 translate-y-0"
+      leave-active-class="transition duration-150 ease-in"
+      leave-from-class="opacity-100 translate-y-0"
+      leave-to-class="opacity-0 -translate-y-1"
     >
-      Last callback: {{ formatTimeAgo(webhook.last_callback_at) }}
-    </p>
+      <div
+        v-if="testResult"
+        class="rounded-xl border bg-white dark:bg-gray-900 overflow-hidden"
+        :class="testResult.delivered
+          ? 'border-emerald-300 dark:border-emerald-800'
+          : 'border-red-300 dark:border-red-800'"
+      >
+        <!-- Header -->
+        <div
+          class="flex items-center justify-between px-4 py-3"
+          :class="testResult.delivered
+            ? 'bg-emerald-50 dark:bg-emerald-950/30'
+            : 'bg-red-50 dark:bg-red-950/30'"
+        >
+          <div class="flex items-center gap-2.5">
+            <div
+              class="flex items-center justify-center size-7 rounded-lg"
+              :class="testResult.delivered
+                ? 'bg-emerald-100 dark:bg-emerald-900/50'
+                : 'bg-red-100 dark:bg-red-900/50'"
+            >
+              <UIcon
+                :name="testResult.delivered ? 'i-lucide-check' : 'i-lucide-x'"
+                class="size-4"
+                :class="testResult.delivered
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-red-500'"
+              />
+            </div>
+            <div>
+              <p class="text-sm font-semibold">
+                {{ testResult.delivered ? 'Test Delivered' : 'Test Failed' }}
+              </p>
+              <p class="text-xs text-muted">
+                {{ testResult.delivered ? 'Your endpoint responded successfully' : (testResult.error ?? 'Endpoint returned an error') }}
+              </p>
+            </div>
+          </div>
+          <UButton
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            @click="dismissResult"
+          />
+        </div>
 
-    <!-- Actions -->
-    <div class="flex items-center gap-2 pt-1">
-      <UButton
-        icon="i-lucide-save"
-        size="sm"
-        type="submit"
-        :loading="updateMutation.isPending.value"
-      >
-        Save Settings
-      </UButton>
-      <UButton
-        v-if="form.callback_url"
-        icon="i-lucide-send"
-        size="sm"
-        color="neutral"
-        variant="outline"
-        :loading="testMutation.isPending.value"
-        @click="onTest"
-      >
-        Send Test
-      </UButton>
-    </div>
-  </UForm>
+        <!-- Metrics -->
+        <div class="px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-default">
+          <div>
+            <p class="text-xs text-muted">
+              Status Code
+            </p>
+            <p class="text-sm font-mono font-medium mt-0.5">
+              <UBadge
+                v-if="testResult.status_code"
+                :color="testResult.delivered ? 'success' : 'error'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ testResult.status_code }}
+              </UBadge>
+              <span
+                v-else
+                class="text-muted"
+              >N/A</span>
+            </p>
+          </div>
+          <div>
+            <p class="text-xs text-muted">
+              Duration
+            </p>
+            <p class="text-sm font-mono font-medium mt-0.5">
+              {{ testResult.duration_ms }}ms
+            </p>
+          </div>
+          <div>
+            <p class="text-xs text-muted">
+              Signature
+            </p>
+            <p class="text-sm mt-0.5">
+              <UBadge
+                :color="testResult.has_signature ? 'success' : 'neutral'"
+                :variant="testResult.has_signature ? 'subtle' : 'outline'"
+                size="xs"
+              >
+                {{ testResult.has_signature ? 'Signed' : 'Unsigned' }}
+              </UBadge>
+            </p>
+          </div>
+          <div>
+            <p class="text-xs text-muted">
+              Event
+            </p>
+            <p class="text-sm font-mono font-medium mt-0.5">
+              test
+            </p>
+          </div>
+        </div>
+
+        <!-- Expandable sections -->
+        <div class="divide-y divide-default">
+          <!-- Request Payload -->
+          <div class="px-4 py-3">
+            <button
+              type="button"
+              class="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-default transition-colors w-full"
+              @click="showPayload = !showPayload"
+            >
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="size-3.5 transition-transform"
+                :class="{ 'rotate-90': showPayload }"
+              />
+              Request Payload
+            </button>
+            <Transition
+              enter-active-class="transition duration-150 ease-out"
+              enter-from-class="opacity-0 max-h-0"
+              enter-to-class="opacity-100 max-h-96"
+              leave-active-class="transition duration-100 ease-in"
+              leave-from-class="opacity-100 max-h-96"
+              leave-to-class="opacity-0 max-h-0"
+            >
+              <pre
+                v-if="showPayload && testResult.request_payload"
+                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"
+              >{{ JSON.stringify(testResult.request_payload, null, 2) }}</pre>
+            </Transition>
+          </div>
+
+          <!-- Response Body -->
+          <div
+            v-if="testResult.response_body"
+            class="px-4 py-3"
+          >
+            <button
+              type="button"
+              class="flex items-center gap-1.5 text-xs font-medium text-muted hover:text-default transition-colors w-full"
+              @click="showResponse = !showResponse"
+            >
+              <UIcon
+                name="i-lucide-chevron-right"
+                class="size-3.5 transition-transform"
+                :class="{ 'rotate-90': showResponse }"
+              />
+              Response Body
+            </button>
+            <Transition
+              enter-active-class="transition duration-150 ease-out"
+              enter-from-class="opacity-0 max-h-0"
+              enter-to-class="opacity-100 max-h-96"
+              leave-active-class="transition duration-100 ease-in"
+              leave-from-class="opacity-100 max-h-96"
+              leave-to-class="opacity-0 max-h-0"
+            >
+              <pre
+                v-if="showResponse"
+                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"
+              >{{ testResult.response_body }}</pre>
+            </Transition>
+          </div>
+        </div>
+      </div>
+    </Transition>
+  </div>
 </template>

@@ -21,7 +21,7 @@ type: project
 |---|---------|--------|-------|
 | 5 | Agent Playground / Sandbox | PLANNED | Test agents without credit cost; iterate on prompts and tools. |
 | 6 | Marketplace Reviews & Ratings | DONE | Rating/review system with star ratings, distribution summary, pagination, CRUD, and redesigned marketplace UI. |
-| 7 | Webhook Testing UI | PLANNED | "Send Test" button to verify webhook config inline. |
+| 7 | Webhook Testing UI | DONE | Inline test result panel with status code, duration, signature status, expandable request payload and response body. Test deliveries recorded in delivery log. |
 | 8 | Run Comparison | DONE | Side-by-side comparison of 2-5 runs with metrics table, MDC markdown output, steps breakdown, best-performer highlighting. Compare mode on runs list, parallel fetching via useQueries. |
 | 9 | Agent Import/Export | DONE | Export agent config as JSON; import for sharing/backup. Backend endpoints (GET export, POST import), frontend export button on detail page, import modal with file upload + preview on agents list. AgentExport inherits AgentCreate validation. |
 

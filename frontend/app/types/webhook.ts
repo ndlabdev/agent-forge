@@ -30,4 +30,8 @@ export interface WebhookTestResult {
   status_code: number | null
   delivered: boolean
   error?: string
+  duration_ms: number
+  request_payload: Record<string, unknown>
+  response_body: string | null
+  has_signature: boolean
 }
