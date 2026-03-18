@@ -10,6 +10,15 @@ const EVENTS = [
   { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' }
 ] as const
 
+const COLLAPSE_TRANSITION = {
+  enterActiveClass: 'transition duration-150 ease-out',
+  enterFromClass: 'opacity-0 max-h-0',
+  enterToClass: 'opacity-100 max-h-96',
+  leaveActiveClass: 'transition duration-100 ease-in',
+  leaveFromClass: 'opacity-100 max-h-96',
+  leaveToClass: 'opacity-0 max-h-0'
+} as const
+
 const props = defineProps<{
   webhook: WebhookOut
   agentId: string
@@ -64,8 +73,18 @@ const testResult = ref<WebhookTestResult | null>(null)
 const showPayload = ref(false)
 const showResponse = ref(false)
 
+const isDelivered = computed(() => testResult.value?.delivered ?? false)
+
+const formattedPayload = computed(() =>
+  testResult.value?.request_payload
+    ? JSON.stringify(testResult.value.request_payload, null, 2)
+    : ''
+)
+
 async function onTest() {
   testResult.value = null
+  showPayload.value = false
+  showResponse.value = false
   try {
     const res = await testMutation.mutateAsync()
     testResult.value = res.data
@@ -208,38 +227,38 @@ function dismissResult() {
       <div
         v-if="testResult"
         class="rounded-xl border bg-white dark:bg-gray-900 overflow-hidden"
-        :class="testResult.delivered
+        :class="isDelivered
           ? 'border-emerald-300 dark:border-emerald-800'
           : 'border-red-300 dark:border-red-800'"
       >
         <!-- Header -->
         <div
           class="flex items-center justify-between px-4 py-3"
-          :class="testResult.delivered
+          :class="isDelivered
             ? 'bg-emerald-50 dark:bg-emerald-950/30'
             : 'bg-red-50 dark:bg-red-950/30'"
         >
           <div class="flex items-center gap-2.5">
             <div
               class="flex items-center justify-center size-7 rounded-lg"
-              :class="testResult.delivered
+              :class="isDelivered
                 ? 'bg-emerald-100 dark:bg-emerald-900/50'
                 : 'bg-red-100 dark:bg-red-900/50'"
             >
               <UIcon
-                :name="testResult.delivered ? 'i-lucide-check' : 'i-lucide-x'"
+                :name="isDelivered ? 'i-lucide-check' : 'i-lucide-x'"
                 class="size-4"
-                :class="testResult.delivered
+                :class="isDelivered
                   ? 'text-emerald-600 dark:text-emerald-400'
                   : 'text-red-500'"
               />
             </div>
             <div>
               <p class="text-sm font-semibold">
-                {{ testResult.delivered ? 'Test Delivered' : 'Test Failed' }}
+                {{ isDelivered ? 'Test Delivered' : 'Test Failed' }}
               </p>
               <p class="text-xs text-muted">
-                {{ testResult.delivered ? 'Your endpoint responded successfully' : (testResult.error ?? 'Endpoint returned an error') }}
+                {{ isDelivered ? 'Your endpoint responded successfully' : (testResult.error ?? 'Endpoint returned an error') }}
               </p>
             </div>
           </div>
@@ -253,7 +272,7 @@ function dismissResult() {
         </div>
 
         <!-- Metrics -->
-        <div class="px-4 py-3 grid grid-cols-2 sm:grid-cols-4 gap-3 border-b border-default">
+        <div class="px-4 py-3 grid grid-cols-3 gap-3 border-b border-default">
           <div>
             <p class="text-xs text-muted">
               Status Code
@@ -261,7 +280,7 @@ function dismissResult() {
             <p class="text-sm font-mono font-medium mt-0.5">
               <UBadge
                 v-if="testResult.status_code"
-                :color="testResult.delivered ? 'success' : 'error'"
+                :color="isDelivered ? 'success' : 'error'"
                 variant="subtle"
                 size="xs"
               >
@@ -295,14 +314,6 @@ function dismissResult() {
               </UBadge>
             </p>
           </div>
-          <div>
-            <p class="text-xs text-muted">
-              Event
-            </p>
-            <p class="text-sm font-mono font-medium mt-0.5">
-              test
-            </p>
-          </div>
         </div>
 
         <!-- Expandable sections -->
@@ -321,18 +332,11 @@ function dismissResult() {
               />
               Request Payload
             </button>
-            <Transition
-              enter-active-class="transition duration-150 ease-out"
-              enter-from-class="opacity-0 max-h-0"
-              enter-to-class="opacity-100 max-h-96"
-              leave-active-class="transition duration-100 ease-in"
-              leave-from-class="opacity-100 max-h-96"
-              leave-to-class="opacity-0 max-h-0"
-            >
+            <Transition v-bind="COLLAPSE_TRANSITION">
               <pre
                 v-if="showPayload && testResult.request_payload"
                 class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"
-              >{{ JSON.stringify(testResult.request_payload, null, 2) }}</pre>
+              >{{ formattedPayload }}</pre>
             </Transition>
           </div>
 
@@ -352,15 +356,12 @@ function dismissResult() {
                 :class="{ 'rotate-90': showResponse }"
               />
               Response Body
+              <span
+                v-if="testResult.response_body.length >= 500"
+                class="text-[10px] text-muted ml-auto"
+              >(truncated)</span>
             </button>
-            <Transition
-              enter-active-class="transition duration-150 ease-out"
-              enter-from-class="opacity-0 max-h-0"
-              enter-to-class="opacity-100 max-h-96"
-              leave-active-class="transition duration-100 ease-in"
-              leave-from-class="opacity-100 max-h-96"
-              leave-to-class="opacity-0 max-h-0"
-            >
+            <Transition v-bind="COLLAPSE_TRANSITION">
               <pre
                 v-if="showResponse"
                 class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"

@@ -253,23 +253,27 @@ async def test_webhook(
     except httpx.RequestError as exc:
         error_msg = f"Connection failed: {type(exc).__name__}"
 
-    # Record delivery in log
-    delivery = WebhookDelivery(
-        webhook_id=webhook.id,
-        run_id=None,
-        event="test",
-        url=webhook.callback_url,
-        status_code=status_code,
-        success=delivered,
-        error_message=error_msg,
-        duration_ms=duration_ms,
-    )
-    db.add(delivery)
+    # Record delivery in log — don't let DB failure mask the test result
+    try:
+        delivery = WebhookDelivery(
+            webhook_id=webhook.id,
+            run_id=None,
+            event="test",
+            url=webhook.callback_url[:2048],
+            status_code=status_code,
+            success=delivered,
+            error_message=error_msg,
+            duration_ms=duration_ms,
+        )
+        db.add(delivery)
 
-    if delivered:
-        webhook.last_callback_at = datetime.now(timezone.utc)
+        if delivered:
+            webhook.last_callback_at = datetime.now(timezone.utc)
 
-    await db.commit()
+        await db.commit()
+    except Exception:
+        logger.warning("Failed to record test delivery for webhook %s", webhook.id, exc_info=True)
+        await db.rollback()
 
     return {
         "status": "success",
