@@ -38,8 +38,6 @@ async function onDeleted() {
   await navigateTo('/agents')
 }
 
-const activeTab = ref('run')
-
 const navItems = Object.freeze([
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
@@ -52,6 +50,8 @@ const navItems = Object.freeze([
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' }
 ])
+
+const activeTab = useTabHash(new Set(navItems.map(i => i.value)))
 
 const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
 

@@ -17,9 +17,7 @@ async function onSave(data: WorkflowForm) {
   try {
     const steps = data.steps.map((s, idx) => ({
       step_number: idx + 1,
-      agent_id: s.agent_id,
-      task_template: s.task_template,
-      on_error: s.on_error
+      ...s
     }))
     await updateWorkflow.mutateAsync({
       name: data.name,
@@ -39,13 +37,13 @@ async function onDeleted() {
   await navigateTo('/workflows')
 }
 
-const activeTab = ref('run')
-
 const navItems = Object.freeze([
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Workflow', description: 'Provide input and trigger a workflow execution.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update workflow name, description, and step definitions.' },
   { label: 'Run History', value: 'runs', icon: 'i-lucide-history', title: 'Run History', description: 'View past workflow executions and their results.' }
 ])
+
+const activeTab = useTabHash(new Set(navItems.map(i => i.value)))
 
 const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
 

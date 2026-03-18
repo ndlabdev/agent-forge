@@ -1,11 +1,32 @@
 import type { RunStatus } from '~/types/run'
 
+export type ConditionOperator =
+  | 'contains'
+  | 'not_contains'
+  | 'equals'
+  | 'not_equals'
+  | 'regex_match'
+  | 'is_empty'
+  | 'is_not_empty'
+
+export interface ConditionDef {
+  source: string
+  operator: ConditionOperator
+  value: string
+  then_step: number
+  else_step: number
+}
+
 export interface WorkflowStepDef {
   step_number: number
-  agent_id: string
+  step_type: 'agent' | 'condition'
+  // Agent fields
+  agent_id?: string
   agent_name?: string
-  task_template: string
-  on_error: 'stop' | 'skip'
+  task_template?: string
+  on_error?: 'stop' | 'skip'
+  // Condition fields
+  condition?: ConditionDef
 }
 
 export interface WorkflowOut {

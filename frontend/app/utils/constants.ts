@@ -338,6 +338,24 @@ export const TIMEZONE_OPTIONS = [
   { label: 'Australia/Sydney', value: 'Australia/Sydney' }
 ]
 
+// ── Workflow Conditions ────────────────────────────────────
+
+export const CONDITION_OPERATORS = [
+  { value: 'contains', label: 'Contains' },
+  { value: 'not_contains', label: 'Does not contain' },
+  { value: 'equals', label: 'Equals' },
+  { value: 'not_equals', label: 'Does not equal' },
+  { value: 'regex_match', label: 'Matches regex' },
+  { value: 'is_empty', label: 'Is empty' },
+  { value: 'is_not_empty', label: 'Is not empty' }
+] as const
+
+export const VALUE_LESS_OPERATORS = new Set(['is_empty', 'is_not_empty'])
+
+export function getOperatorLabel(op: string): string {
+  return CONDITION_OPERATORS.find(o => o.value === op)?.label ?? op
+}
+
 // File upload constraints — synced with backend: app/config.py UPLOAD_*
 export const UPLOAD_MAX_FILES = 5
 export const UPLOAD_MAX_FILE_SIZE_MB = 10

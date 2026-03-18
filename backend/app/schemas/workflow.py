@@ -1,14 +1,70 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+CONDITION_OPERATORS = (
+    "contains",
+    "not_contains",
+    "equals",
+    "not_equals",
+    "regex_match",
+    "is_empty",
+    "is_not_empty",
+)
+
+
+class ConditionDef(BaseModel):
+    source: str = Field(min_length=1, max_length=1000)
+    operator: Literal[
+        "contains",
+        "not_contains",
+        "equals",
+        "not_equals",
+        "regex_match",
+        "is_empty",
+        "is_not_empty",
+    ]
+    value: str = Field(default="", max_length=1000)
+    then_step: int = Field(ge=1)
+    else_step: int = Field(ge=1)
 
 
 class WorkflowStepDef(BaseModel):
     step_number: int = Field(ge=1)
-    agent_id: str
-    task_template: str = Field(min_length=1, max_length=10000)
+    step_type: Literal["agent", "condition"] = "agent"
+    # Agent fields
+    agent_id: str | None = None
+    task_template: str | None = Field(default=None, max_length=10000)
     on_error: Literal["stop", "skip"] = "stop"
+    # Condition fields
+    condition: ConditionDef | None = None
+
+    @model_validator(mode="after")
+    def validate_step_fields(self):
+        if self.step_type == "agent":
+            if not self.agent_id or not self.task_template:
+                raise ValueError("agent_id and task_template are required for agent steps")
+        elif self.step_type == "condition":
+            if not self.condition:
+                raise ValueError("condition is required for condition steps")
+        return self
+
+
+def _validate_steps(steps: list[WorkflowStepDef]) -> list[WorkflowStepDef]:
+    """Validate step references: condition then_step/else_step must point to existing steps,
+    and the last step cannot be a condition."""
+    step_numbers = {s.step_number for s in steps}
+    for s in steps:
+        if s.step_type == "condition" and s.condition:
+            if s.condition.then_step not in step_numbers:
+                raise ValueError(f"then_step {s.condition.then_step} references non-existent step")
+            if s.condition.else_step not in step_numbers:
+                raise ValueError(f"else_step {s.condition.else_step} references non-existent step")
+    if steps and steps[-1].step_type == "condition":
+        raise ValueError("Last step cannot be a condition")
+    return steps
 
 
 class WorkflowCreate(BaseModel):
@@ -16,12 +72,23 @@ class WorkflowCreate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     steps: list[WorkflowStepDef] = Field(min_length=1, max_length=20)
 
+    @model_validator(mode="after")
+    def validate_step_refs(self):
+        _validate_steps(self.steps)
+        return self
+
 
 class WorkflowUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     steps: list[WorkflowStepDef] | None = Field(default=None, min_length=1, max_length=20)
     is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_step_refs(self):
+        if self.steps:
+            _validate_steps(self.steps)
+        return self
 
 
 class WorkflowOut(BaseModel):

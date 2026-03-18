@@ -733,6 +733,33 @@ def _resolve_template(template: str, user_input: str, step_results: dict[int, st
     return re.sub(r"\{\{(?:input|step_\d+\.result)\}\}", _replacer, template)
 
 
+def _evaluate_condition(source: str, operator: str, value: str) -> bool:
+    """Evaluate a condition expression for workflow branching."""
+    import re
+
+    if operator == "contains":
+        return value.lower() in source.lower()
+    if operator == "not_contains":
+        return value.lower() not in source.lower()
+    if operator == "equals":
+        return source.strip().lower() == value.strip().lower()
+    if operator == "not_equals":
+        return source.strip().lower() != value.strip().lower()
+    if operator == "regex_match":
+        try:
+            # Limit pattern length to prevent ReDoS
+            if len(value) > 500:
+                return False
+            return bool(re.search(value, source[:10000]))
+        except re.error:
+            return False
+    if operator == "is_empty":
+        return not source.strip()
+    if operator == "is_not_empty":
+        return bool(source.strip())
+    return False
+
+
 async def _execute_workflow(workflow_run_id: str) -> None:
     redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
     try:
@@ -774,14 +801,42 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
         total_credits = 0
         total_cost = 0.0
 
-        for step_def in steps:
+        # Build lookup: step_number → index for O(1) branching
+        step_lookup = {s["step_number"]: i for i, s in enumerate(steps)}
+        pointer = 0
+        executions = 0
+        MAX_EXECUTIONS = 50
+        last_executed_step_num = steps[0]["step_number"] if steps else 0
+
+        while pointer < len(steps) and executions < MAX_EXECUTIONS:
+            step_def = steps[pointer]
             step_num = step_def["step_number"]
-            agent_id = step_def["agent_id"]
-            task_template = step_def["task_template"]
-            on_error = step_def.get("on_error", "stop")
+            step_type = step_def.get("step_type", "agent")
+            executions += 1
 
             wf_run.current_step = step_num
             await db.commit()
+
+            # ── Condition step: evaluate and branch ──
+            if step_type == "condition":
+                cond = step_def["condition"]
+                source_resolved = _resolve_template(cond["source"], wf_run.input, step_results)
+                matched = _evaluate_condition(source_resolved, cond["operator"], cond.get("value", ""))
+                next_step_num = cond["then_step"] if matched else cond["else_step"]
+
+                await _publish(redis_conn, channel, "step_done", {
+                    "step": step_num,
+                    "status": "condition",
+                    "result": f"Condition {'matched' if matched else 'not matched'} → Step {next_step_num}",
+                })
+
+                pointer = step_lookup[next_step_num]
+                continue
+
+            # ── Agent step: execute agent ──
+            agent_id = step_def["agent_id"]
+            task_template = step_def["task_template"]
+            on_error = step_def.get("on_error", "stop")
 
             resolved_task = _resolve_template(task_template, wf_run.input, step_results)
 
@@ -816,6 +871,7 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
 
             total_credits += child_run.credits_used or 0
             total_cost += float(child_run.total_cost or 0)
+            last_executed_step_num = step_num
 
             if child_run.status == RunStatus.SUCCESS:
                 step_results[step_num] = child_run.result or ""
@@ -835,8 +891,25 @@ async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Red
                     return
                 step_results[step_num] = ""
 
+            pointer += 1
+
+        # Guard: exceeded max executions (likely infinite loop)
+        if executions >= MAX_EXECUTIONS and pointer < len(steps):
+            wf_run.status = RunStatus.ERROR
+            wf_run.error_message = f"Workflow exceeded maximum of {MAX_EXECUTIONS} step executions (possible infinite loop)"
+            wf_run.total_credits_used = total_credits
+            wf_run.total_cost = total_cost
+            wf_run.duration_ms = _now_ms() - start_ms
+            wf_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+            await _publish(redis_conn, channel, "done", {
+                "status": "error",
+                "result": wf_run.error_message,
+            })
+            return
+
         # All steps completed
-        last_result = step_results.get(steps[-1]["step_number"], "") if steps else ""
+        last_result = step_results.get(last_executed_step_num, "")
         wf_run.status = RunStatus.SUCCESS
         wf_run.result = last_result
         wf_run.total_credits_used = total_credits

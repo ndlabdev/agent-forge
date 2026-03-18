@@ -22,7 +22,7 @@ type: project
 | 5 | Agent Playground / Sandbox | PLANNED | Test agents without credit cost; iterate on prompts and tools. |
 | 6 | Marketplace Reviews & Ratings | DONE | Rating/review system with star ratings, distribution summary, pagination, CRUD, and redesigned marketplace UI. |
 | 7 | Webhook Testing UI | PLANNED | "Send Test" button to verify webhook config inline. |
-| 8 | Run Comparison | PLANNED | Side-by-side comparison of 2+ runs (output, tokens, cost). |
+| 8 | Run Comparison | DONE | Side-by-side comparison of 2-5 runs with metrics table, MDC markdown output, steps breakdown, best-performer highlighting. Compare mode on runs list, parallel fetching via useQueries. |
 | 9 | Agent Import/Export | DONE | Export agent config as JSON; import for sharing/backup. Backend endpoints (GET export, POST import), frontend export button on detail page, import modal with file upload + preview on agents list. AgentExport inherits AgentCreate validation. |
 
 ### Lower Priority — Enterprise / Scale
@@ -32,6 +32,6 @@ type: project
 | 10 | 2FA / TOTP | PLANNED | Two-factor authentication for enterprise. |
 | 11 | SSO / SAML | PLANNED | Enterprise single sign-on. |
 | 12 | Public API + API Docs | DONE | Platform API Keys (af_live_ prefix, SHA-256 hashed, scoped), dual auth (JWT + X-API-Key), rate limiting (60/min), developer settings page, API docs page with endpoint reference + code examples. |
-| 13 | Workflow Conditional Branching | PLANNED | If/else logic based on step output. |
+| 13 | Workflow Conditional Branching | DONE | If/else logic based on step output. Discriminated union (agent/condition), 7 operators, pointer-based execution, MAX_EXECUTIONS guard, full frontend UI. |
 | 14 | Usage Alerts & Budget Limits | DONE | Credit threshold alerts, monthly budget cap, cooldown to avoid spam, modern settings UI. |
 | 15 | Activity Feed / Team Activity | DONE | Org activity feed with timeline UI, cursor pagination, filter tabs, record_activity instrumentation, dashboard widget. |

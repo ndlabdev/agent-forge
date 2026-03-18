@@ -89,22 +89,23 @@ async def create_workflow(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Validate that all agent_ids exist and belong to user
-    agent_ids = [s.agent_id for s in body.steps]
-    result = await db.execute(
-        select(Agent.id).where(
-            Agent.id.in_(agent_ids),
-            Agent.user_id == current_user.id,
-            Agent.is_active == True,  # noqa: E712
+    # Validate that all agent_ids exist and belong to user (skip condition steps)
+    agent_ids = [s.agent_id for s in body.steps if s.step_type == "agent" and s.agent_id]
+    if agent_ids:
+        result = await db.execute(
+            select(Agent.id).where(
+                Agent.id.in_(agent_ids),
+                Agent.user_id == current_user.id,
+                Agent.is_active == True,  # noqa: E712
+            )
         )
-    )
-    found_ids = {row[0] for row in result.all()}
-    missing = set(agent_ids) - found_ids
-    if missing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
-        )
+        found_ids = {row[0] for row in result.all()}
+        missing = set(agent_ids) - found_ids
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
+            )
 
     workflow = Workflow(
         user_id=current_user.id,
@@ -141,22 +142,23 @@ async def update_workflow(
     update_data = body.model_dump(exclude_unset=True)
 
     if "steps" in update_data and update_data["steps"] is not None:
-        # Validate agent_ids
-        agent_ids = [s.agent_id for s in body.steps]  # type: ignore[union-attr]
-        result = await db.execute(
-            select(Agent.id).where(
-                Agent.id.in_(agent_ids),
-                Agent.user_id == current_user.id,
-                Agent.is_active == True,  # noqa: E712
+        # Validate agent_ids (skip condition steps)
+        agent_ids = [s.agent_id for s in body.steps if s.step_type == "agent" and s.agent_id]  # type: ignore[union-attr]
+        if agent_ids:
+            result = await db.execute(
+                select(Agent.id).where(
+                    Agent.id.in_(agent_ids),
+                    Agent.user_id == current_user.id,
+                    Agent.is_active == True,  # noqa: E712
+                )
             )
-        )
-        found_ids = {row[0] for row in result.all()}
-        missing = set(agent_ids) - found_ids
-        if missing:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
-            )
+            found_ids = {row[0] for row in result.all()}
+            missing = set(agent_ids) - found_ids
+            if missing:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
+                )
         update_data["steps"] = [s.model_dump() for s in body.steps]  # type: ignore[union-attr]
 
     for field, value in update_data.items():
@@ -206,15 +208,15 @@ async def start_workflow_run(
     # Credit pre-check — check BYOK keys match providers needed by workflow agents
     from app.core.llm_router import get_credit_cost, get_provider
 
-    agent_ids = [s["agent_id"] for s in workflow.steps]
+    agent_ids = [s["agent_id"] for s in workflow.steps if s.get("step_type", "agent") == "agent" and s.get("agent_id")]
     agents_result = await db.execute(
         select(Agent.model_preference).where(
             Agent.id.in_(agent_ids),
             Agent.user_id == current_user.id,
             Agent.is_active == True,  # noqa: E712
         )
-    )
-    agent_prefs = [row[0] for row in agents_result.all()]
+    ) if agent_ids else None
+    agent_prefs = [row[0] for row in agents_result.all()] if agents_result else []
 
     if len(agent_prefs) != len(agent_ids):
         raise HTTPException(
@@ -267,12 +269,12 @@ async def start_workflow_run(
         )
     )
     active_runs = active_count_result.scalar() or 0
-    if active_runs + len(workflow.steps) > concurrent_limit:
+    if active_runs + len(agent_ids) > concurrent_limit:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "code": "CONCURRENT_LIMIT_EXCEEDED",
-                "message": f"Workflow needs {len(workflow.steps)} runs but only {concurrent_limit - active_runs} slots available on {current_user.tier} plan",
+                "message": f"Workflow needs {len(agent_ids)} runs but only {concurrent_limit - active_runs} slots available on {current_user.tier} plan",
             },
         )
 
@@ -505,7 +507,8 @@ async def _enrich_steps_with_agent_names(
 
     for w in workflows_data:
         for step in w.get("steps", []):
-            step["agent_name"] = name_map.get(step.get("agent_id", ""), "Unknown Agent")
+            if step.get("step_type", "agent") == "agent":
+                step["agent_name"] = name_map.get(step.get("agent_id", ""), "Unknown Agent")
     return workflows_data
 
 

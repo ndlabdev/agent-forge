@@ -1,6 +1,23 @@
 import * as v from 'valibot'
 
-export const workflowStepSchema = v.object({
+const conditionSchema = v.object({
+  source: v.pipe(v.string(), v.nonEmpty('Source is required')),
+  operator: v.picklist([
+    'contains',
+    'not_contains',
+    'equals',
+    'not_equals',
+    'regex_match',
+    'is_empty',
+    'is_not_empty'
+  ]),
+  value: v.pipe(v.string(), v.maxLength(1000, 'Value must be at most 1000 characters')),
+  then_step: v.pipe(v.number(), v.minValue(1, 'Then step is required')),
+  else_step: v.pipe(v.number(), v.minValue(1, 'Else step is required'))
+})
+
+const agentStepSchema = v.object({
+  step_type: v.literal('agent'),
   agent_id: v.pipe(v.string(), v.nonEmpty('Agent is required')),
   task_template: v.pipe(
     v.string(),
@@ -9,6 +26,16 @@ export const workflowStepSchema = v.object({
   ),
   on_error: v.picklist(['stop', 'skip'])
 })
+
+const conditionStepSchema = v.object({
+  step_type: v.literal('condition'),
+  condition: conditionSchema
+})
+
+export const workflowStepSchema = v.variant('step_type', [
+  agentStepSchema,
+  conditionStepSchema
+])
 
 export const workflowSchema = v.object({
   name: v.pipe(
@@ -29,3 +56,5 @@ export const workflowSchema = v.object({
 
 export type WorkflowForm = v.InferOutput<typeof workflowSchema>
 export type WorkflowStepForm = v.InferOutput<typeof workflowStepSchema>
+export type AgentStepForm = v.InferOutput<typeof agentStepSchema>
+export type ConditionStepForm = v.InferOutput<typeof conditionStepSchema>

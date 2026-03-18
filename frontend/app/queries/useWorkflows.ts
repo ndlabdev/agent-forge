@@ -1,4 +1,4 @@
-import type { WorkflowOut, WorkflowRunOut } from '~/types/workflow'
+import type { WorkflowOut, WorkflowRunOut, WorkflowStepDef } from '~/types/workflow'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 import { keepPreviousData } from '@tanstack/vue-query'
@@ -35,7 +35,7 @@ export function useCreateWorkflowMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { name: string, description?: string, steps: Array<{ step_number: number, agent_id: string, task_template: string, on_error: 'stop' | 'skip' }> }) =>
+    mutationFn: (data: { name: string, description?: string, steps: Array<Omit<WorkflowStepDef, 'agent_name'>> }) =>
       api<ApiResponse<WorkflowOut>>('/workflows', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workflows.all })
@@ -48,7 +48,7 @@ export function useUpdateWorkflowMutation(id: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: Partial<{ name: string, description: string, steps: Array<{ step_number: number, agent_id: string, task_template: string, on_error: 'stop' | 'skip' }>, is_active: boolean }>) =>
+    mutationFn: (data: Partial<{ name: string, description: string, steps: Array<Omit<WorkflowStepDef, 'agent_name'>>, is_active: boolean }>) =>
       api<ApiResponse<WorkflowOut>>(`/workflows/${toValue(id)}`, { method: 'PUT', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.workflows.all })

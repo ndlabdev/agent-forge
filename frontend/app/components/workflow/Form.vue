@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
-import { workflowSchema, type WorkflowForm } from '~/validations/workflow'
+import { workflowSchema, type WorkflowForm, type WorkflowStepForm } from '~/validations/workflow'
+import { CONDITION_OPERATORS, VALUE_LESS_OPERATORS } from '~/utils/constants'
 
 const props = defineProps<{
   initial?: Partial<WorkflowOut>
@@ -14,22 +15,48 @@ const emit = defineEmits<{
 // Track agent names for pipeline preview (seeded from backend response)
 const agentNameMap = reactive<Record<string, string>>(
   Object.fromEntries(
-    props.initial?.steps?.filter(s => s.agent_name).map(s => [s.agent_id, s.agent_name!]) ?? []
+    props.initial?.steps?.filter(s => s.agent_name).map(s => [s.agent_id!, s.agent_name!]) ?? []
   )
 )
+
+function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
+  if (s.step_type === 'condition' && s.condition) {
+    return {
+      step_type: 'condition' as const,
+      condition: {
+        source: s.condition.source,
+        operator: s.condition.operator,
+        value: s.condition.value,
+        then_step: s.condition.then_step,
+        else_step: s.condition.else_step
+      }
+    }
+  }
+  return {
+    step_type: 'agent' as const,
+    agent_id: s.agent_id ?? '',
+    task_template: s.task_template ?? '',
+    on_error: s.on_error ?? 'stop'
+  }
+}
 
 const form = reactive<WorkflowForm>({
   name: props.initial?.name ?? '',
   description: props.initial?.description ?? '',
-  steps: props.initial?.steps?.map(s => ({
-    agent_id: s.agent_id,
-    task_template: s.task_template,
-    on_error: s.on_error
-  })) ?? [{ agent_id: '', task_template: '', on_error: 'stop' as const }]
+  steps: props.initial?.steps?.map(mapInitialStep) ?? [
+    { step_type: 'agent' as const, agent_id: '', task_template: '', on_error: 'stop' as const }
+  ]
 })
 
-function addStep() {
-  form.steps.push({ agent_id: '', task_template: '', on_error: 'stop' })
+function addAgentStep() {
+  form.steps.push({ step_type: 'agent', agent_id: '', task_template: '', on_error: 'stop' })
+}
+
+function addConditionStep() {
+  form.steps.push({
+    step_type: 'condition',
+    condition: { source: '', operator: 'contains', value: '', then_step: 1, else_step: 1 }
+  })
 }
 
 function removeStep(idx: number) {
@@ -52,6 +79,12 @@ function getAgentName(agentId: string): string {
 function onAgentSelect(id: string, name: string) {
   agentNameMap[id] = name
 }
+
+// Step number options for condition branching — memoize on count only
+const stepCount = computed(() => form.steps.length)
+const stepNumberOptions = computed(() =>
+  Array.from({ length: stepCount.value }, (_, idx) => ({ label: `Step ${idx + 1}`, value: idx + 1 }))
+)
 </script>
 
 <template>
@@ -89,16 +122,28 @@ function onAgentSelect(id: string, name: string) {
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <label class="text-sm font-medium">Pipeline Steps</label>
-        <UButton
-          icon="i-lucide-plus"
-          size="xs"
-          variant="outline"
-          color="neutral"
-          :disabled="form.steps.length >= 20"
-          @click="addStep"
-        >
-          Add Step
-        </UButton>
+        <div class="flex items-center gap-1">
+          <UButton
+            icon="i-lucide-plus"
+            size="xs"
+            variant="outline"
+            color="neutral"
+            :disabled="form.steps.length >= 20"
+            @click="addAgentStep"
+          >
+            Agent Step
+          </UButton>
+          <UButton
+            icon="i-lucide-git-branch"
+            size="xs"
+            variant="outline"
+            color="warning"
+            :disabled="form.steps.length >= 20"
+            @click="addConditionStep"
+          >
+            Condition
+          </UButton>
+        </div>
       </div>
 
       <!-- Pipeline preview bar -->
@@ -115,7 +160,9 @@ function onAgentSelect(id: string, name: string) {
             name="i-lucide-arrow-right"
             class="w-3.5 h-3.5 text-muted/50 shrink-0"
           />
+          <!-- Agent step pill -->
           <span
+            v-if="step.step_type === 'agent'"
             class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0"
             :class="step.agent_id ? 'bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300' : 'bg-default text-muted'"
           >
@@ -124,6 +171,17 @@ function onAgentSelect(id: string, name: string) {
               class="w-3 h-3 shrink-0"
             />
             {{ step.agent_id ? getAgentName(step.agent_id) || 'Agent' : `Step ${idx + 1}` }}
+          </span>
+          <!-- Condition step pill -->
+          <span
+            v-else
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300"
+          >
+            <UIcon
+              name="i-lucide-git-branch"
+              class="w-3 h-3 shrink-0"
+            />
+            If/Else
           </span>
         </template>
       </div>
@@ -151,13 +209,33 @@ function onAgentSelect(id: string, name: string) {
           </div>
 
           <!-- Step card -->
-          <div class="rounded-xl border border-default bg-default p-4 space-y-3">
+          <div
+            class="rounded-xl border p-4 space-y-3"
+            :class="step.step_type === 'condition'
+              ? 'border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20'
+              : 'border-default bg-default'"
+          >
             <div class="flex items-center justify-between">
               <div class="flex items-center gap-2">
-                <span class="flex items-center justify-center w-6 h-6 rounded-full bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 text-xs font-bold">
+                <span
+                  class="flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold"
+                  :class="step.step_type === 'condition'
+                    ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300'
+                    : 'bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300'"
+                >
                   {{ idx + 1 }}
                 </span>
-                <span class="text-xs font-semibold text-muted">
+                <UBadge
+                  :color="step.step_type === 'condition' ? 'warning' : 'primary'"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ step.step_type === 'condition' ? 'Condition' : 'Agent' }}
+                </UBadge>
+                <span
+                  v-if="step.step_type === 'agent'"
+                  class="text-xs font-semibold text-muted"
+                >
                   {{ step.agent_id ? getAgentName(step.agent_id) || 'Select agent' : 'Configure step' }}
                 </span>
               </div>
@@ -204,48 +282,138 @@ function onAgentSelect(id: string, name: string) {
               </div>
             </div>
 
-            <UFormField
-              label="Agent"
-              :name="`steps.${idx}.agent_id`"
-              required
-            >
-              <AgentSelectMenu
-                v-model="step.agent_id"
-                :default-label="agentNameMap[step.agent_id]"
-                placeholder="Select an agent"
-                class="w-full"
-                @select="onAgentSelect"
-              />
-            </UFormField>
+            <!-- Agent step fields -->
+            <template v-if="step.step_type === 'agent'">
+              <UFormField
+                label="Agent"
+                :name="`steps.${idx}.agent_id`"
+                required
+              >
+                <AgentSelectMenu
+                  v-model="step.agent_id"
+                  :default-label="agentNameMap[step.agent_id ?? '']"
+                  placeholder="Select an agent"
+                  class="w-full"
+                  @select="onAgentSelect"
+                />
+              </UFormField>
 
-            <UFormField
-              label="Task Template"
-              :name="`steps.${idx}.task_template`"
-              required
-            >
-              <UTextarea
-                v-model="step.task_template"
-                placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
-                :rows="3"
-                class="w-full text-sm"
-              />
-            </UFormField>
+              <UFormField
+                label="Task Template"
+                :name="`steps.${idx}.task_template`"
+                required
+              >
+                <UTextarea
+                  v-model="step.task_template"
+                  placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
+                  :rows="3"
+                  class="w-full text-sm"
+                />
+              </UFormField>
 
-            <UFormField
-              label="On Error"
-              :name="`steps.${idx}.on_error`"
-            >
-              <USelect
-                v-model="step.on_error"
-                :items="[
-                  { label: 'Stop workflow', value: 'stop' },
-                  { label: 'Skip and continue', value: 'skip' }
-                ]"
-                value-key="value"
-                label-key="label"
-                class="w-full"
-              />
-            </UFormField>
+              <UFormField
+                label="On Error"
+                :name="`steps.${idx}.on_error`"
+              >
+                <USelect
+                  v-model="step.on_error"
+                  :items="[
+                    { label: 'Stop workflow', value: 'stop' },
+                    { label: 'Skip and continue', value: 'skip' }
+                  ]"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                />
+              </UFormField>
+            </template>
+
+            <!-- Condition step fields -->
+            <template v-if="step.step_type === 'condition' && step.condition">
+              <UFormField
+                label="Source"
+                :name="`steps.${idx}.condition.source`"
+                required
+                hint="e.g. {{step_1.result}}"
+              >
+                <UInput
+                  v-model="step.condition.source"
+                  placeholder="{{step_1.result}}"
+                  class="w-full font-mono text-sm"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Operator"
+                :name="`steps.${idx}.condition.operator`"
+                required
+              >
+                <USelect
+                  v-model="step.condition.operator"
+                  :items="[...CONDITION_OPERATORS]"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="!VALUE_LESS_OPERATORS.has(step.condition.operator)"
+                label="Value"
+                :name="`steps.${idx}.condition.value`"
+              >
+                <UInput
+                  v-model="step.condition.value"
+                  :placeholder="step.condition.operator === 'regex_match' ? 'Regular expression pattern' : 'Value to compare against'"
+                  class="w-full text-sm"
+                />
+              </UFormField>
+
+              <div class="grid grid-cols-2 gap-3">
+                <UFormField
+                  label="If True → Go to"
+                  :name="`steps.${idx}.condition.then_step`"
+                  required
+                >
+                  <USelect
+                    v-model="step.condition.then_step"
+                    :items="stepNumberOptions"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <UFormField
+                  label="If False → Go to"
+                  :name="`steps.${idx}.condition.else_step`"
+                  required
+                >
+                  <USelect
+                    v-model="step.condition.else_step"
+                    :items="stepNumberOptions"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                  />
+                </UFormField>
+              </div>
+
+              <!-- Condition summary -->
+              <div class="flex items-center gap-2 rounded-lg bg-amber-100/50 dark:bg-amber-900/20 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <UIcon
+                  name="i-lucide-info"
+                  class="size-3.5 shrink-0"
+                />
+                <span>
+                  If source <strong>{{ getOperatorLabel(step.condition.operator) }}</strong>
+                  <template v-if="!VALUE_LESS_OPERATORS.has(step.condition.operator)">
+                    "{{ step.condition.value || '...' }}"
+                  </template>
+                  → Step {{ step.condition.then_step }}, else → Step {{ step.condition.else_step }}
+                </span>
+              </div>
+            </template>
           </div>
         </div>
       </div>

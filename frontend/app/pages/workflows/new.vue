@@ -11,9 +11,7 @@ async function onSubmit(data: WorkflowForm) {
   try {
     const steps = data.steps.map((s, idx) => ({
       step_number: idx + 1,
-      agent_id: s.agent_id,
-      task_template: s.task_template,
-      on_error: s.on_error
+      ...s
     }))
     const res = await createWorkflow.mutateAsync({
       name: data.name,

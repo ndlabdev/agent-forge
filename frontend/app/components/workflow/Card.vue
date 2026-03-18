@@ -87,13 +87,17 @@ const extraCount = computed(() => Math.max(0, props.workflow.steps.length - 3))
           />
           <!-- Step pill -->
           <span
-            class="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-elevated text-[11px] text-muted font-medium truncate max-w-28 shrink-0"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium truncate max-w-28 shrink-0"
+            :class="step.step_type === 'condition'
+              ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+              : 'bg-elevated text-muted'"
           >
             <UIcon
-              name="i-lucide-bot"
-              class="w-3 h-3 shrink-0 text-violet-500/70"
+              :name="step.step_type === 'condition' ? 'i-lucide-git-branch' : 'i-lucide-bot'"
+              class="w-3 h-3 shrink-0"
+              :class="step.step_type === 'condition' ? '' : 'text-violet-500/70'"
             />
-            <span class="truncate">{{ step.agent_name || `Step ${step.step_number}` }}</span>
+            <span class="truncate">{{ step.step_type === 'condition' ? 'If/Else' : (step.agent_name || `Step ${step.step_number}`) }}</span>
           </span>
         </template>
         <template v-if="extraCount > 0">
