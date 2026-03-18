@@ -10,6 +10,7 @@ export interface UserOut {
   is_verified: boolean
   is_admin: boolean
   has_password: boolean
+  totp_enabled: boolean
   oauth_provider: string | null
   oauth_providers: string[]
   last_login_at: string | null

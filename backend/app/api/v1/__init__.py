@@ -5,11 +5,13 @@ from app.api.v1 import (
     memories, schedules, notification_settings, notifications,
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
+    two_factor,
 )
 
 router = APIRouter()
 
 router.include_router(auth.router, prefix="/auth", tags=["auth"])
+router.include_router(two_factor.router, prefix="/auth", tags=["auth"])
 router.include_router(ai_models.router, prefix="/ai-models", tags=["ai-models"])
 router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(tools.router, prefix="/tools", tags=["tools"])

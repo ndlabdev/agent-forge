@@ -38,3 +38,43 @@ class SetPasswordRequest(BaseModel):
 class TokenData(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+# ── 2FA ────────────────────────────────────────────────────────
+
+
+class TwoFactorChallengeData(BaseModel):
+    requires_2fa: bool = True
+    session_token: str
+
+
+class TwoFactorVerifyRequest(BaseModel):
+    session_token: str = Field(..., min_length=1, max_length=2048)
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class TwoFactorBackupVerifyRequest(BaseModel):
+    session_token: str = Field(..., min_length=1, max_length=2048)
+    backup_code: str = Field(..., min_length=1, max_length=20)
+
+
+class TwoFactorSetupRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class TwoFactorConfirmRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class TwoFactorDisableRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class TwoFactorSetupData(BaseModel):
+    secret: str
+    otpauth_url: str
+    qr_code: str  # base64-encoded PNG
+
+
+class TwoFactorBackupCodesData(BaseModel):
+    backup_codes: list[str]

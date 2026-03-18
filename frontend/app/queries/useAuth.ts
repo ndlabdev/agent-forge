@@ -1,5 +1,7 @@
-import type { ApiResponse, AuthTokens, MessageResponse } from '~/types/api'
+import type { ApiResponse, AuthTokens, MessageResponse, TwoFactorChallenge } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
+
+type LoginResponse = ApiResponse<AuthTokens | TwoFactorChallenge>
 
 export function useLoginMutation() {
   const { api } = useApi()
@@ -7,12 +9,14 @@ export function useLoginMutation() {
 
   return useMutation({
     mutationFn: (data: { email: string, password: string }) =>
-      api<ApiResponse<AuthTokens>>('/auth/login', {
+      api<LoginResponse>('/auth/login', {
         method: 'POST',
         body: data
       }),
     onSuccess: (res) => {
-      accessToken.value = res.data.access_token
+      if ('access_token' in res.data) {
+        accessToken.value = res.data.access_token
+      }
     }
   })
 }

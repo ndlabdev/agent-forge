@@ -1,3 +1,4 @@
+import secrets as _secrets
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
@@ -37,6 +38,12 @@ def create_refresh_token(user_id: str) -> str:
 def create_verification_token(user_id: str, email: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(seconds=settings.VERIFICATION_TOKEN_EXPIRES)
     payload = {"sub": user_id, "email": email, "type": "verify", "exp": expire}
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
+
+
+def create_2fa_session_token(user_id: str) -> str:
+    expire = datetime.now(timezone.utc) + timedelta(minutes=5)
+    payload = {"sub": user_id, "type": "2fa_session", "jti": _secrets.token_hex(16), "exp": expire}
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 

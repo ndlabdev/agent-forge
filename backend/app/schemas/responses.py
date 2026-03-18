@@ -1,7 +1,6 @@
 """Generic API response wrappers for OpenAPI documentation."""
 
 from datetime import datetime
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -21,7 +20,7 @@ from app.schemas.analytics import (
     ScheduledVsManualData,
 )
 from app.schemas.api_key import ApiKeyOut
-from app.schemas.auth import TokenData
+from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
 from app.schemas.run import RunOut
@@ -47,6 +46,18 @@ class MessageResponse(SuccessResponse):
 
 class TokenResponse(SuccessResponse):
     data: TokenData
+
+
+class TwoFactorChallengeResponse(SuccessResponse):
+    data: TwoFactorChallengeData
+
+
+class TwoFactorSetupResponse(SuccessResponse):
+    data: TwoFactorSetupData
+
+
+class TwoFactorBackupCodesResponse(SuccessResponse):
+    data: TwoFactorBackupCodesData
 
 
 # ── User ───────────────────────────────────────────────────────

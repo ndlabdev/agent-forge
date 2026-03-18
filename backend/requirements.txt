@@ -17,6 +17,8 @@ croniter==6.0.0
 python-jose[cryptography]==3.5.0
 bcrypt==5.0.0
 email-validator==2.3.0
+pyotp==2.9.0
+qrcode[pil]==8.0
 
 # LLM
 anthropic==0.83.0

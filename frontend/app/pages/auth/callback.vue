@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ApiResponse, AuthTokens } from '~/types/api'
+import type { ApiResponse, AuthTokens, TwoFactorChallenge } from '~/types/api'
 
 definePageMeta({ layout: 'auth' })
 
@@ -26,12 +26,18 @@ onMounted(async () => {
   }
 
   try {
-    const res = await $fetch<ApiResponse<AuthTokens>>(`/auth/${provider}/callback`, {
+    const res = await $fetch<ApiResponse<AuthTokens | TwoFactorChallenge>>(`/auth/${provider}/callback`, {
       baseURL: config.public.apiBase,
       method: 'POST',
       credentials: 'include',
       params: { code, state }
     })
+
+    if ('requires_2fa' in res.data) {
+      // Redirect to login page with 2FA session token
+      await navigateTo({ path: '/login', query: { '2fa_session': res.data.session_token } }, { replace: true })
+      return
+    }
 
     accessToken.value = res.data.access_token
     await navigateTo('/', { replace: true })

@@ -17,6 +17,8 @@ const lastLogin = computed(() => {
 const showPasswordModal = ref(false)
 const showRevokeModal = ref(false)
 const showDeleteModal = ref(false)
+const show2FASetupModal = ref(false)
+const show2FADisableModal = ref(false)
 </script>
 
 <template>
@@ -47,9 +49,12 @@ const showDeleteModal = ref(false)
 
           <SettingsSecuritySection
             :has-password="user.has_password"
+            :totp-enabled="user.totp_enabled"
             :last-login="lastLogin"
             @change-password="showPasswordModal = true"
             @revoke-sessions="showRevokeModal = true"
+            @setup2-f-a="show2FASetupModal = true"
+            @disable2-f-a="show2FADisableModal = true"
           />
 
           <SettingsDangerZone
@@ -65,6 +70,8 @@ const showDeleteModal = ref(false)
         v-model:open="showDeleteModal"
         :has-password="user?.has_password ?? false"
       />
+      <LazySettingsTwoFactorSetupModal v-model:open="show2FASetupModal" />
+      <LazySettingsTwoFactorDisableModal v-model:open="show2FADisableModal" />
     </template>
   </UDashboardPanel>
 </template>

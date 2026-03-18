@@ -33,6 +33,7 @@ class UserOut(BaseModel):
     is_verified: bool
     is_admin: bool = False
     has_password: bool = True
+    totp_enabled: bool = False
     oauth_provider: str | None = None
     oauth_providers: list[str] = []
     avatar_url: str | None = None

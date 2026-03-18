@@ -1,4 +1,5 @@
 from sqlalchemy import String, Boolean, ForeignKey, Integer, CheckConstraint, Index, TIMESTAMP
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 import uuid
@@ -35,6 +36,9 @@ class User(Base):
     active_org_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    totp_secret: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    backup_codes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
     email_digest: Mapped[str] = mapped_column(String(10), default="off")
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)

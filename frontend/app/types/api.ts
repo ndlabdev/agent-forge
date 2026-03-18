@@ -12,6 +12,21 @@ export interface AuthTokens {
   access_token: string
 }
 
+export interface TwoFactorChallenge {
+  requires_2fa: true
+  session_token: string
+}
+
+export interface TwoFactorSetupData {
+  secret: string
+  otpauth_url: string
+  qr_code: string
+}
+
+export interface TwoFactorBackupCodesData {
+  backup_codes: string[]
+}
+
 export interface MessageResponse {
   status: string
   message: string

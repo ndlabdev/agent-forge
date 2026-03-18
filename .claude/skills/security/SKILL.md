@@ -19,6 +19,19 @@ description: Security hardening, authentication, encryption, Docker security, se
 - Token reuse detection: hash mismatch → revoke all tokens for user → 401
 - Endpoint accepts both cookie (web) and body `refresh_token` (mobile/API clients)
 
+### Two-Factor Authentication (2FA / TOTP)
+- TOTP via `pyotp` library, QR code via `qrcode[pil]`
+- TOTP secret encrypted with AES-256-GCM at rest (`encrypt_api_key` / `decrypt_api_key`)
+- Backup codes: 10 codes, `secrets.token_hex(8)` (64-bit entropy), SHA-256 hashed, stored as JSONB
+- Backup code verification: `hmac.compare_digest` with full scan (no early return) — timing-safe
+- 2FA session: JWT with `type: "2fa_session"` + unique `jti`, 5-min TTL, hash stored in Redis (`2fa:{user_id}`)
+- Atomic verify-and-revoke via Redis `GETDEL` — prevents session token reuse race condition
+- `last_login_at` only updated after successful 2FA verification (not at password step)
+- 2FA enforced on both email/password login AND OAuth (Google/GitHub) callbacks
+- QR generation offloaded to thread (`asyncio.to_thread`) to avoid blocking event loop
+- Endpoints: `/auth/2fa/setup`, `/auth/2fa/confirm`, `/auth/2fa/disable`, `/auth/2fa/backup-codes`, `/auth/2fa/verify`, `/auth/2fa/verify-backup`
+- Shared token issuance via `app/api/v1/_auth_helpers.py` (`issue_tokens`, `set_refresh_cookie`)
+
 ### Password Hashing
 - bcrypt 12 rounds via `bcrypt` library directly (NOT passlib — incompatible with bcrypt >= 4.x)
 - `hash_password()` / `verify_password()` in `app/utils/security.py`
@@ -26,6 +39,8 @@ description: Security hardening, authentication, encryption, Docker security, se
 ### Rate Limiting
 - Login: 5 attempts / 15 min / IP
 - Register: 3 accounts / hour / IP
+- 2FA verify: 5 attempts / 15 min / IP
+- 2FA setup: 5 attempts / hour / user
 - Run creation: 10 / min / user_id
 - WebSocket connections: 20 / min / user_id
 - Implementation: atomic Lua script `INCR + EXPIRE` in Redis (no race conditions)
@@ -51,6 +66,7 @@ description: Security hardening, authentication, encryption, Docker security, se
 ## Encryption
 - Transit: TLS 1.3 (HTTPS everywhere in production)
 - BYOK API keys: AES-256-GCM before database storage (model exists: `user_api_keys`)
+- TOTP secrets: AES-256-GCM before database storage (reuses `encrypt_api_key` / `decrypt_api_key`)
 - Secrets: `.env` only, no hardcoded values, no defaults for sensitive fields
 - Stripe webhook: signature verification via `stripe.Webhook.construct_event()`
 

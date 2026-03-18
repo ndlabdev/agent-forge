@@ -1,12 +1,15 @@
 <script setup lang="ts">
 defineProps<{
   hasPassword: boolean
+  totpEnabled: boolean
   lastLogin: string
 }>()
 
 const emit = defineEmits<{
   changePassword: []
   revokeSessions: []
+  setup2FA: []
+  disable2FA: []
 }>()
 </script>
 
@@ -43,6 +46,49 @@ const emit = defineEmits<{
           class="size-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5"
         />
       </UButton>
+
+      <!-- Two-factor authentication -->
+      <div
+        v-if="hasPassword"
+        class="flex items-center justify-between px-4 py-3.5"
+      >
+        <div class="flex items-center gap-3.5">
+          <div
+            class="flex items-center justify-center size-9 rounded-lg shrink-0"
+            :class="totpEnabled ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-muted/60'"
+          >
+            <UIcon
+              :name="totpEnabled ? 'i-lucide-shield-check' : 'i-lucide-shield'"
+              class="size-4.5"
+              :class="totpEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted'"
+            />
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <p class="text-sm font-medium">
+                Two-factor authentication
+              </p>
+              <UBadge
+                :color="totpEnabled ? 'success' : 'neutral'"
+                :variant="totpEnabled ? 'subtle' : 'outline'"
+                size="xs"
+              >
+                {{ totpEnabled ? 'Enabled' : 'Disabled' }}
+              </UBadge>
+            </div>
+            <p class="text-xs text-muted mt-0.5 hidden sm:block">
+              {{ totpEnabled ? 'Your account is protected with TOTP' : 'Add an extra layer of security' }}
+            </p>
+          </div>
+        </div>
+        <UButton
+          :label="totpEnabled ? 'Disable' : 'Enable'"
+          :color="totpEnabled ? 'error' : 'primary'"
+          :variant="totpEnabled ? 'outline' : 'solid'"
+          size="xs"
+          @click="totpEnabled ? emit('disable2FA') : emit('setup2FA')"
+        />
+      </div>
 
       <!-- Last login -->
       <div class="flex items-center justify-between px-4 py-3.5">

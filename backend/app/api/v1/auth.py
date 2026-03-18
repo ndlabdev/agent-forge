@@ -4,14 +4,14 @@ import secrets
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
-
-logger = logging.getLogger(__name__)
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user
+from app.api.v1._auth_helpers import issue_2fa_challenge, issue_tokens
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import (
@@ -23,14 +23,12 @@ from app.core.rate_limit import (
     reset_password_rate_limit,
     set_password_rate_limit,
 )
-from app.api.deps import get_current_user
 from app.core.redis_client import (
     get_redis,
     revoke_password_reset_token,
     revoke_refresh_token,
     revoke_verification_token,
     store_password_reset_token,
-    store_refresh_token,
     store_verification_token,
     verify_password_reset_token,
     verify_refresh_token,
@@ -45,35 +43,21 @@ from app.schemas.auth import (
     RegisterRequest,
     ResetPasswordRequest,
     SetPasswordRequest,
-    TokenData,
     VerifyEmailRequest,
 )
 from app.schemas.responses import MessageResponse, SuccessResponse, TokenResponse
 from app.utils.email import send_email
 from app.utils.security import (
-    create_access_token,
     create_password_reset_token,
-    create_refresh_token,
     create_verification_token,
     decode_token,
     hash_password,
     verify_password,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 settings = get_settings()
-
-
-def _set_refresh_cookie(response: Response, token: str) -> None:
-    response.set_cookie(
-        key="refresh_token",
-        value=token,
-        httponly=True,
-        secure=settings.APP_ENV == "production",
-        samesite="strict",
-        max_age=settings.JWT_REFRESH_TOKEN_EXPIRES,
-        path="/api/v1/auth/refresh",
-    )
 
 
 async def _send_verification_email(user: User) -> None:
@@ -92,18 +76,6 @@ async def _send_verification_email(user: User) -> None:
         ),
     )
 
-
-async def _issue_tokens(user: User, response: Response) -> dict:
-    access_token = create_access_token(user.id, user.email)
-    refresh_token = create_refresh_token(user.id)
-    await store_refresh_token(user.id, refresh_token)
-    _set_refresh_cookie(response, refresh_token)
-    return {
-        "status": "success",
-        "data": TokenData(
-            access_token=access_token,
-        ).model_dump(),
-    }
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, summary="Register a new account", response_model=TokenResponse)
@@ -137,10 +109,10 @@ async def register(
     await _send_verification_email(user)
     logger.info("user_registered user=%s", user.id)
 
-    return await _issue_tokens(user, response)
+    return await issue_tokens(user, response)
 
 
-@router.post("/login", summary="Log in with email and password", response_model=TokenResponse)
+@router.post("/login", summary="Log in with email and password")
 async def login(
     body: LoginRequest,
     request: Request,
@@ -165,15 +137,19 @@ async def login(
             detail={"code": "ACCOUNT_DISABLED", "message": "Account has been disabled"},
         )
 
+    # If 2FA is enabled, return a challenge — defer last_login_at until TOTP verified
+    if user.totp_enabled:
+        return await issue_2fa_challenge(user)
+
     user.last_login_at = datetime.now(timezone.utc)
 
     from app.utils.audit import record_audit
     await record_audit(db, user.id, "login", request)
 
     await db.commit()
-    logger.info("login_success user=%s", user.id)
 
-    return await _issue_tokens(user, response)
+    logger.info("login_success user=%s", user.id)
+    return await issue_tokens(user, response)
 
 
 @router.post("/refresh", summary="Refresh access token", response_model=TokenResponse)
@@ -217,7 +193,7 @@ async def refresh(
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},
         )
 
-    return await _issue_tokens(user, response)
+    return await issue_tokens(user, response)
 
 
 @router.post("/logout", summary="Log out and revoke refresh token", response_model=SuccessResponse)
@@ -578,8 +554,12 @@ async def google_callback(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
 
+    # If 2FA is enabled, require TOTP verification before issuing tokens
+    if user.totp_enabled:
+        return await issue_2fa_challenge(user, provider="google")
+
     logger.info("oauth_login provider=google user=%s", user.id)
-    return await _issue_tokens(user, response)
+    return await issue_tokens(user, response)
 
 
 # ── GitHub OAuth ──────────────────────────────────────────────
@@ -673,5 +653,9 @@ async def github_callback(
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account has been disabled")
 
+    # If 2FA is enabled, require TOTP verification before issuing tokens
+    if user.totp_enabled:
+        return await issue_2fa_challenge(user, provider="github")
+
     logger.info("oauth_login provider=github user=%s", user.id)
-    return await _issue_tokens(user, response)
+    return await issue_tokens(user, response)

@@ -89,3 +89,29 @@ async def verify_password_reset_token(user_id: str, token: str) -> bool:
 async def revoke_password_reset_token(user_id: str) -> None:
     redis = await get_redis()
     await redis.delete(f"pr:{user_id}")
+
+
+# ── 2FA session (temporary token between password check and TOTP verify) ──
+
+_2FA_SESSION_TTL = 300  # 5 minutes
+
+
+async def store_2fa_session(user_id: str, session_token: str) -> None:
+    redis = await get_redis()
+    await redis.setex(f"2fa:{user_id}", _2FA_SESSION_TTL, hash_token(session_token))
+
+
+async def verify_and_revoke_2fa_session(user_id: str, session_token: str) -> bool:
+    """Atomically verify and delete a 2FA session to prevent token reuse."""
+    redis = await get_redis()
+    key = f"2fa:{user_id}"
+    # GETDEL atomically retrieves and removes the key
+    stored = await redis.getdel(key)
+    if not stored:
+        return False
+    return hmac.compare_digest(stored, hash_token(session_token))
+
+
+async def revoke_2fa_session(user_id: str) -> None:
+    redis = await get_redis()
+    await redis.delete(f"2fa:{user_id}")
