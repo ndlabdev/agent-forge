@@ -10,8 +10,8 @@ from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.models.workflow import Workflow
-from app.schemas.agent import AgentCreate, AgentOut, AgentUpdate
-from app.schemas.responses import AgentListResponse, AgentResponse
+from app.schemas.agent import AgentCreate, AgentExport, AgentOut, AgentUpdate
+from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.tools.registry import get_active_tool_names
 from app.utils.activity import record_activity
@@ -266,5 +266,35 @@ async def delete_agent(
             summary=f"deleted agent {agent_name}",
         )
         await db.commit()
+
+
+@router.get("/{agent_id}/export", summary="Export agent configuration as portable JSON", response_model=AgentExportResponse)
+async def export_agent(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    export_data = AgentExport(
+        name=agent.name,
+        description=agent.description,
+        system_prompt=agent.system_prompt,
+        model_preference=agent.model_preference,
+        tools=agent.tools,
+        max_steps=agent.max_steps,
+        max_budget=agent.max_budget,
+        is_public=agent.is_public,
+    )
+    return {"status": "success", "data": export_data.model_dump()}
+
+
+@router.post("/import", status_code=status.HTTP_201_CREATED, summary="Import agent from exported JSON", response_model=AgentResponse)
+async def import_agent(
+    body: AgentExport,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # AgentExport inherits AgentCreate; delegate to create_agent directly.
+    return await create_agent(body, current_user, db)
 
 

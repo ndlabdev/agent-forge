@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -61,6 +62,18 @@ class AgentOut(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class AgentExport(AgentCreate):
+    """Portable agent configuration for import/export.
+
+    Inherits all validation from AgentCreate (name length, system_prompt limit,
+    tool count cap, max_steps/max_budget ranges).  Adds export_version for
+    forward-compatible schema evolution.  org_agent is forced False so imports
+    are always personal agents.
+    """
+    export_version: Literal[1] = 1
+    org_agent: bool = False
 
 
 class MarketplaceAgentOut(BaseModel):

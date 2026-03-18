@@ -35,6 +35,18 @@ export interface AgentCreate {
   org_agent?: boolean
 }
 
+export interface AgentExport {
+  export_version: number
+  name: string
+  description: string | null
+  system_prompt: string
+  model_preference: string
+  tools: string[]
+  max_steps: number
+  max_budget: number
+  is_public: boolean
+}
+
 export interface MarketplaceAgentOut {
   id: string
   name: string

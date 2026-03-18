@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
 import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
+import { downloadJson } from '~/utils/download'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -12,6 +13,14 @@ const { data: agentData, isLoading, isError } = useAgentQuery(agentId)
 const updateAgent = useUpdateAgentMutation(agentId)
 
 const agent = computed(() => agentData.value?.data)
+
+function onExport() {
+  if (!agent.value) return
+  const { name, description, system_prompt, model_preference, tools, max_steps, max_budget, is_public } = agent.value
+  const exportData = { export_version: 1, name, description, system_prompt, model_preference, tools, max_steps, max_budget, is_public }
+  downloadJson(exportData, `${name}.json`)
+  toast.add({ title: 'Agent exported', color: 'success' })
+}
 
 async function onSave(data: AgentForm) {
   try {
@@ -109,6 +118,14 @@ const agentStats = computed(() =>
           </template>
 
           <template #right>
+            <UButton
+              v-if="agent"
+              icon="i-lucide-download"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              @click="onExport"
+            />
             <UButton
               v-if="agent"
               icon="i-lucide-trash-2"

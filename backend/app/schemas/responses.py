@@ -6,7 +6,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from app.schemas.audit_log import AuditLogOut
-from app.schemas.agent import AgentOut, MarketplaceAgentOut
+from app.schemas.agent import AgentExport, AgentOut, MarketplaceAgentOut
 from app.schemas.platform_key import PlatformKeyCreated, PlatformKeyOut
 from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
@@ -92,6 +92,10 @@ class QuotasResponse(SuccessResponse):
 
 class AgentResponse(SuccessResponse):
     data: AgentOut
+
+
+class AgentExportResponse(SuccessResponse):
+    data: AgentExport
 
 
 class AgentListMeta(BaseModel):

@@ -1,0 +1,37 @@
+---
+name: Feature Roadmap
+description: Prioritized list of upcoming features for AgentForge platform, tracked by implementation status
+type: project
+---
+
+## Feature Roadmap (as of 2026-03-18)
+
+### High Priority — Direct User Value
+
+| # | Feature | Status | Notes |
+|---|---------|--------|-------|
+| 1 | **Agent Chat / Conversation Mode** | IN PROGRESS | Multi-turn conversations with agents. Transforms platform from task-runner to AI assistant. |
+| 2 | **Knowledge Base / RAG Upload** | DONE | Upload docs (PDF, CSV, TXT), auto-chunk + embed into ChromaDB, semantic search during agent runs. Filters, concurrent recall. |
+| 3 | **Custom Tool Builder** | DONE | User-defined HTTP-based tools with CRUD, test endpoint, SSRF protection, org sharing, and full frontend UI. |
+| 4 | **Workflow Visual Builder (Drag & Drop)** | PLANNED | Canvas-based workflow editor with conditional branching (if/else). |
+
+### Medium Priority — Enhanced Experience
+
+| # | Feature | Status | Notes |
+|---|---------|--------|-------|
+| 5 | Agent Playground / Sandbox | PLANNED | Test agents without credit cost; iterate on prompts and tools. |
+| 6 | Marketplace Reviews & Ratings | DONE | Rating/review system with star ratings, distribution summary, pagination, CRUD, and redesigned marketplace UI. |
+| 7 | Webhook Testing UI | PLANNED | "Send Test" button to verify webhook config inline. |
+| 8 | Run Comparison | PLANNED | Side-by-side comparison of 2+ runs (output, tokens, cost). |
+| 9 | Agent Import/Export | DONE | Export agent config as JSON; import for sharing/backup. Backend endpoints (GET export, POST import), frontend export button on detail page, import modal with file upload + preview on agents list. AgentExport inherits AgentCreate validation. |
+
+### Lower Priority — Enterprise / Scale
+
+| # | Feature | Status | Notes |
+|---|---------|--------|-------|
+| 10 | 2FA / TOTP | PLANNED | Two-factor authentication for enterprise. |
+| 11 | SSO / SAML | PLANNED | Enterprise single sign-on. |
+| 12 | Public API + API Docs | DONE | Platform API Keys (af_live_ prefix, SHA-256 hashed, scoped), dual auth (JWT + X-API-Key), rate limiting (60/min), developer settings page, API docs page with endpoint reference + code examples. |
+| 13 | Workflow Conditional Branching | PLANNED | If/else logic based on step output. |
+| 14 | Usage Alerts & Budget Limits | DONE | Credit threshold alerts, monthly budget cap, cooldown to avoid spam, modern settings UI. |
+| 15 | Activity Feed / Team Activity | DONE | Org activity feed with timeline UI, cursor pagination, filter tabs, record_activity instrumentation, dashboard widget. |

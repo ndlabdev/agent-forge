@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { AgentOut, AgentFilters } from '~/types/agent'
-import { useAgentsQuery } from '~/queries/useAgents'
+import type { AgentOut, AgentExport, AgentFilters } from '~/types/agent'
+import { useAgentsQuery, useImportAgentMutation } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
@@ -33,6 +33,21 @@ const hasFilters = computed(() =>
 function clearFilters() {
   filters.value = {}
 }
+
+const toast = useToast()
+const importMutation = useImportAgentMutation()
+const showImportModal = ref(false)
+
+async function handleImport(data: AgentExport) {
+  try {
+    const result = await importMutation.mutateAsync(data)
+    showImportModal.value = false
+    toast.add({ title: 'Agent imported', color: 'success' })
+    await navigateTo(`/agents/${result.data.id}`)
+  } catch (err: unknown) {
+    toast.add({ title: 'Import failed', description: getErrorMessage(err, 'Could not import agent.'), color: 'error' })
+  }
+}
 </script>
 
 <template>
@@ -44,7 +59,17 @@ function clearFilters() {
         </template>
         <template #right>
           <UButton
+            icon="i-lucide-upload"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            @click="showImportModal = true"
+          >
+            Import
+          </UButton>
+          <UButton
             to="/agents/new"
+            size="sm"
             icon="i-lucide-plus"
           >
             New Agent
@@ -161,6 +186,13 @@ function clearFilters() {
         v-model:open="showRunModal"
         :agent-id="runAgentId"
         @close="runAgentId = null"
+      />
+
+      <AgentImportModal
+        :open="showImportModal"
+        :loading="importMutation.isPending.value"
+        @close="showImportModal = false"
+        @submit="handleImport"
       />
     </template>
   </UDashboardPanel>

@@ -1,4 +1,4 @@
-import type { AgentOut, AgentCreate, AgentFilters } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentExport, AgentFilters } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 import { keepPreviousData } from '@tanstack/vue-query'
@@ -59,6 +59,19 @@ export function useUpdateAgentMutation(id: MaybeRefOrGetter<string>) {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(toValue(id)) })
       queryClient.invalidateQueries({ queryKey: queryKeys.agentVersions.byAgent(toValue(id)) })
+    }
+  })
+}
+
+export function useImportAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: AgentExport) =>
+      api<ApiResponse<AgentOut>>('/agents/import', { method: 'POST', body: data }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
     }
   })
 }
