@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from app.config import get_settings
 from app.core import memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
-from app.core.providers.errors import classify_llm_error
+from app.core.providers.errors import classify_llm_error, sanitize_error
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.credit_transaction import CreditTransaction
@@ -391,38 +391,8 @@ def _cleanup_specific_files(storage_paths: list[str]) -> None:
             logger.warning("cleanup_file_failed path=%s", rel_path, exc_info=True)
 
 
-_SAFE_ERROR_PREFIXES = [
-    "Budget limit exceeded for this run",
-    "Max steps",
-    "Exceeded MAX_TOOL_CALLS",
-    "Gemini returned no candidates",
-    "Gemini returned empty content",
-]
-
-
-def _sanitize_error(exc: Exception, *, is_byok: bool = False) -> str:
-    """Return a user-safe error message. Hide internal details.
-
-    Uses exception class + status code for provider errors (OpenAI, Anthropic,
-    Google) via classify_llm_error(), then falls back to prefix matching for
-    engine-level errors.
-
-    When is_byok=True, auth/key errors tell the user to check *their* key.
-    When is_byok=False (platform key), auth errors are reported as a
-    platform-side issue so users don't try to fix something they can't.
-    """
-    # Try provider-specific classification first (uses exception class + status code)
-    provider_msg = classify_llm_error(exc, is_byok=is_byok)
-    if provider_msg:
-        return provider_msg
-
-    # Engine-level errors that are safe to show as-is
-    raw = str(exc)
-    for prefix in _SAFE_ERROR_PREFIXES:
-        if raw.startswith(prefix):
-            return raw[:200]
-
-    return "An internal error occurred while running your agent. Please try again."
+# Re-export for backward compatibility
+_sanitize_error = sanitize_error
 
 
 # ── Usage alerts ──────────────────────────────────────────────

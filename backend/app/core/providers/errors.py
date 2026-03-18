@@ -175,3 +175,37 @@ _KEYWORD_FALLBACKS: list[tuple[str, str]] = [
     ("timeout", "Request to AI provider timed out. Please try again."),
     ("connection", "Could not connect to AI provider. Please try again."),
 ]
+
+
+# ── High-level error sanitizer ────────────────────────────────────────
+
+_SAFE_ERROR_PREFIXES = [
+    "Budget limit exceeded for this run",
+    "Max steps",
+    "Exceeded MAX_TOOL_CALLS",
+    "Gemini returned no candidates",
+    "Gemini returned empty content",
+]
+
+
+def sanitize_error(exc: Exception, *, is_byok: bool = False) -> str:
+    """Return a user-safe error message. Hide internal details.
+
+    Uses exception class + status code for provider errors (OpenAI, Anthropic,
+    Google) via classify_llm_error(), then falls back to prefix matching for
+    engine-level errors.
+
+    When is_byok=True, auth/key errors tell the user to check *their* key.
+    When is_byok=False (platform key), auth errors are reported as a
+    platform-side issue so users don't try to fix something they can't.
+    """
+    provider_msg = classify_llm_error(exc, is_byok=is_byok)
+    if provider_msg:
+        return provider_msg
+
+    raw = str(exc)
+    for prefix in _SAFE_ERROR_PREFIXES:
+        if raw.startswith(prefix):
+            return raw[:200]
+
+    return "An internal error occurred while running your agent. Please try again."

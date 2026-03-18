@@ -19,7 +19,7 @@ type: project
 
 | # | Feature | Status | Notes |
 |---|---------|--------|-------|
-| 5 | Agent Playground / Sandbox | PLANNED | Test agents without credit cost; iterate on prompts and tools. |
+| 5 | Agent Playground / Sandbox | DONE | Inline sandbox execution (no Celery), cheapest model forced, no credits, no DB persistence. Rate limit 3/hour, 60s timeout. System prompt/tools override, WebSocket streaming, Redis-only state. Playground tab on agent detail page. |
 | 6 | Marketplace Reviews & Ratings | DONE | Rating/review system with star ratings, distribution summary, pagination, CRUD, and redesigned marketplace UI. |
 | 7 | Webhook Testing UI | DONE | Inline test result panel with status code, duration, signature status, expandable request payload and response body. Test deliveries recorded in delivery log. |
 | 8 | Run Comparison | DONE | Side-by-side comparison of 2-5 runs with metrics table, MDC markdown output, steps breakdown, best-performer highlighting. Compare mode on runs list, parallel fetching via useQueries. |
@@ -30,7 +30,6 @@ type: project
 | # | Feature | Status | Notes |
 |---|---------|--------|-------|
 | 10 | 2FA / TOTP | DONE | TOTP via pyotp, AES-256-GCM encrypted secrets, backup codes, UPinInput, atomic Redis session, OAuth enforcement. |
-| 11 | SSO / SAML | PLANNED | Enterprise single sign-on. |
 | 12 | Public API + API Docs | DONE | Platform API Keys (af_live_ prefix, SHA-256 hashed, scoped), dual auth (JWT + X-API-Key), rate limiting (60/min), developer settings page, API docs page with endpoint reference + code examples. |
 | 13 | Workflow Conditional Branching | DONE | If/else logic based on step output. Discriminated union (agent/condition), 7 operators, pointer-based execution, MAX_EXECUTIONS guard, full frontend UI. |
 | 14 | Usage Alerts & Budget Limits | DONE | Credit threshold alerts, monthly budget cap, cooldown to avoid spam, modern settings UI. |

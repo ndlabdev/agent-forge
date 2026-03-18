@@ -13,6 +13,9 @@ export const queryKeys = {
     byAgent: (agentId: string) => ['runs', 'agent', agentId] as const,
     detail: (id: string) => ['runs', id] as const
   },
+  sandbox: {
+    remaining: (agentId: string) => ['sandbox', 'remaining', agentId] as const
+  },
   credits: {
     balance: ['credits', 'balance'] as const
   },

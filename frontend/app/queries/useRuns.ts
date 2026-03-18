@@ -1,4 +1,4 @@
-import type { RunOut, RunFilters } from '~/types/run'
+import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 import { keepPreviousData } from '@tanstack/vue-query'
@@ -122,5 +122,31 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
     },
+  })
+}
+
+export function useStartSandboxMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (body: { task: string; system_prompt_override?: string; tools_override?: string[] }) =>
+      api<ApiResponse<SandboxRunOut>>(`/agents/${toValue(agentId)}/sandbox`, {
+        method: 'POST',
+        body,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.sandbox.remaining(toValue(agentId)) })
+    },
+  })
+}
+
+export function useSandboxRemainingQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.sandbox.remaining(toValue(agentId))),
+    queryFn: () => api<ApiResponse<SandboxRemaining>>(`/agents/${toValue(agentId)}/sandbox/remaining`),
+    staleTime: 30_000,
   })
 }

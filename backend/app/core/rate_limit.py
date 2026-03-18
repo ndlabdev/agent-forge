@@ -132,6 +132,12 @@ async def totp_setup_rate_limit(
     await check_rate_limit(f"rl:2fa_setup:{current_user.id}", limit=5, window_seconds=3600)
 
 
+async def sandbox_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:sandbox:{current_user.id}", limit=3, window_seconds=3600)
+
+
 async def _check_api_key_rate_limit(request: Request) -> None:
     """Rate limit per platform API key — 60 req/min."""
     api_key_id = getattr(request.state, "api_key_id", None)

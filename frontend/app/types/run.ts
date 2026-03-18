@@ -62,6 +62,24 @@ export interface RunFilters {
   datePreset?: string
 }
 
+export interface SandboxRunOut {
+  sandbox_run_id: string
+  status: string
+  result: string | null
+  error_message: string | null
+  steps: ExecutionStep[]
+  total_tokens: number
+  total_cost: number
+  model_used: string | null
+  duration_ms: number | null
+}
+
+export interface SandboxRemaining {
+  remaining: number
+  limit: number
+  resets_in: number
+}
+
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'done'
 
 export interface RunEvent {

@@ -40,6 +40,7 @@ async function onDeleted() {
 
 const navItems = Object.freeze([
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
+  { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
   { label: 'Knowledge', value: 'knowledge', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
@@ -200,6 +201,15 @@ const agentStats = computed(() =>
                   <AgentRunTab
                     v-if="activeTab === 'run'"
                     :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentPlaygroundTab
+                    v-if="activeTab === 'playground'"
+                    :agent-id="agentId"
+                    :agent-system-prompt="agent.system_prompt"
+                    :agent-tools="agent.tools"
                   />
                 </KeepAlive>
 

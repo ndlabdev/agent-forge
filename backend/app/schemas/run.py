@@ -23,6 +23,38 @@ class RunAttachment(BaseModel):
     source: str = "upload"
 
 
+class SandboxRunCreate(BaseModel):
+    task: str = Field(min_length=1, max_length=5000)
+    system_prompt_override: str | None = Field(default=None, max_length=50000)
+    tools_override: list[str] | None = Field(default=None)
+
+    @field_validator("task")
+    @classmethod
+    def task_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("Task cannot be empty or whitespace only")
+        return v.strip()
+
+    @field_validator("tools_override")
+    @classmethod
+    def tools_max_items(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and len(v) > 10:
+            raise ValueError("Maximum 10 tools allowed")
+        return v
+
+
+class SandboxRunOut(BaseModel):
+    sandbox_run_id: str
+    status: str
+    result: str | None = None
+    error_message: str | None = None
+    steps: list[Any] = []
+    total_tokens: int = 0
+    total_cost: float = 0.0
+    model_used: str | None = None
+    duration_ms: int | None = None
+
+
 class RunOut(BaseModel):
     id: str
     agent_id: str

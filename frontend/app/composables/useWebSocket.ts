@@ -1,12 +1,12 @@
 import type { RunEvent } from '~/types/run'
 
-export function useRunWebSocket(runId: string) {
+function useStreamWebSocket(wsPath: string) {
   const events = ref<RunEvent[]>([])
   const streamingText = ref('')
   const streamingStep = ref(0)
 
   const { isDone, isConnected, markDone, close } = useWebSocketBase({
-    path: `/runs/${runId}/ws`,
+    path: wsPath,
     onMessage: (e: MessageEvent) => {
       try {
         const event: RunEvent = JSON.parse(e.data as string)
@@ -34,4 +34,12 @@ export function useRunWebSocket(runId: string) {
   })
 
   return { events, isDone, isConnected, streamingText, streamingStep, close }
+}
+
+export function useRunWebSocket(runId: string) {
+  return useStreamWebSocket(`/runs/${runId}/ws`)
+}
+
+export function useSandboxWebSocket(sandboxRunId: string) {
+  return useStreamWebSocket(`/runs/sandbox/${sandboxRunId}/ws`)
 }

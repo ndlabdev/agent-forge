@@ -9,10 +9,10 @@ watch(isDone, (val) => {
   if (val) emit('done')
 })
 
-watch([events, streamingText], async () => {
+watch([() => events.value.length, streamingText], async () => {
   await nextTick()
-  containerRef.value?.scrollTo({ top: containerRef.value.scrollHeight, behavior: 'smooth' })
-}, { deep: true })
+  containerRef.value?.scrollTo({ top: containerRef.value.scrollHeight, behavior: 'auto' })
+})
 </script>
 
 <template>
