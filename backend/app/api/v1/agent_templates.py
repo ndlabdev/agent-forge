@@ -25,7 +25,7 @@ async def list_templates(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    query = select(AgentTemplate).order_by(AgentTemplate.category, AgentTemplate.name)
+    query = select(AgentTemplate).order_by(AgentTemplate.category, AgentTemplate.name).limit(100)
     if category:
         query = query.where(AgentTemplate.category == category)
 

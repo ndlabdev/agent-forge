@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent
 from app.core.database import get_db
+from app.core.rate_limit import kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
@@ -240,6 +241,7 @@ async def upload_document(
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
 
@@ -370,6 +372,7 @@ async def list_documents(
         select(KBDocument)
         .where(KBDocument.kb_id == kb_id)
         .order_by(KBDocument.created_at.desc())
+        .limit(200)
     )
     docs = result.scalars().all()
 

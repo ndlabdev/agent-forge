@@ -50,6 +50,7 @@ async def list_active_tools(
         )
         .where(ct_filter)
         .order_by(CustomTool.name)
+        .limit(100)
     )
 
     for row in custom_result.all():

@@ -12,12 +12,12 @@ class UserUpdate(BaseModel):
 
 
 class ChangePasswordRequest(BaseModel):
-    current_password: str
+    current_password: str = Field(..., min_length=1, max_length=128)
     new_password: str = _PASSWORD_FIELD
 
 
 class DeleteAccountRequest(BaseModel):
-    password: str | None = Field(None, description="Required for password-based accounts")
+    password: str | None = Field(None, max_length=128, description="Required for password-based accounts")
     confirmation: str = Field(..., pattern=r"^DELETE$", description="Must be 'DELETE'")
 
 

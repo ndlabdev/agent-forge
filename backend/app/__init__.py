@@ -91,7 +91,10 @@ def create_app() -> FastAPI:
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Request validation failed",
-                    "details": json.loads(json.dumps(exc.errors(), default=str)),
+                    "details": [
+                        {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
+                        for e in exc.errors()
+                    ],
                 },
             },
         )

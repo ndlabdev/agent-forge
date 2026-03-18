@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from app.api.deps import get_current_user
+from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
 from app.models.org_activity import OrgActivity
 from app.models.user import User
@@ -34,10 +34,12 @@ async def list_org_activities(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    if not current_user.active_org_id:
+    membership = await get_active_org(current_user, db)
+    if not membership:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No active organization")
 
-    org_id = current_user.active_org_id
+    _, org = membership
+    org_id = org.id
 
     # Base query with actor join
     Actor = aliased(User, name="actor")

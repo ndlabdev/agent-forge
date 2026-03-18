@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.core.memory import get_chroma_client, collection_name
 from app.models.agent import Agent
@@ -22,16 +22,7 @@ router = APIRouter()
 async def _verify_agent_ownership(
     agent_id: str, user: User, db: AsyncSession
 ) -> Agent:
-    result = await db.execute(
-        select(Agent).where(Agent.id == agent_id, Agent.user_id == user.id, Agent.is_active == True)  # noqa: E712
-    )
-    agent = result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
-    return agent
+    return await get_owned_agent(agent_id, user.id, db, user=user)
 
 
 @router.get("/{agent_id}/memories", summary="List agent memories", response_model=MemoryListResponse)

@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Index, String, Text, TIMESTAMP
+from sqlalchemy import Boolean, ForeignKey, Index, String, Text, TIMESTAMP, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -12,6 +12,8 @@ class Notification(Base):
     __table_args__ = (
         Index("idx_notifications_user_unread", "user_id", "created_at", postgresql_where="is_read = false"),
         Index("idx_notifications_user_created", "user_id", "created_at"),
+        Index("idx_notifications_agent", "agent_id", postgresql_where=text("agent_id IS NOT NULL")),
+        Index("idx_notifications_run", "run_id", postgresql_where=text("run_id IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

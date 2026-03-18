@@ -138,6 +138,30 @@ async def sandbox_rate_limit(
     await check_rate_limit(f"rl:sandbox:{current_user.id}", limit=3, window_seconds=3600)
 
 
+async def kb_upload_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:kb_upload:{current_user.id}", limit=20, window_seconds=3600)
+
+
+async def api_key_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:api_key:{current_user.id}", limit=20, window_seconds=3600)
+
+
+async def org_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:org_create:{current_user.id}", limit=5, window_seconds=3600)
+
+
+async def webhook_test_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:webhook_test:{current_user.id}", limit=10, window_seconds=3600)
+
+
 async def _check_api_key_rate_limit(request: Request) -> None:
     """Rate limit per platform API key — 60 req/min."""
     api_key_id = getattr(request.state, "api_key_id", None)

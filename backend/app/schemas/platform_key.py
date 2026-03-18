@@ -7,7 +7,7 @@ VALID_SCOPES = {"agents:read", "agents:write", "runs:read", "runs:create"}
 
 class PlatformKeyCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
-    scopes: list[str] = Field(..., min_length=1)
+    scopes: list[str] = Field(..., min_length=1, max_length=10)
     expires_in_days: int | None = Field(None, ge=1, le=365)
 
     @field_validator("scopes")

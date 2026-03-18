@@ -25,6 +25,8 @@ class WebhookUpdate(BaseModel):
     def validate_events(cls, v: list[str] | None) -> list[str] | None:
         if v is None:
             return v
+        if len(v) > 20:
+            raise ValueError("Maximum 20 events allowed")
         invalid = set(v) - VALID_EVENTS
         if invalid:
             raise ValueError(f"Invalid events: {invalid}. Must be: {VALID_EVENTS}")

@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -85,25 +86,32 @@ class WebScrapeTool(Tool):
             else:
                 raise ValueError(f"Too many redirects (>{_MAX_REDIRECTS})")
 
-        soup = BeautifulSoup(raw_body.decode(encoding, errors="replace"), "lxml")
+        def _parse_html() -> tuple[str, str | None]:
+            soup = BeautifulSoup(raw_body.decode(encoding, errors="replace"), "lxml")
 
-        # Remove noise tags
-        for el in soup(_NOISE_TAGS):
-            el.decompose()
+            # Remove noise tags
+            for el in soup(_NOISE_TAGS):
+                el.decompose()
 
-        # Extract title
-        title = soup.title.get_text(strip=True) if soup.title else ""
+            # Extract title
+            title = soup.title.get_text(strip=True) if soup.title else ""
 
-        # Extract main content (prefer <main> or <article>, fallback to <body>)
-        main = soup.find("main") or soup.find("article") or soup.body
-        if not main:
+            # Extract main content (prefer <main> or <article>, fallback to <body>)
+            main = soup.find("main") or soup.find("article") or soup.body
+            if not main:
+                return title, None
+
+            text = main.get_text(separator="\n", strip=True)
+
+            # Clean up excessive blank lines
+            lines = [line for line in text.splitlines() if line.strip()]
+            return title, "\n".join(lines)
+
+        loop = asyncio.get_running_loop()
+        title, cleaned = await loop.run_in_executor(None, _parse_html)
+
+        if cleaned is None:
             return f"Could not extract content from {url}"
-
-        text = main.get_text(separator="\n", strip=True)
-
-        # Clean up excessive blank lines
-        lines = [line for line in text.splitlines() if line.strip()]
-        cleaned = "\n".join(lines)
 
         header = f"URL: {current_url}\nTitle: {title}\n\n"
         return header + cleaned

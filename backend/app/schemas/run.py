@@ -40,6 +40,8 @@ class SandboxRunCreate(BaseModel):
     def tools_max_items(cls, v: list[str] | None) -> list[str] | None:
         if v is not None and len(v) > 10:
             raise ValueError("Maximum 10 tools allowed")
+        if v is not None and any(len(t) > 100 or not t.strip() for t in v):
+            raise ValueError("Each tool name must be 1-100 non-blank characters")
         return v
 
 

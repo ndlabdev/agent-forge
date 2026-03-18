@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, TIMESTAMP
+from sqlalchemy import ForeignKey, Index, Integer, String, Text, TIMESTAMP, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -13,6 +13,7 @@ class WebhookDelivery(Base):
     __tablename__ = "webhook_deliveries"
     __table_args__ = (
         Index("idx_webhook_deliveries_webhook_created", "webhook_id", "created_at"),
+        Index("idx_webhook_deliveries_run", "run_id", postgresql_where=text("run_id IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

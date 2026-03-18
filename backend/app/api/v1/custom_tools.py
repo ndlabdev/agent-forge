@@ -56,6 +56,7 @@ async def list_custom_tools(
         select(CustomTool)
         .where(base_filter)
         .order_by(CustomTool.created_at.desc())
+        .limit(100)
     )
 
     if search:

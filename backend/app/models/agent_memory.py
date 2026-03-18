@@ -1,4 +1,4 @@
-from sqlalchemy import String, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import String, Text, ForeignKey, TIMESTAMP, Index, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -12,6 +12,7 @@ class AgentMemory(Base):
     __table_args__ = (
         Index("idx_agent_memories_agent", "agent_id"),
         Index("idx_agent_memories_agent_created", "agent_id", "created_at"),
+        Index("idx_agent_memories_run", "run_id", postgresql_where=text("run_id IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

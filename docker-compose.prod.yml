@@ -34,7 +34,7 @@ services:
         max-file: "3"
 
   redis:
-    command: redis-server --save "" --appendonly no --maxmemory 200mb --maxmemory-policy allkeys-lru
+    command: redis-server --save "" --appendonly no --maxmemory 200mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD}
     deploy:
       resources:
         limits:

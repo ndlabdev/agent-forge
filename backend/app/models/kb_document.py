@@ -22,6 +22,7 @@ class KBDocument(Base):
     __table_args__ = (
         Index("idx_kb_doc_kb", "kb_id"),
         Index("idx_kb_doc_status", "kb_id", "status"),
+        Index("idx_kb_doc_user", "user_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

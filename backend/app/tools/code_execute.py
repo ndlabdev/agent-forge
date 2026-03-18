@@ -51,15 +51,24 @@ class CodeExecuteTool(Tool):
             cmd_prefix = ["node"]
 
         # Write code to a temp file and execute in subprocess
-        with tempfile.NamedTemporaryFile(
-            mode="w", suffix=ext, delete=True, dir="/tmp"
-        ) as tmp:
-            tmp.write(code)
-            tmp.flush()
+        def _write_temp() -> str:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=ext, delete=False, dir="/tmp"
+            ) as tmp:
+                tmp.write(code)
+                tmp.flush()
+                return tmp.name
 
+        tmp_path = await asyncio.to_thread(_write_temp)
+        try:
             stdout, stderr, returncode = await _run_subprocess(
-                cmd_prefix + [tmp.name]
+                cmd_prefix + [tmp_path]
             )
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
         lines = []
         if stdout:

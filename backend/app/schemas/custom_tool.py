@@ -69,6 +69,13 @@ class CustomToolCreate(BaseModel):
             raise ValueError("input_schema must have 'properties'")
         return v
 
+    @field_validator("headers_template")
+    @classmethod
+    def validate_headers_template(cls, v: dict[str, str]) -> dict[str, str]:
+        if len(v) > 50:
+            raise ValueError("Maximum 50 headers allowed")
+        return v
+
 
 class CustomToolUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=100)

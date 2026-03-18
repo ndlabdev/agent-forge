@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.rate_limit import api_key_create_rate_limit
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.api_key import ApiKeyCreate, ApiKeyOut
@@ -25,6 +26,7 @@ async def list_api_keys(
         select(UserApiKey)
         .where(UserApiKey.user_id == current_user.id)
         .order_by(UserApiKey.created_at.desc())
+        .limit(50)
     )
     keys = result.scalars().all()
 
@@ -39,6 +41,7 @@ async def create_api_key(
     body: ApiKeyCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(api_key_create_rate_limit),
 ) -> dict:
     key_hint = f"...{body.api_key[-4:]}"
 

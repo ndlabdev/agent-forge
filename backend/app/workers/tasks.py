@@ -41,6 +41,21 @@ _session_factory = None
 _bound_loop_id: int | None = None
 
 
+_redis_conn: aioredis.Redis | None = None
+_redis_bound_loop_id: int | None = None
+
+
+async def _get_redis() -> aioredis.Redis:
+    global _redis_conn, _redis_bound_loop_id
+    loop_id = id(asyncio.get_running_loop())
+    if _redis_conn is None or _redis_bound_loop_id != loop_id:
+        if _redis_conn:
+            await _redis_conn.aclose()
+        _redis_conn = aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        _redis_bound_loop_id = loop_id
+    return _redis_conn
+
+
 def _get_session_factory() -> async_sessionmaker:
     global _engine, _session_factory, _bound_loop_id
     current_loop_id = id(asyncio.get_running_loop())
@@ -78,11 +93,8 @@ def run_agent_task(self, run_id: str) -> None:
 
 
 async def _execute(run_id: str) -> None:
-    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
-    try:
-        await _execute_inner(run_id, redis_conn)
-    finally:
-        await redis_conn.aclose()
+    redis_conn = await _get_redis()
+    await _execute_inner(run_id, redis_conn)
 
 
 async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
@@ -731,11 +743,8 @@ def _evaluate_condition(source: str, operator: str, value: str) -> bool:
 
 
 async def _execute_workflow(workflow_run_id: str) -> None:
-    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
-    try:
-        await _execute_workflow_inner(workflow_run_id, redis_conn)
-    finally:
-        await redis_conn.aclose()
+    redis_conn = await _get_redis()
+    await _execute_workflow_inner(workflow_run_id, redis_conn)
 
 
 async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Redis) -> None:
@@ -963,14 +972,11 @@ async def _process_due_schedules() -> None:
     from app.models.agent_schedule import AgentSchedule
 
     # Distributed lock — prevent double-fire from concurrent workers
-    redis_conn = await aioredis.Redis.from_url(settings.REDIS_URL)
-    try:
-        lock_acquired = await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120)
-        if not lock_acquired:
-            logger.debug("process_due_schedules lock held by another worker, skipping")
-            return
-    finally:
-        await redis_conn.aclose()
+    redis_conn = await _get_redis()
+    lock_acquired = await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120)
+    if not lock_acquired:
+        logger.debug("process_due_schedules lock held by another worker, skipping")
+        return
 
     now = datetime.now(timezone.utc)
 
@@ -1048,9 +1054,20 @@ async def _process_due_schedules() -> None:
 def cleanup_orphan_uploads_task() -> None:
     """Remove upload directories older than 1 hour. Safety net for files
     not cleaned up after run completion (e.g. crash, timeout)."""
+    asyncio.run(_cleanup_orphan_uploads())
+
+
+async def _cleanup_orphan_uploads() -> None:
     import os
     import shutil
     import time
+
+    # Distributed lock — prevent concurrent cleanup from multiple workers
+    redis_conn = await _get_redis()
+    lock_key = "lock:cleanup_orphan_uploads"
+    if not await redis_conn.set(lock_key, "1", nx=True, ex=120):
+        logger.debug("Skipping cleanup_orphan_uploads — another instance holds the lock")
+        return
 
     upload_dir = settings.UPLOAD_DIR
     if not os.path.exists(upload_dir):
@@ -1188,6 +1205,13 @@ def send_email_digests_task() -> None:
 async def _send_email_digests() -> None:
     from html import escape
     from app.utils.email import send_email
+
+    # Distributed lock — prevent concurrent digest sends from multiple workers
+    redis_conn = await _get_redis()
+    lock_key = "lock:send_email_digests"
+    if not await redis_conn.set(lock_key, "1", nx=True, ex=120):
+        logger.debug("Skipping send_email_digests — another instance holds the lock")
+        return
 
     now = datetime.now(timezone.utc)
 

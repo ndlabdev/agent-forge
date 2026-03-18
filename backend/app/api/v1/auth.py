@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 
 import httpx
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -495,9 +495,9 @@ async def google_oauth() -> RedirectResponse:
 
 @router.post("/google/callback", summary="Google OAuth callback", response_model=TokenResponse)
 async def google_callback(
-    code: str,
-    state: str,
-    response: Response,
+    code: str = Query(max_length=4096),
+    state: str = Query(max_length=4096),
+    response: Response = None,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(oauth_callback_rate_limit),
 ) -> dict:
@@ -585,9 +585,9 @@ async def github_oauth() -> RedirectResponse:
 
 @router.post("/github/callback", summary="GitHub OAuth callback", response_model=TokenResponse)
 async def github_callback(
-    code: str,
-    state: str,
-    response: Response,
+    code: str = Query(max_length=4096),
+    state: str = Query(max_length=4096),
+    response: Response = None,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(oauth_callback_rate_limit),
 ) -> dict:

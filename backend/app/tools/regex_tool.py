@@ -1,5 +1,5 @@
+import asyncio
 import re
-import signal
 from typing import Any
 
 from app.tools.base import Tool
@@ -73,19 +73,17 @@ class RegexTool(Tool):
         except re.error as exc:
             raise ValueError(f"Invalid regex pattern: {exc}") from exc
 
-        # SIGALRM timeout to prevent ReDoS (catastrophic backtracking)
-        def _timeout_handler(signum, frame):
-            raise TimeoutError("Regex timed out")
-
-        old_handler = signal.signal(signal.SIGALRM, _timeout_handler)
-        signal.alarm(_REGEX_TIMEOUT)
+        # Run regex in thread executor with timeout to prevent ReDoS
+        loop = asyncio.get_running_loop()
         try:
-            return self._execute_op(compiled, pattern, text, operation, replacement)
+            return await asyncio.wait_for(
+                loop.run_in_executor(
+                    None, self._execute_op, compiled, pattern, text, operation, replacement,
+                ),
+                timeout=_REGEX_TIMEOUT,
+            )
         except TimeoutError:
             raise ValueError("Regex execution timed out — pattern may cause catastrophic backtracking")
-        finally:
-            signal.alarm(0)
-            signal.signal(signal.SIGALRM, old_handler)
 
     @staticmethod
     def _execute_op(

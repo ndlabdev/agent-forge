@@ -63,7 +63,7 @@ def _plan_from_price_id(price_id: str) -> str | None:
 
 
 class CheckoutRequest(BaseModel):
-    pack: str
+    pack: Literal["100", "500", "1500"]
 
 
 class SubscribeRequest(BaseModel):

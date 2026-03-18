@@ -8,7 +8,7 @@ from sqlalchemy import and_, delete, select, update
 from app.api.deps import get_active_org, get_current_user, require_org_owner
 from app.core.database import get_db
 from app.utils.activity import record_activity
-from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit
+from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit, org_create_rate_limit
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_invitation import OrgInvitation
@@ -43,6 +43,7 @@ async def create_org(
     body: OrgCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(org_create_rate_limit),
 ) -> dict:
     # Check slug uniqueness
     slug_result = await db.execute(select(Organization.id).where(Organization.slug == body.slug))
@@ -259,6 +260,7 @@ async def list_invitations(
                 OrgInvitation.expires_at > datetime.now(timezone.utc),
             )
         ).order_by(OrgInvitation.created_at.desc())
+        .limit(100)
     )
     invitations = result.scalars().all()
     return {
@@ -350,6 +352,7 @@ async def list_members(
         .join(User, OrgMember.user_id == User.id)
         .where(and_(OrgMember.org_id == org.id, User.is_active == True))  # noqa: E712
         .order_by(OrgMember.joined_at.asc())
+        .limit(200)
     )
     rows = result.all()
     data = []
@@ -592,6 +595,7 @@ async def list_agent_assignments(
         select(AgentAssignment, User.email, User.name)
         .join(User, AgentAssignment.user_id == User.id)
         .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id, User.is_active == True))  # noqa: E712
+        .limit(100)
     )
     rows = result.all()
     data = []

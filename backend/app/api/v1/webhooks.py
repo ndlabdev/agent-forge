@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_owned_agent
 from app.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import check_rate_limit
+from app.core.rate_limit import check_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
 from app.models.run import Run, RunStatus
@@ -126,6 +126,8 @@ async def update_webhook(
     updates = body.model_dump(exclude_unset=True)
 
     if "callback_url" in updates:
+        if updates["callback_url"]:
+            await check_ssrf(str(updates["callback_url"]))
         webhook.callback_url = str(updates["callback_url"]) if updates["callback_url"] else None
 
     if "callback_secret" in updates:
@@ -192,6 +194,7 @@ async def test_webhook(
     body: WebhookTestRequest | None = None,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _rl: None = Depends(webhook_test_rate_limit),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
 
