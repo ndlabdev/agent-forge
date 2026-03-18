@@ -37,17 +37,19 @@ defineProps<{
         <h4 class="text-xs font-semibold text-muted mb-1.5">
           Request Body
         </h4>
-        <div class="font-mono text-xs bg-muted/30 rounded-lg p-3 overflow-x-auto">
-          <pre class="whitespace-pre">{{ requestBody }}</pre>
-        </div>
+        <DeveloperCodeBlock
+          :code="requestBody"
+          lang="json"
+        />
       </div>
       <div>
         <h4 class="text-xs font-semibold text-muted mb-1.5">
           Response
         </h4>
-        <div class="font-mono text-xs bg-muted/30 rounded-lg p-3 overflow-x-auto">
-          <pre class="whitespace-pre">{{ responseBody }}</pre>
-        </div>
+        <DeveloperCodeBlock
+          :code="responseBody"
+          lang="json"
+        />
       </div>
     </div>
   </div>

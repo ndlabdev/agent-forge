@@ -11,7 +11,7 @@ const tabs = [
   { label: 'Runs', value: 'runs', icon: 'i-lucide-play-circle' }
 ]
 
-const baseUrl = computed(() => `${useRequestURL().origin}/api/v1`)
+const { baseUrl, curlExample, pythonExample, jsExample, errorResponsesExample } = useDeveloperExamples()
 
 interface EndpointDef {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
@@ -219,8 +219,8 @@ const methodColors: Record<string, string> = {
               </p>
             </div>
           </div>
-          <div class="mt-4 font-mono text-xs bg-muted/30 rounded-lg px-4 py-2.5">
-            Base URL: <span class="text-primary font-semibold">{{ baseUrl }}</span>
+          <div class="mt-4 font-mono text-xs bg-gray-950 dark:bg-gray-950/90 border border-gray-800 dark:border-gray-800/60 text-gray-300 rounded-lg px-4 py-2.5">
+            <span class="text-gray-500">Base URL:</span> <span class="text-emerald-400 font-semibold">{{ baseUrl }}</span>
           </div>
         </div>
 
@@ -250,10 +250,10 @@ const methodColors: Record<string, string> = {
               <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
                 Example Request
               </h4>
-              <div class="font-mono text-xs bg-muted/30 rounded-lg p-4 overflow-x-auto">
-                <pre class="whitespace-pre"><span class="text-emerald-600 dark:text-emerald-400">curl</span> -H "X-API-Key: af_live_..." \
-  {{ baseUrl }}/agents</pre>
-              </div>
+              <DeveloperCodeBlock
+                :code="curlExample"
+                lang="bash"
+              />
             </div>
 
             <div>
@@ -288,16 +288,10 @@ const methodColors: Record<string, string> = {
               <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
                 Error Responses
               </h4>
-              <div class="font-mono text-xs bg-muted/30 rounded-lg p-4 overflow-x-auto">
-                <pre class="whitespace-pre">// 401 — Missing or invalid key
-{ "detail": { "code": "INVALID_API_KEY", "message": "..." } }
-
-// 403 — Insufficient scope
-{ "detail": { "code": "INSUFFICIENT_SCOPE", "message": "..." } }
-
-// 429 — Rate limited
-{ "detail": { "code": "RATE_LIMITED", "message": "..." } }</pre>
-              </div>
+              <DeveloperCodeBlock
+                :code="errorResponsesExample"
+                lang="json"
+              />
             </div>
           </div>
 
@@ -311,44 +305,20 @@ const methodColors: Record<string, string> = {
               <h4 class="text-xs font-semibold text-muted mb-2">
                 Python
               </h4>
-              <div class="font-mono text-xs bg-muted/30 rounded-lg p-4 overflow-x-auto">
-                <pre class="whitespace-pre">import requests
-
-API_KEY = "af_live_..."
-BASE = "{{ baseUrl }}"
-headers = {"X-API-Key": API_KEY}
-
-# List agents
-agents = requests.get(f"{BASE}/agents", headers=headers).json()
-
-# Trigger a run
-run = requests.post(
-    f"{BASE}/agents/{'{agent_id}'}/run",
-    headers=headers,
-    json={"task": "Summarize today's tech news"}
-).json()</pre>
-              </div>
+              <DeveloperCodeBlock
+                :code="pythonExample"
+                lang="python"
+              />
             </div>
 
             <div>
               <h4 class="text-xs font-semibold text-muted mb-2">
                 JavaScript
               </h4>
-              <div class="font-mono text-xs bg-muted/30 rounded-lg p-4 overflow-x-auto">
-                <pre class="whitespace-pre">const API_KEY = "af_live_...";
-const BASE = "{{ baseUrl }}";
-const headers = { "X-API-Key": API_KEY };
-
-// List agents
-const agents = await fetch(`${BASE}/agents`, { headers }).then(r => r.json());
-
-// Trigger a run
-const run = await fetch(`${BASE}/agents/${'{agentId}'}/run`, {
-  method: "POST",
-  headers: { ...headers, "Content-Type": "application/json" },
-  body: JSON.stringify({ task: "Summarize today's tech news" })
-}).then(r => r.json());</pre>
-              </div>
+              <DeveloperCodeBlock
+                :code="jsExample"
+                lang="javascript"
+              />
             </div>
           </div>
         </div>

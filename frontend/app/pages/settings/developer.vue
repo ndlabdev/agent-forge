@@ -54,7 +54,7 @@ async function handleDelete() {
   }
 }
 
-const baseUrl = computed(() => `${useRequestURL().origin}/api/v1`)
+const { curlExample } = useDeveloperExamples()
 
 const securityFeatures = [
   { icon: 'i-lucide-hash', title: 'SHA-256 Hashed', desc: 'Only hash stored in DB' },
@@ -207,10 +207,10 @@ const securityFeatures = [
             <h3 class="text-sm font-semibold mb-3">
               Quick Start
             </h3>
-            <div class="font-mono text-xs bg-muted/30 rounded-lg p-4 overflow-x-auto">
-              <pre class="whitespace-pre">curl -H "X-API-Key: af_live_..." \
-  {{ baseUrl }}/agents</pre>
-            </div>
+            <DeveloperCodeBlock
+              :code="curlExample"
+              lang="bash"
+            />
             <p class="text-xs text-muted mt-3">
               See the <NuxtLink
                 to="/developers"
