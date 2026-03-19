@@ -13,6 +13,10 @@ export interface McpServerOut {
   tool_count: number
   created_at: string
   updated_at: string
+}
+
+export interface McpServerDetailOut extends McpServerOut {
+  headers: Record<string, string>
   tools?: McpServerToolOut[]
 }
 

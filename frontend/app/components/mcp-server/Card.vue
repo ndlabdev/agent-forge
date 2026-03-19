@@ -6,25 +6,21 @@ defineEmits<{ delete: [id: string] }>()
 
 const timeAgo = computed(() => formatTimeAgo(props.server.created_at))
 
-const transportLabel = computed(() => {
-  return props.server.transport === 'sse' ? 'SSE' : 'Streamable HTTP'
-})
+const transportLabel = computed(() => formatMcpTransport(props.server.transport))
 
-const statusColor = computed(() => {
-  if (props.server.last_error) return 'error'
-  if (props.server.last_discovered_at) return 'success'
-  return 'neutral'
-})
-
-const statusText = computed(() => {
-  if (props.server.last_error) return 'Error'
-  if (props.server.last_discovered_at) return 'Connected'
-  return 'Not discovered'
+const statusConfig = computed(() => {
+  if (!props.server.is_active) return { color: 'neutral' as const, text: 'Inactive', dot: 'bg-gray-400 dark:bg-gray-500' }
+  if (props.server.last_error) return { color: 'error' as const, text: 'Error', dot: 'bg-error-500' }
+  if (props.server.last_discovered_at) return { color: 'success' as const, text: 'Connected', dot: 'bg-success-500' }
+  return { color: 'neutral' as const, text: 'Not discovered', dot: 'bg-gray-400 dark:bg-gray-500' }
 })
 </script>
 
 <template>
-  <div class="group relative flex flex-col rounded-xl border border-default bg-elevated transition-all hover:shadow-md hover:border-muted">
+  <div
+    class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
+    :class="{ 'opacity-50': !server.is_active }"
+  >
     <!-- Header -->
     <div class="flex items-start gap-3 p-4 pb-3">
       <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
@@ -41,7 +37,7 @@ const statusText = computed(() => {
         >
           {{ server.name }}
         </NuxtLink>
-        <div class="flex items-center gap-1.5 mt-1">
+        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
           <UBadge
             size="xs"
             color="neutral"
@@ -64,13 +60,6 @@ const statusText = computed(() => {
             variant="subtle"
           >
             Auth
-          </UBadge>
-          <UBadge
-            size="xs"
-            :color="statusColor"
-            variant="subtle"
-          >
-            {{ statusText }}
           </UBadge>
         </div>
       </div>
@@ -114,23 +103,35 @@ const statusText = computed(() => {
     </div>
 
     <!-- Footer -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-default text-xs text-muted mt-auto">
-      <span>{{ server.tool_count }} tool{{ server.tool_count !== 1 ? 's' : '' }}</span>
+    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
+      <!-- Status dot -->
+      <span class="flex items-center gap-1.5">
+        <span
+          class="w-2 h-2 rounded-full shrink-0"
+          :class="statusConfig.dot"
+        />
+        {{ statusConfig.text }}
+      </span>
       <UTooltip
-        v-if="server.last_discovered_at"
         arrow
-        :text="`Discovered ${formatDateTime(server.last_discovered_at)}`"
+        text="Discovered tools"
+      >
+        <span class="flex items-center gap-1">
+          <UIcon
+            name="i-lucide-wrench"
+            class="w-3.5 h-3.5"
+          />
+          {{ server.tool_count }}
+        </span>
+      </UTooltip>
+      <UTooltip
+        arrow
+        :text="server.last_discovered_at ? `Discovered ${formatDateTime(server.last_discovered_at)}` : formatDateTime(server.created_at)"
       >
         <span class="ml-auto">
           {{ timeAgo }}
         </span>
       </UTooltip>
-      <span
-        v-else
-        class="ml-auto"
-      >
-        {{ timeAgo }}
-      </span>
     </div>
   </div>
 </template>

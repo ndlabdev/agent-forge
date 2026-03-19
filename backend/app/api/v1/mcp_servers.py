@@ -20,6 +20,7 @@ from app.schemas.mcp_server import (
     MCP_SERVER_LIMITS,
     McpDiscoverResponse,
     McpServerCreate,
+    McpServerDetailOut,
     McpServerOut,
     McpServerToolOut,
     McpServerUpdate,
@@ -45,6 +46,13 @@ def _visibility_filter(user_id: str, org_id: str | None):
 
 def _server_out(server: McpServer, tool_count: int = 0) -> dict:
     out = McpServerOut.model_validate(server).model_dump()
+    out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
+    out["tool_count"] = tool_count
+    return out
+
+
+def _server_detail_out(server: McpServer, tool_count: int = 0) -> dict:
+    out = McpServerDetailOut.model_validate(server).model_dump()
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
     out["tool_count"] = tool_count
     return out
@@ -223,7 +231,7 @@ async def get_mcp_server(
     tools_list = tools_result.scalars().all()
     tools = [McpServerToolOut.model_validate(t).model_dump() for t in tools_list]
 
-    out = _server_out(server, len(tools_list))
+    out = _server_detail_out(server, len(tools_list))
     out["tools"] = tools
     return {"status": "success", "data": out}
 

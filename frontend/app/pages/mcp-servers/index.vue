@@ -42,7 +42,13 @@ function clearFilters() {
           v-if="isLoading"
           class="space-y-4"
         >
-          <USkeleton class="h-9 w-64 rounded-lg" />
+          <div class="flex gap-3">
+            <USkeleton
+              v-for="i in 2"
+              :key="i"
+              class="h-9 w-36 rounded-lg"
+            />
+          </div>
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             <USkeleton
               v-for="i in 3"

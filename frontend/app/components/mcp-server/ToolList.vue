@@ -25,25 +25,27 @@ async function onToggle(toolId: string, isEnabled: boolean) {
 
 <template>
   <div class="space-y-2">
-    <div
+    <UEmpty
       v-if="tools.length === 0"
-      class="text-sm text-muted text-center py-8 border border-dashed border-default rounded-lg"
-    >
-      No tools discovered yet. Click "Discover Tools" to scan the server.
-    </div>
+      icon="i-lucide-wrench"
+      title="No tools discovered"
+      description="Click &quot;Discover Tools&quot; to scan the server for available tools."
+    />
 
     <div
       v-for="tool in tools"
       :key="tool.id"
-      class="flex items-start gap-3 p-3 rounded-lg border border-default"
+      class="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-800 transition-opacity"
+      :class="{ 'opacity-50': !tool.is_enabled }"
     >
       <USwitch
         :model-value="tool.is_enabled"
         :loading="togglingId === tool.id"
+        class="mt-0.5"
         @update:model-value="onToggle(tool.id, $event)"
       />
       <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium font-mono">
+        <p class="text-sm font-medium font-mono truncate">
           {{ tool.name }}
         </p>
         <p
@@ -54,12 +56,12 @@ async function onToggle(toolId: string, isEnabled: boolean) {
         </p>
         <details
           v-if="tool.input_schema && Object.keys(tool.input_schema).length > 0"
-          class="mt-1"
+          class="mt-2"
         >
-          <summary class="text-[11px] text-muted cursor-pointer hover:text-primary">
-            Input schema
+          <summary class="text-[11px] text-muted cursor-pointer hover:text-primary transition-colors select-none">
+            View input schema
           </summary>
-          <pre class="text-[11px] text-muted font-mono mt-1 p-2 rounded bg-elevated overflow-x-auto max-h-32">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+          <pre class="text-[11px] text-muted font-mono mt-1 p-2 rounded-md bg-gray-50 dark:bg-gray-900 overflow-x-auto max-h-32 border border-gray-100 dark:border-gray-800">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
         </details>
       </div>
     </div>

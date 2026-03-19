@@ -135,6 +135,10 @@ class McpServerOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class McpServerDetailOut(McpServerOut):
+    headers: dict[str, str] = Field(default_factory=dict)
+
+
 class McpServerToolOut(BaseModel):
     id: str
     server_id: str

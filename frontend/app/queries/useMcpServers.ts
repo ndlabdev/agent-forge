@@ -1,4 +1,4 @@
-import type { McpServerOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse } from '~/types/mcp-server'
+import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse } from '~/types/mcp-server'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -23,7 +23,7 @@ export function useMcpServerQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeR
 
   return useQuery({
     queryKey: computed(() => queryKeys.mcpServers.detail(toValue(id))),
-    queryFn: () => api<ApiResponse<McpServerOut & { tools: McpServerToolOut[] }>>(`/mcp-servers/${toValue(id)}`),
+    queryFn: () => api<ApiResponse<McpServerDetailOut & { tools: McpServerToolOut[] }>>(`/mcp-servers/${toValue(id)}`),
     enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
     staleTime: 60_000
   })

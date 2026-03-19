@@ -26,11 +26,17 @@ async def check_ssrf(url: str) -> str:
     Resolves the hostname, checks all returned IPs are public, and returns
     the first safe IP. Must be called before making any HTTP request to
     user-supplied URLs.
+
+    In DEBUG mode, private IPs are allowed to enable local MCP dev servers.
     """
+    from app.config import get_settings
+
     parsed = urlparse(url)
     hostname = parsed.hostname
     if not hostname:
         raise ValueError("Invalid URL: no hostname")
+
+    allow_private = get_settings().DEBUG
 
     loop = asyncio.get_running_loop()
     try:
@@ -45,7 +51,7 @@ async def check_ssrf(url: str) -> str:
         except ValueError:
             continue
 
-        if _is_private_ip(ip):
+        if _is_private_ip(ip) and not allow_private:
             raise ValueError(
                 f"Blocked: '{hostname}' resolves to a private/internal address ({ip})"
             )

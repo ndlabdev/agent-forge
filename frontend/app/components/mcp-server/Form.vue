@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import type { McpServerOut, McpServerCreate, McpServerUpdate } from '~/types/mcp-server'
+import type { McpServerDetailOut, McpServerCreate, McpServerUpdate } from '~/types/mcp-server'
 import { mcpServerSchema, type McpServerForm } from '~/validations/mcp-server'
 import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
-  initial?: Partial<McpServerOut>
+  initial?: Partial<McpServerDetailOut>
   loading?: boolean
   isEdit?: boolean
 }>()
@@ -208,7 +208,7 @@ function onSubmit() {
 
       <!-- Basic Auth -->
       <template v-if="form.auth_type === 'basic'">
-        <div class="grid grid-cols-2 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <UFormField
             label="Username"
             name="auth_username"
