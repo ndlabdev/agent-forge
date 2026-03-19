@@ -43,14 +43,6 @@ watch(() => [props.tool.id, props.tool.test_payload] as const, ([, payload]) => 
   }
 }, { immediate: true })
 
-// Computed values for template — avoid recalculating on each render
-const formattedHeaders = computed(() =>
-  testResult.value ? JSON.stringify(testResult.value.headers, null, 2) : ''
-)
-const hasHeaders = computed(() =>
-  testResult.value ? Object.keys(testResult.value.headers).length > 0 : false
-)
-
 function errorResult(err: unknown): CustomToolTestResponse {
   return {
     status_code: 0,
@@ -139,43 +131,9 @@ async function runTestNoParams() {
     </template>
 
     <!-- Test Result -->
-    <div
+    <CustomToolTestResult
       v-if="testResult"
-      class="mt-4 space-y-3"
-    >
-      <div class="flex items-center gap-2">
-        <UBadge
-          :color="testResult.is_error ? 'error' : 'success'"
-          variant="subtle"
-        >
-          {{ testResult.is_error ? 'Error' : `${testResult.status_code}` }}
-        </UBadge>
-        <span class="text-xs text-muted">{{ testResult.latency_ms }}ms</span>
-      </div>
-
-      <div
-        v-if="testResult.is_error && testResult.error_message"
-        class="p-3 rounded-lg bg-error-50 dark:bg-error-950 text-sm text-error"
-      >
-        {{ testResult.error_message }}
-      </div>
-
-      <div
-        v-if="hasHeaders"
-        class="space-y-1"
-      >
-        <p class="text-xs font-medium text-muted">
-          Response Headers
-        </p>
-        <pre class="text-xs bg-gray-50 dark:bg-gray-950 p-3 rounded-lg overflow-auto max-h-24">{{ formattedHeaders }}</pre>
-      </div>
-
-      <div v-if="testResult.body">
-        <p class="text-xs font-medium text-muted mb-1">
-          Response Body
-        </p>
-        <pre class="text-xs bg-gray-50 dark:bg-gray-950 p-3 rounded-lg overflow-auto max-h-64">{{ testResult.body }}</pre>
-      </div>
-    </div>
+      :result="testResult"
+    />
   </div>
 </template>

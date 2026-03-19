@@ -1,9 +1,12 @@
 """Custom tool CRUD and test endpoints."""
 
 import json
+import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+logger = logging.getLogger(__name__)
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -286,6 +289,7 @@ async def test_custom_tool(
         }
     except Exception as exc:
         from app.core.providers.errors import sanitize_error
+        logger.exception("custom_tool_test_failed tool=%s user=%s", tool_id, current_user.id)
         latency_ms = round((time.monotonic() - t0) * 1000)
         return {
             "status": "success",

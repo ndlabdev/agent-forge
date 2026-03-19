@@ -75,7 +75,7 @@ async def delete_memory(
     memory_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> None:
     await _verify_agent_ownership(agent_id, current_user, db)
 
     result = await db.execute(
@@ -115,7 +115,7 @@ async def clear_all_memories(
     agent_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-):
+) -> None:
     await _verify_agent_ownership(agent_id, current_user, db)
 
     loop = asyncio.get_running_loop()

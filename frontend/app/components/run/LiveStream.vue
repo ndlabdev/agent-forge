@@ -42,14 +42,14 @@ watch([() => events.value.length, streamingText], async () => {
 
     <div
       ref="containerRef"
-      class="max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-3 sm:p-4"
+      class="max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border border-default bg-elevated p-3 sm:p-4"
     >
       <RunTimeline :events="events" />
 
       <!-- Streaming text output -->
       <div
         v-if="streamingText"
-        class="mt-3 text-sm whitespace-pre-wrap text-gray-700 dark:text-gray-300"
+        class="mt-3 text-sm whitespace-pre-wrap text-muted"
       >
         {{ streamingText }}<span class="inline-block w-1.5 h-4 ml-0.5 bg-blue-500 rounded-sm animate-pulse align-text-bottom" />
       </div>

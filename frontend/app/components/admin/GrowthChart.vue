@@ -49,21 +49,20 @@ const categories = computed(() => ({
       </div>
 
       <div class="flex items-center gap-1 rounded-lg bg-elevated/50 p-0.5">
-        <button
+        <UButton
           v-for="tab in tabs"
           :key="tab.key"
-          class="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors"
+          :icon="tab.icon"
+          size="xs"
+          :variant="activeTab === tab.key ? 'solid' : 'ghost'"
+          color="neutral"
           :class="activeTab === tab.key
-            ? 'bg-default text-foreground shadow-sm'
-            : 'text-muted hover:text-foreground'"
+            ? 'shadow-sm'
+            : 'text-muted'"
           @click="activeTab = tab.key"
         >
-          <UIcon
-            :name="tab.icon"
-            class="size-3.5"
-          />
           {{ tab.label }}
-        </button>
+        </UButton>
       </div>
     </div>
 

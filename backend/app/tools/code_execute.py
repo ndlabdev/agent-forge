@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import resource
 import signal
@@ -6,6 +7,8 @@ import tempfile
 from typing import Any
 
 from app.tools.base import Tool
+
+logger = logging.getLogger(__name__)
 
 _MAX_CODE_LENGTH = 50_000  # 50KB
 _EXECUTION_TIMEOUT = 15  # seconds
@@ -131,6 +134,7 @@ async def _run_subprocess(cmd: list[str]) -> tuple[str, str, int]:
         except ProcessLookupError:
             pass
         await proc.wait()
+        logger.warning("code_execute_timeout cmd=%s timeout=%ds", cmd[0], _EXECUTION_TIMEOUT)
         return "", f"Error: execution timed out after {_EXECUTION_TIMEOUT}s", 1
 
     return (

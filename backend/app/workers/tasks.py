@@ -554,13 +554,11 @@ async def _send_run_notification(
 
         # Email notification (check global toggle + per-agent setting)
         if setting and setting.channel_email and user.email and user.email_notifications:
-            from html import escape
-            from app.utils.email import send_email
 
             html = (
-                f"<h2>{escape(title)}</h2>"
-                f"<p><strong>Task:</strong> {escape(body)}</p>"
-                f"<p><strong>Status:</strong> {escape(run.status)}</p>"
+                f"<h2>{html_escape(title)}</h2>"
+                f"<p><strong>Task:</strong> {html_escape(body)}</p>"
+                f"<p><strong>Status:</strong> {html_escape(run.status)}</p>"
                 f"<p><a href=\"{settings.FRONTEND_URL}/runs/{run.id}\">View run details</a></p>"
             )
             await send_email(user.email, title, html)
@@ -594,7 +592,6 @@ async def _send_webhook_callback(
         import hmac
         import httpx
         from app.tools._ssrf import check_ssrf
-        from app.utils.crypto import decrypt_api_key
         from app.models.webhook_delivery import WebhookDelivery
 
         # SSRF check — resolve DNS and pin IP to prevent DNS rebinding
@@ -906,7 +903,7 @@ def process_due_schedules() -> None:
 
 
 async def _can_schedule_run(
-    db: AsyncSession, schedule, user: User, agent: Agent,
+    db: AsyncSession, schedule: "AgentSchedule", user: User, agent: Agent,
 ) -> bool:
     """Pre-flight checks for scheduled run eligibility."""
     from app.core.llm_router import get_concurrent_limit, get_credit_cost, select_model, get_provider
@@ -1172,7 +1169,7 @@ async def _process_kb_document(doc_id: str) -> None:
         except Exception as exc:
             logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
             doc.status = KBDocumentStatus.ERROR
-            doc.error_message = str(exc)[:500]
+            doc.error_message = sanitize_error(exc, is_byok=False)[:500]
             await db.commit()
 
 
