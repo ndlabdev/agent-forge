@@ -20,16 +20,16 @@ class UsageAlert(Base):
     )
 
     # Low credit alert — fires when balance drops below threshold
-    low_credit_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    low_credit_threshold: Mapped[int] = mapped_column(Integer, default=20)
+    low_credit_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    low_credit_threshold: Mapped[int] = mapped_column(Integer, default=20, server_default="20")
 
     # Monthly budget cap — blocks runs when monthly spending exceeds limit (0 = unlimited)
-    monthly_budget_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
-    monthly_budget_limit: Mapped[int] = mapped_column(Integer, default=0)
+    monthly_budget_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    monthly_budget_limit: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     # Alert channels
-    alert_in_app: Mapped[bool] = mapped_column(Boolean, default=True)
-    alert_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    alert_in_app: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    alert_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     # Cooldown tracking — avoid duplicate alerts
     last_low_credit_alert_at: Mapped[TIMESTAMP | None] = mapped_column(

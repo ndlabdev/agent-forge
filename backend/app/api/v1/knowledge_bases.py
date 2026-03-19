@@ -6,10 +6,11 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
 from sqlalchemy import select, func, and_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent
 from app.core.database import get_db
-from app.core.rate_limit import kb_upload_rate_limit
+from app.core.rate_limit import kb_create_rate_limit, kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
@@ -61,6 +62,7 @@ async def create_kb(
     body: KBCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_create_rate_limit),
 ) -> dict:
     # Check tier limits
     limits = KB_TIER_LIMITS.get(current_user.tier, KB_TIER_LIMITS["free"])
@@ -370,6 +372,7 @@ async def list_documents(
 
     result = await db.execute(
         select(KBDocument)
+        .options(defer(KBDocument.storage_path))
         .where(KBDocument.kb_id == kb_id)
         .order_by(KBDocument.created_at.desc())
         .limit(200)

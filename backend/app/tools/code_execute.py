@@ -1,5 +1,6 @@
 import asyncio
 import os
+import resource
 import signal
 import tempfile
 from typing import Any
@@ -66,7 +67,7 @@ class CodeExecuteTool(Tool):
             )
         finally:
             try:
-                os.unlink(tmp_path)
+                await asyncio.to_thread(os.unlink, tmp_path)
             except OSError:
                 pass
 
@@ -92,8 +93,21 @@ class CodeExecuteTool(Tool):
 
 async def _run_subprocess(cmd: list[str]) -> tuple[str, str, int]:
     """Run a command in a subprocess with proper timeout and cleanup."""
+    def _preexec() -> None:
+        """Set up sandboxed child process with resource limits."""
+        os.setsid()
+        # 256MB memory limit
+        resource.setrlimit(resource.RLIMIT_AS, (256 * 1024 * 1024, 256 * 1024 * 1024))
+        # 15s CPU time limit
+        resource.setrlimit(resource.RLIMIT_CPU, (15, 15))
+        # Max 50 child processes (prevent fork bomb)
+        resource.setrlimit(resource.RLIMIT_NPROC, (50, 50))
+        # 10MB max file write size
+        resource.setrlimit(resource.RLIMIT_FSIZE, (10 * 1024 * 1024, 10 * 1024 * 1024))
+
     proc = await asyncio.create_subprocess_exec(
         *cmd,
+        stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
         cwd="/tmp",
@@ -101,9 +115,9 @@ async def _run_subprocess(cmd: list[str]) -> tuple[str, str, int]:
             "PATH": "/usr/local/bin:/usr/bin:/bin",
             "HOME": "/tmp",
             "LANG": "en_US.UTF-8",
+            "TMPDIR": "/tmp",
         },
-        # Run in new process group so we can kill the entire tree
-        preexec_fn=os.setsid,
+        preexec_fn=_preexec,
     )
 
     try:

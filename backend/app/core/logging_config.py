@@ -48,3 +48,5 @@ def setup_logging() -> None:
     # Quiet noisy third-party loggers
     for name in ("httpx", "httpcore", "uvicorn.access", "chromadb", "celery"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    # Suppress ChromaDB internal telemetry errors (posthog version mismatch)
+    logging.getLogger("chromadb.telemetry").setLevel(logging.CRITICAL)

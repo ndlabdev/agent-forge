@@ -14,6 +14,7 @@ class WebhookDelivery(Base):
     __table_args__ = (
         Index("idx_webhook_deliveries_webhook_created", "webhook_id", "created_at"),
         Index("idx_webhook_deliveries_run", "run_id", postgresql_where=text("run_id IS NOT NULL")),
+        Index("idx_webhook_deliveries_success", "webhook_id", "success"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -26,7 +27,7 @@ class WebhookDelivery(Base):
     event: Mapped[str] = mapped_column(String(50), nullable=False)
     url: Mapped[str] = mapped_column(String(2048), nullable=False)
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    success: Mapped[bool] = mapped_column(default=False)
+    success: Mapped[bool] = mapped_column(default=False, server_default="false")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 

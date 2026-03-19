@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, TIMESTAMP
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, TIMESTAMP, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -14,6 +14,8 @@ class AgentWebhook(Base):
     __table_args__ = (
         Index("idx_webhooks_agent_user", "agent_id", "user_id"),
         Index("idx_webhooks_trigger_token", "trigger_token", unique=True),
+        Index("idx_webhooks_trigger_active", "trigger_token", postgresql_where=text("is_active = true")),
+        Index("idx_webhooks_user_id", "user_id"),
     )
 
     id: Mapped[str] = mapped_column(

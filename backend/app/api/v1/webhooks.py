@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, get_owned_agent
 from app.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import check_rate_limit, webhook_test_rate_limit
+from app.core.rate_limit import check_rate_limit, webhook_regenerate_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
 from app.models.run import Run, RunStatus
@@ -160,6 +160,7 @@ async def regenerate_token(
     agent_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(webhook_regenerate_rate_limit),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
 
@@ -328,9 +329,11 @@ async def list_deliveries(
     if not webhook_id:
         return {"status": "success", "data": [], "meta": {"next_cursor": None, "total": 0}}
 
-    total = (await db.execute(
-        select(func.count()).select_from(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
-    )).scalar() or 0
+    total = None
+    if not cursor:
+        total = (await db.execute(
+            select(func.count()).select_from(WebhookDelivery).where(WebhookDelivery.webhook_id == webhook_id)
+        )).scalar() or 0
 
     query = (
         select(WebhookDelivery)

@@ -1,4 +1,4 @@
-from sqlalchemy import String, Integer, Text, ForeignKey, DECIMAL, TIMESTAMP, Index
+from sqlalchemy import String, Integer, Text, ForeignKey, DECIMAL, TIMESTAMP, Index, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -36,19 +36,20 @@ class Run(Base):
         Index("idx_runs_schedule", "schedule_id", postgresql_where="schedule_id IS NOT NULL"),
         Index("idx_runs_workflow_run", "workflow_run_id", postgresql_where="workflow_run_id IS NOT NULL"),
         Index("idx_runs_model_used", "model_used"),
+        Index("idx_runs_completed_at", "user_id", "completed_at", postgresql_where=text("completed_at IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     agent_id: Mapped[str] = mapped_column(String, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     task: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default=RunStatus.PENDING)
+    status: Mapped[str] = mapped_column(String(20), default=RunStatus.PENDING, server_default="'pending'")
     result: Mapped[str | None] = mapped_column(Text)
     error_message: Mapped[str | None] = mapped_column(Text)
     steps: Mapped[list] = mapped_column(JSONB, default=list)
-    total_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    total_cost: Mapped[float] = mapped_column(DECIMAL(10, 6), default=0)
-    credits_used: Mapped[int] = mapped_column(Integer, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    total_cost: Mapped[float] = mapped_column(DECIMAL(10, 6), default=0, server_default="0")
+    credits_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     model_used: Mapped[str | None] = mapped_column(String(50))
     duration_ms: Mapped[int | None] = mapped_column(Integer)
     timeout_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

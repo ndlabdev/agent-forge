@@ -100,7 +100,7 @@ async def delete_memory(
                 col = client.get_collection(collection_name(agent_id))
                 col.delete(ids=[mem.embedding_id])
             except Exception:
-                logger.warning("Failed to delete embedding %s from ChromaDB", mem.embedding_id)
+                logger.warning("Failed to delete embedding %s from ChromaDB", mem.embedding_id, exc_info=True)
 
         await loop.run_in_executor(None, _delete_from_chroma)
 
@@ -125,7 +125,7 @@ async def clear_all_memories(
             client = get_chroma_client()
             client.delete_collection(collection_name(agent_id))
         except Exception:
-            logger.warning("Failed to delete ChromaDB collection for agent %s", agent_id)
+            logger.warning("Failed to delete ChromaDB collection for agent %s", agent_id, exc_info=True)
 
     await loop.run_in_executor(None, _delete_collection)
 

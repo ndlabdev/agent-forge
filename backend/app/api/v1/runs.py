@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_
+from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
 from app.core.rate_limit import check_rate_limit, run_rate_limit, sandbox_rate_limit
@@ -25,7 +26,7 @@ from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunListResponse, RunResponse, SandboxRunResponse
-from app.schemas.run import RunCreate, RunOut, SandboxRunCreate
+from app.schemas.run import RunCreate, RunListOut, RunOut, SandboxRunCreate
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.utils.activity import record_activity
@@ -460,17 +461,20 @@ async def list_runs(
     counts_result = await db.execute(counts_query)
     counts = {row.status: row.count for row in counts_result.all()}
 
-    # Total count
-    total_query = select(func.count()).select_from(Run).where(base_filter)
-    for f in shared_filters:
-        total_query = total_query.where(f)
+    # Total count — derive from status counts when possible
     if run_status:
+        total_query = select(func.count()).select_from(Run).where(base_filter)
+        for f in shared_filters:
+            total_query = total_query.where(f)
         total_query = total_query.where(Run.status == run_status)
-    total = (await db.execute(total_query)).scalar() or 0
+        total = (await db.execute(total_query)).scalar() or 0
+    else:
+        total = sum(counts.values())
 
-    # Main query
+    # Main query — defer heavy columns not needed for list view
     query = (
         select(Run, Agent.name.label("agent_name"))
+        .options(defer(Run.steps), defer(Run.result))
         .outerjoin(Agent, Run.agent_id == Agent.id)
         .where(base_filter)
         .order_by(Run.created_at.desc(), Run.id.desc())
@@ -501,7 +505,7 @@ async def list_runs(
 
     data = []
     for run, agent_name in items:
-        d = RunOut.model_validate(run).model_dump()
+        d = RunListOut.model_validate(run).model_dump()
         d["agent_name"] = agent_name
         data.append(d)
 
@@ -726,6 +730,7 @@ async def _ws_subscribe_and_forward(
     except TimeoutError:
         await websocket.close(code=1001)
     except Exception:
+        logger.exception("WebSocket subscribe error on channel=%s", channel)
         await websocket.close(code=1011)
 
 
@@ -782,6 +787,15 @@ async def sandbox_ws(
     user_id = await _ws_authenticate(websocket, token)
     if not user_id:
         return
+
+    # Verify user is active
+    async with AsyncSessionFactory() as db:
+        is_active = (await db.execute(
+            select(User.is_active).where(User.id == user_id)
+        )).scalar_one_or_none()
+        if not is_active:
+            await websocket.close(code=4401)
+            return
 
     redis = await get_redis()
     owner = await redis.get(f"sandbox:owner:{sandbox_run_id}")

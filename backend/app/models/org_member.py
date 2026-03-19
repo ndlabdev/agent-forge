@@ -12,6 +12,7 @@ class OrgMember(Base):
         UniqueConstraint("org_id", "user_id", name="uq_org_members_org_user"),
         Index("idx_org_members_user", "user_id"),
         Index("idx_org_members_org", "org_id"),
+        Index("idx_org_members_joined", "org_id", "joined_at"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

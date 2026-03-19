@@ -18,10 +18,12 @@ from app.core.rate_limit import (
     forgot_password_rate_limit,
     login_rate_limit,
     oauth_callback_rate_limit,
+    refresh_rate_limit,
     register_rate_limit,
     resend_verification_rate_limit,
     reset_password_rate_limit,
     set_password_rate_limit,
+    verify_email_rate_limit,
 )
 from app.core.redis_client import (
     get_redis,
@@ -158,6 +160,7 @@ async def refresh(
     body: RefreshRequest = RefreshRequest(),
     cookie_token: str | None = Cookie(default=None, alias="refresh_token"),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(refresh_rate_limit),
 ) -> dict:
     token = cookie_token or body.refresh_token
     if not token:
@@ -212,6 +215,7 @@ async def logout(
 @router.post("/verify-email", summary="Verify email address with token", response_model=MessageResponse)
 async def verify_email(
     body: VerifyEmailRequest,
+    _: None = Depends(verify_email_rate_limit),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     payload = decode_token(body.token)
@@ -413,7 +417,8 @@ async def _oauth_upsert_user(
         if not user.is_verified:
             # Don't auto-link unverified accounts — potential takeover vector
             # Fire verification email in background (don't block error response)
-            asyncio.create_task(_send_verification_email(user))
+            task = asyncio.create_task(_send_verification_email(user))
+            task.add_done_callback(lambda t: t.exception() if not t.cancelled() else None)
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail={

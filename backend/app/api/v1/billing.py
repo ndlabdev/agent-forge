@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user, require_org_owner
 from app.config import get_settings
 from app.core.database import get_db
-from app.core.rate_limit import checkout_rate_limit
+from app.core.rate_limit import checkout_rate_limit, stripe_portal_rate_limit
 from app.models.credit_transaction import CreditTransaction
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
@@ -191,6 +191,7 @@ async def create_subscription(
 @router.post("/portal", summary="Create Stripe customer portal session", response_model=PortalResponse)
 async def create_portal_session(
     current_user: User = Depends(get_current_user),
+    _: None = Depends(stripe_portal_rate_limit),
 ) -> dict:
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(
@@ -388,6 +389,7 @@ async def org_subscribe(
 @router.post("/org/portal", summary="Stripe portal for org", response_model=PortalResponse)
 async def org_portal(
     owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    _: None = Depends(stripe_portal_rate_limit),
 ) -> dict:
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(

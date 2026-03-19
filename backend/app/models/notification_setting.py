@@ -23,13 +23,13 @@ class NotificationSetting(Base):
     )
 
     # Event toggles
-    on_success: Mapped[bool] = mapped_column(Boolean, default=True)
-    on_failure: Mapped[bool] = mapped_column(Boolean, default=True)
-    on_timeout: Mapped[bool] = mapped_column(Boolean, default=True)
+    on_success: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    on_failure: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    on_timeout: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
     # Channel toggles
-    channel_in_app: Mapped[bool] = mapped_column(Boolean, default=True)
-    channel_email: Mapped[bool] = mapped_column(Boolean, default=False)
+    channel_in_app: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    channel_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

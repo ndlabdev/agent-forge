@@ -62,12 +62,12 @@ async def create_api_key(
     }
 
 
-@router.delete("/{key_id}", summary="Delete an API key", response_model=MessageResponse)
+@router.delete("/{key_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an API key")
 async def delete_api_key(
     key_id: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> dict:
+) -> None:
     result = await db.execute(
         select(UserApiKey).where(UserApiKey.id == key_id, UserApiKey.user_id == current_user.id)
     )
@@ -82,8 +82,6 @@ async def delete_api_key(
     await db.delete(api_key)
     await db.commit()
     logger.info("api_key_deleted user=%s key=%s provider=%s", current_user.id, key_id, api_key.provider)
-
-    return {"status": "success", "message": "API key deleted"}
 
 
 @router.patch("/{key_id}/toggle", summary="Toggle API key active status", response_model=ApiKeyResponse)

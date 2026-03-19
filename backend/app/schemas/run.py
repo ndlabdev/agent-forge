@@ -80,3 +80,27 @@ class RunOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class RunListOut(BaseModel):
+    """Lightweight schema for list endpoints — excludes heavy columns."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    task: str
+    status: str
+    error_message: str | None
+    total_tokens: int
+    total_cost: float
+    credits_used: int
+    model_used: str | None
+    duration_ms: int | None
+    timeout_at: datetime | None
+    started_at: datetime | None
+    completed_at: datetime | None
+    schedule_id: str | None = None
+    workflow_run_id: str | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

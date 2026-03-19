@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
-from app.core.rate_limit import check_rate_limit
+from app.core.rate_limit import check_rate_limit, custom_tool_create_rate_limit
 from app.models.custom_tool import CustomTool
 from app.models.user import User
 from app.schemas.custom_tool import (
@@ -77,6 +77,7 @@ async def create_custom_tool(
     body: CustomToolCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(custom_tool_create_rate_limit),
 ) -> dict:
     # Check name doesn't collide with built-in tools
     if body.name in ALL_TOOL_NAMES:
@@ -119,9 +120,6 @@ async def create_custom_tool(
                 detail={"code": "NAME_EXISTS", "message": f"You already have a custom tool named '{body.name}'"},
             )
         # Reactivate soft-deleted tool by removing it first (avoids unique constraint)
-        await db.execute(
-            select(CustomTool).where(CustomTool.id == existing_row.id)
-        )
         deleted_tool = (await db.execute(
             select(CustomTool).where(CustomTool.id == existing_row.id)
         )).scalar_one()
@@ -268,7 +266,7 @@ async def test_custom_tool(
             elif line.startswith("Headers: "):
                 try:
                     headers_dict = json.loads(line[9:])
-                except Exception:
+                except (json.JSONDecodeError, ValueError):
                     pass
 
         body_idx = result.content.find("\nBody:\n")
@@ -287,6 +285,7 @@ async def test_custom_tool(
             ).model_dump(),
         }
     except Exception as exc:
+        from app.core.providers.errors import sanitize_error
         latency_ms = round((time.monotonic() - t0) * 1000)
         return {
             "status": "success",
@@ -296,7 +295,7 @@ async def test_custom_tool(
                 body="",
                 latency_ms=latency_ms,
                 is_error=True,
-                error_message=str(exc)[:500],
+                error_message=sanitize_error(exc, is_byok=False),
             ).model_dump(),
         }
 

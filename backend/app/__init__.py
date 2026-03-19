@@ -93,7 +93,7 @@ def create_app() -> FastAPI:
                     "message": "Request validation failed",
                     "details": [
                         {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
-                        for e in exc.errors()
+                        for e in exc.errors(include_input=False, include_context=False)
                     ],
                 },
             },

@@ -50,7 +50,10 @@ async def _get_redis() -> aioredis.Redis:
     loop_id = id(asyncio.get_running_loop())
     if _redis_conn is None or _redis_bound_loop_id != loop_id:
         if _redis_conn:
-            await _redis_conn.aclose()
+            try:
+                await _redis_conn.aclose()
+            except (RuntimeError, OSError, ConnectionError):
+                pass  # Old connection bound to a closed event loop
         _redis_conn = aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
         _redis_bound_loop_id = loop_id
     return _redis_conn
@@ -132,7 +135,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
         db_models = await get_models(db)
         model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
-        credit_cost = get_credit_cost(model)
+        credit_cost = get_credit_cost(model, db_models=db_models)
         provider = get_provider(model)
 
         # Check for BYOK (Bring Your Own Key) matching the model's provider
@@ -149,7 +152,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             try:
                 user_api_key = decrypt_api_key(byok_key.encrypted_key)
             except Exception:
-                logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id)
+                logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
                 await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
                 await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
                 return
@@ -308,7 +311,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
         except Exception as exc:
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             # Sanitize error — don't leak internal details to user
-            user_message = _sanitize_error(exc, is_byok=bool(user_api_key))
+            user_message = sanitize_error(exc, is_byok=bool(user_api_key))
             run.status = RunStatus.ERROR
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
@@ -379,16 +382,6 @@ def _now_ms() -> int:
     return int(datetime.now(timezone.utc).timestamp() * 1000)
 
 
-def _cleanup_run_files(user_id: str, run_id: str) -> None:
-    """Delete uploaded files after run completes. Non-blocking — never fails the run."""
-    try:
-        from app.utils.storage import delete_run_files
-        delete_run_files(user_id, run_id)
-        logger.info("cleanup_files run=%s", run_id)
-    except Exception:
-        logger.warning("cleanup_files_failed run=%s", run_id, exc_info=True)
-
-
 def _cleanup_specific_files(storage_paths: list[str]) -> None:
     """Delete specific files by their relative storage paths."""
     from app.utils.storage import resolve_path
@@ -401,10 +394,6 @@ def _cleanup_specific_files(storage_paths: list[str]) -> None:
             pass
         except Exception:
             logger.warning("cleanup_file_failed path=%s", rel_path, exc_info=True)
-
-
-# Re-export for backward compatibility
-_sanitize_error = sanitize_error
 
 
 # ── Usage alerts ──────────────────────────────────────────────
@@ -1069,30 +1058,34 @@ async def _cleanup_orphan_uploads() -> None:
         logger.debug("Skipping cleanup_orphan_uploads — another instance holds the lock")
         return
 
-    upload_dir = settings.UPLOAD_DIR
-    if not os.path.exists(upload_dir):
-        return
+    def _do_cleanup() -> int:
+        upload_dir = settings.UPLOAD_DIR
+        if not os.path.exists(upload_dir):
+            return 0
 
-    cutoff = time.time() - 3600  # 1 hour
-    cleaned = 0
+        cutoff = time.time() - 3600  # 1 hour
+        cleaned = 0
 
-    for user_dir in os.scandir(upload_dir):
-        if not user_dir.is_dir():
-            continue
-        for run_dir in os.scandir(user_dir.path):
-            if not run_dir.is_dir():
+        for user_dir in os.scandir(upload_dir):
+            if not user_dir.is_dir():
                 continue
-            # Skip KB document storage — these are long-lived
-            if run_dir.name == "kb":
-                continue
-            if run_dir.stat().st_mtime < cutoff:
-                shutil.rmtree(run_dir.path, ignore_errors=True)
-                cleaned += 1
-        # Remove empty user dirs
-        try:
-            os.rmdir(user_dir.path)
-        except OSError:
-            pass
+            for run_dir in os.scandir(user_dir.path):
+                if not run_dir.is_dir():
+                    continue
+                # Skip KB document storage — these are long-lived
+                if run_dir.name == "kb":
+                    continue
+                if run_dir.stat().st_mtime < cutoff:
+                    shutil.rmtree(run_dir.path, ignore_errors=True)
+                    cleaned += 1
+            # Remove empty user dirs
+            try:
+                os.rmdir(user_dir.path)
+            except OSError:
+                pass
+        return cleaned
+
+    cleaned = await asyncio.to_thread(_do_cleanup)
 
     if cleaned:
         logger.info("cleanup_orphan_uploads removed=%d", cleaned)
@@ -1252,9 +1245,9 @@ async def _send_email_digests() -> None:
                     runs_result = await db.execute(
                         select(Run).where(
                             Run.user_id == user.id,
-                            Run.updated_at >= since,
+                            Run.completed_at >= since,
                             Run.status.in_(RunStatus.TERMINAL),
-                        ).order_by(Run.updated_at.desc()).limit(50)
+                        ).order_by(Run.completed_at.desc()).limit(50)
                     )
                     runs = runs_result.scalars().all()
 

@@ -22,6 +22,6 @@ class UserApiKey(Base):
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     encrypted_key: Mapped[str] = mapped_column(String, nullable=False)
     key_hint: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     last_used_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

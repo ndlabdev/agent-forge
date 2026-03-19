@@ -23,7 +23,7 @@ from app.schemas.api_key import ApiKeyOut
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
-from app.schemas.run import RunOut, SandboxRunOut
+from app.schemas.run import RunListOut, RunOut, SandboxRunOut
 from app.schemas.schedule import ScheduleOut
 from app.schemas.user import UserOut
 from app.schemas.webhook import WebhookOut
@@ -195,7 +195,7 @@ class RunListMeta(BaseModel):
 
 
 class RunListResponse(SuccessResponse):
-    data: list[RunOut]
+    data: list[RunListOut]
     meta: RunListMeta
 
 

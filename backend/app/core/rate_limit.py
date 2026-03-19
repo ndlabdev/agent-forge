@@ -99,9 +99,10 @@ async def invite_rate_limit(
     await check_rate_limit(f"rl:org_invite:{current_user.id}", limit=10, window_seconds=3600)
 
 
-async def accept_invitation_rate_limit(request: Request) -> None:
-    ip = _get_client_ip(request)
-    await check_rate_limit(f"rl:invite_accept:{ip}", limit=10, window_seconds=900)
+async def accept_invitation_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:invite_accept:{current_user.id}", limit=10, window_seconds=900)
 
 
 async def test_email_rate_limit(
@@ -172,3 +173,37 @@ async def _check_api_key_rate_limit(request: Request) -> None:
 async def api_key_rate_limit(request: Request) -> None:
     """Dependency version of API key rate limiter for standalone use."""
     await _check_api_key_rate_limit(request)
+
+
+async def refresh_rate_limit(request: Request) -> None:
+    ip = _get_client_ip(request)
+    await check_rate_limit(f"rl:refresh:{ip}", limit=10, window_seconds=900)
+
+
+async def verify_email_rate_limit(request: Request) -> None:
+    ip = _get_client_ip(request)
+    await check_rate_limit(f"rl:verify_email:{ip}", limit=5, window_seconds=900)
+
+
+async def custom_tool_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:custom_tool_create:{current_user.id}", limit=10, window_seconds=3600)
+
+
+async def kb_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:kb_create:{current_user.id}", limit=10, window_seconds=3600)
+
+
+async def stripe_portal_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:portal:{current_user.id}", limit=5, window_seconds=300)
+
+
+async def webhook_regenerate_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:webhook_regen:{current_user.id}", limit=5, window_seconds=3600)
