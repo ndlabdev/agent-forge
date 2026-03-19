@@ -38,6 +38,11 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/custom-tools',
   onSelect: () => { open.value = false }
 }, {
+  label: 'MCP Servers',
+  icon: 'i-lucide-server',
+  to: '/mcp-servers',
+  onSelect: () => { open.value = false }
+}, {
   label: 'Marketplace',
   icon: 'i-lucide-store',
   to: '/marketplace',

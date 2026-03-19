@@ -133,5 +133,10 @@ export const queryKeys = {
     detail: (id: string) => ['workflows', id] as const,
     runs: (workflowId: string) => ['workflows', workflowId, 'runs'] as const,
     runDetail: (id: string) => ['workflow-runs', id] as const
+  },
+  mcpServers: {
+    all: ['mcp-servers'] as const,
+    filtered: (filters: object) => ['mcp-servers', filters] as const,
+    detail: (id: string) => ['mcp-servers', id] as const
   }
 }

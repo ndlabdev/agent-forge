@@ -13,5 +13,7 @@ class ToolOut(BaseModel):
     input_schema: dict[str, Any]
     category: str
     is_custom: bool = False
+    is_mcp: bool = False
+    mcp_server_name: str | None = None
 
     model_config = {"from_attributes": True}

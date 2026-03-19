@@ -108,13 +108,18 @@ async def _load_tool_metadata() -> dict[str, dict]:
 
 
 async def get_active_tool_names(user_id: str | None = None) -> set[str]:
-    """Return names of all active tools from DB, optionally including user's custom tools."""
+    """Return names of all active tools from DB, optionally including user's custom/MCP tools."""
     metadata = await _load_tool_metadata()
     names = {name for name in _FACTORIES if name in metadata}
 
     if user_id:
-        custom_names = await _get_custom_tool_names(user_id)
+        active_org_id = await _get_user_org_id(user_id)
+        custom_names, mcp_names = await asyncio.gather(
+            _get_custom_tool_names(user_id, active_org_id),
+            _get_mcp_tool_names(user_id, active_org_id),
+        )
         names.update(custom_names)
+        names.update(mcp_names)
 
     return names
 
@@ -132,7 +137,7 @@ async def _get_user_org_id(user_id: str) -> str | None:
         return result.scalar_one_or_none()
 
 
-async def _get_custom_tool_names(user_id: str) -> set[str]:
+async def _get_custom_tool_names(user_id: str, active_org_id: str | None = None) -> set[str]:
     """Return names of active custom tools for a user (personal + org)."""
     try:
         from app.core.database import AsyncSessionFactory
@@ -140,7 +145,8 @@ async def _get_custom_tool_names(user_id: str) -> set[str]:
         from app.utils.query_helpers import custom_tool_visibility_filter
         from sqlalchemy import select
 
-        active_org_id = await _get_user_org_id(user_id)
+        if active_org_id is None:
+            active_org_id = await _get_user_org_id(user_id)
         tool_filter = custom_tool_visibility_filter(
             CustomToolModel, user_id=user_id, org_id=active_org_id,
         )
@@ -155,7 +161,7 @@ async def _get_custom_tool_names(user_id: str) -> set[str]:
         return set()
 
 
-async def _load_custom_tools(user_id: str, names: list[str]) -> list[Tool]:
+async def _load_custom_tools(user_id: str, names: list[str], active_org_id: str | None = None) -> list[Tool]:
     """Load custom tool executors from DB for the given names."""
     if not names:
         return []
@@ -167,7 +173,8 @@ async def _load_custom_tools(user_id: str, names: list[str]) -> list[Tool]:
         from app.utils.query_helpers import custom_tool_visibility_filter
         from sqlalchemy import select
 
-        active_org_id = await _get_user_org_id(user_id)
+        if active_org_id is None:
+            active_org_id = await _get_user_org_id(user_id)
         tool_filter = custom_tool_visibility_filter(
             CustomToolModel, user_id=user_id, org_id=active_org_id,
         )
@@ -187,14 +194,108 @@ async def _load_custom_tools(user_id: str, names: list[str]) -> list[Tool]:
         return []
 
 
+async def _get_mcp_tool_names(user_id: str, active_org_id: str | None = None) -> set[str]:
+    """Return names of enabled MCP tools for a user (personal + org servers).
+
+    MCP tool names are formatted as: mcp_{server_name}_{tool_name}
+    """
+    try:
+        from app.core.database import AsyncSessionFactory
+        from app.models.mcp_server import McpServer, McpServerTool
+        from sqlalchemy import and_, or_, select
+
+        if active_org_id is None:
+            active_org_id = await _get_user_org_id(user_id)
+        conditions = [and_(McpServer.user_id == user_id, McpServer.is_active.is_(True))]
+        if active_org_id:
+            conditions.append(and_(McpServer.org_id == active_org_id, McpServer.is_active.is_(True)))
+
+        async with AsyncSessionFactory() as session:
+            result = await session.execute(
+                select(McpServer.name, McpServerTool.name)
+                .join(McpServerTool, McpServerTool.server_id == McpServer.id)
+                .where(or_(*conditions), McpServerTool.is_enabled.is_(True))
+                .limit(200)
+            )
+            return {f"mcp_{row[0]}_{row[1]}" for row in result.all()}
+    except Exception:
+        logger.warning("Failed to load MCP tool names for user=%s", user_id, exc_info=True)
+        return set()
+
+
+async def _load_mcp_tools(user_id: str, names: list[str], active_org_id: str | None = None) -> list[Tool]:
+    """Load MCP tool executors from DB for the given tool names."""
+    if not names:
+        return []
+
+    try:
+        import json as _json
+        from app.core.database import AsyncSessionFactory
+        from app.models.mcp_server import McpServer, McpServerTool
+        from app.tools.mcp_tool_executor import McpToolExecutor
+        from app.utils.crypto import decrypt_api_key
+        from sqlalchemy import and_, or_, select
+
+        if active_org_id is None:
+            active_org_id = await _get_user_org_id(user_id)
+        conditions = [and_(McpServer.user_id == user_id, McpServer.is_active.is_(True))]
+        if active_org_id:
+            conditions.append(and_(McpServer.org_id == active_org_id, McpServer.is_active.is_(True)))
+
+        async with AsyncSessionFactory() as session:
+            result = await session.execute(
+                select(McpServer, McpServerTool)
+                .join(McpServerTool, McpServerTool.server_id == McpServer.id)
+                .where(or_(*conditions), McpServerTool.is_enabled.is_(True))
+                .limit(200)
+            )
+            rows = result.all()
+
+        tools: list[Tool] = []
+        requested = set(names)
+
+        for server, tool_row in rows:
+            tool_name = f"mcp_{server.name}_{tool_row.name}"
+            if tool_name not in requested:
+                continue
+
+            # Build auth headers
+            auth_headers = dict(server.headers or {})
+            if server.auth_config_encrypted and server.auth_type and server.auth_type != "none":
+                try:
+                    # decrypt_api_key uses PBKDF2 key derivation — CPU-bound
+                    decrypted = await asyncio.to_thread(decrypt_api_key, server.auth_config_encrypted)
+                    auth_config = _json.loads(decrypted)
+                    if server.auth_type == "bearer":
+                        token = auth_config.get("token", "")
+                        if token:
+                            auth_headers["Authorization"] = f"Bearer {token}"
+                    elif server.auth_type == "api_key":
+                        header_name = auth_config.get("header_name", "X-API-Key")
+                        key_value = auth_config.get("key", "")
+                        if key_value:
+                            auth_headers[header_name] = key_value
+                except Exception:
+                    logger.warning("Failed to decrypt auth_config for mcp_server=%s", server.id, exc_info=True)
+
+            tools.append(McpToolExecutor.from_db(server, tool_row, auth_headers))
+
+        return tools
+    except Exception:
+        logger.warning("Failed to load MCP tools for user=%s", user_id, exc_info=True)
+        return []
+
+
 async def get_tools_async(names: list[str], user_id: str | None = None) -> list[Tool]:
     """Return fresh Tool instances with DB metadata overrides for active tools.
 
-    If user_id is provided, also loads custom tools for names not found in built-in factories.
+    If user_id is provided, also loads custom tools and MCP tools for names
+    not found in built-in factories.
     """
     metadata = await _load_tool_metadata()
     tools = []
     custom_names = []
+    mcp_names = []
 
     for name in names:
         if name in _FACTORIES:
@@ -213,14 +314,23 @@ async def get_tools_async(names: list[str], user_id: str | None = None) -> list[
                 tool.input_schema = meta["input_schema"]
 
             tools.append(tool)
+        elif name.startswith("mcp_"):
+            mcp_names.append(name)
         else:
             # Not a built-in tool — could be a custom tool
             custom_names.append(name)
 
-    # Load custom tools if user_id provided
-    if user_id and custom_names:
-        custom_tools = await _load_custom_tools(user_id, custom_names)
-        tools.extend(custom_tools)
+    # Load custom + MCP tools concurrently if user_id provided
+    if user_id and (custom_names or mcp_names):
+        active_org_id = await _get_user_org_id(user_id)
+        load_tasks = []
+        if custom_names:
+            load_tasks.append(_load_custom_tools(user_id, custom_names, active_org_id))
+        if mcp_names:
+            load_tasks.append(_load_mcp_tools(user_id, mcp_names, active_org_id))
+        results = await asyncio.gather(*load_tasks)
+        for result in results:
+            tools.extend(result)
 
     return tools
 

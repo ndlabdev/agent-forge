@@ -1,0 +1,61 @@
+export interface McpServerOut {
+  id: string
+  user_id: string
+  org_id: string | null
+  name: string
+  url: string
+  transport: string
+  auth_type: string | null
+  has_auth: boolean
+  is_active: boolean
+  last_discovered_at: string | null
+  last_error?: string | null
+  tool_count: number
+  created_at: string
+  updated_at: string
+  tools?: McpServerToolOut[]
+}
+
+export interface McpServerCreate {
+  name: string
+  url: string
+  transport: string
+  auth_type: string | null
+  auth_config: Record<string, string> | null
+  headers: Record<string, string>
+  org_server: boolean
+}
+
+export interface McpServerUpdate {
+  name?: string
+  url?: string
+  transport?: string
+  auth_type?: string | null
+  auth_config?: Record<string, string> | null
+  headers?: Record<string, string>
+}
+
+export interface McpServerToolOut {
+  id: string
+  server_id: string
+  name: string
+  description: string | null
+  input_schema: Record<string, unknown>
+  is_enabled: boolean
+  created_at: string
+}
+
+export interface McpDiscoverResponse {
+  tools_found: number
+  tools_added: number
+  tools_removed: number
+  errors: string[]
+}
+
+export interface McpTestResponse {
+  connected: boolean
+  capabilities?: Record<string, unknown>
+  tools_count?: number
+  tool_names?: string[]
+  error?: string
+}
