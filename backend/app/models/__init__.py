@@ -29,6 +29,7 @@ from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.usage_alert import UsageAlert
 from app.models.org_activity import OrgActivity
 from app.models.platform_api_key import PlatformApiKey
+from app.models.alert_rule import AlertRule, AlertEvent
 
 __all__ = [
     "User",
@@ -63,4 +64,6 @@ __all__ = [
     "UsageAlert",
     "OrgActivity",
     "PlatformApiKey",
+    "AlertRule",
+    "AlertEvent",
 ]

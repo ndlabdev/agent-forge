@@ -48,6 +48,10 @@ celery_app.conf.update(
             "task": "cleanup_orphan_uploads",
             "schedule": 3600.0,
         },
+        "evaluate-alert-rules": {
+            "task": "evaluate_alert_rules",
+            "schedule": 120.0,
+        },
     },
 )
 

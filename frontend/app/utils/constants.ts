@@ -357,6 +357,45 @@ export function getOperatorLabel(op: string): string {
 }
 
 // File upload constraints — synced with backend: app/config.py UPLOAD_*
+// ── Alert constants ─────────────────────────────────────────
+export const ALERT_METRIC_LABELS: Record<string, string> = {
+  error_rate: 'Error Rate',
+  consecutive_failures: 'Consecutive Failures',
+  cost_per_day: 'Daily Cost',
+  avg_duration: 'Avg Duration',
+  run_count: 'Run Count'
+}
+
+export const ALERT_OPERATOR_LABELS: Record<string, string> = {
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<='
+}
+
+export const ALERT_METRIC_OPTIONS = [
+  { label: 'Error Rate (%)', value: 'error_rate' },
+  { label: 'Consecutive Failures', value: 'consecutive_failures' },
+  { label: 'Daily Cost ($)', value: 'cost_per_day' },
+  { label: 'Avg Duration (ms)', value: 'avg_duration' },
+  { label: 'Run Count', value: 'run_count' }
+]
+
+export const ALERT_OPERATOR_OPTIONS = [
+  { label: '> Greater than', value: 'gt' },
+  { label: '>= Greater or equal', value: 'gte' },
+  { label: '< Less than', value: 'lt' },
+  { label: '<= Less or equal', value: 'lte' }
+]
+
+export const ALERT_METRIC_ICONS: Record<string, string> = {
+  error_rate: 'i-lucide-alert-triangle',
+  consecutive_failures: 'i-lucide-x-circle',
+  cost_per_day: 'i-lucide-dollar-sign',
+  avg_duration: 'i-lucide-timer',
+  run_count: 'i-lucide-activity'
+}
+
 export const UPLOAD_MAX_FILES = 5
 export const UPLOAD_MAX_FILE_SIZE_MB = 10
 export const UPLOAD_ALLOWED_TYPES = [

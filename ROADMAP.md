@@ -1,57 +1,118 @@
-# AgentForge Feature Roadmap
+# AgentForge — Feature Roadmap
 
-## Priority Order
+> Last updated: 2026-03-19
 
-### P1 — Agent Scheduling
-- Chạy agent theo lịch (cron expression)
-- Backend: Celery Beat hoặc APScheduler, bảng `schedules` lưu cron + agent_id
-- Frontend: UI chọn tần suất (mỗi giờ, mỗi ngày, tuỳ chỉnh cron)
-- Cần: pause/resume, execution history, timezone support
-- **Status**: Not started
+## Completed Features
 
-### P2 — Notifications
-- Gửi thông báo khi run hoàn thành hoặc lỗi
-- Channels: Email (đã có Resend), Webhook callback, In-app
-- Backend: bảng `notification_settings` per agent, trigger sau khi run kết thúc
-- Frontend: UI cấu hình notification per agent
-- **Status**: Not started
+- [x] Agent CRUD, versioning, export/import, cloning, templates
+- [x] Agent execution with WebSocket streaming & sandbox
+- [x] Multi-step workflows with conditional branching
+- [x] Cron-based agent & workflow scheduling (timezone-aware)
+- [x] Knowledge base with document upload & RAG retrieval
+- [x] Built-in tools (17+): web search, code execute, email, HTTP, scrape, etc.
+- [x] Custom Tools — user-defined HTTP API tools with test UI
+- [x] MCP Server Integration — connect to external MCP-compatible tool servers
+- [x] Stripe billing, credits, subscriptions (personal + org)
+- [x] Analytics dashboard — cost, tokens, errors, model comparison
+- [x] Marketplace — browse, clone, review/rate public agents
+- [x] Organizations — teams, invites, activity feed, agent assignments
+- [x] Auth — email/password, OAuth (Google/GitHub), 2FA/TOTP, backup codes
+- [x] Admin panel — users, agents, orgs, billing, tools, models, runs, audit logs
+- [x] Platform API Keys with scopes + developer docs page
+- [x] Webhooks with signed callbacks
+- [x] BYOK (Bring Your Own Key) for LLM providers
+- [x] Notifications — in-app + email digests
+- [x] Run management — export (MD/JSON), compare, file attachments
 
-### P3 — Webhooks
-- Trigger agent chạy qua HTTP POST endpoint
-- Mỗi agent có webhook URL + secret token để verify
-- Backend: bảng `webhooks`, endpoint `/webhooks/:token/trigger`
-- Response trả về run_id, user poll hoặc dùng callback URL nhận kết quả
-- **Status**: Not started
+---
 
-### P4 — Run Export
-- Download kết quả run dạng Markdown, JSON, PDF
-- Backend: endpoint `/runs/:id/export?format=md|json|pdf`
-- PDF: dùng WeasyPrint hoặc markdown → HTML → PDF
-- Frontend: nút Download trên run detail page
-- **Status**: Not started
+## Planned Features
 
-### P5 — Agent Templates
-- Templates có sẵn: SEO Writer, Code Reviewer, Data Analyst, Email Assistant...
-- Backend: bảng `agent_templates` (seeded), endpoint clone template → agent
-- Frontend: template gallery khi tạo agent mới, "Start from template"
-- **Status**: Not started
+### Priority 1 — High Impact
 
-### P6 — Multi-Agent Workflows
-- Chain nhiều agent: output agent A → input agent B
-- Backend: bảng `workflows` + `workflow_steps`, engine chạy tuần tự/parallel
-- Frontend: visual workflow builder (drag & drop)
-- Phức tạp, cần scheduling + notifications ổn trước
-- **Status**: Not started
+#### 1.1 Conversation Mode (Multi-turn Chat)
 
-### P7 — Agent Versioning
-- Lưu lịch sử thay đổi config agent (system prompt, tools, model)
-- Backend: bảng `agent_versions`, tự tạo version mỗi lần update
-- Frontend: version history, diff view, rollback button
-- **Status**: Not started
+- **Status:** Not started
+- **Why:** Currently agents only support single task → result. Users can't have ongoing dialogues.
+- **Scope:**
+  - [ ] DB: `conversations` table (session_id, agent_id, user_id, title, created_at)
+  - [ ] DB: `conversation_messages` table (role, content, tool_calls, tokens, cost)
+  - [ ] API: `POST /conversations` — create session for an agent
+  - [ ] API: `POST /conversations/:id/messages` — send message, get streamed response
+  - [ ] API: `GET /conversations` — list sessions with last message preview
+  - [ ] API: `GET /conversations/:id` — get full message history
+  - [ ] API: `DELETE /conversations/:id` — delete session
+  - [ ] Engine: context window management (summarize/compress when too long)
+  - [ ] Engine: tool use within conversation turns
+  - [ ] Frontend: chat UI with message bubbles + streaming
+  - [ ] Frontend: conversation list sidebar
+  - [ ] Frontend: inline tool call display within chat
+  - [ ] Frontend: start new conversation from agent detail page
+  - [ ] WebSocket: real-time message streaming in chat mode
 
-### P8 — Team/Organization
-- Mời members vào org, shared agents, role-based access (owner/editor/viewer)
-- Backend: bảng `organizations`, `org_members`, `org_agents`
-- Redesign permission system, billing per org
-- Phức tạp nhất, cần khi có nhiều user
-- **Status**: Not started
+#### 1.2 Agent-to-Agent Collaboration
+
+- **Status:** Not started
+- **Why:** Complex tasks often need multiple specialists (researcher + writer + reviewer).
+- **Scope:**
+  - [ ] DB: multi-agent run model (parent run + child runs with `parent_run_id`)
+  - [ ] Engine: agent delegation tool — coordinator calls other agents as tools
+  - [ ] Engine: shared context between collaborating agents
+  - [ ] Engine: collaboration patterns (sequential, parallel, debate)
+  - [ ] API: create multi-agent run, get run tree
+  - [ ] Frontend: multi-agent run visualization (tree/graph of agent interactions)
+  - [ ] Frontend: collaboration config UI on agent detail
+
+---
+
+### Priority 2 — Nice to Have
+
+#### 2.1 Prompt A/B Testing
+
+- **Status:** Not started
+- **Why:** Users can't objectively compare which system prompt or model works best.
+- **Scope:**
+  - [ ] DB: `ab_tests` table (config, variants, status)
+  - [ ] DB: `ab_test_runs` table (variant_id, run_id, scores)
+  - [ ] API: create test, run variants, get comparison results
+  - [ ] Engine: auto-score variants (cost, tokens, latency, output length)
+  - [ ] Frontend: A/B test creation wizard (select agent, define variants)
+  - [ ] Frontend: side-by-side result comparison view
+  - [ ] Frontend: metrics dashboard for test results
+
+#### 2.2 Multi-modal Input
+
+- **Status:** Not started
+- **Why:** Modern LLMs support vision/audio but agents only accept text + file attachments.
+- **Scope:**
+  - [ ] Engine: image input support (base64 / URL) for vision-capable models
+  - [ ] Engine: audio transcription preprocessing (Whisper API)
+  - [ ] Engine: model capability detection (auto-check vision support)
+  - [ ] Frontend: image paste/drag-drop in run input
+  - [ ] Frontend: audio recording/upload component
+  - [ ] Frontend: multi-modal content preview in run history
+
+#### 2.3 Agent Monitoring & Alerts
+
+- **Status:** Done
+- **Why:** Users have no proactive notification when agents degrade (high fail rate, cost spikes).
+- **Scope:**
+  - [x] DB: `alert_rules` + `alert_events` tables with FK indexes
+  - [x] Celery beat: periodic alert evaluation task (2-min interval, Redis distributed lock)
+  - [x] Alert channels: in-app notification, email
+  - [ ] Anomaly detection: compare against rolling averages
+  - [x] Frontend: alert rules CRUD with validation (UForm + Valibot)
+  - [x] Frontend: alert history with deferred loading
+  - [x] Frontend: stats dashboard (active rules, total rules, 24h events)
+
+---
+
+### Priority 3 — Future Ideas
+
+| Feature | Description |
+|---|---|
+| **Marketplace Monetization** | Agent creators charge credits for usage. Revenue sharing model. |
+| **Plugin System** | Community-built plugins for new tools, UI widgets, integrations. |
+| **Agent Fine-tuning** | Collect successful runs as training data. Fine-tune models on best outputs. |
+| **Mobile App** | Native app for monitoring agents, viewing runs, triggering quick tasks. |
+| **Embeddable Chat Widget** | Drop-in widget for websites — connect to an AgentForge agent. |
