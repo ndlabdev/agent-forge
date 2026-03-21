@@ -139,6 +139,14 @@ export const queryKeys = {
     filtered: (filters: object) => ['mcp-servers', filters] as const,
     detail: (id: string) => ['mcp-servers', id] as const
   },
+  fineTune: {
+    datasets: (agentId: string) => ['fine-tune', 'datasets', agentId] as const,
+    datasetDetail: (agentId: string, datasetId: string) => ['fine-tune', 'datasets', agentId, datasetId] as const,
+    datasetRuns: (agentId: string, datasetId: string) => ['fine-tune', 'datasets', agentId, datasetId, 'runs'] as const,
+    ratedRuns: (agentId: string) => ['fine-tune', 'rated-runs', agentId] as const,
+    jobs: (agentId: string) => ['fine-tune', 'jobs', agentId] as const,
+    jobDetail: (agentId: string, jobId: string) => ['fine-tune', 'jobs', agentId, jobId] as const
+  },
   alerts: {
     all: ['alerts'] as const,
     rules: ['alerts', 'rules'] as const,

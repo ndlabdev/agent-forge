@@ -29,6 +29,13 @@ export interface AdminStatItem {
   suffix?: string
 }
 
+// ── Select ─────────────────────────────────────────────────
+
+export interface SelectOption {
+  label: string
+  value: string
+}
+
 // ── Filter ──────────────────────────────────────────────────
 
 export interface StatusOption {

@@ -15,7 +15,7 @@ from sqlalchemy import func, select, and_, or_
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
-from app.core.rate_limit import check_rate_limit, run_rate_limit, sandbox_rate_limit
+from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit, sandbox_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.core.providers.errors import sanitize_error
@@ -26,7 +26,7 @@ from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunListResponse, RunResponse, SandboxRunResponse
-from app.schemas.run import RunCreate, RunListOut, RunOut, SandboxRunCreate
+from app.schemas.run import RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.utils.activity import record_activity
@@ -409,13 +409,13 @@ async def sandbox_remaining(
 
 @runs_router.get("", summary="List runs with cursor pagination", response_model=RunListResponse)
 async def list_runs(
-    cursor: str | None = Query(default=None),
+    cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=20, ge=1, le=100),
-    agent_id: str | None = Query(default=None),
-    run_status: str | None = Query(default=None, alias="status", description="Filter by status: pending, running, success, error, timeout"),
-    model: str | None = Query(default=None),
-    date_from: str | None = Query(default=None),
-    date_to: str | None = Query(default=None),
+    agent_id: str | None = Query(default=None, max_length=50),
+    run_status: str | None = Query(default=None, alias="status", max_length=20, description="Filter by status: pending, running, success, error, timeout"),
+    model: str | None = Query(default=None, max_length=100),
+    date_from: str | None = Query(default=None, max_length=30),
+    date_to: str | None = Query(default=None, max_length=30),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -538,6 +538,39 @@ async def get_run(
             detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
         )
     run, agent_name = row
+    return _run_response(run, agent_name)
+
+
+@runs_router.patch("/{run_id}/rating", summary="Rate a run (thumbs up/down)", response_model=RunResponse)
+async def update_run_rating(
+    run_id: str,
+    body: RunRatingUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rating_rate_limit),
+) -> dict:
+    result = await db.execute(
+        select(Run, Agent.name.label("agent_name"))
+        .outerjoin(Agent, Run.agent_id == Agent.id)
+        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+    run, agent_name = row
+
+    if run.status not in RunStatus.TERMINAL:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "RUN_NOT_COMPLETE", "message": "Can only rate completed runs"},
+        )
+
+    run.rating = body.rating
+    await db.commit()
+    await db.refresh(run)
     return _run_response(run, agent_name)
 
 

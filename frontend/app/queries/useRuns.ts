@@ -1,7 +1,7 @@
 import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
-import { queryKeys } from '~/queries/keys'
 import { keepPreviousData } from '@tanstack/vue-query'
+import { queryKeys } from '~/queries/keys'
 
 function resolveDatePreset(preset?: string) {
   if (!preset) return { from: undefined, to: undefined }
@@ -50,6 +50,7 @@ export function useRunQuery(id: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.runs.detail(toValue(id))),
     queryFn: () => api<ApiResponse<RunOut>>(`/runs/${toValue(id)}`),
+    staleTime: 60_000,
     refetchInterval: (query) => {
       const run = query.state.data?.data
       if (!run) return false
@@ -87,13 +88,35 @@ export function useExportRun() {
   return { exportRun }
 }
 
+export function useUpdateRatingMutation(agentId?: MaybeRefOrGetter<string | undefined>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { runId: string, rating: number | null }) =>
+      api<ApiResponse<RunOut>>(`/runs/${params.runId}/rating`, {
+        method: 'PATCH',
+        body: { rating: params.rating }
+      }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.runs.detail(variables.runId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+      // Rating changes affect fine-tune rated runs lists
+      const aid = agentId ? toValue(agentId) : undefined
+      if (aid) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.fineTune.ratedRuns(aid) })
+      }
+    }
+  })
+}
+
 export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api, ensureToken } = useApi()
   const queryClient = useQueryClient()
   const config = useRuntimeConfig()
 
   return useMutation({
-    mutationFn: async ({ task, files }: { task: string; files?: File[] }) => {
+    mutationFn: async ({ task, files }: { task: string, files?: File[] }) => {
       if (files?.length) {
         const formData = new FormData()
         formData.append('task', task)
@@ -108,20 +131,20 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
             baseURL: config.public.apiBase,
             method: 'POST',
             body: formData,
-            headers: { Authorization: `Bearer ${token}` },
-          },
+            headers: { Authorization: `Bearer ${token}` }
+          }
         )
       }
 
       return api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
         method: 'POST',
-        body: { task },
+        body: { task }
       })
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
-    },
+    }
   })
 }
 
@@ -130,14 +153,14 @@ export function useStartSandboxMutation(agentId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (body: { task: string; system_prompt_override?: string; tools_override?: string[] }) =>
+    mutationFn: (body: { task: string, system_prompt_override?: string, tools_override?: string[] }) =>
       api<ApiResponse<SandboxRunOut>>(`/agents/${toValue(agentId)}/sandbox`, {
         method: 'POST',
-        body,
+        body
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.sandbox.remaining(toValue(agentId)) })
-    },
+    }
   })
 }
 
@@ -147,6 +170,6 @@ export function useSandboxRemainingQuery(agentId: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.sandbox.remaining(toValue(agentId))),
     queryFn: () => api<ApiResponse<SandboxRemaining>>(`/agents/${toValue(agentId)}/sandbox/remaining`),
-    staleTime: 30_000,
+    staleTime: 30_000
   })
 }

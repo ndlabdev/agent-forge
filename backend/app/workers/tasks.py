@@ -8,7 +8,7 @@ from html import escape as html_escape
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import case, select, update
+from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
@@ -1596,3 +1596,266 @@ def _build_alert_message(metric: str, value: float, operator: str, threshold: fl
         thr_str = f"{threshold:.0f}"
 
     return f"{metric_label} for {agent_label} is {val_str} ({op_label} {thr_str} threshold)"
+
+
+# ── Fine-tuning tasks ────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="start_fine_tune",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def start_fine_tune_task(self, job_id: str) -> None:
+    """Upload training JSONL and create OpenAI fine-tune job."""
+    asyncio.run(_start_fine_tune(job_id))
+
+
+async def _start_fine_tune(job_id: str) -> None:
+    from app.models.fine_tune import FineTuneDatasetRun, FineTuneJob, FineTuneStatus
+    from app.utils.fine_tune_data import runs_to_jsonl
+    import io
+    import openai
+
+    async with _get_session_factory()() as db:
+        result = await db.execute(
+            select(FineTuneJob, Agent, User)
+            .outerjoin(Agent, FineTuneJob.agent_id == Agent.id)
+            .outerjoin(User, FineTuneJob.user_id == User.id)
+            .where(FineTuneJob.id == job_id)
+        )
+        row = result.one_or_none()
+        if not row:
+            return
+        job, agent, user = row
+
+        if not agent or not user:
+            job.status = FineTuneStatus.FAILED
+            job.error_message = "Agent or user not found"
+            await db.commit()
+            return
+
+        # Get BYOK key
+        byok_result = await db.execute(
+            select(UserApiKey).where(
+                UserApiKey.user_id == user.id,
+                UserApiKey.provider == "openai",
+                UserApiKey.is_active == True,  # noqa: E712
+            ).limit(1)
+        )
+        byok_key = byok_result.scalar_one_or_none()
+        if not byok_key:
+            job.status = FineTuneStatus.FAILED
+            job.error_message = "No active OpenAI API key found"
+            await db.commit()
+            return
+
+        try:
+            api_key = decrypt_api_key(byok_key.encrypted_key)
+        except Exception:
+            logger.warning("fine_tune_decrypt_error job=%s", job_id, exc_info=True)
+            job.status = FineTuneStatus.FAILED
+            job.error_message = "Failed to decrypt API key"
+            await db.commit()
+            return
+
+        # Mark as validating
+        job.status = FineTuneStatus.VALIDATING
+        await db.commit()
+
+        try:
+            # Fetch dataset runs in a single JOIN query (avoids N+1 / two-query pattern)
+            runs_result = await db.execute(
+                select(Run.id, Run.task, Run.result, Run.steps)
+                .join(FineTuneDatasetRun, FineTuneDatasetRun.run_id == Run.id)
+                .where(
+                    FineTuneDatasetRun.dataset_id == job.dataset_id,
+                    Run.status == "success",
+                )
+                .limit(5000)
+            )
+            runs = runs_result.all()
+
+            if not runs:
+                job.status = FineTuneStatus.FAILED
+                job.error_message = "Dataset has no successful runs"
+                await db.commit()
+                return
+
+            if len(runs) < 10:
+                job.status = FineTuneStatus.FAILED
+                job.error_message = f"Need at least 10 successful runs, found {len(runs)}"
+                await db.commit()
+                return
+
+            # Convert to JSONL
+            runs_data = [
+                {
+                    "system_prompt": agent.system_prompt or "You are a helpful assistant.",
+                    "task": run.task,
+                    "result": run.result or "",
+                    "steps": run.steps or [],
+                    "tools": agent.tools,
+                }
+                for run in runs
+            ]
+
+            jsonl_content = await asyncio.to_thread(runs_to_jsonl, runs_data)
+
+            if not jsonl_content.strip():
+                job.status = FineTuneStatus.FAILED
+                job.error_message = "No valid training examples could be generated"
+                await db.commit()
+                return
+
+            # Upload to OpenAI
+            client = openai.AsyncOpenAI(api_key=api_key)
+
+            file_obj = io.BytesIO(jsonl_content.encode("utf-8"))
+            file_obj.name = f"fine_tune_{job.id[:8]}.jsonl"
+
+            uploaded = await client.files.create(file=file_obj, purpose="fine-tune")
+            job.training_file_id = uploaded.id
+
+            # Create fine-tune job
+            ft_job = await client.fine_tuning.jobs.create(
+                training_file=uploaded.id,
+                model=job.base_model,
+                hyperparameters={"n_epochs": job.epochs},
+            )
+
+            job.openai_job_id = ft_job.id
+            job.status = FineTuneStatus.RUNNING
+            job.started_at = func.now()
+            await db.commit()
+
+            logger.info(
+                "fine_tune_started job=%s openai_job=%s file=%s runs=%d",
+                job.id, ft_job.id, uploaded.id, len(runs),
+            )
+
+        except openai.APIError as exc:
+            logger.error("fine_tune_api_error job=%s status=%s", job_id, getattr(exc, "status_code", "unknown"))
+            job.status = FineTuneStatus.FAILED
+            job.error_message = sanitize_error(exc, is_byok=True)[:500]
+            await db.commit()
+        except Exception as exc:
+            logger.exception("fine_tune_start_error job=%s", job_id)
+            job.status = FineTuneStatus.FAILED
+            job.error_message = sanitize_error(exc, is_byok=True)[:500]
+            await db.commit()
+
+
+@celery_app.task(
+    name="poll_fine_tune_jobs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def poll_fine_tune_jobs_task() -> None:
+    """Poll OpenAI for active fine-tune job status updates."""
+    asyncio.run(_poll_fine_tune_jobs())
+
+
+async def _poll_fine_tune_jobs() -> None:
+    from app.models.fine_tune import FineTuneJob, FineTuneStatus
+    import openai
+
+    redis_conn = await _get_redis()
+    lock_key = "lock:poll_fine_tune_jobs"
+    if not await redis_conn.set(lock_key, "1", nx=True, ex=120):
+        logger.debug("Skipping poll_fine_tune_jobs — lock held")
+        return
+
+    try:
+        async with _get_session_factory()() as db:
+            # Fetch active jobs with their user's BYOK key
+            result = await db.execute(
+                select(FineTuneJob, UserApiKey.encrypted_key)
+                .outerjoin(
+                    UserApiKey,
+                    (UserApiKey.user_id == FineTuneJob.user_id)
+                    & (UserApiKey.provider == "openai")
+                    & (UserApiKey.is_active == True),  # noqa: E712
+                )
+                .where(
+                    FineTuneJob.status.in_(FineTuneStatus.ACTIVE),
+                    FineTuneJob.openai_job_id.isnot(None),
+                )
+                .limit(100)
+            )
+            rows = result.all()
+
+            if not rows:
+                return
+
+            # Mark jobs with missing keys synchronously, collect pollable jobs
+            pollable: list[tuple[FineTuneJob, str]] = []
+            for job, encrypted_key in rows:
+                if not encrypted_key:
+                    job.status = FineTuneStatus.FAILED
+                    job.error_message = "OpenAI API key no longer available"
+                else:
+                    pollable.append((job, encrypted_key))
+
+            async def _poll_one(job: FineTuneJob, encrypted_key: str) -> None:
+                try:
+                    api_key = decrypt_api_key(encrypted_key)
+                    client = openai.AsyncOpenAI(api_key=api_key)
+                    ft_job = await client.fine_tuning.jobs.retrieve(job.openai_job_id)
+
+                    if ft_job.status == "succeeded":
+                        job.status = FineTuneStatus.SUCCEEDED
+                        job.openai_model_id = ft_job.fine_tuned_model
+                        job.trained_tokens = ft_job.trained_tokens
+                        job.completed_at = func.now()
+                        logger.info(
+                            "fine_tune_succeeded job=%s model=%s tokens=%s",
+                            job.id, ft_job.fine_tuned_model, ft_job.trained_tokens,
+                        )
+
+                        # Send notification — escape external model name to prevent XSS
+                        model_name = html_escape(
+                            (ft_job.fine_tuned_model or "unknown")[:200]
+                        )
+                        notif = Notification(
+                            user_id=job.user_id,
+                            agent_id=job.agent_id,
+                            event="fine_tune_complete",
+                            title="Fine-tuning complete",
+                            body="Your fine-tuned model is ready: %s" % model_name,
+                        )
+                        db.add(notif)
+
+                    elif ft_job.status == "failed":
+                        job.status = FineTuneStatus.FAILED
+                        raw_err = ft_job.error.message if ft_job.error else "Unknown error"
+                        job.error_message = sanitize_error(
+                            Exception(raw_err), is_byok=True
+                        )[:500]
+                        job.completed_at = func.now()
+                        logger.warning("fine_tune_failed job=%s", job.id)
+
+                    elif ft_job.status == "cancelled":
+                        job.status = FineTuneStatus.CANCELLED
+                        job.completed_at = func.now()
+
+                    elif ft_job.status == "validating_files":
+                        job.status = FineTuneStatus.VALIDATING
+
+                    elif ft_job.status == "running":
+                        job.status = FineTuneStatus.RUNNING
+
+                except openai.APIError as exc:
+                    logger.warning("fine_tune_poll_error job=%s status=%s", job.id, getattr(exc, "status_code", "unknown"))
+                except Exception:
+                    logger.warning("fine_tune_poll_error job=%s", job.id, exc_info=True)
+
+            if pollable:
+                await asyncio.gather(*(_poll_one(j, k) for j, k in pollable))
+
+            await db.commit()
+    finally:
+        await redis_conn.delete(lock_key)

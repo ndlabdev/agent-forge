@@ -50,6 +50,7 @@ export interface RunOut {
   model_used: string | null
   duration_ms: number | null
   attachments: RunAttachment[] | null
+  rating: number | null
   workflow_run_id: string | null
   created_at: string
   completed_at: string | null

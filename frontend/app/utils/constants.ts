@@ -167,7 +167,7 @@ export const ADMIN_USER_ROLE_OPTIONS = [
 
 export const OAUTH_PROVIDER_LABELS: Record<string, string> = {
   google: 'Google',
-  github: 'GitHub',
+  github: 'GitHub'
 }
 
 export const ADMIN_USER_PROVIDER_OPTIONS = [
@@ -396,6 +396,38 @@ export const ALERT_METRIC_ICONS: Record<string, string> = {
   run_count: 'i-lucide-activity'
 }
 
+// ── Fine-tune ──────────────────────────────────────────────
+
+export const FINE_TUNE_BASE_MODELS = [
+  { label: 'GPT-4o Mini', value: 'gpt-4o-mini-2024-07-18' },
+  { label: 'GPT-4o', value: 'gpt-4o-2024-08-06' },
+  { label: 'GPT-3.5 Turbo', value: 'gpt-3.5-turbo-0125' }
+]
+
+export const FINE_TUNE_DEFAULT_BASE_MODEL = 'gpt-4o-mini-2024-07-18'
+export const FINE_TUNE_MIN_DATASET_RUNS = 10
+export const FINE_TUNE_MIN_EPOCHS = 1
+export const FINE_TUNE_MAX_EPOCHS = 10
+export const FINE_TUNE_DEFAULT_EPOCHS = 3
+
+export const FINE_TUNE_ACTIVE_STATUSES = new Set(['pending', 'validating', 'running'])
+export const FINE_TUNE_STATUS_SUCCEEDED = 'succeeded'
+
+// ── Rating ──────────────────────────────────────────────────
+export const RATING_POSITIVE = 1
+export const RATING_NEGATIVE = -1
+
+export const FINE_TUNE_JOB_STATUS_COLORS = Object.freeze<Record<string, BadgeColor>>({
+  pending: 'neutral',
+  validating: 'warning',
+  running: 'info',
+  succeeded: 'success',
+  failed: 'error',
+  cancelled: 'neutral'
+})
+
+// ── Upload ─────────────────────────────────────────────────
+
 export const UPLOAD_MAX_FILES = 5
 export const UPLOAD_MAX_FILE_SIZE_MB = 10
 export const UPLOAD_ALLOWED_TYPES = [
@@ -405,5 +437,5 @@ export const UPLOAD_ALLOWED_TYPES = [
   'text/markdown',
   'image/png',
   'image/jpeg',
-  'image/webp',
+  'image/webp'
 ]

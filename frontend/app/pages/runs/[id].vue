@@ -101,6 +101,18 @@ const exportItems = [
       >
         <RunDetailHeader :run="run" />
 
+        <div
+          v-if="!isActiveRun"
+          class="flex items-center gap-2"
+        >
+          <span class="text-sm text-muted">Rate this run:</span>
+          <RunRatingButton
+            :run-id="runId"
+            :current-rating="run.rating ?? null"
+            :agent-id="run.agent_id"
+          />
+        </div>
+
         <RunLiveStream
           v-if="isLive"
           :run-id="runId"

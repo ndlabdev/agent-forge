@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
 import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
-import { downloadJson } from '~/utils/download'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -49,6 +48,7 @@ const navItems = Object.freeze([
   { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.' },
   { label: 'Versions', value: 'versions', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
+  { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' }
 ])
 
@@ -269,6 +269,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentNotificationSettings
                     v-if="activeTab === 'notifications'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentFineTuneTab
+                    v-if="activeTab === 'fine-tune'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

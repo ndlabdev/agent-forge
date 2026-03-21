@@ -26,7 +26,7 @@ class RunAttachment(BaseModel):
 class SandboxRunCreate(BaseModel):
     task: str = Field(min_length=1, max_length=5000)
     system_prompt_override: str | None = Field(default=None, max_length=50000)
-    tools_override: list[str] | None = Field(default=None)
+    tools_override: list[str] | None = Field(default=None, max_length=10)
 
     @field_validator("task")
     @classmethod
@@ -37,9 +37,7 @@ class SandboxRunCreate(BaseModel):
 
     @field_validator("tools_override")
     @classmethod
-    def tools_max_items(cls, v: list[str] | None) -> list[str] | None:
-        if v is not None and len(v) > 10:
-            raise ValueError("Maximum 10 tools allowed")
+    def tools_validated(cls, v: list[str] | None) -> list[str] | None:
         if v is not None and any(len(t) > 100 or not t.strip() for t in v):
             raise ValueError("Each tool name must be 1-100 non-blank characters")
         return v
@@ -75,6 +73,7 @@ class RunOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     attachments: list[RunAttachment] | None = None
+    rating: int | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
     created_at: datetime
@@ -99,8 +98,13 @@ class RunListOut(BaseModel):
     timeout_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    rating: int | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class RunRatingUpdate(BaseModel):
+    rating: int | None = Field(default=None, ge=-1, le=1, description="Rating: -1 (bad), 0 (neutral), 1 (good), null (clear)")

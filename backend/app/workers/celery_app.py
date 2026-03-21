@@ -52,6 +52,10 @@ celery_app.conf.update(
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
         },
+        "poll-fine-tune-jobs": {
+            "task": "poll_fine_tune_jobs",
+            "schedule": 300.0,
+        },
     },
 )
 
