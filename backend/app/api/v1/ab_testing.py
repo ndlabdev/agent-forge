@@ -1,18 +1,21 @@
+import asyncio
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import (
     ab_test_create_rate_limit,
     ab_test_cancel_rate_limit,
     ab_test_delete_rate_limit,
     ab_test_start_rate_limit,
+    ab_test_upload_rate_limit,
 )
 from app.models.ab_test import ABTest, ABTestRun, ABTestStatus, ABTestVariant
 from app.models.user import User
@@ -21,8 +24,10 @@ from app.schemas.ab_test import (
     ABTestDetailOut,
     ABTestOut,
     ABTestRunOut,
+    TaskAttachmentOut,
     VariantOut,
 )
+from app.utils.storage import save_ab_test_upload, delete_ab_test_files, resolve_path
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +184,11 @@ async def get_ab_test(
     data = ABTestDetailOut.model_validate(test).model_dump()
     data["variants"] = [VariantOut.model_validate(v).model_dump() for v in variants]
     data["tasks"] = tasks
+    raw_attachments = test.task_attachments or {}
+    data["task_attachments"] = {
+        k: [TaskAttachmentOut.model_validate(att).model_dump() for att in v]
+        for k, v in raw_attachments.items()
+    } if raw_attachments else None
 
     return {"status": "success", "data": data}
 
@@ -269,6 +279,134 @@ async def cancel_ab_test(
     return {"status": "success", "data": ABTestOut.model_validate(test).model_dump()}
 
 
+@router.post(
+    "/{agent_id}/ab-tests/{test_id}/upload",
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload files for a specific task in an A/B test",
+)
+async def upload_task_files(
+    agent_id: str,
+    test_id: str,
+    task_index: int = Form(..., ge=0),
+    files: list[UploadFile] = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(ab_test_upload_rate_limit),
+) -> dict:
+    await get_owned_agent(agent_id, current_user.id, db)
+    test = await _get_user_test(db, test_id, current_user.id)
+
+    if test.status != ABTestStatus.DRAFT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "TEST_NOT_DRAFT", "message": "Can only upload files to draft tests"},
+        )
+
+    if task_index >= test.task_count:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "INVALID_TASK_INDEX", "message": f"Task index must be less than {test.task_count}"},
+        )
+
+    settings = get_settings()
+    max_files = settings.UPLOAD_MAX_FILES_PER_RUN
+
+    # Check existing attachments for this task
+    existing = test.task_attachments or {}
+    existing_count = len(existing.get(str(task_index), []))
+    if existing_count + len(files) > max_files:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "TOO_MANY_FILES", "message": f"Maximum {max_files} files per task"},
+        )
+
+    new_attachments = []
+    try:
+        for file in files:
+            att = await save_ab_test_upload(current_user.id, test_id, task_index, file)
+            new_attachments.append(att)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "UPLOAD_ERROR", "message": str(exc)},
+        )
+
+    # Update JSONB — merge with existing
+    updated = dict(existing)
+    task_key = str(task_index)
+    updated[task_key] = updated.get(task_key, []) + new_attachments
+    test.task_attachments = updated
+
+    await _safe_commit(db)
+
+    return {
+        "status": "success",
+        "data": [TaskAttachmentOut.model_validate(att).model_dump() for att in new_attachments],
+    }
+
+
+@router.delete(
+    "/{agent_id}/ab-tests/{test_id}/tasks/{task_index}/files/{file_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a file from an A/B test task",
+)
+async def delete_task_file(
+    agent_id: str,
+    test_id: str,
+    task_index: int,
+    file_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(ab_test_delete_rate_limit),
+) -> None:
+    await get_owned_agent(agent_id, current_user.id, db)
+    test = await _get_user_test(db, test_id, current_user.id)
+
+    if test.status != ABTestStatus.DRAFT:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "TEST_NOT_DRAFT", "message": "Can only modify files on draft tests"},
+        )
+
+    existing = test.task_attachments or {}
+    task_key = str(task_index)
+    task_files = existing.get(task_key, [])
+
+    found = None
+    remaining = []
+    for att in task_files:
+        if att.get("id") == file_id:
+            found = att
+        else:
+            remaining.append(att)
+
+    if not found:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "FILE_NOT_FOUND", "message": "File not found"},
+        )
+
+    # Delete physical file
+    try:
+        file_path = resolve_path(found["storage_path"])
+        await asyncio.to_thread(file_path.unlink, missing_ok=True)
+    except (ValueError, OSError):
+        logger.warning(
+            "delete_task_file_cleanup_failed test_id=%s file_id=%s",
+            test_id, file_id, exc_info=True,
+        )
+
+    # Update JSONB
+    updated = dict(existing)
+    if remaining:
+        updated[task_key] = remaining
+    else:
+        updated.pop(task_key, None)
+
+    test.task_attachments = updated if updated else None
+    await _safe_commit(db)
+
+
 @router.delete(
     "/{agent_id}/ab-tests/{test_id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -289,6 +427,10 @@ async def delete_ab_test(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "TEST_RUNNING", "message": "Cancel the test before deleting it"},
         )
+
+    # Clean up uploaded files
+    if test.task_attachments:
+        await asyncio.to_thread(delete_ab_test_files, current_user.id, test_id)
 
     await db.delete(test)
     await _safe_commit(db)

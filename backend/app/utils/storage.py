@@ -1,6 +1,6 @@
 """File storage utility for run attachments.
 
-Files are stored on disk at UPLOAD_DIR/{user_id}/{run_id}/{uuid}_{filename}.
+Files are stored on disk at UPLOAD_DIR/{user_id}/{sub_dir}/{uuid}_{filename}.
 The engine reads files directly from disk — no HTTP round-trip needed.
 """
 
@@ -37,12 +37,12 @@ def sanitize_filename(name: str) -> str:
     return name or "file"
 
 
-async def save_upload(
+async def _save_file_to_disk(
     user_id: str,
-    run_id: str,
+    sub_dir: str,
     file: UploadFile,
 ) -> dict[str, Any]:
-    """Save an uploaded file to disk. Returns attachment metadata dict.
+    """Core upload logic: validate, stream to disk, return metadata.
 
     Raises:
         ValueError: If file type is not allowed or file exceeds size limit.
@@ -71,7 +71,7 @@ async def save_upload(
     file_id = uuid.uuid4().hex[:12]
     storage_name = f"{file_id}_{safe_name}"
 
-    dir_path = Path(settings.UPLOAD_DIR) / user_id / run_id
+    dir_path = Path(settings.UPLOAD_DIR) / user_id / sub_dir
     await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
     file_path = dir_path / storage_name
 
@@ -97,7 +97,7 @@ async def save_upload(
         raise ValueError("Empty file uploads are not allowed")
 
     # Store relative path to avoid leaking absolute filesystem paths in DB
-    relative_path = f"{user_id}/{run_id}/{storage_name}"
+    relative_path = f"{user_id}/{sub_dir}/{storage_name}"
     return {
         "id": file_id,
         "filename": safe_name,
@@ -106,6 +106,39 @@ async def save_upload(
         "storage_path": relative_path,
         "source": "upload",
     }
+
+
+async def save_upload(
+    user_id: str,
+    run_id: str,
+    file: UploadFile,
+) -> dict[str, Any]:
+    """Save an uploaded file for a run. Returns attachment metadata dict."""
+    return await _save_file_to_disk(user_id, run_id, file)
+
+
+async def save_ab_test_upload(
+    user_id: str,
+    test_id: str,
+    task_index: int,
+    file: UploadFile,
+) -> dict[str, Any]:
+    """Save an uploaded file for an A/B test task. Returns attachment metadata dict.
+
+    Files are stored at UPLOAD_DIR/{user_id}/ab_{test_id}/task_{task_index}/{uuid}_{filename}.
+    Multiple variants share the same physical files — no duplication.
+    """
+    return await _save_file_to_disk(user_id, f"ab_{test_id}/task_{task_index}", file)
+
+
+def delete_ab_test_files(user_id: str, test_id: str) -> None:
+    """Delete all uploaded files for an A/B test."""
+    upload_dir = Path(get_settings().UPLOAD_DIR).resolve()
+    dir_path = (upload_dir / user_id / f"ab_{test_id}").resolve()
+    if not dir_path.is_relative_to(upload_dir):
+        return
+    if dir_path.exists():
+        shutil.rmtree(dir_path, ignore_errors=True)
 
 
 def resolve_path(relative_path: str) -> Path:

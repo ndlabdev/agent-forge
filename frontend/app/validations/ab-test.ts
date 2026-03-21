@@ -1,4 +1,5 @@
 import * as v from 'valibot'
+import { AB_TEST_MAX_TASKS, AB_TEST_MAX_VARIANTS, AB_TEST_MIN_VARIANTS } from '~/utils/constants'
 
 const variantSchema = v.object({
   _key: v.number(),
@@ -12,13 +13,17 @@ export const abTestCreateSchema = v.object({
   description: v.optional(v.pipe(v.string(), v.maxLength(2000)), ''),
   variants: v.pipe(
     v.array(variantSchema),
-    v.minLength(2, 'At least 2 variants are required'),
-    v.maxLength(5, 'Maximum 5 variants allowed')
+    v.minLength(AB_TEST_MIN_VARIANTS, `At least ${AB_TEST_MIN_VARIANTS} variants are required`),
+    v.maxLength(AB_TEST_MAX_VARIANTS, `Maximum ${AB_TEST_MAX_VARIANTS} variants allowed`)
   ),
   tasks: v.pipe(
-    v.array(v.pipe(v.string(), v.nonEmpty('Task cannot be empty'), v.maxLength(10000))),
+    v.array(v.pipe(v.string(), v.maxLength(10000))),
     v.minLength(1, 'At least 1 task is required'),
-    v.maxLength(20, 'Maximum 20 tasks allowed')
+    v.maxLength(AB_TEST_MAX_TASKS, `Maximum ${AB_TEST_MAX_TASKS} tasks allowed`),
+    v.check(
+      arr => arr.some(t => t.trim().length > 0),
+      'At least 1 non-empty task is required'
+    )
   )
 })
 

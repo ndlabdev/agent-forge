@@ -93,9 +93,19 @@ class ABTestOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TaskAttachmentOut(BaseModel):
+    id: str
+    filename: str
+    content_type: str
+    size: int
+
+    model_config = {"from_attributes": True}
+
+
 class ABTestDetailOut(ABTestOut):
     variants: list[VariantOut] = []
     tasks: list[str] = []
+    task_attachments: dict[str, list[TaskAttachmentOut]] | None = None
 
 
 class ABTestRunOut(BaseModel):

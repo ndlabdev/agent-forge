@@ -291,3 +291,9 @@ async def ab_test_delete_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:ab_delete:{current_user.id}", limit=10, window_seconds=3600)
+
+
+async def ab_test_upload_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:ab_upload:{current_user.id}", limit=30, window_seconds=3600)

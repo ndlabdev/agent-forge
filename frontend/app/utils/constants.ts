@@ -458,6 +458,22 @@ export const AB_TEST_STATUS_ICONS = Object.freeze<Record<string, string>>({
   cancelled: 'i-lucide-ban'
 })
 
+// ── A/B Test Variant Colors ─────────────────────────────────
+
+export const AB_TEST_VARIANT_COLORS = ['blue', 'violet', 'amber', 'rose', 'cyan'] as const
+
+export const AB_TEST_VARIANT_COLOR_MAP: Record<string, { bg: string, text: string, border: string }> = {
+  blue: { bg: 'bg-blue-50 dark:bg-blue-950/40', text: 'text-blue-700 dark:text-blue-300', border: 'border-blue-200 dark:border-blue-800' },
+  violet: { bg: 'bg-violet-50 dark:bg-violet-950/40', text: 'text-violet-700 dark:text-violet-300', border: 'border-violet-200 dark:border-violet-800' },
+  amber: { bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-300', border: 'border-amber-200 dark:border-amber-800' },
+  rose: { bg: 'bg-rose-50 dark:bg-rose-950/40', text: 'text-rose-700 dark:text-rose-300', border: 'border-rose-200 dark:border-rose-800' },
+  cyan: { bg: 'bg-cyan-50 dark:bg-cyan-950/40', text: 'text-cyan-700 dark:text-cyan-300', border: 'border-cyan-200 dark:border-cyan-800' }
+}
+
+export function getVariantColor(i: number): string {
+  return AB_TEST_VARIANT_COLORS[i % AB_TEST_VARIANT_COLORS.length] ?? 'blue'
+}
+
 // ── Upload ─────────────────────────────────────────────────
 
 export const UPLOAD_MAX_FILES = 5

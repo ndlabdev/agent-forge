@@ -1,6 +1,8 @@
 import uuid
 
 from sqlalchemy import ForeignKey, Index, Integer, String, Text, TIMESTAMP, Float
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -46,6 +48,7 @@ class ABTest(Base):
     completed_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     total_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    task_attachments: Mapped[dict | None] = mapped_column(MutableDict.as_mutable(JSONB), nullable=True)
 
     started_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

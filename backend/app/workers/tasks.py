@@ -1986,6 +1986,9 @@ async def _run_ab_test(test_id: str) -> None:
 
         _cancel_check_interval = 5  # Check for cancellation every N runs
 
+        async def noop_emit(event: str, data: dict) -> None:
+            pass
+
         for ab_run in ab_runs:
             # Check if test was cancelled (every N runs to avoid N+1 queries)
             if completed % _cancel_check_interval == 0:
@@ -2029,6 +2032,11 @@ async def _run_ab_test(test_id: str) -> None:
                 logger.warning("ab_test_model_select_fallback test=%s model=%s", test_id, run_model, exc_info=True)
                 model = run_model or "gpt-4o-mini"
 
+            # Attach files for this task (shared across all variants)
+            task_files = None
+            if test.task_attachments:
+                task_files = test.task_attachments.get(str(ab_run.task_index))
+
             run_id = str(uuid.uuid4())
             run = Run(
                 id=run_id,
@@ -2036,6 +2044,7 @@ async def _run_ab_test(test_id: str) -> None:
                 user_id=user.id,
                 task=ab_run.task_text,
                 status=RunStatus.PENDING,
+                attachments=task_files,
             )
             db.add(run)
             await db.commit()
@@ -2090,8 +2099,6 @@ async def _run_ab_test(test_id: str) -> None:
 
                 start_ms = _now_ms()
                 engine = AgentEngine()
-                async def noop_emit(event: str, data: dict) -> None:
-                    pass
 
                 engine_result = await engine.run(
                     agent=agent,

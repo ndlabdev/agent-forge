@@ -1,3 +1,5 @@
+import type { RunStatus } from '~/types/run'
+
 export type ABTestStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled'
 
 export interface ABTestOut {
@@ -33,9 +35,17 @@ export interface VariantOut {
   created_at: string
 }
 
+export interface TaskAttachmentOut {
+  id: string
+  filename: string
+  content_type: string
+  size: number
+}
+
 export interface ABTestDetailOut extends ABTestOut {
   variants: VariantOut[]
   tasks: string[]
+  task_attachments: Record<string, TaskAttachmentOut[]> | null
 }
 
 export interface ABTestRunOut {
@@ -45,7 +55,7 @@ export interface ABTestRunOut {
   run_id: string | null
   task_index: number
   task_text: string
-  status: string | null
+  status: RunStatus | null
   total_cost: number | null
   total_tokens: number | null
   duration_ms: number | null
@@ -64,4 +74,11 @@ export interface ABTestCreate {
   description?: string
   variants: VariantInput[]
   tasks: string[]
+}
+
+export interface VariantFormItem {
+  _key: number
+  name: string
+  system_prompt: string
+  model: string
 }
