@@ -426,6 +426,38 @@ export const FINE_TUNE_JOB_STATUS_COLORS = Object.freeze<Record<string, BadgeCol
   cancelled: 'neutral'
 })
 
+// ── A/B Testing ────────────────────────────────────────────
+
+export const AB_TEST_MAX_VARIANTS = 5
+export const AB_TEST_MIN_VARIANTS = 2
+export const AB_TEST_MAX_TASKS = 20
+
+export const AB_TEST_ACTIVE_STATUSES = new Set(['draft', 'running'])
+
+export const AB_TEST_STATUS_COLORS = Object.freeze<Record<string, BadgeColor>>({
+  draft: 'neutral',
+  running: 'info',
+  completed: 'success',
+  failed: 'error',
+  cancelled: 'neutral'
+})
+
+export const AB_TEST_STATUS_LABELS = Object.freeze<Record<string, string>>({
+  draft: 'Draft',
+  running: 'Running',
+  completed: 'Completed',
+  failed: 'Failed',
+  cancelled: 'Cancelled'
+})
+
+export const AB_TEST_STATUS_ICONS = Object.freeze<Record<string, string>>({
+  draft: 'i-lucide-file-edit',
+  running: 'i-lucide-loader',
+  completed: 'i-lucide-check-circle',
+  failed: 'i-lucide-x-circle',
+  cancelled: 'i-lucide-ban'
+})
+
 // ── Upload ─────────────────────────────────────────────────
 
 export const UPLOAD_MAX_FILES = 5

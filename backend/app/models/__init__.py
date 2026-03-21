@@ -31,6 +31,7 @@ from app.models.org_activity import OrgActivity
 from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJob
+from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 
 __all__ = [
     "User",
@@ -70,4 +71,7 @@ __all__ = [
     "FineTuneDataset",
     "FineTuneDatasetRun",
     "FineTuneJob",
+    "ABTest",
+    "ABTestVariant",
+    "ABTestRun",
 ]

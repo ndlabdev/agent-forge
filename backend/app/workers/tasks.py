@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone, timedelta
 from html import escape as html_escape
@@ -1859,3 +1860,370 @@ async def _poll_fine_tune_jobs() -> None:
             await db.commit()
     finally:
         await redis_conn.delete(lock_key)
+
+
+# ── A/B testing tasks ────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="run_ab_test",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 2},
+)
+def run_ab_test_task(self, test_id: str) -> None:
+    """Execute all variants × tasks for an A/B test sequentially."""
+    asyncio.run(_run_ab_test(test_id))
+
+
+async def _run_ab_test(test_id: str) -> None:
+    from app.models.ab_test import ABTest, ABTestRun, ABTestStatus, ABTestVariant
+    from app.core.engine import AgentEngine, TIMEOUT_SECONDS as ENGINE_TIMEOUT
+
+    redis_conn = await _get_redis()
+
+    async with _get_session_factory()() as db:
+        # Load test + agent + user
+        result = await db.execute(
+            select(ABTest, Agent, User)
+            .outerjoin(Agent, ABTest.agent_id == Agent.id)
+            .outerjoin(User, ABTest.user_id == User.id)
+            .where(ABTest.id == test_id)
+        )
+        row = result.one_or_none()
+        if not row:
+            return
+        test, agent, user = row
+
+        if not agent or not user:
+            test.status = ABTestStatus.FAILED
+            test.error_message = "Agent or user not found"
+            await db.commit()
+            return
+
+        if test.status != ABTestStatus.RUNNING:
+            return
+
+        # Load variants
+        variants_result = await db.execute(
+            select(ABTestVariant)
+            .where(ABTestVariant.test_id == test_id)
+            .order_by(ABTestVariant.variant_order)
+        )
+        variants = variants_result.scalars().all()
+
+        if not variants:
+            test.status = ABTestStatus.FAILED
+            test.error_message = "No variants found"
+            await db.commit()
+            return
+
+        # Mark test as started
+        test.started_at = func.now()
+        await db.commit()
+
+        from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
+
+        db_models = await get_models(db)
+
+        # Resolve org
+        org = None
+        if agent.org_id:
+            org_result = await db.execute(
+                select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
+            )
+            org = org_result.scalar_one_or_none()
+
+        effective_tier = org.tier if org else user.tier
+
+        # Check for BYOK
+        user_api_key: str | None = None
+        byok_key_row = await db.execute(
+            select(UserApiKey).where(
+                UserApiKey.user_id == user.id,
+                UserApiKey.provider.in_(["openai", "anthropic", "google"]),
+                UserApiKey.is_active == True,  # noqa: E712
+            ).limit(1)
+        )
+        byok_key = byok_key_row.scalar_one_or_none()
+        if byok_key:
+            try:
+                user_api_key = decrypt_api_key(byok_key.encrypted_key)
+            except Exception:
+                logger.warning("ab_test_decrypt_error test=%s", test_id, exc_info=True)
+
+        # Load ABTestRun rows (created at test creation time in the API)
+        runs_result = await db.execute(
+            select(ABTestRun)
+            .where(ABTestRun.test_id == test_id)
+            .order_by(ABTestRun.task_index, ABTestRun.variant_id)
+        )
+        ab_runs = runs_result.scalars().all()
+
+        if not ab_runs:
+            test.status = ABTestStatus.FAILED
+            test.error_message = "No task runs found — test was not properly initialized"
+            await db.commit()
+            return
+
+        # Group runs by (task_index, variant_id) for sequential execution
+        completed = 0
+        total_errors = 0
+        consecutive_errors = 0
+        last_error_message: str | None = None
+        MAX_CONSECUTIVE_ERRORS = 3
+
+        for ab_run in ab_runs:
+            # Check if test was cancelled
+            await db.refresh(test)
+            if test.status == ABTestStatus.CANCELLED:
+                logger.info("ab_test_cancelled test=%s after %d runs", test_id, completed)
+                return
+
+            # Abort early if too many consecutive errors (e.g. API key invalid, credits exhausted)
+            if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+                test.status = ABTestStatus.FAILED
+                test.error_message = "Stopped after %d consecutive failures: %s" % (
+                    consecutive_errors, last_error_message or "unknown error"
+                )
+                test.completed_at = func.now()
+                await db.commit()
+                logger.warning("ab_test_aborted test=%s consecutive_errors=%d", test_id, consecutive_errors)
+                break
+
+            # Find the variant for this run
+            variant = next((v for v in variants if v.id == ab_run.variant_id), None)
+            if not variant:
+                ab_run.status = "error"
+                completed += 1
+                test.completed_runs = completed
+                await db.commit()
+                continue
+
+            # Create a real Run for this task+variant
+            run_model = variant.model or agent.model_preference
+            try:
+                model = select_model(effective_tier, run_model, ab_run.task_text, db_models=db_models)
+            except Exception:
+                logger.warning("ab_test_model_select_fallback test=%s model=%s", test_id, run_model, exc_info=True)
+                model = run_model or "gpt-4o-mini"
+
+            run_id = str(uuid.uuid4())
+            run = Run(
+                id=run_id,
+                agent_id=agent.id,
+                user_id=user.id,
+                task=ab_run.task_text,
+                status=RunStatus.PENDING,
+            )
+            db.add(run)
+            await db.commit()
+
+            ab_run.run_id = run_id
+
+            # Execute the run inline (not via Celery — we need sequential)
+            try:
+                # Build a temporary agent-like config with variant overrides
+                original_prompt = agent.system_prompt
+                if variant.system_prompt is not None:
+                    agent.system_prompt = variant.system_prompt
+
+                original_model = agent.model_preference
+                if variant.model:
+                    agent.model_preference = variant.model
+
+                # Resolve model + provider for this variant
+                model = select_model(effective_tier, agent.model_preference, ab_run.task_text, db_models=db_models)
+                provider = get_provider(model)
+                credit_cost = get_credit_cost(model, db_models=db_models)
+
+                # Resolve BYOK for this provider
+                variant_api_key = user_api_key
+                if byok_key and byok_key.provider != provider:
+                    # Need a key for this specific provider
+                    provider_key_result = await db.execute(
+                        select(UserApiKey).where(
+                            UserApiKey.user_id == user.id,
+                            UserApiKey.provider == provider,
+                            UserApiKey.is_active == True,  # noqa: E712
+                        ).limit(1)
+                    )
+                    provider_key = provider_key_result.scalar_one_or_none()
+                    if provider_key:
+                        try:
+                            variant_api_key = decrypt_api_key(provider_key.encrypted_key)
+                        except Exception:
+                            logger.warning("ab_test_decrypt_key_failed test=%s provider=%s", test_id, provider, exc_info=True)
+                            variant_api_key = None
+
+                # Credit check (skip if BYOK)
+                if not variant_api_key and not org:
+                    credit_result = await db.execute(
+                        select(User.credits).where(User.id == user.id)
+                    )
+                    current_credits = credit_result.scalar() or 0
+                    if current_credits < credit_cost:
+                        ab_run.status = "error"
+                        run.status = RunStatus.ERROR
+                        run.error_message = "Insufficient credits"
+                        run.completed_at = datetime.now(timezone.utc)
+                        completed += 1
+                        total_errors += 1
+                        consecutive_errors += 1
+                        last_error_message = "Insufficient credits"
+                        test.completed_runs = completed
+                        agent.system_prompt = original_prompt
+                        agent.model_preference = original_model
+                        await db.commit()
+                        continue
+
+                # Execute engine
+                run.status = RunStatus.RUNNING
+                run.started_at = datetime.now(timezone.utc)
+                run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=ENGINE_TIMEOUT)
+                await db.commit()
+
+                start_ms = _now_ms()
+                engine = AgentEngine()
+                async def noop_emit(event: str, data: dict) -> None:
+                    pass
+
+                engine_result = await engine.run(
+                    agent=agent,
+                    run=run,
+                    user_tier=effective_tier,
+                    db=db,
+                    emit=noop_emit,
+                    user_api_key=variant_api_key,
+                )
+
+                run.status = RunStatus.SUCCESS
+                run.result = engine_result.result
+                run.steps = engine_result.steps
+                run.total_tokens = engine_result.total_tokens
+                run.total_cost = engine_result.total_cost
+                run.credits_used = 0 if variant_api_key else credit_cost
+                run.model_used = engine_result.model_used
+                run.duration_ms = _now_ms() - start_ms
+                run.completed_at = datetime.now(timezone.utc)
+
+                # Record scores on AB test run
+                consecutive_errors = 0
+                ab_run.status = "success"
+                ab_run.total_cost = engine_result.total_cost
+                ab_run.total_tokens = engine_result.total_tokens
+                ab_run.duration_ms = run.duration_ms
+                ab_run.output_length = len(engine_result.result) if engine_result.result else 0
+
+                # Deduct credits if not BYOK
+                if not variant_api_key:
+                    if org:
+                        deduct_result = await db.execute(
+                            update(Organization)
+                            .where(Organization.id == org.id, Organization.credits >= credit_cost)
+                            .values(credits=Organization.credits - credit_cost)
+                            .returning(Organization.credits)
+                        )
+                        if deduct_result.scalar_one_or_none() is None:
+                            logger.warning("ab_test_credit_deduct_failed org=%s cost=%s", org.id, credit_cost)
+                    else:
+                        deduct_result = await db.execute(
+                            update(User)
+                            .where(User.id == user.id, User.credits >= credit_cost)
+                            .values(credits=User.credits - credit_cost)
+                            .returning(User.credits)
+                        )
+                        if deduct_result.scalar_one_or_none() is None:
+                            logger.warning("ab_test_credit_deduct_failed user=%s cost=%s", user.id, credit_cost)
+
+            except TimeoutError:
+                run.status = RunStatus.TIMEOUT
+                run.error_message = "Task exceeded time limit"
+                run.duration_ms = _now_ms() - start_ms
+                run.completed_at = datetime.now(timezone.utc)
+                ab_run.status = "timeout"
+                ab_run.duration_ms = run.duration_ms
+                total_errors += 1
+                consecutive_errors += 1
+                last_error_message = "Task exceeded time limit"
+
+            except Exception as exc:
+                logger.error("ab_test_run_error test=%s run=%s", test_id, run_id, exc_info=True)
+                run.status = RunStatus.ERROR
+                run.error_message = sanitize_error(exc, is_byok=bool(variant_api_key))[:500]
+                run.duration_ms = _now_ms() - start_ms
+                run.completed_at = datetime.now(timezone.utc)
+                ab_run.status = "error"
+                ab_run.duration_ms = run.duration_ms
+                total_errors += 1
+                consecutive_errors += 1
+                last_error_message = run.error_message
+
+            finally:
+                # Restore agent state
+                agent.system_prompt = original_prompt
+                agent.model_preference = original_model
+
+            completed += 1
+            test.completed_runs = completed
+            await db.commit()
+
+            logger.info(
+                "ab_test_run_done test=%s variant=%s task=%d status=%s (%d/%d)",
+                test_id, variant.name, ab_run.task_index, ab_run.status, completed, test.total_runs,
+            )
+
+        # Compute aggregated scores per variant (even if aborted early)
+        for variant in variants:
+            variant_runs = [r for r in ab_runs if r.variant_id == variant.id and r.status is not None]
+            success_runs = [r for r in variant_runs if r.status == "success"]
+            variant.total_runs = len(variant_runs)
+            variant.success_rate = (len(success_runs) / len(variant_runs) * 100) if variant_runs else 0
+
+            if success_runs:
+                variant.avg_cost = sum(r.total_cost or 0 for r in success_runs) / len(success_runs)
+                variant.avg_tokens = sum(r.total_tokens or 0 for r in success_runs) / len(success_runs)
+                variant.avg_duration_ms = sum(r.duration_ms or 0 for r in success_runs) / len(success_runs)
+                variant.avg_output_length = sum(r.output_length or 0 for r in success_runs) / len(success_runs)
+
+        aborted = consecutive_errors >= MAX_CONSECUTIVE_ERRORS
+
+        # Set final status (skip if already set to FAILED by abort logic)
+        if test.status != ABTestStatus.FAILED:
+            if total_errors == completed and completed > 0:
+                test.status = ABTestStatus.FAILED
+                test.error_message = "All runs failed: %s" % (last_error_message or "unknown error")
+            else:
+                test.status = ABTestStatus.COMPLETED
+            test.completed_at = func.now()
+        await db.commit()
+
+        # Send notification
+        if aborted or test.status == ABTestStatus.FAILED:
+            event = "ab_test_failed"
+            title = "A/B test failed"
+            body = "Your A/B test '%s' failed: %s" % (
+                html_escape(test.name[:100]),
+                html_escape((test.error_message or "unknown error")[:200]),
+            )
+        else:
+            event = "ab_test_complete"
+            title = "A/B test completed"
+            body = "Your A/B test '%s' has finished with %d/%d successful runs." % (
+                html_escape(test.name[:100]), completed - total_errors, completed,
+            )
+
+        db.add(Notification(
+            user_id=user.id,
+            agent_id=agent.id,
+            event=event,
+            title=title,
+            body=body,
+        ))
+        await db.commit()
+
+        logger.info(
+            "ab_test_done test=%s status=%s variants=%d tasks=%d completed=%d errors=%d",
+            test_id, test.status, len(variants), test.task_count, completed, total_errors,
+        )

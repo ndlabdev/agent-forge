@@ -69,16 +69,16 @@
 
 #### 2.1 Prompt A/B Testing
 
-- **Status:** Not started
+- **Status:** Done
 - **Why:** Users can't objectively compare which system prompt or model works best.
 - **Scope:**
-  - [ ] DB: `ab_tests` table (config, variants, status)
-  - [ ] DB: `ab_test_runs` table (variant_id, run_id, scores)
-  - [ ] API: create test, run variants, get comparison results
-  - [ ] Engine: auto-score variants (cost, tokens, latency, output length)
-  - [ ] Frontend: A/B test creation wizard (select agent, define variants)
-  - [ ] Frontend: side-by-side result comparison view
-  - [ ] Frontend: metrics dashboard for test results
+  - [x] DB: `ab_tests`, `ab_test_variants`, `ab_test_runs` tables with indexes
+  - [x] DB: Alembic migration for all A/B testing tables
+  - [x] API: CRUD + start + cancel + results + runs endpoints
+  - [x] Engine: Celery task for sequential execution with auto-scoring (cost, tokens, latency, output length, success rate)
+  - [x] Frontend: A/B test creation wizard (variants with prompt/model override, task list)
+  - [x] Frontend: side-by-side variant comparison cards with best-by-metric badges
+  - [x] Frontend: task × variant results matrix table
 
 #### 2.2 Multi-modal Input
 

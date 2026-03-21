@@ -147,6 +147,11 @@ export const queryKeys = {
     jobs: (agentId: string) => ['fine-tune', 'jobs', agentId] as const,
     jobDetail: (agentId: string, jobId: string) => ['fine-tune', 'jobs', agentId, jobId] as const
   },
+  abTests: {
+    all: (agentId: string) => ['ab-tests', agentId] as const,
+    detail: (agentId: string, testId: string) => ['ab-tests', agentId, testId] as const,
+    runs: (agentId: string, testId: string) => ['ab-tests', agentId, testId, 'runs'] as const
+  },
   alerts: {
     all: ['alerts'] as const,
     rules: ['alerts', 'rules'] as const,
