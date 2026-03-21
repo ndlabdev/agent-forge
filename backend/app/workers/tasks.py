@@ -1923,6 +1923,12 @@ async def _run_ab_test(test_id: str) -> None:
         test.started_at = func.now()
         await db.commit()
 
+        # Helper to publish WebSocket events for this A/B test
+        ab_channel = f"ab_test:{test_id}"
+
+        async def ab_publish(event: str, data: dict) -> None:
+            await _publish(redis_conn, ab_channel, event, data)
+
         from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
 
         db_models = await get_models(db)
@@ -1937,21 +1943,25 @@ async def _run_ab_test(test_id: str) -> None:
 
         effective_tier = org.tier if org else user.tier
 
-        # Check for BYOK
+        # Preload all BYOK keys for this user (avoids per-provider queries in the loop)
         user_api_key: str | None = None
-        byok_key_row = await db.execute(
+        byok_keys_by_provider: dict[str, str] = {}
+        byok_key_rows = await db.execute(
             select(UserApiKey).where(
                 UserApiKey.user_id == user.id,
-                UserApiKey.provider.in_(["openai", "anthropic", "google"]),
                 UserApiKey.is_active == True,  # noqa: E712
-            ).limit(1)
+            )
         )
-        byok_key = byok_key_row.scalar_one_or_none()
-        if byok_key:
+        for byok_key in byok_key_rows.scalars().all():
             try:
-                user_api_key = decrypt_api_key(byok_key.encrypted_key)
+                byok_keys_by_provider[byok_key.provider] = decrypt_api_key(byok_key.encrypted_key)
             except Exception:
-                logger.warning("ab_test_decrypt_error test=%s", test_id, exc_info=True)
+                logger.warning("ab_test_decrypt_error test=%s provider=%s", test_id, byok_key.provider, exc_info=True)
+        # Pick a default key (first available from preferred providers)
+        for _prov in ("openai", "anthropic", "google"):
+            if _prov in byok_keys_by_provider:
+                user_api_key = byok_keys_by_provider[_prov]
+                break
 
         # Load ABTestRun rows (created at test creation time in the API)
         runs_result = await db.execute(
@@ -1974,9 +1984,12 @@ async def _run_ab_test(test_id: str) -> None:
         last_error_message: str | None = None
         MAX_CONSECUTIVE_ERRORS = 3
 
+        _cancel_check_interval = 5  # Check for cancellation every N runs
+
         for ab_run in ab_runs:
-            # Check if test was cancelled
-            await db.refresh(test)
+            # Check if test was cancelled (every N runs to avoid N+1 queries)
+            if completed % _cancel_check_interval == 0:
+                await db.refresh(test)
             if test.status == ABTestStatus.CANCELLED:
                 logger.info("ab_test_cancelled test=%s after %d runs", test_id, completed)
                 return
@@ -1989,6 +2002,13 @@ async def _run_ab_test(test_id: str) -> None:
                 )
                 test.completed_at = func.now()
                 await db.commit()
+                await ab_publish("test_failed", {
+                    "status": "failed",
+                    "error_message": test.error_message,
+                    "completed_runs": completed,
+                    "total_runs": test.total_runs,
+                })
+                await ab_publish("done", {"status": "failed", "result": test.error_message or ""})
                 logger.warning("ab_test_aborted test=%s consecutive_errors=%d", test_id, consecutive_errors)
                 break
 
@@ -2038,24 +2058,8 @@ async def _run_ab_test(test_id: str) -> None:
                 provider = get_provider(model)
                 credit_cost = get_credit_cost(model, db_models=db_models)
 
-                # Resolve BYOK for this provider
-                variant_api_key = user_api_key
-                if byok_key and byok_key.provider != provider:
-                    # Need a key for this specific provider
-                    provider_key_result = await db.execute(
-                        select(UserApiKey).where(
-                            UserApiKey.user_id == user.id,
-                            UserApiKey.provider == provider,
-                            UserApiKey.is_active == True,  # noqa: E712
-                        ).limit(1)
-                    )
-                    provider_key = provider_key_result.scalar_one_or_none()
-                    if provider_key:
-                        try:
-                            variant_api_key = decrypt_api_key(provider_key.encrypted_key)
-                        except Exception:
-                            logger.warning("ab_test_decrypt_key_failed test=%s provider=%s", test_id, provider, exc_info=True)
-                            variant_api_key = None
+                # Resolve BYOK for this provider (from preloaded keys)
+                variant_api_key = byok_keys_by_provider.get(provider)
 
                 # Credit check (skip if BYOK)
                 if not variant_api_key and not org:
@@ -2169,9 +2173,23 @@ async def _run_ab_test(test_id: str) -> None:
             test.completed_runs = completed
             await db.commit()
 
+            # Publish run result to WebSocket
+            await ab_publish("run_completed", {
+                "run_id": ab_run.id,
+                "variant_id": ab_run.variant_id,
+                "task_index": ab_run.task_index,
+                "status": ab_run.status,
+                "total_cost": ab_run.total_cost,
+                "total_tokens": ab_run.total_tokens,
+                "duration_ms": ab_run.duration_ms,
+                "output_length": ab_run.output_length,
+                "completed_runs": completed,
+                "total_runs": test.total_runs,
+            })
+
             logger.info(
                 "ab_test_run_done test=%s variant=%s task=%d status=%s (%d/%d)",
-                test_id, variant.name, ab_run.task_index, ab_run.status, completed, test.total_runs,
+                test_id, variant.name[:80].replace("\n", " "), ab_run.task_index, ab_run.status, completed, test.total_runs,
             )
 
         # Compute aggregated scores per variant (even if aborted early)
@@ -2198,6 +2216,17 @@ async def _run_ab_test(test_id: str) -> None:
                 test.status = ABTestStatus.COMPLETED
             test.completed_at = func.now()
         await db.commit()
+
+        # Publish final WebSocket event (only if not already sent by abort logic)
+        if not aborted:
+            final_event = "test_failed" if test.status == ABTestStatus.FAILED else "test_completed"
+            await ab_publish(final_event, {
+                "status": test.status,
+                "error_message": test.error_message,
+                "completed_runs": completed,
+                "total_runs": test.total_runs,
+            })
+            await ab_publish("done", {"status": test.status, "result": test.error_message or ""})
 
         # Send notification
         if aborted or test.status == ABTestStatus.FAILED:

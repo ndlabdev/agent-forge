@@ -21,7 +21,7 @@ export function useWebSocketBase(options: WebSocketBaseOptions) {
   async function connect() {
     if (isDone.value) return
     const token = await ensureToken().catch(() => null)
-    if (!token) return
+    if (!token || isDone.value) return // Re-check after async gap (component may have unmounted)
 
     ws = new WebSocket(`${wsBase}${options.path}?token=${token}`)
 
@@ -60,6 +60,7 @@ export function useWebSocketBase(options: WebSocketBaseOptions) {
   }
 
   function close() {
+    isDone.value = true // Prevent connect() from running after close (e.g., pending nextTick)
     if (retryTimer) {
       clearTimeout(retryTimer)
       retryTimer = null
@@ -68,7 +69,11 @@ export function useWebSocketBase(options: WebSocketBaseOptions) {
     ws = null
   }
 
-  onMounted(connect)
+  // Connect immediately (safe: WebSocket is client-only, ensureToken is async)
+  // Using nextTick ensures setup() completes before connect runs
+  if (import.meta.client) {
+    nextTick(connect)
+  }
   onUnmounted(close)
 
   return { isDone, isConnected, markDone, close }

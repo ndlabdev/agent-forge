@@ -1,13 +1,13 @@
+import json
 import logging
-import uuid as _uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
-from app.core.database import get_db
+from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import (
     ab_test_create_rate_limit,
     ab_test_cancel_rate_limit,
@@ -311,3 +311,68 @@ async def _get_user_test(db: AsyncSession, test_id: str, user_id: str) -> ABTest
             detail={"code": "TEST_NOT_FOUND", "message": "A/B test not found"},
         )
     return test
+
+
+# ── WebSocket ─────────────────────────────────────────────────
+
+AB_TEST_WS_TIMEOUT_MIN = 600  # 10 minutes minimum
+AB_TEST_WS_TIMEOUT_PER_RUN = 150  # 2.5 minutes per run (engine timeout is 120s + overhead)
+AB_TEST_WS_TIMEOUT_MAX = 7200  # 2 hours hard cap
+
+
+@router.websocket("/{agent_id}/ab-tests/{test_id}/ws")
+async def ab_test_ws(
+    agent_id: str,
+    test_id: str,
+    websocket: WebSocket,
+    token: str = Query(...),
+) -> None:
+    """WebSocket for realtime A/B test progress updates."""
+    from app.api.v1.runs import _ws_authenticate, _ws_subscribe_and_forward
+
+    user_id = await _ws_authenticate(websocket, token)
+    if not user_id:
+        return
+
+    async with AsyncSessionFactory() as db:
+        # Verify user is active
+        user_result = await db.execute(
+            select(User.is_active).where(User.id == user_id)
+        )
+        is_active = user_result.scalar_one_or_none()
+        if not is_active:
+            await websocket.close(code=4401)
+            return
+
+        # Verify test ownership
+        result = await db.execute(
+            select(ABTest).where(
+                ABTest.id == test_id,
+                ABTest.user_id == user_id,
+                ABTest.agent_id == agent_id,
+            )
+        )
+        test = result.scalar_one_or_none()
+        if not test:
+            await websocket.close(code=4404)
+            return
+
+        # If test already finished, send done immediately
+        if test.status in ABTestStatus.TERMINAL:
+            msg = json.dumps({
+                "event": "done",
+                "data": {"status": test.status, "result": test.error_message or ""},
+            })
+            await websocket.send_text(msg)
+            await websocket.close()
+            return
+
+        # Compute a dynamic timeout based on total runs so the WebSocket
+        # stays open long enough for large tests (each run can take up to
+        # ENGINE_TIMEOUT=120s).
+        ws_timeout = min(
+            max(AB_TEST_WS_TIMEOUT_MIN, test.total_runs * AB_TEST_WS_TIMEOUT_PER_RUN),
+            AB_TEST_WS_TIMEOUT_MAX,
+        )
+
+    await _ws_subscribe_and_forward(websocket, f"ab_test:{test_id}", ws_timeout)

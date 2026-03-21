@@ -26,7 +26,8 @@ export function useABTestDetailQuery(agentId: MaybeRefOrGetter<string>, testId: 
     enabled: computed(() => !!toValue(testId)),
     refetchInterval: (query) => {
       const status = query.state.data?.data?.status
-      return status === 'running' ? 5_000 : false
+      // WebSocket handles live updates; poll at 30s as a fallback only
+      return status === 'running' ? 30_000 : false
     }
   })
 }

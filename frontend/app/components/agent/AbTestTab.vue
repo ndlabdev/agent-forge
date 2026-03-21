@@ -25,12 +25,25 @@ const cancelTest = useCancelABTestMutation(agentId)
 // ── Modal state ──────────────────────────────────────────────
 const showCreate = ref(false)
 const selectedTestId = ref<string | undefined>(undefined)
+const showDeleteConfirm = ref(false)
+const deleteTargetId = ref<string | null>(null)
+
+// ── WebSocket for realtime updates ──────────────────────────
+// Called once during setup; handles its own lifecycle via onUnmounted
+const { connect: connectWebSocket } = useABTestWebSocket(agentId)
+
+// Auto-connect WebSocket if there's a running test in the list
+watch(tests, (list) => {
+  const running = list.find(t => t.status === 'running')
+  if (running) connectWebSocket(running.id)
+}, { immediate: true })
 
 // ── Event handlers ───────────────────────────────────────────
 async function onStart(testId: string) {
   try {
     await startTest.mutateAsync(testId)
     toast.add({ title: 'A/B test started', color: 'success' })
+    connectWebSocket(testId)
   } catch (err: unknown) {
     toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to start test.'), color: 'error' })
   }
@@ -45,10 +58,18 @@ async function onCancel(testId: string) {
   }
 }
 
-async function onDelete(testId: string) {
+function askDelete(testId: string) {
+  deleteTargetId.value = testId
+  showDeleteConfirm.value = true
+}
+
+async function onConfirmDelete() {
+  if (!deleteTargetId.value) return
+  const testId = deleteTargetId.value
   try {
     await deleteTest.mutateAsync(testId)
     if (selectedTestId.value === testId) selectedTestId.value = undefined
+    showDeleteConfirm.value = false
     toast.add({ title: 'A/B test deleted', color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to delete test.'), color: 'error' })
@@ -75,7 +96,7 @@ async function onDelete(testId: string) {
       @create="showCreate = true"
       @start="onStart"
       @cancel="onCancel"
-      @delete="onDelete"
+      @delete="askDelete"
       @view="selectedTestId = $event"
     />
 
@@ -89,6 +110,18 @@ async function onDelete(testId: string) {
     <AgentAbTestCreateModal
       v-model:open="showCreate"
       :agent-id="agentId"
+    />
+
+    <CommonConfirmModal
+      :open="showDeleteConfirm"
+      title="Delete A/B test?"
+      description="This will permanently delete the test and all its results. This action cannot be undone."
+      confirm-label="Delete"
+      confirm-color="error"
+      :loading="deleteTest.isPending.value"
+      @close="showDeleteConfirm = false"
+      @confirm="onConfirmDelete"
+      @after:leave="deleteTargetId = null"
     />
   </div>
 </template>

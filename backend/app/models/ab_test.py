@@ -84,6 +84,7 @@ class ABTestRun(Base):
     __table_args__ = (
         Index("idx_ab_test_runs_variant", "variant_id", "created_at"),
         Index("idx_ab_test_runs_test", "test_id"),
+        Index("idx_ab_test_runs_test_task", "test_id", "task_index"),
         Index("idx_ab_test_runs_run", "run_id"),
     )
 
