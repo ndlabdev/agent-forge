@@ -80,6 +80,12 @@ async def get_webhook(
     webhook = result.scalar_one_or_none()
 
     if not webhook:
+        if current_user.tier == "free":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Webhooks require a Pro or Business plan.",
+            )
+
         webhook = AgentWebhook(
             agent_id=agent_id,
             user_id=current_user.id,
@@ -103,6 +109,12 @@ async def update_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature requires a Pro or Business plan.",
+        )
+
     await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(

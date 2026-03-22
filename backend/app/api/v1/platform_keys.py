@@ -67,6 +67,12 @@ async def create_platform_key(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(api_key_create_rate_limit),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature requires a Pro or Business plan.",
+        )
+
     # Enforce per-user limit
     count_result = await db.execute(
         select(func.count()).select_from(PlatformApiKey).where(
@@ -266,6 +272,12 @@ async def create_key_webhook(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(webhook_create_rate_limit),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature requires a Pro or Business plan.",
+        )
+
     await _get_owned_active_key(key_id, current_user.id, db)
 
     # Enforce per-key limit

@@ -12,62 +12,165 @@ const toast = useToast()
 const PLAN_KEYS = ['free', 'pro', 'business'] as const
 type PlanKey = typeof PLAN_KEYS[number]
 
-const plans = computed(() => [
+interface FeatureItem {
+  icon: string
+  label: string
+  iconClass: string
+}
+
+interface FeatureGroup {
+  title: string
+  items: FeatureItem[]
+}
+
+interface Plan {
+  key: PlanKey
+  name: string
+  desc: string
+  price: string
+  period: string
+  icon: string
+  isCurrent: boolean
+  highlight: boolean
+  credits: string
+  creditsNote: string
+  featureGroups: FeatureGroup[]
+}
+
+const plans = computed<Plan[]>(() => [
   {
-    key: 'free' as PlanKey,
+    key: 'free',
     name: 'Free',
-    desc: 'For getting started',
+    desc: 'Explore the platform at your own pace',
     price: '$0',
     period: 'forever',
     icon: 'i-lucide-circle-user',
     isCurrent: props.currentTier === 'free',
     highlight: false,
-    features: [
-      '100 credits to start',
-      'Haiku 4.5 model',
-      '3 concurrent runs',
-      'Web Search & Scrape tools',
-      'Community support'
+    credits: '100',
+    creditsNote: 'one-time',
+    featureGroups: [
+      {
+        title: 'Models',
+        items: [
+          { icon: 'i-lucide-sparkles', label: 'Gemini 2.5 Flash', iconClass: 'text-violet-500' }
+        ]
+      },
+      {
+        title: 'Execution',
+        items: [
+          { icon: 'i-lucide-layers', label: '3 concurrent runs', iconClass: 'text-blue-500' },
+          { icon: 'i-lucide-gauge', label: '10 runs / minute', iconClass: 'text-blue-500' }
+        ]
+      },
+      {
+        title: 'Platform',
+        items: [
+          { icon: 'i-lucide-wrench', label: '16 built-in tools', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-store', label: 'Marketplace access', iconClass: 'text-cyan-500' }
+        ]
+      },
+      {
+        title: 'Support',
+        items: [
+          { icon: 'i-lucide-message-circle', label: 'Community support', iconClass: 'text-muted' }
+        ]
+      }
     ]
   },
   {
-    key: 'pro' as PlanKey,
+    key: 'pro',
     name: 'Pro',
-    desc: 'For power users',
+    desc: 'More models, faster execution, full toolkit',
     price: '$24',
     period: '/mo',
     icon: 'i-lucide-crown',
     isCurrent: props.currentTier === 'pro',
     highlight: true,
-    features: [
-      'Everything in Free, plus:',
-      '600 credits/month included',
-      'Haiku + Sonnet 4.6 models',
-      '10 concurrent runs',
-      'All 5 tools included',
-      'Smart auto model routing',
-      'Priority queue',
-      'Email support'
+    credits: '600',
+    creditsNote: '/month',
+    featureGroups: [
+      {
+        title: 'Models',
+        items: [
+          { icon: 'i-lucide-sparkles', label: 'GPT-4o, Sonnet 4.6, Gemini 2.5 Pro', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' }
+        ]
+      },
+      {
+        title: 'Execution',
+        items: [
+          { icon: 'i-lucide-layers', label: '10 concurrent runs', iconClass: 'text-blue-500' },
+          { icon: 'i-lucide-zap', label: 'Priority queue', iconClass: 'text-amber-500' }
+        ]
+      },
+      {
+        title: 'Platform',
+        items: [
+          { icon: 'i-lucide-wrench', label: '16 built-in + custom tools', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-flask-conical', label: 'Prompt A/B testing', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-bell', label: 'Monitoring & alerts', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' }
+        ]
+      },
+      {
+        title: 'Support',
+        items: [
+          { icon: 'i-lucide-mail', label: 'Email support', iconClass: 'text-emerald-500' }
+        ]
+      }
     ]
   },
   {
-    key: 'business' as PlanKey,
+    key: 'business',
     name: 'Business',
-    desc: 'For teams & scale',
+    desc: 'Full power for teams at production scale',
     price: '$59',
     period: '/mo',
     icon: 'i-lucide-gem',
     isCurrent: props.currentTier === 'business',
     highlight: false,
-    features: [
-      'Everything in Pro, plus:',
-      '1,800 credits/month included',
-      'All models incl. Opus 4.6',
-      'Unlimited concurrent runs',
-      'Custom HTTP requests',
-      'Dedicated workers',
-      'REST API + API keys',
-      'Priority support'
+    credits: '1,800',
+    creditsNote: '/month',
+    featureGroups: [
+      {
+        title: 'Models',
+        items: [
+          { icon: 'i-lucide-sparkles', label: 'All models incl. Opus 4.6', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' }
+        ]
+      },
+      {
+        title: 'Execution',
+        items: [
+          { icon: 'i-lucide-infinity', label: '100 concurrent runs', iconClass: 'text-blue-500' },
+          { icon: 'i-lucide-server', label: 'Dedicated workers', iconClass: 'text-indigo-500' }
+        ]
+      },
+      {
+        title: 'Platform',
+        items: [
+          { icon: 'i-lucide-wrench', label: '16 built-in + custom tools', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-flask-conical', label: 'Prompt A/B testing', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-bell', label: 'Monitoring & alerts', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-brain', label: 'Fine-tuning (OpenAI)', iconClass: 'text-rose-500' }
+        ]
+      },
+      {
+        title: 'Developer & Support',
+        items: [
+          { icon: 'i-lucide-code', label: 'REST API with scoped keys', iconClass: 'text-emerald-500' },
+          { icon: 'i-lucide-webhook', label: 'Webhooks & callbacks', iconClass: 'text-emerald-500' },
+          { icon: 'i-lucide-headset', label: 'Priority support', iconClass: 'text-emerald-500' }
+        ]
+      }
     ]
   }
 ])
@@ -169,40 +272,59 @@ function handleSubscribe(key: PlanKey) {
           </p>
 
           <!-- Price -->
-          <div class="flex items-baseline gap-0.5 mt-4 mb-5">
+          <div class="flex items-baseline gap-0.5 mt-4 mb-4">
             <span class="text-3xl font-extrabold tabular-nums tracking-tight">{{ plan.price }}</span>
             <span class="text-xs text-muted font-medium">{{ plan.period }}</span>
           </div>
 
-          <!-- Divider -->
-          <div class="h-px bg-default mb-4" />
-
-          <!-- Features -->
-          <ul class="space-y-2 flex-1">
-            <li
-              v-for="(feature, i) in plan.features"
-              :key="feature"
-              class="flex items-start gap-2"
-            >
-              <UIcon
-                v-if="i === 0 && plan.key !== 'free'"
-                name="i-lucide-arrow-up-right"
-                class="size-3.5 text-primary shrink-0 mt-0.5"
-              />
-              <UIcon
-                v-else
-                name="i-lucide-check"
-                class="size-3.5 shrink-0 mt-0.5"
-                :class="plan.highlight ? 'text-primary' : 'text-emerald-500 dark:text-emerald-400'"
-              />
+          <!-- Credits Callout -->
+          <div
+            class="flex items-center gap-3 rounded-lg px-3.5 py-2.5 mb-5"
+            :class="plan.highlight
+              ? 'bg-primary/8 border border-primary/15'
+              : 'bg-muted/30 border border-default'"
+          >
+            <UIcon
+              name="i-lucide-coins"
+              class="size-4 shrink-0"
+              :class="plan.highlight ? 'text-primary' : 'text-amber-500'"
+            />
+            <div class="flex items-baseline gap-1.5">
               <span
-                class="text-xs leading-relaxed"
-                :class="i === 0 && plan.key !== 'free' ? 'font-medium text-primary' : 'text-muted'"
+                class="text-base font-bold tabular-nums"
+                :class="plan.highlight ? 'text-primary' : ''"
               >
-                {{ feature }}
+                {{ plan.credits }}
               </span>
-            </li>
-          </ul>
+              <span class="text-[11px] text-muted font-medium">credits {{ plan.creditsNote }}</span>
+            </div>
+          </div>
+
+          <!-- Feature Groups -->
+          <div class="space-y-3.5 flex-1">
+            <div
+              v-for="group in plan.featureGroups"
+              :key="group.title"
+            >
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-muted/70 mb-1.5 px-0.5">
+                {{ group.title }}
+              </p>
+              <ul class="space-y-1.5">
+                <li
+                  v-for="feature in group.items"
+                  :key="feature.label"
+                  class="flex items-center gap-2"
+                >
+                  <UIcon
+                    :name="feature.icon"
+                    class="size-3.5 shrink-0"
+                    :class="feature.iconClass"
+                  />
+                  <span class="text-xs text-muted leading-snug">{{ feature.label }}</span>
+                </li>
+              </ul>
+            </div>
+          </div>
 
           <!-- CTA -->
           <UButton

@@ -82,6 +82,12 @@ async def create_custom_tool(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(custom_tool_create_rate_limit),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Custom tools require a Pro or Business plan.",
+        )
+
     # Check name doesn't collide with built-in tools
     if body.name in ALL_TOOL_NAMES:
         raise HTTPException(

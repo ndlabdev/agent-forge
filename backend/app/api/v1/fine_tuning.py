@@ -72,6 +72,12 @@ async def create_dataset(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(dataset_create_rate_limit),
 ) -> dict:
+    if current_user.tier != "business":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Fine-tuning requires a Business plan.",
+        )
+
     await get_owned_agent(agent_id, current_user.id, db)
 
     dataset = FineTuneDataset(
@@ -342,6 +348,12 @@ async def create_fine_tune_job(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(fine_tune_job_rate_limit),
 ) -> dict:
+    if current_user.tier != "business":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Fine-tuning requires a Business plan.",
+        )
+
     await get_owned_agent(agent_id, current_user.id, db)
 
     # Validate prerequisites sequentially — async session is not concurrency-safe

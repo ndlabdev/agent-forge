@@ -61,6 +61,12 @@ async def create_ab_test(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_create_rate_limit),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature requires a Pro or Business plan.",
+        )
+
     await get_owned_agent(agent_id, current_user.id, db)
 
     # Check for active A/B tests on this agent

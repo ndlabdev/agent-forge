@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import type { AlertRuleOut } from '~/types/alert'
 import { useAlertRulesQuery, useAlertEventsQuery, useAlertStatsQuery, useDeleteAlertRuleMutation, useUpdateAlertRuleMutation } from '~/queries/useAlerts'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
 
 const toast = useToast()
+
+// ── Tier gate ───────────────────────────────────────────────
+const { data: userData } = useUserQuery()
+const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+const tierBlocked = computed(() => userTier.value === 'free')
 
 const { data: rulesData, isLoading: rulesLoading } = useAlertRulesQuery()
 const { data: statsData } = useAlertStatsQuery()
@@ -82,6 +88,17 @@ async function onToggle(rule: AlertRuleOut) {
     </template>
 
     <template #body>
+      <!-- Tier gate: Pro+ required -->
+      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
+        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+        <div>
+          <p class="text-sm font-semibold">Upgrade to Pro</p>
+          <p class="text-xs text-muted mt-1">Set up monitoring rules to track agent performance and get alerts.</p>
+        </div>
+        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+      </div>
+
+      <template v-else>
       <!-- Stats -->
       <div
         v-if="stats"
@@ -255,6 +272,7 @@ async function onToggle(rule: AlertRuleOut) {
         @close="deleteTarget = null"
         @confirm="onDelete"
       />
+      </template>
     </template>
   </UDashboardPanel>
 </template>

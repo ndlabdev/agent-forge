@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
 import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -37,7 +38,12 @@ async function onDeleted() {
   await navigateTo('/agents')
 }
 
-const navItems = Object.freeze([
+const { data: userData } = useUserQuery()
+const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+
+const TIER_ORDER: Record<string, number> = { free: 0, pro: 1, business: 2 }
+
+const allNavItems = [
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
@@ -45,17 +51,22 @@ const navItems = Object.freeze([
   { label: 'Knowledge', value: 'knowledge', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
   { label: 'Memory', value: 'memory', icon: 'i-lucide-brain', title: 'Memory', description: 'View and manage stored knowledge and context.' },
   { label: 'Monitoring', value: 'monitoring', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
-  { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.' },
+  { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
   { label: 'Versions', value: 'versions', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
-  { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.' },
-  { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.' },
+  { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.', minTier: 'business' },
+  { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' }
-])
+] as const
 
-const activeTab = useTabHash(new Set(navItems.map(i => i.value)))
+const navItems = computed(() => allNavItems.filter(item => {
+  if (!('minTier' in item)) return true
+  return (TIER_ORDER[userTier.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
+}))
 
-const activeSection = computed(() => navItems.find(item => item.value === activeTab.value)!)
+const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
+
+const activeSection = computed(() => navItems.value.find(item => item.value === activeTab.value) ?? navItems.value[0])
 
 const agentStats = computed(() =>
   agent.value

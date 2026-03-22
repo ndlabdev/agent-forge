@@ -5,6 +5,7 @@ import {
   useFineTuneJobsQuery, useCancelFineTuneJobMutation,
   useApplyFineTunedModelMutation
 } from '~/queries/useFineTune'
+import { useUserQuery } from '~/queries/useUser'
 
 interface Props {
   agentId: string
@@ -14,6 +15,11 @@ const props = defineProps<Props>()
 const agentId = toRef(props, 'agentId')
 
 const toast = useToast()
+
+// ── Tier gate ───────────────────────────────────────────────
+const { data: userData } = useUserQuery()
+const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+const tierBlocked = computed(() => userTier.value !== 'business')
 
 // ── Queries ──────────────────────────────────────────────────
 const { data: datasetsData, isLoading: datasetsLoading } = useDatasetsQuery(agentId)
@@ -92,7 +98,17 @@ async function onApplyModel(jobId: string) {
 </script>
 
 <template>
-  <div class="space-y-8">
+  <!-- Tier gate: Business only -->
+  <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
+    <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+    <div>
+      <p class="text-sm font-semibold">Upgrade to Business</p>
+      <p class="text-xs text-muted mt-1">Build datasets from rated runs and fine-tune OpenAI models.</p>
+    </div>
+    <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+  </div>
+
+  <div v-else class="space-y-8">
     <!-- Info banner -->
     <UAlert
       icon="i-lucide-sparkles"

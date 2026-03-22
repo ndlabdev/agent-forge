@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import type { AlertRuleCreate, AlertRuleUpdate } from '~/types/alert'
 import { useCreateAlertRuleMutation } from '~/queries/useAlerts'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
+
+const { data: userData } = useUserQuery()
+const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+const tierBlocked = computed(() => userTier.value === 'free')
 
 const toast = useToast()
 const router = useRouter()
@@ -47,7 +52,15 @@ async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
     </template>
 
     <template #body>
-      <div class="max-w-2xl">
+      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
+        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+        <div>
+          <p class="text-sm font-semibold">Upgrade to Pro</p>
+          <p class="text-xs text-muted mt-1">Set up monitoring rules to track agent performance and get alerts.</p>
+        </div>
+        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+      </div>
+      <div v-else class="max-w-2xl">
         <AlertForm
           :loading="createRule.isPending.value"
           @submit="onSubmit"

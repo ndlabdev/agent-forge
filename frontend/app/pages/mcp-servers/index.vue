@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import type { McpServerOut } from '~/types/mcp-server'
 import { useMcpServersQuery } from '~/queries/useMcpServers'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
+
+const { data: userData } = useUserQuery()
+const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+const tierBlocked = computed(() => userTier.value === 'free')
 
 const filters = ref<{ search?: string }>({})
 const { data: serversData, isLoading } = useMcpServersQuery(filters)
@@ -36,7 +41,15 @@ function clearFilters() {
     </template>
 
     <template #body>
-      <div class="space-y-5">
+      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
+        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+        <div>
+          <p class="text-sm font-semibold">Upgrade to Pro</p>
+          <p class="text-xs text-muted mt-1">Connect external MCP servers to extend your agents' capabilities.</p>
+        </div>
+        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+      </div>
+      <div v-else class="space-y-5">
         <!-- Loading -->
         <div
           v-if="isLoading"
@@ -127,12 +140,12 @@ function clearFilters() {
             </UButton>
           </div>
         </template>
-      </div>
 
-      <McpServerDeleteModal
-        :server="deleteTarget"
-        @close="deleteTarget = null"
-      />
+        <McpServerDeleteModal
+          :server="deleteTarget"
+          @close="deleteTarget = null"
+        />
+      </div>
     </template>
   </UDashboardPanel>
 </template>

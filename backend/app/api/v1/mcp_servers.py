@@ -130,6 +130,12 @@ async def create_mcp_server(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="MCP servers require a Pro or Business plan.",
+        )
+
     await check_rate_limit(f"rl:mcp_create:{current_user.id}", limit=10, window_seconds=3600)
 
     # Check tier limit
