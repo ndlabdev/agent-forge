@@ -276,11 +276,12 @@ async function onSubmit() {
             label="Timezone"
             name="timezone"
           >
-            <USelect
+            <USelectMenu
               v-model="form.timezone"
               :items="TIMEZONE_OPTIONS"
               value-key="value"
               label-key="label"
+              searchable
               class="w-full"
             />
           </UFormField>

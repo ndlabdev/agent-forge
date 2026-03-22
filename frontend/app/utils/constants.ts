@@ -328,15 +328,75 @@ export const TOOL_CATEGORY_COLORS: Record<string, string> = {
 // ── Timezone ────────────────────────────────────────────────
 
 export const TIMEZONE_OPTIONS = [
-  { label: 'UTC', value: 'UTC' },
-  { label: 'US/Eastern', value: 'US/Eastern' },
-  { label: 'US/Pacific', value: 'US/Pacific' },
-  { label: 'Europe/London', value: 'Europe/London' },
-  { label: 'Europe/Paris', value: 'Europe/Paris' },
-  { label: 'Asia/Tokyo', value: 'Asia/Tokyo' },
-  { label: 'Asia/Ho_Chi_Minh', value: 'Asia/Ho_Chi_Minh' },
-  { label: 'Asia/Shanghai', value: 'Asia/Shanghai' },
-  { label: 'Australia/Sydney', value: 'Australia/Sydney' }
+  // UTC
+  { label: '(GMT+00:00) UTC', value: 'UTC' },
+
+  // Americas
+  { label: '(GMT-10:00) Hawaii', value: 'Pacific/Honolulu' },
+  { label: '(GMT-09:00) Alaska', value: 'America/Anchorage' },
+  { label: '(GMT-08:00) Pacific Time — Los Angeles', value: 'America/Los_Angeles' },
+  { label: '(GMT-07:00) Mountain Time — Denver', value: 'America/Denver' },
+  { label: '(GMT-06:00) Central Time — Chicago', value: 'America/Chicago' },
+  { label: '(GMT-05:00) Eastern Time — New York', value: 'America/New_York' },
+  { label: '(GMT-04:00) Atlantic — Halifax', value: 'America/Halifax' },
+  { label: '(GMT-03:00) Buenos Aires', value: 'America/Argentina/Buenos_Aires' },
+  { label: '(GMT-03:00) São Paulo', value: 'America/Sao_Paulo' },
+  { label: '(GMT-06:00) Mexico City', value: 'America/Mexico_City' },
+  { label: '(GMT-05:00) Bogota', value: 'America/Bogota' },
+  { label: '(GMT-05:00) Lima', value: 'America/Lima' },
+  { label: '(GMT-04:00) Santiago', value: 'America/Santiago' },
+  { label: '(GMT-03:30) Newfoundland', value: 'America/St_Johns' },
+
+  // Europe
+  { label: '(GMT+00:00) London', value: 'Europe/London' },
+  { label: '(GMT+01:00) Paris', value: 'Europe/Paris' },
+  { label: '(GMT+01:00) Berlin', value: 'Europe/Berlin' },
+  { label: '(GMT+01:00) Madrid', value: 'Europe/Madrid' },
+  { label: '(GMT+01:00) Rome', value: 'Europe/Rome' },
+  { label: '(GMT+01:00) Amsterdam', value: 'Europe/Amsterdam' },
+  { label: '(GMT+02:00) Athens', value: 'Europe/Athens' },
+  { label: '(GMT+02:00) Bucharest', value: 'Europe/Bucharest' },
+  { label: '(GMT+02:00) Helsinki', value: 'Europe/Helsinki' },
+  { label: '(GMT+02:00) Istanbul', value: 'Europe/Istanbul' },
+  { label: '(GMT+03:00) Moscow', value: 'Europe/Moscow' },
+
+  // Africa & Middle East
+  { label: '(GMT+01:00) Lagos', value: 'Africa/Lagos' },
+  { label: '(GMT+02:00) Cairo', value: 'Africa/Cairo' },
+  { label: '(GMT+02:00) Johannesburg', value: 'Africa/Johannesburg' },
+  { label: '(GMT+03:00) Nairobi', value: 'Africa/Nairobi' },
+  { label: '(GMT+03:00) Riyadh', value: 'Asia/Riyadh' },
+  { label: '(GMT+03:30) Tehran', value: 'Asia/Tehran' },
+  { label: '(GMT+04:00) Dubai', value: 'Asia/Dubai' },
+
+  // South & Central Asia
+  { label: '(GMT+04:30) Kabul', value: 'Asia/Kabul' },
+  { label: '(GMT+05:00) Karachi', value: 'Asia/Karachi' },
+  { label: '(GMT+05:30) Mumbai', value: 'Asia/Kolkata' },
+  { label: '(GMT+05:45) Kathmandu', value: 'Asia/Kathmandu' },
+  { label: '(GMT+06:00) Dhaka', value: 'Asia/Dhaka' },
+  { label: '(GMT+06:30) Yangon', value: 'Asia/Yangon' },
+
+  // East & Southeast Asia
+  { label: '(GMT+07:00) Bangkok', value: 'Asia/Bangkok' },
+  { label: '(GMT+07:00) Ho Chi Minh City', value: 'Asia/Ho_Chi_Minh' },
+  { label: '(GMT+07:00) Jakarta', value: 'Asia/Jakarta' },
+  { label: '(GMT+08:00) Singapore', value: 'Asia/Singapore' },
+  { label: '(GMT+08:00) Kuala Lumpur', value: 'Asia/Kuala_Lumpur' },
+  { label: '(GMT+08:00) Shanghai', value: 'Asia/Shanghai' },
+  { label: '(GMT+08:00) Hong Kong', value: 'Asia/Hong_Kong' },
+  { label: '(GMT+08:00) Taipei', value: 'Asia/Taipei' },
+  { label: '(GMT+08:00) Perth', value: 'Australia/Perth' },
+  { label: '(GMT+09:00) Tokyo', value: 'Asia/Tokyo' },
+  { label: '(GMT+09:00) Seoul', value: 'Asia/Seoul' },
+
+  // Oceania
+  { label: '(GMT+09:30) Adelaide', value: 'Australia/Adelaide' },
+  { label: '(GMT+10:00) Sydney', value: 'Australia/Sydney' },
+  { label: '(GMT+10:00) Melbourne', value: 'Australia/Melbourne' },
+  { label: '(GMT+10:00) Brisbane', value: 'Australia/Brisbane' },
+  { label: '(GMT+12:00) Auckland', value: 'Pacific/Auckland' },
+  { label: '(GMT+13:00) Samoa', value: 'Pacific/Apia' }
 ]
 
 // ── Workflow Conditions ────────────────────────────────────
