@@ -27,7 +27,7 @@ const tabs = [
   { label: 'Settings', value: 'settings', icon: 'i-lucide-settings' }
 ]
 
-async function onUpdate(data: { name: string; description?: string }) {
+async function onUpdate(data: { name: string, description?: string }) {
   try {
     await updateKB.mutateAsync(data)
     toast.add({ title: 'Knowledge base updated', color: 'success' })
@@ -72,7 +72,10 @@ async function onUpload(file: File) {
 
     <template #body>
       <!-- Loading -->
-      <div v-if="isLoading" class="space-y-4">
+      <div
+        v-if="isLoading"
+        class="space-y-4"
+      >
         <USkeleton class="h-10 w-64 rounded-lg" />
         <USkeleton class="h-96 rounded-lg" />
       </div>
@@ -105,7 +108,10 @@ async function onUpload(file: File) {
         </div>
 
         <!-- Documents tab -->
-        <div v-show="activeTab === 'documents'" class="space-y-5">
+        <div
+          v-show="activeTab === 'documents'"
+          class="space-y-5"
+        >
           <KbDocumentUpload
             :uploading="uploadDoc.isPending.value"
             @upload="onUpload"
@@ -119,7 +125,10 @@ async function onUpload(file: File) {
         </div>
 
         <!-- Settings tab -->
-        <div v-show="activeTab === 'settings'" class="max-w-2xl">
+        <div
+          v-show="activeTab === 'settings'"
+          class="max-w-2xl"
+        >
           <KbForm
             :initial="kb"
             :loading="updateKB.isPending.value"

@@ -17,11 +17,20 @@ export default defineNuxtConfig({
 
   css: ['~/assets/css/main.css'],
 
-  compatibilityDate: '2025-01-15',
-
   runtimeConfig: {
     public: {
-      apiBase: 'http://localhost:8000/api/v1'  // overridden by NUXT_PUBLIC_API_BASE env var
+      apiBase: 'http://localhost:8000/api/v1' // overridden by NUXT_PUBLIC_API_BASE env var
+    }
+  },
+
+  compatibilityDate: '2025-01-15',
+
+  eslint: {
+    config: {
+      stylistic: {
+        commaDangle: 'never',
+        braceStyle: '1tbs'
+      }
     }
   },
 
@@ -34,15 +43,6 @@ export default defineNuxtConfig({
           retry: 1,
           refetchOnWindowFocus: false
         }
-      }
-    }
-  },
-
-  eslint: {
-    config: {
-      stylistic: {
-        commaDangle: 'never',
-        braceStyle: '1tbs'
       }
     }
   }

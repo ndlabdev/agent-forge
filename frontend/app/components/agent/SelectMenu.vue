@@ -82,8 +82,8 @@ onMounted(() => {
 <template>
   <USelectMenu
     ref="selectMenu"
-    :model-value="modelValue"
     v-model:search-term="searchTerm"
+    :model-value="modelValue"
     :items="items"
     :loading="isLoading || isFetchingNextPage"
     :placeholder="placeholder ?? 'Select an agent'"

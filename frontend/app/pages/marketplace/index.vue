@@ -52,10 +52,15 @@ function clearFilters() {
           <UDashboardSidebarCollapse />
           <div class="flex items-center gap-2">
             <div class="flex items-center justify-center w-7 h-7 rounded-lg bg-linear-to-br from-primary-500 to-primary-600">
-              <UIcon name="i-lucide-store" class="w-4 h-4 text-white" />
+              <UIcon
+                name="i-lucide-store"
+                class="w-4 h-4 text-white"
+              />
             </div>
             <div>
-              <h1 class="text-sm font-semibold">Marketplace</h1>
+              <h1 class="text-sm font-semibold">
+                Marketplace
+              </h1>
             </div>
           </div>
         </template>
@@ -74,9 +79,16 @@ function clearFilters() {
     <template #body>
       <div class="space-y-5">
         <!-- Loading -->
-        <div v-if="isLoading" class="space-y-4">
+        <div
+          v-if="isLoading"
+          class="space-y-4"
+        >
           <div class="flex gap-3">
-            <USkeleton v-for="i in 3" :key="i" class="h-9 w-36 rounded-lg" />
+            <USkeleton
+              v-for="i in 3"
+              :key="i"
+              class="h-9 w-36 rounded-lg"
+            />
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
             <div
@@ -108,9 +120,14 @@ function clearFilters() {
           class="flex flex-col items-center justify-center py-20"
         >
           <div class="flex items-center justify-center w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 mb-4">
-            <UIcon name="i-lucide-store" class="w-8 h-8 text-muted" />
+            <UIcon
+              name="i-lucide-store"
+              class="w-8 h-8 text-muted"
+            />
           </div>
-          <h3 class="text-base font-semibold mb-1">No public agents yet</h3>
+          <h3 class="text-base font-semibold mb-1">
+            No public agents yet
+          </h3>
           <p class="text-sm text-muted max-w-sm text-center">
             Public agents from the community will appear here. Publish your first agent to get started!
           </p>
@@ -143,10 +160,17 @@ function clearFilters() {
             class="flex flex-col items-center justify-center py-16"
           >
             <div class="flex items-center justify-center w-14 h-14 rounded-2xl bg-gray-100 dark:bg-gray-800 mb-4">
-              <UIcon name="i-lucide-search-x" class="w-7 h-7 text-muted" />
+              <UIcon
+                name="i-lucide-search-x"
+                class="w-7 h-7 text-muted"
+              />
             </div>
-            <p class="text-sm font-medium mb-1">No agents found</p>
-            <p class="text-xs text-muted mb-4">Try adjusting your search or filters.</p>
+            <p class="text-sm font-medium mb-1">
+              No agents found
+            </p>
+            <p class="text-xs text-muted mb-4">
+              Try adjusting your search or filters.
+            </p>
             <UButton
               variant="soft"
               color="neutral"

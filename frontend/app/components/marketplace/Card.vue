@@ -48,7 +48,10 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
       </div>
 
       <!-- Clone action -->
-      <UTooltip arrow text="Clone to my agents">
+      <UTooltip
+        arrow
+        text="Clone to my agents"
+      >
         <UButton
           icon="i-lucide-copy-plus"
           size="xs"
@@ -91,7 +94,10 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
     </div>
 
     <!-- Description -->
-    <div v-if="agent.description" class="px-4 pb-3">
+    <div
+      v-if="agent.description"
+      class="px-4 pb-3"
+    >
       <p class="text-xs text-muted line-clamp-2">
         {{ agent.description }}
       </p>
@@ -107,7 +113,10 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
         :key="agent.tools[idx]"
         class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gray-50 dark:bg-gray-800/80 text-[11px] text-muted font-medium ring-1 ring-gray-200/60 dark:ring-gray-700/60"
       >
-        <UIcon name="i-lucide-wrench" class="w-2.5 h-2.5" />
+        <UIcon
+          name="i-lucide-wrench"
+          class="w-2.5 h-2.5"
+        />
         {{ label }}
       </span>
       <UTooltip
@@ -126,25 +135,49 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
 
     <!-- Footer stats -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800/80 text-xs text-muted bg-gray-50/50 dark:bg-gray-800/30">
-      <UTooltip arrow text="Clones">
+      <UTooltip
+        arrow
+        text="Clones"
+      >
         <span class="flex items-center gap-1">
-          <UIcon name="i-lucide-copy" class="w-3.5 h-3.5" />
+          <UIcon
+            name="i-lucide-copy"
+            class="w-3.5 h-3.5"
+          />
           {{ formatNumber(agent.clone_count) }}
         </span>
       </UTooltip>
-      <UTooltip arrow text="Total runs">
+      <UTooltip
+        arrow
+        text="Total runs"
+      >
         <span class="flex items-center gap-1">
-          <UIcon name="i-lucide-play" class="w-3.5 h-3.5" />
+          <UIcon
+            name="i-lucide-play"
+            class="w-3.5 h-3.5"
+          />
           {{ formatNumber(agent.total_runs) }}
         </span>
       </UTooltip>
-      <UTooltip arrow text="Success rate">
-        <span class="flex items-center gap-1" :class="successColor">
-          <UIcon name="i-lucide-check-circle" class="w-3.5 h-3.5" />
+      <UTooltip
+        arrow
+        text="Success rate"
+      >
+        <span
+          class="flex items-center gap-1"
+          :class="successColor"
+        >
+          <UIcon
+            name="i-lucide-check-circle"
+            class="w-3.5 h-3.5"
+          />
           {{ successPercent }}%
         </span>
       </UTooltip>
-      <UTooltip arrow :text="formatDateTime(agent.created_at)">
+      <UTooltip
+        arrow
+        :text="formatDateTime(agent.created_at)"
+      >
         <span class="ml-auto">
           {{ formatTimeAgo(agent.created_at) }}
         </span>

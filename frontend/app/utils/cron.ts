@@ -4,10 +4,10 @@ export type FrequencyType = 'hourly' | 'daily' | 'weekly' | 'monthly'
 
 export interface FriendlySchedule {
   frequency: FrequencyType
-  minute: number        // 0–59
-  hour: number          // 0–23
-  daysOfWeek: number[]  // 0=Sun … 6=Sat (for weekly)
-  dayOfMonth: number    // 1–31 (for monthly)
+  minute: number // 0–59
+  hour: number // 0–23
+  daysOfWeek: number[] // 0=Sun … 6=Sat (for weekly)
+  dayOfMonth: number // 1–31 (for monthly)
 }
 
 export const FREQUENCY_OPTIONS: { label: string, value: FrequencyType, icon: string }[] = [

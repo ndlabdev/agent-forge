@@ -121,7 +121,9 @@ export const queryKeys = {
     settings: ['usage-alerts'] as const
   },
   platformKeys: {
-    all: ['platform-keys'] as const
+    all: ['platform-keys'] as const,
+    stats: (keyId: string) => ['platform-keys', keyId, 'stats'] as const,
+    webhooks: (keyId: string) => ['platform-keys', keyId, 'webhooks'] as const
   },
   orgActivities: {
     all: ['org-activities'] as const,

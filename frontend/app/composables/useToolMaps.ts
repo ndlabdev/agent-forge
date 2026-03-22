@@ -21,23 +21,23 @@ export function useToolMaps() {
   const toolFilterOptions = computed(() =>
     tools.value.map(t => ({
       label: t.display_name,
-      value: t.name,
-    })),
+      value: t.name
+    }))
   )
 
   const builtInTools = computed(() =>
-    tools.value.filter(t => !t.is_custom),
+    tools.value.filter(t => !t.is_custom)
   )
 
   const customTools = computed(() =>
-    tools.value.filter(t => t.is_custom),
+    tools.value.filter(t => t.is_custom)
   )
 
   const toolFormItems = computed(() => {
     const items = builtInTools.value.map(t => ({
       label: t.display_name,
       description: t.description,
-      value: t.name,
+      value: t.name
     }))
 
     if (customTools.value.length > 0) {
@@ -45,8 +45,8 @@ export function useToolMaps() {
         ...customTools.value.map(t => ({
           label: `${t.display_name} (Custom)`,
           description: t.description,
-          value: t.name,
-        })),
+          value: t.name
+        }))
       )
     }
 
@@ -59,6 +59,6 @@ export function useToolMaps() {
     toolFilterOptions,
     toolFormItems,
     builtInTools,
-    customTools,
+    customTools
   }
 }

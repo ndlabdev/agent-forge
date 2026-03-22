@@ -21,7 +21,7 @@ async function onDelete(docId: string) {
   }
 }
 
-const statusConfig: Record<string, { color: string; icon: string; label: string }> = {
+const statusConfig: Record<string, { color: string, icon: string, label: string }> = {
   pending: { color: 'warning', icon: 'i-lucide-clock', label: 'Pending' },
   processing: { color: 'info', icon: 'i-lucide-loader-2', label: 'Processing' },
   ready: { color: 'success', icon: 'i-lucide-check-circle', label: 'Ready' },
@@ -38,18 +38,36 @@ const fileTypeIcon: Record<string, string> = {
 
 <template>
   <!-- Loading -->
-  <div v-if="loading" class="space-y-3">
-    <USkeleton v-for="i in 3" :key="i" class="h-14 rounded-lg" />
+  <div
+    v-if="loading"
+    class="space-y-3"
+  >
+    <USkeleton
+      v-for="i in 3"
+      :key="i"
+      class="h-14 rounded-lg"
+    />
   </div>
 
   <!-- Empty -->
-  <div v-else-if="documents.length === 0" class="text-center py-8">
-    <UIcon name="i-lucide-file-text" class="w-8 h-8 text-muted mx-auto mb-2" />
-    <p class="text-sm text-muted">No documents uploaded yet</p>
+  <div
+    v-else-if="documents.length === 0"
+    class="text-center py-8"
+  >
+    <UIcon
+      name="i-lucide-file-text"
+      class="w-8 h-8 text-muted mx-auto mb-2"
+    />
+    <p class="text-sm text-muted">
+      No documents uploaded yet
+    </p>
   </div>
 
   <!-- Document list -->
-  <div v-else class="space-y-2">
+  <div
+    v-else
+    class="space-y-2"
+  >
     <div
       v-for="doc in documents"
       :key="doc.id"
@@ -63,10 +81,15 @@ const fileTypeIcon: Record<string, string> = {
 
       <!-- File info -->
       <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium truncate">{{ doc.filename }}</p>
+        <p class="text-sm font-medium truncate">
+          {{ doc.filename }}
+        </p>
         <div class="flex items-center gap-2 mt-0.5">
           <span class="text-xs text-muted">{{ formatFileSize(doc.size_bytes) }}</span>
-          <span v-if="doc.chunk_count > 0" class="text-xs text-muted">
+          <span
+            v-if="doc.chunk_count > 0"
+            class="text-xs text-muted"
+          >
             {{ doc.chunk_count }} chunks
           </span>
         </div>
@@ -105,7 +128,10 @@ const fileTypeIcon: Record<string, string> = {
       </UBadge>
 
       <!-- Delete -->
-      <UTooltip arrow text="Delete document">
+      <UTooltip
+        arrow
+        text="Delete document"
+      >
         <UButton
           icon="i-lucide-trash-2"
           size="xs"

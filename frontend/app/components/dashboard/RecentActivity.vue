@@ -11,7 +11,10 @@ const activities = computed(() => data.value?.data ?? [])
     <div class="flex items-center justify-between px-5 py-3.5 border-b border-default">
       <div class="flex items-center gap-2">
         <div class="flex items-center justify-center size-6 rounded-md bg-primary-500/10 dark:bg-primary-400/10">
-          <UIcon name="i-lucide-activity" class="size-3.5 text-primary-500 dark:text-primary-400" />
+          <UIcon
+            name="i-lucide-activity"
+            class="size-3.5 text-primary-500 dark:text-primary-400"
+          />
         </div>
         <h3 class="text-sm font-semibold">
           Recent Activity
@@ -30,7 +33,10 @@ const activities = computed(() => data.value?.data ?? [])
     </div>
 
     <!-- Skeleton -->
-    <div v-if="isLoading" class="divide-y divide-default">
+    <div
+      v-if="isLoading"
+      class="divide-y divide-default"
+    >
       <div
         v-for="i in 5"
         :key="i"
@@ -54,7 +60,10 @@ const activities = computed(() => data.value?.data ?? [])
       class="px-5 py-10 text-center"
     >
       <div class="flex items-center justify-center size-10 rounded-xl bg-muted/40 mx-auto mb-3">
-        <UIcon name="i-lucide-activity" class="size-4.5 text-muted" />
+        <UIcon
+          name="i-lucide-activity"
+          class="size-4.5 text-muted"
+        />
       </div>
       <p class="text-xs font-medium">
         No activity yet
@@ -65,7 +74,10 @@ const activities = computed(() => data.value?.data ?? [])
     </div>
 
     <!-- List -->
-    <div v-else class="divide-y divide-default">
+    <div
+      v-else
+      class="divide-y divide-default"
+    >
       <div
         v-for="activity in activities"
         :key="activity.id"

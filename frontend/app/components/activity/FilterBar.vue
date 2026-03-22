@@ -9,7 +9,7 @@ const TARGET_TYPE_ICONS: Record<string, string> = {
   member: 'i-lucide-users',
   workflow: 'i-lucide-git-branch',
   custom_tool: 'i-lucide-wrench',
-  knowledge_base: 'i-lucide-database',
+  knowledge_base: 'i-lucide-database'
 }
 
 const tabs = computed(() => [
@@ -17,8 +17,8 @@ const tabs = computed(() => [
   ...Object.entries(ACTIVITY_TARGET_TYPE_LABELS).map(([value, label]) => ({
     label,
     value,
-    icon: TARGET_TYPE_ICONS[value] ?? 'i-lucide-circle',
-  })),
+    icon: TARGET_TYPE_ICONS[value] ?? 'i-lucide-circle'
+  }))
 ])
 </script>
 

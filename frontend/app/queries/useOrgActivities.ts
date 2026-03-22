@@ -4,7 +4,7 @@ import { queryKeys } from '~/queries/keys'
 interface OrgActivityListResponse {
   status: string
   data: OrgActivity[]
-  meta: { next_cursor: string | null; total: number | null }
+  meta: { next_cursor: string | null, total: number | null }
 }
 
 export function useOrgActivitiesQuery(filters: MaybeRefOrGetter<OrgActivityFilters> = {}) {
@@ -23,7 +23,7 @@ export function useOrgActivitiesQuery(filters: MaybeRefOrGetter<OrgActivityFilte
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: 30_000
   })
 }
 
@@ -34,6 +34,6 @@ export function useRecentActivitiesQuery(limit = 5) {
     queryKey: queryKeys.orgActivities.all,
     queryFn: () => api<OrgActivityListResponse>(`/org-activities?limit=${limit}`),
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: 30_000
   })
 }

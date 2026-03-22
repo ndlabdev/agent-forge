@@ -8,7 +8,7 @@ from sqlalchemy import select, func, and_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.api.deps import get_active_org, get_current_user, get_owned_agent
+from app.api.deps import get_active_org, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.core.rate_limit import kb_create_rate_limit, kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
@@ -60,7 +60,7 @@ async def _get_owned_kb(kb_id: str, user_id: str, db: AsyncSession) -> Knowledge
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create knowledge base")
 async def create_kb(
     body: KBCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(kb_create_rate_limit),
 ) -> dict:
@@ -117,7 +117,7 @@ async def list_kbs(
     sort: str = Query(default="created_at", pattern="^(created_at|name|total_documents|total_size_bytes)$"),
     order: str = Query(default="desc", pattern="^(asc|desc)$"),
     has_documents: bool | None = Query(default=None),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     base_filter = [
@@ -177,7 +177,7 @@ async def list_kbs(
 @router.get("/{kb_id}", summary="Get knowledge base detail")
 async def get_kb(
     kb_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
@@ -188,7 +188,7 @@ async def get_kb(
 async def update_kb(
     kb_id: str,
     body: KBUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
@@ -203,7 +203,7 @@ async def update_kb(
 @router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete knowledge base")
 async def delete_kb(
     kb_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
@@ -241,7 +241,7 @@ async def delete_kb(
 async def upload_document(
     kb_id: str,
     file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
@@ -315,7 +315,11 @@ async def upload_document(
                         },
                     )
                 await f.write(chunk)
+    except HTTPException:
+        await asyncio.to_thread(file_path.unlink, missing_ok=True)
+        raise
     except Exception:
+        logger.exception("upload_document_write_error kb_id=%s user_id=%s", kb_id, current_user.id)
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
         raise
 
@@ -365,7 +369,7 @@ async def upload_document(
 @router.get("/{kb_id}/documents", summary="List documents in KB")
 async def list_documents(
     kb_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _get_owned_kb(kb_id, current_user.id, db)
@@ -393,7 +397,7 @@ async def list_documents(
 async def delete_document(
     kb_id: str,
     doc_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await _get_owned_kb(kb_id, current_user.id, db)
@@ -451,7 +455,7 @@ agent_kb_router = APIRouter()
 async def assign_kbs(
     agent_id: str,
     body: AgentKBAssign,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
@@ -501,7 +505,7 @@ async def assign_kbs(
 )
 async def list_agent_kbs(
     agent_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db, user=current_user)

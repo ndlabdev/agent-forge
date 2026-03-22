@@ -20,7 +20,7 @@ async function onRun() {
   try {
     const res = await startRun.mutateAsync({
       task: task.value.trim(),
-      files: files.value.length > 0 ? files.value : undefined,
+      files: files.value.length > 0 ? files.value : undefined
     })
     task.value = ''
     files.value = []

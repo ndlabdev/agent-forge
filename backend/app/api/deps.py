@@ -1,12 +1,15 @@
+import asyncio
 import logging
+from collections.abc import Callable, Coroutine
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
 from fastapi import Depends, HTTPException, Request, Security, status
 from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, select, update
 
-from app.core.database import get_db
+from app.core.database import AsyncSessionFactory, get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_member import OrgMember
@@ -221,23 +224,35 @@ async def _authenticate_api_key(api_key: str, request: Request, db: AsyncSession
             detail={"code": "USER_NOT_FOUND", "message": "API key owner not found or inactive"},
         )
 
-    # Update last_used_at (throttled: skip if updated within last 5 minutes)
+    # Schedule request_count increment as a background task so it doesn't
+    # block the response.  Uses a dedicated session to avoid leaking the
+    # request-scoped session into a post-response callback.
     now = datetime.now(timezone.utc)
     threshold = now - timedelta(minutes=5)
-    update_result = await db.execute(
-        update(PlatformApiKey)
-        .where(
-            PlatformApiKey.id == key_row.id,
-            or_(PlatformApiKey.last_used_at == None, PlatformApiKey.last_used_at < threshold),  # noqa: E711
-        )
-        .values(last_used_at=now)
-    )
-    if update_result.rowcount:
-        await db.commit()
+    needs_ts = not key_row.last_used_at or key_row.last_used_at < threshold
+    key_id = key_row.id
 
-    # Attach scopes and key ID to request state
+    async def _bump_usage() -> None:
+        try:
+            async with AsyncSessionFactory() as bg_db:
+                values: dict = {"request_count": PlatformApiKey.request_count + 1}
+                if needs_ts:
+                    values["last_used_at"] = now
+                await bg_db.execute(
+                    update(PlatformApiKey)
+                    .where(PlatformApiKey.id == key_id)
+                    .values(**values)
+                )
+                await bg_db.commit()
+        except Exception:
+            logger.warning("Failed to bump API key usage for key=%s", key_id, exc_info=True)
+
+    asyncio.ensure_future(_bump_usage())
+
+    # Attach scopes, key ID, and user tier to request state
     request.state.api_key_scopes = key_row.scopes
     request.state.api_key_id = key_row.id
+    request.state.api_key_tier = user.tier
     return user
 
 
@@ -259,7 +274,7 @@ async def get_current_user_or_api_key(
     )
 
 
-def require_scope(scope: str):
+def require_scope(scope: str) -> Callable[..., Coroutine[Any, Any, User]]:
     """Dependency factory — checks that the API key has the required scope.
     JWT-authenticated users get all scopes implicitly."""
 

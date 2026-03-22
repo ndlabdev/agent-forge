@@ -29,11 +29,19 @@ async function onConfirm() {
 </script>
 
 <template>
-  <UModal :open="isOpen" @close="$emit('close')">
+  <UModal
+    :open="isOpen"
+    @close="$emit('close')"
+  >
     <template #header>
       <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-trash-2" class="w-5 h-5 text-error" />
-        <h3 class="text-base font-semibold">Delete Knowledge Base</h3>
+        <UIcon
+          name="i-lucide-trash-2"
+          class="w-5 h-5 text-error"
+        />
+        <h3 class="text-base font-semibold">
+          Delete Knowledge Base
+        </h3>
       </div>
     </template>
 
@@ -46,7 +54,11 @@ async function onConfirm() {
 
     <template #footer>
       <div class="flex justify-end gap-3">
-        <UButton color="neutral" variant="outline" @click="$emit('close')">
+        <UButton
+          color="neutral"
+          variant="outline"
+          @click="$emit('close')"
+        >
           Cancel
         </UButton>
         <UButton

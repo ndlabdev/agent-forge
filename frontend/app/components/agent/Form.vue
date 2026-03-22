@@ -25,7 +25,7 @@ const form = reactive<AgentForm>({
   max_steps: props.initial?.max_steps ?? 10,
   max_budget: props.initial?.max_budget ?? 0.50,
   is_public: props.initial?.is_public ?? false,
-  org_agent: false,
+  org_agent: false
 })
 
 // Load tools from API

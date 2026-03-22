@@ -12,6 +12,6 @@ export function useAIModelsQuery() {
   return useQuery({
     queryKey: queryKeys.aiModels.active,
     queryFn: () => api<AIModelListResponse>('/ai-models'),
-    staleTime: 5 * 60_000,
+    staleTime: 5 * 60_000
   })
 }

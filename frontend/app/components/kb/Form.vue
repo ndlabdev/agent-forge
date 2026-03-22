@@ -9,7 +9,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submit: [data: { name: string; description?: string }]
+  submit: [data: { name: string, description?: string }]
 }>()
 
 const state = reactive({
@@ -39,11 +39,22 @@ function onSubmit() {
     class="space-y-5"
     @submit="onSubmit"
   >
-    <UFormField label="Name" name="name" required>
-      <UInput v-model="state.name" placeholder="My Knowledge Base" class="w-full" />
+    <UFormField
+      label="Name"
+      name="name"
+      required
+    >
+      <UInput
+        v-model="state.name"
+        placeholder="My Knowledge Base"
+        class="w-full"
+      />
     </UFormField>
 
-    <UFormField label="Description" name="description">
+    <UFormField
+      label="Description"
+      name="description"
+    >
       <UTextarea
         v-model="state.description"
         placeholder="What kind of documents does this knowledge base contain?"

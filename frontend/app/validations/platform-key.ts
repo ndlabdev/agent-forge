@@ -1,5 +1,5 @@
 import * as v from 'valibot'
-import { VALID_SCOPES } from '~/types/platform-key'
+import { VALID_SCOPES } from '~/utils/constants'
 
 // Synced with backend: app/schemas/platform_key.py
 

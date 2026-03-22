@@ -1,12 +1,13 @@
 <script lang="ts">
-const LANG_MAP: Record<string, string> = {
-  javascript: 'js',
-  bash: 'shellscript'
-}
 </script>
 
 <script setup lang="ts">
 import { getShikiHighlighter } from '~/composables/useShikiHighlighter'
+
+const LANG_MAP: Record<string, string> = {
+  javascript: 'js',
+  bash: 'shellscript'
+}
 
 const props = defineProps<{
   code: string

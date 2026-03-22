@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AgentTemplateOut } from '~/types/agent-template'
 import { useTemplatesQuery, useCloneTemplateMutation } from '~/queries/useTemplates'
+
 const { modelLabels } = useAIModelMaps()
 
 const emit = defineEmits<{

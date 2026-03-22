@@ -4,7 +4,7 @@ import { useCustomToolsQuery } from '~/queries/useCustomTools'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-const filters = ref<{ search?: string; method?: string }>({})
+const filters = ref<{ search?: string, method?: string }>({})
 const { data: toolsData, isLoading } = useCustomToolsQuery(filters)
 
 const tools = computed(() => toolsData.value?.data ?? [])

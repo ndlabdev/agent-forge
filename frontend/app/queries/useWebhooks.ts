@@ -73,7 +73,7 @@ export function useTestWebhookMutation(agentId: MaybeRefOrGetter<string>) {
 interface WebhookDeliveryListResponse {
   status: string
   data: WebhookDelivery[]
-  meta: { next_cursor: string | null; total: number }
+  meta: { next_cursor: string | null, total: number }
 }
 
 export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {

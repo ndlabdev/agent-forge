@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { platformKeySchema, type PlatformKeyForm } from '~/validations/platform-key'
-import { VALID_SCOPES } from '~/types/platform-key'
 
 defineProps<{
   open: boolean
@@ -26,13 +25,6 @@ const expirationOptions = [
   { label: '180 days', value: 180 },
   { label: '365 days', value: 365 }
 ]
-
-const scopeLabels: Record<string, string> = {
-  'agents:read': 'Read Agents',
-  'agents:write': 'Write Agents',
-  'runs:read': 'Read Runs',
-  'runs:create': 'Create Runs'
-}
 
 function onSubmit() {
   emit('submit', { ...state })
@@ -110,7 +102,7 @@ function resetForm() {
                 }"
               />
               <div>
-                <span class="text-sm font-medium">{{ scopeLabels[scope] }}</span>
+                <span class="text-sm font-medium">{{ SCOPE_LABELS[scope] }}</span>
                 <span class="text-xs text-muted ml-1.5">{{ scope }}</span>
               </div>
             </label>

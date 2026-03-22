@@ -155,7 +155,10 @@ const targetLabel = computed(() => state.target_type === 'user' ? 'User' : 'Orga
             class="size-4 shrink-0"
             :class="isDeduction ? 'text-red-500' : 'text-emerald-500'"
           />
-          <span class="text-xs" :class="isDeduction ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'">
+          <span
+            class="text-xs"
+            :class="isDeduction ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'"
+          >
             {{ isDeduction ? 'Deducting' : 'Adding' }}
             <strong class="tabular-nums">{{ Math.abs(state.amount) }}</strong>
             credits

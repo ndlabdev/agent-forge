@@ -17,7 +17,10 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
 </script>
 
 <template>
-  <div v-if="isLoading" class="space-y-3">
+  <div
+    v-if="isLoading"
+    class="space-y-3"
+  >
     <div class="flex items-center gap-3">
       <USkeleton class="h-12 w-16 rounded-lg" />
       <div class="space-y-1.5">
@@ -25,12 +28,19 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
         <USkeleton class="h-3 w-16 rounded" />
       </div>
     </div>
-    <div v-for="i in 5" :key="i" class="flex items-center gap-2">
+    <div
+      v-for="i in 5"
+      :key="i"
+      class="flex items-center gap-2"
+    >
       <USkeleton class="h-2.5 w-full rounded-full" />
     </div>
   </div>
 
-  <div v-else-if="summary" class="space-y-4">
+  <div
+    v-else-if="summary"
+    class="space-y-4"
+  >
     <!-- Headline rating -->
     <div class="flex items-center gap-3 sm:gap-4">
       <div class="flex flex-col items-center justify-center w-14 h-14 sm:w-18 sm:h-18 rounded-xl sm:rounded-2xl bg-yellow-50 dark:bg-yellow-950/30">
@@ -59,7 +69,10 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
       >
         <div class="flex items-center gap-1 w-8 justify-end">
           <span class="text-muted font-medium">{{ star }}</span>
-          <UIcon name="i-lucide-star" class="w-3 h-3 text-yellow-400" />
+          <UIcon
+            name="i-lucide-star"
+            class="w-3 h-3 text-yellow-400"
+          />
         </div>
         <div class="flex-1 h-2.5 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
           <div
@@ -76,8 +89,16 @@ const totalReviews = computed(() => summary.value?.review_count ?? 0)
   </div>
 
   <!-- No reviews -->
-  <div v-else class="text-center py-4">
-    <UIcon name="i-lucide-star" class="w-6 h-6 text-muted mx-auto mb-2" />
-    <p class="text-xs text-muted">No ratings yet</p>
+  <div
+    v-else
+    class="text-center py-4"
+  >
+    <UIcon
+      name="i-lucide-star"
+      class="w-6 h-6 text-muted mx-auto mb-2"
+    />
+    <p class="text-xs text-muted">
+      No ratings yet
+    </p>
   </div>
 </template>

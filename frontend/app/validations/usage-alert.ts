@@ -7,7 +7,7 @@ export const usageAlertSchema = v.object({
   monthly_budget_enabled: v.boolean(),
   monthly_budget_limit: v.pipe(v.number(), v.minValue(0), v.maxValue(100000)),
   alert_in_app: v.boolean(),
-  alert_email: v.boolean(),
+  alert_email: v.boolean()
 })
 
 export type UsageAlertForm = v.InferOutput<typeof usageAlertSchema>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import type { AdminRunOut, RunSortField } from '~/types/admin'
 import { ADMIN_RUN_COLUMNS, STATUS_LABELS } from '~/utils/constants'
+import type { BadgeColor } from '~/types/ui'
 
 const { modelLabels } = useAIModelMaps()
-import type { BadgeColor } from '~/types/ui'
 
 const props = defineProps<{
   runs: AdminRunOut[]

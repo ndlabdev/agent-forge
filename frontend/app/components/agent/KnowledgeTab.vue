@@ -131,14 +131,24 @@ async function onRemove(kbId: string) {
     <UModal v-model:open="showAssignModal">
       <template #header>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-database" class="w-5 h-5 text-primary" />
-          <h3 class="text-base font-semibold">Assign Knowledge Base</h3>
+          <UIcon
+            name="i-lucide-database"
+            class="w-5 h-5 text-primary"
+          />
+          <h3 class="text-base font-semibold">
+            Assign Knowledge Base
+          </h3>
         </div>
       </template>
 
       <template #body>
-        <div v-if="availableKBs.length === 0" class="text-center py-6">
-          <p class="text-sm text-muted">No available knowledge bases.</p>
+        <div
+          v-if="availableKBs.length === 0"
+          class="text-center py-6"
+        >
+          <p class="text-sm text-muted">
+            No available knowledge bases.
+          </p>
           <UButton
             to="/knowledge-bases/new"
             icon="i-lucide-plus"
@@ -150,21 +160,32 @@ async function onRemove(kbId: string) {
           </UButton>
         </div>
 
-        <div v-else class="space-y-2">
+        <div
+          v-else
+          class="space-y-2"
+        >
           <div
             v-for="kb in availableKBs"
             :key="kb.id"
             class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary cursor-pointer transition-colors"
             @click="onAssign(kb.id)"
           >
-            <UIcon name="i-lucide-database" class="w-5 h-5 text-muted shrink-0" />
+            <UIcon
+              name="i-lucide-database"
+              class="w-5 h-5 text-muted shrink-0"
+            />
             <div class="flex-1 min-w-0">
-              <p class="text-sm font-medium">{{ kb.name }}</p>
+              <p class="text-sm font-medium">
+                {{ kb.name }}
+              </p>
               <p class="text-xs text-muted">
                 {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }}
               </p>
             </div>
-            <UIcon name="i-lucide-plus" class="w-4 h-4 text-muted" />
+            <UIcon
+              name="i-lucide-plus"
+              class="w-4 h-4 text-muted"
+            />
           </div>
         </div>
       </template>

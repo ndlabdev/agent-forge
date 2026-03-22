@@ -1,4 +1,5 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
+import type { PlatformKeyScope } from '~/types/platform-key'
 
 export type BadgeColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
 
@@ -57,7 +58,7 @@ export type GrowthTabKey = 'users' | 'runs' | 'agents'
 export interface EndpointDef {
   method: 'GET' | 'POST' | 'PUT' | 'DELETE'
   path: string
-  scope: string
+  scope: PlatformKeyScope
   description: string
   requestBody?: string
   responseBody: string

@@ -42,7 +42,7 @@ async function onSubmit() {
   try {
     const res = await startRun.mutateAsync({
       task: form.task.trim(),
-      files: files.value.length > 0 ? files.value : undefined,
+      files: files.value.length > 0 ? files.value : undefined
     })
     close()
     await navigateTo(`/runs/${res.data.id}`)

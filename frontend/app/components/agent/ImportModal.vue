@@ -83,7 +83,10 @@ watch(() => props.open, (open) => {
 </script>
 
 <template>
-  <UModal :open="open" @close="emit('close')">
+  <UModal
+    :open="open"
+    @close="emit('close')"
+  >
     <template #header>
       <h3 class="text-base font-semibold">
         Import Agent

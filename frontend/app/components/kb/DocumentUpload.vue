@@ -66,13 +66,27 @@ function onFileSelect(e: Event) {
       @change="onFileSelect"
     >
 
-    <div v-if="uploading" class="flex flex-col items-center gap-2">
-      <UIcon name="i-lucide-loader-2" class="w-8 h-8 text-primary animate-spin" />
-      <p class="text-sm font-medium">Uploading...</p>
+    <div
+      v-if="uploading"
+      class="flex flex-col items-center gap-2"
+    >
+      <UIcon
+        name="i-lucide-loader-2"
+        class="w-8 h-8 text-primary animate-spin"
+      />
+      <p class="text-sm font-medium">
+        Uploading...
+      </p>
     </div>
 
-    <div v-else class="flex flex-col items-center gap-2">
-      <UIcon name="i-lucide-upload-cloud" class="w-8 h-8 text-muted" />
+    <div
+      v-else
+      class="flex flex-col items-center gap-2"
+    >
+      <UIcon
+        name="i-lucide-upload-cloud"
+        class="w-8 h-8 text-muted"
+      />
       <p class="text-sm font-medium">
         Drop a file here or click to browse
       </p>

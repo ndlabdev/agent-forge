@@ -45,7 +45,10 @@ const tabs = [
             size="sm"
             to="/marketplace"
           />
-          <USeparator orientation="vertical" class="h-5 mx-1" />
+          <USeparator
+            orientation="vertical"
+            class="h-5 mx-1"
+          />
           <span class="text-sm font-semibold truncate max-w-48">{{ agent?.name ?? 'Agent' }}</span>
         </template>
 
@@ -119,11 +122,23 @@ const tabs = [
         class="flex flex-col items-center justify-center py-20"
       >
         <div class="flex items-center justify-center w-16 h-16 rounded-2xl bg-gray-100 dark:bg-gray-800 mb-4">
-          <UIcon name="i-lucide-search-x" class="w-8 h-8 text-muted" />
+          <UIcon
+            name="i-lucide-search-x"
+            class="w-8 h-8 text-muted"
+          />
         </div>
-        <h3 class="text-base font-semibold mb-1">Agent not found</h3>
-        <p class="text-sm text-muted mb-4">This agent may have been removed or made private.</p>
-        <UButton variant="soft" color="neutral" size="sm" to="/marketplace">
+        <h3 class="text-base font-semibold mb-1">
+          Agent not found
+        </h3>
+        <p class="text-sm text-muted mb-4">
+          This agent may have been removed or made private.
+        </p>
+        <UButton
+          variant="soft"
+          color="neutral"
+          size="sm"
+          to="/marketplace"
+        >
           Back to Marketplace
         </UButton>
       </div>

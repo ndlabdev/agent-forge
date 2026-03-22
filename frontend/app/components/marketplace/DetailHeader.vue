@@ -41,7 +41,10 @@ const successPercent = computed(() => Math.round(props.agent.success_rate * 100)
               {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
             </UBadge>
 
-            <div v-if="agent.review_count > 0" class="flex items-center gap-1.5">
+            <div
+              v-if="agent.review_count > 0"
+              class="flex items-center gap-1.5"
+            >
               <MarketplaceStarRating
                 :model-value="agent.avg_rating"
                 readonly
@@ -54,7 +57,10 @@ const successPercent = computed(() => Math.round(props.agent.success_rate * 100)
                 ({{ agent.review_count }} {{ agent.review_count === 1 ? 'review' : 'reviews' }})
               </span>
             </div>
-            <span v-else class="text-xs text-muted">No reviews yet</span>
+            <span
+              v-else
+              class="text-xs text-muted"
+            >No reviews yet</span>
           </div>
         </div>
       </div>
@@ -70,52 +76,88 @@ const successPercent = computed(() => Math.round(props.agent.success_rate * 100)
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
           <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950">
-            <UIcon name="i-lucide-copy" class="w-4 h-4 text-blue-500" />
+            <UIcon
+              name="i-lucide-copy"
+              class="w-4 h-4 text-blue-500"
+            />
           </div>
           <div>
-            <p class="text-sm font-semibold">{{ formatNumber(agent.clone_count) }}</p>
-            <p class="text-[11px] text-muted">Clones</p>
+            <p class="text-sm font-semibold">
+              {{ formatNumber(agent.clone_count) }}
+            </p>
+            <p class="text-[11px] text-muted">
+              Clones
+            </p>
           </div>
         </div>
         <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
           <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-violet-50 dark:bg-violet-950">
-            <UIcon name="i-lucide-play" class="w-4 h-4 text-violet-500" />
+            <UIcon
+              name="i-lucide-play"
+              class="w-4 h-4 text-violet-500"
+            />
           </div>
           <div>
-            <p class="text-sm font-semibold">{{ formatNumber(agent.total_runs) }}</p>
-            <p class="text-[11px] text-muted">Runs</p>
+            <p class="text-sm font-semibold">
+              {{ formatNumber(agent.total_runs) }}
+            </p>
+            <p class="text-[11px] text-muted">
+              Runs
+            </p>
           </div>
         </div>
         <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
           <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950">
-            <UIcon name="i-lucide-check-circle" class="w-4 h-4 text-emerald-500" />
+            <UIcon
+              name="i-lucide-check-circle"
+              class="w-4 h-4 text-emerald-500"
+            />
           </div>
           <div>
-            <p class="text-sm font-semibold" :class="getSuccessRateColor(successPercent)">{{ successPercent }}%</p>
-            <p class="text-[11px] text-muted">Success</p>
+            <p
+              class="text-sm font-semibold"
+              :class="getSuccessRateColor(successPercent)"
+            >
+              {{ successPercent }}%
+            </p>
+            <p class="text-[11px] text-muted">
+              Success
+            </p>
           </div>
         </div>
         <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
           <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 dark:bg-amber-950">
-            <UIcon name="i-lucide-star" class="w-4 h-4 text-amber-500" />
+            <UIcon
+              name="i-lucide-star"
+              class="w-4 h-4 text-amber-500"
+            />
           </div>
           <div>
-            <p class="text-sm font-semibold">{{ agent.avg_rating.toFixed(1) }}</p>
-            <p class="text-[11px] text-muted">Rating</p>
+            <p class="text-sm font-semibold">
+              {{ agent.avg_rating.toFixed(1) }}
+            </p>
+            <p class="text-[11px] text-muted">
+              Rating
+            </p>
           </div>
         </div>
       </div>
 
       <!-- Tools -->
       <div v-if="agent.tools.length > 0">
-        <p class="text-xs font-medium text-muted mb-2">Tools</p>
+        <p class="text-xs font-medium text-muted mb-2">
+          Tools
+        </p>
         <div class="flex flex-wrap gap-2">
           <span
             v-for="tool in agent.tools"
             :key="tool"
             class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-gray-800/80 text-xs font-medium ring-1 ring-gray-200/60 dark:ring-gray-700/60"
           >
-            <UIcon name="i-lucide-wrench" class="w-3 h-3 text-muted" />
+            <UIcon
+              name="i-lucide-wrench"
+              class="w-3 h-3 text-muted"
+            />
             {{ toolLabelMap[tool] ?? tool }}
           </span>
         </div>

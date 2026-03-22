@@ -140,7 +140,7 @@ async def sandbox_rate_limit(
 
 
 async def kb_upload_rate_limit(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ) -> None:
     await check_rate_limit(f"rl:kb_upload:{current_user.id}", limit=20, window_seconds=3600)
 
@@ -163,11 +163,16 @@ async def webhook_test_rate_limit(
     await check_rate_limit(f"rl:webhook_test:{current_user.id}", limit=10, window_seconds=3600)
 
 
+_API_KEY_TIER_LIMITS = {"free": 60, "pro": 300, "business": 600}
+
+
 async def _check_api_key_rate_limit(request: Request) -> None:
-    """Rate limit per platform API key — 60 req/min."""
+    """Rate limit per platform API key — tiered by user plan."""
     api_key_id = getattr(request.state, "api_key_id", None)
     if api_key_id:
-        await check_rate_limit(f"rl:apikey:{api_key_id}", limit=60, window_seconds=60)
+        tier = getattr(request.state, "api_key_tier", "free")
+        limit = _API_KEY_TIER_LIMITS.get(tier, 60)
+        await check_rate_limit(f"rl:apikey:{api_key_id}", limit=limit, window_seconds=60)
 
 
 async def api_key_rate_limit(request: Request) -> None:
@@ -192,7 +197,7 @@ async def custom_tool_create_rate_limit(
 
 
 async def kb_create_rate_limit(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user_or_api_key),
 ) -> None:
     await check_rate_limit(f"rl:kb_create:{current_user.id}", limit=10, window_seconds=3600)
 
@@ -297,3 +302,21 @@ async def ab_test_upload_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:ab_upload:{current_user.id}", limit=30, window_seconds=3600)
+
+
+async def platform_key_stats_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:pk_stats:{current_user.id}", limit=30, window_seconds=60)
+
+
+async def webhook_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:wh_create:{current_user.id}", limit=10, window_seconds=3600)
+
+
+async def webhook_delete_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:wh_delete:{current_user.id}", limit=20, window_seconds=3600)

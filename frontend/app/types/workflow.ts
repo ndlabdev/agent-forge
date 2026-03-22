@@ -1,13 +1,13 @@
 import type { RunStatus } from '~/types/run'
 
-export type ConditionOperator =
-  | 'contains'
-  | 'not_contains'
-  | 'equals'
-  | 'not_equals'
-  | 'regex_match'
-  | 'is_empty'
-  | 'is_not_empty'
+export type ConditionOperator
+  = | 'contains'
+    | 'not_contains'
+    | 'equals'
+    | 'not_equals'
+    | 'regex_match'
+    | 'is_empty'
+    | 'is_not_empty'
 
 export interface ConditionDef {
   source: string

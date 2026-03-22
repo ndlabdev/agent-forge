@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { useAdminRunDetailQuery } from '~/queries/useAdmin'
 import { STATUS_LABELS } from '~/utils/constants'
+import type { BadgeColor } from '~/types/ui'
 
 const { modelLabels } = useAIModelMaps()
-import type { BadgeColor } from '~/types/ui'
 
 const props = defineProps<{
   open: boolean

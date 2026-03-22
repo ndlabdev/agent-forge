@@ -9,7 +9,7 @@ const filters = reactive<OrgActivityFilters>({})
 const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useOrgActivitiesQuery(filters)
 
 const activities = computed(() =>
-  data.value?.pages.flatMap(p => p.data) ?? [],
+  data.value?.pages.flatMap(p => p.data) ?? []
 )
 
 const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
@@ -26,13 +26,19 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
         <template #title>
           <div class="flex items-center gap-2.5">
             <div class="flex items-center justify-center size-8 rounded-lg bg-primary-500/10 dark:bg-primary-400/10">
-              <UIcon name="i-lucide-activity" class="size-4 text-primary-500 dark:text-primary-400" />
+              <UIcon
+                name="i-lucide-activity"
+                class="size-4 text-primary-500 dark:text-primary-400"
+              />
             </div>
             <div>
               <h1 class="text-sm font-semibold leading-tight">
                 Activity Feed
               </h1>
-              <p v-if="total > 0" class="text-[11px] text-muted tabular-nums">
+              <p
+                v-if="total > 0"
+                class="text-[11px] text-muted tabular-nums"
+              >
                 {{ total.toLocaleString() }} events
               </p>
             </div>

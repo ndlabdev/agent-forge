@@ -1,17 +1,20 @@
-from datetime import datetime, timezone
+import logging
 import zoneinfo
+from datetime import datetime, timezone
 
 from croniter import croniter
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_schedule import AgentSchedule
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
 from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleReorder, ScheduleUpdate
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -30,7 +33,6 @@ def _schedule_response(schedule: AgentSchedule) -> dict:
         "status": "success",
         "data": ScheduleOut.model_validate(schedule).model_dump(),
     }
-
 
 
 async def _get_owned_schedule(
@@ -63,7 +65,7 @@ async def list_schedules(
     agent_id: str,
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=5, ge=1, le=50),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
@@ -98,7 +100,7 @@ async def list_schedules(
 async def create_schedule(
     agent_id: str,
     body: ScheduleCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
@@ -155,7 +157,7 @@ async def create_schedule(
 async def reorder_schedules(
     agent_id: str,
     body: ScheduleReorder,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db)
@@ -192,7 +194,7 @@ async def update_schedule(
     agent_id: str,
     schedule_id: str,
     body: ScheduleUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
@@ -221,7 +223,7 @@ async def update_schedule(
 async def delete_schedule(
     agent_id: str,
     schedule_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
@@ -237,7 +239,7 @@ async def delete_schedule(
 async def toggle_schedule(
     agent_id: str,
     schedule_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)

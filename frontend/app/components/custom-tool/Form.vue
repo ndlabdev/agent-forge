@@ -59,7 +59,7 @@ const parameters = ref<InputParameter[]>([])
 // Initialize parameters from input_schema
 if (props.initial?.input_schema) {
   const schema = props.initial.input_schema as {
-    properties?: Record<string, { type?: string; description?: string }>
+    properties?: Record<string, { type?: string, description?: string }>
     required?: string[]
   }
   const required = new Set(schema.required ?? [])
@@ -266,7 +266,7 @@ function onSubmit() {
           v-model="form.headers_json"
           :rows="3"
           class="w-full font-mono text-xs"
-          placeholder='{"Content-Type": "application/json"}'
+          placeholder="{&quot;Content-Type&quot;: &quot;application/json&quot;}"
         />
       </UFormField>
 
@@ -279,7 +279,7 @@ function onSubmit() {
           v-model="form.body_json"
           :rows="3"
           class="w-full font-mono text-xs"
-          placeholder='{"query": "{{search_term}}"}'
+          placeholder="{&quot;query&quot;: &quot;{{search_term}}&quot;}"
         />
       </UFormField>
 
@@ -292,7 +292,7 @@ function onSubmit() {
           v-model="form.query_params_json"
           :rows="2"
           class="w-full font-mono text-xs"
-          placeholder='{"page": "{{page}}", "limit": "10"}'
+          placeholder="{&quot;page&quot;: &quot;{{page}}&quot;, &quot;limit&quot;: &quot;10&quot;}"
         />
       </UFormField>
 

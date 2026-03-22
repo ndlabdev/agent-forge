@@ -38,15 +38,15 @@ export function useAIModelMaps() {
     { label: 'Auto (smart router)', value: 'auto' },
     ...models.value.map(m => ({
       label: `${m.display_name} (${m.credit_cost} credit${m.credit_cost > 1 ? 's' : ''})`,
-      value: m.model_id,
-    })),
+      value: m.model_id
+    }))
   ])
 
   const modelFilterOptions = computed(() =>
     models.value.map(m => ({
       label: m.display_name,
-      value: m.model_id,
-    })),
+      value: m.model_id
+    }))
   )
 
   return {
@@ -55,6 +55,6 @@ export function useAIModelMaps() {
     modelColors,
     modelIcons,
     modelOptions,
-    modelFilterOptions,
+    modelFilterOptions
   }
 }

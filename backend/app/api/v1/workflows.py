@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_, update
 
-from app.api.deps import get_current_user
+from app.api.deps import require_scope
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
@@ -40,7 +40,7 @@ workflow_runs_router = APIRouter()
 async def list_workflows(
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     base_filter = and_(Workflow.user_id == current_user.id, Workflow.is_active == True)  # noqa: E712
@@ -86,7 +86,7 @@ async def list_workflows(
 @workflows_router.post("", status_code=status.HTTP_201_CREATED, summary="Create a workflow", response_model=WorkflowResponse)
 async def create_workflow(
     body: WorkflowCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Validate that all agent_ids exist and belong to user (skip condition steps)
@@ -123,7 +123,7 @@ async def create_workflow(
 @workflows_router.get("/{workflow_id}", summary="Get workflow", response_model=WorkflowResponse)
 async def get_workflow(
     workflow_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
@@ -134,7 +134,7 @@ async def get_workflow(
 async def update_workflow(
     workflow_id: str,
     body: WorkflowUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
@@ -173,7 +173,7 @@ async def update_workflow(
 @workflows_router.delete("/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete workflow")
 async def delete_workflow(
     workflow_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     workflow = await _get_owned_workflow(workflow_id, current_user.id, db)
@@ -193,7 +193,7 @@ async def delete_workflow(
 async def start_workflow_run(
     workflow_id: str,
     body: WorkflowRunCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:run")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
@@ -306,7 +306,7 @@ async def list_workflow_runs(
     workflow_id: str,
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _get_owned_workflow(workflow_id, current_user.id, db)
@@ -350,7 +350,7 @@ async def list_workflow_runs(
 @workflow_runs_router.get("/{workflow_run_id}", summary="Get workflow run detail", response_model=WorkflowRunResponse)
 async def get_workflow_run(
     workflow_run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("workflows:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
@@ -472,6 +472,7 @@ async def workflow_run_ws(
     except TimeoutError:
         await websocket.close(code=1001)
     except Exception:
+        logger.exception("workflow_run_ws_error run_id=%s", workflow_run_id)
         await websocket.close(code=1011)
 
 

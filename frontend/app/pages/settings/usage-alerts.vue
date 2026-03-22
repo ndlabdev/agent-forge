@@ -17,7 +17,7 @@ const form = reactive<UsageAlertUpdate>({
   monthly_budget_enabled: false,
   monthly_budget_limit: 0,
   alert_in_app: true,
-  alert_email: false,
+  alert_email: false
 })
 
 watch(alert, (val) => {
@@ -28,7 +28,7 @@ watch(alert, (val) => {
     monthly_budget_enabled: val.monthly_budget_enabled,
     monthly_budget_limit: val.monthly_budget_limit,
     alert_in_app: val.alert_in_app,
-    alert_email: val.alert_email,
+    alert_email: val.alert_email
   })
 }, { immediate: true })
 
@@ -83,7 +83,10 @@ async function onSubmit() {
 
     <template #body>
       <!-- Skeleton -->
-      <div v-if="isLoading" class="space-y-6 max-w-2xl">
+      <div
+        v-if="isLoading"
+        class="space-y-6 max-w-2xl"
+      >
         <USkeleton class="h-32 rounded-xl" />
         <USkeleton class="h-44 rounded-xl" />
         <USkeleton class="h-44 rounded-xl" />
@@ -106,7 +109,10 @@ async function onSubmit() {
           <div class="px-5 py-5 sm:px-6">
             <div class="flex items-center gap-3 mb-4">
               <div class="flex items-center justify-center size-10 rounded-xl bg-primary-100 dark:bg-primary-900/30 shrink-0">
-                <UIcon name="i-lucide-activity" class="size-5 text-primary-600 dark:text-primary-400" />
+                <UIcon
+                  name="i-lucide-activity"
+                  class="size-5 text-primary-600 dark:text-primary-400"
+                />
               </div>
               <div>
                 <h3 class="text-sm font-semibold">
@@ -164,7 +170,10 @@ async function onSubmit() {
               <div class="flex items-center justify-between gap-4">
                 <div class="flex items-center gap-3.5">
                   <div class="flex items-center justify-center size-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 shrink-0">
-                    <UIcon name="i-lucide-triangle-alert" class="size-5 text-amber-600 dark:text-amber-400" />
+                    <UIcon
+                      name="i-lucide-triangle-alert"
+                      class="size-5 text-amber-600 dark:text-amber-400"
+                    />
                   </div>
                   <div>
                     <p class="text-sm font-medium">
@@ -207,7 +216,10 @@ async function onSubmit() {
               <div class="flex items-center justify-between gap-4">
                 <div class="flex items-center gap-3.5">
                   <div class="flex items-center justify-center size-10 rounded-xl bg-red-100 dark:bg-red-900/30 shrink-0">
-                    <UIcon name="i-lucide-shield-ban" class="size-5 text-red-600 dark:text-red-400" />
+                    <UIcon
+                      name="i-lucide-shield-ban"
+                      class="size-5 text-red-600 dark:text-red-400"
+                    />
                   </div>
                   <div>
                     <p class="text-sm font-medium">
@@ -262,7 +274,10 @@ async function onSubmit() {
             <div class="flex items-center justify-between gap-4 px-5 py-4">
               <div class="flex items-center gap-3.5">
                 <div class="flex items-center justify-center size-10 rounded-xl bg-indigo-100 dark:bg-indigo-900/30 shrink-0">
-                  <UIcon name="i-lucide-bell" class="size-5 text-indigo-600 dark:text-indigo-400" />
+                  <UIcon
+                    name="i-lucide-bell"
+                    class="size-5 text-indigo-600 dark:text-indigo-400"
+                  />
                 </div>
                 <div>
                   <p class="text-sm font-medium">
@@ -279,7 +294,10 @@ async function onSubmit() {
             <div class="flex items-center justify-between gap-4 px-5 py-4">
               <div class="flex items-center gap-3.5">
                 <div class="flex items-center justify-center size-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 shrink-0">
-                  <UIcon name="i-lucide-mail" class="size-5 text-emerald-600 dark:text-emerald-400" />
+                  <UIcon
+                    name="i-lucide-mail"
+                    class="size-5 text-emerald-600 dark:text-emerald-400"
+                  />
                 </div>
                 <div>
                   <p class="text-sm font-medium">

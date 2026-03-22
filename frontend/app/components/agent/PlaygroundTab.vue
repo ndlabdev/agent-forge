@@ -33,8 +33,8 @@ watch(() => props.agentTools, (v) => { selectedTools.value = [...v] })
 async function onRun() {
   if (!canRun.value) return
 
-  const body: { task: string; system_prompt_override?: string; tools_override?: string[] } = {
-    task: task.value.trim(),
+  const body: { task: string, system_prompt_override?: string, tools_override?: string[] } = {
+    task: task.value.trim()
   }
   if (systemPrompt.value !== props.agentSystemPrompt) {
     body.system_prompt_override = systemPrompt.value

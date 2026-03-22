@@ -16,7 +16,7 @@ const stats = computed(() => {
   return {
     chars,
     lines: lines + (chars > 0 ? 1 : 0),
-    tokens: Math.ceil(chars / CHARS_PER_TOKEN),
+    tokens: Math.ceil(chars / CHARS_PER_TOKEN)
   }
 })
 
@@ -38,7 +38,7 @@ function insertSnippet(before: string, after = '') {
 
 const modes = [
   { key: 'write' as const, label: 'Write' },
-  { key: 'preview' as const, label: 'Preview' },
+  { key: 'preview' as const, label: 'Preview' }
 ]
 
 const toolbarActions = [
@@ -48,7 +48,7 @@ const toolbarActions = [
   { id: 'list', icon: 'i-lucide-list', tooltip: 'List', action: () => insertSnippet('\n- ') },
   { id: 'ol', icon: 'i-lucide-list-ordered', tooltip: 'Numbered list', action: () => insertSnippet('\n1. ') },
   { id: 'heading', icon: 'i-lucide-heading-1', tooltip: 'Heading', action: () => insertSnippet('\n## ') },
-  { id: 'divider', icon: 'i-lucide-minus', tooltip: 'Divider', action: () => insertSnippet('\n---\n') },
+  { id: 'divider', icon: 'i-lucide-minus', tooltip: 'Divider', action: () => insertSnippet('\n---\n') }
 ]
 </script>
 
@@ -88,7 +88,10 @@ const toolbarActions = [
               class="p-1 rounded text-muted hover:text-foreground hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
               @click="tool.action"
             >
-              <UIcon :name="tool.icon" class="size-3.5" />
+              <UIcon
+                :name="tool.icon"
+                class="size-3.5"
+              />
             </button>
           </UTooltip>
         </template>
@@ -127,7 +130,10 @@ const toolbarActions = [
         v-else
         class="flex flex-col items-center justify-center min-h-[280px] text-muted"
       >
-        <UIcon name="i-lucide-eye-off" class="size-8 mb-2 opacity-40" />
+        <UIcon
+          name="i-lucide-eye-off"
+          class="size-8 mb-2 opacity-40"
+        />
         <p class="text-sm">
           Nothing to preview yet
         </p>

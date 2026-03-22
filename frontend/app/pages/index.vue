@@ -123,7 +123,10 @@ const stats = computed(() => [
         </div>
 
         <!-- Recent Activity (org users only) -->
-        <div v-if="user?.active_org_id" class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+        <div
+          v-if="user?.active_org_id"
+          class="grid grid-cols-1 lg:grid-cols-5 gap-6"
+        >
           <div class="lg:col-span-3">
             <DashboardRecentActivity />
           </div>

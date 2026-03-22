@@ -42,10 +42,17 @@ const hasFilters = computed(() =>
     <template #body>
       <div class="space-y-5">
         <!-- Loading -->
-        <div v-if="isLoading" class="space-y-4">
+        <div
+          v-if="isLoading"
+          class="space-y-4"
+        >
           <USkeleton class="h-9 w-full rounded-lg" />
           <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <USkeleton v-for="i in 3" :key="i" class="h-36 rounded-lg" />
+            <USkeleton
+              v-for="i in 3"
+              :key="i"
+              class="h-36 rounded-lg"
+            />
           </div>
         </div>
 
@@ -62,7 +69,10 @@ const hasFilters = computed(() =>
 
         <!-- Content -->
         <template v-else>
-          <KbFilterBar v-model="filters" :total="kbs.length" />
+          <KbFilterBar
+            v-model="filters"
+            :total="kbs.length"
+          />
 
           <div
             v-if="kbs.length > 0"
@@ -77,9 +87,17 @@ const hasFilters = computed(() =>
           </div>
 
           <!-- No results -->
-          <div v-if="kbs.length === 0 && !isLoading" class="text-center py-12">
-            <UIcon name="i-lucide-search-x" class="w-10 h-10 text-muted mx-auto mb-3" />
-            <p class="text-sm font-medium">No knowledge bases found</p>
+          <div
+            v-if="kbs.length === 0 && !isLoading"
+            class="text-center py-12"
+          >
+            <UIcon
+              name="i-lucide-search-x"
+              class="w-10 h-10 text-muted mx-auto mb-3"
+            />
+            <p class="text-sm font-medium">
+              No knowledge bases found
+            </p>
             <UButton
               variant="outline"
               color="neutral"

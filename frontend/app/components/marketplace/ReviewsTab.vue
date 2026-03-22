@@ -24,12 +24,18 @@ const showReviewModal = ref(false)
         <MarketplaceReviewSummary :agent-id="agentId" />
       </div>
 
-      <USeparator orientation="vertical" class="hidden sm:block h-20" />
+      <USeparator
+        orientation="vertical"
+        class="hidden sm:block h-20"
+      />
       <USeparator class="sm:hidden" />
 
       <div class="flex flex-col items-center gap-2 sm:w-40 shrink-0">
         <template v-if="isOwnAgent">
-          <UIcon name="i-lucide-info" class="w-5 h-5 text-muted" />
+          <UIcon
+            name="i-lucide-info"
+            class="w-5 h-5 text-muted"
+          />
           <p class="text-xs text-muted text-center">
             You cannot review your own agent
           </p>
@@ -44,7 +50,10 @@ const showReviewModal = ref(false)
           >
             {{ myReview ? 'Edit Review' : 'Write a Review' }}
           </UButton>
-          <p v-if="myReview" class="text-[11px] text-muted text-center">
+          <p
+            v-if="myReview"
+            class="text-[11px] text-muted text-center"
+          >
             You rated {{ myReview.rating }}/5
           </p>
         </template>

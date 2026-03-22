@@ -69,6 +69,6 @@ export interface InputParameter {
 }
 
 export interface InputSchemaDefinition {
-  properties?: Record<string, { type?: string; description?: string }>
+  properties?: Record<string, { type?: string, description?: string }>
   required?: string[]
 }

@@ -1,4 +1,5 @@
 import type { BadgeColor } from '~/types/ui'
+import type { PlatformKeyScope } from '~/types/platform-key'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -395,6 +396,60 @@ export const ALERT_METRIC_ICONS: Record<string, string> = {
   avg_duration: 'i-lucide-timer',
   run_count: 'i-lucide-activity'
 }
+
+// ── Platform Keys ──────────────────────────────────────────
+
+export const VALID_SCOPES = [
+  'agents:read',
+  'agents:write',
+  'runs:read',
+  'runs:create',
+  'workflows:read',
+  'workflows:write',
+  'workflows:run',
+  'kb:read',
+  'kb:write',
+  'schedules:read',
+  'schedules:write'
+] as const
+
+export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
+  'agents:read': 'Read Agents',
+  'agents:write': 'Write Agents',
+  'runs:read': 'Read Runs',
+  'runs:create': 'Create Runs',
+  'workflows:read': 'Read Workflows',
+  'workflows:write': 'Write Workflows',
+  'workflows:run': 'Run Workflows',
+  'kb:read': 'Read Knowledge Bases',
+  'kb:write': 'Write Knowledge Bases',
+  'schedules:read': 'Read Schedules',
+  'schedules:write': 'Write Schedules'
+}
+
+export const VALID_WEBHOOK_EVENTS = [
+  'run.completed',
+  'run.failed',
+  'workflow_run.completed',
+  'workflow_run.failed'
+] as const
+
+// ── HTTP Method Colors ─────────────────────────────────────
+
+export const HTTP_METHOD_COLORS: Record<string, string> = {
+  GET: 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40',
+  POST: 'text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40',
+  PUT: 'text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40',
+  DELETE: 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40'
+}
+
+// ── Rate Limits ────────────────────────────────────────────
+
+export const RATE_LIMITS = [
+  { tier: 'Free', limit: '60/min' },
+  { tier: 'Pro', limit: '300/min' },
+  { tier: 'Business', limit: '600/min' }
+] as const
 
 // ── Fine-tune ──────────────────────────────────────────────
 

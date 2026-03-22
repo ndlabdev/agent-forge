@@ -13,7 +13,10 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
     <!-- Header -->
     <div class="flex items-start gap-3 p-4 pb-3">
       <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
-        <UIcon name="i-lucide-database" class="w-4.5 h-4.5 text-primary" />
+        <UIcon
+          name="i-lucide-database"
+          class="w-4.5 h-4.5 text-primary"
+        />
       </div>
 
       <div class="flex-1 min-w-0">
@@ -24,10 +27,19 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
           {{ kb.name }}
         </NuxtLink>
         <div class="flex items-center gap-1.5 mt-1">
-          <UBadge size="xs" color="success" variant="subtle">
+          <UBadge
+            size="xs"
+            color="success"
+            variant="subtle"
+          >
             {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }}
           </UBadge>
-          <UBadge v-if="kb.org_id" size="xs" color="warning" variant="subtle">
+          <UBadge
+            v-if="kb.org_id"
+            size="xs"
+            color="warning"
+            variant="subtle"
+          >
             Organization
           </UBadge>
         </div>
@@ -35,7 +47,10 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
 
       <!-- Actions -->
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <UTooltip arrow text="Edit">
+        <UTooltip
+          arrow
+          text="Edit"
+        >
           <UButton
             :to="`/knowledge-bases/${kb.id}`"
             icon="i-lucide-pencil"
@@ -45,7 +60,10 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
             aria-label="Edit KB"
           />
         </UTooltip>
-        <UTooltip arrow text="Delete">
+        <UTooltip
+          arrow
+          text="Delete"
+        >
           <UButton
             icon="i-lucide-trash-2"
             size="xs"
@@ -59,7 +77,10 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
     </div>
 
     <!-- Description -->
-    <div v-if="kb.description" class="px-4 pb-3">
+    <div
+      v-if="kb.description"
+      class="px-4 pb-3"
+    >
       <p class="text-xs text-muted line-clamp-2">
         {{ kb.description }}
       </p>
@@ -68,7 +89,10 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
     <!-- Footer -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
       <span>{{ sizeText }}</span>
-      <UTooltip arrow :text="formatDateTime(kb.created_at)">
+      <UTooltip
+        arrow
+        :text="formatDateTime(kb.created_at)"
+      >
         <span class="ml-auto">{{ timeAgo }}</span>
       </UTooltip>
     </div>

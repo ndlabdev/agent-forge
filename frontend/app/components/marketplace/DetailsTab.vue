@@ -12,33 +12,59 @@ const { modelLabels } = useAIModelMaps()
   <div class="rounded-2xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-6">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
       <div class="space-y-1">
-        <p class="text-xs text-muted font-medium">Model</p>
+        <p class="text-xs text-muted font-medium">
+          Model
+        </p>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-cpu" class="w-4 h-4 text-muted" />
+          <UIcon
+            name="i-lucide-cpu"
+            class="w-4 h-4 text-muted"
+          />
           <p class="text-sm font-medium">
             {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
           </p>
         </div>
       </div>
       <div class="space-y-1">
-        <p class="text-xs text-muted font-medium">Created</p>
+        <p class="text-xs text-muted font-medium">
+          Created
+        </p>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-calendar" class="w-4 h-4 text-muted" />
-          <p class="text-sm font-medium">{{ formatDateTime(agent.created_at) }}</p>
+          <UIcon
+            name="i-lucide-calendar"
+            class="w-4 h-4 text-muted"
+          />
+          <p class="text-sm font-medium">
+            {{ formatDateTime(agent.created_at) }}
+          </p>
         </div>
       </div>
       <div class="space-y-1">
-        <p class="text-xs text-muted font-medium">Last updated</p>
+        <p class="text-xs text-muted font-medium">
+          Last updated
+        </p>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-clock" class="w-4 h-4 text-muted" />
-          <p class="text-sm font-medium">{{ formatDateTime(agent.updated_at) }}</p>
+          <UIcon
+            name="i-lucide-clock"
+            class="w-4 h-4 text-muted"
+          />
+          <p class="text-sm font-medium">
+            {{ formatDateTime(agent.updated_at) }}
+          </p>
         </div>
       </div>
       <div class="space-y-1">
-        <p class="text-xs text-muted font-medium">Tools</p>
+        <p class="text-xs text-muted font-medium">
+          Tools
+        </p>
         <div class="flex items-center gap-2">
-          <UIcon name="i-lucide-wrench" class="w-4 h-4 text-muted" />
-          <p class="text-sm font-medium">{{ agent.tools.length }} tools configured</p>
+          <UIcon
+            name="i-lucide-wrench"
+            class="w-4 h-4 text-muted"
+          />
+          <p class="text-sm font-medium">
+            {{ agent.tools.length }} tools configured
+          </p>
         </div>
       </div>
     </div>

@@ -84,7 +84,10 @@ async function handleDelete() {
       v-if="isOwnAgent"
       class="flex items-center gap-3 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50 text-sm text-muted"
     >
-      <UIcon name="i-lucide-info" class="w-4 h-4 shrink-0" />
+      <UIcon
+        name="i-lucide-info"
+        class="w-4 h-4 shrink-0"
+      />
       <span>You cannot review your own agent.</span>
     </div>
 

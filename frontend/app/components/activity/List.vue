@@ -15,7 +15,10 @@ const emit = defineEmits<{
 
 <template>
   <!-- Skeleton -->
-  <div v-if="isLoading" class="p-4 sm:p-5 space-y-5">
+  <div
+    v-if="isLoading"
+    class="p-4 sm:p-5 space-y-5"
+  >
     <div
       v-for="i in 5"
       :key="i"
@@ -28,8 +31,14 @@ const emit = defineEmits<{
           <USkeleton class="h-5 w-14 rounded-full" />
           <USkeleton class="h-3 w-14 rounded ml-auto" />
         </div>
-        <USkeleton class="h-3.5 rounded" :class="i % 2 === 0 ? 'w-4/5' : 'w-3/5'" />
-        <USkeleton v-if="i % 3 === 0" class="h-7 w-32 rounded-lg" />
+        <USkeleton
+          class="h-3.5 rounded"
+          :class="i % 2 === 0 ? 'w-4/5' : 'w-3/5'"
+        />
+        <USkeleton
+          v-if="i % 3 === 0"
+          class="h-7 w-32 rounded-lg"
+        />
       </div>
     </div>
   </div>
@@ -40,7 +49,10 @@ const emit = defineEmits<{
     class="px-5 py-16 text-center"
   >
     <div class="flex items-center justify-center size-14 rounded-2xl bg-muted/40 mx-auto mb-4">
-      <UIcon name="i-lucide-activity" class="size-6 text-muted" />
+      <UIcon
+        name="i-lucide-activity"
+        class="size-6 text-muted"
+      />
     </div>
     <p class="text-sm font-semibold">
       No activity yet

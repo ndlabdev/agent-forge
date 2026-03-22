@@ -1,9 +1,30 @@
+export type PlatformKeyScope
+  = 'agents:read'
+    | 'agents:write'
+    | 'runs:read'
+    | 'runs:create'
+    | 'workflows:read'
+    | 'workflows:write'
+    | 'workflows:run'
+    | 'kb:read'
+    | 'kb:write'
+    | 'schedules:read'
+    | 'schedules:write'
+
+export type PlatformKeyWebhookEvent
+  = 'run.completed'
+    | 'run.failed'
+    | 'workflow_run.completed'
+    | 'workflow_run.failed'
+
 export interface PlatformKey {
   id: string
   name: string
   key_prefix: string
-  scopes: string[]
+  scopes: PlatformKeyScope[]
   is_active: boolean
+  request_count: number
+  error_count: number
   last_used_at: string | null
   expires_at: string | null
   created_at: string
@@ -15,15 +36,33 @@ export interface PlatformKeyCreated extends PlatformKey {
 
 export interface PlatformKeyCreate {
   name: string
-  scopes: string[]
+  scopes: PlatformKeyScope[]
   expires_in_days?: number | null
 }
 
-export const VALID_SCOPES = [
-  'agents:read',
-  'agents:write',
-  'runs:read',
-  'runs:create',
-] as const
+export interface PlatformKeyStats {
+  key_id: string
+  name: string
+  request_count: number
+  error_count: number
+  last_used_at: string | null
+  created_at: string
+}
 
-export type PlatformKeyScope = typeof VALID_SCOPES[number]
+export interface PlatformKeyWebhook {
+  id: string
+  api_key_id: string
+  url: string
+  events: PlatformKeyWebhookEvent[]
+  is_active: boolean
+  created_at: string
+}
+
+export interface PlatformKeyWebhookCreated extends PlatformKeyWebhook {
+  secret: string
+}
+
+export interface PlatformKeyWebhookCreate {
+  url: string
+  events: PlatformKeyWebhookEvent[]
+}

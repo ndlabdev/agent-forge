@@ -2,7 +2,7 @@ import type { CustomToolOut, CustomToolCreate, CustomToolUpdate, CustomToolTestR
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-export function useCustomToolsQuery(filters: MaybeRef<{ search?: string; method?: string }> = {}) {
+export function useCustomToolsQuery(filters: MaybeRef<{ search?: string, method?: string }> = {}) {
   const { api } = useApi()
 
   return useQuery({

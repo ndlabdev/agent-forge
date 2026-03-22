@@ -6,7 +6,13 @@ from pydantic import BaseModel
 
 from app.schemas.audit_log import AuditLogOut
 from app.schemas.agent import AgentExport, AgentOut, MarketplaceAgentOut
-from app.schemas.platform_key import PlatformKeyCreated, PlatformKeyOut
+from app.schemas.platform_key import (
+    PlatformKeyCreated,
+    PlatformKeyOut,
+    PlatformKeyStatsOut,
+    PlatformKeyWebhookCreated,
+    PlatformKeyWebhookOut,
+)
 from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
@@ -433,6 +439,18 @@ class PlatformKeyCreatedResponse(SuccessResponse):
 
 class PlatformKeyListResponse(SuccessResponse):
     data: list[PlatformKeyOut]
+
+
+class PlatformKeyStatsResponse(SuccessResponse):
+    data: PlatformKeyStatsOut
+
+
+class PlatformKeyWebhookListResponse(SuccessResponse):
+    data: list[PlatformKeyWebhookOut]
+
+
+class PlatformKeyWebhookCreatedResponse(SuccessResponse):
+    data: PlatformKeyWebhookCreated
 
 
 # ── Health ─────────────────────────────────────────────────────

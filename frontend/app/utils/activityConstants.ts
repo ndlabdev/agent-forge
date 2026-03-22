@@ -16,7 +16,7 @@ export const ACTIVITY_EVENT_ICONS: Record<string, string> = {
   'custom_tool.updated': 'i-lucide-wrench',
   'custom_tool.deleted': 'i-lucide-trash-2',
   'knowledge_base.created': 'i-lucide-database',
-  'knowledge_base.updated': 'i-lucide-database',
+  'knowledge_base.updated': 'i-lucide-database'
 }
 
 export const ACTIVITY_EVENT_ICON_CLASSES: Record<string, string> = {
@@ -37,7 +37,7 @@ export const ACTIVITY_EVENT_ICON_CLASSES: Record<string, string> = {
   'custom_tool.updated': 'text-orange-500 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30',
   'custom_tool.deleted': 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
   'knowledge_base.created': 'text-teal-500 dark:text-teal-400 bg-teal-100 dark:bg-teal-900/30',
-  'knowledge_base.updated': 'text-teal-500 dark:text-teal-400 bg-teal-100 dark:bg-teal-900/30',
+  'knowledge_base.updated': 'text-teal-500 dark:text-teal-400 bg-teal-100 dark:bg-teal-900/30'
 }
 
 export const ACTIVITY_TARGET_TYPE_LABELS: Record<string, string> = {
@@ -46,7 +46,7 @@ export const ACTIVITY_TARGET_TYPE_LABELS: Record<string, string> = {
   member: 'Members',
   workflow: 'Workflows',
   custom_tool: 'Tools',
-  knowledge_base: 'Knowledge Bases',
+  knowledge_base: 'Knowledge Bases'
 }
 
 const DEFAULT_ICON = 'i-lucide-activity'
