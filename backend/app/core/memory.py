@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import chromadb
+import openai
 
 from app.config import get_settings
 
@@ -17,6 +18,10 @@ _MAX_MEMORY_CHARS = 500  # Truncate each memory in prompt to limit token waste
 
 _chroma_client = None
 _chroma_lock = threading.Lock()
+_openai_client = None
+_openai_lock = threading.Lock()
+
+_EMBEDDING_MODEL = "text-embedding-3-small"
 
 
 @dataclass
@@ -37,6 +42,22 @@ def get_chroma_client():
                     port=settings.CHROMA_PORT,
                 )
     return _chroma_client
+
+
+def _get_openai_client() -> openai.OpenAI:
+    global _openai_client
+    if _openai_client is None:
+        with _openai_lock:
+            if _openai_client is None:
+                _openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
+    return _openai_client
+
+
+def compute_embeddings(texts: list[str]) -> list[list[float]]:
+    """Compute embeddings via OpenAI API. Used by both memory and KB modules."""
+    client = _get_openai_client()
+    response = client.embeddings.create(input=texts, model=_EMBEDDING_MODEL)
+    return [item.embedding for item in response.data]
 
 
 def collection_name(agent_id: str) -> str:
@@ -63,8 +84,9 @@ async def recall(agent_id: str, query: str, n: int = _MAX_RECALL) -> list[Memory
             if count == 0:
                 return []
 
+            query_embedding = compute_embeddings([query])[0]
             results = col.query(
-                query_texts=[query],
+                query_embeddings=[query_embedding],
                 n_results=min(n, count),
             )
 
@@ -103,8 +125,10 @@ async def store(agent_id: str, run_id: str, task: str, result: str) -> str | Non
         try:
             client = get_chroma_client()
             col = client.get_or_create_collection(collection_name(agent_id))
+            embedding = compute_embeddings([content])[0]
             col.add(
                 documents=[content],
+                embeddings=[embedding],
                 ids=[run_id],
                 metadatas=[{"run_id": run_id, "agent_id": agent_id}],
             )

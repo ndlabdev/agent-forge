@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core.memory import get_chroma_client
+from app.core.memory import get_chroma_client, compute_embeddings
 
 logger = logging.getLogger(__name__)
 
@@ -118,8 +118,11 @@ def store_chunks(kb_id: str, doc_id: str, chunks: list[str]) -> int:
         batch_size = 100
         for start in range(0, len(chunks), batch_size):
             end = start + batch_size
+            batch_docs = chunks[start:end]
+            batch_embeddings = compute_embeddings(batch_docs)
             col.add(
-                documents=chunks[start:end],
+                documents=batch_docs,
+                embeddings=batch_embeddings,
                 ids=ids[start:end],
                 metadatas=metadatas[start:end],
             )
@@ -136,6 +139,11 @@ async def recall_kb(kb_ids: list[str], query: str, n: int = _MAX_RECALL) -> list
     if not kb_ids:
         return []
 
+    # Pre-compute query embedding once, share across all collections
+    query_embedding = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: compute_embeddings([query])[0]
+    )
+
     def _query_single(kb_id: str) -> list[KBChunk]:
         """Query a single KB collection. Designed for concurrent execution."""
         try:
@@ -146,7 +154,7 @@ async def recall_kb(kb_ids: list[str], query: str, n: int = _MAX_RECALL) -> list
             except Exception:
                 return []  # Collection doesn't exist yet
 
-            results = col.query(query_texts=[query], n_results=n)
+            results = col.query(query_embeddings=[query_embedding], n_results=n)
 
             docs = results.get("documents", [[]])[0]
             metas = results.get("metadatas", [[]])[0]

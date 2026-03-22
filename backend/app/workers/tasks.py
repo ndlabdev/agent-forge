@@ -1091,6 +1091,21 @@ async def _cleanup_orphan_uploads() -> None:
 
 # ── Knowledge Base document processing ─────────────────────
 
+_KB_SAFE_ERRORS: dict[type, str] = {
+    FileNotFoundError: "The uploaded file could not be found. Please re-upload the document.",
+    PermissionError: "Permission denied when reading the file. Please re-upload the document.",
+    UnicodeDecodeError: "The file contains characters that could not be decoded. Please ensure the file is UTF-8 encoded.",
+    ValueError: "The file content could not be processed. Please check the file format and try again.",
+}
+
+
+def _kb_error_message(exc: Exception) -> str:
+    """Return a user-safe error message for KB document processing failures."""
+    for exc_type, msg in _KB_SAFE_ERRORS.items():
+        if isinstance(exc, exc_type):
+            return msg
+    return "Failed to process the document. Please try again or upload a different file."
+
 
 @celery_app.task(
     name="process_kb_document",
@@ -1170,7 +1185,7 @@ async def _process_kb_document(doc_id: str) -> None:
         except Exception as exc:
             logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
             doc.status = KBDocumentStatus.ERROR
-            doc.error_message = sanitize_error(exc, is_byok=False)[:500]
+            doc.error_message = _kb_error_message(exc)
             await db.commit()
 
 
