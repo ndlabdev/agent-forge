@@ -1,26 +1,59 @@
 <script setup lang="ts">
-import { VALID_SCOPES } from '~/types/platform-key'
+import type { EndpointDef } from '~/types/ui'
 
 definePageMeta({ middleware: 'auth' })
-
-const activeTab = ref('authentication')
-
-const tabs = [
-  { label: 'Authentication', value: 'authentication', icon: 'i-lucide-lock' },
-  { label: 'Agents', value: 'agents', icon: 'i-lucide-bot' },
-  { label: 'Runs', value: 'runs', icon: 'i-lucide-play-circle' }
-]
 
 const {
   baseUrl,
   curlExample,
   pythonExample,
   jsExample,
-  errorResponsesExample,
   agentEndpoints,
   runEndpoints,
-  METHOD_COLORS
+  workflowEndpoints,
+  kbEndpoints,
+  scheduleEndpoints
 } = useDeveloperExamples()
+
+const sections = [
+  { id: 'overview', label: 'Overview', icon: 'i-lucide-book-open' },
+  { id: 'authentication', label: 'Authentication', icon: 'i-lucide-lock' },
+  { id: 'agents', label: 'Agents', icon: 'i-lucide-bot' },
+  { id: 'runs', label: 'Runs', icon: 'i-lucide-play-circle' },
+  { id: 'workflows', label: 'Workflows', icon: 'i-lucide-git-branch' },
+  { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open' },
+  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock' }
+]
+
+interface EndpointSection {
+  id: string
+  label: string
+  icon: string
+  description: string
+  endpoints: EndpointDef[]
+}
+
+const endpointSections: EndpointSection[] = [
+  { id: 'agents', label: 'Agents', icon: 'i-lucide-bot', description: 'Create, manage, and configure AI agents', endpoints: agentEndpoints },
+  { id: 'runs', label: 'Runs', icon: 'i-lucide-play-circle', description: 'Trigger agent runs and retrieve results', endpoints: runEndpoints },
+  { id: 'workflows', label: 'Workflows', icon: 'i-lucide-git-branch', description: 'Build and execute multi-step workflows', endpoints: workflowEndpoints },
+  { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open', description: 'Manage document collections for RAG', endpoints: kbEndpoints },
+  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock', description: 'Automate recurring agent tasks', endpoints: scheduleEndpoints }
+]
+
+const activeSection = ref('overview')
+const mobileNavOpen = ref(false)
+
+function scrollToSection(id: string) {
+  activeSection.value = id
+  mobileNavOpen.value = false
+  const el = document.getElementById(`section-${id}`)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+const activeSectionLabel = computed(() =>
+  sections.find(s => s.id === activeSection.value)?.label ?? 'Overview'
+)
 </script>
 
 <template>
@@ -45,153 +78,115 @@ const {
     </template>
 
     <template #body>
-      <div class="max-w-4xl space-y-6">
-        <!-- Hero -->
-        <div class="rounded-xl border border-default bg-default p-5 sm:p-6">
-          <div class="flex items-center gap-4">
-            <div class="flex items-center justify-center size-12 rounded-xl bg-primary-50 dark:bg-primary-950/40 shrink-0">
+      <div class="flex gap-0 lg:gap-8 max-w-6xl">
+        <!-- Desktop Sidebar Navigation -->
+        <nav class="hidden lg:block w-56 shrink-0">
+          <div class="sticky top-4 space-y-1">
+            <p class="text-[11px] font-semibold uppercase tracking-widest text-muted px-3 mb-2">
+              Navigation
+            </p>
+            <button
+              v-for="section in sections"
+              :key="section.id"
+              class="group flex items-center gap-2.5 w-full rounded-lg px-3 py-2 text-sm transition-all duration-150"
+              :class="activeSection === section.id
+                ? 'bg-primary/10 text-primary font-medium'
+                : 'text-muted hover:text-default hover:bg-muted/50'"
+              @click="scrollToSection(section.id)"
+            >
               <UIcon
-                name="i-lucide-terminal"
-                class="size-6 text-primary"
+                :name="section.icon"
+                class="size-4 shrink-0 transition-colors"
+                :class="activeSection === section.id ? 'text-primary' : 'text-muted group-hover:text-default'"
               />
-            </div>
-            <div>
-              <h2 class="text-lg font-bold">
-                AgentForge REST API
-              </h2>
-              <p class="text-sm text-muted mt-0.5">
-                Manage agents and trigger runs programmatically using your Platform API Key
-              </p>
-            </div>
+              {{ section.label }}
+            </button>
           </div>
-          <div class="mt-4 font-mono text-xs bg-gray-950 dark:bg-gray-950/90 border border-gray-800 dark:border-gray-800/60 text-gray-300 rounded-lg px-4 py-2.5">
-            <span class="text-gray-500">Base URL:</span> <span class="text-emerald-400 font-semibold">{{ baseUrl }}</span>
-          </div>
-        </div>
+        </nav>
 
-        <!-- Tabs -->
-        <UTabs
-          v-model="activeTab"
-          :items="tabs"
-          class="w-full"
-        />
-
-        <!-- Authentication Section -->
-        <div
-          v-if="activeTab === 'authentication'"
-          class="space-y-5"
-        >
-          <div class="rounded-xl border border-default bg-default p-5 space-y-5">
-            <div>
-              <h3 class="text-sm font-semibold mb-2">
-                Authentication
-              </h3>
-              <p class="text-sm text-muted leading-relaxed">
-                All API requests require a Platform API Key passed via the <code class="font-mono text-xs bg-muted/30 px-1.5 py-0.5 rounded">X-API-Key</code> header. Keys are scoped to specific permissions.
-              </p>
-            </div>
-
-            <div>
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-                Example Request
-              </h4>
-              <DeveloperCodeBlock
-                :code="curlExample"
-                lang="bash"
+        <!-- Mobile Section Picker -->
+        <div class="lg:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50">
+          <div class="relative">
+            <button
+              class="flex items-center gap-2 bg-default border border-default shadow-lg rounded-full px-4 py-2.5 text-sm font-medium"
+              @click="mobileNavOpen = !mobileNavOpen"
+            >
+              <UIcon
+                name="i-lucide-menu"
+                class="size-4"
               />
-            </div>
-
-            <div>
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-                Available Scopes
-              </h4>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div
-                  v-for="scope in VALID_SCOPES"
-                  :key="scope"
-                  class="flex items-center gap-2.5 rounded-lg border border-default px-3 py-2.5"
+              {{ activeSectionLabel }}
+              <UIcon
+                name="i-lucide-chevron-up"
+                class="size-3.5 text-muted transition-transform"
+                :class="mobileNavOpen ? 'rotate-180' : ''"
+              />
+            </button>
+            <Transition
+              enter-active-class="transition duration-150 ease-out"
+              enter-from-class="opacity-0 translate-y-2"
+              enter-to-class="opacity-100 translate-y-0"
+              leave-active-class="transition duration-100 ease-in"
+              leave-from-class="opacity-100 translate-y-0"
+              leave-to-class="opacity-0 translate-y-2"
+            >
+              <div
+                v-if="mobileNavOpen"
+                class="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-52 bg-default border border-default rounded-xl shadow-xl overflow-hidden"
+              >
+                <button
+                  v-for="section in sections"
+                  :key="section.id"
+                  class="flex items-center gap-2.5 w-full px-4 py-2.5 text-sm transition-colors"
+                  :class="activeSection === section.id
+                    ? 'bg-primary/10 text-primary font-medium'
+                    : 'text-muted hover:text-default hover:bg-muted/50'"
+                  @click="scrollToSection(section.id)"
                 >
                   <UIcon
-                    name="i-lucide-shield-check"
-                    class="size-4 text-primary shrink-0"
+                    :name="section.icon"
+                    class="size-4 shrink-0"
                   />
-                  <code class="font-mono text-xs">{{ scope }}</code>
-                </div>
+                  {{ section.label }}
+                </button>
               </div>
-            </div>
-
-            <div>
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-                Rate Limits
-              </h4>
-              <p class="text-sm text-muted">
-                API key requests are limited to <span class="font-semibold text-default">60 requests per minute</span> per key. Exceeding this returns <code class="font-mono text-xs bg-muted/30 px-1.5 py-0.5 rounded">429 Too Many Requests</code>.
-              </p>
-            </div>
-
-            <div>
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted mb-2">
-                Error Responses
-              </h4>
-              <DeveloperCodeBlock
-                :code="errorResponsesExample"
-                lang="json"
-              />
-            </div>
-          </div>
-
-          <!-- Code Examples -->
-          <div class="rounded-xl border border-default bg-default p-5 space-y-4">
-            <h3 class="text-sm font-semibold">
-              Code Examples
-            </h3>
-
-            <div>
-              <h4 class="text-xs font-semibold text-muted mb-2">
-                Python
-              </h4>
-              <DeveloperCodeBlock
-                :code="pythonExample"
-                lang="python"
-              />
-            </div>
-
-            <div>
-              <h4 class="text-xs font-semibold text-muted mb-2">
-                JavaScript
-              </h4>
-              <DeveloperCodeBlock
-                :code="jsExample"
-                lang="javascript"
-              />
-            </div>
+            </Transition>
           </div>
         </div>
 
-        <!-- Agents Section -->
-        <div
-          v-if="activeTab === 'agents'"
-          class="space-y-4"
-        >
-          <DeveloperEndpointCard
-            v-for="ep in agentEndpoints"
-            :key="`${ep.method}-${ep.path}`"
-            v-bind="ep"
-            :method-colors="METHOD_COLORS"
-          />
-        </div>
+        <!-- Main Content -->
+        <div class="flex-1 min-w-0 space-y-10 pb-20 lg:pb-8">
+          <!-- Overview Section -->
+          <section id="section-overview">
+            <DeveloperOverviewSection
+              :base-url="baseUrl"
+              :endpoint-sections="endpointSections"
+              @navigate="scrollToSection"
+            />
+          </section>
 
-        <!-- Runs Section -->
-        <div
-          v-if="activeTab === 'runs'"
-          class="space-y-4"
-        >
-          <DeveloperEndpointCard
-            v-for="ep in runEndpoints"
-            :key="`${ep.method}-${ep.path}`"
-            v-bind="ep"
-            :method-colors="METHOD_COLORS"
-          />
+          <!-- Authentication Section -->
+          <section id="section-authentication">
+            <DeveloperAuthSection
+              :curl-example="curlExample"
+              :python-example="pythonExample"
+              :js-example="jsExample"
+            />
+          </section>
+
+          <!-- Endpoint Sections -->
+          <section
+            v-for="es in endpointSections"
+            :id="`section-${es.id}`"
+            :key="es.id"
+          >
+            <DeveloperEndpointSection
+              :label="es.label"
+              :icon="es.icon"
+              :description="es.description"
+              :endpoints="es.endpoints"
+            />
+          </section>
         </div>
       </div>
     </template>
