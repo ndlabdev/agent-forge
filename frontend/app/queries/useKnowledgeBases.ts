@@ -1,6 +1,6 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { KBOut, KBDocumentOut, KBCreate, KBUpdate, AgentKBAssign, KBFilters } from '~/types/knowledge-base'
 import type { ApiResponse } from '~/types/api'
-import { keepPreviousData } from '@tanstack/vue-query'
 import { queryKeys } from '~/queries/keys'
 
 export function useKnowledgeBasesQuery(

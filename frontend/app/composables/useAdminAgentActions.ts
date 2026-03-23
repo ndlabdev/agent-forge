@@ -1,4 +1,3 @@
-import { useAdminModerateAgentMutation } from '~/queries/useAdmin'
 import type { AdminAgentOut, ConfirmAction } from '~/types/admin'
 import { getErrorMessage } from '~/utils/error'
 

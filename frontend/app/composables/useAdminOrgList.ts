@@ -1,4 +1,3 @@
-import { useAdminOrgsQuery } from '~/queries/useAdmin'
 import type { OrgSortField, SortOrder } from '~/types/admin'
 
 interface Filters {

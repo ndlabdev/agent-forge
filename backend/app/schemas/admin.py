@@ -303,12 +303,12 @@ class AdminToolUpdate(BaseModel):
     """Fields an admin can modify on a tool."""
 
     display_name: str | None = Field(None, min_length=1, max_length=100)
-    description: str | None = None
+    description: str | None = Field(None, max_length=1000)
     input_schema: dict[str, Any] | None = None
     category: str | None = Field(None, min_length=1, max_length=50)
     is_active: bool | None = None
     config: dict[str, Any] | None = None
-    sort_order: int | None = None
+    sort_order: int | None = Field(None, ge=0)
 
 
 # ── AI Models ────────────────────────────────────────────────
@@ -388,3 +388,344 @@ class AdminAIModelUpdate(BaseModel):
     color: str | None = Field(default=None, max_length=20)
     is_active: bool | None = None
     sort_order: int | None = Field(default=None, ge=0)
+
+
+# ── Workflow Management ──────────────────────────────────────
+
+
+class WorkflowSortField(str, Enum):
+    """Sortable fields for admin workflow list."""
+
+    NAME = "name"
+    STEP_COUNT = "step_count"
+    CREATED_AT = "created_at"
+
+
+class AdminWorkflowOut(BaseModel):
+    """Workflow item in admin workflow list."""
+
+    id: str
+    name: str
+    description: str | None = None
+    is_active: bool
+    total_runs: int = 0
+    step_count: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+class AdminWorkflowDetail(AdminWorkflowOut):
+    """Extended workflow detail for admin view."""
+
+    steps: list[Any] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
+class AdminWorkflowUpdate(BaseModel):
+    """Fields an admin can modify on a workflow."""
+
+    is_active: bool | None = None
+
+
+# ── Knowledge Base Management ────────────────────────────────
+
+
+class KnowledgeBaseSortField(str, Enum):
+    """Sortable fields for admin knowledge base list."""
+
+    NAME = "name"
+    DOCUMENT_COUNT = "total_documents"
+    CREATED_AT = "created_at"
+
+
+class AdminKnowledgeBaseOut(BaseModel):
+    """Knowledge base item in admin list."""
+
+    id: str
+    name: str
+    description: str | None = None
+    is_active: bool
+    status: str = "active"
+    total_documents: int = 0
+    total_size_bytes: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+class AdminKnowledgeBaseDetail(AdminKnowledgeBaseOut):
+    """Extended knowledge base detail for admin view."""
+
+    org_id: str | None = None
+    updated_at: datetime | None = None
+
+
+class AdminKnowledgeBaseUpdate(BaseModel):
+    """Fields an admin can modify on a knowledge base."""
+
+    is_active: bool | None = None
+
+
+# ── Marketplace / Review Management ─────────────────────────
+
+
+class ReviewSortField(str, Enum):
+    """Sortable fields for admin review list."""
+
+    RATING = "rating"
+    CREATED_AT = "created_at"
+
+
+class AdminReviewOut(BaseModel):
+    """Review item in admin review list."""
+
+    id: str
+    agent_id: str
+    agent_name: str
+    user_id: str
+    user_email: str
+    rating: int
+    comment: str | None = None
+    is_edited: bool = False
+    created_at: datetime
+
+
+class AdminReviewDetail(AdminReviewOut):
+    """Extended review detail for admin view."""
+
+    updated_at: datetime | None = None
+
+
+# ── Custom Tool Management ──────────────────────────────────
+
+
+class CustomToolSortField(str, Enum):
+    """Sortable fields for admin custom tool list."""
+
+    NAME = "name"
+    CREATED_AT = "created_at"
+
+
+class AdminCustomToolOut(BaseModel):
+    """Custom tool item in admin list."""
+
+    id: str
+    name: str
+    display_name: str
+    description: str
+    http_method: str
+    auth_type: str | None = None
+    is_active: bool
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+class AdminCustomToolDetail(AdminCustomToolOut):
+    """Extended custom tool detail for admin view."""
+
+    input_schema: dict[str, Any] = Field(default_factory=dict)
+    url_template: str
+    headers_template: dict[str, Any] = Field(default_factory=dict)
+    body_template: dict[str, Any] | None = None
+    query_params_template: dict[str, Any] | None = None
+    timeout_seconds: int = 15
+    updated_at: datetime | None = None
+
+
+class AdminCustomToolUpdate(BaseModel):
+    """Fields an admin can modify on a custom tool."""
+
+    is_active: bool | None = None
+
+
+# ── MCP Server Management ────────────────────────────────────
+
+
+class McpServerSortField(str, Enum):
+    """Sortable fields for admin MCP server list."""
+
+    NAME = "name"
+    TOOL_COUNT = "tool_count"
+    CREATED_AT = "created_at"
+
+
+class AdminMcpServerOut(BaseModel):
+    """MCP server item in admin list."""
+
+    id: str
+    name: str
+    url: str
+    transport: str
+    is_active: bool
+    tool_count: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+class AdminMcpServerDetail(AdminMcpServerOut):
+    """Extended MCP server detail for admin view."""
+
+    auth_type: str | None = None
+    last_discovered_at: datetime | None = None
+    last_error: str | None = None
+    updated_at: datetime | None = None
+
+
+# ── Schedule Management ──────────────────────────────────────
+
+
+class ScheduleSortField(str, Enum):
+    """Sortable fields for admin schedule list."""
+
+    CREATED_AT = "created_at"
+    NEXT_RUN_AT = "next_run_at"
+
+
+class AdminScheduleOut(BaseModel):
+    """Schedule item in admin list."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    cron_expression: str
+    task_description: str
+    timezone: str = "UTC"
+    is_active: bool
+    next_run_at: datetime | None = None
+    last_run_at: datetime | None = None
+    total_runs: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+# ── Webhook Management ───────────────────────────────────────
+
+
+class WebhookSortField(str, Enum):
+    """Sortable fields for admin webhook list."""
+
+    CREATED_AT = "created_at"
+
+
+class AdminWebhookOut(BaseModel):
+    """Webhook item in admin list."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    is_active: bool
+    total_triggers: int = 0
+    last_triggered_at: datetime | None = None
+    recent_failures: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+# ── A/B Test Management ──────────────────────────────────────
+
+
+class ABTestSortField(str, Enum):
+    """Sortable fields for admin A/B test list."""
+
+    STATUS = "status"
+    CREATED_AT = "created_at"
+
+
+class AdminABTestOut(BaseModel):
+    """A/B test item in admin list."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    name: str
+    status: str
+    variant_count: int = 0
+    total_runs: int = 0
+    completed_runs: int = 0
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+# ── Fine-Tune Job Management ─────────────────────────────────
+
+
+class FineTuneJobSortField(str, Enum):
+    """Sortable fields for admin fine-tune job list."""
+
+    STATUS = "status"
+    CREATED_AT = "created_at"
+
+
+class AdminFineTuneJobOut(BaseModel):
+    """Fine-tune job item in admin list."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    base_model: str
+    status: str
+    trained_tokens: int | None = None
+    run_count: int = 0
+    error_message: str | None = None
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+# ── Alert Rule Management ────────────────────────────────────
+
+
+class AlertRuleSortField(str, Enum):
+    """Sortable fields for admin alert rule list."""
+
+    NAME = "name"
+    CREATED_AT = "created_at"
+
+
+class AdminAlertRuleOut(BaseModel):
+    """Alert rule item in admin list."""
+
+    id: str
+    name: str
+    metric: str
+    operator: str
+    threshold: float
+    window_minutes: int
+    is_active: bool
+    last_triggered_at: datetime | None = None
+    owner_email: str
+    user_id: str
+    created_at: datetime
+
+
+# ── Platform API Key Management ──────────────────────────────
+
+
+class PlatformKeySortField(str, Enum):
+    """Sortable fields for admin platform API key list."""
+
+    NAME = "name"
+    LAST_USED_AT = "last_used_at"
+    CREATED_AT = "created_at"
+
+
+class AdminPlatformKeyOut(BaseModel):
+    """Platform API key item in admin list."""
+
+    id: str
+    name: str
+    key_prefix: str
+    is_active: bool
+    request_count: int = 0
+    error_count: int = 0
+    last_used_at: datetime | None = None
+    expires_at: datetime | None = None
+    owner_email: str
+    user_id: str
+    created_at: datetime

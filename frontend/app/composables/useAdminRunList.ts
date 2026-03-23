@@ -1,4 +1,3 @@
-import { useAdminRunsQuery } from '~/queries/useAdmin'
 import type { RunSortField, SortOrder } from '~/types/admin'
 
 interface Filters {

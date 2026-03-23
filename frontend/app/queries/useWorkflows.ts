@@ -1,7 +1,7 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { WorkflowOut, WorkflowRunOut, WorkflowStepDef } from '~/types/workflow'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
-import { keepPreviousData } from '@tanstack/vue-query'
 
 export function useWorkflowsQuery() {
   const { api } = useApi()

@@ -589,6 +589,189 @@ export function getVariantColor(i: number): string {
   return AB_TEST_VARIANT_COLORS[i % AB_TEST_VARIANT_COLORS.length] ?? 'blue'
 }
 
+// ── Admin: Common Active/Inactive filter ────────────────────
+
+export const ADMIN_ACTIVE_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Active', value: 'active' },
+  { label: 'Inactive', value: 'inactive' }
+]
+
+// ── Admin: AI Models ────────────────────────────────────────
+
+export const ADMIN_AI_MODEL_PROVIDER_OPTIONS = [
+  { label: 'All Providers', value: undefined },
+  { label: 'Anthropic', value: 'anthropic' },
+  { label: 'OpenAI', value: 'openai' },
+  { label: 'Google', value: 'google' },
+  { label: 'Meta', value: 'meta' }
+]
+
+export const ADMIN_AI_MODEL_COLUMNS = [
+  { accessorKey: 'model', header: 'Model' },
+  { accessorKey: 'provider', header: 'Provider' },
+  { accessorKey: 'credit_cost', header: 'Credit Cost' },
+  { accessorKey: 'features', header: 'Features' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'actions', header: '' }
+]
+
+// ── Admin: Workflows ────────────────────────────────────────
+
+export const ADMIN_WORKFLOW_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'steps', header: 'Steps' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
+// ── Admin: Knowledge Bases ──────────────────────────────────
+
+export const ADMIN_KB_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'documents', header: 'Documents' },
+  { accessorKey: 'size', header: 'Size' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: Marketplace Reviews ──────────────────────────────
+
+export const ADMIN_REVIEW_RATING_OPTIONS = [
+  { label: 'All Ratings', value: undefined },
+  { label: '1 Star', value: 1 },
+  { label: '2 Stars', value: 2 },
+  { label: '3 Stars', value: 3 },
+  { label: '4 Stars', value: 4 },
+  { label: '5 Stars', value: 5 }
+]
+
+export const ADMIN_REVIEW_COLUMNS = [
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'user', header: 'User' },
+  { accessorKey: 'rating', header: 'Rating' },
+  { accessorKey: 'comment', header: 'Comment' },
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
+export const REVIEW_MAX_STARS = 5
+
+// ── Admin: Custom Tools ─────────────────────────────────────
+
+export const ADMIN_CUSTOM_TOOL_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'auth_type', header: 'Auth Type' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
+// ── Admin: MCP Servers ──────────────────────────────────────
+
+export const ADMIN_MCP_SERVER_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'url', header: 'URL' },
+  { accessorKey: 'tools', header: 'Tools' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: Schedules ────────────────────────────────────────
+
+export const ADMIN_SCHEDULE_COLUMNS = [
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'cron', header: 'Cron' },
+  { accessorKey: 'timezone', header: 'Timezone' },
+  { accessorKey: 'task_description', header: 'Task' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'next_run', header: 'Next Run' },
+  { accessorKey: 'owner', header: 'Owner' }
+]
+
+// ── Admin: Webhooks ─────────────────────────────────────────
+
+export const ADMIN_WEBHOOK_COLUMNS = [
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'failures', header: 'Failures' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: A/B Tests ────────────────────────────────────────
+
+export const ADMIN_AB_TEST_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Draft', value: 'draft' },
+  { label: 'Running', value: 'running' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Cancelled', value: 'cancelled' }
+]
+
+export const ADMIN_AB_TEST_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'variants', header: 'Variants' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: Fine-Tuning ──────────────────────────────────────
+
+export const ADMIN_FINE_TUNE_STATUS_OPTIONS = [
+  { label: 'All Status', value: undefined },
+  { label: 'Pending', value: 'pending' },
+  { label: 'Running', value: 'running' },
+  { label: 'Completed', value: 'completed' },
+  { label: 'Failed', value: 'failed' }
+]
+
+export const ADMIN_FINE_TUNE_COLUMNS = [
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'base_model', header: 'Base Model' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: Alert Rules ──────────────────────────────────────
+
+export const ADMIN_ALERT_METRIC_OPTIONS = [
+  { label: 'All Metrics', value: undefined },
+  ...ALERT_METRIC_OPTIONS
+]
+
+export const ADMIN_ALERT_RULE_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'metric', header: 'Metric' },
+  { accessorKey: 'operator', header: 'Condition' },
+  { accessorKey: 'threshold', header: 'Threshold' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' }
+]
+
+// ── Admin: Platform Keys ────────────────────────────────────
+
+export const ADMIN_PLATFORM_KEY_COLUMNS = [
+  { accessorKey: 'name', header: 'Name' },
+  { accessorKey: 'key_prefix', header: 'Key Prefix' },
+  { accessorKey: 'scopes', header: 'Scopes' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'last_used', header: 'Last Used' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
+export const PLATFORM_KEY_MAX_VISIBLE_SCOPES = 3
+
 // ── Upload ─────────────────────────────────────────────────
 
 export const UPLOAD_MAX_FILES = 5

@@ -108,7 +108,20 @@ export const queryKeys = {
     toolDetail: (id: string) => ['admin', 'tools', id] as const,
     transactions: (filters: object) => ['admin', 'transactions', filters] as const,
     userEvents: (filters: object) => ['admin', 'user-events', filters] as const,
-    adminActions: (filters: object) => ['admin', 'admin-actions', filters] as const
+    adminActions: (filters: object) => ['admin', 'admin-actions', filters] as const,
+    aiModels: (filters: object) => ['admin', 'ai-models', filters] as const,
+    aiModelDetail: (id: string) => ['admin', 'ai-models', id] as const,
+    workflows: (filters: object) => ['admin', 'workflows', filters] as const,
+    knowledgeBases: (filters: object) => ['admin', 'knowledge-bases', filters] as const,
+    reviews: (filters: object) => ['admin', 'reviews', filters] as const,
+    customTools: (filters: object) => ['admin', 'custom-tools', filters] as const,
+    mcpServers: (filters: object) => ['admin', 'mcp-servers', filters] as const,
+    schedules: (filters: object) => ['admin', 'schedules', filters] as const,
+    webhooks: (filters: object) => ['admin', 'webhooks', filters] as const,
+    abTests: (filters: object) => ['admin', 'ab-tests', filters] as const,
+    fineTuneJobs: (filters: object) => ['admin', 'fine-tune-jobs', filters] as const,
+    alertRules: (filters: object) => ['admin', 'alert-rules', filters] as const,
+    platformKeys: (filters: object) => ['admin', 'platform-keys', filters] as const
   },
   knowledgeBases: {
     all: ['knowledge-bases'] as const,

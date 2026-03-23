@@ -1,5 +1,3 @@
-import { useAIModelsQuery } from '~/queries/useAIModels'
-
 /**
  * Reactive maps derived from the ai_models API.
  * Every component that needs model labels, colors, icons, or option lists

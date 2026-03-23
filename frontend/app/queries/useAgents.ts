@@ -1,7 +1,7 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { AgentOut, AgentCreate, AgentExport, AgentFilters } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
-import { keepPreviousData } from '@tanstack/vue-query'
 
 export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
   const { api } = useApi()

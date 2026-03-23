@@ -3,47 +3,30 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 
 const open = ref(false)
 
-const mainLinks: NavigationMenuItem[] = [{
-  label: 'Overview',
-  icon: 'i-lucide-layout-dashboard',
-  to: '/admin',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Users',
-  icon: 'i-lucide-users',
-  to: '/admin/users',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Agents',
-  icon: 'i-lucide-bot',
-  to: '/admin/agents',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Runs',
-  icon: 'i-lucide-play-circle',
-  to: '/admin/runs',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Organizations',
-  icon: 'i-lucide-building-2',
-  to: '/admin/orgs',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Tools',
-  icon: 'i-lucide-wrench',
-  to: '/admin/tools',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Billing',
-  icon: 'i-lucide-credit-card',
-  to: '/admin/billing',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Audit Logs',
-  icon: 'i-lucide-shield',
-  to: '/admin/audit-logs',
-  onSelect: () => { open.value = false }
-}]
+const sel = () => { open.value = false }
+
+const mainLinks: NavigationMenuItem[] = [
+  { label: 'Overview', icon: 'i-lucide-layout-dashboard', to: '/admin', onSelect: sel },
+  { label: 'Users', icon: 'i-lucide-users', to: '/admin/users', onSelect: sel },
+  { label: 'Agents', icon: 'i-lucide-bot', to: '/admin/agents', onSelect: sel },
+  { label: 'Runs', icon: 'i-lucide-play-circle', to: '/admin/runs', onSelect: sel },
+  { label: 'Workflows', icon: 'i-lucide-git-branch', to: '/admin/workflows', onSelect: sel },
+  { label: 'Organizations', icon: 'i-lucide-building-2', to: '/admin/orgs', onSelect: sel },
+  { label: 'Knowledge Bases', icon: 'i-lucide-book-open', to: '/admin/knowledge-bases', onSelect: sel },
+  { label: 'AI Models', icon: 'i-lucide-brain', to: '/admin/ai-models', onSelect: sel },
+  { label: 'Tools', icon: 'i-lucide-wrench', to: '/admin/tools', onSelect: sel },
+  { label: 'Custom Tools', icon: 'i-lucide-puzzle', to: '/admin/custom-tools', onSelect: sel },
+  { label: 'MCP Servers', icon: 'i-lucide-server', to: '/admin/mcp-servers', onSelect: sel },
+  { label: 'Schedules', icon: 'i-lucide-clock', to: '/admin/schedules', onSelect: sel },
+  { label: 'Webhooks', icon: 'i-lucide-webhook', to: '/admin/webhooks', onSelect: sel },
+  { label: 'A/B Tests', icon: 'i-lucide-flask-conical', to: '/admin/ab-tests', onSelect: sel },
+  { label: 'Fine-Tuning', icon: 'i-lucide-sparkles', to: '/admin/fine-tuning', onSelect: sel },
+  { label: 'Marketplace', icon: 'i-lucide-store', to: '/admin/marketplace', onSelect: sel },
+  { label: 'Alert Rules', icon: 'i-lucide-bell', to: '/admin/alert-rules', onSelect: sel },
+  { label: 'Platform Keys', icon: 'i-lucide-key', to: '/admin/platform-keys', onSelect: sel },
+  { label: 'Billing', icon: 'i-lucide-credit-card', to: '/admin/billing', onSelect: sel },
+  { label: 'Audit Logs', icon: 'i-lucide-shield', to: '/admin/audit-logs', onSelect: sel }
+]
 
 const bottomLinks: NavigationMenuItem[] = [{
   label: 'Back to App',

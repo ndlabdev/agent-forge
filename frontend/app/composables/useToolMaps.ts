@@ -1,5 +1,3 @@
-import { useActiveToolsQuery } from '~/queries/useTools'
-
 /**
  * Reactive maps derived from the tools API.
  * Every component that needs tool labels or option lists

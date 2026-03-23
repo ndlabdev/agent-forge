@@ -1,4 +1,3 @@
-import { useAdminModerateOrgMutation } from '~/queries/useAdmin'
 import type { AdminOrgOut, ConfirmAction } from '~/types/admin'
 import { getErrorMessage } from '~/utils/error'
 

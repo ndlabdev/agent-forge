@@ -1,6 +1,6 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
-import { keepPreviousData } from '@tanstack/vue-query'
 import { queryKeys } from '~/queries/keys'
 
 function resolveDatePreset(preset?: string) {

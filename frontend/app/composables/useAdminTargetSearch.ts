@@ -1,5 +1,3 @@
-import { useAdminUsersQuery, useAdminOrgsQuery } from '~/queries/useAdmin'
-
 export function useAdminTargetSearch(targetType: Ref<'user' | 'org'>) {
   const searchQuery = ref('')
   const debouncedSearch = refDebounced(searchQuery, 300)

@@ -1,4 +1,3 @@
-import { useAdminUpdateUserMutation } from '~/queries/useAdmin'
 import type { AdminUserOut, ConfirmAction } from '~/types/admin'
 import type { UserOut } from '~/types/user'
 import type { ApiResponse } from '~/types/api'

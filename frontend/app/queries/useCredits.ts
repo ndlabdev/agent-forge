@@ -1,5 +1,3 @@
-import { useUserQuery } from '~/queries/useUser'
-
 export function useCreditsQuery() {
   const { data, ...rest } = useUserQuery()
 

@@ -1,4 +1,3 @@
-import { useAdminAgentsQuery } from '~/queries/useAdmin'
 import type { AgentSortField, SortOrder } from '~/types/admin'
 
 interface Filters {

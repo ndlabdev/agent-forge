@@ -1,4 +1,3 @@
-import { useAdminToggleToolMutation, useAdminUpdateToolMutation } from '~/queries/useAdmin'
 import type { AdminToolOut, AdminToolUpdate } from '~/types/admin'
 import { getErrorMessage } from '~/utils/error'
 
