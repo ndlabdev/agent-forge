@@ -59,9 +59,32 @@ celery_app.conf.update(
     },
 )
 
+# ---------------------------------------------------------------------------
+# Task routing — direct tasks to dedicated queues for resource isolation
+# ---------------------------------------------------------------------------
+celery_app.conf.task_routes = {
+    "app.workers.tasks.run_agent_task": {"queue": "agent_runs"},
+    "app.workers.tasks.run_workflow_task": {"queue": "agent_runs"},
+    "app.workers.tasks.send_email_digests": {"queue": "notifications"},
+    "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
+    "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
+    "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
+    "app.workers.tasks.poll_fine_tune_jobs": {"queue": "maintenance"},
+    "app.workers.tasks.process_due_schedules": {"queue": "maintenance"},
+}
+
+# Default queue for tasks not explicitly routed
+celery_app.conf.task_default_queue = "default"
+
+# Run separate workers per queue for isolation:
+#   celery -A app.workers.celery_app worker -Q agent_runs -c 4 --hostname=agent@%h
+#   celery -A app.workers.celery_app worker -Q notifications -c 2 --hostname=notify@%h
+#   celery -A app.workers.celery_app worker -Q maintenance -c 1 --hostname=maint@%h
+#   celery -A app.workers.celery_app worker -Q default -c 2 --hostname=default@%h
+
 
 @worker_shutting_down.connect
-def on_worker_shutting_down(sig, how, exitcode, **kwargs):
+def on_worker_shutting_down(sig: str, how: str, exitcode: int, **kwargs: object) -> None:
     """Log when worker receives shutdown signal.
 
     In-flight tasks will complete (Celery's warm shutdown) because

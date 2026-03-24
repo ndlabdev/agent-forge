@@ -24,28 +24,24 @@ from app.services import admin_service
 
 router = APIRouter()
 
-# Correlated subqueries used across endpoints
-_member_count_sq = (
-    select(func.count())
-    .where(OrgMember.org_id == Organization.id)
-    .correlate(Organization)
-    .scalar_subquery()
-    .label("member_count")
+# Pre-aggregated member count subquery (avoids correlated N+1)
+_member_count_subq = (
+    select(
+        OrgMember.org_id,
+        func.count(OrgMember.id).label("member_count"),
+    )
+    .group_by(OrgMember.org_id)
+    .subquery()
 )
-_owner_email_sq = (
-    select(User.email)
-    .where(User.id == Organization.owner_id)
-    .correlate(Organization)
-    .scalar_subquery()
-    .label("owner_email")
-)
+
+_member_count_col = func.coalesce(_member_count_subq.c.member_count, 0).label("member_count")
 
 # Mapping of sort field enum to SQLAlchemy columns / expressions
 SORT_FIELD_MAP = {
     OrgSortField.NAME: Organization.name,
     OrgSortField.TIER: Organization.tier,
     OrgSortField.CREDITS: Organization.credits,
-    OrgSortField.MEMBER_COUNT: _member_count_sq,
+    OrgSortField.MEMBER_COUNT: _member_count_col,
     OrgSortField.CREATED_AT: Organization.created_at,
 }
 
@@ -56,7 +52,7 @@ async def list_orgs(
     search: str | None = Query(None, max_length=200, description="Search by name or slug"),
     # ── Filters ───────────────────────────────────────────
     is_active: bool | None = Query(None, description="Filter by active status"),
-    tier: str | None = Query(None, description="Filter by tier"),
+    tier: str | None = Query(None, max_length=50, description="Filter by tier"),
     owner_email: str | None = Query(None, max_length=200, description="Search by owner email"),
     credits_min: int | None = Query(None, ge=0, description="Minimum credits"),
     credits_max: int | None = Query(None, ge=0, description="Maximum credits"),
@@ -73,10 +69,15 @@ async def list_orgs(
     # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """List all organizations with advanced filtering, sorting, and pagination."""
 
-    query = select(Organization, _member_count_sq, _owner_email_sq)
+    owner_email_col = User.email.label("owner_email")
+    query = (
+        select(Organization, _member_count_col, owner_email_col)
+        .join(User, Organization.owner_id == User.id)
+        .outerjoin(_member_count_subq, Organization.id == _member_count_subq.c.org_id)
+    )
 
     # ── Apply filters ─────────────────────────────────────
     filters = []
@@ -107,10 +108,10 @@ async def list_orgs(
         filters.append(Organization.credits <= credits_max)
 
     if members_min is not None:
-        filters.append(_member_count_sq >= members_min)
+        filters.append(_member_count_col >= members_min)
 
     if members_max is not None:
-        filters.append(_member_count_sq <= members_max)
+        filters.append(_member_count_col <= members_max)
 
     if created_from is not None:
         filters.append(Organization.created_at >= created_from)
@@ -122,7 +123,11 @@ async def list_orgs(
         query = query.where(*filters)
 
     # ── Total count (with filters applied) ────────────────
-    count_base = select(Organization.id)
+    count_base = (
+        select(Organization.id)
+        .join(User, Organization.owner_id == User.id)
+        .outerjoin(_member_count_subq, Organization.id == _member_count_subq.c.org_id)
+    )
     if filters:
         count_base = count_base.where(*filters)
     count_query = select(func.count()).select_from(count_base.subquery())
@@ -179,12 +184,13 @@ async def get_org(
     org_id: str,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Get full organization details."""
     result = await db.execute(
-        select(Organization, _member_count_sq, _owner_email_sq).where(
-            Organization.id == org_id
-        )
+        select(Organization, _member_count_col, User.email.label("owner_email"))
+        .join(User, Organization.owner_id == User.id)
+        .outerjoin(_member_count_subq, Organization.id == _member_count_subq.c.org_id)
+        .where(Organization.id == org_id)
     )
     row = result.one_or_none()
     if not row:
@@ -220,7 +226,7 @@ async def update_org(
     request: Request,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Update an organization's tier, credits, or status."""
     result = await db.execute(
         select(Organization).where(Organization.id == org_id)
@@ -259,4 +265,4 @@ async def update_org(
         request=request, changes=changes,
     )
 
-    return {"status": "success", "message": "Organization updated"}
+    return {"status": "success", "data": {"message": "Organization updated"}}

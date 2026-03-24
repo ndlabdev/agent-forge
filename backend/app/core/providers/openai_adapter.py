@@ -9,6 +9,7 @@ import httpx
 import openai
 
 from app.config import get_settings
+from app.core.circuit_breaker import circuit_breaker
 from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
@@ -92,10 +93,13 @@ class OpenAIAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"openai:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "openai"
 
-        response = await client.chat.completions.create(**kwargs)
+        async with circuit_breaker(cb_key):
+            response = await client.chat.completions.create(**kwargs)
         choice = response.choices[0]
         message = choice.message
 
@@ -153,10 +157,17 @@ class OpenAIAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"openai:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "openai"
 
-        stream = await client.chat.completions.create(**kwargs)
+        await circuit_breaker._before(cb_key)
+        try:
+            stream = await client.chat.completions.create(**kwargs)
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
 
         text_parts: list[str] = []
         tool_calls_acc: dict[int, dict] = {}
@@ -164,38 +175,44 @@ class OpenAIAdapter(ProviderAdapter):
         input_tokens = 0
         output_tokens = 0
 
-        async for chunk in stream:
-            if chunk.usage:
-                input_tokens = chunk.usage.prompt_tokens or 0
-                output_tokens = chunk.usage.completion_tokens or 0
+        try:
+            async for chunk in stream:
+                if chunk.usage:
+                    input_tokens = chunk.usage.prompt_tokens or 0
+                    output_tokens = chunk.usage.completion_tokens or 0
 
-            if not chunk.choices:
-                continue
+                if not chunk.choices:
+                    continue
 
-            delta = chunk.choices[0].delta
-            if chunk.choices[0].finish_reason:
-                finish_reason = chunk.choices[0].finish_reason
+                delta = chunk.choices[0].delta
+                if chunk.choices[0].finish_reason:
+                    finish_reason = chunk.choices[0].finish_reason
 
-            if delta.content:
-                text_parts.append(delta.content)
-                yield StreamEvent(type="text_delta", text=delta.content)
+                if delta.content:
+                    text_parts.append(delta.content)
+                    yield StreamEvent(type="text_delta", text=delta.content)
 
-            if delta.tool_calls:
-                for tc_delta in delta.tool_calls:
-                    idx = tc_delta.index
-                    if idx not in tool_calls_acc:
-                        tool_calls_acc[idx] = {
-                            "id": tc_delta.id or "",
-                            "name": "",
-                            "arguments": "",
-                        }
-                    if tc_delta.id:
-                        tool_calls_acc[idx]["id"] = tc_delta.id
-                    if tc_delta.function:
-                        if tc_delta.function.name:
-                            tool_calls_acc[idx]["name"] = tc_delta.function.name
-                        if tc_delta.function.arguments:
-                            tool_calls_acc[idx]["arguments"] += tc_delta.function.arguments
+                if delta.tool_calls:
+                    for tc_delta in delta.tool_calls:
+                        idx = tc_delta.index
+                        if idx not in tool_calls_acc:
+                            tool_calls_acc[idx] = {
+                                "id": tc_delta.id or "",
+                                "name": "",
+                                "arguments": "",
+                            }
+                        if tc_delta.id:
+                            tool_calls_acc[idx]["id"] = tc_delta.id
+                        if tc_delta.function:
+                            if tc_delta.function.name:
+                                tool_calls_acc[idx]["name"] = tc_delta.function.name
+                            if tc_delta.function.arguments:
+                                tool_calls_acc[idx]["arguments"] += tc_delta.function.arguments
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+
+        await circuit_breaker.record_success(cb_key)
 
         # Build LLMResponse from accumulated data
         text = "".join(text_parts)

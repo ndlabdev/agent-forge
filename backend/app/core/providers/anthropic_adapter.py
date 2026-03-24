@@ -1,5 +1,6 @@
 import collections
 import hashlib
+import logging
 import threading
 from collections.abc import AsyncIterator
 
@@ -7,8 +8,11 @@ import anthropic
 import httpx
 
 from app.config import get_settings
+from app.core.circuit_breaker import circuit_breaker
 from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
+
+logger = logging.getLogger(__name__)
 
 _LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
 
@@ -71,10 +75,13 @@ class AnthropicAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"anthropic:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "anthropic"
 
-        response = await client.messages.create(**kwargs)
+        async with circuit_breaker(cb_key):
+            response = await client.messages.create(**kwargs)
 
         # Extract text
         text_parts = [b.text for b in response.content if hasattr(b, "text")]
@@ -128,14 +135,22 @@ class AnthropicAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"anthropic:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "anthropic"
 
-        async with client.messages.stream(**kwargs) as stream:
-            async for text in stream.text_stream:
-                yield StreamEvent(type="text_delta", text=text)
+        await circuit_breaker._before(cb_key)
+        try:
+            async with client.messages.stream(**kwargs) as stream:
+                async for text in stream.text_stream:
+                    yield StreamEvent(type="text_delta", text=text)
 
-            response = await stream.get_final_message()
+                response = await stream.get_final_message()
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+        await circuit_breaker.record_success(cb_key)
 
         # Build LLMResponse from final message
         text_parts = [b.text for b in response.content if hasattr(b, "text")]

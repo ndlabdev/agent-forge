@@ -8,6 +8,7 @@ from google import genai
 from google.genai import types
 
 from app.config import get_settings
+from app.core.circuit_breaker import circuit_breaker
 from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
@@ -24,6 +25,8 @@ def _get_client() -> genai.Client:
     if _client is None:
         with _client_lock:
             if _client is None:
+                if not settings.GOOGLE_API_KEY:
+                    raise ValueError("GOOGLE_API_KEY is not configured")
                 _client = genai.Client(api_key=settings.GOOGLE_API_KEY)
     return _client
 
@@ -67,8 +70,10 @@ class GoogleAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"google:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "google"
 
         # Build Gemini-format contents
         contents = self._build_contents(messages)
@@ -87,11 +92,12 @@ class GoogleAdapter(ProviderAdapter):
 
         config = types.GenerateContentConfig(**config_kwargs)
 
-        response = await client.aio.models.generate_content(
-            model=model,
-            contents=contents,
-            config=config,
-        )
+        async with circuit_breaker(cb_key):
+            response = await client.aio.models.generate_content(
+                model=model,
+                contents=contents,
+                config=config,
+            )
 
         if not response.candidates:
             raise RuntimeError("Gemini returned no candidates")
@@ -153,8 +159,10 @@ class GoogleAdapter(ProviderAdapter):
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
             client = _get_byok_client(key_hash, api_key)
+            cb_key = f"google:{key_hash}"
         else:
             client = _get_client()
+            cb_key = "google"
 
         contents = self._build_contents(messages)
 
@@ -175,34 +183,45 @@ class GoogleAdapter(ProviderAdapter):
         input_tokens = 0
         output_tokens = 0
 
-        stream = await client.aio.models.generate_content_stream(
-            model=model,
-            contents=contents,
-            config=config,
-        )
-        async for chunk in stream:
-            if chunk.usage_metadata:
-                input_tokens = chunk.usage_metadata.prompt_token_count or 0
-                output_tokens = chunk.usage_metadata.candidates_token_count or 0
+        await circuit_breaker._before(cb_key)
+        try:
+            stream = await client.aio.models.generate_content_stream(
+                model=model,
+                contents=contents,
+                config=config,
+            )
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+        try:
+            async for chunk in stream:
+                if chunk.usage_metadata:
+                    input_tokens = chunk.usage_metadata.prompt_token_count or 0
+                    output_tokens = chunk.usage_metadata.candidates_token_count or 0
 
-            if not chunk.candidates:
-                continue
+                if not chunk.candidates:
+                    continue
 
-            candidate = chunk.candidates[0]
-            if not candidate.content or not candidate.content.parts:
-                continue
+                candidate = chunk.candidates[0]
+                if not candidate.content or not candidate.content.parts:
+                    continue
 
-            for part in candidate.content.parts:
-                if part.text:
-                    text_parts.append(part.text)
-                    yield StreamEvent(type="text_delta", text=part.text)
-                elif part.function_call:
-                    fc = part.function_call
-                    tool_calls.append(ToolCall(
-                        id=fc.name,
-                        name=fc.name,
-                        input=dict(fc.args) if fc.args else {},
-                    ))
+                for part in candidate.content.parts:
+                    if part.text:
+                        text_parts.append(part.text)
+                        yield StreamEvent(type="text_delta", text=part.text)
+                    elif part.function_call:
+                        fc = part.function_call
+                        tool_calls.append(ToolCall(
+                            id=fc.name,
+                            name=fc.name,
+                            input=dict(fc.args) if fc.args else {},
+                        ))
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+
+        await circuit_breaker.record_success(cb_key)
 
         text = "".join(text_parts)
         stop_reason = "tool_use" if tool_calls else "end_turn"

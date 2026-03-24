@@ -1,5 +1,7 @@
 import type { RunEvent } from '~/types/run'
 
+const MAX_EVENTS = 1000
+
 function useStreamWebSocket(wsPath: string) {
   const events = ref<RunEvent[]>([])
   const streamingText = ref('')
@@ -21,6 +23,9 @@ function useStreamWebSocket(wsPath: string) {
           streamingStep.value = (event.data.step as number) ?? 0
         }
 
+        if (events.value.length >= MAX_EVENTS) {
+          events.value = events.value.slice(-Math.floor(MAX_EVENTS / 2))
+        }
         events.value.push(event)
 
         if (event.event === 'done') {

@@ -45,7 +45,7 @@ async def list_users(
     is_active: bool | None = Query(None, description="Filter by active status"),
     is_admin: bool | None = Query(None, description="Filter by admin status"),
     is_verified: bool | None = Query(None, description="Filter by verified status"),
-    oauth_provider: str | None = Query(None, description="Filter by OAuth provider (google, github, etc.)"),
+    oauth_provider: str | None = Query(None, max_length=50, description="Filter by OAuth provider (google, github, etc.)"),
     credits_min: int | None = Query(None, ge=0, description="Minimum credits"),
     credits_max: int | None = Query(None, ge=0, description="Maximum credits"),
     created_from: datetime | None = Query(None, description="Created after this date (ISO 8601)"),
@@ -62,26 +62,35 @@ async def list_users(
     # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """List all users with advanced filtering, sorting, and pagination."""
 
-    # ── Count subqueries ──────────────────────────────────
-    agent_count_sq = (
-        select(func.count())
-        .where(Agent.user_id == User.id)
-        .correlate(User)
-        .scalar_subquery()
-        .label("total_agents")
+    # ── Pre-aggregated subqueries (one pass each, no correlated N+1) ──
+    agent_counts_sq = (
+        select(
+            Agent.user_id,
+            func.count(Agent.id).label("total_agents"),
+        )
+        .group_by(Agent.user_id)
+        .subquery()
     )
-    run_count_sq = (
-        select(func.count())
-        .where(Run.user_id == User.id)
-        .correlate(User)
-        .scalar_subquery()
-        .label("total_runs")
+    run_counts_sq = (
+        select(
+            Run.user_id,
+            func.count(Run.id).label("total_runs"),
+        )
+        .group_by(Run.user_id)
+        .subquery()
     )
 
-    query = select(User, agent_count_sq, run_count_sq)
+    agent_count_col = func.coalesce(agent_counts_sq.c.total_agents, 0).label("total_agents")
+    run_count_col = func.coalesce(run_counts_sq.c.total_runs, 0).label("total_runs")
+
+    query = (
+        select(User, agent_count_col, run_count_col)
+        .outerjoin(agent_counts_sq, User.id == agent_counts_sq.c.user_id)
+        .outerjoin(run_counts_sq, User.id == run_counts_sq.c.user_id)
+    )
 
     # ── Apply filters ─────────────────────────────────────
     filters = []
@@ -145,11 +154,10 @@ async def list_users(
     total = await db.scalar(count_query) or 0
 
     # ── Sorting ───────────────────────────────────────────
-    # For computed columns (total_agents, total_runs) we sort by the subquery label
     if sort_by == UserSortField.TOTAL_AGENTS:
-        sort_column = agent_count_sq
+        sort_column = agent_count_col
     elif sort_by == UserSortField.TOTAL_RUNS:
-        sort_column = run_count_sq
+        sort_column = run_count_col
     else:
         sort_column = SORT_FIELD_MAP[sort_by]
 
@@ -211,7 +219,7 @@ async def get_user(
     user_id: str,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Get detailed user information."""
     user_data = await user_service.get_user_with_counts(db, user_id)
     if not user_data:
@@ -254,7 +262,7 @@ async def update_user(
     request: Request,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Update a user's tier, credits, status, or admin flag."""
     user = await user_service.get_by_id(db, user_id)
     if not user:

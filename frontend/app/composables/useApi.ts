@@ -1,4 +1,5 @@
 const AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password']
+const FETCH_TIMEOUT_MS = 30_000
 let refreshPromise: Promise<string> | null = null
 
 function isTokenExpired(token: string): boolean {
@@ -14,12 +15,18 @@ export function useApi() {
   const config = useRuntimeConfig()
   const requestHeaders = useRequestHeaders(['cookie'])
 
+  const tokenCookie = useCookie<string | null>('access-token', {
+    default: () => null,
+    maxAge: 900, // 15 min — matches JWT access token expiry
+    sameSite: 'strict'
+  })
+
   function getToken(): string | null {
-    return useState<string | null>('access-token', () => null).value
+    return tokenCookie.value
   }
 
   function setToken(token: string | null): void {
-    useState<string | null>('access-token').value = token
+    tokenCookie.value = token
   }
 
   function getHeaders(token?: string | null): Record<string, string> {
@@ -82,7 +89,8 @@ export function useApi() {
 
   const rawApi = $fetch.create({
     baseURL: config.public.apiBase,
-    credentials: 'include'
+    credentials: 'include',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
   })
 
   async function api<T>(url: string, options?: Parameters<typeof rawApi>[1]): Promise<T> {
