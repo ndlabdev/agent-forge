@@ -8,7 +8,6 @@ export function useMemoriesQuery(agentId: MaybeRefOrGetter<string>, page: MaybeR
     queryKey: computed(() => queryKeys.memories.byAgent(toValue(agentId), toValue(page))),
     queryFn: () =>
       api<MemoryListResponse>(`/agents/${toValue(agentId)}/memories?page=${toValue(page)}&limit=10`),
-    staleTime: 60_000,
     placeholderData: (prev: MemoryListResponse | undefined) => prev
   })
 }

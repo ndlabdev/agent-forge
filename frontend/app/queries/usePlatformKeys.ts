@@ -11,8 +11,7 @@ export function usePlatformKeysQuery() {
   const { api } = useApi()
   return useQuery({
     queryKey: queryKeys.platformKeys.all,
-    queryFn: () => api<ApiResponse<PlatformKey[]>>('/platform-keys'),
-    staleTime: 2 * 60_000
+    queryFn: () => api<ApiResponse<PlatformKey[]>>('/platform-keys')
   })
 }
 
@@ -59,7 +58,6 @@ export function usePlatformKeyStatsQuery(keyId: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.platformKeys.stats(toValue(keyId))),
     queryFn: () => api<ApiResponse<PlatformKeyStats>>(`/platform-keys/${toValue(keyId)}/stats`),
-    staleTime: 60_000,
     enabled: computed(() => !!toValue(keyId))
   })
 }
@@ -71,7 +69,6 @@ export function usePlatformKeyWebhooksQuery(keyId: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.platformKeys.webhooks(toValue(keyId))),
     queryFn: () => api<ApiResponse<PlatformKeyWebhook[]>>(`/platform-keys/${toValue(keyId)}/webhooks`),
-    staleTime: 2 * 60_000,
     enabled: computed(() => !!toValue(keyId))
   })
 }

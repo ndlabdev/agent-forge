@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { DatasetOut } from '~/types/fine-tune'
-import { useDatasetRunsQuery, useRemoveRunFromDatasetMutation } from '~/queries/useFineTune'
 
 interface Props {
   agentId: string

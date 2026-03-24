@@ -10,8 +10,7 @@ export function useMyOrgsQuery() {
 
   return useQuery({
     queryKey: queryKeys.org.mine,
-    queryFn: () => api<ApiResponse<OrgWithRoleOut[]>>('/orgs/mine'),
-    staleTime: 2 * 60_000
+    queryFn: () => api<ApiResponse<OrgWithRoleOut[]>>('/orgs/mine')
   })
 }
 
@@ -32,7 +31,6 @@ export function useOrgMembersQuery(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: queryKeys.org.members,
     queryFn: () => api<ApiResponse<OrgMemberOut[]>>('/orgs/members'),
-    staleTime: 60_000,
     enabled
   })
 }
@@ -43,7 +41,6 @@ export function useOrgInvitationsQuery(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: queryKeys.org.invitations,
     queryFn: () => api<ApiResponse<OrgInvitationOut[]>>('/orgs/invitations'),
-    staleTime: 60_000,
     enabled
   })
 }
@@ -54,7 +51,6 @@ export function useAgentAssignmentsQuery(agentId: Ref<string>, enabled?: Ref<boo
   return useQuery({
     queryKey: computed(() => queryKeys.org.assignments(agentId.value)),
     queryFn: () => api<ApiResponse<AgentAssignmentOut[]>>(`/orgs/agents/${agentId.value}/assignments`),
-    staleTime: 60_000,
     enabled
   })
 }
@@ -239,7 +235,6 @@ export function useOrgSubscriptionQuery(enabled?: Ref<boolean>) {
   return useQuery({
     queryKey: queryKeys.org.subscription,
     queryFn: () => api<SubscriptionResponse>('/billing/org/subscription'),
-    staleTime: 60_000,
     enabled
   })
 }

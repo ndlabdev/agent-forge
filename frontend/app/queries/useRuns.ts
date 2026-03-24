@@ -37,8 +37,7 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -50,7 +49,6 @@ export function useRunQuery(id: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.runs.detail(toValue(id))),
     queryFn: () => api<ApiResponse<RunOut>>(`/runs/${toValue(id)}`),
-    staleTime: 60_000,
     refetchInterval: (query) => {
       const run = query.state.data?.data
       if (!run) return false

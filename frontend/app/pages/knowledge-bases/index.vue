@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { KBOut, KBFilters } from '~/types/knowledge-base'
-import { useKnowledgeBasesQuery, useDeleteKBMutation } from '~/queries/useKnowledgeBases'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 

@@ -35,15 +35,34 @@ async function onCreate(data: McpServerCreate | McpServerUpdate) {
     </template>
 
     <template #body>
-      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
-        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+      <div
+        v-if="tierBlocked"
+        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
+      >
+        <UIcon
+          name="i-lucide-lock"
+          class="size-8 text-muted"
+        />
         <div>
-          <p class="text-sm font-semibold">Upgrade to Pro</p>
-          <p class="text-xs text-muted mt-1">Connect external MCP servers to extend your agents' capabilities.</p>
+          <p class="text-sm font-semibold">
+            Upgrade to Pro
+          </p>
+          <p class="text-xs text-muted mt-1">
+            Connect external MCP servers to extend your agents' capabilities.
+          </p>
         </div>
-        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+        <UButton
+          to="/settings/billing"
+          size="sm"
+          color="primary"
+        >
+          View Plans
+        </UButton>
       </div>
-      <div v-else class="max-w-2xl">
+      <div
+        v-else
+        class="max-w-2xl"
+      >
         <UButton
           to="/mcp-servers"
           icon="i-lucide-arrow-left"

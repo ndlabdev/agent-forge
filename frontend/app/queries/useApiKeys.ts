@@ -6,8 +6,7 @@ export function useApiKeysQuery() {
   const { api } = useApi()
   return useQuery({
     queryKey: queryKeys.apiKeys.all,
-    queryFn: () => api<ApiResponse<ApiKey[]>>('/api-keys'),
-    staleTime: 2 * 60_000
+    queryFn: () => api<ApiResponse<ApiKey[]>>('/api-keys')
   })
 }
 

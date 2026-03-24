@@ -77,8 +77,7 @@ export function useAdminGrowthQuery(days: MaybeRefOrGetter<number> = 30) {
     queryFn: () =>
       api<ApiResponse<AdminGrowthData>>('/admin/analytics/growth', {
         params: { days: toValue(days) }
-      }),
-    staleTime: 60_000
+      })
   })
 }
 

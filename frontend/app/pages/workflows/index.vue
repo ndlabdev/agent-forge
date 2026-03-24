@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
-import { useWorkflowsQuery, useDeleteWorkflowMutation } from '~/queries/useWorkflows'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
@@ -25,8 +24,9 @@ async function confirmDelete() {
   try {
     await deleteWorkflow.mutateAsync(deleteTarget.value.id)
     toast.add({ title: 'Workflow deleted', color: 'success' })
-  } catch {
-    toast.add({ title: 'Failed to delete workflow', color: 'error' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete workflow.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
   } finally {
     deleteTarget.value = null
   }

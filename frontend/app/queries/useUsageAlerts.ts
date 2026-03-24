@@ -7,8 +7,7 @@ export function useUsageAlertQuery() {
 
   return useQuery({
     queryKey: queryKeys.usageAlerts.settings,
-    queryFn: () => api<ApiResponse<UsageAlertOut>>('/usage-alerts'),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<UsageAlertOut>>('/usage-alerts')
   })
 }
 

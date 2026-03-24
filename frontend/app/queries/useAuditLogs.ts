@@ -20,7 +20,6 @@ export function useAuditLogsQuery() {
         }
       }),
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 60_000
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined
   })
 }

@@ -10,7 +10,6 @@ export function useABTestsQuery(agentId: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.abTests.all(toValue(agentId))),
     queryFn: () => api<ApiResponse<ABTestOut[]>>(`/agents/${toValue(agentId)}/ab-tests`),
-    staleTime: 2 * 60_000,
     enabled: computed(() => !!toValue(agentId))
   })
 }
@@ -23,7 +22,6 @@ export function useABTestDetailQuery(agentId: MaybeRefOrGetter<string>, testId: 
   return useQuery({
     queryKey: computed(() => queryKeys.abTests.detail(toValue(agentId), toValue(testId))),
     queryFn: () => api<ApiResponse<ABTestDetailOut>>(`/agents/${toValue(agentId)}/ab-tests/${toValue(testId)}`),
-    staleTime: 60_000,
     enabled: computed(() => !!toValue(agentId) && !!toValue(testId)),
     refetchInterval: (query) => {
       const status = query.state.data?.data?.status
@@ -41,7 +39,6 @@ export function useABTestRunsQuery(agentId: MaybeRefOrGetter<string>, testId: Ma
   return useQuery({
     queryKey: computed(() => queryKeys.abTests.runs(toValue(agentId), toValue(testId))),
     queryFn: () => api<ApiResponse<ABTestRunOut[]>>(`/agents/${toValue(agentId)}/ab-tests/${toValue(testId)}/runs`),
-    staleTime: 60_000,
     enabled: computed(() => !!toValue(agentId) && !!toValue(testId))
   })
 }

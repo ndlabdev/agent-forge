@@ -21,8 +21,7 @@ export function useReviewsQuery(agentId: MaybeRefOrGetter<string>) {
       return api<ApiResponse<ReviewOut[]>>(`/marketplace/${toValue(agentId)}/reviews?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 60_000
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined
   })
 }
 
@@ -31,8 +30,7 @@ export function useReviewSummaryQuery(agentId: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.reviews.summary(toValue(agentId))),
-    queryFn: () => api<ApiResponse<ReviewSummary>>(`/marketplace/${toValue(agentId)}/reviews/summary`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<ReviewSummary>>(`/marketplace/${toValue(agentId)}/reviews/summary`)
   })
 }
 
@@ -41,8 +39,7 @@ export function useMyReviewQuery(agentId: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.reviews.mine(toValue(agentId))),
-    queryFn: () => api<ApiResponse<ReviewOut | null>>(`/marketplace/${toValue(agentId)}/reviews/mine`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<ReviewOut | null>>(`/marketplace/${toValue(agentId)}/reviews/mine`)
   })
 }
 

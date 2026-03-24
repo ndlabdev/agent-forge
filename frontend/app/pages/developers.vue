@@ -85,16 +85,35 @@ const activeSectionLabel = computed(() =>
 
     <template #body>
       <!-- Tier gate: Pro+ required -->
-      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
-        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+      <div
+        v-if="tierBlocked"
+        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
+      >
+        <UIcon
+          name="i-lucide-lock"
+          class="size-8 text-muted"
+        />
         <div>
-          <p class="text-sm font-semibold">Upgrade to Pro</p>
-          <p class="text-xs text-muted mt-1">Access the REST API with scoped platform keys.</p>
+          <p class="text-sm font-semibold">
+            Upgrade to Pro
+          </p>
+          <p class="text-xs text-muted mt-1">
+            Access the REST API with scoped platform keys.
+          </p>
         </div>
-        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+        <UButton
+          to="/settings/billing"
+          size="sm"
+          color="primary"
+        >
+          View Plans
+        </UButton>
       </div>
 
-      <div v-else class="flex gap-0 lg:gap-8 max-w-6xl">
+      <div
+        v-else
+        class="flex gap-0 lg:gap-8 max-w-6xl"
+      >
         <!-- Desktop Sidebar Navigation -->
         <nav class="hidden lg:block w-56 shrink-0">
           <div class="sticky top-4 space-y-1">

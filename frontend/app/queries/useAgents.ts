@@ -19,8 +19,7 @@ export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -30,8 +29,7 @@ export function useAgentQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeRefOr
   return useQuery({
     queryKey: computed(() => queryKeys.agents.detail(toValue(id))),
     queryFn: () => api<ApiResponse<AgentOut>>(`/agents/${toValue(id)}`),
-    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
-    staleTime: 60_000
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
   })
 }
 

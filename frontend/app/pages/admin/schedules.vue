@@ -101,7 +101,9 @@ const {
             </template>
 
             <template #task_description-cell="{ row }">
-              <p class="text-sm text-muted max-w-xs truncate">{{ row.original.task_description }}</p>
+              <p class="text-sm text-muted max-w-xs truncate">
+                {{ row.original.task_description }}
+              </p>
             </template>
 
             <template #status-cell="{ row }">

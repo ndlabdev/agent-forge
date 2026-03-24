@@ -19,8 +19,7 @@ export function useMarketplaceQuery(filters: MaybeRef<MarketplaceFilters> = {}) 
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -29,8 +28,7 @@ export function useMarketplaceAgentQuery(id: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.marketplace.detail(toValue(id))),
-    queryFn: () => api<ApiResponse<MarketplaceAgentOut>>(`/marketplace/${toValue(id)}`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<MarketplaceAgentOut>>(`/marketplace/${toValue(id)}`)
   })
 }
 

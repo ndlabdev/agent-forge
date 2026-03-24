@@ -7,8 +7,7 @@ export function useAlertRulesQuery() {
 
   return useQuery({
     queryKey: queryKeys.alerts.rules,
-    queryFn: () => api<ApiResponse<AlertRuleOut[]>>('/alerts/rules'),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<AlertRuleOut[]>>('/alerts/rules')
   })
 }
 
@@ -17,8 +16,7 @@ export function useAlertRuleDetailQuery(id: Ref<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.alerts.detail(toValue(id))),
-    queryFn: () => api<ApiResponse<AlertRuleOut>>(`/alerts/rules/${toValue(id)}`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<AlertRuleOut>>(`/alerts/rules/${toValue(id)}`)
   })
 }
 

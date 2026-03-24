@@ -1,6 +1,5 @@
 """Admin MCP server management endpoints."""
 
-import math
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,6 +11,7 @@ from app.core.database import get_db
 from app.models.mcp_server import McpServer, McpServerTool
 from app.models.user import User
 from app.utils.query_helpers import escape_like
+from app.utils.admin_pagination import paginated_list, paginated_response
 from app.schemas.admin import (
     AdminMcpServerOut,
     AdminMcpServerDetail,
@@ -29,24 +29,18 @@ SORT_FIELD_MAP = {
 
 @router.get("")
 async def list_mcp_servers(
-    # ── Search ────────────────────────────────────────────
     search: str | None = Query(None, max_length=200, description="Search by name or url"),
-    # ── Filters ───────────────────────────────────────────
     owner_email: str | None = Query(None, max_length=200, description="Search by owner email"),
     created_from: datetime | None = Query(None, description="Created after this date"),
     created_to: datetime | None = Query(None, description="Created before this date"),
-    # ── Sorting ───────────────────────────────────────────
     sort_by: McpServerSortField = Query(McpServerSortField.CREATED_AT, description="Sort field"),
     sort_order: SortOrder = Query(SortOrder.DESC, description="Sort direction"),
-    # ── Pagination ────────────────────────────────────────
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
-    # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """List all MCP servers with advanced filtering, sorting, and pagination."""
-
     # Subquery for tool count
     tool_count_sq = (
         select(
@@ -57,7 +51,7 @@ async def list_mcp_servers(
         .subquery()
     )
 
-    query = (
+    data_query = (
         select(
             McpServer,
             User.email.label("owner_email"),
@@ -66,60 +60,41 @@ async def list_mcp_servers(
         .join(User, McpServer.user_id == User.id)
         .outerjoin(tool_count_sq, McpServer.id == tool_count_sq.c.server_id)
     )
+    count_base = (
+        select(McpServer.id)
+        .join(User, McpServer.user_id == User.id)
+    )
 
-    # ── Apply filters ─────────────────────────────────────
-    filters = []
-
+    filters: list = []
     if search:
         pattern = f"%{escape_like(search)}%"
         filters.append(
             or_(McpServer.name.ilike(pattern), McpServer.url.ilike(pattern))
         )
-
     if owner_email:
         filters.append(User.email.ilike(f"%{escape_like(owner_email)}%"))
-
     if created_from is not None:
         filters.append(McpServer.created_at >= created_from)
-
     if created_to is not None:
         filters.append(McpServer.created_at <= created_to)
 
-    if filters:
-        query = query.where(*filters)
-
-    # ── Total count ───────────────────────────────────────
-    count_query = select(func.count()).select_from(
-        select(McpServer.id).join(User, McpServer.user_id == User.id).subquery()
-    )
-    if filters:
-        count_query = select(func.count()).select_from(
-            select(McpServer.id)
-            .join(User, McpServer.user_id == User.id)
-            .where(*filters)
-            .subquery()
-        )
-    total = await db.scalar(count_query) or 0
-
-    # ── Sorting ───────────────────────────────────────────
+    # Handle TOOL_COUNT sort specially (derived column)
     if sort_by == McpServerSortField.TOOL_COUNT:
-        sort_column = func.coalesce(tool_count_sq.c.tool_count, 0)
+        sort_col = func.coalesce(tool_count_sq.c.tool_count, 0)
     else:
-        sort_column = SORT_FIELD_MAP[sort_by]
+        sort_col = SORT_FIELD_MAP[sort_by]
 
-    if sort_order == SortOrder.ASC:
-        order_clause = sort_column.asc().nullslast()
-    else:
-        order_clause = sort_column.desc().nullslast()
-
-    query = query.order_by(order_clause, McpServer.id.desc())
-
-    # ── Offset pagination ─────────────────────────────────
-    offset = (page - 1) * limit
-    query = query.offset(offset).limit(limit)
-
-    result = await db.execute(query)
-    rows = result.all()
+    rows, total = await paginated_list(
+        db,
+        data_query=data_query,
+        count_base=count_base,
+        filters=filters,
+        sort_column=sort_col,
+        sort_order=sort_order,
+        tiebreaker=McpServer.id,
+        page=page,
+        limit=limit,
+    )
 
     items = [
         AdminMcpServerOut(
@@ -136,18 +111,7 @@ async def list_mcp_servers(
         for row in rows
     ]
 
-    total_pages = math.ceil(total / limit) if total > 0 else 1
-
-    return {
-        "status": "success",
-        "data": items,
-        "meta": {
-            "page": page,
-            "limit": limit,
-            "total": total,
-            "total_pages": total_pages,
-        },
-    }
+    return paginated_response(items, page=page, limit=limit, total=total)
 
 
 @router.get("/{server_id}")
@@ -155,7 +119,7 @@ async def get_mcp_server(
     server_id: str,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Get full MCP server details."""
     tool_count_sq = (
         select(func.count(McpServerTool.id).label("tool_count"))

@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { CustomToolOut } from '~/types/custom-tool'
-import { useCustomToolsQuery, useDeleteCustomToolMutation } from '~/queries/useCustomTools'
-import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
@@ -12,7 +10,8 @@ const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 const tierBlocked = computed(() => userTier.value === 'free')
 
 const filters = ref<{ search?: string, method?: string }>({})
-const { data: toolsData, isLoading } = useCustomToolsQuery(filters)
+const debouncedFilters = refDebounced(filters, 300)
+const { data: toolsData, isLoading } = useCustomToolsQuery(debouncedFilters)
 
 const tools = computed(() => toolsData.value?.data ?? [])
 const deleteTarget = ref<CustomToolOut | null>(null)
@@ -36,15 +35,6 @@ const hasFilters = computed(() => !!(filters.value.search || filters.value.metho
 function clearFilters() {
   filters.value = {}
 }
-
-const httpMethods = [
-  { label: 'All Methods', value: '' },
-  { label: 'GET', value: 'GET' },
-  { label: 'POST', value: 'POST' },
-  { label: 'PUT', value: 'PUT' },
-  { label: 'PATCH', value: 'PATCH' },
-  { label: 'DELETE', value: 'DELETE' }
-]
 </script>
 
 <template>
@@ -66,15 +56,34 @@ const httpMethods = [
     </template>
 
     <template #body>
-      <div v-if="tierBlocked" class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center">
-        <UIcon name="i-lucide-lock" class="size-8 text-muted" />
+      <div
+        v-if="tierBlocked"
+        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
+      >
+        <UIcon
+          name="i-lucide-lock"
+          class="size-8 text-muted"
+        />
         <div>
-          <p class="text-sm font-semibold">Upgrade to Pro</p>
-          <p class="text-xs text-muted mt-1">Create custom HTTP-based tools for your agents.</p>
+          <p class="text-sm font-semibold">
+            Upgrade to Pro
+          </p>
+          <p class="text-xs text-muted mt-1">
+            Create custom HTTP-based tools for your agents.
+          </p>
         </div>
-        <UButton to="/settings/billing" size="sm" color="primary">View Plans</UButton>
+        <UButton
+          to="/settings/billing"
+          size="sm"
+          color="primary"
+        >
+          View Plans
+        </UButton>
       </div>
-      <div v-else class="space-y-5">
+      <div
+        v-else
+        class="space-y-5"
+      >
         <!-- Loading -->
         <div
           v-if="isLoading"
@@ -120,7 +129,7 @@ const httpMethods = [
             />
             <USelect
               :model-value="filters.method ?? ''"
-              :items="httpMethods"
+              :items="HTTP_METHOD_OPTIONS"
               value-key="value"
               label-key="label"
               placeholder="Method"

@@ -41,6 +41,19 @@ export function getTier(key: string) {
   return TIER_MAP[key as TierKey] ?? TIER_MAP.free
 }
 
+export const TIER_ORDER: Record<string, number> = { free: 0, pro: 1, business: 2 }
+
+// ── HTTP Methods ────────────────────────────────────────────
+
+export const HTTP_METHOD_OPTIONS = [
+  { label: 'All Methods', value: '' },
+  { label: 'GET', value: 'GET' },
+  { label: 'POST', value: 'POST' },
+  { label: 'PUT', value: 'PUT' },
+  { label: 'PATCH', value: 'PATCH' },
+  { label: 'DELETE', value: 'DELETE' }
+]
+
 // ── Notifications ────────────────────────────────────────────
 
 export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {

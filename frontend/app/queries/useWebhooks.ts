@@ -9,8 +9,7 @@ export function useWebhookQuery(agentId: MaybeRefOrGetter<string>) {
   return useQuery({
     queryKey: computed(() => queryKeys.webhooks.byAgent(toValue(agentId))),
     queryFn: () =>
-      api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`),
-    staleTime: 60_000
+      api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks`)
   })
 }
 

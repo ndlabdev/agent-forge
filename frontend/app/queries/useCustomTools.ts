@@ -1,3 +1,4 @@
+import { keepPreviousData } from '@tanstack/vue-query'
 import type { CustomToolOut, CustomToolCreate, CustomToolUpdate, CustomToolTestResponse } from '~/types/custom-tool'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
@@ -15,7 +16,7 @@ export function useCustomToolsQuery(filters: MaybeRef<{ search?: string, method?
       const qs = params.toString()
       return api<ApiResponse<CustomToolOut[]>>(`/custom-tools${qs ? `?${qs}` : ''}`)
     },
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -25,8 +26,7 @@ export function useCustomToolQuery(id: MaybeRefOrGetter<string>, enabled?: Maybe
   return useQuery({
     queryKey: computed(() => queryKeys.customTools.detail(toValue(id))),
     queryFn: () => api<ApiResponse<CustomToolOut>>(`/custom-tools/${toValue(id)}`),
-    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
-    staleTime: 60_000
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
   })
 }
 

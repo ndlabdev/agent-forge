@@ -15,8 +15,7 @@ export function useWorkflowsQuery() {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -25,8 +24,7 @@ export function useWorkflowQuery(id: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.workflows.detail(toValue(id))),
-    queryFn: () => api<ApiResponse<WorkflowOut>>(`/workflows/${toValue(id)}`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<WorkflowOut>>(`/workflows/${toValue(id)}`)
   })
 }
 
@@ -100,8 +98,7 @@ export function useWorkflowRunsQuery(workflowId: MaybeRefOrGetter<string>) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 

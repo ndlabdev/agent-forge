@@ -13,8 +13,7 @@ export function useAgentVersionsQuery(agentId: MaybeRefOrGetter<string>) {
       return api<ApiResponse<AgentVersionSummary[]>>(`/agents/${toValue(agentId)}/versions?${params}`)
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    staleTime: 60_000
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined
   })
 }
 

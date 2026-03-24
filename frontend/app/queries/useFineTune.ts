@@ -13,8 +13,7 @@ export function useDatasetsQuery(agentId: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.fineTune.datasets(toValue(agentId))),
-    queryFn: () => api<ApiResponse<DatasetOut[]>>(`/agents/${toValue(agentId)}/fine-tune/datasets`),
-    staleTime: 2 * 60_000
+    queryFn: () => api<ApiResponse<DatasetOut[]>>(`/agents/${toValue(agentId)}/fine-tune/datasets`)
   })
 }
 
@@ -24,7 +23,6 @@ export function useDatasetDetailQuery(agentId: MaybeRefOrGetter<string>, dataset
   return useQuery({
     queryKey: computed(() => queryKeys.fineTune.datasetDetail(toValue(agentId), toValue(datasetId))),
     queryFn: () => api<ApiResponse<DatasetOut>>(`/agents/${toValue(agentId)}/fine-tune/datasets/${toValue(datasetId)}`),
-    staleTime: 60_000,
     enabled: computed(() => !!toValue(datasetId))
   })
 }
@@ -35,7 +33,6 @@ export function useDatasetRunsQuery(agentId: MaybeRefOrGetter<string>, datasetId
   return useQuery({
     queryKey: computed(() => queryKeys.fineTune.datasetRuns(toValue(agentId), toValue(datasetId) ?? '')),
     queryFn: () => api<ApiResponse<DatasetRunOut[]>>(`/agents/${toValue(agentId)}/fine-tune/datasets/${toValue(datasetId)}/runs`),
-    staleTime: 60_000,
     enabled: computed(() => !!toValue(datasetId))
   })
 }
@@ -128,8 +125,7 @@ export function useRatedRunsQuery(agentId: MaybeRefOrGetter<string>) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -140,8 +136,7 @@ export function useFineTuneJobsQuery(agentId: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.fineTune.jobs(toValue(agentId))),
-    queryFn: () => api<ApiResponse<FineTuneJobOut[]>>(`/agents/${toValue(agentId)}/fine-tune/jobs`),
-    staleTime: 2 * 60_000
+    queryFn: () => api<ApiResponse<FineTuneJobOut[]>>(`/agents/${toValue(agentId)}/fine-tune/jobs`)
   })
 }
 

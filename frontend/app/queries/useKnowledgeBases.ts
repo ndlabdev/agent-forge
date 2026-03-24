@@ -22,8 +22,7 @@ export function useKnowledgeBasesQuery(
       return api<ApiResponse<KBOut[]>>(`/knowledge-bases${qs ? `?${qs}` : ''}`)
     },
     enabled: opts.enabled != null ? computed(() => toValue(opts.enabled!)) : undefined,
-    placeholderData: keepPreviousData,
-    staleTime: 2 * 60_000
+    placeholderData: keepPreviousData
   })
 }
 
@@ -33,8 +32,7 @@ export function useKnowledgeBaseQuery(id: MaybeRefOrGetter<string>, enabled?: Ma
   return useQuery({
     queryKey: computed(() => queryKeys.knowledgeBases.detail(toValue(id))),
     queryFn: () => api<ApiResponse<KBOut>>(`/knowledge-bases/${toValue(id)}`),
-    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
-    staleTime: 60_000
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
   })
 }
 
@@ -136,8 +134,7 @@ export function useAgentKBsQuery(agentId: MaybeRefOrGetter<string>) {
 
   return useQuery({
     queryKey: computed(() => queryKeys.knowledgeBases.byAgent(toValue(agentId))),
-    queryFn: () => api<ApiResponse<KBOut[]>>(`/agents/${toValue(agentId)}/knowledge-bases`),
-    staleTime: 60_000
+    queryFn: () => api<ApiResponse<KBOut[]>>(`/agents/${toValue(agentId)}/knowledge-bases`)
   })
 }
 

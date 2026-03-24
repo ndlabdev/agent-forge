@@ -11,6 +11,10 @@ export default defineNuxtConfig({
 
   ssr: false,
 
+  imports: {
+    dirs: ['queries']
+  },
+
   devtools: {
     enabled: true
   },
@@ -24,10 +28,6 @@ export default defineNuxtConfig({
   },
 
   compatibilityDate: '2025-01-15',
-
-  imports: {
-    dirs: ['queries']
-  },
 
   eslint: {
     config: {
@@ -43,7 +43,7 @@ export default defineNuxtConfig({
     queryClientOptions: {
       defaultOptions: {
         queries: {
-          staleTime: 60_000,
+          staleTime: 2 * 60_000,
           retry: 1,
           refetchOnWindowFocus: false
         }

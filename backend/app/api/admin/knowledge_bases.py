@@ -1,10 +1,9 @@
 """Admin knowledge base moderation endpoints."""
 
-import math
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
@@ -12,6 +11,7 @@ from app.core.database import get_db
 from app.models.knowledge_base import KnowledgeBase
 from app.models.user import User
 from app.utils.query_helpers import escape_like
+from app.utils.admin_pagination import paginated_list, paginated_response
 from app.schemas.admin import (
     AdminKnowledgeBaseDetail,
     AdminKnowledgeBaseOut,
@@ -23,7 +23,6 @@ from app.services import admin_service
 
 router = APIRouter()
 
-# Mapping of sort field enum to SQLAlchemy columns
 SORT_FIELD_MAP = {
     KnowledgeBaseSortField.NAME: KnowledgeBase.name,
     KnowledgeBaseSortField.DOCUMENT_COUNT: KnowledgeBase.total_documents,
@@ -33,81 +32,56 @@ SORT_FIELD_MAP = {
 
 @router.get("")
 async def list_knowledge_bases(
-    # ── Search ────────────────────────────────────────────
     search: str | None = Query(None, max_length=200, description="Search by name or description"),
-    # ── Filters ───────────────────────────────────────────
     is_active: bool | None = Query(None, description="Filter by active status"),
     owner_email: str | None = Query(None, max_length=200, description="Search by owner email"),
     created_from: datetime | None = Query(None, description="Created after this date"),
     created_to: datetime | None = Query(None, description="Created before this date"),
-    # ── Sorting ───────────────────────────────────────────
     sort_by: KnowledgeBaseSortField = Query(KnowledgeBaseSortField.CREATED_AT, description="Sort field"),
     sort_order: SortOrder = Query(SortOrder.DESC, description="Sort direction"),
-    # ── Pagination ────────────────────────────────────────
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
-    # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """List all knowledge bases with advanced filtering, sorting, and pagination."""
-
-    query = select(KnowledgeBase, User.email.label("owner_email")).join(
-        User, KnowledgeBase.user_id == User.id
+    data_query = (
+        select(KnowledgeBase, User.email.label("owner_email"))
+        .join(User, KnowledgeBase.user_id == User.id)
+    )
+    count_base = (
+        select(KnowledgeBase.id)
+        .join(User, KnowledgeBase.user_id == User.id)
     )
 
-    # ── Apply filters ─────────────────────────────────────
-    filters = []
-
+    filters: list = []
     if search:
         pattern = f"%{escape_like(search)}%"
         filters.append(
             or_(KnowledgeBase.name.ilike(pattern), KnowledgeBase.description.ilike(pattern))
         )
-
     if is_active is not None:
         filters.append(KnowledgeBase.is_active == is_active)
-
     if owner_email:
         filters.append(User.email.ilike(f"%{escape_like(owner_email)}%"))
-
     if created_from is not None:
         filters.append(KnowledgeBase.created_at >= created_from)
-
     if created_to is not None:
         filters.append(KnowledgeBase.created_at <= created_to)
 
-    if filters:
-        query = query.where(*filters)
-
-    # ── Total count (with filters applied) ────────────────
-    count_query = select(func.count()).select_from(
-        select(KnowledgeBase.id).join(User, KnowledgeBase.user_id == User.id).subquery()
+    rows, total = await paginated_list(
+        db,
+        data_query=data_query,
+        count_base=count_base,
+        filters=filters,
+        sort_column=SORT_FIELD_MAP[sort_by],
+        sort_order=sort_order,
+        tiebreaker=KnowledgeBase.id,
+        page=page,
+        limit=limit,
     )
-    if filters:
-        count_query = select(func.count()).select_from(
-            select(KnowledgeBase.id).join(User, KnowledgeBase.user_id == User.id).where(*filters).subquery()
-        )
-    total = await db.scalar(count_query) or 0
 
-    # ── Sorting ───────────────────────────────────────────
-    sort_column = SORT_FIELD_MAP[sort_by]
-
-    if sort_order == SortOrder.ASC:
-        order_clause = sort_column.asc().nullslast()
-    else:
-        order_clause = sort_column.desc().nullslast()
-
-    query = query.order_by(order_clause, KnowledgeBase.id.desc())
-
-    # ── Offset pagination ─────────────────────────────────
-    offset = (page - 1) * limit
-    query = query.offset(offset).limit(limit)
-
-    result = await db.execute(query)
-    rows = result.all()
-
-    kbs_out = [
+    items = [
         AdminKnowledgeBaseOut(
             id=row.KnowledgeBase.id,
             name=row.KnowledgeBase.name,
@@ -123,18 +97,7 @@ async def list_knowledge_bases(
         for row in rows
     ]
 
-    total_pages = math.ceil(total / limit) if total > 0 else 1
-
-    return {
-        "status": "success",
-        "data": kbs_out,
-        "meta": {
-            "page": page,
-            "limit": limit,
-            "total": total,
-            "total_pages": total_pages,
-        },
-    }
+    return paginated_response(items, page=page, limit=limit, total=total)
 
 
 @router.get("/{kb_id}")
@@ -142,7 +105,7 @@ async def get_knowledge_base(
     kb_id: str,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Get full knowledge base details."""
     result = await db.execute(
         select(KnowledgeBase, User.email.label("owner_email"))
@@ -183,7 +146,7 @@ async def update_knowledge_base(
     request: Request,
     admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-):
+) -> dict:
     """Moderate a knowledge base (deactivate)."""
     result = await db.execute(select(KnowledgeBase).where(KnowledgeBase.id == kb_id))
     kb = result.scalar_one_or_none()
@@ -200,7 +163,6 @@ async def update_knowledge_base(
             detail={"code": "NO_CHANGES", "message": "No fields to update"},
         )
 
-    # Record changes for audit
     changes = {}
     for key, value in updates.items():
         old_value = getattr(kb, key)

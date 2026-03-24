@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { AgentOut, AgentExport, AgentFilters } from '~/types/agent'
-import { useAgentsQuery, useImportAgentMutation, useDeleteAgentMutation } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 

@@ -1,12 +1,5 @@
 <script setup lang="ts">
 import type { McpServerDetailOut, McpServerUpdate, McpTestResponse } from '~/types/mcp-server'
-import {
-  useMcpServerQuery,
-  useUpdateMcpServerMutation,
-  useDeleteMcpServerMutation,
-  useDiscoverMcpToolsMutation,
-  useTestMcpServerMutation
-} from '~/queries/useMcpServers'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -21,7 +14,6 @@ const testServer = useTestMcpServerMutation(id)
 
 const server = computed(() => serverData.value?.data ?? null)
 const tools = computed(() => server.value?.tools ?? [])
-const enabledToolCount = computed(() => tools.value.filter(t => t.is_enabled).length)
 
 const deleteTarget = ref<McpServerDetailOut | null>(null)
 const deleteServer = useDeleteMcpServerMutation()
@@ -189,7 +181,7 @@ async function confirmDelete() {
           </div>
 
           <!-- Tabs -->
-          <div class="flex gap-2 mb-6 border-b border-gray-200 dark:border-gray-800 pb-3">
+          <div class="flex gap-2 mb-6 border-b border-default pb-3">
             <UButton
               v-for="tab in tabs"
               :key="tab.value"
@@ -221,47 +213,12 @@ async function confirmDelete() {
             v-show="activeTab === 'tools'"
             class="max-w-2xl"
           >
-            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
-              <div>
-                <h3 class="text-sm font-semibold">
-                  Discovered Tools
-                </h3>
-                <p class="text-xs text-muted mt-0.5">
-                  {{ enabledToolCount }} of {{ tools.length }} tool{{ tools.length !== 1 ? 's' : '' }} enabled
-                </p>
-              </div>
-              <UButton
-                icon="i-lucide-radar"
-                :loading="discoverTools.isPending.value"
-                size="sm"
-                @click="onDiscover"
-              >
-                Discover Tools
-              </UButton>
-            </div>
-
-            <!-- Last error -->
-            <div
-              v-if="server.last_error"
-              class="mb-4 flex items-start gap-2.5 p-3 rounded-lg border border-error-200 dark:border-error-800/50 bg-error-50 dark:bg-error-950/50"
-            >
-              <UIcon
-                name="i-lucide-alert-triangle"
-                class="w-4 h-4 text-error-500 shrink-0 mt-0.5"
-              />
-              <div class="min-w-0">
-                <p class="text-xs font-medium text-error-700 dark:text-error-300">
-                  Last discovery error
-                </p>
-                <p class="text-xs text-error-600 dark:text-error-400 mt-0.5 font-mono break-all">
-                  {{ server.last_error }}
-                </p>
-              </div>
-            </div>
-
-            <McpServerToolList
+            <McpServerToolsTab
               :tools="tools"
               :server-id="server.id"
+              :last-error="server.last_error"
+              :discover-loading="discoverTools.isPending.value"
+              @discover="onDiscover"
             />
           </div>
 
@@ -270,77 +227,11 @@ async function confirmDelete() {
             v-show="activeTab === 'test'"
             class="max-w-2xl"
           >
-            <div class="space-y-5">
-              <div>
-                <h3 class="text-sm font-semibold">
-                  Test Connection
-                </h3>
-                <p class="text-xs text-muted mt-0.5">
-                  Verify connectivity to the MCP server and check available tools.
-                </p>
-              </div>
-
-              <UButton
-                icon="i-lucide-zap"
-                :loading="testServer.isPending.value"
-                @click="onTest"
-              >
-                Test Connection
-              </UButton>
-
-              <!-- Test result -->
-              <div
-                v-if="testResult"
-                class="rounded-lg border overflow-hidden"
-                :class="testResult.connected
-                  ? 'border-success-200 dark:border-success-800/50'
-                  : 'border-error-200 dark:border-error-800/50'"
-              >
-                <!-- Result header -->
-                <div
-                  class="flex items-center gap-2.5 px-4 py-3"
-                  :class="testResult.connected
-                    ? 'bg-success-50 dark:bg-success-950/50'
-                    : 'bg-error-50 dark:bg-error-950/50'"
-                >
-                  <UIcon
-                    :name="testResult.connected ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
-                    class="w-5 h-5 shrink-0"
-                    :class="testResult.connected ? 'text-success-500' : 'text-error-500'"
-                  />
-                  <span class="text-sm font-medium">
-                    {{ testResult.connected ? 'Connected successfully' : 'Connection failed' }}
-                  </span>
-                </div>
-
-                <!-- Result body -->
-                <div class="px-4 py-3 space-y-3 bg-white dark:bg-gray-900">
-                  <p
-                    v-if="testResult.error"
-                    class="text-xs text-error-600 dark:text-error-400 font-mono break-all"
-                  >
-                    {{ testResult.error }}
-                  </p>
-
-                  <template v-if="testResult.connected && testResult.tool_names">
-                    <p class="text-xs text-muted">
-                      {{ testResult.tools_count }} tool{{ testResult.tools_count !== 1 ? 's' : '' }} available:
-                    </p>
-                    <div class="flex flex-wrap gap-1.5">
-                      <UBadge
-                        v-for="name in testResult.tool_names"
-                        :key="name"
-                        size="xs"
-                        color="neutral"
-                        variant="subtle"
-                      >
-                        {{ name }}
-                      </UBadge>
-                    </div>
-                  </template>
-                </div>
-              </div>
-            </div>
+            <McpServerTestPanel
+              :test-result="testResult"
+              :loading="testServer.isPending.value"
+              @test="onTest"
+            />
           </div>
         </template>
       </template>

@@ -41,8 +41,7 @@ export function useSubscriptionQuery() {
 
   return useQuery({
     queryKey: queryKeys.billing.subscription,
-    queryFn: () => api<SubscriptionResponse>('/billing/subscription'),
-    staleTime: 60_000
+    queryFn: () => api<SubscriptionResponse>('/billing/subscription')
   })
 }
 
@@ -53,7 +52,6 @@ export function useTransactionsQuery(page: Ref<number>) {
     queryKey: computed(() => queryKeys.billing.transactions(page.value)),
     queryFn: () =>
       api<TransactionsResponse>(`/billing/transactions?page=${page.value}&limit=10`),
-    placeholderData: (prev: TransactionsResponse | undefined) => prev,
-    staleTime: 60_000
+    placeholderData: (prev: TransactionsResponse | undefined) => prev
   })
 }

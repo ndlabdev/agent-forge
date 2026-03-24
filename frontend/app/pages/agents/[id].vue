@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
-import { useAgentQuery, useUpdateAgentMutation, useDeleteAgentMutation } from '~/queries/useAgents'
-import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -52,8 +50,6 @@ async function confirmDelete() {
 const { data: userData } = useUserQuery()
 const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 
-const TIER_ORDER: Record<string, number> = { free: 0, pro: 1, business: 2 }
-
 const allNavItems = [
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
@@ -70,14 +66,14 @@ const allNavItems = [
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' }
 ] as const
 
-const navItems = computed(() => allNavItems.filter(item => {
+const navItems = computed(() => allNavItems.filter((item) => {
   if (!('minTier' in item)) return true
   return (TIER_ORDER[userTier.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
 }))
 
 const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
 
-const activeSection = computed(() => navItems.value.find(item => item.value === activeTab.value) ?? navItems.value[0])
+const activeSection = computed(() => navItems.value.find(item => item.value === activeTab.value) ?? navItems.value[0]!)
 
 const agentStats = computed(() =>
   agent.value

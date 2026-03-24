@@ -30,7 +30,6 @@ export function useAnalyticsOverviewQuery(filter: MaybeRef<AnalyticsFilter>) {
     queryKey: computed(() => queryKeys.analytics.overview(filterKey(toValue(filter)))),
     queryFn: () =>
       api<ApiResponse<AnalyticsOverview>>(`/analytics/overview?${buildQueryString(toValue(filter))}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<AnalyticsOverview> | undefined) => prev
   })
 }
@@ -42,7 +41,6 @@ export function useErrorTrendQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: 
     queryKey: computed(() => queryKeys.analytics.errorTrend(filterKey(toValue(filter)))),
     queryFn: () =>
       api<ApiResponse<ErrorTrendData>>(`/analytics/error-trends?${buildQueryString(toValue(filter))}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<ErrorTrendData> | undefined) => prev,
     enabled
   })
@@ -55,7 +53,6 @@ export function useCostTrendQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: M
     queryKey: computed(() => queryKeys.analytics.costTrend(filterKey(toValue(filter)))),
     queryFn: () =>
       api<ApiResponse<CostTrendData>>(`/analytics/cost-trends?${buildQueryString(toValue(filter))}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<CostTrendData> | undefined) => prev,
     enabled
   })
@@ -68,7 +65,6 @@ export function useModelComparisonQuery(filter: MaybeRef<AnalyticsFilter>, enabl
     queryKey: computed(() => queryKeys.analytics.modelComparison(filterKey(toValue(filter)))),
     queryFn: () =>
       api<ApiResponse<ModelComparisonData>>(`/analytics/model-comparison?${buildQueryString(toValue(filter))}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<ModelComparisonData> | undefined) => prev,
     enabled
   })
@@ -81,7 +77,6 @@ export function useAgentAnalyticsQuery(agentId: MaybeRef<string>, period: MaybeR
     queryKey: computed(() => queryKeys.analytics.agent(toValue(agentId), String(toValue(period)))),
     queryFn: () =>
       api<ApiResponse<AgentAnalyticsData>>(`/analytics/agents/${toValue(agentId)}?period=${toValue(period)}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<AgentAnalyticsData> | undefined) => prev
   })
 }
@@ -93,7 +88,6 @@ export function useScheduledVsManualQuery(filter: MaybeRef<AnalyticsFilter>, ena
     queryKey: computed(() => queryKeys.analytics.scheduledVsManual(filterKey(toValue(filter)))),
     queryFn: () =>
       api<ApiResponse<ScheduledVsManualData>>(`/analytics/scheduled-vs-manual?${buildQueryString(toValue(filter))}`),
-    staleTime: 60_000,
     placeholderData: (prev: ApiResponse<ScheduledVsManualData> | undefined) => prev,
     enabled
   })
