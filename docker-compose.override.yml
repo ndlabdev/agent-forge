@@ -9,14 +9,14 @@ services:
 
   worker:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default
     env_file: .env
     volumes:
       - ./backend:/app
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      redis-broker:
         condition: service_healthy
 
   postgres:
@@ -24,9 +24,17 @@ services:
     ports:
       - "5432:5432"
 
-  redis:
+  redis-cache:
     ports:
       - "6379:6379"
+
+  redis-broker:
+    ports:
+      - "6380:6379"
+
+  redis-pubsub:
+    ports:
+      - "6381:6379"
 
   chromadb:
     ports:

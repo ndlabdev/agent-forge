@@ -8,31 +8,68 @@ from app.utils.security import hash_token
 
 settings = get_settings()
 
+# ── Default Redis (rate limiting, tokens, caching) ──────────────────────────
+
 _redis: Redis | None = None
 _redis_lock = asyncio.Lock()
 
 
 async def get_redis() -> Redis:
+    """Return the default Redis connection (REDIS_URL)."""
     global _redis
-    # Fast path: return cached connection without lock or ping
     if _redis is not None:
         return _redis
 
     async with _redis_lock:
-        # Double-check after acquiring lock
         if _redis is not None:
             return _redis
         _redis = await Redis.from_url(settings.REDIS_URL, decode_responses=True)
     return _redis
 
 
-async def close_redis() -> None:
-    global _redis
+# ── PubSub Redis (WebSocket pub/sub) ────────────────────────────────────────
+
+_pubsub_redis: Redis | None = None
+_pubsub_lock = asyncio.Lock()
+
+
+async def get_pubsub_redis() -> Redis:
+    """Return the pub/sub Redis connection (REDIS_PUBSUB_URL or REDIS_URL)."""
+    global _pubsub_redis
+    if _pubsub_redis is not None:
+        return _pubsub_redis
+
+    async with _pubsub_lock:
+        if _pubsub_redis is not None:
+            return _pubsub_redis
+        url = settings.REDIS_PUBSUB_URL or settings.REDIS_URL
+        _pubsub_redis = await Redis.from_url(url, decode_responses=True)
+    return _pubsub_redis
+
+
+# ── Lifecycle ────────────────────────────────────────────────────────────────
+
+async def close_all_redis() -> None:
+    """Close both default and pub/sub Redis connections."""
+    global _redis, _pubsub_redis
+
     async with _redis_lock:
         if _redis is not None:
             await _redis.aclose()
             _redis = None
 
+    async with _pubsub_lock:
+        if _pubsub_redis is not None:
+            await _pubsub_redis.aclose()
+            _pubsub_redis = None
+
+
+async def close_redis() -> None:
+    """Backward-compatible alias for close_all_redis()."""
+    await close_all_redis()
+
+
+# ── Token helpers (all use default Redis) ────────────────────────────────────
 
 async def store_refresh_token(user_id: str, token: str) -> None:
     redis = await get_redis()

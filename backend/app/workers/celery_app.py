@@ -10,8 +10,8 @@ settings = get_settings()
 
 celery_app = Celery(
     "agentforge",
-    broker=settings.REDIS_URL,
-    backend=settings.REDIS_URL,
+    broker=settings.REDIS_BROKER_URL or settings.REDIS_URL,
+    backend=settings.REDIS_BROKER_URL or settings.REDIS_URL,
     include=["app.workers.tasks"],
 )
 

@@ -1,4 +1,4 @@
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -12,7 +12,11 @@ class Settings(BaseSettings):
     ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
     SECRET_KEY: str
     DATABASE_URL: str
+    DATABASE_READ_URL: str = ""  # Read replica — falls back to DATABASE_URL
     REDIS_URL: str
+    REDIS_BROKER_URL: str = ""  # Celery broker — falls back to REDIS_URL
+    REDIS_PUBSUB_URL: str = ""  # WebSocket pub/sub — falls back to REDIS_URL
+    PGBOUNCER_ENABLED: bool = False  # Use NullPool when behind PgBouncer
     JWT_SECRET_KEY: str
     JWT_ACCESS_TOKEN_EXPIRES: int = 900
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
@@ -47,6 +51,33 @@ class Settings(BaseSettings):
         "image/jpeg",
         "image/webp",
     ]
+
+    # Storage backend
+    STORAGE_BACKEND: str = "local"  # "local" or "s3"
+    S3_BUCKET: str = ""
+    S3_REGION: str = ""
+    S3_ACCESS_KEY_ID: str = ""
+    S3_SECRET_ACCESS_KEY: str = ""
+    S3_ENDPOINT_URL: str = ""  # For R2/MinIO
+    S3_PRESIGN_EXPIRES: int = 3600
+
+    @field_validator("STORAGE_BACKEND")
+    @classmethod
+    def storage_backend_must_be_valid(cls, v: str) -> str:
+        allowed = ("local", "s3")
+        if v.lower() not in allowed:
+            raise ValueError(f"STORAGE_BACKEND must be one of {allowed}, got '{v}'")
+        return v.lower()
+
+    @model_validator(mode="after")
+    def s3_fields_required_when_s3(self) -> "Settings":
+        if self.STORAGE_BACKEND == "s3":
+            missing = [f for f in ("S3_BUCKET",) if not getattr(self, f)]
+            if missing:
+                raise ValueError(
+                    f"STORAGE_BACKEND is 's3' but required field(s) missing: {', '.join(missing)}"
+                )
+        return self
 
     @field_validator("SECRET_KEY", "JWT_SECRET_KEY")
     @classmethod

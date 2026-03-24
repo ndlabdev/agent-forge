@@ -39,5 +39,8 @@ aiosqlite==0.21.0
 # Payments
 stripe==14.4.0
 
+# Object storage
+aioboto3==14.1.0
+
 # Vector DB client
 chromadb-client==0.6.3

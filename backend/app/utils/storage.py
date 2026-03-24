@@ -1,14 +1,19 @@
-"""File storage utility for run attachments.
+"""File storage utility with pluggable backends (local disk / S3).
 
-Files are stored on disk at UPLOAD_DIR/{user_id}/{sub_dir}/{uuid}_{filename}.
-The engine reads files directly from disk — no HTTP round-trip needed.
+Files are stored at {user_id}/{sub_dir}/{uuid}_{filename}.
+The active backend is chosen via settings.STORAGE_BACKEND ("local" | "s3").
 """
 
+from __future__ import annotations
+
 import asyncio
+import io
+import logging
 import os
 import re
 import shutil
 import uuid
+from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any
 
@@ -17,14 +22,25 @@ from fastapi import UploadFile
 
 from app.config import get_settings
 
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
 _FILENAME_RE = re.compile(r"[^a-zA-Z0-9._-]")
 _MAX_FILENAME_LEN = 100
+_CHUNK_SIZE = 64 * 1024  # 64KB
 
 # Extension allowlist — secondary validation alongside MIME type
 _ALLOWED_EXTENSIONS = frozenset({
     ".pdf", ".txt", ".csv", ".md",
     ".png", ".jpg", ".jpeg", ".webp",
 })
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 
 
 def sanitize_filename(name: str) -> str:
@@ -37,20 +53,10 @@ def sanitize_filename(name: str) -> str:
     return name or "file"
 
 
-async def _save_file_to_disk(
-    user_id: str,
-    sub_dir: str,
-    file: UploadFile,
-) -> dict[str, Any]:
-    """Core upload logic: validate, stream to disk, return metadata.
-
-    Raises:
-        ValueError: If file type is not allowed or file exceeds size limit.
-    """
+def _validate_upload(file: UploadFile) -> tuple[str, str, str]:
+    """Validate MIME type and extension. Returns (content_type, safe_name, ext)."""
     settings = get_settings()
-    max_bytes = settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
 
-    # Validate MIME type (client-supplied — first layer)
     content_type = file.content_type or "application/octet-stream"
     if content_type not in settings.UPLOAD_ALLOWED_TYPES:
         raise ValueError(
@@ -59,8 +65,6 @@ async def _save_file_to_disk(
         )
 
     safe_name = sanitize_filename(file.filename or "upload")
-
-    # Validate file extension (second layer — prevents MIME spoofing)
     _, ext = os.path.splitext(safe_name)
     if ext.lower() not in _ALLOWED_EXTENSIONS:
         raise ValueError(
@@ -68,44 +72,301 @@ async def _save_file_to_disk(
             f"Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}"
         )
 
-    file_id = uuid.uuid4().hex[:12]
-    storage_name = f"{file_id}_{safe_name}"
+    return content_type, safe_name, ext
 
-    dir_path = Path(settings.UPLOAD_DIR) / user_id / sub_dir
-    await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
-    file_path = dir_path / storage_name
 
-    # Stream to disk with size check (non-blocking I/O)
-    total_size = 0
-    chunk_size = 64 * 1024  # 64KB chunks
-    try:
-        async with aiofiles.open(file_path, "wb") as f:
-            while chunk := await file.read(chunk_size):
-                total_size += len(chunk)
-                if total_size > max_bytes:
-                    raise ValueError(
-                        f"File '{safe_name}' exceeds {settings.UPLOAD_MAX_FILE_SIZE_MB}MB limit"
-                    )
-                await f.write(chunk)
-    except Exception:
-        # Clean up partial file on any error (size limit, disk full, permission denied)
-        await asyncio.to_thread(file_path.unlink, missing_ok=True)
-        raise
+# ---------------------------------------------------------------------------
+# Abstract backend
+# ---------------------------------------------------------------------------
 
-    if total_size == 0:
-        await asyncio.to_thread(file_path.unlink, missing_ok=True)
-        raise ValueError("Empty file uploads are not allowed")
 
-    # Store relative path to avoid leaking absolute filesystem paths in DB
-    relative_path = f"{user_id}/{sub_dir}/{storage_name}"
-    return {
-        "id": file_id,
-        "filename": safe_name,
-        "content_type": content_type,
-        "size": total_size,
-        "storage_path": relative_path,
-        "source": "upload",
-    }
+class StorageBackend(ABC):
+    """Protocol for pluggable file storage."""
+
+    @abstractmethod
+    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
+        """Save an uploaded file and return metadata dict."""
+
+    @abstractmethod
+    async def delete_dir(self, relative_dir: str) -> None:
+        """Delete a directory of files."""
+
+    @abstractmethod
+    async def delete_file(self, relative_path: str) -> None:
+        """Delete a single file."""
+
+    @abstractmethod
+    async def read_file(self, relative_path: str, max_bytes: int = 0) -> bytes:
+        """Read file content. If *max_bytes* is 0, read the entire file."""
+
+    @abstractmethod
+    async def generate_download_url(
+        self,
+        relative_path: str,
+        filename: str,
+        expires_in: int = 3600,
+    ) -> str | None:
+        """Return a presigned download URL, or None if not supported."""
+
+
+# ---------------------------------------------------------------------------
+# Local disk backend
+# ---------------------------------------------------------------------------
+
+
+class LocalStorageBackend(StorageBackend):
+    """Stores files on the local filesystem under UPLOAD_DIR."""
+
+    def _upload_dir(self) -> Path:
+        return Path(get_settings().UPLOAD_DIR).resolve()
+
+    # -- save ---------------------------------------------------------------
+
+    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
+        settings = get_settings()
+        max_bytes = settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+        content_type, safe_name, _ = _validate_upload(file)
+
+        file_id = uuid.uuid4().hex[:12]
+        storage_name = f"{file_id}_{safe_name}"
+        upload_dir = Path(settings.UPLOAD_DIR).resolve()
+        dir_path = Path(settings.UPLOAD_DIR) / user_id / sub_dir
+        # Prevent path traversal via crafted user_id or sub_dir
+        if not dir_path.resolve().is_relative_to(upload_dir):
+            raise ValueError("Invalid storage path: path traversal detected")
+        await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
+        file_path = dir_path / storage_name
+
+        total_size = 0
+        try:
+            async with aiofiles.open(file_path, "wb") as f:
+                while chunk := await file.read(_CHUNK_SIZE):
+                    total_size += len(chunk)
+                    if total_size > max_bytes:
+                        raise ValueError(
+                            f"File '{safe_name}' exceeds {settings.UPLOAD_MAX_FILE_SIZE_MB}MB limit"
+                        )
+                    await f.write(chunk)
+        except Exception:
+            await asyncio.to_thread(file_path.unlink, missing_ok=True)
+            raise
+
+        if total_size == 0:
+            await asyncio.to_thread(file_path.unlink, missing_ok=True)
+            raise ValueError("Empty file uploads are not allowed")
+
+        relative_path = f"{user_id}/{sub_dir}/{storage_name}"
+        return {
+            "id": file_id,
+            "filename": safe_name,
+            "content_type": content_type,
+            "size": total_size,
+            "storage_path": relative_path,
+            "source": "upload",
+        }
+
+    # -- delete -------------------------------------------------------------
+
+    async def delete_dir(self, relative_dir: str) -> None:
+        upload_dir = self._upload_dir()
+        dir_path = (upload_dir / relative_dir).resolve()
+        if not dir_path.is_relative_to(upload_dir):
+            return
+        if dir_path.exists():
+            await asyncio.to_thread(shutil.rmtree, dir_path, ignore_errors=True)
+
+    async def delete_file(self, relative_path: str) -> None:
+        upload_dir = self._upload_dir()
+        file_path = (upload_dir / relative_path).resolve()
+        if not file_path.is_relative_to(upload_dir):
+            return
+        if file_path.exists():
+            await asyncio.to_thread(file_path.unlink, missing_ok=True)
+
+    # -- read ---------------------------------------------------------------
+
+    async def read_file(self, relative_path: str, max_bytes: int = 0) -> bytes:
+        upload_dir = self._upload_dir()
+        file_path = (upload_dir / relative_path).resolve()
+        if not file_path.is_relative_to(upload_dir):
+            raise ValueError("Invalid storage path: path traversal detected")
+        async with aiofiles.open(file_path, "rb") as f:
+            if max_bytes > 0:
+                return await f.read(max_bytes)
+            return await f.read()
+
+    # -- download URL -------------------------------------------------------
+
+    async def generate_download_url(
+        self,
+        relative_path: str,
+        filename: str,
+        expires_in: int = 3600,
+    ) -> str | None:
+        return None
+
+    # -- local-only helpers -------------------------------------------------
+
+    def resolve_path(self, relative_path: str) -> Path:
+        """Resolve a relative storage path to an absolute path."""
+        upload_dir = self._upload_dir()
+        full_path = (upload_dir / relative_path).resolve()
+        if not full_path.is_relative_to(upload_dir):
+            raise ValueError("Invalid storage path: path traversal detected")
+        return full_path
+
+
+# ---------------------------------------------------------------------------
+# S3 / R2 / MinIO backend
+# ---------------------------------------------------------------------------
+
+
+class S3StorageBackend(StorageBackend):
+    """Stores files in an S3-compatible bucket via aioboto3."""
+
+    def __init__(self) -> None:
+        import aioboto3
+        self._session = aioboto3.Session()
+
+    def _client_kwargs(self) -> dict[str, Any]:
+        settings = get_settings()
+        kwargs: dict[str, Any] = {
+            "region_name": settings.S3_REGION or None,
+            "aws_access_key_id": settings.S3_ACCESS_KEY_ID or None,
+            "aws_secret_access_key": settings.S3_SECRET_ACCESS_KEY or None,
+        }
+        if settings.S3_ENDPOINT_URL:
+            kwargs["endpoint_url"] = settings.S3_ENDPOINT_URL
+        return kwargs
+
+    @property
+    def _bucket(self) -> str:
+        return get_settings().S3_BUCKET
+
+    # -- save ---------------------------------------------------------------
+
+    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
+        settings = get_settings()
+        max_bytes = settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+        content_type, safe_name, _ = _validate_upload(file)
+
+        file_id = uuid.uuid4().hex[:12]
+        storage_name = f"{file_id}_{safe_name}"
+        key = f"{user_id}/{sub_dir}/{storage_name}"
+
+        # Read all chunks while enforcing the size limit, then upload.
+        buf = io.BytesIO()
+        total_size = 0
+        while chunk := await file.read(_CHUNK_SIZE):
+            total_size += len(chunk)
+            if total_size > max_bytes:
+                raise ValueError(
+                    f"File '{safe_name}' exceeds {settings.UPLOAD_MAX_FILE_SIZE_MB}MB limit"
+                )
+            buf.write(chunk)
+
+        if total_size == 0:
+            raise ValueError("Empty file uploads are not allowed")
+
+        buf.seek(0)
+
+        async with self._session.client("s3", **self._client_kwargs()) as s3:
+            await s3.upload_fileobj(
+                buf,
+                self._bucket,
+                key,
+                ExtraArgs={"ContentType": content_type},
+            )
+
+        return {
+            "id": file_id,
+            "filename": safe_name,
+            "content_type": content_type,
+            "size": total_size,
+            "storage_path": key,
+            "source": "upload",
+        }
+
+    # -- delete -------------------------------------------------------------
+
+    async def delete_dir(self, relative_dir: str) -> None:
+        prefix = relative_dir.rstrip("/") + "/"
+        async with self._session.client("s3", **self._client_kwargs()) as s3:
+            paginator = s3.get_paginator("list_objects_v2")
+            async for page in paginator.paginate(Bucket=self._bucket, Prefix=prefix):
+                objects = page.get("Contents", [])
+                if not objects:
+                    continue
+                delete_req = {"Objects": [{"Key": obj["Key"]} for obj in objects]}
+                await s3.delete_objects(Bucket=self._bucket, Delete=delete_req)
+
+    async def delete_file(self, relative_path: str) -> None:
+        async with self._session.client("s3", **self._client_kwargs()) as s3:
+            await s3.delete_object(Bucket=self._bucket, Key=relative_path)
+
+    # -- read ---------------------------------------------------------------
+
+    async def read_file(self, relative_path: str, max_bytes: int = 0) -> bytes:
+        kwargs: dict[str, Any] = {"Bucket": self._bucket, "Key": relative_path}
+        if max_bytes > 0:
+            kwargs["Range"] = f"bytes=0-{max_bytes - 1}"
+
+        async with self._session.client("s3", **self._client_kwargs()) as s3:
+            resp = await s3.get_object(**kwargs)
+            async with resp["Body"] as stream:
+                return await stream.read()
+
+    # -- download URL -------------------------------------------------------
+
+    async def generate_download_url(
+        self,
+        relative_path: str,
+        filename: str,
+        expires_in: int = 0,
+    ) -> str | None:
+        settings = get_settings()
+        if expires_in <= 0:
+            expires_in = settings.S3_PRESIGN_EXPIRES
+
+        async with self._session.client("s3", **self._client_kwargs()) as s3:
+            url: str = await s3.generate_presigned_url(
+                "get_object",
+                Params={
+                    "Bucket": self._bucket,
+                    "Key": relative_path,
+                    "ResponseContentDisposition": f'attachment; filename="{filename}"',
+                },
+                ExpiresIn=expires_in,
+            )
+            return url
+
+
+# ---------------------------------------------------------------------------
+# Singleton factory
+# ---------------------------------------------------------------------------
+
+_backend: StorageBackend | None = None
+
+
+def get_storage() -> StorageBackend:
+    """Return the singleton storage backend based on settings.STORAGE_BACKEND."""
+    global _backend
+    if _backend is not None:
+        return _backend
+
+    backend_type = getattr(get_settings(), "STORAGE_BACKEND", "local").lower()
+    if backend_type == "s3":
+        _backend = S3StorageBackend()
+    elif backend_type == "local":
+        _backend = LocalStorageBackend()
+    else:
+        raise ValueError(f"Unknown STORAGE_BACKEND: '{backend_type}'. Must be 'local' or 's3'.")
+    return _backend
+
+
+# ---------------------------------------------------------------------------
+# Backward-compatible module-level functions
+# ---------------------------------------------------------------------------
 
 
 async def save_upload(
@@ -114,7 +375,7 @@ async def save_upload(
     file: UploadFile,
 ) -> dict[str, Any]:
     """Save an uploaded file for a run. Returns attachment metadata dict."""
-    return await _save_file_to_disk(user_id, run_id, file)
+    return await get_storage().save(user_id, run_id, file)
 
 
 async def save_ab_test_upload(
@@ -123,61 +384,93 @@ async def save_ab_test_upload(
     task_index: int,
     file: UploadFile,
 ) -> dict[str, Any]:
-    """Save an uploaded file for an A/B test task. Returns attachment metadata dict.
-
-    Files are stored at UPLOAD_DIR/{user_id}/ab_{test_id}/task_{task_index}/{uuid}_{filename}.
-    Multiple variants share the same physical files — no duplication.
-    """
-    return await _save_file_to_disk(user_id, f"ab_{test_id}/task_{task_index}", file)
+    """Save an uploaded file for an A/B test task. Returns attachment metadata dict."""
+    return await get_storage().save(user_id, f"ab_{test_id}/task_{task_index}", file)
 
 
 def delete_ab_test_files(user_id: str, test_id: str) -> None:
-    """Delete all uploaded files for an A/B test."""
-    upload_dir = Path(get_settings().UPLOAD_DIR).resolve()
-    dir_path = (upload_dir / user_id / f"ab_{test_id}").resolve()
-    if not dir_path.is_relative_to(upload_dir):
-        return
-    if dir_path.exists():
-        shutil.rmtree(dir_path, ignore_errors=True)
+    """Delete all uploaded files for an A/B test.
 
-
-def resolve_path(relative_path: str) -> Path:
-    """Resolve a relative storage path to an absolute path.
-
-    Raises:
-        ValueError: If the resolved path escapes the upload directory.
+    Kept synchronous for backward compatibility (callers use asyncio.to_thread).
+    Falls back to asyncio.run() for async backends when no event loop is running.
     """
-    upload_dir = Path(get_settings().UPLOAD_DIR).resolve()
-    full_path = (upload_dir / relative_path).resolve()
-    # Prevent path traversal — resolved path must stay inside UPLOAD_DIR
-    if not full_path.is_relative_to(upload_dir):
-        raise ValueError("Invalid storage path: path traversal detected")
-    return full_path
+    backend = get_storage()
+    if isinstance(backend, LocalStorageBackend):
+        upload_dir = backend._upload_dir()
+        dir_path = (upload_dir / user_id / f"ab_{test_id}").resolve()
+        if not dir_path.is_relative_to(upload_dir):
+            return
+        if dir_path.exists():
+            shutil.rmtree(dir_path, ignore_errors=True)
+    else:
+        asyncio.run(backend.delete_dir(f"{user_id}/ab_{test_id}"))
 
 
 def delete_run_files(user_id: str, run_id: str) -> None:
-    """Delete all uploaded files for a run."""
-    upload_dir = Path(get_settings().UPLOAD_DIR).resolve()
-    dir_path = (upload_dir / user_id / run_id).resolve()
-    # Prevent path traversal — resolved path must stay inside UPLOAD_DIR
-    if not dir_path.is_relative_to(upload_dir):
-        return
-    if dir_path.exists():
-        shutil.rmtree(dir_path, ignore_errors=True)
+    """Delete all uploaded files for a run.
+
+    Kept synchronous for backward compatibility (callers use asyncio.to_thread).
+    Falls back to asyncio.run() for async backends when no event loop is running.
+    """
+    backend = get_storage()
+    if isinstance(backend, LocalStorageBackend):
+        upload_dir = backend._upload_dir()
+        dir_path = (upload_dir / user_id / run_id).resolve()
+        if not dir_path.is_relative_to(upload_dir):
+            return
+        if dir_path.exists():
+            shutil.rmtree(dir_path, ignore_errors=True)
+    else:
+        asyncio.run(backend.delete_dir(f"{user_id}/{run_id}"))
+
+
+def resolve_path(relative_path: str) -> Path:
+    """Resolve a relative storage path to an absolute path (local backend only).
+
+    Raises:
+        TypeError: If the active backend is not LocalStorageBackend.
+        ValueError: If the resolved path escapes the upload directory.
+    """
+    backend = get_storage()
+    if not isinstance(backend, LocalStorageBackend):
+        raise TypeError("resolve_path() is only supported with the local storage backend")
+    return backend.resolve_path(relative_path)
 
 
 def read_text_file(storage_path: str, max_chars: int = 50_000) -> str:
-    """Read a text file from disk, truncated to max_chars."""
-    full_path = resolve_path(storage_path)
-    with open(full_path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read(max_chars)
+    """Read a text file from storage, truncated to max_chars.
+
+    Kept synchronous for backward compatibility (callers use asyncio.to_thread).
+    """
+    backend = get_storage()
+    if isinstance(backend, LocalStorageBackend):
+        full_path = backend.resolve_path(storage_path)
+        with open(full_path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read(max_chars)
+    else:
+        data = asyncio.run(backend.read_file(storage_path, max_bytes=max_chars * 4))
+        return data.decode("utf-8", errors="replace")[:max_chars]
 
 
-def read_pdf_file(storage_path: str, max_pages: int = 20, max_chars: int = 60_000) -> str:
-    """Extract text from a PDF file on disk with early exit on char budget."""
+def read_pdf_file(
+    storage_path: str,
+    max_pages: int = 20,
+    max_chars: int = 60_000,
+) -> str:
+    """Extract text from a PDF file in storage with early exit on char budget.
+
+    Kept synchronous for backward compatibility (callers use asyncio.to_thread).
+    """
     from pypdf import PdfReader
 
-    reader = PdfReader(resolve_path(storage_path))
+    backend = get_storage()
+    if isinstance(backend, LocalStorageBackend):
+        file_path = backend.resolve_path(storage_path)
+        reader = PdfReader(file_path)
+    else:
+        data = asyncio.run(backend.read_file(storage_path))
+        reader = PdfReader(io.BytesIO(data))
+
     total_pages = len(reader.pages)
     pages_to_read = min(total_pages, max_pages)
 
@@ -191,3 +484,12 @@ def read_pdf_file(storage_path: str, max_pages: int = 20, max_chars: int = 60_00
             break
 
     return "\n\n".join(lines)
+
+
+async def generate_download_url(
+    relative_path: str,
+    filename: str,
+    expires_in: int = 0,
+) -> str | None:
+    """Generate a presigned download URL (S3 only, returns None for local)."""
+    return await get_storage().generate_download_url(relative_path, filename, expires_in)

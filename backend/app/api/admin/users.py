@@ -8,7 +8,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
-from app.core.database import get_db
+from app.core.database import get_db, get_read_db
 from app.models.agent import Agent
 from app.models.oauth_account import OAuthAccount
 from app.models.run import Run
@@ -61,7 +61,7 @@ async def list_users(
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """List all users with advanced filtering, sorting, and pagination."""
 
@@ -218,7 +218,7 @@ async def list_users(
 async def get_user(
     user_id: str,
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """Get detailed user information."""
     user_data = await user_service.get_user_with_counts(db, user_id)

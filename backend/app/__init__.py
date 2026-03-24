@@ -1,4 +1,3 @@
-import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -54,11 +53,12 @@ async def _lifespan(app: FastAPI):
 
     yield
 
-    # Shutdown: close DB pool and Redis connections
-    from app.core.database import engine
-    from app.core.redis_client import close_redis
-    await close_redis()
+    # Shutdown: close DB pools and Redis connections
+    from app.core.database import engine, read_engine
+    from app.core.redis_client import close_all_redis
+    await close_all_redis()
     await engine.dispose()
+    await read_engine.dispose()
     logger.info("AgentForge API shutdown complete")
 
 

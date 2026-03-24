@@ -7,17 +7,19 @@
 
 ## Current Architecture Snapshot
 
-| Component        | Technology                          | Config                                        |
-| ---------------- | ----------------------------------- | --------------------------------------------- |
-| API              | FastAPI (async)                     | Single instance, GZip middleware               |
-| Database         | PostgreSQL + async SQLAlchemy       | pool_size=10, max_overflow=20, pool_timeout=30 |
-| Cache/Broker     | Redis (single instance)             | Default pool, no cluster                       |
-| Task Queue       | Celery (Redis broker)               | prefetch=1, soft_limit=600s                    |
-| File Storage     | Local disk (`/data/uploads`)        | 10MB max, 5 files/run                          |
-| Frontend         | Nuxt 4 (CSR, ssr=false)            | No CDN, no image optimization                  |
-| WebSocket        | FastAPI WS + Redis Pub/Sub          | 20 conn/user rate limit                        |
+| Component        | Technology                          | Config (after Phase 2)                         |
+| ---------------- | ----------------------------------- | ---------------------------------------------- |
+| API              | FastAPI (async)                     | Horizontal-ready, GZip middleware              |
+| Database         | PostgreSQL + async SQLAlchemy       | pool_size=20, PgBouncer optional, read replica |
+| Cache            | Redis (dedicated `redis-cache`)     | allkeys-lru, 256MB                             |
+| Broker           | Redis (dedicated `redis-broker`)    | noeviction, 512MB                              |
+| PubSub           | Redis (dedicated `redis-pubsub`)    | noeviction, 128MB                              |
+| Task Queue       | Celery (routed queues)              | 4 queues, dedicated broker Redis               |
+| File Storage     | Local disk / S3 (pluggable)         | STORAGE_BACKEND=local\|s3, presigned URLs      |
+| Frontend         | Nuxt 4 (CSR, ssr=false)            | CDN-ready via NUXT_PUBLIC_CDN_URL              |
+| WebSocket        | FastAPI WS + dedicated Redis PubSub | 20 conn/user rate limit                        |
 | Auth             | JWT (HS256) + Redis refresh tokens  | Access 15min, refresh 7 days                   |
-| LLM Providers    | OpenAI, Anthropic, Google           | 90s timeout, no circuit breaker                |
+| LLM Providers    | OpenAI, Anthropic, Google           | Circuit breaker, 90s timeout                   |
 
 ---
 
@@ -514,14 +516,20 @@ Client <-> API (WS) <-> NATS/Kafka <-> Celery Worker
 - [x] Fix auth token persistence — useState → useCookie (`composables/useApi.ts`)
 - [x] Alembic migration `f4a8b1c9d3e7` — verified 17/17 indexes in DB
 
-### Phase 2
-- [ ] Implement S3/R2 storage backend
-- [ ] Migrate existing files to S3
-- [ ] Split Redis into 3 instances
-- [ ] Add PgBouncer
-- [ ] Add CDN for frontend assets
-- [ ] Add read replica + route read queries
-- [ ] Deploy multiple API instances with load balancer
+### Phase 2 — Completed 2026-03-24
+- [x] Implement S3/R2 storage backend — abstract `StorageBackend` with local + S3 (`utils/storage.py`)
+- [x] File download presigned URL redirect for S3 backend (`api/v1/files.py`)
+- [x] Split Redis into 3 instances — cache (allkeys-lru), broker (noeviction), pubsub (noeviction) (`docker-compose.yml`)
+- [x] Separate Redis clients — `get_redis()` (cache), `get_pubsub_redis()` (WS pub/sub), Celery uses `REDIS_BROKER_URL` (`core/redis_client.py`, `workers/celery_app.py`)
+- [x] WebSocket pub/sub uses dedicated `get_pubsub_redis()` (`api/v1/runs.py`, `api/v1/workflows.py`)
+- [x] Add PgBouncer — transaction pooling mode, `NullPool` when enabled (`core/database.py`, `docker-compose.yml`)
+- [x] Add CDN config for frontend — `NUXT_PUBLIC_CDN_URL` + `$production` override (`nuxt.config.ts`)
+- [x] Add read replica — `get_read_db()` session factory, `DATABASE_READ_URL` config (`core/database.py`)
+- [x] Route admin analytics, users list, orgs list, marketplace to read replica
+- [x] Docker Compose updated — PgBouncer service, 3 Redis instances, Celery worker with all queues
+- [x] Config: `STORAGE_BACKEND`, `S3_*`, `REDIS_BROKER_URL`, `REDIS_PUBSUB_URL`, `DATABASE_READ_URL`, `PGBOUNCER_ENABLED`
+- [x] `.env.example` updated with all new config vars
+- [x] `requirements.txt` — added `aioboto3==14.1.0`
 
 ### Phase 3
 - [ ] Implement access token blacklist

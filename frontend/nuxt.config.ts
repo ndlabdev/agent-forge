@@ -23,7 +23,14 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
-      apiBase: 'http://localhost:8000/api/v1' // overridden by NUXT_PUBLIC_API_BASE env var
+      apiBase: 'http://localhost:8000/api/v1', // overridden by NUXT_PUBLIC_API_BASE env var
+      cdnUrl: '' // overridden by NUXT_PUBLIC_CDN_URL env var in production
+    }
+  },
+
+  $production: {
+    app: {
+      cdnURL: process.env.NUXT_PUBLIC_CDN_URL || ''
     }
   },
 

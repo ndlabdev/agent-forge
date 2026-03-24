@@ -20,7 +20,7 @@ from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.core.providers.errors import sanitize_error
 from app.config import get_settings
-from app.core.redis_client import get_redis
+from app.core.redis_client import get_redis, get_pubsub_redis
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -742,7 +742,7 @@ async def _ws_subscribe_and_forward(
 ) -> None:
     """Subscribe to a Redis Pub/Sub channel and forward events to the WebSocket."""
     try:
-        redis = await get_redis()
+        redis = await get_pubsub_redis()
         async with asyncio.timeout(timeout):
             async with redis.pubsub() as ps:
                 await ps.subscribe(channel)

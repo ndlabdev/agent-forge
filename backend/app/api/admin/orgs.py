@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
-from app.core.database import get_db
+from app.core.database import get_db, get_read_db
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
@@ -68,7 +68,7 @@ async def list_orgs(
     limit: int = Query(20, ge=1, le=100, description="Items per page"),
     # ── Auth ──────────────────────────────────────────────
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """List all organizations with advanced filtering, sorting, and pagination."""
 
@@ -183,7 +183,7 @@ async def list_orgs(
 async def get_org(
     org_id: str,
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """Get full organization details."""
     result = await db.execute(

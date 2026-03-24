@@ -13,7 +13,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      redis-cache:
         condition: service_healthy
       chromadb:
         condition: service_healthy
@@ -32,9 +32,48 @@ services:
       timeout: 5s
       retries: 5
 
-  redis:
+  # ── PgBouncer — connection pooling for PostgreSQL ──────────────
+  pgbouncer:
+    image: edoburu/pgbouncer:1.22.1-p0
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      POOL_MODE: transaction
+      DEFAULT_POOL_SIZE: 100
+      MAX_CLIENT_CONN: 1000
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+      AUTH_TYPE: scram-sha-256
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ── Redis — split into 3 instances for isolation ───────────────
+
+  redis-cache:
     image: redis:7-alpine
-    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    command: redis-server --save "" --appendonly no --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis-broker:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 512mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis-pubsub:
+    image: redis:7-alpine
+    command: redis-server --save "" --appendonly no --maxmemory 128mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
       interval: 5s
@@ -43,7 +82,7 @@ services:
 
   worker:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default
     env_file: .env
     volumes:
       - uploads_data:/data/uploads
@@ -56,7 +95,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      redis:
+      redis-broker:
         condition: service_healthy
 
   beat:
@@ -64,7 +103,7 @@ services:
     command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
     env_file: .env
     depends_on:
-      redis:
+      redis-broker:
         condition: service_healthy
 
   chromadb:

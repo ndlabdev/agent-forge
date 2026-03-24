@@ -7,7 +7,7 @@ from sqlalchemy import and_, case, cast, Date, distinct, func, literal, select, 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
-from app.core.database import get_db
+from app.core.database import get_db, get_read_db
 from app.models.agent import Agent
 from app.models.organization import Organization
 from app.models.run import Run, RunStatus
@@ -20,7 +20,7 @@ router = APIRouter()
 @router.get("/overview")
 async def get_overview(
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """Platform-wide overview statistics with comparison to yesterday."""
     now = datetime.now(timezone.utc)
@@ -125,7 +125,7 @@ async def get_overview(
 async def get_growth(
     days: int = Query(30, ge=1, le=90, description="Number of days to look back"),
     admin: User = Depends(require_admin),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     """Growth trends over the last N days."""
     start_date = datetime.now(timezone.utc) - timedelta(days=days)

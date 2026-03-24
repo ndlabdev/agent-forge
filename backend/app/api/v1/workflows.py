@@ -10,7 +10,7 @@ from app.api.deps import require_scope
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
-from app.core.redis_client import get_redis
+from app.core.redis_client import get_redis, get_pubsub_redis
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -451,7 +451,7 @@ async def workflow_run_ws(
             return
 
     try:
-        redis = await get_redis()
+        redis = await get_pubsub_redis()
         async with asyncio.timeout(600):
             async with redis.pubsub() as ps:
                 await ps.subscribe(f"workflow_run:{workflow_run_id}")

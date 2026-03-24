@@ -3,7 +3,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.core.database import get_db
+from app.core.database import get_db, get_read_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.user import User
@@ -50,7 +50,7 @@ async def list_marketplace(
     tool: str | None = Query(default=None),
     include_total: bool = Query(default=True),
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     base_filter = and_(Agent.is_public == True, Agent.is_active == True)  # noqa: E712
 
@@ -113,7 +113,7 @@ async def list_marketplace(
 async def get_marketplace_agent(
     agent_id: str,
     current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     result = await db.execute(
         select(Agent, func.coalesce(User.name, "Anonymous").label("creator_name"), User.id.label("creator_id"))
