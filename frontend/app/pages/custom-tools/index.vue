@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { CustomToolOut } from '~/types/custom-tool'
-import { useCustomToolsQuery } from '~/queries/useCustomTools'
+import { useCustomToolsQuery, useDeleteCustomToolMutation } from '~/queries/useCustomTools'
 import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
+
+const toast = useToast()
 
 const { data: userData } = useUserQuery()
 const userTier = computed(() => userData.value?.data?.tier ?? 'free')
@@ -14,6 +16,20 @@ const { data: toolsData, isLoading } = useCustomToolsQuery(filters)
 
 const tools = computed(() => toolsData.value?.data ?? [])
 const deleteTarget = ref<CustomToolOut | null>(null)
+const deleteTool = useDeleteCustomToolMutation()
+
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteTool.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Custom tool deleted', color: 'success' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete custom tool.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
+}
 
 const hasFilters = computed(() => !!(filters.value.search || filters.value.method))
 
@@ -159,9 +175,14 @@ const httpMethods = [
           </div>
         </template>
 
-        <CustomToolDeleteModal
-          :tool="deleteTarget"
+        <CommonConfirmModal
+          :open="!!deleteTarget"
+          title="Delete Custom Tool"
+          :description="`Are you sure you want to delete ${deleteTarget?.display_name}? Agents using this tool will no longer be able to call it.`"
+          confirm-label="Delete"
+          :loading="deleteTool.isPending.value"
           @close="deleteTarget = null"
+          @confirm="confirmDelete"
         />
       </div>
     </template>

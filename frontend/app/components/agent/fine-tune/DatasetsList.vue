@@ -135,44 +135,14 @@ function onConfirmDelete() {
     </div>
 
     <!-- Delete confirm modal -->
-    <UModal v-model:open="showConfirm">
-      <template #header>
-        <div class="flex items-center gap-2">
-          <UIcon
-            name="i-lucide-trash-2"
-            class="w-5 h-5 text-error"
-          />
-          <h3 class="text-base font-semibold">
-            Delete Dataset
-          </h3>
-        </div>
-      </template>
-
-      <template #body>
-        <p class="text-sm text-muted">
-          Are you sure you want to delete <strong>{{ pendingDeleteDataset?.name }}</strong>?
-          This will permanently remove all associated run links and cannot be undone.
-        </p>
-      </template>
-
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <UButton
-            color="neutral"
-            variant="outline"
-            @click="showConfirm = false"
-          >
-            Cancel
-          </UButton>
-          <UButton
-            color="error"
-            :loading="deletePending"
-            @click="onConfirmDelete"
-          >
-            Delete
-          </UButton>
-        </div>
-      </template>
-    </UModal>
+    <CommonConfirmModal
+      :open="showConfirm"
+      title="Delete Dataset"
+      :description="`Are you sure you want to delete ${pendingDeleteDataset?.name}? This will permanently remove all associated run links and cannot be undone.`"
+      confirm-label="Delete"
+      :loading="deletePending"
+      @close="showConfirm = false"
+      @confirm="onConfirmDelete"
+    />
   </div>
 </template>

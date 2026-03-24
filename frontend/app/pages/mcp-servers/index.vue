@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { McpServerOut } from '~/types/mcp-server'
-import { useMcpServersQuery } from '~/queries/useMcpServers'
+import { useMcpServersQuery, useDeleteMcpServerMutation } from '~/queries/useMcpServers'
 import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
+
+const toast = useToast()
 
 const { data: userData } = useUserQuery()
 const userTier = computed(() => userData.value?.data?.tier ?? 'free')
@@ -14,6 +16,20 @@ const { data: serversData, isLoading } = useMcpServersQuery(filters)
 
 const servers = computed(() => serversData.value?.data ?? [])
 const deleteTarget = ref<McpServerOut | null>(null)
+const deleteServer = useDeleteMcpServerMutation()
+
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteServer.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'MCP server deleted', color: 'success' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete MCP server.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
+}
 
 const hasFilters = computed(() => !!filters.value.search)
 
@@ -141,9 +157,14 @@ function clearFilters() {
           </div>
         </template>
 
-        <McpServerDeleteModal
-          :server="deleteTarget"
+        <CommonConfirmModal
+          :open="!!deleteTarget"
+          title="Delete MCP Server"
+          :description="`Are you sure you want to delete ${deleteTarget?.name}? All discovered tools from this server will be removed from your agents.`"
+          confirm-label="Delete"
+          :loading="deleteServer.isPending.value"
           @close="deleteTarget = null"
+          @confirm="confirmDelete"
         />
       </div>
     </template>

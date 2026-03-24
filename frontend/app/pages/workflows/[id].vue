@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowForm } from '~/validations/workflow'
-import { useWorkflowQuery, useUpdateWorkflowMutation } from '~/queries/useWorkflows'
+import { useWorkflowQuery, useUpdateWorkflowMutation, useDeleteWorkflowMutation } from '~/queries/useWorkflows'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -32,9 +32,19 @@ async function onSave(data: WorkflowForm) {
 }
 
 const deleteTarget = ref<typeof workflow.value>()
+const deleteWorkflow = useDeleteWorkflowMutation()
 
-async function onDeleted() {
-  await navigateTo('/workflows')
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteWorkflow.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Workflow deleted', color: 'success' })
+    await navigateTo('/workflows')
+  } catch {
+    toast.add({ title: 'Failed to delete workflow', color: 'error' })
+  } finally {
+    deleteTarget.value = undefined
+  }
 }
 
 const navItems = Object.freeze([
@@ -206,10 +216,14 @@ const workflowStats = computed(() =>
       </template>
     </UDashboardPanel>
 
-    <WorkflowDeleteModal
-      :workflow="deleteTarget ?? null"
+    <CommonConfirmModal
+      :open="!!deleteTarget"
+      title="Delete Workflow"
+      :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
+      confirm-label="Delete"
+      :loading="deleteWorkflow.isPending.value"
       @close="deleteTarget = undefined"
-      @deleted="onDeleted"
+      @confirm="confirmDelete"
     />
   </div>
 </template>

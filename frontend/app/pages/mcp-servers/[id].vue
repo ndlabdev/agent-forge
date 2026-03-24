@@ -3,6 +3,7 @@ import type { McpServerDetailOut, McpServerUpdate, McpTestResponse } from '~/typ
 import {
   useMcpServerQuery,
   useUpdateMcpServerMutation,
+  useDeleteMcpServerMutation,
   useDiscoverMcpToolsMutation,
   useTestMcpServerMutation
 } from '~/queries/useMcpServers'
@@ -23,6 +24,7 @@ const tools = computed(() => server.value?.tools ?? [])
 const enabledToolCount = computed(() => tools.value.filter(t => t.is_enabled).length)
 
 const deleteTarget = ref<McpServerDetailOut | null>(null)
+const deleteServer = useDeleteMcpServerMutation()
 
 const activeTab = ref('configuration')
 const tabs = [
@@ -69,8 +71,18 @@ async function onTest() {
   }
 }
 
-async function onDeleted() {
-  await navigateTo('/mcp-servers')
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteServer.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'MCP server deleted', color: 'success' })
+    await navigateTo('/mcp-servers')
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete MCP server.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
 }
 </script>
 
@@ -334,10 +346,14 @@ async function onDeleted() {
       </template>
     </UDashboardPanel>
 
-    <McpServerDeleteModal
-      :server="deleteTarget"
+    <CommonConfirmModal
+      :open="!!deleteTarget"
+      title="Delete MCP Server"
+      :description="`Are you sure you want to delete ${deleteTarget?.name}? All discovered tools from this server will be removed from your agents.`"
+      confirm-label="Delete"
+      :loading="deleteServer.isPending.value"
       @close="deleteTarget = null"
-      @deleted="onDeleted"
+      @confirm="confirmDelete"
     />
   </div>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
-import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
+import { useAgentQuery, useUpdateAgentMutation, useDeleteAgentMutation } from '~/queries/useAgents'
 import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
@@ -33,9 +33,20 @@ async function onSave(data: AgentForm) {
 }
 
 const deleteTarget = ref<typeof agent.value>()
+const deleteAgent = useDeleteAgentMutation()
 
-async function onDeleted() {
-  await navigateTo('/agents')
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteAgent.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Agent deleted', color: 'success' })
+    await navigateTo('/agents')
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete agent.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = undefined
+  }
 }
 
 const { data: userData } = useUserQuery()
@@ -312,10 +323,14 @@ const agentStats = computed(() =>
       </template>
     </UDashboardPanel>
 
-    <AgentDeleteModal
-      :agent="deleteTarget ?? null"
+    <CommonConfirmModal
+      :open="!!deleteTarget"
+      title="Delete Agent"
+      :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
+      confirm-label="Delete"
+      :loading="deleteAgent.isPending.value"
       @close="deleteTarget = undefined"
-      @deleted="onDeleted"
+      @confirm="confirmDelete"
     />
   </div>
 </template>

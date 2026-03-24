@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
-import { useWorkflowsQuery } from '~/queries/useWorkflows'
+import { useWorkflowsQuery, useDeleteWorkflowMutation } from '~/queries/useWorkflows'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
+
+const toast = useToast()
 
 const {
   data: workflowsData,
@@ -16,6 +18,19 @@ const workflows = computed(() => workflowsData.value?.pages.flatMap(p => p.data)
 const total = computed(() => workflowsData.value?.pages[0]?.meta?.total ?? 0)
 
 const deleteTarget = ref<WorkflowOut | null>(null)
+const deleteWorkflow = useDeleteWorkflowMutation()
+
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteWorkflow.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Workflow deleted', color: 'success' })
+  } catch {
+    toast.add({ title: 'Failed to delete workflow', color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
+}
 </script>
 
 <template>
@@ -94,9 +109,14 @@ const deleteTarget = ref<WorkflowOut | null>(null)
         </template>
       </div>
 
-      <WorkflowDeleteModal
-        :workflow="deleteTarget"
+      <CommonConfirmModal
+        :open="!!deleteTarget"
+        title="Delete Workflow"
+        :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
+        confirm-label="Delete"
+        :loading="deleteWorkflow.isPending.value"
         @close="deleteTarget = null"
+        @confirm="confirmDelete"
       />
     </template>
   </UDashboardPanel>

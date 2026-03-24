@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentOut, AgentExport, AgentFilters } from '~/types/agent'
-import { useAgentsQuery, useImportAgentMutation } from '~/queries/useAgents'
+import { useAgentsQuery, useImportAgentMutation, useDeleteAgentMutation } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
@@ -18,6 +18,21 @@ const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? []
 const total = computed(() => agentsData.value?.pages[0]?.meta?.total ?? 0)
 
 const deleteTarget = ref<AgentOut | null>(null)
+const deleteAgent = useDeleteAgentMutation()
+
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteAgent.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Agent deleted', color: 'success' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete agent.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
+}
+
 const runAgentId = ref<string | null>(null)
 const showRunModal = ref(false)
 
@@ -177,9 +192,14 @@ async function handleImport(data: AgentExport) {
         </template>
       </div>
 
-      <AgentDeleteModal
-        :agent="deleteTarget"
+      <CommonConfirmModal
+        :open="!!deleteTarget"
+        title="Delete Agent"
+        :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
+        confirm-label="Delete"
+        :loading="deleteAgent.isPending.value"
         @close="deleteTarget = null"
+        @confirm="confirmDelete"
       />
 
       <RunCreateModal

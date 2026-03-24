@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { KBOut, KBFilters } from '~/types/knowledge-base'
-import { useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
+import { useKnowledgeBasesQuery, useDeleteKBMutation } from '~/queries/useKnowledgeBases'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
+
+const toast = useToast()
 
 const filters = ref<KBFilters>({})
 const queryFilters = computed(() => ({
@@ -15,6 +17,20 @@ const { data: kbsData, isLoading } = useKnowledgeBasesQuery(queryFilters)
 
 const kbs = computed(() => kbsData.value?.data ?? [])
 const deleteTarget = ref<KBOut | null>(null)
+const deleteMutation = useDeleteKBMutation()
+
+async function confirmDelete() {
+  if (!deleteTarget.value) return
+  try {
+    await deleteMutation.mutateAsync(deleteTarget.value.id)
+    toast.add({ title: 'Knowledge base deleted', color: 'success' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to delete knowledge base.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    deleteTarget.value = null
+  }
+}
 
 const hasFilters = computed(() =>
   !!(filters.value.search || filters.value.sort !== undefined || filters.value.order !== undefined || filters.value.has_documents != null)
@@ -111,9 +127,14 @@ const hasFilters = computed(() =>
         </template>
       </div>
 
-      <KbDeleteModal
-        :kb="deleteTarget"
+      <CommonConfirmModal
+        :open="!!deleteTarget"
+        title="Delete Knowledge Base"
+        :description="`Are you sure you want to delete ${deleteTarget?.name}? This will permanently remove all documents, embeddings, and agent associations.`"
+        confirm-label="Delete"
+        :loading="deleteMutation.isPending.value"
         @close="deleteTarget = null"
+        @confirm="confirmDelete"
       />
     </template>
   </UDashboardPanel>
