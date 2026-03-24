@@ -178,11 +178,13 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                     await emit("done", {"status": "error", "result": "BUDGET_EXCEEDED"})
                     return
 
-        # Credit deduction + status update in a single commit
+        # Credit reservation — reserve credits atomically before execution.
+        # On success: confirm (keep deducted). On failure: release (refund).
+        credit_txn: CreditTransaction | None = None
         if user_api_key:
             pass  # BYOK — no credit deduction needed
         elif org:
-            # Org agent: deduct from org credit pool
+            # Org agent: reserve from org credit pool
             updated = await db.execute(
                 update(Organization)
                 .where(Organization.id == org.id, Organization.credits >= credit_cost)
@@ -196,19 +198,20 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
-            logger.info("credits_deducted user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, row[0], run.id)
-            db.add(CreditTransaction(
+            logger.info("credits_reserved user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, row[0], run.id)
+            credit_txn = CreditTransaction(
                 user_id=user.id,
                 org_id=org.id,
-                type="deduction",
+                type="reservation",
                 amount=-credit_cost,
                 balance_after=row[0],
                 description=f"Org agent run: {agent.name} ({model})",
                 run_id=run.id,
                 reference_id=run.id,
-            ))
+            )
+            db.add(credit_txn)
         else:
-            # Personal agent: deduct from user credits
+            # Personal agent: reserve from user credits
             updated = await db.execute(
                 update(User)
                 .where(User.id == user.id, User.credits >= credit_cost)
@@ -222,18 +225,19 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
                 return
 
-            logger.info("credits_deducted user=%s amount=%d balance=%d run=%s", user.id, credit_cost, row[0], run.id)
-            db.add(CreditTransaction(
+            logger.info("credits_reserved user=%s amount=%d balance=%d run=%s", user.id, credit_cost, row[0], run.id)
+            credit_txn = CreditTransaction(
                 user_id=user.id,
-                type="deduction",
+                type="reservation",
                 amount=-credit_cost,
                 balance_after=row[0],
                 description=f"Agent run: {agent.name} ({model})",
                 run_id=run.id,
                 reference_id=run.id,
-            ))
+            )
+            db.add(credit_txn)
 
-        # Mark run as running — commit credit deduction + transaction + status together
+        # Mark run as running — commit credit reservation + status together
         run.status = RunStatus.RUNNING
         run.started_at = datetime.now(timezone.utc)
         run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
@@ -297,6 +301,11 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 embedding_id=embedding_id,
             ))
 
+            # Confirm credit reservation on success
+            if credit_txn:
+                credit_txn.type = "deduction"
+                credit_txn.description = f"Agent run (confirmed): {agent.name} ({model})"
+
             await emit("done", {"status": "success", "result": engine_result.result})
             logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, engine_result.total_tokens, engine_result.total_cost, run.duration_ms)
 
@@ -306,6 +315,8 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
+            # Release reserved credits on timeout
+            await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
             logger.warning("run_failed run=%s status=timeout duration=%dms", run.id, run.duration_ms)
 
@@ -318,6 +329,8 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
+            # Release reserved credits on error
+            await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             await emit("done", {"status": "error", "result": user_message})
 
         await db.commit()
@@ -351,6 +364,48 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
 
         # Send webhook callback (decoupled — never fails the run)
         await _send_webhook_callback(db, run, agent)
+
+
+async def _release_credits(
+    db: AsyncSession,
+    credit_txn: CreditTransaction | None,
+    user: User,
+    org: Organization | None,
+    credit_cost: int,
+    run_id: str,
+) -> None:
+    """Release reserved credits back to the user/org on task failure."""
+    if not credit_txn or credit_cost <= 0:
+        return
+
+    # Idempotency guard — prevent double-refund
+    if credit_txn.type == "refund":
+        return
+
+    # Refund credits
+    if org and credit_txn.org_id:
+        result = await db.execute(
+            update(Organization)
+            .where(Organization.id == org.id)
+            .values(credits=Organization.credits + credit_cost)
+            .returning(Organization.credits)
+        )
+        new_balance = result.scalar_one()
+        logger.info("credits_released user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, new_balance, run_id)
+    else:
+        result = await db.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(credits=User.credits + credit_cost)
+            .returning(User.credits)
+        )
+        new_balance = result.scalar_one()
+        logger.info("credits_released user=%s amount=%d balance=%d run=%s", user.id, credit_cost, new_balance, run_id)
+
+    # Update the reservation transaction to a refund
+    credit_txn.type = "refund"
+    credit_txn.description = f"Refund (task failed): {credit_txn.description}"
+    credit_txn.balance_after = new_balance
 
 
 async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) -> None:

@@ -26,6 +26,7 @@ from app.core.rate_limit import (
     verify_email_rate_limit,
 )
 from app.core.redis_client import (
+    blacklist_all_user_tokens,
     get_redis,
     revoke_password_reset_token,
     revoke_refresh_token,
@@ -181,7 +182,9 @@ async def refresh(
 
     if not await verify_refresh_token(user_id, token):
         logger.warning("refresh_token_reuse user=%s", user_id)
+        # Possible token theft — revoke everything for this user
         await revoke_refresh_token(user_id)
+        await blacklist_all_user_tokens(user_id)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "REFRESH_TOKEN_INVALID", "message": "Refresh token is invalid or has been reused"},
@@ -196,14 +199,18 @@ async def refresh(
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},
         )
 
+    # Rotate: old refresh token invalidated, new pair issued
     return await issue_tokens(user, response)
 
 
 @router.post("/logout", summary="Log out and revoke refresh token", response_model=SuccessResponse)
 async def logout(
+    request: Request,
     response: Response,
     current_user: User = Depends(get_current_user),
 ) -> dict:
+    # Blacklist current access token so it can't be reused
+    await blacklist_all_user_tokens(str(current_user.id))
     await revoke_refresh_token(str(current_user.id))
     response.delete_cookie(
         key="refresh_token",
@@ -345,9 +352,10 @@ async def reset_password(
     user.password_hash = hash_password(body.new_password)
     await db.commit()
 
-    # Revoke reset token (single-use) and refresh token (force re-login)
+    # Revoke all tokens — force re-login after password reset
     await revoke_password_reset_token(user_id)
     await revoke_refresh_token(user_id)
+    await blacklist_all_user_tokens(user_id)
 
     return {"status": "success", "message": "Password has been reset successfully"}
 

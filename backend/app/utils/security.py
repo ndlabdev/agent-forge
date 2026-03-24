@@ -24,14 +24,20 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(user_id: str, email: str) -> str:
-    expire = datetime.now(timezone.utc) + timedelta(seconds=settings.JWT_ACCESS_TOKEN_EXPIRES)
-    payload = {"sub": user_id, "email": email, "type": "access", "exp": expire}
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(seconds=settings.JWT_ACCESS_TOKEN_EXPIRES)
+    jti = _secrets.token_hex(16)
+    payload = {
+        "sub": user_id, "email": email, "type": "access",
+        "jti": jti, "iat": int(now.timestamp()), "exp": expire,
+    }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 
 def create_refresh_token(user_id: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(seconds=settings.JWT_REFRESH_TOKEN_EXPIRES)
-    payload = {"sub": user_id, "type": "refresh", "exp": expire}
+    jti = _secrets.token_hex(16)
+    payload = {"sub": user_id, "type": "refresh", "jti": jti, "exp": expire}
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm="HS256")
 
 

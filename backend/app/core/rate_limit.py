@@ -1,3 +1,5 @@
+import time
+
 from fastapi import Depends, HTTPException, Request, status
 
 from app.api.deps import get_current_user, get_current_user_or_api_key
@@ -7,15 +9,37 @@ from app.models.user import User
 
 settings = get_settings()
 
-# Atomic INCR + conditional EXPIRE via Lua — prevents permanent-ban if app crashes
-# between INCR and EXPIRE
-_INCR_EXPIRE_SCRIPT = """
-local count = redis.call('INCR', KEYS[1])
-if count == 1 then
-    redis.call('EXPIRE', KEYS[1], ARGV[1])
+# Sliding window rate limit via Redis sorted set (Lua script).
+# All operations are atomic within the script:
+# - Remove entries older than the window
+# - Add current request with timestamp as score
+# - Count entries in the window
+# - Get oldest entry score for retry-after calculation
+# - Set TTL to auto-expire the key
+# Returns {count, oldest_score} to avoid a second non-atomic call.
+_SLIDING_WINDOW_SCRIPT = """
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local req_id = ARGV[3]
+
+redis.call('ZREMRANGEBYSCORE', key, 0, now - window)
+redis.call('ZADD', key, now, req_id)
+local count = redis.call('ZCARD', key)
+redis.call('EXPIRE', key, window)
+
+local oldest = 0
+if count > 0 then
+    local first = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+    if first and #first >= 2 then
+        oldest = tonumber(first[2])
+    end
 end
-return count
+
+return {count, tostring(oldest)}
 """
+
+_request_counter = 0
 
 
 def _get_client_ip(request: Request) -> str:
@@ -29,18 +53,29 @@ def _get_client_ip(request: Request) -> str:
 
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:
+    global _request_counter
     redis = await get_redis()
-    count = await redis.eval(_INCR_EXPIRE_SCRIPT, 1, key, window_seconds)
+    now = time.time()
+    _request_counter += 1
+    request_id = f"{now}:{_request_counter}"
+    result = await redis.eval(
+        _SLIDING_WINDOW_SCRIPT, 1, key, now, window_seconds, request_id,
+    )
+    count = int(result[0])
     if count > limit:
-        ttl = await redis.ttl(key)
+        oldest_score = float(result[1])
+        if oldest_score > 0:
+            retry_after = max(1, int(window_seconds - (now - oldest_score)))
+        else:
+            retry_after = window_seconds
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            headers={"Retry-After": str(ttl)},
+            headers={"Retry-After": str(retry_after)},
             detail={
                 "status": "error",
                 "error": {
                     "code": "RATE_LIMIT_EXCEEDED",
-                    "message": f"Too many requests. Try again in {ttl} seconds.",
+                    "message": f"Too many requests. Try again in {retry_after} seconds.",
                 },
             },
         )

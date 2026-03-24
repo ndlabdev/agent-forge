@@ -1,5 +1,6 @@
 import asyncio
 import hmac
+from datetime import datetime, timezone
 
 from redis.asyncio import Redis
 
@@ -152,3 +153,39 @@ async def verify_and_revoke_2fa_session(user_id: str, session_token: str) -> boo
 async def revoke_2fa_session(user_id: str) -> None:
     redis = await get_redis()
     await redis.delete(f"2fa:{user_id}")
+
+
+# ── Access Token Blacklist (JTI-based revocation) ─────────────────────────
+
+async def blacklist_access_token(jti: str, ttl: int = 0) -> None:
+    """Add a JTI to the blacklist. TTL defaults to access token expiry."""
+    redis = await get_redis()
+    if ttl <= 0:
+        ttl = settings.JWT_ACCESS_TOKEN_EXPIRES
+    await redis.setex(f"bl:{jti}", ttl, "1")
+
+
+async def is_token_blacklisted(jti: str) -> bool:
+    """Check if a JTI has been revoked."""
+    redis = await get_redis()
+    return await redis.exists(f"bl:{jti}") == 1
+
+
+async def blacklist_all_user_tokens(user_id: str) -> None:
+    """Mark a user so all their tokens issued before now are invalid.
+
+    Uses a timestamp approach: store the revocation time, and reject tokens
+    issued before it.
+    """
+    redis = await get_redis()
+    now = int(datetime.now(timezone.utc).timestamp())
+    await redis.setex(f"bl_user:{user_id}", settings.JWT_ACCESS_TOKEN_EXPIRES, str(now))
+
+
+async def is_user_tokens_revoked(user_id: str, token_iat: int) -> bool:
+    """Check if user's tokens issued at token_iat are revoked."""
+    redis = await get_redis()
+    revoked_at = await redis.get(f"bl_user:{user_id}")
+    if not revoked_at:
+        return False
+    return token_iat <= int(revoked_at)

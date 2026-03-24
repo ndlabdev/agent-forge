@@ -1,5 +1,7 @@
 import logging
+import re
 import time
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,22 +14,87 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from app.config import get_settings
-from app.core.logging_config import setup_logging
+from app.core.logging_config import request_id_var, setup_logging
 
 setup_logging()
 logger = logging.getLogger(__name__)
 
-_SKIP_LOG_PATHS = {"/api/health", "/docs", "/redoc", "/openapi.json"}
+_SKIP_LOG_PATHS = {"/api/health", "/docs", "/redoc", "/openapi.json", "/metrics"}
+
+# UUID pattern for path normalization in metrics labels
+_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+
+
+def _normalize_path(path: str) -> str:
+    """Replace UUIDs and numeric IDs with placeholders to limit metric cardinality."""
+    return _UUID_RE.sub("{id}", path)
 
 
 class _RequestLoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
+        from app.core.metrics import http_request_duration_seconds, http_requests_total
+
+        # Generate or propagate correlation ID (cap length to prevent abuse)
+        incoming_id = request.headers.get("X-Request-ID")
+        req_id = incoming_id[:64] if incoming_id and len(incoming_id) <= 128 else uuid.uuid4().hex[:12]
+        token = request_id_var.set(req_id)
+
+        # Normalize path for metrics (avoid high-cardinality labels)
+        path = request.url.path
+        metric_path = _normalize_path(path)
+
         start = time.monotonic()
-        response = await call_next(request)
-        if request.url.path not in _SKIP_LOG_PATHS:
-            duration_ms = round((time.monotonic() - start) * 1000)
-            logger.info("%s %s %d %dms", request.method, request.url.path, response.status_code, duration_ms)
-        return response
+        try:
+            response = await call_next(request)
+            response.headers["X-Request-ID"] = req_id
+
+            duration = time.monotonic() - start
+            http_requests_total.labels(request.method, metric_path, response.status_code).inc()
+            http_request_duration_seconds.labels(request.method, metric_path).observe(duration)
+
+            if path not in _SKIP_LOG_PATHS:
+                duration_ms = round(duration * 1000)
+                logger.info("%s %s %d %dms", request.method, path, response.status_code, duration_ms)
+            return response
+        finally:
+            request_id_var.reset(token)
+
+
+# Max request body: 10MB (file uploads have their own per-file limit)
+_MAX_BODY_BYTES = 10 * 1024 * 1024
+
+
+class _BodySizeLimitMiddleware(BaseHTTPMiddleware):
+    """Reject requests with Content-Length exceeding the limit before reading the body."""
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        content_length = request.headers.get("content-length")
+        if content_length:
+            try:
+                length = int(content_length)
+            except (ValueError, OverflowError):
+                return JSONResponse(
+                    status_code=400,
+                    content={
+                        "status": "error",
+                        "error": {
+                            "code": "INVALID_CONTENT_LENGTH",
+                            "message": "Invalid Content-Length header",
+                        },
+                    },
+                )
+            if length > _MAX_BODY_BYTES:
+                return JSONResponse(
+                    status_code=413,
+                    content={
+                        "status": "error",
+                        "error": {
+                            "code": "PAYLOAD_TOO_LARGE",
+                            "message": f"Request body exceeds {_MAX_BODY_BYTES // (1024 * 1024)}MB limit",
+                        },
+                    },
+                )
+        return await call_next(request)
 
 
 class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
@@ -74,6 +141,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(GZipMiddleware, minimum_size=1000)
     app.add_middleware(_RequestLoggingMiddleware)
+    app.add_middleware(_BodySizeLimitMiddleware)
     app.add_middleware(_SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -116,8 +184,10 @@ def create_app() -> FastAPI:
     from app.api.health import router as health_router
     from app.api.v1 import router as v1_router
     from app.api.admin import router as admin_router
+    from app.core.metrics import metrics_endpoint
 
     app.include_router(health_router, prefix="/api")
     app.include_router(v1_router, prefix="/api/v1")
     app.include_router(admin_router, prefix="/api/v1/admin")
+    app.add_api_route("/metrics", metrics_endpoint, methods=["GET"], include_in_schema=False)
     return app

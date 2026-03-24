@@ -42,5 +42,8 @@ stripe==14.4.0
 # Object storage
 aioboto3==14.1.0
 
+# Observability
+prometheus_client==0.22.1
+
 # Vector DB client
 chromadb-client==0.6.3

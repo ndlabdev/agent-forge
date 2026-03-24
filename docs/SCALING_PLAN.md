@@ -334,90 +334,71 @@ max_client_conn = 1000
 > Effort: 2-3 weeks
 > Impact: Production-ready for **10,000+ concurrent users**
 
-### 3.1 Auth — Access Token Revocation
+### 3.1 Auth — Access Token Revocation ✅
 
 **Problem:** Access tokens valid 15 min even after user banned/deleted. No server-side blacklist.
 
-**Fix:** Redis-based blacklist:
-```python
-async def revoke_access_token(token_jti: str, ttl: int = 900):
-    await redis.setex(f"blacklist:{token_jti}", ttl, "1")
+**Fix:** JTI added to all access tokens. Redis-based blacklist with per-token (`bl:{jti}`) and per-user (`bl_user:{user_id}`) revocation. Checked in `_authenticate_jwt()`.
 
-async def is_token_revoked(token_jti: str) -> bool:
-    return await redis.exists(f"blacklist:{token_jti}")
-```
+**Files:** `backend/app/utils/security.py`, `backend/app/api/deps.py`, `backend/app/core/redis_client.py`
 
-**Files:** `backend/app/utils/security.py`, `backend/app/api/deps.py`
-
-### 3.2 Auth — Refresh Token Rotation
+### 3.2 Auth — Refresh Token Rotation ✅
 
 **Problem:** Same refresh token valid for 7 days. Stolen token = 7 days of access.
 
-**Fix:** Issue new refresh token on every `/auth/refresh` call. Invalidate old one immediately.
+**Fix:** Already implemented — `issue_tokens()` creates new refresh token on every `/auth/refresh` call, overwriting old hash. Added: on reuse detection, all user tokens are now blacklisted (theft mitigation).
 
 **File:** `backend/app/api/v1/auth.py`
 
-### 3.3 Rate Limiting — Sliding Window
+### 3.3 Rate Limiting — Sliding Window ✅
 
 **Problem:** Fixed-window rate limiting allows burst at window boundaries (double the limit).
 
-**Fix:** Replace INCR+EXPIRE with Redis sorted set sliding window:
-```python
-# Add timestamp as score, remove entries older than window
-pipe.zremrangebyscore(key, 0, now - window)
-pipe.zadd(key, {request_id: now})
-pipe.zcard(key)
-pipe.expire(key, window)
-```
+**Fix:** Replaced INCR+EXPIRE with Redis sorted set sliding window via Lua script. Accurate Retry-After header calculated from oldest entry.
 
 **File:** `backend/app/core/rate_limit.py`
 
-### 3.4 Observability — Structured Logging
+### 3.4 Observability — Structured Logging ✅
 
-**Problem:** Request logging to stdout. At 1000 RPS, logging I/O becomes bottleneck.
-
-**Fix:**
-- Async structured logging (JSON format)
-- Log aggregation: stdout → Loki/CloudWatch/Datadog
-- Add correlation IDs (request_id) to all logs
-- Remove GZip middleware (offload to reverse proxy)
-
-**Files:** `backend/app/__init__.py`, `backend/app/core/logging.py` (new)
-
-### 3.5 Observability — Metrics
-
-**Add Prometheus metrics:**
-- Request latency histogram (per endpoint)
-- DB pool active/idle connections
-- Redis connection count
-- Celery queue depth
-- WebSocket active connections
-- LLM provider latency + error rate
-
-**File:** New `backend/app/core/metrics.py` with `/metrics` endpoint
-
-### 3.6 Credit System — Reservation Pattern
-
-**Problem:** Credits deducted immediately. Failed tasks don't refund. No budget atomicity.
+**Problem:** Request logging to stdout. No correlation between log lines.
 
 **Fix:**
-1. Reserve credits before queuing task (atomic UPDATE WHERE credits >= cost)
-2. On task success → confirm reservation (create CreditTransaction)
-3. On task failure → release reservation (return credits)
+- Correlation ID (`request_id`) via `contextvars.ContextVar` — injected into every log record
+- `X-Request-ID` header propagated (or generated) per request
+- JSON formatter includes `request_id` field in production
+- Dev formatter shows `[request_id]` inline
 
-**Files:** `backend/app/workers/tasks.py`, `backend/app/models/credit_transaction.py`
+**Files:** `backend/app/__init__.py`, `backend/app/core/logging_config.py`
 
-### 3.7 Request Body Size Limit
+### 3.5 Observability — Metrics ✅
+
+**Prometheus metrics added:**
+- `http_requests_total` counter (method, path, status)
+- `http_request_duration_seconds` histogram (method, path)
+- `ws_active_connections` gauge
+- `task_duration_seconds` histogram (task_name)
+- `llm_request_duration_seconds` histogram (provider, model)
+- `llm_requests_total` counter (provider, model, status)
+- Path normalization to avoid high-cardinality labels
+
+**File:** `backend/app/core/metrics.py` with `/metrics` endpoint
+
+### 3.6 Credit System — Reservation Pattern ✅
+
+**Problem:** Credits deducted immediately. Failed tasks don't refund.
+
+**Fix:**
+1. Reserve credits before execution (type=`reservation`)
+2. On success → confirm reservation (type=`deduction`)
+3. On failure/timeout → release credits back, record as `refund`
+
+**Files:** `backend/app/workers/tasks.py`
+
+### 3.7 Request Body Size Limit ✅
 
 **Problem:** No middleware limiting POST body size. Could accept 1GB payload → OOM.
 
-**Fix:** Add middleware:
-```python
-@app.middleware("http")
-async def limit_body_size(request, call_next):
-    if request.headers.get("content-length", 0) > MAX_BODY_SIZE:
-        return JSONResponse(status_code=413, content={"detail": "Payload too large"})
-```
+**Fix:** `_BodySizeLimitMiddleware` rejects requests with `Content-Length > 10MB` before reading body. Returns 413 with structured error response.
 
 **File:** `backend/app/__init__.py`
 
@@ -531,14 +512,15 @@ Client <-> API (WS) <-> NATS/Kafka <-> Celery Worker
 - [x] `.env.example` updated with all new config vars
 - [x] `requirements.txt` — added `aioboto3==14.1.0`
 
-### Phase 3
-- [ ] Implement access token blacklist
-- [ ] Implement refresh token rotation
-- [ ] Switch to sliding window rate limiting
-- [ ] Add structured logging + log aggregation
-- [ ] Add Prometheus metrics endpoint
-- [ ] Implement credit reservation pattern
-- [ ] Add request body size limit middleware
+### Phase 3 — Completed 2026-03-24
+- [x] Access token revocation — JTI blacklist + user-level revocation via Redis (`utils/security.py`, `api/deps.py`, `core/redis_client.py`)
+- [x] Refresh token rotation — reuse detection blacklists all user tokens (`api/v1/auth.py`)
+- [x] Sliding window rate limiting — Redis sorted set Lua script, atomic retry-after (`core/rate_limit.py`)
+- [x] Structured logging — correlation IDs via `ContextVar`, JSON formatter, `X-Request-ID` header (`core/logging_config.py`, `__init__.py`)
+- [x] Prometheus metrics — HTTP latency/counter, WS gauge, LLM/task histograms, `/metrics` endpoint (`core/metrics.py`)
+- [x] Credit reservation pattern — reserve→confirm/refund with idempotency guard (`workers/tasks.py`)
+- [x] Request body size limit — 10MB middleware with safe Content-Length parsing (`__init__.py`)
+- [x] `requirements.txt` — added `prometheus_client==0.22.1`
 
 ### Phase 4
 - [ ] Replace Redis Pub/Sub with NATS/Kafka

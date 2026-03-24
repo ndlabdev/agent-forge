@@ -1,9 +1,21 @@
 import json
 import logging
 import sys
+from contextvars import ContextVar
 from datetime import datetime, timezone
 
+# Context variable for per-request correlation ID
+request_id_var: ContextVar[str | None] = ContextVar("request_id", default=None)
+
 _EXTRA_FIELDS = ("user_id", "agent_id", "run_id", "model", "credits", "duration_ms")
+
+
+class _CorrelationFilter(logging.Filter):
+    """Inject request_id from contextvars into every log record."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        record.request_id = request_id_var.get(None)  # type: ignore[attr-defined]
+        return True
 
 
 class _JSONFormatter(logging.Formatter):
@@ -16,6 +28,9 @@ class _JSONFormatter(logging.Formatter):
             "logger": record.name,
             "msg": record.getMessage(),
         }
+        req_id = getattr(record, "request_id", None)
+        if req_id:
+            log["request_id"] = req_id
         if record.exc_info and record.exc_info[0] is not None:
             log["exc"] = self.formatException(record.exc_info)
         for key in _EXTRA_FIELDS:
@@ -37,9 +52,13 @@ def setup_logging() -> None:
         handler.setFormatter(_JSONFormatter())
     else:
         handler.setFormatter(logging.Formatter(
-            "%(asctime)s %(levelname)-8s %(name)s | %(message)s",
+            "%(asctime)s %(levelname)-8s %(name)s [%(request_id)s] | %(message)s",
             datefmt="%H:%M:%S",
+            defaults={"request_id": "-"},
         ))
+
+    # Add correlation filter to inject request_id
+    handler.addFilter(_CorrelationFilter())
 
     root = logging.getLogger()
     root.setLevel(level)
