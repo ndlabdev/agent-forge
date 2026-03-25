@@ -5,6 +5,7 @@ import re
 import time
 import uuid
 from datetime import datetime
+from secrets import token_hex
 
 from typing import Literal
 
@@ -20,7 +21,9 @@ from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import AgentEngine, TIMEOUT_SECONDS
 from app.core.providers.errors import sanitize_error
 from app.config import get_settings
-from app.core.redis_client import get_redis, get_pubsub_redis
+from app.core.logging_config import request_id_var
+from app.core.metrics import ws_active_connections
+from app.core.redis_client import get_redis, get_pubsub_redis, is_token_blacklisted, is_user_tokens_revoked
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -724,9 +727,21 @@ async def _ws_authenticate(websocket: WebSocket, token: str) -> str | None:
         await websocket.close(code=4401)
         return None
 
-    await websocket.accept()
+    # Check JTI blacklist (single-token revocation)
+    jti = payload.get("jti")
+    if jti and await is_token_blacklisted(jti):
+        await websocket.close(code=4401)
+        return None
 
     user_id: str = payload["sub"]
+
+    # Check user-level revocation (ban/password-reset invalidates all tokens)
+    token_iat = payload.get("iat", 0)
+    if await is_user_tokens_revoked(user_id, token_iat):
+        await websocket.close(code=4401)
+        return None
+
+    await websocket.accept()
 
     try:
         await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
@@ -741,6 +756,7 @@ async def _ws_subscribe_and_forward(
     websocket: WebSocket, channel: str, timeout: int,
 ) -> None:
     """Subscribe to a Redis Pub/Sub channel and forward events to the WebSocket."""
+    ws_active_connections.inc()
     try:
         redis = await get_pubsub_redis()
         async with asyncio.timeout(timeout):
@@ -765,6 +781,8 @@ async def _ws_subscribe_and_forward(
     except Exception:
         logger.exception("WebSocket subscribe error on channel=%s", channel)
         await websocket.close(code=1011)
+    finally:
+        ws_active_connections.dec()
 
 
 @runs_router.websocket("/{run_id}/ws")
@@ -773,6 +791,7 @@ async def run_ws(
     websocket: WebSocket,
     token: str = Query(...),
 ) -> None:
+    request_id_var.set(f"ws-{token_hex(6)}")
     user_id = await _ws_authenticate(websocket, token)
     if not user_id:
         return
@@ -813,6 +832,7 @@ async def sandbox_ws(
     token: str = Query(...),
 ) -> None:
     """WebSocket for sandbox run streaming — same auth, owner-validated."""
+    request_id_var.set(f"ws-{token_hex(6)}")
     if not re.match(_SANDBOX_ID_RE, sandbox_run_id):
         await websocket.close(code=4400)
         return

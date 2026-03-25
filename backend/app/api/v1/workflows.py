@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from secrets import token_hex
 
 from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,7 +11,9 @@ from app.api.deps import require_scope
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
-from app.core.redis_client import get_redis, get_pubsub_redis
+from app.core.logging_config import request_id_var
+from app.core.metrics import ws_active_connections
+from app.core.redis_client import get_redis, get_pubsub_redis, is_token_blacklisted, is_user_tokens_revoked
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -398,6 +401,7 @@ async def workflow_run_ws(
     websocket: WebSocket,
     token: str = Query(...),
 ) -> None:
+    request_id_var.set(f"ws-{token_hex(6)}")
     # Reject missing/empty origin to prevent CSRF
     origin = websocket.headers.get("origin", "")
     allowed = get_settings().ALLOWED_ORIGINS
@@ -416,9 +420,21 @@ async def workflow_run_ws(
         await websocket.close(code=4401)
         return
 
-    await websocket.accept()
+    # Check JTI blacklist (single-token revocation)
+    jti = payload.get("jti")
+    if jti and await is_token_blacklisted(jti):
+        await websocket.close(code=4401)
+        return
 
     user_id: str = payload["sub"]
+
+    # Check user-level revocation (ban/password-reset invalidates all tokens)
+    token_iat = payload.get("iat", 0)
+    if await is_user_tokens_revoked(user_id, token_iat):
+        await websocket.close(code=4401)
+        return
+
+    await websocket.accept()
 
     try:
         await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
@@ -450,6 +466,7 @@ async def workflow_run_ws(
             await websocket.close()
             return
 
+    ws_active_connections.inc()
     try:
         redis = await get_pubsub_redis()
         async with asyncio.timeout(600):
@@ -474,6 +491,8 @@ async def workflow_run_ws(
     except Exception:
         logger.exception("workflow_run_ws_error run_id=%s", workflow_run_id)
         await websocket.close(code=1011)
+    finally:
+        ws_active_connections.dec()
 
 
 # ── Helpers ───────────────────────────────────────────────────

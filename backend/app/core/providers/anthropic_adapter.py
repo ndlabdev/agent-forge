@@ -80,8 +80,18 @@ class AnthropicAdapter(ProviderAdapter):
             client = _get_client()
             cb_key = "anthropic"
 
-        async with circuit_breaker(cb_key):
-            response = await client.messages.create(**kwargs)
+        import time as _time
+        from app.core.metrics import llm_request_duration_seconds, llm_requests_total
+        _llm_start = _time.monotonic()
+        try:
+            async with circuit_breaker(cb_key):
+                response = await client.messages.create(**kwargs)
+            llm_requests_total.labels("anthropic", model, "success").inc()
+        except Exception:
+            llm_requests_total.labels("anthropic", model, "error").inc()
+            raise
+        finally:
+            llm_request_duration_seconds.labels("anthropic", model).observe(_time.monotonic() - _llm_start)
 
         # Extract text
         text_parts = [b.text for b in response.content if hasattr(b, "text")]

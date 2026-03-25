@@ -98,8 +98,18 @@ class OpenAIAdapter(ProviderAdapter):
             client = _get_client()
             cb_key = "openai"
 
-        async with circuit_breaker(cb_key):
-            response = await client.chat.completions.create(**kwargs)
+        import time as _time
+        from app.core.metrics import llm_request_duration_seconds, llm_requests_total
+        _llm_start = _time.monotonic()
+        try:
+            async with circuit_breaker(cb_key):
+                response = await client.chat.completions.create(**kwargs)
+            llm_requests_total.labels("openai", model, "success").inc()
+        except Exception:
+            llm_requests_total.labels("openai", model, "error").inc()
+            raise
+        finally:
+            llm_request_duration_seconds.labels("openai", model).observe(_time.monotonic() - _llm_start)
         choice = response.choices[0]
         message = choice.message
 

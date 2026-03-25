@@ -92,12 +92,22 @@ class GoogleAdapter(ProviderAdapter):
 
         config = types.GenerateContentConfig(**config_kwargs)
 
-        async with circuit_breaker(cb_key):
-            response = await client.aio.models.generate_content(
-                model=model,
-                contents=contents,
-                config=config,
-            )
+        import time as _time
+        from app.core.metrics import llm_request_duration_seconds, llm_requests_total
+        _llm_start = _time.monotonic()
+        try:
+            async with circuit_breaker(cb_key):
+                response = await client.aio.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=config,
+                )
+            llm_requests_total.labels("google", model, "success").inc()
+        except Exception:
+            llm_requests_total.labels("google", model, "error").inc()
+            raise
+        finally:
+            llm_request_duration_seconds.labels("google", model).observe(_time.monotonic() - _llm_start)
 
         if not response.candidates:
             raise RuntimeError("Gemini returned no candidates")

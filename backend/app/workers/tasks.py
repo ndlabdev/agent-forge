@@ -47,6 +47,7 @@ _redis_bound_loop_id: int | None = None
 
 
 async def _get_redis() -> aioredis.Redis:
+    """Return Redis connection for pub/sub publishing (uses REDIS_PUBSUB_URL if set)."""
     global _redis_conn, _redis_bound_loop_id
     loop_id = id(asyncio.get_running_loop())
     if _redis_conn is None or _redis_bound_loop_id != loop_id:
@@ -55,7 +56,8 @@ async def _get_redis() -> aioredis.Redis:
                 await _redis_conn.aclose()
             except (RuntimeError, OSError, ConnectionError):
                 pass  # Old connection bound to a closed event loop
-        _redis_conn = aioredis.Redis.from_url(settings.REDIS_URL, decode_responses=True)
+        url = settings.REDIS_PUBSUB_URL or settings.REDIS_URL
+        _redis_conn = aioredis.Redis.from_url(url, decode_responses=True)
         _redis_bound_loop_id = loop_id
     return _redis_conn
 
@@ -93,7 +95,9 @@ def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Await
     retry_kwargs={"max_retries": 3},
 )
 def run_agent_task(self, run_id: str) -> None:
-    asyncio.run(_execute(run_id))
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("run_agent").time():
+        asyncio.run(_execute(run_id))
 
 
 async def _execute(run_id: str) -> None:
@@ -734,7 +738,9 @@ async def _send_webhook_callback(
     retry_kwargs={"max_retries": 3},
 )
 def run_workflow_task(self, workflow_run_id: str) -> None:
-    asyncio.run(_execute_workflow(workflow_run_id))
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("run_workflow").time():
+        asyncio.run(_execute_workflow(workflow_run_id))
 
 
 def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
@@ -1944,7 +1950,9 @@ async def _poll_fine_tune_jobs() -> None:
 )
 def run_ab_test_task(self, test_id: str) -> None:
     """Execute all variants × tasks for an A/B test sequentially."""
-    asyncio.run(_run_ab_test(test_id))
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("run_ab_test").time():
+        asyncio.run(_run_ab_test(test_id))
 
 
 async def _run_ab_test(test_id: str) -> None:
@@ -2140,13 +2148,27 @@ async def _run_ab_test(test_id: str) -> None:
                 # Resolve BYOK for this provider (from preloaded keys)
                 variant_api_key = byok_keys_by_provider.get(provider)
 
-                # Credit check (skip if BYOK)
-                if not variant_api_key and not org:
-                    credit_result = await db.execute(
-                        select(User.credits).where(User.id == user.id)
-                    )
-                    current_credits = credit_result.scalar() or 0
-                    if current_credits < credit_cost:
+                # Reserve credits (skip if BYOK)
+                ab_credit_txn = None
+                if not variant_api_key:
+                    if org:
+                        reserve_result = await db.execute(
+                            update(Organization)
+                            .where(Organization.id == org.id, Organization.credits >= credit_cost)
+                            .values(credits=Organization.credits - credit_cost)
+                            .returning(Organization.credits)
+                        )
+                        row = reserve_result.fetchone()
+                    else:
+                        reserve_result = await db.execute(
+                            update(User)
+                            .where(User.id == user.id, User.credits >= credit_cost)
+                            .values(credits=User.credits - credit_cost)
+                            .returning(User.credits)
+                        )
+                        row = reserve_result.fetchone()
+
+                    if row is None:
                         ab_run.status = "error"
                         run.status = RunStatus.ERROR
                         run.error_message = "Insufficient credits"
@@ -2160,6 +2182,18 @@ async def _run_ab_test(test_id: str) -> None:
                         agent.model_preference = original_model
                         await db.commit()
                         continue
+
+                    ab_credit_txn = CreditTransaction(
+                        user_id=user.id,
+                        org_id=org.id if org else None,
+                        type="reservation",
+                        amount=-credit_cost,
+                        balance_after=row[0],
+                        description=f"A/B test run: {agent.name} ({model})",
+                        run_id=run_id,
+                        reference_id=run_id,
+                    )
+                    db.add(ab_credit_txn)
 
                 # Execute engine
                 run.status = RunStatus.RUNNING
@@ -2197,26 +2231,10 @@ async def _run_ab_test(test_id: str) -> None:
                 ab_run.duration_ms = run.duration_ms
                 ab_run.output_length = len(engine_result.result) if engine_result.result else 0
 
-                # Deduct credits if not BYOK
-                if not variant_api_key:
-                    if org:
-                        deduct_result = await db.execute(
-                            update(Organization)
-                            .where(Organization.id == org.id, Organization.credits >= credit_cost)
-                            .values(credits=Organization.credits - credit_cost)
-                            .returning(Organization.credits)
-                        )
-                        if deduct_result.scalar_one_or_none() is None:
-                            logger.warning("ab_test_credit_deduct_failed org=%s cost=%s", org.id, credit_cost)
-                    else:
-                        deduct_result = await db.execute(
-                            update(User)
-                            .where(User.id == user.id, User.credits >= credit_cost)
-                            .values(credits=User.credits - credit_cost)
-                            .returning(User.credits)
-                        )
-                        if deduct_result.scalar_one_or_none() is None:
-                            logger.warning("ab_test_credit_deduct_failed user=%s cost=%s", user.id, credit_cost)
+                # Confirm credit reservation on success
+                if ab_credit_txn:
+                    ab_credit_txn.type = "deduction"
+                    ab_credit_txn.description = f"A/B test run (confirmed): {agent.name} ({model})"
 
             except TimeoutError:
                 run.status = RunStatus.TIMEOUT
@@ -2228,6 +2246,7 @@ async def _run_ab_test(test_id: str) -> None:
                 total_errors += 1
                 consecutive_errors += 1
                 last_error_message = "Task exceeded time limit"
+                await _release_credits(db, ab_credit_txn, user, org, credit_cost, run_id)
 
             except Exception as exc:
                 logger.error("ab_test_run_error test=%s run=%s", test_id, run_id, exc_info=True)
@@ -2240,6 +2259,7 @@ async def _run_ab_test(test_id: str) -> None:
                 total_errors += 1
                 consecutive_errors += 1
                 last_error_message = run.error_message
+                await _release_credits(db, ab_credit_txn, user, org, credit_cost, run_id)
 
             finally:
                 # Restore agent state
