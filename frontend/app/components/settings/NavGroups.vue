@@ -35,6 +35,7 @@ const SETTING_GROUPS = Object.freeze([
   {
     title: 'Security',
     items: [
+      { to: '/settings/secrets', label: 'Secrets', description: 'Manage encrypted environment variables for tools', icon: 'i-lucide-lock-keyhole' },
       { to: '/settings/audit-log', label: 'Audit Log', description: 'View security events and account activity', icon: 'i-lucide-shield' }
     ]
   }

@@ -26,6 +26,7 @@ from app.schemas.analytics import (
     ScheduledVsManualData,
 )
 from app.schemas.api_key import ApiKeyOut
+from app.schemas.secret import SecretOut
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
@@ -214,6 +215,17 @@ class ApiKeyResponse(SuccessResponse):
 
 class ApiKeyListResponse(SuccessResponse):
     data: list[ApiKeyOut]
+
+
+# ── Secrets ───────────────────────────────────────────────────
+
+
+class SecretResponse(SuccessResponse):
+    data: SecretOut
+
+
+class SecretListResponse(SuccessResponse):
+    data: list[SecretOut]
 
 
 # ── Billing ────────────────────────────────────────────────────

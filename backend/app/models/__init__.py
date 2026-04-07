@@ -32,6 +32,7 @@ from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJob
 from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
+from app.models.secret import Secret
 
 __all__ = [
     "User",
@@ -74,4 +75,5 @@ __all__ = [
     "ABTest",
     "ABTestVariant",
     "ABTestRun",
+    "Secret",
 ]

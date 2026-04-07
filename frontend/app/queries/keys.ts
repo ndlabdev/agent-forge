@@ -22,6 +22,9 @@ export const queryKeys = {
   apiKeys: {
     all: ['api-keys'] as const
   },
+  secrets: {
+    all: ['secrets'] as const
+  },
   analytics: {
     overview: (key: string) => ['analytics', 'overview', key] as const,
     errorTrend: (key: string) => ['analytics', 'error-trends', key] as const,
