@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.core.database import get_db
+from app.models.agent import Agent
 from app.models.workflow import Workflow
 from app.models.user import User
 from app.utils.query_helpers import escape_like
@@ -25,7 +26,7 @@ router = APIRouter()
 
 SORT_FIELD_MAP = {
     WorkflowSortField.NAME: Workflow.name,
-    WorkflowSortField.STEP_COUNT: func.json_array_length(Workflow.steps),
+    WorkflowSortField.STEP_COUNT: func.jsonb_array_length(Workflow.steps),
     WorkflowSortField.CREATED_AT: Workflow.created_at,
 }
 
@@ -45,7 +46,7 @@ async def list_workflows(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """List all workflows with advanced filtering, sorting, and pagination."""
-    step_count_expr = func.json_array_length(Workflow.steps)
+    step_count_expr = func.jsonb_array_length(Workflow.steps)
 
     data_query = (
         select(
@@ -112,7 +113,7 @@ async def get_workflow(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Get full workflow details."""
-    step_count_expr = func.json_array_length(Workflow.steps)
+    step_count_expr = func.jsonb_array_length(Workflow.steps)
 
     result = await db.execute(
         select(
@@ -131,13 +132,28 @@ async def get_workflow(
         )
 
     workflow = row.Workflow
+
+    # Resolve agent names for each step
+    steps = workflow.steps or []
+    agent_ids = {s["agent_id"] for s in steps if s.get("agent_id")}
+    agent_name_map: dict[str, str] = {}
+    if agent_ids:
+        agent_rows = await db.execute(
+            select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids))
+        )
+        agent_name_map = {r.id: r.name for r in agent_rows}
+    enriched_steps = [
+        {**s, "agent_name": agent_name_map.get(s.get("agent_id", ""))}
+        for s in steps
+    ]
+
     return {
         "status": "success",
         "data": AdminWorkflowDetail(
             id=workflow.id,
             name=workflow.name,
             description=workflow.description,
-            steps=workflow.steps or [],
+            steps=enriched_steps,
             is_active=workflow.is_active,
             total_runs=workflow.total_runs,
             step_count=row.step_count or 0,

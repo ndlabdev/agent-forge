@@ -51,7 +51,7 @@ const enabledToolCount = computed(() => props.tools.filter(t => t.is_enabled).le
         <p class="text-xs font-medium text-error-700 dark:text-error-300">
           Last discovery error
         </p>
-        <p class="text-xs text-error-600 dark:text-error-400 mt-0.5 font-mono break-all">
+        <p class="text-xs text-error-600 dark:text-error-400 mt-0.5 break-all">
           {{ lastError }}
         </p>
       </div>

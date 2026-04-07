@@ -24,7 +24,7 @@ async function copyBackupCodes() {
       <code
         v-for="code in codes"
         :key="code"
-        class="text-sm font-mono text-center bg-muted/30 px-3 py-2 rounded-lg select-all"
+        class="text-sm text-center bg-muted/30 px-3 py-2 rounded-lg select-all"
       >
         {{ code }}
       </code>

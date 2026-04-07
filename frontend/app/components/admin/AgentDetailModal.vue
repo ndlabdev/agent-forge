@@ -21,7 +21,6 @@ const agent = computed(() => data.value?.data)
 const infoItems = computed(() => {
   if (!agent.value) return []
   return [
-    { label: 'Agent ID', value: agent.value.id },
     { label: 'Owner', value: agent.value.owner_email },
     { label: 'Model', value: modelLabels.value[agent.value.model_preference] || agent.value.model_preference },
     { label: 'Status', value: agent.value.is_active ? 'Active' : 'Disabled' },

@@ -107,14 +107,14 @@ const methodColor = computed(() => {
 
     <!-- URL -->
     <div class="px-4 pb-3">
-      <p class="text-[11px] text-muted font-mono truncate">
+      <p class="text-[11px] text-muted truncate">
         {{ tool.url_template }}
       </p>
     </div>
 
     <!-- Footer -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <span class="font-mono">{{ tool.name }}</span>
+      <span class="">{{ tool.name }}</span>
       <UTooltip
         arrow
         :text="formatDateTime(tool.created_at)"

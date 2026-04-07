@@ -92,7 +92,7 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
           />
           <p class="text-sm">
             All API requests require a Platform API Key passed via the
-            <code class="font-mono text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-md font-medium">X-API-Key</code>
+            <code class=" text-xs bg-primary/10 text-primary px-1.5 py-0.5 rounded-md font-medium">X-API-Key</code>
             header.
           </p>
         </div>
@@ -164,7 +164,7 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
                 :key="scope.key"
                 class="flex items-center gap-1.5 rounded-lg border border-default px-2.5 py-1.5 bg-muted/20"
               >
-                <code class="font-mono text-[11px] font-medium text-default">{{ scope.key }}</code>
+                <code class=" text-[11px] font-medium text-default">{{ scope.key }}</code>
                 <span class="text-[11px] text-muted hidden sm:inline">{{ scope.label }}</span>
               </div>
             </div>
@@ -193,13 +193,13 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
               class="flex items-center justify-between px-5 py-3"
             >
               <span class="text-sm text-muted">{{ rl.tier }}</span>
-              <span class="font-mono text-sm font-semibold">{{ rl.limit }}</span>
+              <span class=" text-sm font-semibold">{{ rl.limit }}</span>
             </div>
           </div>
           <div class="px-5 py-3 bg-muted/20 border-t border-default">
             <p class="text-xs text-muted">
               Exceeding limits returns
-              <code class="font-mono text-[11px] bg-red-500/10 text-red-500 px-1 py-0.5 rounded">429</code>
+              <code class=" text-[11px] bg-red-500/10 text-red-500 px-1 py-0.5 rounded">429</code>
             </p>
           </div>
         </div>
@@ -221,34 +221,34 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
       </div>
       <div class="divide-y divide-default">
         <div class="flex items-start gap-3 px-5 py-3.5">
-          <code class="font-mono text-xs font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">401</code>
+          <code class=" text-xs font-bold text-amber-500 bg-amber-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">401</code>
           <div>
             <p class="text-sm font-medium">
               Missing or invalid key
             </p>
-            <p class="text-xs text-muted mt-0.5 font-mono">
+            <p class="text-xs text-muted mt-0.5">
               INVALID_API_KEY
             </p>
           </div>
         </div>
         <div class="flex items-start gap-3 px-5 py-3.5">
-          <code class="font-mono text-xs font-bold text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">403</code>
+          <code class=" text-xs font-bold text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">403</code>
           <div>
             <p class="text-sm font-medium">
               Insufficient scope
             </p>
-            <p class="text-xs text-muted mt-0.5 font-mono">
+            <p class="text-xs text-muted mt-0.5">
               INSUFFICIENT_SCOPE
             </p>
           </div>
         </div>
         <div class="flex items-start gap-3 px-5 py-3.5">
-          <code class="font-mono text-xs font-bold text-red-500 bg-red-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">429</code>
+          <code class=" text-xs font-bold text-red-500 bg-red-500/10 px-2 py-0.5 rounded shrink-0 mt-0.5">429</code>
           <div>
             <p class="text-sm font-medium">
               Rate limited
             </p>
-            <p class="text-xs text-muted mt-0.5 font-mono">
+            <p class="text-xs text-muted mt-0.5">
               RATE_LIMITED
             </p>
           </div>

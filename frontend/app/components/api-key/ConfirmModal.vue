@@ -58,7 +58,7 @@ const confirmIcon = computed(() =>
               {{ title }}
             </h3>
             <p class="text-xs text-muted mt-0.5">
-              Key: <span class="font-mono">{{ action?.hint }}</span>
+              Key: <span class="">{{ action?.hint }}</span>
             </p>
           </div>
         </div>

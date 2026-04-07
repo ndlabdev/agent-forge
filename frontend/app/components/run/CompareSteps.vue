@@ -22,7 +22,7 @@ defineProps<{
         class="rounded-xl border border-default bg-default overflow-hidden"
       >
         <div class="flex items-center gap-2 px-4 py-2.5 border-b border-default bg-muted/30">
-          <span class="text-xs font-mono text-muted">{{ run.id.slice(0, 8) }}</span>
+          <span class="text-xs text-muted">{{ run.id.slice(0, 8) }}</span>
           <UBadge
             color="neutral"
             variant="subtle"

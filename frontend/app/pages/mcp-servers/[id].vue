@@ -172,7 +172,7 @@ async function confirmDelete() {
 
         <template v-else-if="server">
           <!-- Server URL info -->
-          <div class="mb-5 flex items-center gap-2 text-xs text-muted font-mono truncate">
+          <div class="mb-5 flex items-center gap-2 text-xs text-muted truncate">
             <UIcon
               name="i-lucide-link"
               class="w-3.5 h-3.5 shrink-0"

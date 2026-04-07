@@ -128,7 +128,7 @@ function onSubmit() {
         <UInput
           v-model="form.url"
           placeholder="https://mcp.example.com/sse"
-          class="w-full font-mono"
+          class="w-full"
         />
       </UFormField>
 
@@ -177,7 +177,7 @@ function onSubmit() {
           v-model="form.auth_token"
           type="password"
           :placeholder="isEdit ? '(unchanged — enter new value to update)' : 'Enter bearer token'"
-          class="w-full font-mono"
+          class="w-full"
         />
       </UFormField>
 
@@ -190,7 +190,7 @@ function onSubmit() {
           <UInput
             v-model="form.auth_header_name"
             placeholder="X-API-Key"
-            class="w-full font-mono"
+            class="w-full"
           />
         </UFormField>
         <UFormField
@@ -201,7 +201,7 @@ function onSubmit() {
             v-model="form.auth_key"
             type="password"
             :placeholder="isEdit ? '(unchanged — enter new value to update)' : 'Enter API key'"
-            class="w-full font-mono"
+            class="w-full"
           />
         </UFormField>
       </template>
@@ -248,7 +248,7 @@ function onSubmit() {
         <UTextarea
           v-model="form.headers_json"
           :rows="3"
-          class="w-full font-mono text-xs"
+          class="w-full text-xs"
           placeholder="{&quot;X-Custom-Header&quot;: &quot;value&quot;}"
         />
       </UFormField>

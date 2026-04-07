@@ -648,7 +648,8 @@ export const ADMIN_KB_COLUMNS = [
   { accessorKey: 'size', header: 'Size' },
   { accessorKey: 'owner', header: 'Owner' },
   { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'created_at', header: 'Created' }
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
 ]
 
 // ── Admin: Marketplace Reviews ──────────────────────────────
@@ -732,7 +733,8 @@ export const ADMIN_AB_TEST_COLUMNS = [
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'variants', header: 'Variants' },
   { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' }
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
 ]
 
 // ── Admin: Fine-Tuning ──────────────────────────────────────
@@ -750,7 +752,8 @@ export const ADMIN_FINE_TUNE_COLUMNS = [
   { accessorKey: 'base_model', header: 'Base Model' },
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' }
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
 ]
 
 // ── Admin: Alert Rules ──────────────────────────────────────
@@ -767,7 +770,8 @@ export const ADMIN_ALERT_RULE_COLUMNS = [
   { accessorKey: 'threshold', header: 'Threshold' },
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' }
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
 ]
 
 // ── Admin: Platform Keys ────────────────────────────────────

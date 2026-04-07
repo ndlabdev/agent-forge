@@ -34,7 +34,7 @@ watch(() => [props.code, props.lang], highlight, { immediate: true })
 
 <template>
   <div
-    class="code-block rounded-lg overflow-x-auto [&_pre]:!rounded-lg [&_pre]:!p-4 [&_pre]:!text-xs [&_pre]:!leading-relaxed [&_code]:!text-xs [&_code]:!font-mono"
+    class="code-block rounded-lg overflow-x-auto [&_pre]:!rounded-lg [&_pre]:!p-4 [&_pre]:!text-xs [&_pre]:!leading-relaxed [&_code]:!text-xs [&_code]:!"
     v-html="html"
   />
 </template>

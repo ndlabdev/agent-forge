@@ -27,7 +27,7 @@ defineProps<{
               :status="run.status"
               size="xs"
             />
-            <span class="text-xs font-mono text-muted">{{ run.id.slice(0, 8) }}</span>
+            <span class="text-xs text-muted">{{ run.id.slice(0, 8) }}</span>
           </div>
           <NuxtLink
             :to="`/runs/${run.id}`"

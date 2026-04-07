@@ -73,12 +73,12 @@ function getEndpointKey(ep: EndpointDef): string {
           @click="toggleEndpoint(getEndpointKey(ep))"
         >
           <span
-            class="text-[11px] font-bold px-2.5 py-1 rounded-md border shrink-0 font-mono tracking-wide"
+            class="text-[11px] font-bold px-2.5 py-1 rounded-md border shrink-0 tracking-wide"
             :class="METHOD_COLORS[ep.method]?.badge"
           >
             {{ ep.method }}
           </span>
-          <code class="font-mono text-sm font-medium truncate">{{ ep.path }}</code>
+          <code class=" text-sm font-medium truncate">{{ ep.path }}</code>
           <UBadge
             color="neutral"
             variant="subtle"

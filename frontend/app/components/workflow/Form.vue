@@ -339,7 +339,7 @@ const stepNumberOptions = computed(() =>
                 <UInput
                   v-model="step.condition.source"
                   placeholder="{{step_1.result}}"
-                  class="w-full font-mono text-sm"
+                  class="w-full text-sm"
                 />
               </UFormField>
 

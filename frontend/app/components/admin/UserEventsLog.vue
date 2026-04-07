@@ -149,7 +149,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
               <span>{{ formatDateTimeShort(entry.created_at) }}</span>
               <template v-if="entry.ip_address">
                 <span class="text-muted/40">&middot;</span>
-                <span class="font-mono">{{ entry.ip_address }}</span>
+                <span class="">{{ entry.ip_address }}</span>
               </template>
               <template v-if="formatUserAgent(entry.user_agent)">
                 <span class="text-muted/40">&middot;</span>

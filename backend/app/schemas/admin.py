@@ -602,6 +602,13 @@ class AdminScheduleOut(BaseModel):
     created_at: datetime
 
 
+class AdminScheduleDetail(AdminScheduleOut):
+    """Extended schedule detail for admin view."""
+
+    position: int = 0
+    updated_at: datetime | None = None
+
+
 # ── Webhook Management ───────────────────────────────────────
 
 
@@ -624,6 +631,16 @@ class AdminWebhookOut(BaseModel):
     owner_email: str
     user_id: str
     created_at: datetime
+
+
+class AdminWebhookDetail(AdminWebhookOut):
+    """Extended webhook detail for admin view."""
+
+    callback_url: str | None = None
+    callback_secret_hint: str | None = None
+    events: list[str] = Field(default_factory=list)
+    last_callback_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 # ── A/B Test Management ──────────────────────────────────────
@@ -652,6 +669,31 @@ class AdminABTestOut(BaseModel):
     created_at: datetime
 
 
+class AdminABTestVariantOut(BaseModel):
+    """A/B test variant summary."""
+
+    id: str
+    name: str
+    system_prompt: str | None = None
+    model: str | None = None
+    avg_cost: float | None = None
+    avg_duration_ms: float | None = None
+    success_rate: float | None = None
+    total_runs: int = 0
+
+
+class AdminABTestDetail(AdminABTestOut):
+    """Extended A/B test detail for admin view."""
+
+    description: str | None = None
+    task_count: int = 0
+    error_message: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    updated_at: datetime | None = None
+    variants: list[AdminABTestVariantOut] = Field(default_factory=list)
+
+
 # ── Fine-Tune Job Management ─────────────────────────────────
 
 
@@ -676,6 +718,20 @@ class AdminFineTuneJobOut(BaseModel):
     owner_email: str
     user_id: str
     created_at: datetime
+
+
+class AdminFineTuneJobDetail(AdminFineTuneJobOut):
+    """Extended fine-tune job detail for admin view."""
+
+    dataset_id: str | None = None
+    dataset_name: str | None = None
+    openai_job_id: str | None = None
+    openai_model_id: str | None = None
+    epochs: int = 3
+    training_file_id: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 # ── Alert Rule Management ────────────────────────────────────
@@ -704,6 +760,17 @@ class AdminAlertRuleOut(BaseModel):
     created_at: datetime
 
 
+class AdminAlertRuleDetail(AdminAlertRuleOut):
+    """Extended alert rule detail for admin view."""
+
+    agent_id: str | None = None
+    agent_name: str | None = None
+    cooldown_minutes: int = 60
+    channel_in_app: bool = True
+    channel_email: bool = False
+    updated_at: datetime | None = None
+
+
 # ── Platform API Key Management ──────────────────────────────
 
 
@@ -729,3 +796,9 @@ class AdminPlatformKeyOut(BaseModel):
     owner_email: str
     user_id: str
     created_at: datetime
+
+
+class AdminPlatformKeyDetail(AdminPlatformKeyOut):
+    """Extended platform API key detail for admin view."""
+
+    scopes: list[str] = Field(default_factory=list)

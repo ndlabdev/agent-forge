@@ -26,14 +26,12 @@ const SUBSCRIPTION_LABELS: Record<string, string> = {
 const infoItems = computed(() => {
   if (!org.value) return []
   return [
-    { label: 'Organization ID', value: org.value.id },
     { label: 'Slug', value: org.value.slug },
     { label: 'Tier', value: org.value.tier.charAt(0).toUpperCase() + org.value.tier.slice(1) },
     { label: 'Status', value: org.value.is_active ? 'Active' : 'Inactive' },
     { label: 'Credits', value: formatNumber(org.value.credits) },
     { label: 'Members', value: String(org.value.member_count) },
     { label: 'Owner', value: org.value.owner_email || '—' },
-    { label: 'Owner ID', value: org.value.owner_id },
     { label: 'Subscription', value: org.value.subscription_status ? (SUBSCRIPTION_LABELS[org.value.subscription_status] || org.value.subscription_status) : '—' },
     { label: 'Stripe Customer', value: org.value.stripe_customer_id || '—' },
     { label: 'Created', value: formatDateTimeFull(org.value.created_at) },

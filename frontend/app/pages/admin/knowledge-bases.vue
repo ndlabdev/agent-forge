@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_KB_COLUMNS } from '~/utils/constants'
+import type { AdminKBOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -8,6 +9,19 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminKBList()
+
+const detailOpen = ref(false)
+const selectedKBId = ref<string | null>(null)
+
+function viewKBDetail(kb: AdminKBOut) {
+  selectedKBId.value = kb.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+  selectedKBId.value = null
+}
 </script>
 
 <template>
@@ -128,6 +142,15 @@ const {
               </span>
             </template>
 
+            <template #actions-cell="{ row }">
+              <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewKBDetail(row.original)"
+              />
+            </template>
+
             <template #empty>
               <div class="text-center py-8 text-muted">
                 <UIcon
@@ -164,6 +187,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminKBDetailModal
+        :open="detailOpen"
+        :kb-id="selectedKBId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

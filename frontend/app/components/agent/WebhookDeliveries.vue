@@ -54,7 +54,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-xs font-mono font-medium">
+              <span class="text-xs font-medium">
                 {{ d.event }}
               </span>
               <UBadge

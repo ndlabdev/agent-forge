@@ -123,7 +123,7 @@ const targetLabel = computed(() => state.target_type === 'user' ? 'User' : 'Orga
           <span class="text-xs text-muted">
             Selected: <span class="font-medium text-default">{{ selectedLabel }}</span>
           </span>
-          <span class="text-[10px] font-mono text-muted ml-auto">{{ state.target_id.slice(0, 8) }}...</span>
+          <span class="text-[10px] text-muted ml-auto">{{ state.target_id.slice(0, 8) }}...</span>
         </div>
 
         <!-- Row 2: Amount (full width) -->

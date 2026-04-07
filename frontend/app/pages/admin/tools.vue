@@ -26,6 +26,7 @@ function viewToolDetail(tool: AdminToolOut) {
 
 function closeDetail() {
   detailOpen.value = false
+  selectedToolId.value = null
 }
 </script>
 

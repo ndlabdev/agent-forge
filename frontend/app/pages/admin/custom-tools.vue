@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_CUSTOM_TOOL_COLUMNS } from '~/utils/constants'
+import type { AdminCustomToolOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -8,6 +9,19 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminCustomToolList()
+
+const detailOpen = ref(false)
+const selectedToolId = ref<string | null>(null)
+
+function viewCustomToolDetail(tool: AdminCustomToolOut) {
+  selectedToolId.value = tool.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+  selectedToolId.value = null
+}
 </script>
 
 <template>
@@ -135,6 +149,7 @@ const {
                 icon="i-lucide-eye"
                 variant="ghost"
                 size="xs"
+                @click="viewCustomToolDetail(row.original)"
               />
             </template>
 
@@ -174,6 +189,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminCustomToolDetailModal
+        :open="detailOpen"
+        :tool-id="selectedToolId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

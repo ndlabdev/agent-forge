@@ -52,7 +52,7 @@ const quickStartSteps = [
 
         <div class="mt-5 flex items-center gap-3 rounded-xl bg-gray-950 dark:bg-gray-950/80 border border-gray-800/60 px-4 py-3">
           <span class="text-[11px] uppercase tracking-wider font-semibold text-gray-500">Base URL</span>
-          <code class="font-mono text-sm text-emerald-400 font-medium truncate">{{ baseUrl }}</code>
+          <code class=" text-sm text-emerald-400 font-medium truncate">{{ baseUrl }}</code>
           <DeveloperCopyButton
             :text="baseUrl"
             class="ml-auto"

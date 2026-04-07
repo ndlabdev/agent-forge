@@ -32,7 +32,7 @@ defineEmits<{
       </div>
       <div class="min-w-0">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="text-sm font-semibold font-mono tracking-wide">
+          <span class="text-sm font-semibold tracking-wide">
             {{ apiKey.key_hint ?? '••••••' }}
           </span>
           <UBadge

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS, ADMIN_AI_MODEL_PROVIDER_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_AI_MODEL_COLUMNS } from '~/utils/constants'
+import type { AdminAIModelOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -8,6 +9,19 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminAIModelList()
+
+const detailOpen = ref(false)
+const selectedModelId = ref<string | null>(null)
+
+function viewModelDetail(model: AdminAIModelOut) {
+  selectedModelId.value = model.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+  selectedModelId.value = null
+}
 </script>
 
 <template>
@@ -162,6 +176,12 @@ const {
 
             <template #actions-cell="{ row }">
               <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewModelDetail(row.original)"
+              />
+              <UButton
                 :icon="row.original.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
                 variant="ghost"
                 size="xs"
@@ -205,6 +225,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminAIModelDetailModal
+        :open="detailOpen"
+        :model-id="selectedModelId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

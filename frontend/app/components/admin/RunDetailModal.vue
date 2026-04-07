@@ -45,7 +45,6 @@ const STATUS_BADGE_COLORS: Record<string, BadgeColor> = {
 const infoItems = computed(() => {
   if (!run.value) return []
   return [
-    { label: 'Run ID', value: run.value.id },
     { label: 'Agent', value: run.value.agent_name || run.value.agent_id },
     { label: 'Owner', value: run.value.owner_email },
     { label: 'Model', value: run.value.model_used ? (modelLabels.value[run.value.model_used] || run.value.model_used) : '—' },
@@ -158,7 +157,7 @@ const infoItems = computed(() => {
           <p class="text-xs text-muted mb-1">
             Steps ({{ run.steps.length }})
           </p>
-          <div class="rounded-lg bg-muted/30 p-3 text-xs font-mono whitespace-pre-wrap break-words max-h-60 overflow-y-auto">
+          <div class="rounded-lg bg-muted/30 p-3 text-xs whitespace-pre-wrap break-words max-h-60 overflow-y-auto">
             {{ JSON.stringify(run.steps, null, 2) }}
           </div>
         </div>

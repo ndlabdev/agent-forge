@@ -30,29 +30,40 @@ import type {
   AdminAIModelUpdate,
   AdminAIModelListParams,
   AdminWorkflowOut,
+  AdminWorkflowDetail,
   AdminWorkflowListParams,
   AdminWorkflowUpdate,
   AdminKBOut,
+  AdminKBDetail,
   AdminKBListParams,
   AdminKBUpdate,
   AdminReviewOut,
+  AdminReviewDetail,
   AdminReviewListParams,
   AdminCustomToolOut,
+  AdminCustomToolDetail,
   AdminCustomToolListParams,
   AdminCustomToolUpdate,
   AdminMcpServerOut,
+  AdminMcpServerDetail,
   AdminMcpServerListParams,
   AdminScheduleOut,
+  AdminScheduleDetail,
   AdminScheduleListParams,
   AdminWebhookOut,
+  AdminWebhookDetail,
   AdminWebhookListParams,
   AdminABTestOut,
+  AdminABTestDetail,
   AdminABTestListParams,
   AdminFineTuneJobOut,
+  AdminFineTuneJobDetail,
   AdminFineTuneJobListParams,
   AdminAlertRuleOut,
+  AdminAlertRuleDetail,
   AdminAlertRuleListParams,
   AdminPlatformKeyOut,
+  AdminPlatformKeyDetail,
   AdminPlatformKeyListParams
 } from '~/types/admin'
 import { queryKeys } from '~/queries/keys'
@@ -478,6 +489,18 @@ export function useAdminWorkflowsQuery(params: MaybeRefOrGetter<AdminWorkflowLis
   })
 }
 
+export function useAdminWorkflowDetailQuery(workflowId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.workflowDetail(toValue(workflowId))),
+    queryFn: () =>
+      api<ApiResponse<AdminWorkflowDetail>>(`/admin/workflows/${toValue(workflowId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(workflowId))
+  })
+}
+
 export function useAdminModerateWorkflowMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
@@ -513,6 +536,18 @@ export function useAdminKnowledgeBasesQuery(params: MaybeRefOrGetter<AdminKBList
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminKBDetailQuery(kbId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.kbDetail(toValue(kbId))),
+    queryFn: () =>
+      api<ApiResponse<AdminKBDetail>>(`/admin/knowledge-bases/${toValue(kbId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(kbId))
   })
 }
 
@@ -554,6 +589,18 @@ export function useAdminReviewsQuery(params: MaybeRefOrGetter<AdminReviewListPar
   })
 }
 
+export function useAdminReviewDetailQuery(reviewId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.reviewDetail(toValue(reviewId))),
+    queryFn: () =>
+      api<ApiResponse<AdminReviewDetail>>(`/admin/marketplace/${toValue(reviewId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(reviewId))
+  })
+}
+
 export function useAdminDeleteReviewMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
@@ -588,6 +635,18 @@ export function useAdminCustomToolsQuery(params: MaybeRefOrGetter<AdminCustomToo
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminCustomToolDetailQuery(toolId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.customToolDetail(toValue(toolId))),
+    queryFn: () =>
+      api<ApiResponse<AdminCustomToolDetail>>(`/admin/custom-tools/${toValue(toolId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(toolId))
   })
 }
 
@@ -629,6 +688,18 @@ export function useAdminMcpServersQuery(params: MaybeRefOrGetter<AdminMcpServerL
   })
 }
 
+export function useAdminMcpServerDetailQuery(serverId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.mcpServerDetail(toValue(serverId))),
+    queryFn: () =>
+      api<ApiResponse<AdminMcpServerDetail>>(`/admin/mcp-servers/${toValue(serverId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(serverId))
+  })
+}
+
 // ── Schedules ─────────────────────────────────────────────────
 
 interface ScheduleListResponse {
@@ -648,6 +719,18 @@ export function useAdminSchedulesQuery(params: MaybeRefOrGetter<AdminScheduleLis
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminScheduleDetailQuery(scheduleId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.scheduleDetail(toValue(scheduleId))),
+    queryFn: () =>
+      api<ApiResponse<AdminScheduleDetail>>(`/admin/schedules/${toValue(scheduleId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(scheduleId))
   })
 }
 
@@ -673,6 +756,18 @@ export function useAdminWebhooksQuery(params: MaybeRefOrGetter<AdminWebhookListP
   })
 }
 
+export function useAdminWebhookDetailQuery(webhookId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.webhookDetail(toValue(webhookId))),
+    queryFn: () =>
+      api<ApiResponse<AdminWebhookDetail>>(`/admin/webhooks/${toValue(webhookId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(webhookId))
+  })
+}
+
 // ── A/B Tests ─────────────────────────────────────────────────
 
 interface ABTestListResponse {
@@ -695,6 +790,18 @@ export function useAdminABTestsQuery(params: MaybeRefOrGetter<AdminABTestListPar
   })
 }
 
+export function useAdminABTestDetailQuery(testId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.abTestDetail(toValue(testId))),
+    queryFn: () =>
+      api<ApiResponse<AdminABTestDetail>>(`/admin/ab-tests/${toValue(testId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(testId))
+  })
+}
+
 // ── Fine-Tuning ───────────────────────────────────────────────
 
 interface FineTuneJobListResponse {
@@ -709,11 +816,23 @@ export function useAdminFineTuneJobsQuery(params: MaybeRefOrGetter<AdminFineTune
   return useQuery({
     queryKey: computed(() => queryKeys.admin.fineTuneJobs(toValue(params))),
     queryFn: () =>
-      api<FineTuneJobListResponse>('/admin/fine-tune-jobs', {
+      api<FineTuneJobListResponse>('/admin/fine-tuning', {
         params: { ...toValue(params) }
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminFineTuneJobDetailQuery(jobId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.fineTuneJobDetail(toValue(jobId))),
+    queryFn: () =>
+      api<ApiResponse<AdminFineTuneJobDetail>>(`/admin/fine-tuning/${toValue(jobId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(jobId))
   })
 }
 
@@ -739,6 +858,18 @@ export function useAdminAlertRulesQuery(params: MaybeRefOrGetter<AdminAlertRuleL
   })
 }
 
+export function useAdminAlertRuleDetailQuery(ruleId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.alertRuleDetail(toValue(ruleId))),
+    queryFn: () =>
+      api<ApiResponse<AdminAlertRuleDetail>>(`/admin/alert-rules/${toValue(ruleId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(ruleId))
+  })
+}
+
 // ── Platform API Keys ─────────────────────────────────────────
 
 interface PlatformKeyListResponse {
@@ -758,6 +889,18 @@ export function useAdminPlatformKeysQuery(params: MaybeRefOrGetter<AdminPlatform
       }),
     staleTime: 30_000,
     placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminPlatformKeyDetailQuery(keyId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.platformKeyDetail(toValue(keyId))),
+    queryFn: () =>
+      api<ApiResponse<AdminPlatformKeyDetail>>(`/admin/platform-keys/${toValue(keyId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(keyId))
   })
 }
 

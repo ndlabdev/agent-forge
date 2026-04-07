@@ -114,7 +114,7 @@ const toolbarActions = [
         v-model="model"
         placeholder="You are a helpful assistant that..."
         rows="14"
-        class="w-full resize-y border-0 bg-transparent px-4 py-3 font-mono text-sm outline-none placeholder:text-muted"
+        class="w-full resize-y border-0 bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted"
       />
     </div>
 

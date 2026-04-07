@@ -19,7 +19,7 @@ defineProps<{
       >
         {{ method }}
       </span>
-      <code class="font-mono text-sm font-medium">{{ path }}</code>
+      <code class=" text-sm font-medium">{{ path }}</code>
       <UBadge
         color="neutral"
         variant="subtle"

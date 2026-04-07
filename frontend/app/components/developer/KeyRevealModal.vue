@@ -58,7 +58,7 @@ async function copyKey(key: string) {
         </div>
 
         <div class="relative">
-          <div class="font-mono text-xs bg-muted/30 border border-default rounded-lg p-3.5 pr-12 break-all select-all">
+          <div class=" text-xs bg-muted/30 border border-default rounded-lg p-3.5 pr-12 break-all select-all">
             {{ plainKey }}
           </div>
           <UButton

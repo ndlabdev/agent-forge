@@ -26,6 +26,7 @@ function viewOrgDetail(org: AdminOrgOut) {
 
 function closeDetail() {
   detailOpen.value = false
+  selectedOrgId.value = null
 }
 </script>
 

@@ -56,6 +56,21 @@ class _RequestLoggingMiddleware(BaseHTTPMiddleware):
                 duration_ms = round(duration * 1000)
                 logger.info("%s %s %d %dms", request.method, path, response.status_code, duration_ms)
             return response
+        except Exception:
+            duration = time.monotonic() - start
+            http_requests_total.labels(request.method, metric_path, 500).inc()
+            http_request_duration_seconds.labels(request.method, metric_path).observe(duration)
+            logger.exception("Unhandled error in %s %s after %dms", request.method, path, round(duration * 1000))
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "status": "error",
+                    "error": {
+                        "code": "INTERNAL_ERROR",
+                        "message": "An unexpected error occurred. Please try again later.",
+                    },
+                },
+            )
         finally:
             request_id_var.reset(token)
 

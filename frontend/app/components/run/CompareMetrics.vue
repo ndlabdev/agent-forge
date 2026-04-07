@@ -67,7 +67,7 @@ const bestMetrics = computed(() => {
                   :status="run.status"
                   size="xs"
                 />
-                <span class="text-xs font-mono text-muted truncate">{{ run.id.slice(0, 8) }}</span>
+                <span class="text-xs text-muted truncate">{{ run.id.slice(0, 8) }}</span>
               </div>
             </th>
           </tr>

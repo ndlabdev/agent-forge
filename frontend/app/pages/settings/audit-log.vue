@@ -93,7 +93,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
                 </span>
                 <template v-if="entry.ip_address">
                   <span class="text-xs text-muted">&middot;</span>
-                  <span class="text-xs text-muted font-mono">
+                  <span class="text-xs text-muted">
                     {{ entry.ip_address }}
                   </span>
                 </template>

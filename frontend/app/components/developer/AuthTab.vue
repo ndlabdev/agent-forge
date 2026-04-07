@@ -17,7 +17,7 @@ defineProps<Props>()
           Authentication
         </h3>
         <p class="text-sm text-muted leading-relaxed">
-          All API requests require a Platform API Key passed via the <code class="font-mono text-xs bg-muted/30 px-1.5 py-0.5 rounded">X-API-Key</code> header. Keys are scoped to specific permissions.
+          All API requests require a Platform API Key passed via the <code class=" text-xs bg-muted/30 px-1.5 py-0.5 rounded">X-API-Key</code> header. Keys are scoped to specific permissions.
         </p>
       </div>
 
@@ -46,7 +46,7 @@ defineProps<Props>()
               class="size-4 text-primary shrink-0"
             />
             <div>
-              <code class="font-mono text-xs">{{ scope }}</code>
+              <code class=" text-xs">{{ scope }}</code>
               <span class="text-xs text-muted ml-1.5">{{ SCOPE_LABELS[scope] }}</span>
             </div>
           </div>
@@ -59,7 +59,7 @@ defineProps<Props>()
         </h4>
         <div class="text-sm text-muted space-y-2">
           <p>
-            Rate limits are tiered by plan. Exceeding the limit returns <code class="font-mono text-xs bg-muted/30 px-1.5 py-0.5 rounded">429 Too Many Requests</code>.
+            Rate limits are tiered by plan. Exceeding the limit returns <code class=" text-xs bg-muted/30 px-1.5 py-0.5 rounded">429 Too Many Requests</code>.
           </p>
           <div class="grid grid-cols-3 gap-2 text-center">
             <div

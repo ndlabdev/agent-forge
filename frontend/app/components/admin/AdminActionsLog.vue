@@ -173,7 +173,7 @@ function formatChanges(changes: string | null): string {
               >
                 {{ entry.target_type }}
               </UBadge>
-              <span class="text-[10px] font-mono text-muted">
+              <span class="text-[10px] text-muted">
                 {{ entry.target_id.slice(0, 8) }}...
               </span>
             </div>
@@ -187,13 +187,13 @@ function formatChanges(changes: string | null): string {
               <span>{{ formatDateTimeShort(entry.created_at) }}</span>
               <template v-if="entry.ip_address">
                 <span class="text-muted/40">&middot;</span>
-                <span class="font-mono">{{ entry.ip_address }}</span>
+                <span class="">{{ entry.ip_address }}</span>
               </template>
             </div>
             <!-- Changes detail -->
             <p
               v-if="formatChanges(entry.changes)"
-              class="mt-1 text-[11px] text-muted bg-muted/30 rounded-md px-2 py-1 font-mono truncate max-w-lg"
+              class="mt-1 text-[11px] text-muted bg-muted/30 rounded-md px-2 py-1 truncate max-w-lg"
             >
               {{ formatChanges(entry.changes) }}
             </p>

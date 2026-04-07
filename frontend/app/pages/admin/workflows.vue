@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_WORKFLOW_COLUMNS } from '~/utils/constants'
+import type { AdminWorkflowOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -8,6 +9,19 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminWorkflowList()
+
+const detailOpen = ref(false)
+const selectedWorkflowId = ref<string | null>(null)
+
+function viewWorkflowDetail(workflow: AdminWorkflowOut) {
+  selectedWorkflowId.value = workflow.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+  selectedWorkflowId.value = null
+}
 </script>
 
 <template>
@@ -135,6 +149,7 @@ const {
                 icon="i-lucide-eye"
                 variant="ghost"
                 size="xs"
+                @click="viewWorkflowDetail(row.original)"
               />
             </template>
 
@@ -174,6 +189,11 @@ const {
           </div>
         </div>
       </div>
+      <AdminWorkflowDetailModal
+        :open="detailOpen"
+        :workflow-id="selectedWorkflowId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

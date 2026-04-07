@@ -152,11 +152,11 @@ function dismissResult() {
         name="callback_secret"
       >
         <template #description>
-          Sign payloads with HMAC-SHA256. Verify via <code class="text-xs font-mono">X-Webhook-Signature</code> header.
+          Sign payloads with HMAC-SHA256. Verify via <code class="text-xs">X-Webhook-Signature</code> header.
           <span
             v-if="webhook.callback_secret_hint"
             class="ml-1"
-          >Current: <code class="text-xs font-mono">{{ webhook.callback_secret_hint }}</code></span>
+          >Current: <code class="text-xs">{{ webhook.callback_secret_hint }}</code></span>
         </template>
         <UInput
           v-model="form.callback_secret"
@@ -277,7 +277,7 @@ function dismissResult() {
             <p class="text-xs text-muted">
               Status Code
             </p>
-            <p class="text-sm font-mono font-medium mt-0.5">
+            <p class="text-sm font-medium mt-0.5">
               <UBadge
                 v-if="testResult.status_code"
                 :color="isDelivered ? 'success' : 'error'"
@@ -296,7 +296,7 @@ function dismissResult() {
             <p class="text-xs text-muted">
               Duration
             </p>
-            <p class="text-sm font-mono font-medium mt-0.5">
+            <p class="text-sm font-medium mt-0.5">
               {{ testResult.duration_ms }}ms
             </p>
           </div>
@@ -335,7 +335,7 @@ function dismissResult() {
             <Transition v-bind="COLLAPSE_TRANSITION">
               <pre
                 v-if="showPayload && testResult.request_payload"
-                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"
+                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs text-muted overflow-x-auto"
               >{{ formattedPayload }}</pre>
             </Transition>
           </div>
@@ -364,7 +364,7 @@ function dismissResult() {
             <Transition v-bind="COLLAPSE_TRANSITION">
               <pre
                 v-if="showResponse"
-                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs font-mono text-muted overflow-x-auto"
+                class="mt-2 p-3 rounded-lg bg-gray-50 dark:bg-gray-800/50 text-xs text-muted overflow-x-auto"
               >{{ testResult.response_body }}</pre>
             </Transition>
           </div>

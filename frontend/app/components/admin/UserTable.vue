@@ -16,6 +16,7 @@ const emit = defineEmits<{
   sort: [field: UserSortField]
   toggleActive: [user: AdminUserOut]
   clearFilters: []
+  viewDetail: [user: AdminUserOut]
 }>()
 
 function getSortIcon(field: UserSortField) {
@@ -224,6 +225,12 @@ function isSortActive(field: UserSortField) {
     <!-- Actions column -->
     <template #actions-cell="{ row }">
       <div class="flex items-center justify-end gap-1">
+        <UButton
+          icon="i-lucide-eye"
+          variant="ghost"
+          size="xs"
+          @click="emit('viewDetail', row.original)"
+        />
         <UTooltip :text="row.original.is_active ? 'Ban' : 'Unban'">
           <UButton
             :icon="row.original.is_active ? 'i-lucide-ban' : 'i-lucide-check-circle'"

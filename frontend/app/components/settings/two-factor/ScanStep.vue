@@ -23,7 +23,7 @@ const emit = defineEmits<{ next: [] }>()
       <p class="text-xs text-muted mb-1">
         Or enter this key manually:
       </p>
-      <code class="text-xs font-mono bg-muted/30 px-2 py-1 rounded select-all">
+      <code class="text-xs bg-muted/30 px-2 py-1 rounded select-all">
         {{ secret }}
       </code>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminWebhookOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_WEBHOOK_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminWebhookList()
+
+const detailOpen = ref(false)
+const selectedWebhookId = ref<string | null>(null)
+
+function viewWebhookDetail(item: AdminWebhookOut) {
+  selectedWebhookId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedWebhookId.value = null
+}
 </script>
 
 <template>
@@ -122,6 +135,15 @@ const {
               </span>
             </template>
 
+            <template #actions-cell="{ row }">
+              <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewWebhookDetail(row.original)"
+              />
+            </template>
+
             <template #empty>
               <div class="text-center py-8 text-muted">
                 <UIcon
@@ -158,6 +180,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminWebhookDetailModal
+        :open="detailOpen"
+        :webhook-id="selectedWebhookId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

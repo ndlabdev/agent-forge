@@ -11,6 +11,7 @@ from app.models.user import User
 from app.utils.query_helpers import escape_like
 from app.utils.admin_pagination import paginated_list, paginated_response
 from app.schemas.admin import (
+    AdminPlatformKeyDetail,
     AdminPlatformKeyOut,
     PlatformKeySortField,
     SortOrder,
@@ -89,6 +90,38 @@ async def list_platform_keys(
     ]
 
     return paginated_response(items, page=page, limit=limit, total=total)
+
+
+@router.get("/{key_id}")
+async def get_platform_key(
+    key_id: str,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(PlatformApiKey, User.email.label("owner_email"))
+        .join(User, PlatformApiKey.user_id == User.id)
+        .where(PlatformApiKey.id == key_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "KEY_NOT_FOUND", "message": "Platform API key not found"},
+        )
+
+    key = row.PlatformApiKey
+    return {
+        "status": "success",
+        "data": AdminPlatformKeyDetail(
+            id=key.id, name=key.name, key_prefix=key.key_prefix,
+            is_active=key.is_active, request_count=key.request_count,
+            error_count=key.error_count, last_used_at=key.last_used_at,
+            expires_at=key.expires_at, owner_email=row.owner_email,
+            user_id=key.user_id, created_at=key.created_at,
+            scopes=key.scopes or [],
+        ),
+    }
 
 
 @router.patch("/{key_id}/revoke")

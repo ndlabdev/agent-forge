@@ -159,7 +159,7 @@ function backToLogin() {
         <UInput
           v-model="backupForm.backup_code"
           placeholder="Enter backup code"
-          class="w-full font-mono text-center tracking-wider"
+          class="w-full text-center tracking-wider"
           autofocus
         />
       </UFormField>

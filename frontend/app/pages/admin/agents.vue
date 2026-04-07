@@ -26,6 +26,7 @@ function viewAgentDetail(agent: AdminAgentOut) {
 
 function closeDetail() {
   detailOpen.value = false
+  selectedAgentId.value = null
 }
 </script>
 

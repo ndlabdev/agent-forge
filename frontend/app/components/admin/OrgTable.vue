@@ -133,7 +133,7 @@ const TIER_COLORS: Record<string, string> = {
             {{ row.original.name }}
           </span>
           <div class="flex items-center gap-1.5 mt-0.5">
-            <span class="text-xs text-muted font-mono truncate max-w-32">
+            <span class="text-xs text-muted truncate max-w-32">
               {{ row.original.slug }}
             </span>
             <span

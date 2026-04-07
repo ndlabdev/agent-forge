@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +15,7 @@ from app.models.user import User
 from app.utils.query_helpers import escape_like
 from app.utils.admin_pagination import paginated_list, paginated_response
 from app.schemas.admin import (
+    AdminWebhookDetail,
     AdminWebhookOut,
     WebhookSortField,
     SortOrder,
@@ -109,3 +110,59 @@ async def list_webhooks(
     ]
 
     return paginated_response(items, page=page, limit=limit, total=total)
+
+
+@router.get("/{webhook_id}")
+async def get_webhook(
+    webhook_id: str,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    seven_days_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    failure_count_sq = (
+        select(
+            WebhookDelivery.webhook_id,
+            func.count(WebhookDelivery.id).label("recent_failures"),
+        )
+        .where(
+            WebhookDelivery.success.is_(False),
+            WebhookDelivery.created_at >= seven_days_ago,
+        )
+        .group_by(WebhookDelivery.webhook_id)
+        .subquery()
+    )
+
+    result = await db.execute(
+        select(
+            AgentWebhook,
+            Agent.name.label("agent_name"),
+            User.email.label("owner_email"),
+            func.coalesce(failure_count_sq.c.recent_failures, 0).label("recent_failures"),
+        )
+        .join(Agent, AgentWebhook.agent_id == Agent.id)
+        .join(User, AgentWebhook.user_id == User.id)
+        .outerjoin(failure_count_sq, AgentWebhook.id == failure_count_sq.c.webhook_id)
+        .where(AgentWebhook.id == webhook_id)
+    )
+    row = result.one_or_none()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"},
+        )
+
+    webhook = row.AgentWebhook
+    return {
+        "status": "success",
+        "data": AdminWebhookDetail(
+            id=webhook.id, agent_id=webhook.agent_id, agent_name=row.agent_name,
+            is_active=webhook.is_active, total_triggers=webhook.total_triggers,
+            last_triggered_at=webhook.last_triggered_at,
+            recent_failures=row.recent_failures,
+            owner_email=row.owner_email, user_id=webhook.user_id,
+            created_at=webhook.created_at, callback_url=webhook.callback_url,
+            callback_secret_hint=webhook.callback_secret_hint,
+            events=webhook.events or [], last_callback_at=webhook.last_callback_at,
+            updated_at=webhook.updated_at,
+        ),
+    }

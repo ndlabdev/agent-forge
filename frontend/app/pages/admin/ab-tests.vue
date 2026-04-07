@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminABTestOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, AB_TEST_STATUS_COLORS, ADMIN_AB_TEST_STATUS_OPTIONS, ADMIN_AB_TEST_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminABTestList()
+
+const detailOpen = ref(false)
+const selectedTestId = ref<string | null>(null)
+
+function viewTestDetail(item: AdminABTestOut) {
+  selectedTestId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedTestId.value = null
+}
 </script>
 
 <template>
@@ -126,6 +139,10 @@ const {
               </span>
             </template>
 
+            <template #actions-cell="{ row }">
+              <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click="viewTestDetail(row.original)" />
+            </template>
+
             <template #empty>
               <div class="text-center py-8 text-muted">
                 <UIcon
@@ -162,6 +179,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminABTestDetailModal
+        :open="detailOpen"
+        :test-id="selectedTestId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

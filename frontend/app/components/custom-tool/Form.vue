@@ -191,7 +191,7 @@ function onSubmit() {
         <UInput
           v-model="form.name"
           placeholder="my_api_tool"
-          class="w-full font-mono"
+          class="w-full"
         />
       </UFormField>
 
@@ -252,7 +252,7 @@ function onSubmit() {
           <UInput
             v-model="form.url_template"
             placeholder="https://api.example.com/endpoint"
-            class="w-full font-mono"
+            class="w-full"
           />
         </UFormField>
       </div>
@@ -265,7 +265,7 @@ function onSubmit() {
         <UTextarea
           v-model="form.headers_json"
           :rows="3"
-          class="w-full font-mono text-xs"
+          class="w-full text-xs"
           placeholder="{&quot;Content-Type&quot;: &quot;application/json&quot;}"
         />
       </UFormField>
@@ -278,7 +278,7 @@ function onSubmit() {
         <UTextarea
           v-model="form.body_json"
           :rows="3"
-          class="w-full font-mono text-xs"
+          class="w-full text-xs"
           placeholder="{&quot;query&quot;: &quot;{{search_term}}&quot;}"
         />
       </UFormField>
@@ -291,7 +291,7 @@ function onSubmit() {
         <UTextarea
           v-model="form.query_params_json"
           :rows="2"
-          class="w-full font-mono text-xs"
+          class="w-full text-xs"
           placeholder="{&quot;page&quot;: &quot;{{page}}&quot;, &quot;limit&quot;: &quot;10&quot;}"
         />
       </UFormField>
@@ -339,7 +339,7 @@ function onSubmit() {
           v-model="form.auth_token"
           type="password"
           :placeholder="isEdit ? '(unchanged — enter new value to update)' : 'Enter bearer token'"
-          class="w-full font-mono"
+          class="w-full"
         />
       </UFormField>
 
@@ -352,7 +352,7 @@ function onSubmit() {
           <UInput
             v-model="form.auth_header_name"
             placeholder="X-API-Key"
-            class="w-full font-mono"
+            class="w-full"
           />
         </UFormField>
         <UFormField
@@ -363,7 +363,7 @@ function onSubmit() {
             v-model="form.auth_key"
             type="password"
             :placeholder="isEdit ? '(unchanged — enter new value to update)' : 'Enter API key'"
-            class="w-full font-mono"
+            class="w-full"
           />
         </UFormField>
       </template>
@@ -426,7 +426,7 @@ function onSubmit() {
           <UInput
             v-model="param.name"
             placeholder="Parameter name"
-            class="font-mono"
+            class=""
           />
           <USelect
             v-model="param.type"

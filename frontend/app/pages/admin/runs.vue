@@ -21,6 +21,7 @@ function viewRunDetail(run: AdminRunOut) {
 
 function closeDetail() {
   detailOpen.value = false
+  selectedRunId.value = null
 }
 </script>
 

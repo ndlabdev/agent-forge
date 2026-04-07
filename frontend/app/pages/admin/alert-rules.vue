@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminAlertRuleOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ALERT_METRIC_LABELS, ALERT_OPERATOR_LABELS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_ALERT_METRIC_OPTIONS, ADMIN_ALERT_RULE_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminAlertRuleList()
+
+const detailOpen = ref(false)
+const selectedRuleId = ref<string | null>(null)
+
+function viewRuleDetail(item: AdminAlertRuleOut) {
+  selectedRuleId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedRuleId.value = null
+}
 </script>
 
 <template>
@@ -111,7 +124,7 @@ const {
             </template>
 
             <template #operator-cell="{ row }">
-              <span class="text-sm font-mono">
+              <span class="text-sm">
                 {{ ALERT_OPERATOR_LABELS[row.original.operator] ?? row.original.operator }}
               </span>
             </template>
@@ -138,6 +151,10 @@ const {
               <span class="text-sm text-muted tabular-nums">
                 {{ formatDate(row.original.created_at) }}
               </span>
+            </template>
+
+            <template #actions-cell="{ row }">
+              <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click="viewRuleDetail(row.original)" />
             </template>
 
             <template #empty>
@@ -175,6 +192,12 @@ const {
             />
           </div>
         </div>
+
+        <AdminAlertRuleDetailModal
+          :open="detailOpen"
+          :rule-id="selectedRuleId"
+          @close="closeDetail"
+        />
       </div>
     </template>
   </UDashboardPanel>

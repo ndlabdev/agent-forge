@@ -37,7 +37,7 @@ const isExpired = computed(() =>
       </div>
 
       <div class="flex items-center gap-2 text-xs text-muted">
-        <code class="font-mono text-[11px] bg-muted/30 px-1.5 py-0.5 rounded">{{ platformKey.key_prefix }}...</code>
+        <code class=" text-[11px] bg-muted/30 px-1.5 py-0.5 rounded">{{ platformKey.key_prefix }}...</code>
         <span class="hidden sm:inline">&middot;</span>
         <span class="hidden sm:inline">Created {{ formatTimeAgo(platformKey.created_at) }}</span>
         <template v-if="platformKey.last_used_at">

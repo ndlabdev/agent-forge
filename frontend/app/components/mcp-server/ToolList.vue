@@ -45,7 +45,7 @@ async function onToggle(toolId: string, isEnabled: boolean) {
         @update:model-value="onToggle(tool.id, $event)"
       />
       <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium font-mono truncate">
+        <p class="text-sm font-medium truncate">
           {{ tool.name }}
         </p>
         <p
@@ -61,7 +61,7 @@ async function onToggle(toolId: string, isEnabled: boolean) {
           <summary class="text-[11px] text-muted cursor-pointer hover:text-primary transition-colors select-none">
             View input schema
           </summary>
-          <pre class="text-[11px] text-muted font-mono mt-1 p-2 rounded-md bg-gray-50 dark:bg-gray-900 overflow-x-auto max-h-32 border border-gray-100 dark:border-gray-800">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
+          <pre class="text-[11px] text-muted mt-1 p-2 rounded-md bg-gray-50 dark:bg-gray-900 overflow-x-auto max-h-32 border border-gray-100 dark:border-gray-800">{{ JSON.stringify(tool.input_schema, null, 2) }}</pre>
         </details>
       </div>
     </div>

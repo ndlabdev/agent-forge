@@ -61,7 +61,7 @@ defineEmits<{
       <div class="px-4 py-3 space-y-3 bg-white dark:bg-gray-900">
         <p
           v-if="testResult.error"
-          class="text-xs text-error-600 dark:text-error-400 font-mono break-all"
+          class="text-xs text-error-600 dark:text-error-400 break-all"
         >
           {{ testResult.error }}
         </p>

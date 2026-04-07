@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminReviewOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ADMIN_REVIEW_RATING_OPTIONS, ADMIN_REVIEW_COLUMNS, REVIEW_MAX_STARS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminReviewList()
+
+const detailOpen = ref(false)
+const selectedReviewId = ref<string | null>(null)
+
+function viewReviewDetail(item: AdminReviewOut) {
+  selectedReviewId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedReviewId.value = null
+}
 </script>
 
 <template>
@@ -122,6 +135,12 @@ const {
 
             <template #actions-cell="{ row }">
               <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewReviewDetail(row.original)"
+              />
+              <UButton
                 icon="i-lucide-trash-2"
                 variant="ghost"
                 size="xs"
@@ -165,6 +184,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminReviewDetailModal
+        :open="detailOpen"
+        :review-id="selectedReviewId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

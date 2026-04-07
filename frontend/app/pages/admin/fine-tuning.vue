@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminFineTuneJobOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, FINE_TUNE_JOB_STATUS_COLORS, ADMIN_FINE_TUNE_STATUS_OPTIONS, ADMIN_FINE_TUNE_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminFineTuneList()
+
+const detailOpen = ref(false)
+const selectedJobId = ref<string | null>(null)
+
+function viewJobDetail(item: AdminFineTuneJobOut) {
+  selectedJobId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedJobId.value = null
+}
 </script>
 
 <template>
@@ -122,6 +135,10 @@ const {
               </span>
             </template>
 
+            <template #actions-cell="{ row }">
+              <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click="viewJobDetail(row.original)" />
+            </template>
+
             <template #empty>
               <div class="text-center py-8 text-muted">
                 <UIcon
@@ -158,6 +175,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminFineTuneJobDetailModal
+        :open="detailOpen"
+        :job-id="selectedJobId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

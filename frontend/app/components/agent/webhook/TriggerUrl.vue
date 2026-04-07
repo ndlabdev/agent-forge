@@ -56,7 +56,7 @@ async function onRegenerate() {
       <UInput
         :model-value="fullTriggerUrl"
         readonly
-        class="flex-1 font-mono text-xs"
+        class="flex-1 text-xs"
         size="sm"
       />
       <UTooltip text="Copy URL">

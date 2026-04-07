@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminPlatformKeyOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_PLATFORM_KEY_COLUMNS, PLATFORM_KEY_MAX_VISIBLE_SCOPES } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminPlatformKeyList()
+
+const detailOpen = ref(false)
+const selectedKeyId = ref<string | null>(null)
+
+function viewKeyDetail(item: AdminPlatformKeyOut) {
+  selectedKeyId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedKeyId.value = null
+}
 </script>
 
 <template>
@@ -145,6 +158,7 @@ const {
             </template>
 
             <template #actions-cell="{ row }">
+              <UButton icon="i-lucide-eye" variant="ghost" size="xs" @click="viewKeyDetail(row.original)" />
               <UButton
                 v-if="row.original.is_active"
                 icon="i-lucide-ban"
@@ -190,6 +204,12 @@ const {
             />
           </div>
         </div>
+
+        <AdminPlatformKeyDetailModal
+          :open="detailOpen"
+          :key-id="selectedKeyId"
+          @close="closeDetail"
+        />
       </div>
     </template>
   </UDashboardPanel>

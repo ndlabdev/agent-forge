@@ -354,56 +354,68 @@ export interface AdminAIModelListParams { search?: string, provider?: string, is
 export interface AdminWorkflowOut { id: string, name: string, description: string | null, is_active: boolean, step_count: number, owner_email: string, user_id: string, created_at: string }
 export type WorkflowSortField = 'name' | 'step_count' | 'created_at'
 export interface AdminWorkflowListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: WorkflowSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: any[], updated_at: string | null }
 export interface AdminWorkflowUpdate { is_active?: boolean }
 
 // ── Knowledge Bases ───────────────────────────────────
 export interface AdminKBOut { id: string, name: string, description: string | null, is_active: boolean, total_documents: number, total_size_bytes: number, owner_email: string, user_id: string, created_at: string }
 export type KBSortField = 'name' | 'document_count' | 'created_at'
 export interface AdminKBListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: KBSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminKBDetail extends AdminKBOut { org_id: string | null, updated_at: string | null }
 export interface AdminKBUpdate { is_active?: boolean }
 
 // ── Marketplace (Reviews) ─────────────────────────────
 export interface AdminReviewOut { id: string, agent_id: string, agent_name: string, user_id: string, user_email: string, rating: number, comment: string | null, created_at: string }
 export type ReviewSortField = 'rating' | 'created_at'
 export interface AdminReviewListParams { search?: string, rating?: number, agent_id?: string, user_id?: string, sort_by?: ReviewSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminReviewDetail extends AdminReviewOut { is_edited: boolean, updated_at: string | null }
 
 // ── Custom Tools ──────────────────────────────────────
 export interface AdminCustomToolOut { id: string, name: string, display_name: string, description: string, http_method: string, auth_type: string | null, is_active: boolean, owner_email: string, user_id: string, created_at: string }
 export type CustomToolSortField = 'name' | 'created_at'
 export interface AdminCustomToolListParams { search?: string, is_active?: boolean, auth_type?: string, owner_email?: string, created_from?: string, created_to?: string, sort_by?: CustomToolSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminCustomToolDetail extends AdminCustomToolOut { input_schema: Record<string, unknown>, url_template: string, headers_template: Record<string, unknown>, body_template: Record<string, unknown> | null, query_params_template: Record<string, unknown> | null, timeout_seconds: number, updated_at: string | null }
 export interface AdminCustomToolUpdate { is_active?: boolean }
 
 // ── MCP Servers ───────────────────────────────────────
 export interface AdminMcpServerOut { id: string, name: string, url: string, transport: string, is_active: boolean, tool_count: number, owner_email: string, user_id: string, created_at: string }
 export type McpServerSortField = 'name' | 'tool_count' | 'created_at'
 export interface AdminMcpServerListParams { search?: string, owner_email?: string, created_from?: string, created_to?: string, sort_by?: McpServerSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminMcpServerDetail extends AdminMcpServerOut { auth_type: string | null, last_discovered_at: string | null, last_error: string | null, updated_at: string | null }
 
 // ── Schedules ─────────────────────────────────────────
 export interface AdminScheduleOut { id: string, agent_id: string, agent_name: string | null, cron_expression: string, task_description: string, timezone: string, is_active: boolean, next_run_at: string | null, last_run_at: string | null, total_runs: number, owner_email: string, user_id: string, created_at: string }
 export type ScheduleSortField = 'created_at' | 'next_run_at'
 export interface AdminScheduleListParams { search?: string, is_active?: boolean, owner_email?: string, sort_by?: ScheduleSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminScheduleDetail extends AdminScheduleOut { position: number, updated_at: string | null }
 
 // ── Webhooks ──────────────────────────────────────────
 export interface AdminWebhookOut { id: string, agent_id: string, agent_name: string | null, is_active: boolean, total_triggers: number, last_triggered_at: string | null, recent_failures: number, owner_email: string, user_id: string, created_at: string }
 export type WebhookSortField = 'created_at'
 export interface AdminWebhookListParams { search?: string, is_active?: boolean, owner_email?: string, sort_by?: WebhookSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminWebhookDetail extends AdminWebhookOut { callback_url: string | null, callback_secret_hint: string | null, events: string[], last_callback_at: string | null, updated_at: string | null }
 
 // ── A/B Tests ─────────────────────────────────────────
 export interface AdminABTestOut { id: string, agent_id: string, agent_name: string, name: string, status: string, variant_count: number, owner_email: string, created_at: string }
 export type ABTestSortField = 'status' | 'created_at'
 export interface AdminABTestListParams { search?: string, status?: string, owner_email?: string, sort_by?: ABTestSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminABTestVariantOut { id: string, name: string, system_prompt: string | null, model: string | null, avg_cost: number | null, avg_duration_ms: number | null, success_rate: number | null, total_runs: number }
+export interface AdminABTestDetail extends AdminABTestOut { description: string | null, task_count: number, total_runs: number, completed_runs: number, error_message: string | null, started_at: string | null, completed_at: string | null, updated_at: string | null, variants: AdminABTestVariantOut[] }
 
 // ── Fine-Tuning ───────────────────────────────────────
 export interface AdminFineTuneJobOut { id: string, agent_id: string, agent_name: string, status: string, base_model: string, owner_email: string, created_at: string }
 export type FineTuneJobSortField = 'status' | 'created_at'
 export interface AdminFineTuneJobListParams { search?: string, status?: string, owner_email?: string, sort_by?: FineTuneJobSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminFineTuneJobDetail extends AdminFineTuneJobOut { trained_tokens: number | null, run_count: number, error_message: string | null, dataset_id: string | null, dataset_name: string | null, openai_job_id: string | null, openai_model_id: string | null, epochs: number, training_file_id: string | null, started_at: string | null, completed_at: string | null, updated_at: string | null }
 
 // ── Alert Rules ───────────────────────────────────────
 export interface AdminAlertRuleOut { id: string, name: string, metric: string, operator: string, threshold: number, window_minutes: number, is_active: boolean, last_triggered_at: string | null, owner_email: string, user_id: string, created_at: string }
 export type AlertRuleSortField = 'name' | 'created_at'
 export interface AdminAlertRuleListParams { search?: string, is_active?: boolean, metric?: string, owner_email?: string, sort_by?: AlertRuleSortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminAlertRuleDetail extends AdminAlertRuleOut { agent_id: string | null, agent_name: string | null, cooldown_minutes: number, channel_in_app: boolean, channel_email: boolean, updated_at: string | null }
 
 // ── Platform API Keys ─────────────────────────────────
 export interface AdminPlatformKeyOut { id: string, name: string, key_prefix: string, scopes: string[], is_active: boolean, last_used_at: string | null, owner_email: string, user_id: string, created_at: string }
 export type PlatformKeySortField = 'name' | 'last_used_at' | 'created_at'
 export interface AdminPlatformKeyListParams { search?: string, is_active?: boolean, owner_email?: string, sort_by?: PlatformKeySortField, sort_order?: SortOrder, page?: number, limit?: number }
+export interface AdminPlatformKeyDetail extends AdminPlatformKeyOut { request_count: number, error_count: number, expires_at: string | null }

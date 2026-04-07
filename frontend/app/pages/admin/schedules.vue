@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminScheduleOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ADMIN_ACTIVE_STATUS_OPTIONS, ADMIN_SCHEDULE_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminScheduleList()
+
+const detailOpen = ref(false)
+const selectedScheduleId = ref<string | null>(null)
+
+function viewScheduleDetail(item: AdminScheduleOut) {
+  selectedScheduleId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedScheduleId.value = null
+}
 </script>
 
 <template>
@@ -126,6 +139,15 @@ const {
               <span class="text-sm text-muted">{{ row.original.owner_email }}</span>
             </template>
 
+            <template #actions-cell="{ row }">
+              <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewScheduleDetail(row.original)"
+              />
+            </template>
+
             <template #empty>
               <div class="text-center py-8 text-muted">
                 <UIcon
@@ -162,6 +184,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminScheduleDetailModal
+        :open="detailOpen"
+        :schedule-id="selectedScheduleId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>

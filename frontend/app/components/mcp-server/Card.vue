@@ -97,7 +97,7 @@ const statusConfig = computed(() => {
 
     <!-- URL -->
     <div class="px-4 pb-3">
-      <p class="text-[11px] text-muted font-mono truncate">
+      <p class="text-[11px] text-muted truncate">
         {{ server.url }}
       </p>
     </div>

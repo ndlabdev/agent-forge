@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { PAGE_SIZE_OPTIONS } from '~/utils/constants'
+import type { AdminUserOut } from '~/types/admin'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
 
@@ -14,6 +15,19 @@ const {
   updatingUserId, toggleActive, getDropdownItems,
   confirmOpen, pendingAction, executeConfirm, cancelConfirm, isPending
 } = useAdminUserActions()
+
+const detailOpen = ref(false)
+const selectedUserId = ref<string | null>(null)
+
+function viewUserDetail(user: AdminUserOut) {
+  selectedUserId.value = user.id
+  detailOpen.value = true
+}
+
+function closeDetail() {
+  detailOpen.value = false
+  selectedUserId.value = null
+}
 </script>
 
 <template>
@@ -87,6 +101,7 @@ const {
             @sort="handleSort"
             @toggle-active="toggleActive"
             @clear-filters="clearFilters"
+            @view-detail="viewUserDetail"
           />
 
           <div
@@ -107,6 +122,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminUserDetailModal
+        :open="detailOpen"
+        :user-id="selectedUserId"
+        @close="closeDetail"
+      />
 
       <CommonConfirmModal
         :open="confirmOpen"

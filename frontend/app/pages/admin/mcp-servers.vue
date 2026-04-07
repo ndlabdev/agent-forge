@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AdminMcpServerOut } from '~/types/admin'
 import { PAGE_SIZE_OPTIONS, ADMIN_MCP_SERVER_COLUMNS } from '~/utils/constants'
 
 definePageMeta({ layout: 'admin', middleware: 'admin' })
@@ -8,6 +9,18 @@ const {
   page, pageSize, total, totalPages, rangeStart, rangeEnd,
   items, isLoading
 } = useAdminMcpServerList()
+
+const detailOpen = ref(false)
+const selectedServerId = ref<string | null>(null)
+
+function viewServerDetail(item: AdminMcpServerOut) {
+  selectedServerId.value = item.id
+  detailOpen.value = true
+}
+function closeDetail() {
+  detailOpen.value = false
+  selectedServerId.value = null
+}
 </script>
 
 <template>
@@ -93,7 +106,7 @@ const {
             </template>
 
             <template #url-cell="{ row }">
-              <span class="text-sm text-muted font-mono truncate max-w-xs block">{{ row.original.url }}</span>
+              <span class="text-sm text-muted truncate max-w-xs block">{{ row.original.url }}</span>
             </template>
 
             <template #tools-cell="{ row }">
@@ -114,6 +127,15 @@ const {
               <span class="text-sm text-muted tabular-nums">
                 {{ formatDate(row.original.created_at) }}
               </span>
+            </template>
+
+            <template #actions-cell="{ row }">
+              <UButton
+                icon="i-lucide-eye"
+                variant="ghost"
+                size="xs"
+                @click="viewServerDetail(row.original)"
+              />
             </template>
 
             <template #empty>
@@ -152,6 +174,12 @@ const {
           </div>
         </div>
       </div>
+
+      <AdminMcpServerDetailModal
+        :open="detailOpen"
+        :server-id="selectedServerId"
+        @close="closeDetail"
+      />
     </template>
   </UDashboardPanel>
 </template>
