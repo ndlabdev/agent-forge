@@ -4,7 +4,7 @@ import os
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
-from sqlalchemy import select, func, and_, delete
+from sqlalchemy import select, func, and_, or_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
@@ -127,7 +127,8 @@ async def list_kbs(
 
     if search:
         from app.utils.query_helpers import escape_like
-        base_filter.append(KnowledgeBase.name.ilike(f"%{escape_like(search)}%"))
+        pattern = f"%{escape_like(search)}%"
+        base_filter.append(or_(KnowledgeBase.name.ilike(pattern), KnowledgeBase.description.ilike(pattern)))
 
     if has_documents is True:
         base_filter.append(KnowledgeBase.total_documents > 0)

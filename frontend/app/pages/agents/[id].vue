@@ -235,13 +235,18 @@ const agentStats = computed(() =>
                 </KeepAlive>
 
                 <KeepAlive>
-                  <AgentForm
+                  <div
                     v-if="activeTab === 'config'"
-                    :initial="agent"
-                    :loading="updateAgent.isPending.value"
-                    is-edit
-                    @submit="onSave"
-                  />
+                    class="space-y-6"
+                  >
+                    <AgentForm
+                      :initial="agent"
+                      :loading="updateAgent.isPending.value"
+                      is-edit
+                      @submit="onSave"
+                    />
+                    <AgentApprovalConfig :agent-id="agentId" />
+                  </div>
                 </KeepAlive>
 
                 <KeepAlive>

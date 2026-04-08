@@ -1,3 +1,5 @@
+import type { ApprovalConfig } from '~/types/approval'
+
 export interface AgentOut {
   id: string
   org_id: string | null
@@ -6,6 +8,7 @@ export interface AgentOut {
   system_prompt: string
   model_preference: string
   tools: string[]
+  approval_config: ApprovalConfig | null
   max_steps: number
   max_budget: number
   is_public: boolean
@@ -33,6 +36,7 @@ export interface AgentCreate {
   max_budget: number
   is_public: boolean
   org_agent?: boolean
+  approval_config?: ApprovalConfig
 }
 
 export interface AgentExport {

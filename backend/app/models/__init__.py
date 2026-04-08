@@ -35,6 +35,7 @@ from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget
 from app.models.batch_run import BatchRun, BatchRunItem
+from app.models.approval_request import ApprovalRequest
 
 __all__ = [
     "User",
@@ -81,4 +82,5 @@ __all__ = [
     "AgentWidget",
     "BatchRun",
     "BatchRunItem",
+    "ApprovalRequest",
 ]

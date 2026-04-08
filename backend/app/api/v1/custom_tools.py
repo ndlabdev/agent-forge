@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, or_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
@@ -63,7 +63,12 @@ async def list_custom_tools(
     )
 
     if search:
-        query = query.where(CustomTool.name.ilike(f"%{escape_like(search)}%"))
+        pattern = f"%{escape_like(search)}%"
+        query = query.where(or_(
+            CustomTool.name.ilike(pattern),
+            CustomTool.display_name.ilike(pattern),
+            CustomTool.description.ilike(pattern),
+        ))
     if method:
         query = query.where(CustomTool.http_method == method.upper())
 

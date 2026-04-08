@@ -79,7 +79,8 @@ async def list_agents(
     )
 
     if search:
-        query = query.where(Agent.name.ilike(f"%{escape_like(search)}%"))
+        pattern = f"%{escape_like(search)}%"
+        query = query.where(or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern)))
     if model:
         query = query.where(Agent.model_preference == model)
     if tool:
@@ -102,7 +103,8 @@ async def list_agents(
     if include_total:
         count_query = select(func.count()).select_from(Agent).where(base_filter)
         if search:
-            count_query = count_query.where(Agent.name.ilike(f"%{escape_like(search)}%"))
+            pattern = f"%{escape_like(search)}%"
+            count_query = count_query.where(or_(Agent.name.ilike(pattern), Agent.description.ilike(pattern)))
         if model:
             count_query = count_query.where(Agent.model_preference == model)
         if tool:

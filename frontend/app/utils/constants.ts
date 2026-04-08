@@ -1,6 +1,7 @@
 import type { BadgeColor } from '~/types/ui'
 import type { PlatformKeyScope } from '~/types/platform-key'
 import type { BatchRun, BatchItemStatus } from '~/types/batch-run'
+import type { ApprovalStatus } from '~/types/approval'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -821,3 +822,20 @@ export const BATCH_ITEM_STATUS_COLORS: Record<BatchItemStatus, BadgeColor> = {
   timeout: 'warning',
   cancelled: 'neutral'
 }
+
+// ── Approvals ──────────────────────────────────────────────
+
+export const APPROVAL_STATUS_COLORS: Record<ApprovalStatus, BadgeColor> = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'error',
+  expired: 'neutral'
+}
+
+export const APPROVAL_TIMEOUT_OPTIONS = [
+  { value: 60, label: '1 minute' },
+  { value: 300, label: '5 minutes' },
+  { value: 600, label: '10 minutes' },
+  { value: 1800, label: '30 minutes' },
+  { value: 3600, label: '1 hour' }
+]

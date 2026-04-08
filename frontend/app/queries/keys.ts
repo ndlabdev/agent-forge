@@ -28,6 +28,10 @@ export const queryKeys = {
   widgets: {
     byAgent: (agentId: string) => ['widgets', agentId] as const
   },
+  approvals: {
+    list: ['approvals'] as const,
+    count: ['approvals', 'count'] as const
+  },
   batchRuns: {
     byAgent: (agentId: string) => ['batch-runs', 'agent', agentId] as const,
     detail: (batchId: string) => ['batch-runs', batchId] as const,

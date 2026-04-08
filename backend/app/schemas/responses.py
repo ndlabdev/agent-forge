@@ -28,6 +28,7 @@ from app.schemas.analytics import (
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
 from app.schemas.widget import WidgetOut, WidgetPublicConfig
+from app.schemas.approval import ApprovalRequestOut
 from app.schemas.batch_run import BatchRunOut, BatchRunDetailOut, BatchRunEstimate
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
@@ -258,6 +259,17 @@ class BatchRunListResponse(SuccessResponse):
 
 class BatchRunEstimateResponse(SuccessResponse):
     data: BatchRunEstimate
+
+
+# ── Approvals ─────────────────────────────────────────────────
+
+
+class ApprovalRequestResponse(SuccessResponse):
+    data: ApprovalRequestOut
+
+
+class ApprovalRequestListResponse(SuccessResponse):
+    data: list[ApprovalRequestOut]
 
 
 # ── Billing ────────────────────────────────────────────────────

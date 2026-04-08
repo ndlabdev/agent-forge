@@ -1,0 +1,86 @@
+<script setup lang="ts">
+import type { ApprovalRequest } from '~/types/approval'
+import { formatShortDate } from '~/utils/formatters'
+import { APPROVAL_STATUS_COLORS } from '~/utils/constants'
+
+defineProps<{
+  approval: ApprovalRequest
+  loading: boolean
+}>()
+
+defineEmits<{
+  approve: []
+  reject: []
+}>()
+</script>
+
+<template>
+  <div class="rounded-xl border border-default bg-default p-4 space-y-3">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="flex items-center justify-center size-9 rounded-xl bg-orange-100 dark:bg-orange-900/30">
+          <UIcon
+            name="i-lucide-shield-alert"
+            class="size-4.5 text-orange-600 dark:text-orange-400"
+          />
+        </div>
+        <div>
+          <p class="text-sm font-semibold">
+            {{ approval.tool_name }}
+          </p>
+          <p class="text-xs text-muted">
+            Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}
+          </p>
+        </div>
+      </div>
+
+      <UBadge
+        :color="APPROVAL_STATUS_COLORS[approval.status]"
+        variant="subtle"
+        size="xs"
+      >
+        {{ approval.status }}
+      </UBadge>
+    </div>
+
+    <!-- Tool input preview -->
+    <div class="bg-muted/30 rounded-lg p-3">
+      <p class="text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">
+        Tool Input
+      </p>
+      <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto">{{ JSON.stringify(approval.tool_input, null, 2) }}</pre>
+    </div>
+
+    <!-- Actions (only for pending) -->
+    <div
+      v-if="approval.status === 'pending'"
+      class="flex items-center gap-2"
+    >
+      <UButton
+        label="Approve"
+        icon="i-lucide-check"
+        size="sm"
+        color="success"
+        :loading="loading"
+        @click="$emit('approve')"
+      />
+      <UButton
+        label="Reject"
+        icon="i-lucide-x"
+        size="sm"
+        color="error"
+        variant="outline"
+        :loading="loading"
+        @click="$emit('reject')"
+      />
+    </div>
+
+    <!-- Decision info -->
+    <p
+      v-else-if="approval.decided_at"
+      class="text-xs text-muted"
+    >
+      {{ approval.status === 'approved' ? 'Approved' : 'Rejected' }} {{ formatShortDate(approval.decided_at) }}
+    </p>
+  </div>
+</template>

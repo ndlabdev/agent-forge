@@ -6,7 +6,7 @@ from app.api.v1 import (
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, fine_tuning, ab_testing, developer_docs,
-    secrets, widgets, batch_runs,
+    secrets, widgets, batch_runs, approvals,
 )
 
 router = APIRouter()
@@ -54,3 +54,4 @@ router.include_router(widgets.management_router, prefix="/agents", tags=["widget
 router.include_router(widgets.public_router, prefix="/widget", tags=["widgets"])
 router.include_router(batch_runs.agents_router, prefix="/agents", tags=["batch-runs"])
 router.include_router(batch_runs.batch_router, prefix="/batch-runs", tags=["batch-runs"])
+router.include_router(approvals.router, prefix="/approvals", tags=["approvals"])

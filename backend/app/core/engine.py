@@ -14,6 +14,7 @@ from app.core import kb, llm_router, memory
 from app.core.providers import LLMResponse, get_adapter
 from app.models.agent import Agent
 from app.models.agent_knowledge_base import AgentKnowledgeBase
+from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.run import Run
 from app.tools.base import Tool
 from app.tools.registry import get_tools_async
@@ -337,6 +338,13 @@ class AgentEngine:
                         steps.append(step_record)
                         raise RuntimeError(f"Exceeded MAX_TOOL_CALLS ({MAX_TOOL_CALLS})")
 
+                    # Determine which tools need approval
+                    approval_tools = set()
+                    approval_timeout = 300
+                    if agent.approval_config and agent.approval_config.get("enabled"):
+                        approval_tools = set(agent.approval_config.get("tools", []))
+                        approval_timeout = agent.approval_config.get("timeout_seconds", 300)
+
                     # Execute each tool and collect results
                     tool_results_data = []
                     for tc in response.tool_calls:
@@ -346,6 +354,20 @@ class AgentEngine:
                         if tool is None:
                             result_content = f"Unknown tool: {tc.name}"
                             is_error = True
+                        elif tc.name in approval_tools:
+                            # ── Human-in-the-Loop: wait for approval ──
+                            approval_result = await self._wait_for_approval(
+                                run=run, agent=agent, db=db,
+                                step=step_num, tool_name=tc.name, tool_input=tc.input,
+                                timeout=approval_timeout, emit=_emit,
+                            )
+                            if approval_result == ApprovalStatus.APPROVED:
+                                result = await tool.execute(**tc.input)
+                                result_content = result.content
+                                is_error = result.is_error
+                            else:
+                                result_content = f"Tool '{tc.name}' was rejected by user."
+                                is_error = True
                         else:
                             result = await tool.execute(**tc.input)
                             result_content = result.content
@@ -404,8 +426,88 @@ class AgentEngine:
 
             raise RuntimeError(f"Max steps ({effective_max_steps}) reached without completing task")
 
+        async def _wait_approval(
+            run: Run, agent: Agent, db: AsyncSession,
+            step: int, tool_name: str, tool_input: dict,
+            timeout: int, emit_fn: Callable,
+        ) -> str:
+            """Create approval request, notify user, wait for decision via Redis pub/sub."""
+            from app.core.database import AsyncSessionFactory
+            from app.core.redis_client import get_redis
+            from app.models.notification import Notification
+
+            # Use separate session to avoid committing unrelated ORM state from engine
+            async with AsyncSessionFactory() as approval_db:
+                approval = ApprovalRequest(
+                    run_id=run.id,
+                    user_id=run.user_id,
+                    agent_id=agent.id,
+                    step=step,
+                    tool_name=tool_name,
+                    tool_input=_sanitize_tool_input(tool_input),
+                    timeout_seconds=timeout,
+                )
+                approval_db.add(approval)
+                approval_db.add(Notification(
+                    user_id=run.user_id,
+                    agent_id=agent.id,
+                    run_id=run.id,
+                    event="approval_needed",
+                    title=f"Approval needed: {tool_name}",
+                    body=f"Agent '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.",
+                ))
+                await approval_db.commit()
+                await approval_db.refresh(approval)
+                approval_id = approval.id
+
+            await emit_fn("approval_needed", {
+                "approval_id": approval_id,
+                "step": step,
+                "tool": tool_name,
+                "input": _sanitize_tool_input(tool_input),
+            })
+            logger.info("approval_requested run=%s tool=%s approval=%s", run.id, tool_name, approval_id)
+
+            # Wait for decision via Redis pub/sub with enforced timeout
+            channel = f"approval:{run.id}:{approval_id}"
+            redis = await get_redis()
+            async with redis.pubsub() as ps:
+                await ps.subscribe(channel)
+                try:
+                    async with asyncio.timeout(timeout):
+                        async for message in ps.listen():
+                            if message["type"] != "message":
+                                continue
+                            decision = message["data"]
+                            if isinstance(decision, bytes):
+                                decision = decision.decode()
+                            if decision in (ApprovalStatus.APPROVED, ApprovalStatus.REJECTED):
+                                return decision
+                except TimeoutError:
+                    pass
+                finally:
+                    await ps.unsubscribe(channel)
+
+            # Timeout — mark as expired using separate session
+            async with AsyncSessionFactory() as expire_db:
+                from sqlalchemy import update
+                await expire_db.execute(
+                    update(ApprovalRequest)
+                    .where(ApprovalRequest.id == approval_id)
+                    .values(status=ApprovalStatus.EXPIRED)
+                )
+                await expire_db.commit()
+            return ApprovalStatus.EXPIRED
+
+        self._wait_for_approval = _wait_approval
+
+        # Extend timeout if approval workflow is enabled (agents may wait for human input)
+        extra_timeout = 0
+        if agent.approval_config and agent.approval_config.get("enabled"):
+            extra_timeout = agent.approval_config.get("timeout_seconds", 300) * MAX_TOOL_CALLS
+
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
-            _loop(), timeout=TIMEOUT_SECONDS
+            _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
         )
         return EngineResult(
             result=result_text,
