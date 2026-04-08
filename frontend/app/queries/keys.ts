@@ -25,6 +25,9 @@ export const queryKeys = {
   secrets: {
     all: ['secrets'] as const
   },
+  widgets: {
+    byAgent: (agentId: string) => ['widgets', agentId] as const
+  },
   analytics: {
     overview: (key: string) => ['analytics', 'overview', key] as const,
     errorTrend: (key: string) => ['analytics', 'error-trends', key] as const,

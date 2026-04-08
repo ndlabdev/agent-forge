@@ -33,6 +33,7 @@ from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJob
 from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 from app.models.secret import Secret
+from app.models.agent_widget import AgentWidget
 
 __all__ = [
     "User",
@@ -76,4 +77,5 @@ __all__ = [
     "ABTestVariant",
     "ABTestRun",
     "Secret",
+    "AgentWidget",
 ]

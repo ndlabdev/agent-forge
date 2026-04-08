@@ -113,13 +113,36 @@ class _BodySizeLimitMiddleware(BaseHTTPMiddleware):
 
 
 class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    _WIDGET_PREFIXES = ("/api/v1/widget/embed/", "/api/v1/widget/embed.js")
+
     async def dispatch(self, request: Request, call_next) -> Response:
         response = await call_next(request)
-        response.headers["X-Frame-Options"] = "DENY"
+        path = request.url.path
+
+        is_widget_embed = any(path.startswith(p) for p in self._WIDGET_PREFIXES)
+        is_widget_api = path.startswith("/api/v1/widget/") and not is_widget_embed
+
+        if is_widget_embed:
+            # Allow iframe embedding from any origin for widget pages
+            response.headers["Content-Security-Policy"] = "frame-ancestors *"
+            # X-Frame-Options omitted intentionally — CSP frame-ancestors takes precedence
+        else:
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
+
+        if is_widget_api:
+            # Widget public API needs cross-origin access from embedded iframes.
+            # Domain-level authorization is enforced in widget_chat via allowed_domains.
+            origin = request.headers.get("origin", "")
+            if origin:
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+                response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+                response.headers["Vary"] = "Origin"
+
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'"
         settings = get_settings()
         if settings.APP_ENV == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

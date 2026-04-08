@@ -27,6 +27,7 @@ from app.schemas.analytics import (
 )
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
+from app.schemas.widget import WidgetOut, WidgetPublicConfig
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
@@ -226,6 +227,17 @@ class SecretResponse(SuccessResponse):
 
 class SecretListResponse(SuccessResponse):
     data: list[SecretOut]
+
+
+# ── Widgets ───────────────────────────────────────────────────
+
+
+class WidgetResponse(SuccessResponse):
+    data: WidgetOut | None
+
+
+class WidgetPublicConfigResponse(SuccessResponse):
+    data: WidgetPublicConfig
 
 
 # ── Billing ────────────────────────────────────────────────────

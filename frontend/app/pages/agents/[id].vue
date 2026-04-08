@@ -63,7 +63,8 @@ const allNavItems = [
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
   { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.', minTier: 'business' },
   { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
-  { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' }
+  { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
+  { label: 'Widget', value: 'widget', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' }
 ] as const
 
 const navItems = computed(() => allNavItems.filter((item) => {
@@ -309,6 +310,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentTeamTab
                     v-if="activeTab === 'team'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentWidgetTab
+                    v-if="activeTab === 'widget'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>
