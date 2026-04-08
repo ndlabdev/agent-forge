@@ -1,5 +1,6 @@
 import type { BadgeColor } from '~/types/ui'
 import type { PlatformKeyScope } from '~/types/platform-key'
+import type { BatchRun, BatchItemStatus } from '~/types/batch-run'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -802,3 +803,21 @@ export const UPLOAD_ALLOWED_TYPES = [
   'image/jpeg',
   'image/webp'
 ]
+
+// ── Batch Run ──────────────────────────────────────────────
+
+export const BATCH_STATUS_COLORS: Record<BatchRun['status'], BadgeColor> = {
+  pending: 'neutral',
+  running: 'info',
+  completed: 'success',
+  cancelled: 'neutral'
+}
+
+export const BATCH_ITEM_STATUS_COLORS: Record<BatchItemStatus, BadgeColor> = {
+  pending: 'neutral',
+  running: 'info',
+  success: 'success',
+  error: 'error',
+  timeout: 'warning',
+  cancelled: 'neutral'
+}

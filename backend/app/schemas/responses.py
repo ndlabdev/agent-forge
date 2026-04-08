@@ -28,6 +28,7 @@ from app.schemas.analytics import (
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
 from app.schemas.widget import WidgetOut, WidgetPublicConfig
+from app.schemas.batch_run import BatchRunOut, BatchRunDetailOut, BatchRunEstimate
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
@@ -238,6 +239,25 @@ class WidgetResponse(SuccessResponse):
 
 class WidgetPublicConfigResponse(SuccessResponse):
     data: WidgetPublicConfig
+
+
+# ── Batch Runs ────────────────────────────────────────────────
+
+
+class BatchRunResponse(SuccessResponse):
+    data: BatchRunOut
+
+
+class BatchRunDetailResponse(SuccessResponse):
+    data: BatchRunDetailOut
+
+
+class BatchRunListResponse(SuccessResponse):
+    data: list[BatchRunOut]
+
+
+class BatchRunEstimateResponse(SuccessResponse):
+    data: BatchRunEstimate
 
 
 # ── Billing ────────────────────────────────────────────────────

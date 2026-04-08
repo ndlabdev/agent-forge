@@ -34,6 +34,7 @@ from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJo
 from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget
+from app.models.batch_run import BatchRun, BatchRunItem
 
 __all__ = [
     "User",
@@ -78,4 +79,6 @@ __all__ = [
     "ABTestRun",
     "Secret",
     "AgentWidget",
+    "BatchRun",
+    "BatchRunItem",
 ]

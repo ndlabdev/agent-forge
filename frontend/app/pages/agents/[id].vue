@@ -64,7 +64,8 @@ const allNavItems = [
   { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.', minTier: 'business' },
   { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
-  { label: 'Widget', value: 'widget', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' }
+  { label: 'Widget', value: 'widget', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
+  { label: 'Batch', value: 'batch', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' }
 ] as const
 
 const navItems = computed(() => allNavItems.filter((item) => {
@@ -317,6 +318,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentWidgetTab
                     v-if="activeTab === 'widget'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentBatchTab
+                    v-if="activeTab === 'batch'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

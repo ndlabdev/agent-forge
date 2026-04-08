@@ -2353,3 +2353,114 @@ async def _run_ab_test(test_id: str) -> None:
             "ab_test_done test=%s status=%s variants=%d tasks=%d completed=%d errors=%d",
             test_id, test.status, len(variants), test.task_count, completed, total_errors,
         )
+
+
+# ── Batch Run Processing ─────────────────────────────────────
+
+
+@celery_app.task(
+    name="app.workers.tasks.process_batch",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_kwargs={"max_retries": 1},
+)
+def process_batch_task(self, batch_id: str) -> None:
+    """Process batch items sequentially, checking for cancellation periodically."""
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("process_batch").time():
+        asyncio.run(_process_batch(batch_id))
+
+
+async def _process_batch(batch_id: str) -> None:
+    from app.models.batch_run import BatchRun, BatchRunItem, BatchRunStatus
+    from app.models.run import Run, RunStatus as RS
+    async with _get_session_factory()() as db:
+        result = await db.execute(select(BatchRun).where(BatchRun.id == batch_id))
+        batch = result.scalar_one_or_none()
+        if not batch:
+            return
+
+        await db.execute(
+            update(BatchRun).where(BatchRun.id == batch_id)
+            .values(status=BatchRunStatus.RUNNING)
+        )
+        await db.commit()
+
+        items_result = await db.execute(
+            select(BatchRunItem)
+            .where(BatchRunItem.batch_id == batch_id, BatchRunItem.status == "pending")
+            .order_by(BatchRunItem.position)
+        )
+        items = items_result.scalars().all()
+
+        for i, item in enumerate(items):
+            # Check cancellation every 10 items (not every item)
+            if i % 10 == 0:
+                cancel_check = await db.execute(
+                    select(BatchRun.status).where(BatchRun.id == batch_id)
+                )
+                if cancel_check.scalar() == BatchRunStatus.CANCELLED:
+                    break
+
+            try:
+                run = Run(
+                    agent_id=batch.agent_id,
+                    user_id=batch.user_id,
+                    task=item.task,
+                    status=RS.PENDING,
+                )
+                db.add(run)
+                await db.flush()
+
+                item.run_id = run.id
+                item.status = "running"
+                await db.commit()
+
+                run_agent_task.delay(run.id)
+
+                # Poll for completion (2s interval, 3 min max)
+                for _ in range(90):
+                    await asyncio.sleep(2)
+                    await db.refresh(run)
+                    if run.status in RS.TERMINAL:
+                        break
+
+                if run.status == RS.SUCCESS:
+                    item.status = "success"
+                    await db.execute(
+                        update(BatchRun).where(BatchRun.id == batch_id)
+                        .values(completed_count=BatchRun.completed_count + 1)
+                    )
+                else:
+                    item.status = "error" if run.status == RS.ERROR else "timeout"
+                    item.error = run.error_message[:500] if run.error_message else "Run did not complete"
+                    await db.execute(
+                        update(BatchRun).where(BatchRun.id == batch_id)
+                        .values(failed_count=BatchRun.failed_count + 1)
+                    )
+
+                await db.commit()
+
+            except Exception as e:
+                item.status = "error"
+                item.error = "Internal processing error"
+                await db.execute(
+                    update(BatchRun).where(BatchRun.id == batch_id)
+                    .values(failed_count=BatchRun.failed_count + 1)
+                )
+                await db.commit()
+                logger.warning("batch_item_error batch=%s item=%s", batch_id, item.id, exc_info=True)
+
+        # Finalize
+        final_check = await db.execute(
+            select(BatchRun.status).where(BatchRun.id == batch_id)
+        )
+        final_status = final_check.scalar()
+        new_status = final_status if final_status == BatchRunStatus.CANCELLED else BatchRunStatus.COMPLETED
+
+        await db.execute(
+            update(BatchRun).where(BatchRun.id == batch_id)
+            .values(status=new_status, completed_at=datetime.now(timezone.utc))
+        )
+        await db.commit()
+        logger.info("batch_done batch=%s status=%s", batch_id, new_status)

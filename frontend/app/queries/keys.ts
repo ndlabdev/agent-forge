@@ -28,6 +28,11 @@ export const queryKeys = {
   widgets: {
     byAgent: (agentId: string) => ['widgets', agentId] as const
   },
+  batchRuns: {
+    byAgent: (agentId: string) => ['batch-runs', 'agent', agentId] as const,
+    detail: (batchId: string) => ['batch-runs', batchId] as const,
+    export: (batchId: string) => ['batch-runs', batchId, 'export'] as const
+  },
   analytics: {
     overview: (key: string) => ['analytics', 'overview', key] as const,
     errorTrend: (key: string) => ['analytics', 'error-trends', key] as const,
