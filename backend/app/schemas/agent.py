@@ -3,6 +3,10 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.schemas.approval import ApprovalConfigUpdate
+
+from app.schemas.approval import ApprovalConfigUpdate
+
 
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
@@ -41,6 +45,7 @@ class AgentUpdate(BaseModel):
     max_steps: int | None = Field(default=None, ge=1, le=50)
     max_budget: float | None = Field(default=None, ge=0.01, le=10.0)
     is_public: bool | None = None
+    approval_config: ApprovalConfigUpdate | None = None
 
 
 class AgentOut(BaseModel):
@@ -51,6 +56,7 @@ class AgentOut(BaseModel):
     system_prompt: str
     model_preference: str
     tools: list[str]
+    approval_config: ApprovalConfigUpdate | None = None
     max_steps: int
     max_budget: float
     is_public: bool

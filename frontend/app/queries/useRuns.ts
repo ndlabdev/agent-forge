@@ -146,6 +146,20 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+export function useRerunMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (runId: string) =>
+      api<ApiResponse<RunOut>>(`/runs/${runId}/rerun`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
+    }
+  })
+}
+
 export function useStartSandboxMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()

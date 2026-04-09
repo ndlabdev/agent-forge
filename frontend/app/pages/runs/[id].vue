@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRunQuery, useExportRun } from '~/queries/useRuns'
+import { useRunQuery, useExportRun, useRerunMutation } from '~/queries/useRuns'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -28,6 +28,21 @@ const generatedFiles = computed(() =>
 const { exportRun } = useExportRun()
 const toast = useToast()
 const exporting = ref(false)
+
+const canRerun = computed(() =>
+  run.value && (run.value.status === 'error' || run.value.status === 'timeout')
+)
+const rerunMutation = useRerunMutation()
+
+async function onRerun() {
+  try {
+    const result = await rerunMutation.mutateAsync(runId)
+    toast.add({ title: 'Run restarted', color: 'success' })
+    navigateTo(`/runs/${result.data.id}`)
+  } catch (err: unknown) {
+    toast.add({ title: 'Re-run failed', description: getErrorMessage(err), color: 'error' })
+  }
+}
 
 async function onExport(format: 'markdown' | 'json') {
   exporting.value = true
@@ -58,6 +73,17 @@ const exportItems = [
         </template>
         <template #right>
           <div class="flex items-center gap-2">
+            <UButton
+              v-if="canRerun"
+              icon="i-lucide-refresh-cw"
+              color="primary"
+              variant="outline"
+              size="sm"
+              :loading="rerunMutation.isPending.value"
+              @click="onRerun"
+            >
+              Re-run
+            </UButton>
             <UDropdownMenu
               v-if="canExport"
               :items="exportItems"

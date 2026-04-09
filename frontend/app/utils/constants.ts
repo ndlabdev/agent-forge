@@ -61,25 +61,29 @@ export const HTTP_METHOD_OPTIONS = [
 export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   success: 'Completed',
   error: 'Failed',
-  timeout: 'Timed out'
+  timeout: 'Timed out',
+  approval_needed: 'Approval'
 }
 
 export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   success: 'success',
   error: 'error',
-  timeout: 'warning'
+  timeout: 'warning',
+  approval_needed: 'warning'
 }
 
 export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
   success: 'i-lucide-circle-check',
   error: 'i-lucide-circle-x',
-  timeout: 'i-lucide-clock'
+  timeout: 'i-lucide-clock',
+  approval_needed: 'i-lucide-shield-alert'
 }
 
 export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
   success: 'text-emerald-500 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30',
   error: 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
-  timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30'
+  timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30',
+  approval_needed: 'text-orange-500 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30'
 }
 
 // ── Run Status ──────────────────────────────────────────────

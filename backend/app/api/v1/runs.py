@@ -216,6 +216,41 @@ async def create_run_with_files(
     return _run_response(run)
 
 
+@runs_router.post("/{run_id}/rerun", status_code=status.HTTP_201_CREATED, summary="Re-run a failed/timed out run", response_model=RunResponse)
+async def rerun(
+    run_id: str,
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    result = await db.execute(
+        select(Run).where(and_(Run.id == run_id, Run.user_id == current_user.id))
+    )
+    original = result.scalar_one_or_none()
+    if not original:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+
+    if original.status not in (RunStatus.ERROR, RunStatus.TIMEOUT):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "RUN_NOT_FAILED", "message": "Only failed or timed out runs can be re-run"},
+        )
+
+    # Copy upload attachments — files remain at original storage_path ({user_id}/{original_run_id}/...).
+    # Safe because run files are only deleted via explicit delete_run_files, not on TTL.
+    upload_attachments = [a for a in (original.attachments or []) if a.get("source") == "upload"]
+
+    run = await _preflight_and_create_run(
+        original.agent_id, original.task, current_user, db,
+        attachments=upload_attachments or None,
+    )
+    logger.info("rerun user=%s original=%s new=%s", current_user.id, run_id, run.id)
+    return _run_response(run)
+
+
 # ── Sandbox / Playground ─────────────────────────────────────
 
 # Tools excluded from sandbox (side effects)

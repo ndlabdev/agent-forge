@@ -53,11 +53,6 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/analytics',
   onSelect: () => { open.value = false }
 }, {
-  label: 'Approvals',
-  icon: 'i-lucide-shield-check',
-  to: '/approvals',
-  onSelect: () => { open.value = false }
-}, {
   label: 'Alerts',
   icon: 'i-lucide-shield-alert',
   to: '/alerts',

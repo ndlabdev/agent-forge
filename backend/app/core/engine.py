@@ -359,7 +359,7 @@ class AgentEngine:
                             approval_result = await self._wait_for_approval(
                                 run=run, agent=agent, db=db,
                                 step=step_num, tool_name=tc.name, tool_input=tc.input,
-                                timeout=approval_timeout, emit=_emit,
+                                timeout=approval_timeout, emit_fn=_emit,
                             )
                             if approval_result == ApprovalStatus.APPROVED:
                                 result = await tool.execute(**tc.input)

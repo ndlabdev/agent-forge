@@ -11,6 +11,7 @@ function iconFor(event: RunEvent['event']): string {
     case 'step_start': return 'i-lucide-cpu'
     case 'tool_call': return 'i-lucide-wrench'
     case 'tool_result': return 'i-lucide-check-circle-2'
+    case 'approval_needed': return 'i-lucide-shield-alert'
     case 'done': return 'i-lucide-flag'
     default: return 'i-lucide-dot'
   }
@@ -22,6 +23,7 @@ function colorFor(ev: RunEvent): string {
     case 'step_start': return 'bg-indigo-500'
     case 'tool_call': return 'bg-amber-500'
     case 'tool_result': return ev.data.ok ? 'bg-green-500' : 'bg-red-500'
+    case 'approval_needed': return 'bg-orange-500'
     case 'done': return ev.data.status === 'success' ? 'bg-green-500' : 'bg-red-500'
     default: return 'bg-gray-400'
   }
@@ -33,6 +35,7 @@ function iconColorFor(ev: RunEvent): string {
     case 'step_start': return 'text-indigo-500'
     case 'tool_call': return 'text-amber-500'
     case 'tool_result': return ev.data.ok ? 'text-green-500' : 'text-red-500'
+    case 'approval_needed': return 'text-orange-500'
     case 'done': return ev.data.status === 'success' ? 'text-green-500' : 'text-red-500'
     default: return 'text-muted'
   }
@@ -44,6 +47,7 @@ function labelFor(ev: RunEvent): string {
     case 'step_start': return `Step ${ev.data.step}`
     case 'tool_call': return `Calling ${ev.data.tool}`
     case 'tool_result': return `${ev.data.tool} → ${ev.data.ok ? 'OK' : 'Failed'}`
+    case 'approval_needed': return `Waiting approval: ${ev.data.tool}`
     case 'done': return `Done — ${ev.data.status}`
     default: return ev.event
   }
