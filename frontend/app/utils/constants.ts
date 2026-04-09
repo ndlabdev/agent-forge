@@ -2,6 +2,7 @@ import type { BadgeColor } from '~/types/ui'
 import type { PlatformKeyScope } from '~/types/platform-key'
 import type { BatchRun, BatchItemStatus } from '~/types/batch-run'
 import type { ApprovalStatus } from '~/types/approval'
+import type { OrgRole } from '~/types/role'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -843,3 +844,21 @@ export const APPROVAL_TIMEOUT_OPTIONS = [
   { value: 1800, label: '30 minutes' },
   { value: 3600, label: '1 hour' }
 ]
+
+// ── Roles ──────────────────────────────────────────────────
+
+export const ROLE_LABELS: Record<OrgRole, string> = {
+  owner: 'Owner',
+  admin: 'Admin',
+  editor: 'Editor',
+  viewer: 'Viewer'
+}
+
+export const ASSIGNABLE_ROLES: OrgRole[] = ['admin', 'editor', 'viewer']
+
+export const ROLE_BADGE_COLORS: Record<OrgRole, BadgeColor> = {
+  owner: 'primary',
+  admin: 'info',
+  editor: 'success',
+  viewer: 'neutral'
+}

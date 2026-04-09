@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { OrgMemberOut } from '~/types/org'
+import type { OrgRole } from '~/types/role'
+import { ASSIGNABLE_ROLES, ROLE_LABELS, ROLE_BADGE_COLORS } from '~/utils/constants'
 
 defineProps<{
   members: OrgMemberOut[]
@@ -10,6 +12,7 @@ defineProps<{
 
 defineEmits<{
   remove: [userId: string]
+  changeRole: [userId: string, role: OrgRole]
 }>()
 
 function getInitials(member: OrgMemberOut) {
@@ -34,6 +37,8 @@ function formatJoined(date: string | null) {
   if (!date) return 'Pending'
   return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
+
+const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r] }))
 </script>
 
 <template>
@@ -119,9 +124,18 @@ function formatJoined(date: string | null) {
         {{ formatJoined(member.joined_at) }}
       </span>
 
-      <!-- Role badge -->
+      <!-- Role: dropdown for owner viewing non-owners, badge for everyone else -->
+      <USelect
+        v-if="isOwner && member.role !== 'owner' && member.user_id !== currentUserId"
+        :model-value="member.role"
+        :items="roleOptions"
+        size="xs"
+        class="w-24 shrink-0"
+        @update:model-value="$emit('changeRole', member.user_id, $event as OrgRole)"
+      />
       <UBadge
-        :color="member.role === 'owner' ? 'primary' : 'neutral'"
+        v-else
+        :color="ROLE_BADGE_COLORS[member.role]"
         variant="subtle"
         size="xs"
         class="shrink-0 capitalize"
@@ -136,7 +150,7 @@ function formatJoined(date: string | null) {
         color="error"
         variant="ghost"
         size="xs"
-        class="shrink-0 opacity-0 group-hover:opacity-100 sm:opacity-100"
+        class="shrink-0"
         @click="$emit('remove', member.user_id)"
       />
       <div

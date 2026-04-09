@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useUserQuery } from '~/queries/useUser'
+import type { OrgRole } from '~/types/role'
 import {
   useCurrentOrgQuery,
   useMyOrgsQuery,
@@ -7,6 +8,7 @@ import {
   useOrgInvitationsQuery,
   useRemoveMemberMutation
 } from '~/queries/useOrg'
+import { useChangeRoleMutation } from '~/queries/useRoles'
 import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
@@ -32,6 +34,7 @@ const members = computed(() => membersData.value?.data ?? [])
 const invitations = computed(() => invitationsData.value?.data ?? [])
 
 const { mutateAsync: removeMember } = useRemoveMemberMutation()
+const changeRoleMutation = useChangeRoleMutation()
 
 async function onRemoveMember(userId: string) {
   try {
@@ -39,6 +42,15 @@ async function onRemoveMember(userId: string) {
     toast.add({ title: 'Member removed', color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Failed to remove member', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+async function onChangeRole(userId: string, role: OrgRole) {
+  try {
+    await changeRoleMutation.mutateAsync({ userId, role })
+    toast.add({ title: 'Role updated', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to change role', description: getErrorMessage(err), color: 'error' })
   }
 }
 
@@ -128,6 +140,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
                 :current-user-id="currentUserId"
                 :is-owner="isOwner"
                 @remove="onRemoveMember"
+                @change-role="onChangeRole"
               />
             </div>
 

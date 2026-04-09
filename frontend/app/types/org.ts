@@ -1,3 +1,5 @@
+import type { OrgRole } from '~/types/role'
+
 export interface OrgOut {
   id: string
   name: string
@@ -14,7 +16,7 @@ export interface OrgMemberOut {
   user_id: string
   email: string
   name: string | null
-  role: string
+  role: OrgRole
   joined_at: string | null
 }
 

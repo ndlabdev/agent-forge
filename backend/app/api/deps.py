@@ -201,6 +201,34 @@ async def require_org_owner(
     return current_user, member, org
 
 
+def require_org_permission(permission: str):
+    """Factory for a dependency that checks if the user has a specific org permission.
+
+    Usage: `Depends(require_org_permission("agents.edit"))`
+    """
+    from app.core.permissions import has_permission
+
+    async def _check(
+        current_user: User = Depends(get_current_user),
+        db: AsyncSession = Depends(get_db),
+    ) -> tuple[User, OrgMember, Organization]:
+        org_data = await get_active_org(current_user, db)
+        if not org_data:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
+            )
+        member, org = org_data
+        if not has_permission(member.role, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "PERMISSION_DENIED", "message": f"Missing permission: {permission}"},
+            )
+        return current_user, member, org
+
+    return _check
+
+
 # ── Dual Auth: JWT + Platform API Key ────────────────────────
 
 

@@ -1,3 +1,4 @@
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -5,8 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, select, update
 
-from app.api.deps import get_active_org, get_current_user, require_org_owner
+from app.api.deps import get_active_org, get_current_user, require_org_owner, require_org_permission
 from app.core.database import get_db
+from app.core.permissions import ROLE_PERMISSIONS, ALL_PERMISSIONS, can_manage_role
 from app.utils.activity import record_activity
 from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit, org_create_rate_limit
 from app.models.agent import Agent
@@ -608,3 +610,83 @@ async def list_agent_assignments(
         })
 
     return {"status": "success", "data": data}
+
+
+# ── Role Management ───────────────────────────────────────────
+
+from app.schemas.role import RoleAssign, RoleInfo
+
+logger = logging.getLogger(__name__)
+
+
+@router.get("/roles", summary="List available roles and permissions")
+async def list_roles(
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    roles = [
+        RoleInfo(
+            name=role,
+            permissions=sorted(ROLE_PERMISSIONS.get(role, frozenset())),
+        ).model_dump()
+        for role in ["owner", "admin", "editor", "viewer"]
+    ]
+    return {
+        "status": "success",
+        "data": {
+            "roles": roles,
+            "all_permissions": sorted(ALL_PERMISSIONS),
+        },
+    }
+
+
+@router.patch("/members/{user_id}/role", summary="Change a member's role")
+async def change_member_role(
+    user_id: str,
+    body: RoleAssign,
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    current_user, actor_member, org = owner_data
+
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "CANNOT_CHANGE_OWN_ROLE", "message": "Owner cannot change their own role"},
+        )
+
+    result = await db.execute(
+        select(OrgMember).where(and_(OrgMember.org_id == org.id, OrgMember.user_id == user_id))
+    )
+    member = result.scalar_one_or_none()
+    if not member:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "MEMBER_NOT_FOUND", "message": "Member not found"},
+        )
+
+    if not can_manage_role(actor_member.role, member.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "INSUFFICIENT_ROLE", "message": "You cannot manage this member's role"},
+        )
+
+    old_role = member.role
+    member.role = body.role
+
+    target_user = await db.get(User, user_id)
+    target_name = (target_user.name or target_user.email) if target_user else "Unknown"
+
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id,
+        event_type="member.role_changed", target_type="member",
+        target_id=user_id, target_name=target_name,
+        summary=f"changed {target_name}'s role from {old_role} to {body.role}",
+    )
+    await db.commit()
+
+    logger.info("role_changed org=%s user=%s old=%s new=%s by=%s", org.id, user_id, old_role, body.role, current_user.id)
+
+    return {
+        "status": "success",
+        "data": {"user_id": user_id, "role": body.role},
+    }
