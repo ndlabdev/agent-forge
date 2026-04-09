@@ -166,6 +166,36 @@ function onSubmit() {
     emit('submit', createData)
   }
 }
+
+// Secret picker
+const showSecretPicker = ref(false)
+const secretTargetField = ref<string>('')
+
+function openSecretPicker(field: string) {
+  secretTargetField.value = field
+  showSecretPicker.value = true
+}
+
+function insertSecret(name: string) {
+  const placeholder = `{{${name}}}`
+  const field = secretTargetField.value as keyof typeof form
+  if (field && typeof form[field] === 'string') {
+    (form as Record<string, unknown>)[field] = form[field] + placeholder
+  }
+}
+
+// Detect referenced secrets across all template fields
+const referencedSecrets = computed(() => {
+  const re = /\{\{([A-Z_][A-Z0-9_]*)\}\}/g
+  const names = new Set<string>()
+  for (const val of [form.url_template, form.headers_json, form.body_json, form.query_params_json]) {
+    if (!val) continue
+    for (const match of val.matchAll(re)) {
+      names.add(match[1])
+    }
+  }
+  return [...names]
+})
 </script>
 
 <template>
@@ -247,53 +277,114 @@ function onSubmit() {
           name="url_template"
           required
           class="col-span-2"
-          description="Use {{param}} for dynamic values, e.g. https://api.example.com/users/{{user_id}}"
         >
-          <UInput
-            v-model="form.url_template"
-            placeholder="https://api.example.com/endpoint"
-            class="w-full"
-          />
+          <div class="flex gap-1.5">
+            <UInput
+              v-model="form.url_template"
+              placeholder="https://api.example.com/endpoint/{{id}}"
+              class="w-full flex-1"
+            />
+            <UButton
+              icon="i-lucide-lock-keyhole"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              title="Insert secret"
+              @click="openSecretPicker('url_template')"
+            />
+          </div>
         </UFormField>
+      </div>
+
+      <!-- Referenced secrets banner -->
+      <div
+        v-if="referencedSecrets.length"
+        class="rounded-lg bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-800 px-3 py-2 flex items-center gap-2 flex-wrap"
+      >
+        <UIcon
+          name="i-lucide-lock-keyhole"
+          class="size-3.5 text-violet-500 shrink-0"
+        />
+        <span class="text-xs text-violet-700 dark:text-violet-300">Secrets used:</span>
+        <UBadge
+          v-for="name in referencedSecrets"
+          :key="name"
+          color="secondary"
+          variant="subtle"
+          size="xs"
+          class="font-mono"
+        >
+          {{ name }}
+        </UBadge>
       </div>
 
       <UFormField
         label="Headers (JSON)"
         name="headers_json"
-        description="Static headers sent with every request. Use {{param}} for dynamic values."
       >
-        <UTextarea
-          v-model="form.headers_json"
-          :rows="3"
-          class="w-full text-xs"
-          placeholder="{&quot;Content-Type&quot;: &quot;application/json&quot;}"
-        />
+        <div class="flex gap-1.5">
+          <UTextarea
+            v-model="form.headers_json"
+            :rows="3"
+            class="w-full text-xs flex-1"
+            placeholder="{&quot;Authorization&quot;: &quot;Bearer {{API_TOKEN}}&quot;}"
+          />
+          <UButton
+            icon="i-lucide-lock-keyhole"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="self-start mt-1"
+            title="Insert secret"
+            @click="openSecretPicker('headers_json')"
+          />
+        </div>
       </UFormField>
 
       <UFormField
         label="Body Template (JSON)"
         name="body_json"
-        description="Request body for POST/PUT/PATCH. Use {{param}} for dynamic values."
       >
-        <UTextarea
-          v-model="form.body_json"
-          :rows="3"
-          class="w-full text-xs"
-          placeholder="{&quot;query&quot;: &quot;{{search_term}}&quot;}"
-        />
+        <div class="flex gap-1.5">
+          <UTextarea
+            v-model="form.body_json"
+            :rows="3"
+            class="w-full text-xs flex-1"
+            placeholder="{&quot;query&quot;: &quot;{{search_term}}&quot;}"
+          />
+          <UButton
+            icon="i-lucide-lock-keyhole"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="self-start mt-1"
+            title="Insert secret"
+            @click="openSecretPicker('body_json')"
+          />
+        </div>
       </UFormField>
 
       <UFormField
         label="Query Parameters (JSON)"
         name="query_params_json"
-        description="URL query parameters. Use {{param}} for dynamic values."
       >
-        <UTextarea
-          v-model="form.query_params_json"
-          :rows="2"
-          class="w-full text-xs"
-          placeholder="{&quot;page&quot;: &quot;{{page}}&quot;, &quot;limit&quot;: &quot;10&quot;}"
-        />
+        <div class="flex gap-1.5">
+          <UTextarea
+            v-model="form.query_params_json"
+            :rows="2"
+            class="w-full text-xs flex-1"
+            placeholder="{&quot;page&quot;: &quot;{{page}}&quot;, &quot;limit&quot;: &quot;10&quot;}"
+          />
+          <UButton
+            icon="i-lucide-lock-keyhole"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="self-start mt-1"
+            title="Insert secret"
+            @click="openSecretPicker('query_params_json')"
+          />
+        </div>
       </UFormField>
 
       <UFormField
@@ -490,5 +581,12 @@ function onSubmit() {
         {{ isEdit ? 'Save Changes' : 'Create Tool' }}
       </UButton>
     </div>
+    <!-- Secret Picker Modal -->
+    <CustomToolSecretPicker
+      :open="showSecretPicker"
+      :target-field="secretTargetField"
+      @close="showSecretPicker = false"
+      @select="insertSecret"
+    />
   </UForm>
 </template>

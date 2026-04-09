@@ -116,9 +116,56 @@ class CustomToolExecutor(Tool):
             timeout_seconds=model.timeout_seconds,
         )
 
+    async def _resolve_secrets(self) -> dict[str, str]:
+        """Fetch and decrypt secrets for {{SECRET_NAME}} resolution."""
+        if not self._user_id:
+            return {}
+
+        # Collect all secret names from templates
+        templates = [self._url_template]
+        for d in (self._headers_template, self._body_template, self._query_params_template):
+            if d:
+                for v in d.values():
+                    if isinstance(v, str):
+                        templates.append(v)
+
+        names = set()
+        for t in templates:
+            names.update(_PLACEHOLDER_RE.findall(t))
+        if not names:
+            return {}
+
+        from app.core.database import AsyncSessionFactory
+        from app.models.secret import Secret
+        from app.utils.crypto import decrypt_api_key
+        from sqlalchemy import select, or_
+
+        secrets: dict[str, str] = {}
+        async with AsyncSessionFactory() as db:
+            result = await db.execute(
+                select(Secret).where(
+                    Secret.name.in_(names),
+                    Secret.is_active.is_(True),
+                    or_(
+                        Secret.user_id == self._user_id,
+                        Secret.org_id.isnot(None),
+                    ),
+                )
+            )
+            for secret in result.scalars():
+                try:
+                    secrets[secret.name] = decrypt_api_key(secret.encrypted_value)
+                except Exception:
+                    pass
+        return secrets
+
     async def _run(self, **kwargs: Any) -> str:
+        # Resolve secrets first — {{SECRET_NAME}} replaced with decrypted values
+        secret_values = await self._resolve_secrets()
+        merged_params = {**secret_values, **kwargs}  # User params override secrets
+
         # Resolve URL placeholders (URL-encode values to prevent injection)
-        url = _resolve_placeholders(self._url_template, kwargs, url_encode=True)
+        url = _resolve_placeholders(self._url_template, merged_params, url_encode=True)
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
@@ -127,7 +174,7 @@ class CustomToolExecutor(Tool):
         # Resolve headers
         req_headers: dict[str, str] = {}
         if self._headers_template:
-            req_headers = _resolve_dict_placeholders(self._headers_template, kwargs)
+            req_headers = _resolve_dict_placeholders(self._headers_template, merged_params)
         # Filter blocked headers
         req_headers = {
             k: v for k, v in req_headers.items()
@@ -140,12 +187,12 @@ class CustomToolExecutor(Tool):
         # Resolve query params
         req_params: dict[str, str] | None = None
         if self._query_params_template:
-            req_params = _resolve_dict_placeholders(self._query_params_template, kwargs)
+            req_params = _resolve_dict_placeholders(self._query_params_template, merged_params)
 
         # Resolve body
         req_body: dict | None = None
         if self._body_template and self._http_method in {"POST", "PUT", "PATCH"}:
-            req_body = _resolve_dict_placeholders(self._body_template, kwargs)
+            req_body = _resolve_dict_placeholders(self._body_template, merged_params)
 
         # Execute HTTP request with SSRF-safe redirects
         current_url = url
