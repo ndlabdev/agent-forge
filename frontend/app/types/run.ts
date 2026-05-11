@@ -13,6 +13,13 @@ export interface MemoryUsed {
   distance: number
 }
 
+export interface DebugTrace {
+  system_prompt: string | null
+  messages_count: number
+  last_user_message: string | null
+  raw_response_text: string | null
+}
+
 export interface ExecutionStep {
   step: number
   model: string
@@ -25,6 +32,7 @@ export interface ExecutionStep {
   output: string
   tool_calls: ToolCall[]
   memories_used?: MemoryUsed[]
+  debug?: DebugTrace
 }
 
 export interface RunAttachment {

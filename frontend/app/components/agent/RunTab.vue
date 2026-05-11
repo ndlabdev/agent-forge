@@ -11,6 +11,7 @@ const startRun = useStartRunMutation(props.agentId)
 const { data: credits } = useCreditsQuery()
 const task = ref('')
 const files = ref<File[]>([])
+const debugMode = ref(false)
 
 const hasCredits = computed(() => credits.value > 0)
 const canRun = computed(() => task.value.trim().length > 0 && hasCredits.value)
@@ -20,7 +21,8 @@ async function onRun() {
   try {
     const res = await startRun.mutateAsync({
       task: task.value.trim(),
-      files: files.value.length > 0 ? files.value : undefined
+      files: files.value.length > 0 ? files.value : undefined,
+      debug: debugMode.value
     })
     task.value = ''
     files.value = []
@@ -74,14 +76,29 @@ function onKeydown(e: KeyboardEvent) {
   />
 
   <div class="flex items-center justify-between mt-4">
-    <UButton
-      icon="i-lucide-play"
-      :loading="startRun.isPending.value"
-      :disabled="!canRun"
-      @click="onRun"
-    >
-      Run Agent
-    </UButton>
+    <div class="flex items-center gap-4">
+      <UButton
+        icon="i-lucide-play"
+        :loading="startRun.isPending.value"
+        :disabled="!canRun"
+        @click="onRun"
+      >
+        Run Agent
+      </UButton>
+      <label class="flex items-center gap-2 cursor-pointer">
+        <USwitch
+          v-model="debugMode"
+          size="xs"
+        />
+        <span class="text-xs text-muted flex items-center gap-1">
+          <UIcon
+            name="i-lucide-bug"
+            class="size-3"
+          />
+          Debug
+        </span>
+      </label>
+    </div>
     <kbd class="hidden sm:inline text-xs text-muted">
       ⌘ Enter
     </kbd>

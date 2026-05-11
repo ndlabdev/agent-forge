@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 class RunCreate(BaseModel):
     task: str = Field(min_length=1, max_length=10000)
+    debug: bool = False
 
     @field_validator("task")
     @classmethod
@@ -72,6 +73,7 @@ class RunOut(BaseModel):
     timeout_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    debug_mode: bool = False
     attachments: list[RunAttachment] | None = None
     rating: int | None = None
     schedule_id: str | None = None

@@ -58,6 +58,7 @@ async def _preflight_and_create_run(
     db: AsyncSession,
     attachments: list[dict] | None = None,
     run_id: str | None = None,
+    debug: bool = False,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row."""
     agent = await get_owned_agent(agent_id, current_user.id, db)
@@ -123,6 +124,7 @@ async def _preflight_and_create_run(
         task=task,
         status=RunStatus.PENDING,
         attachments=attachments,
+        debug_mode=debug,
     )
     if run_id:
         run_kwargs["id"] = run_id
@@ -153,7 +155,7 @@ async def create_run(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
-    run = await _preflight_and_create_run(agent_id, body.task, current_user, db)
+    run = await _preflight_and_create_run(agent_id, body.task, current_user, db, debug=body.debug)
     return _run_response(run)
 
 
@@ -161,6 +163,7 @@ async def create_run(
 async def create_run_with_files(
     agent_id: str,
     task: str = Form(..., min_length=1, max_length=10000),
+    debug: bool = Form(False),
     files: list[UploadFile] = File(...),
     current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
@@ -205,7 +208,7 @@ async def create_run_with_files(
     try:
         run = await _preflight_and_create_run(
             agent_id, task, current_user, db,
-            attachments=attachment_list, run_id=run_id,
+            attachments=attachment_list, run_id=run_id, debug=debug,
         )
     except Exception:
         # Clean up orphaned files if run creation fails (e.g. insufficient credits)
@@ -214,6 +217,60 @@ async def create_run_with_files(
         raise
 
     return _run_response(run)
+
+
+@runs_router.get("/{run_id}/trace", summary="Get debug trace for a run")
+async def get_run_trace(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    result = await db.execute(
+        select(Run).where(and_(Run.id == run_id, Run.user_id == current_user.id))
+    )
+    run = result.scalar_one_or_none()
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+
+    if not run.debug_mode:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NOT_DEBUG_RUN", "message": "This run was not created with debug mode enabled"},
+        )
+
+    # Extract debug data from steps
+    trace = []
+    for step in (run.steps or []):
+        trace_entry: dict = {
+            "step": step.get("step"),
+            "model": step.get("model"),
+            "latency_ms": step.get("latency_ms"),
+            "input_tokens": step.get("input_tokens"),
+            "output_tokens": step.get("output_tokens"),
+            "cost": step.get("cost"),
+            "stop_reason": step.get("stop_reason"),
+            "output": step.get("output"),
+            "tool_calls": step.get("tool_calls", []),
+        }
+        if step.get("debug"):
+            trace_entry["debug"] = step["debug"]
+        trace.append(trace_entry)
+
+    return {
+        "status": "success",
+        "data": {
+            "run_id": run.id,
+            "debug_mode": run.debug_mode,
+            "status": run.status,
+            "total_tokens": run.total_tokens,
+            "total_cost": float(run.total_cost),
+            "duration_ms": run.duration_ms,
+            "steps": trace,
+        },
+    }
 
 
 @runs_router.post("/{run_id}/rerun", status_code=status.HTTP_201_CREATED, summary="Re-run a failed/timed out run", response_model=RunResponse)

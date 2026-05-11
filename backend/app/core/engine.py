@@ -323,6 +323,18 @@ class AgentEngine:
                     "tool_calls": [],
                 }
 
+                # Debug mode: capture full prompt/response for tracing
+                if run.debug_mode:
+                    step_record["debug"] = {
+                        "system_prompt": effective_system[:5000] if step_num == 1 else None,
+                        "messages_count": len(messages),
+                        "last_user_message": next(
+                            (m.get("content", "")[:2000] for m in reversed(messages) if m.get("role") == "user"),
+                            None,
+                        ),
+                        "raw_response_text": (response.text or "")[:5000],
+                    }
+
                 # Attach memories used to the first step
                 if step_num == 1 and memories:
                     step_record["memories_used"] = [
@@ -381,13 +393,16 @@ class AgentEngine:
 
                         await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
-                        step_record["tool_calls"].append({
+                        tool_record: dict[str, Any] = {
                             "id": tc.id,
                             "name": tc.name,
                             "input": _sanitize_tool_input(tc.input),
                             "result": result_content,
                             "is_error": is_error,
-                        })
+                        }
+                        if run.debug_mode:
+                            tool_record["full_result"] = result_content
+                        step_record["tool_calls"].append(tool_record)
 
                         tool_results_data.append({
                             "id": tc.id,

@@ -114,10 +114,11 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   const config = useRuntimeConfig()
 
   return useMutation({
-    mutationFn: async ({ task, files }: { task: string, files?: File[] }) => {
+    mutationFn: async ({ task, files, debug }: { task: string, files?: File[], debug?: boolean }) => {
       if (files?.length) {
         const formData = new FormData()
         formData.append('task', task)
+        if (debug) formData.append('debug', 'true')
         for (const f of files) {
           formData.append('files', f)
         }
@@ -136,7 +137,7 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
 
       return api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
         method: 'POST',
-        body: { task }
+        body: { task, debug: debug ?? false }
       })
     },
     onSuccess: () => {

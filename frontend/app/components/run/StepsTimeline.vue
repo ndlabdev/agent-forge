@@ -192,6 +192,62 @@ function toolLabel(name: string): string {
           </div>
         </div>
 
+        <!-- Debug trace (only for debug runs) -->
+        <div
+          v-if="step.debug"
+          class="rounded-lg border border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-950/20 p-3 space-y-2"
+        >
+          <div class="flex items-center gap-1.5">
+            <UIcon
+              name="i-lucide-bug"
+              class="w-3.5 h-3.5 text-orange-500"
+            />
+            <span class="text-xs font-semibold text-orange-700 dark:text-orange-400">
+              Debug Trace
+            </span>
+          </div>
+
+          <div
+            v-if="step.debug.system_prompt"
+            class="space-y-1"
+          >
+            <p class="text-[10px] font-medium text-muted uppercase tracking-wider">
+              System Prompt
+            </p>
+            <pre class="text-xs bg-white dark:bg-gray-900 rounded-md p-2 overflow-x-auto max-h-32 whitespace-pre-wrap break-all">{{ step.debug.system_prompt }}</pre>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+            <div
+              v-if="step.debug.messages_count"
+              class="rounded-md bg-white dark:bg-gray-900 p-2"
+            >
+              <span class="text-muted">Messages:</span>
+              <span class="font-medium ml-1">{{ step.debug.messages_count }}</span>
+            </div>
+          </div>
+
+          <div
+            v-if="step.debug.last_user_message"
+            class="space-y-1"
+          >
+            <p class="text-[10px] font-medium text-muted uppercase tracking-wider">
+              Last User Message
+            </p>
+            <pre class="text-xs bg-white dark:bg-gray-900 rounded-md p-2 overflow-x-auto max-h-24 whitespace-pre-wrap break-all">{{ step.debug.last_user_message }}</pre>
+          </div>
+
+          <div
+            v-if="step.debug.raw_response_text"
+            class="space-y-1"
+          >
+            <p class="text-[10px] font-medium text-muted uppercase tracking-wider">
+              Raw LLM Response
+            </p>
+            <pre class="text-xs bg-white dark:bg-gray-900 rounded-md p-2 overflow-x-auto max-h-32 whitespace-pre-wrap break-all">{{ step.debug.raw_response_text }}</pre>
+          </div>
+        </div>
+
         <!-- Output -->
         <div
           v-if="step.output"

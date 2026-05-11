@@ -23,6 +23,20 @@ const pendingApproval = computed(() => {
   return null
 })
 
+// Auto-expire approval card after timeout (default 5 min)
+const approvalExpired = ref(false)
+let approvalTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(pendingApproval, (val) => {
+  if (approvalTimer) clearTimeout(approvalTimer)
+  approvalExpired.value = false
+  if (val) {
+    const timeout = ((val.data.timeout as number) || 300) * 1000
+    approvalTimer = setTimeout(() => { approvalExpired.value = true }, timeout)
+  }
+})
+onUnmounted(() => { if (approvalTimer) clearTimeout(approvalTimer) })
+
 async function handleDecide(approvalId: string, action: 'approve' | 'reject') {
   decidingId.value = approvalId
   try {
@@ -30,7 +44,13 @@ async function handleDecide(approvalId: string, action: 'approve' | 'reject') {
     decidedIds.value = { ...decidedIds.value, [approvalId]: true }
     toast.add({ title: action === 'approve' ? 'Tool approved' : 'Tool rejected', color: 'success' })
   } catch (err: unknown) {
-    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+    const msg = getErrorMessage(err)
+    if (msg.includes('already') || msg.includes('expired')) {
+      decidedIds.value = { ...decidedIds.value, [approvalId]: true }
+      toast.add({ title: 'Approval expired', description: 'The agent timed out waiting. Try running again.', color: 'warning' })
+    } else {
+      toast.add({ title: 'Error', description: msg, color: 'error' })
+    }
   } finally {
     decidingId.value = null
   }
@@ -95,7 +115,7 @@ watch([() => events.value.length, streamingText], async () => {
 
     <!-- Inline approval card -->
     <div
-      v-if="pendingApproval"
+      v-if="pendingApproval && !approvalExpired"
       class="rounded-lg border-2 border-orange-300 dark:border-orange-700 bg-orange-50 dark:bg-orange-950/20 p-4 animate-[fadeIn_0.3s_ease-out]"
     >
       <div class="flex items-start gap-3">
@@ -110,7 +130,7 @@ watch([() => events.value.length, streamingText], async () => {
             Approval needed: {{ pendingApproval.data.tool }}
           </p>
           <p class="text-xs text-muted mt-0.5">
-            Agent wants to execute this tool. Review the input and approve or reject.
+            Agent is paused waiting for your decision. Approve to execute or reject to skip.
           </p>
 
           <!-- Tool input preview -->
@@ -139,6 +159,17 @@ watch([() => events.value.length, streamingText], async () => {
           </div>
         </div>
       </div>
+    </div>
+
+    <!-- Expired approval notice -->
+    <div
+      v-if="pendingApproval && approvalExpired"
+      class="rounded-lg border border-muted bg-muted/20 p-3 text-center"
+    >
+      <p class="text-xs text-muted">
+        Approval for <span class="font-semibold">{{ pendingApproval.data.tool }}</span> has timed out.
+        The agent continued without executing this tool.
+      </p>
     </div>
   </div>
 </template>
