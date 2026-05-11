@@ -39,10 +39,13 @@ CREDIT_PACKS: dict[str, tuple[int, int, str]] = {
     "1500": (1500, 5500, "1500 Credits"),
 }
 
-# Subscription plan config
+# Subscription plan config. Allowances tuned in 2026-05 — see docs/PRICING.md.
+# Pro: ~13 Sonnet runs/day; Business: ~44 Sonnet runs/day. Gross margin
+# stays healthy (~77% Pro, ~74% Business) while pulling $/run into the
+# "premium fine" zone (~$0.06) vs. the previous "danger zone" ($0.12).
 PLAN_CONFIG: dict[str, dict] = {
-    "pro": {"tier": "pro", "monthly_credits": 600},
-    "business": {"tier": "business", "monthly_credits": 1800},
+    "pro": {"tier": "pro", "monthly_credits": 1200},
+    "business": {"tier": "business", "monthly_credits": 4000},
 }
 
 

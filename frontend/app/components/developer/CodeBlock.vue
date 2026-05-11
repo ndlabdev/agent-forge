@@ -35,7 +35,7 @@ watch(() => [props.code, props.lang], highlight, { immediate: true })
 <template>
   <!-- v-html: output from Shiki (trusted, server-built) -->
   <div
-    class="code-block max-w-full rounded-lg overflow-x-auto scrollbar-thin [&_pre]:rounded-lg! [&_pre]:p-4! [&_pre]:my-0! [&_pre]:text-xs! [&_pre]:leading-relaxed! [&_code]:text-xs!"
+    class="code-block max-w-full rounded-lg overflow-x-auto scrollbar-thin [&_pre]:rounded-lg! [&_pre]:p-4! [&_pre]:my-0! [&_pre]:min-w-max [&_pre]:text-xs! [&_pre]:leading-relaxed! [&_code]:text-xs!"
     v-html="html"
   />
 </template>

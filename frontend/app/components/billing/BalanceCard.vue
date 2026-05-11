@@ -1,10 +1,28 @@
 <script setup lang="ts">
 import { useCreditsQuery } from '~/queries/useCredits'
+import { useUserQuery } from '~/queries/useUser'
 
-const LOW_BALANCE_THRESHOLD = 10
+// Allowance per tier — must match backend PLAN_CONFIG. Used to compute a
+// 20%-remaining warning threshold so paid users get an early signal instead
+// of finding out they ran out mid-task. See docs/PRICING.md.
+const TIER_ALLOWANCE: Record<string, number> = {
+  free: 150,
+  pro: 1200,
+  business: 4000
+}
+const LOW_BALANCE_PCT = 0.2
 
 const { data: credits, refetch, isFetching } = useCreditsQuery()
-const isLowBalance = computed(() => (credits.value ?? 0) <= LOW_BALANCE_THRESHOLD)
+const { data: userData } = useUserQuery()
+
+const tier = computed(() => userData.value?.data?.tier ?? 'free')
+const allowance = computed(() => TIER_ALLOWANCE[tier.value] ?? TIER_ALLOWANCE.free)
+const lowThreshold = computed(() => Math.max(10, Math.floor(allowance.value * LOW_BALANCE_PCT)))
+const isLowBalance = computed(() => (credits.value ?? 0) <= lowThreshold.value)
+const usagePct = computed(() => {
+  const used = allowance.value - (credits.value ?? 0)
+  return Math.min(100, Math.max(0, Math.round((used / allowance.value) * 100)))
+})
 
 function handleRefresh() {
   void refetch()
@@ -39,9 +57,19 @@ function handleRefresh() {
           :class="isLowBalance ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'"
         />
       </div>
-      <div>
-        <span class="text-2xl font-bold tabular-nums tracking-tight">{{ formatNumber(credits ?? 0) }}</span>
-        <span class="text-sm text-muted ml-1.5">credits</span>
+      <div class="flex-1 min-w-0">
+        <div>
+          <span class="text-2xl font-bold tabular-nums tracking-tight">{{ formatNumber(credits ?? 0) }}</span>
+          <span class="text-sm text-muted ml-1.5">/ {{ formatNumber(allowance) }} credits</span>
+        </div>
+        <!-- Usage bar -->
+        <div class="mt-1.5 h-1 rounded-full bg-muted/40 overflow-hidden">
+          <div
+            class="h-full transition-all duration-300"
+            :class="isLowBalance ? 'bg-red-500' : 'bg-amber-500'"
+            :style="{ width: `${usagePct}%` }"
+          />
+        </div>
       </div>
     </div>
 
@@ -55,7 +83,7 @@ function handleRefresh() {
         class="size-3.5 text-red-500 dark:text-red-400 shrink-0"
       />
       <p class="text-xs text-red-700 dark:text-red-300">
-        Low balance — buy credits below to keep your agents running.
+        Low balance ({{ Math.round((credits ?? 0) / allowance * 100) }}% remaining) — buy credits below or your agents will stop on the next run.
       </p>
     </div>
   </div>

@@ -34,6 +34,10 @@ interface Plan {
   highlight: boolean
   credits: string
   creditsNote: string
+  // Plain-language equivalent ("~13 Sonnet runs/day or ~40 Flash runs/day"),
+  // shown under the credits callout so users can map abstract credits to
+  // concrete usage. See docs/PRICING.md.
+  creditsHint: string
   inheritsFrom: PlanKey | null
   featureGroups: FeatureGroup[]
 }
@@ -48,8 +52,9 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-circle-user',
     isCurrent: props.currentTier === 'free',
     highlight: false,
-    credits: '100',
+    credits: '150',
     creditsNote: 'one-time',
+    creditsHint: '≈ 50 Sonnet or 150 Flash runs',
     inheritsFrom: null,
     featureGroups: [
       {
@@ -96,8 +101,9 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-crown',
     isCurrent: props.currentTier === 'pro',
     highlight: true,
-    credits: '600',
+    credits: '1,200',
     creditsNote: '/month',
+    creditsHint: '~13 Sonnet / 40 Flash runs per day',
     inheritsFrom: 'free',
     featureGroups: [
       {
@@ -150,8 +156,9 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-gem',
     isCurrent: props.currentTier === 'business',
     highlight: false,
-    credits: '1,800',
+    credits: '4,000',
     creditsNote: '/month',
+    creditsHint: '~44 Sonnet / 133 Flash runs per day',
     inheritsFrom: 'pro',
     featureGroups: [
       {
@@ -224,7 +231,9 @@ const compareData: CompareCategory[] = [
     title: 'Pricing',
     rows: [
       { label: 'Monthly price', free: 'Free', pro: '$24', business: '$59', highlight: true },
-      { label: 'Credits', free: '100 one-time', pro: '600 / month', business: '1,800 / month', highlight: true }
+      { label: 'Credits', free: '150 one-time', pro: '1,200 / month', business: '4,000 / month', highlight: true },
+      { label: 'Approx. Sonnet runs / day', free: '— (one-time)', pro: '~13', business: '~44' },
+      { label: 'Approx. Flash runs / day', free: '— (one-time)', pro: '~40', business: '~133' }
     ]
   },
   {
@@ -389,25 +398,30 @@ function cellClass(val: string) {
 
           <!-- Credits Callout -->
           <div
-            class="flex items-center gap-3 rounded-lg px-3.5 py-2.5 mb-4"
+            class="rounded-lg px-3.5 py-2.5 mb-4"
             :class="plan.highlight
               ? 'bg-primary/8 border border-primary/15'
               : 'bg-muted/30 border border-default'"
           >
-            <UIcon
-              name="i-lucide-coins"
-              class="size-4 shrink-0"
-              :class="plan.highlight ? 'text-primary' : 'text-amber-500'"
-            />
-            <div class="flex items-baseline gap-1.5">
-              <span
-                class="text-base font-bold tabular-nums"
-                :class="plan.highlight ? 'text-primary' : ''"
-              >
-                {{ plan.credits }}
-              </span>
-              <span class="text-[11px] text-muted font-medium">credits {{ plan.creditsNote }}</span>
+            <div class="flex items-center gap-3">
+              <UIcon
+                name="i-lucide-coins"
+                class="size-4 shrink-0"
+                :class="plan.highlight ? 'text-primary' : 'text-amber-500'"
+              />
+              <div class="flex items-baseline gap-1.5">
+                <span
+                  class="text-base font-bold tabular-nums"
+                  :class="plan.highlight ? 'text-primary' : ''"
+                >
+                  {{ plan.credits }}
+                </span>
+                <span class="text-[11px] text-muted font-medium">credits {{ plan.creditsNote }}</span>
+              </div>
             </div>
+            <p class="text-[10px] text-muted mt-1 pl-7">
+              {{ plan.creditsHint }}
+            </p>
           </div>
 
           <!-- Inheritance note (Pro/Business) -->

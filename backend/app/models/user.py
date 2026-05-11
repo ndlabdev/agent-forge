@@ -26,7 +26,9 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str | None] = mapped_column(String(100))
     tier: Mapped[str] = mapped_column(String(20), default="free", server_default="'free'")
-    credits: Mapped[int] = mapped_column(Integer, default=100, server_default="100")
+    # Free tier signup grant — see docs/PRICING.md. 150 credits ≈ 50 Sonnet runs
+    # or 150 Flash runs, enough to evaluate the platform before deciding.
+    credits: Mapped[int] = mapped_column(Integer, default=150, server_default="150")
     oauth_provider: Mapped[str | None] = mapped_column(String(20), nullable=True)
     oauth_provider_id: Mapped[str | None] = mapped_column(String(255), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
