@@ -137,6 +137,9 @@ async def create_ai_model(
         request=request, changes={"model_id": data.model_id},
     )
 
+    from app.core.llm_router import invalidate_model_cache
+    await invalidate_model_cache()
+
     return {"status": "success", "data": AdminAIModelOut.model_validate(model)}
 
 
@@ -177,6 +180,9 @@ async def update_ai_model(
         request=request, changes=changes,
     )
 
+    from app.core.llm_router import invalidate_model_cache
+    await invalidate_model_cache()
+
     return {"status": "success", "message": "AI model updated"}
 
 
@@ -198,6 +204,9 @@ async def toggle_ai_model(
         request=request,
         changes={"is_active": {"from": old_status, "to": model.is_active}},
     )
+
+    from app.core.llm_router import invalidate_model_cache
+    await invalidate_model_cache()
 
     return {
         "status": "success",
@@ -222,3 +231,6 @@ async def delete_ai_model(
 
     await db.delete(model)
     await db.flush()
+
+    from app.core.llm_router import invalidate_model_cache
+    await invalidate_model_cache()

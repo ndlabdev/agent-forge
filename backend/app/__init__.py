@@ -153,7 +153,13 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 async def _lifespan(app: FastAPI):
     # Startup: recover stale runs stuck from previous crashes
     from app.core.lifecycle import recover_stale_runs
+    from app.core.cache_invalidation import start_invalidation_listener, stop_invalidation_listener
     await recover_stale_runs()
+    # Subscribe to cross-process cache invalidations (see CRIT-REL-3).
+    # Imports below register their local-clear handlers at module load.
+    import app.core.llm_router  # noqa: F401
+    import app.tools.registry  # noqa: F401
+    start_invalidation_listener()
     logger.info("AgentForge API started")
 
     yield
@@ -161,6 +167,7 @@ async def _lifespan(app: FastAPI):
     # Shutdown: close DB pools and Redis connections
     from app.core.database import engine, read_engine
     from app.core.redis_client import close_all_redis
+    await stop_invalidation_listener()
     await close_all_redis()
     await engine.dispose()
     await read_engine.dispose()

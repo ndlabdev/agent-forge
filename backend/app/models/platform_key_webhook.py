@@ -26,6 +26,9 @@ class PlatformKeyWebhook(Base):
     )
     url: Mapped[str] = mapped_column(String(500), nullable=False)
     events: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
-    secret: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Webhook signing secret — encrypted at rest via AES-256-GCM (utils.crypto).
+    # Use encrypt_api_key() at write and decrypt_api_key() at sign time.
+    # See PRODUCTION_AUDIT CRIT-SEC-3.
+    secret_encrypted: Mapped[str] = mapped_column(String(500), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

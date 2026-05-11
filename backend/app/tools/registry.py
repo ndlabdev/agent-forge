@@ -54,11 +54,29 @@ _cache_ts: float = 0.0
 _cache_lock = asyncio.Lock()
 
 
-def invalidate_tool_cache() -> None:
-    """Clear the in-memory tool metadata cache (called after admin updates)."""
+def _clear_tool_cache_local() -> None:
+    """Drop in-memory cache only — no pubsub. Called by invalidation listener."""
     global _cache, _cache_ts
     _cache = {}
     _cache_ts = 0.0
+
+
+async def invalidate_tool_cache() -> None:
+    """Clear local cache AND notify other workers via Redis pubsub.
+
+    See PRODUCTION_AUDIT CRIT-REL-3.
+    """
+    from app.core.cache_invalidation import publish_invalidation
+    _clear_tool_cache_local()
+    await publish_invalidation("tools")
+
+
+def _register_handler() -> None:
+    from app.core.cache_invalidation import register_cache_handler
+    register_cache_handler("tools", _clear_tool_cache_local)
+
+
+_register_handler()
 
 
 async def _load_tool_metadata() -> dict[str, dict]:

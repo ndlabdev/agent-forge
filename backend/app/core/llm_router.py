@@ -84,9 +84,30 @@ async def get_models(db: AsyncSession) -> dict[str, _ModelInfo]:
     return _cache.models
 
 
-def invalidate_model_cache() -> None:
-    """Force reload on next access (call after admin updates)."""
+def _clear_model_cache_local() -> None:
+    """Drop in-memory cache only — no pubsub. Called by invalidation listener."""
     _cache.loaded_at = 0.0
+
+
+async def invalidate_model_cache() -> None:
+    """Force reload on next access AND notify other workers via Redis pubsub.
+
+    See PRODUCTION_AUDIT CRIT-REL-3. Without the pubsub leg, each worker
+    process kept its own stale cache for up to 5min after an admin update.
+    """
+    from app.core.cache_invalidation import publish_invalidation
+    _clear_model_cache_local()
+    await publish_invalidation("ai_models")
+
+
+# Register local-clear handler at import time so the invalidation listener
+# (started in app lifespan / worker bootstrap) can dispatch to us.
+def _register_handler() -> None:
+    from app.core.cache_invalidation import register_cache_handler
+    register_cache_handler("ai_models", _clear_model_cache_local)
+
+
+_register_handler()
 
 
 # ── Fallback constants (used if DB is empty) ─────────────────

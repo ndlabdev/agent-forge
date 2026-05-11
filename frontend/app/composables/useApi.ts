@@ -3,6 +3,12 @@ const FETCH_TIMEOUT_MS = 30_000
 const REFRESH_TIMEOUT_MS = 10_000
 let refreshPromise: Promise<string> | null = null
 
+// Access token lives in Nuxt useState (request-scoped on server, in-memory on
+// client) — deliberately NOT in a JS-readable cookie or localStorage to avoid
+// XSS exfiltration. See PRODUCTION_AUDIT CRIT-SEC-2. The refresh token stays
+// in an httpOnly cookie set by the backend; on page reload the access token
+// is regained via /auth/refresh using that cookie.
+
 /**
  * Build a fresh AbortSignal that aborts after `ms` milliseconds.
  *
@@ -56,19 +62,14 @@ function isTokenExpired(token: string): boolean {
 export function useApi() {
   const config = useRuntimeConfig()
   const requestHeaders = useRequestHeaders(['cookie'])
-
-  const tokenCookie = useCookie<string | null>('access-token', {
-    default: () => null,
-    maxAge: 900, // 15 min — matches JWT access token expiry
-    sameSite: 'strict'
-  })
+  const accessToken = useState<string | null>('access-token', () => null)
 
   function getToken(): string | null {
-    return tokenCookie.value
+    return accessToken.value
   }
 
   function setToken(token: string | null): void {
-    tokenCookie.value = token
+    accessToken.value = token
   }
 
   function getHeaders(token?: string | null): Record<string, string> {

@@ -117,7 +117,13 @@ class CustomToolExecutor(Tool):
         )
 
     async def _resolve_secrets(self) -> dict[str, str]:
-        """Fetch and decrypt secrets for {{SECRET_NAME}} resolution."""
+        """Fetch and decrypt secrets for {{SECRET_NAME}} resolution.
+
+        Scope: the executing user's own secrets, plus any secrets belonging to
+        that user's active organization. Previously this filter included
+        ``Secret.org_id IS NOT NULL`` which allowed any user to read EVERY
+        org's secrets — a cross-tenant leak. See PRODUCTION_AUDIT CRIT-SEC-1.
+        """
         if not self._user_id:
             return {}
 
@@ -137,19 +143,27 @@ class CustomToolExecutor(Tool):
 
         from app.core.database import AsyncSessionFactory
         from app.models.secret import Secret
+        from app.models.user import User
         from app.utils.crypto import decrypt_api_key
         from sqlalchemy import select, or_
 
         secrets: dict[str, str] = {}
         async with AsyncSessionFactory() as db:
+            # Resolve user's active org so we constrain to "self OR own org"
+            org_result = await db.execute(
+                select(User.active_org_id).where(User.id == self._user_id)
+            )
+            active_org_id = org_result.scalar_one_or_none()
+
+            scope_conditions = [Secret.user_id == self._user_id]
+            if active_org_id:
+                scope_conditions.append(Secret.org_id == active_org_id)
+
             result = await db.execute(
                 select(Secret).where(
                     Secret.name.in_(names),
                     Secret.is_active.is_(True),
-                    or_(
-                        Secret.user_id == self._user_id,
-                        Secret.org_id.isnot(None),
-                    ),
+                    or_(*scope_conditions),
                 )
             )
             for secret in result.scalars():
@@ -160,9 +174,11 @@ class CustomToolExecutor(Tool):
         return secrets
 
     async def _run(self, **kwargs: Any) -> str:
-        # Resolve secrets first — {{SECRET_NAME}} replaced with decrypted values
+        # Resolve secrets first — {{SECRET_NAME}} replaced with decrypted values.
+        # Secrets win over kwargs so an LLM-supplied value cannot shadow a real
+        # secret name (e.g. injecting STRIPE_KEY="evil" via tool input).
         secret_values = await self._resolve_secrets()
-        merged_params = {**secret_values, **kwargs}  # User params override secrets
+        merged_params = {**kwargs, **secret_values}
 
         # Resolve URL placeholders (URL-encode values to prevent injection)
         url = _resolve_placeholders(self._url_template, merged_params, url_encode=True)

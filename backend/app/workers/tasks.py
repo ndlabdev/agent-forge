@@ -130,6 +130,21 @@ async def _execute_inner(
             return
         run, agent, user = row
 
+        # Idempotency guard: if a previous attempt of this task already finished
+        # the run (success/error/timeout), do NOT re-execute on Celery retry.
+        # See PRODUCTION_AUDIT CRIT-REL-2. Without this, an autoretry triggered
+        # by a transient ConnectionError AFTER engine.run + credit confirmation
+        # would re-deduct credits and re-call the LLM.
+        if run.status in RunStatus.TERMINAL:
+            logger.info(
+                "execute_skipped run=%s status=%s reason=already_terminal",
+                run.id, run.status,
+            )
+            # Re-emit the terminal event so any new WS subscriber sees it
+            payload = {"status": str(run.status), "result": run.result or run.error_message or ""}
+            await emit("done", payload)
+            return
+
         if not agent or not user:
             await _fail(db, run, "SETUP_ERROR", "Agent or user not found")
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
@@ -813,15 +828,62 @@ async def _execute_workflow(workflow_run_id: str) -> None:
 
 
 async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Redis) -> None:
+    """Execute a workflow run from start to finish.
+
+    Wrapped in a top-level try/except so an uncaught exception always leaves
+    the WorkflowRun in a TERMINAL state and notifies WS subscribers — without
+    this, a worker crash leaves the run RUNNING forever and credits already
+    deducted from child runs are silently lost from the user's view.
+    See PRODUCTION_AUDIT CRIT-REL-1.
+    """
     from app.models.workflow import Workflow
     from app.models.workflow_run import WorkflowRun
 
     channel = f"workflow_run:{workflow_run_id}"
 
+    try:
+        await _execute_workflow_body(workflow_run_id, redis_conn, channel)
+    except Exception:
+        logger.exception("workflow_uncaught_error workflow_run=%s", workflow_run_id)
+        # Best-effort: mark TERMINAL and emit done. New session to bypass any
+        # broken outer transaction state.
+        try:
+            async with _get_session_factory()() as cleanup_db:
+                wf_row = await cleanup_db.execute(
+                    select(WorkflowRun).where(WorkflowRun.id == workflow_run_id)
+                )
+                wf_run = wf_row.scalar_one_or_none()
+                if wf_run and wf_run.status not in RunStatus.TERMINAL:
+                    wf_run.status = RunStatus.ERROR
+                    wf_run.error_message = "Workflow worker crashed; see server logs"
+                    wf_run.completed_at = datetime.now(timezone.utc)
+                    await cleanup_db.commit()
+            await _publish(redis_conn, channel, "done", {
+                "status": "error",
+                "result": "Workflow worker crashed; see server logs",
+            })
+        except Exception:
+            logger.exception("workflow_cleanup_failed workflow_run=%s", workflow_run_id)
+        raise
+
+
+async def _execute_workflow_body(
+    workflow_run_id: str, redis_conn: aioredis.Redis, channel: str,
+) -> None:
+    from app.models.workflow import Workflow
+    from app.models.workflow_run import WorkflowRun
+
     async with _get_session_factory()() as db:
         result = await db.execute(select(WorkflowRun).where(WorkflowRun.id == workflow_run_id))
         wf_run = result.scalar_one_or_none()
         if not wf_run:
+            return
+
+        # Idempotency: skip re-execution on Celery retry (see CRIT-REL-2)
+        if wf_run.status in RunStatus.TERMINAL:
+            logger.info("workflow_execute_skipped workflow_run=%s status=%s", workflow_run_id, wf_run.status)
+            payload = {"status": str(wf_run.status), "result": wf_run.error_message or ""}
+            await _publish(redis_conn, channel, "done", payload)
             return
 
         wf_result = await db.execute(select(Workflow).where(Workflow.id == wf_run.workflow_id))

@@ -150,7 +150,7 @@ async def update_tool(
     await db.flush()
 
     # Invalidate in-memory cache so next tool load picks up changes
-    invalidate_tool_cache()
+    await invalidate_tool_cache()
 
     await admin_service.record_admin_action(
         db, admin.id, "update_tool", "tool", tool_id,
@@ -174,7 +174,7 @@ async def toggle_tool(
     tool.is_active = not old_status
     await db.flush()
 
-    invalidate_tool_cache()
+    await invalidate_tool_cache()
 
     await admin_service.record_admin_action(
         db, admin.id, "toggle_tool", "tool", tool_id,

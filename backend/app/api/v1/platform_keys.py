@@ -296,13 +296,15 @@ async def create_key_webhook(
     # SSRF check
     await check_ssrf(body.url)
 
+    from app.utils.crypto import encrypt_api_key
+
     webhook_secret = secrets.token_hex(32)
     webhook = PlatformKeyWebhook(
         user_id=current_user.id,
         api_key_id=key_id,
         url=body.url,
         events=body.events,
-        secret=webhook_secret,
+        secret_encrypted=encrypt_api_key(webhook_secret),
     )
     db.add(webhook)
     await db.commit()

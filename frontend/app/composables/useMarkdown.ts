@@ -1,25 +1,40 @@
+import DOMPurify from 'isomorphic-dompurify'
 import { marked } from 'marked'
 
-// Minimal sanitizer for LLM-generated markdown output.
-// marked.parse() escapes plain text; this strips dangerous raw HTML the model
-// might emit inside fenced HTML blocks or inline tags.
-const DANGEROUS_TAG = /<\s*(script|iframe|object|embed|link|meta|style|form)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi
-const DANGEROUS_SELF_CLOSING = /<\s*(script|iframe|object|embed|link|meta|style|form)\b[^>]*\/?\s*>/gi
-const EVENT_HANDLER = /\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi
-const JAVASCRIPT_URL = /(href|src)\s*=\s*("|')\s*javascript:/gi
+// Allowlist-based sanitization for LLM-generated HTML — see PRODUCTION_AUDIT CRIT-SEC-2.
+// Previous implementation was a regex blacklist that missed SVG event handlers,
+// mutation XSS, data: URLs, base tags, formaction, and many other vectors.
 
 marked.setOptions({
   gfm: true,
   breaks: true
 })
 
+const ALLOWED_TAGS = [
+  'p', 'br', 'span', 'div',
+  'strong', 'b', 'em', 'i', 'u', 's', 'del', 'ins', 'mark',
+  'a',
+  'ul', 'ol', 'li',
+  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'blockquote',
+  'code', 'pre',
+  'table', 'thead', 'tbody', 'tr', 'th', 'td',
+  'hr',
+  'img'
+]
+
+const ALLOWED_ATTR = ['href', 'title', 'alt', 'src', 'class', 'target', 'rel']
+
 export function renderMarkdown(source: string): string {
   if (!source) return ''
-  // marked v17 returns string synchronously when async option is off (default)
-  const html = marked.parse(source) as string
-  return html
-    .replace(DANGEROUS_TAG, '')
-    .replace(DANGEROUS_SELF_CLOSING, '')
-    .replace(EVENT_HANDLER, '')
-    .replace(JAVASCRIPT_URL, '$1=$2#blocked:')
+  const rawHtml = marked.parse(source) as string
+  return DOMPurify.sanitize(rawHtml, {
+    ALLOWED_TAGS,
+    ALLOWED_ATTR,
+    ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|#)/i,
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'form', 'svg', 'math'],
+    FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'formaction', 'action'],
+    KEEP_CONTENT: true,
+    USE_PROFILES: { html: true }
+  })
 }
