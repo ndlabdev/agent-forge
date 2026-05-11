@@ -16,9 +16,14 @@ const {
   jsExample,
   agentEndpoints,
   runEndpoints,
+  chatEndpoints,
+  batchEndpoints,
   workflowEndpoints,
   kbEndpoints,
-  scheduleEndpoints
+  scheduleEndpoints,
+  secretEndpoints,
+  approvalEndpoints,
+  streamingEndpoints
 } = useDeveloperExamples()
 
 const sections = [
@@ -26,9 +31,14 @@ const sections = [
   { id: 'authentication', label: 'Authentication', icon: 'i-lucide-lock' },
   { id: 'agents', label: 'Agents', icon: 'i-lucide-bot' },
   { id: 'runs', label: 'Runs', icon: 'i-lucide-play-circle' },
+  { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square-text' },
+  { id: 'streaming', label: 'Streaming (WS)', icon: 'i-lucide-radio' },
+  { id: 'batch', label: 'Batch', icon: 'i-lucide-layers' },
   { id: 'workflows', label: 'Workflows', icon: 'i-lucide-git-branch' },
   { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open' },
-  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock' }
+  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock' },
+  { id: 'secrets', label: 'Secrets', icon: 'i-lucide-key' },
+  { id: 'approvals', label: 'Approvals', icon: 'i-lucide-shield-check' }
 ]
 
 interface EndpointSection {
@@ -41,10 +51,15 @@ interface EndpointSection {
 
 const endpointSections: EndpointSection[] = [
   { id: 'agents', label: 'Agents', icon: 'i-lucide-bot', description: 'Create, manage, and configure AI agents', endpoints: agentEndpoints },
-  { id: 'runs', label: 'Runs', icon: 'i-lucide-play-circle', description: 'Trigger agent runs and retrieve results', endpoints: runEndpoints },
+  { id: 'runs', label: 'Runs', icon: 'i-lucide-play-circle', description: 'Trigger agent runs, upload files, debug, re-run', endpoints: runEndpoints },
+  { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square-text', description: 'Multi-turn conversations with file attachments and live streaming', endpoints: chatEndpoints },
+  { id: 'streaming', label: 'Streaming (WebSocket)', icon: 'i-lucide-radio', description: 'Real-time token streaming for runs and workflows. Auth via Sec-WebSocket-Protocol "bearer.<JWT>".', endpoints: streamingEndpoints },
+  { id: 'batch', label: 'Batch runs', icon: 'i-lucide-layers', description: 'Bulk execution with credit estimate + cancel + export. Pro+ tier.', endpoints: batchEndpoints },
   { id: 'workflows', label: 'Workflows', icon: 'i-lucide-git-branch', description: 'Build and execute multi-step workflows', endpoints: workflowEndpoints },
   { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open', description: 'Manage document collections for RAG', endpoints: kbEndpoints },
-  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock', description: 'Automate recurring agent tasks', endpoints: scheduleEndpoints }
+  { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock', description: 'Automate recurring agent tasks', endpoints: scheduleEndpoints },
+  { id: 'secrets', label: 'Secrets', icon: 'i-lucide-key', description: 'Encrypted secrets resolved as {{NAME}} in custom-tool templates', endpoints: secretEndpoints },
+  { id: 'approvals', label: 'Approvals', icon: 'i-lucide-shield-check', description: 'Human-in-the-loop tool execution approval workflow', endpoints: approvalEndpoints }
 ]
 
 const activeSection = ref('overview')

@@ -56,9 +56,11 @@ export type GrowthTabKey = 'users' | 'runs' | 'agents'
 // ── Developer docs ──────────────────────────────────────────
 
 export interface EndpointDef {
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WebSocket'
   path: string
-  scope: PlatformKeyScope
+  // Free-form so we can document JWT-only endpoints (no platform scope) and
+  // WebSocket connects whose auth flow is described in the description.
+  scope: PlatformKeyScope | string
   description: string
   requestBody?: string
   responseBody: string
