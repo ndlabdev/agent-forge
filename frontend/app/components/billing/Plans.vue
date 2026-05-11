@@ -34,6 +34,7 @@ interface Plan {
   highlight: boolean
   credits: string
   creditsNote: string
+  inheritsFrom: PlanKey | null
   featureGroups: FeatureGroup[]
 }
 
@@ -49,27 +50,33 @@ const plans = computed<Plan[]>(() => [
     highlight: false,
     credits: '100',
     creditsNote: 'one-time',
+    inheritsFrom: null,
     featureGroups: [
       {
-        title: 'Models',
+        title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'Gemini 2.5 Flash', iconClass: 'text-violet-500' }
-        ]
-      },
-      {
-        title: 'Execution',
-        items: [
+          { icon: 'i-lucide-sparkles', label: 'Gemini 2.5 Flash', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-layers', label: '3 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-gauge', label: '10 runs / minute', iconClass: 'text-blue-500' }
         ]
       },
       {
-        title: 'Platform',
+        title: 'Multi-modal',
         items: [
+          { icon: 'i-lucide-image', label: '1 image / run · up to 5MB', iconClass: 'text-pink-500' }
+        ]
+      },
+      {
+        title: 'Core features',
+        items: [
+          { icon: 'i-lucide-message-square-text', label: 'Chat mode (multi-turn)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-wrench', label: '16 built-in tools', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-store', label: 'Marketplace access', iconClass: 'text-cyan-500' }
+          { icon: 'i-lucide-book-open', label: 'Knowledge bases (RAG)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-clock', label: 'Schedules & workflows', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-shield-check', label: 'Approval gating (human-in-loop)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-bug', label: 'Debug mode trace', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-store', label: 'Marketplace access', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-users', label: 'Org roles (Owner/Admin/Editor/Viewer)', iconClass: 'text-cyan-500' }
         ]
       },
       {
@@ -91,30 +98,39 @@ const plans = computed<Plan[]>(() => [
     highlight: true,
     credits: '600',
     creditsNote: '/month',
+    inheritsFrom: 'free',
     featureGroups: [
       {
-        title: 'Models',
+        title: 'Models & execution',
         items: [
           { icon: 'i-lucide-sparkles', label: 'GPT-4o, Sonnet 4.6, Gemini 2.5 Pro', iconClass: 'text-violet-500' },
-          { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' }
-        ]
-      },
-      {
-        title: 'Execution',
-        items: [
+          { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' },
           { icon: 'i-lucide-layers', label: '10 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-zap', label: 'Priority queue', iconClass: 'text-amber-500' }
         ]
       },
       {
-        title: 'Platform',
+        title: 'Multi-modal',
         items: [
-          { icon: 'i-lucide-wrench', label: '16 built-in + custom tools', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-image', label: '5 images / run · up to 10MB each', iconClass: 'text-pink-500' }
+        ]
+      },
+      {
+        title: 'Power features',
+        items: [
+          { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools + Secrets vault', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-flask-conical', label: 'Prompt A/B testing', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-bell', label: 'Monitoring & alerts', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' }
+          { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-globe', label: 'Embeddable agent widget', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-bell', label: 'Monitoring & alert rules', iconClass: 'text-orange-500' }
+        ]
+      },
+      {
+        title: 'Developer',
+        items: [
+          { icon: 'i-lucide-code', label: 'REST API with scoped platform keys', iconClass: 'text-emerald-500' },
+          { icon: 'i-lucide-webhook', label: 'Webhooks & callbacks', iconClass: 'text-emerald-500' }
         ]
       },
       {
@@ -136,39 +152,28 @@ const plans = computed<Plan[]>(() => [
     highlight: false,
     credits: '1,800',
     creditsNote: '/month',
+    inheritsFrom: 'pro',
     featureGroups: [
       {
-        title: 'Models',
+        title: 'Models & execution',
         items: [
           { icon: 'i-lucide-sparkles', label: 'All models incl. Opus 4.6', iconClass: 'text-violet-500' },
-          { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' }
-        ]
-      },
-      {
-        title: 'Execution',
-        items: [
           { icon: 'i-lucide-infinity', label: '100 concurrent runs', iconClass: 'text-blue-500' },
-          { icon: 'i-lucide-server', label: 'Dedicated workers', iconClass: 'text-indigo-500' }
+          { icon: 'i-lucide-server', label: 'Dedicated workers (no queue contention)', iconClass: 'text-indigo-500' }
         ]
       },
       {
-        title: 'Platform',
+        title: 'Multi-modal',
         items: [
-          { icon: 'i-lucide-wrench', label: '16 built-in + custom tools', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-book-open', label: 'Knowledge Bases (RAG)', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-clock', label: 'Schedules & Workflows', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-flask-conical', label: 'Prompt A/B testing', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-bell', label: 'Monitoring & alerts', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-brain', label: 'Fine-tuning (OpenAI)', iconClass: 'text-rose-500' }
+          { icon: 'i-lucide-image', label: '10 images / run · up to 20MB each', iconClass: 'text-pink-500' }
         ]
       },
       {
-        title: 'Developer & Support',
+        title: 'Team & enterprise',
         items: [
-          { icon: 'i-lucide-code', label: 'REST API with scoped keys', iconClass: 'text-emerald-500' },
-          { icon: 'i-lucide-webhook', label: 'Webhooks & callbacks', iconClass: 'text-emerald-500' },
-          { icon: 'i-lucide-headset', label: 'Priority support', iconClass: 'text-emerald-500' }
+          { icon: 'i-lucide-brain', label: 'Fine-tuning (OpenAI)', iconClass: 'text-rose-500' },
+          { icon: 'i-lucide-shield', label: 'Audit logs & activity feed', iconClass: 'text-rose-500' },
+          { icon: 'i-lucide-headset', label: 'Priority support (SLA)', iconClass: 'text-emerald-500' }
         ]
       }
     ]
@@ -197,6 +202,111 @@ function handleSubscribe(key: PlanKey) {
       subscribingPlan.value = null
     }
   })
+}
+
+// ── Comparison table ──────────────────────────────────────────
+
+interface CompareRow {
+  label: string
+  free: string
+  pro: string
+  business: string
+  highlight?: boolean
+}
+
+interface CompareCategory {
+  title: string
+  rows: CompareRow[]
+}
+
+const compareData: CompareCategory[] = [
+  {
+    title: 'Pricing',
+    rows: [
+      { label: 'Monthly price', free: 'Free', pro: '$24', business: '$59', highlight: true },
+      { label: 'Credits', free: '100 one-time', pro: '600 / month', business: '1,800 / month', highlight: true }
+    ]
+  },
+  {
+    title: 'AI Models',
+    rows: [
+      { label: 'Gemini 2.5 Flash', free: '✓', pro: '✓', business: '✓' },
+      { label: 'GPT-4o, Sonnet 4.6, Gemini 2.5 Pro', free: '—', pro: '✓', business: '✓' },
+      { label: 'Claude Opus 4.6', free: '—', pro: '—', business: '✓' },
+      { label: 'Smart auto model routing', free: '—', pro: '✓', business: '✓' },
+      { label: 'BYOK (bring your own API key)', free: '✓', pro: '✓', business: '✓' }
+    ]
+  },
+  {
+    title: 'Execution',
+    rows: [
+      { label: 'Concurrent runs', free: '3', pro: '10', business: '100' },
+      { label: 'Run rate limit', free: '10/min', pro: '10/min', business: '10/min' },
+      { label: 'Priority queue', free: '—', pro: '✓', business: '✓' },
+      { label: 'Dedicated workers', free: '—', pro: '—', business: '✓' }
+    ]
+  },
+  {
+    title: 'Multi-modal (image attachments)',
+    rows: [
+      { label: 'Images per run', free: '1', pro: '5', business: '10' },
+      { label: 'Max size per image', free: '5 MB', pro: '10 MB', business: '20 MB' },
+      { label: 'PDF / TXT / CSV / MD attachments', free: '✓', pro: '✓', business: '✓' }
+    ]
+  },
+  {
+    title: 'Core platform',
+    rows: [
+      { label: 'Chat mode (multi-turn)', free: '✓', pro: '✓', business: '✓' },
+      { label: '16 built-in tools', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Knowledge bases (RAG)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Schedules (cron)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Multi-agent workflows', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Approval gating (human-in-loop)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Debug mode trace', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Re-run failed runs', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Marketplace access', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Org roles (Owner/Admin/Editor/Viewer)', free: '✓', pro: '✓', business: '✓' }
+    ]
+  },
+  {
+    title: 'Power features',
+    rows: [
+      { label: 'Custom HTTP tools', free: '—', pro: '✓', business: '✓' },
+      { label: 'Secrets vault ({{NAME}} resolution)', free: '—', pro: '✓', business: '✓' },
+      { label: 'MCP server integrations', free: '—', pro: '✓', business: '✓' },
+      { label: 'Prompt A/B testing', free: '—', pro: '✓', business: '✓' },
+      { label: 'Batch runs (up to 500 tasks)', free: '—', pro: '✓', business: '✓' },
+      { label: 'Embeddable agent widget', free: '—', pro: '✓', business: '✓' },
+      { label: 'Monitoring & alert rules', free: '—', pro: '✓', business: '✓' },
+      { label: 'Fine-tuning (OpenAI)', free: '—', pro: '—', business: '✓' }
+    ]
+  },
+  {
+    title: 'Developer',
+    rows: [
+      { label: 'REST API with scoped keys', free: '—', pro: '✓', business: '✓' },
+      { label: 'WebSocket streaming', free: '—', pro: '✓', business: '✓' },
+      { label: 'Webhooks & callbacks', free: '—', pro: '✓', business: '✓' },
+      { label: 'Audit logs', free: '—', pro: '—', business: '✓' }
+    ]
+  },
+  {
+    title: 'Support',
+    rows: [
+      { label: 'Community support', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Email support', free: '—', pro: '✓', business: '✓' },
+      { label: 'Priority support (SLA)', free: '—', pro: '—', business: '✓' }
+    ]
+  }
+]
+
+const compareOpen = ref(false)
+
+function cellClass(val: string) {
+  if (val === '✓') return 'text-emerald-500 font-semibold'
+  if (val === '—') return 'text-muted/50'
+  return 'tabular-nums font-medium'
 }
 </script>
 
@@ -279,7 +389,7 @@ function handleSubscribe(key: PlanKey) {
 
           <!-- Credits Callout -->
           <div
-            class="flex items-center gap-3 rounded-lg px-3.5 py-2.5 mb-5"
+            class="flex items-center gap-3 rounded-lg px-3.5 py-2.5 mb-4"
             :class="plan.highlight
               ? 'bg-primary/8 border border-primary/15'
               : 'bg-muted/30 border border-default'"
@@ -300,8 +410,20 @@ function handleSubscribe(key: PlanKey) {
             </div>
           </div>
 
+          <!-- Inheritance note (Pro/Business) -->
+          <p
+            v-if="plan.inheritsFrom"
+            class="flex items-center gap-1.5 text-[11px] font-medium text-muted mb-3 px-0.5"
+          >
+            <UIcon
+              name="i-lucide-corner-down-right"
+              class="size-3 shrink-0"
+            />
+            Everything in {{ plan.inheritsFrom === 'free' ? 'Free' : 'Pro' }}, plus:
+          </p>
+
           <!-- Feature Groups -->
-          <div class="space-y-3.5 flex-1">
+          <div class="space-y-3 flex-1">
             <div
               v-for="group in plan.featureGroups"
               :key="group.title"
@@ -341,6 +463,108 @@ function handleSubscribe(key: PlanKey) {
           </UButton>
         </div>
       </div>
+    </div>
+
+    <!-- Compare All Features -->
+    <div class="rounded-xl border border-default bg-default overflow-hidden">
+      <button
+        class="flex items-center justify-between w-full px-5 py-3.5 text-left hover:bg-muted/30 transition-colors"
+        @click="compareOpen = !compareOpen"
+      >
+        <div class="flex items-center gap-2.5">
+          <UIcon
+            name="i-lucide-table"
+            class="size-4 text-muted"
+          />
+          <span class="text-sm font-semibold">
+            Compare all features
+          </span>
+          <span class="text-xs text-muted">— side-by-side detail</span>
+        </div>
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="size-4 text-muted transition-transform duration-200"
+          :class="compareOpen ? 'rotate-180' : ''"
+        />
+      </button>
+
+      <Transition
+        enter-active-class="transition-all duration-200 ease-out"
+        enter-from-class="opacity-0 max-h-0"
+        enter-to-class="opacity-100 max-h-[3000px]"
+        leave-active-class="transition-all duration-150 ease-in"
+        leave-from-class="opacity-100 max-h-[3000px]"
+        leave-to-class="opacity-0 max-h-0"
+      >
+        <div
+          v-if="compareOpen"
+          class="overflow-hidden"
+        >
+          <div class="border-t border-default overflow-x-auto">
+            <table class="w-full text-xs">
+              <thead class="bg-muted/30">
+                <tr>
+                  <th class="text-left font-semibold px-4 py-2.5 w-2/5">
+                    Feature
+                  </th>
+                  <th class="font-semibold px-4 py-2.5 w-1/5">
+                    Free
+                  </th>
+                  <th class="font-semibold px-4 py-2.5 w-1/5 bg-primary/5 text-primary">
+                    Pro
+                  </th>
+                  <th class="font-semibold px-4 py-2.5 w-1/5">
+                    Business
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <template
+                  v-for="cat in compareData"
+                  :key="cat.title"
+                >
+                  <tr class="bg-muted/15">
+                    <td
+                      colspan="4"
+                      class="px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-muted"
+                    >
+                      {{ cat.title }}
+                    </td>
+                  </tr>
+                  <tr
+                    v-for="row in cat.rows"
+                    :key="row.label"
+                    class="border-t border-default"
+                    :class="row.highlight ? 'bg-amber-50/30 dark:bg-amber-950/10' : ''"
+                  >
+                    <td class="px-4 py-2 text-muted">
+                      {{ row.label }}
+                    </td>
+                    <td
+                      class="px-4 py-2 text-center"
+                      :class="cellClass(row.free)"
+                    >
+                      {{ row.free }}
+                    </td>
+                    <td
+                      class="px-4 py-2 text-center bg-primary/5"
+                      :class="cellClass(row.pro)"
+                    >
+                      {{ row.pro }}
+                    </td>
+                    <td
+                      class="px-4 py-2 text-center"
+                      :class="cellClass(row.business)"
+                    >
+                      {{ row.business }}
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </Transition>
     </div>
   </section>
 </template>
