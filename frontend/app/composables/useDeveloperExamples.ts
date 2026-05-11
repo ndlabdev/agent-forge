@@ -388,7 +388,13 @@ const SECRET_ENDPOINTS: EndpointDef[] = [
     responseBody: `{
   "status": "success",
   "data": [
-    { "id": "uuid", "name": "STRIPE_KEY", "description": "Stripe live key", "is_active": true, "created_at": "..." }
+    {
+      "id": "uuid",
+      "name": "STRIPE_KEY",
+      "description": "Stripe live key",
+      "is_active": true,
+      "created_at": "2026-05-12T..."
+    }
   ]
 }`
   },
@@ -397,8 +403,18 @@ const SECRET_ENDPOINTS: EndpointDef[] = [
     path: '/secrets',
     scope: '— (JWT only)',
     description: 'Create an encrypted secret usable as {{NAME}} in custom-tool URL/headers/body. Rate-limited 30/hr.',
-    requestBody: `{ "name": "STRIPE_KEY", "value": "sk_live_...", "description": "Stripe live key" }`,
-    responseBody: `{ "status": "success", "data": { "id": "uuid", "name": "STRIPE_KEY" } }`
+    requestBody: `{
+  "name": "STRIPE_KEY",
+  "value": "sk_live_...",
+  "description": "Stripe live key"
+}`,
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "name": "STRIPE_KEY"
+  }
+}`
   },
   {
     method: 'PATCH',
@@ -406,14 +422,26 @@ const SECRET_ENDPOINTS: EndpointDef[] = [
     scope: '— (JWT only)',
     description: 'Update a secret value or description.',
     requestBody: `{ "value": "sk_live_new_..." }`,
-    responseBody: `{ "status": "success", "data": { "id": "uuid", "name": "STRIPE_KEY" } }`
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "name": "STRIPE_KEY"
+  }
+}`
   },
   {
     method: 'POST',
     path: '/secrets/{id}/toggle',
     scope: '— (JWT only)',
     description: 'Activate/deactivate a secret without deleting it.',
-    responseBody: `{ "status": "success", "data": { "id": "uuid", "is_active": false } }`
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "is_active": false
+  }
+}`
   },
   {
     method: 'DELETE',
@@ -557,7 +585,14 @@ const KB_ENDPOINTS: EndpointDef[] = [
     path: '/knowledge-bases/{id}/documents',
     scope: 'kb:write',
     description: 'Upload a document to a KB (multipart/form-data)',
-    responseBody: `{ "status": "success", "data": { "id": "uuid", "filename": "guide.pdf", "status": "pending" } }`
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "filename": "guide.pdf",
+    "status": "pending"
+  }
+}`
   },
   {
     method: 'GET',

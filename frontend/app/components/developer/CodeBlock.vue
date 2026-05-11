@@ -33,8 +33,29 @@ watch(() => [props.code, props.lang], highlight, { immediate: true })
 </script>
 
 <template>
+  <!-- v-html: output from Shiki (trusted, server-built) -->
   <div
-    class="code-block rounded-lg overflow-x-auto [&_pre]:!rounded-lg [&_pre]:!p-4 [&_pre]:!text-xs [&_pre]:!leading-relaxed [&_code]:!text-xs [&_code]:!"
+    class="code-block max-w-full rounded-lg overflow-x-auto scrollbar-thin [&_pre]:rounded-lg! [&_pre]:p-4! [&_pre]:my-0! [&_pre]:text-xs! [&_pre]:leading-relaxed! [&_code]:text-xs!"
     v-html="html"
   />
 </template>
+
+<style scoped>
+.scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+}
+.scrollbar-thin::-webkit-scrollbar {
+  height: 8px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.4);
+  border-radius: 4px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.7);
+}
+</style>
