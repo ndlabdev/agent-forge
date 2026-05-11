@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# Pre-commit hook — installed via `bun run prepare` from frontend/
+# See PRODUCTION_AUDIT FE-8.
+
+# lint-staged requires git >= 2.32. Skip silently on older dev machines so
+# the hook doesn't block commits; CI still enforces the same checks via
+# `bun run lint` on every PR.
+GIT_VER="$(git --version | awk '{print $3}')"
+GIT_MAJOR="$(echo "$GIT_VER" | cut -d. -f1)"
+GIT_MINOR="$(echo "$GIT_VER" | cut -d. -f2)"
+if [ "${GIT_MAJOR:-0}" -lt 2 ] || { [ "${GIT_MAJOR:-0}" -eq 2 ] && [ "${GIT_MINOR:-0}" -lt 32 ]; }; then
+	echo "[pre-commit] git $GIT_VER < 2.32 — skipping lint-staged"
+	exit 0
+fi
+
+cd "$(dirname "$0")/.." && bun run lint:staged

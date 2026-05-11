@@ -95,7 +95,13 @@ export function useApi() {
         baseURL: config.public.apiBase,
         method: 'POST',
         credentials: 'include',
-        headers: requestHeaders,
+        headers: {
+          ...requestHeaders,
+          // CSRF guard required by the cookie-based refresh path. Cross-site
+          // form submissions cannot set custom headers, so this proves the
+          // request came from same-origin JS. See PRODUCTION_AUDIT SEC-H7.
+          'X-Requested-With': 'fetch'
+        },
         // Fresh signal each call — never share AbortSignal.timeout() across requests
         signal: createTimeoutSignal(REFRESH_TIMEOUT_MS)
       })
@@ -168,7 +174,11 @@ export function useApi() {
           headers: { ...options?.headers as Record<string, string>, ...getHeaders(newToken) }
         })
       } catch {
+        // forceLogout() is `: never` (always throws), but TS doesn't always
+        // narrow across nested catch — guarantee Promise<T> with an explicit
+        // throw. See PRODUCTION_AUDIT FE-3.
         forceLogout()
+        throw new Error('unreachable')
       }
     }
   }

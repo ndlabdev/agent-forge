@@ -23,7 +23,11 @@ export function useWebSocketBase(options: WebSocketBaseOptions) {
     const token = await ensureToken().catch(() => null)
     if (!token || isDone.value) return // Re-check after async gap (component may have unmounted)
 
-    ws = new WebSocket(`${wsBase}${options.path}?token=${token}`)
+    // Pass the JWT through Sec-WebSocket-Protocol instead of the URL query so
+    // the token never lands in proxy/server access logs or browser referer.
+    // The backend extracts a "bearer.<JWT>" subprotocol; see _extract_ws_token
+    // and PRODUCTION_AUDIT FE-2.
+    ws = new WebSocket(`${wsBase}${options.path}`, [`bearer.${token}`])
 
     ws.onopen = () => {
       isConnected.value = true

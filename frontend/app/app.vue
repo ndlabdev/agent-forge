@@ -1,3 +1,37 @@
+<script setup lang="ts">
+// Global head — gives every page a sensible default title, description, and
+// social meta. Pages can still override via useSeoMeta() in setup.
+// See PRODUCTION_AUDIT FE-6.
+useHead({
+  titleTemplate: (titleChunk?: string) =>
+    titleChunk ? `${titleChunk} · AgentForge` : 'AgentForge — AI agent platform',
+  htmlAttrs: { lang: 'en' },
+  link: [
+    { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }
+  ],
+  meta: [
+    { charset: 'utf-8' },
+    { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+    {
+      name: 'description',
+      content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, workflows, and a marketplace of templates.'
+    },
+    { name: 'theme-color', content: '#0f172a' },
+    // Open Graph
+    { property: 'og:type', content: 'website' },
+    { property: 'og:site_name', content: 'AgentForge' },
+    { property: 'og:title', content: 'AgentForge — AI agent platform' },
+    {
+      property: 'og:description',
+      content: 'Build, configure, and run autonomous AI agents.'
+    },
+    // Twitter
+    { name: 'twitter:card', content: 'summary' },
+    { name: 'twitter:title', content: 'AgentForge — AI agent platform' }
+  ]
+})
+</script>
+
 <template>
   <UApp :tooltip="{ delayDuration: 0 }">
     <NuxtLayout>

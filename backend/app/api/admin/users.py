@@ -65,32 +65,11 @@ async def list_users(
 ) -> dict:
     """List all users with advanced filtering, sorting, and pagination."""
 
-    # ── Pre-aggregated subqueries (one pass each, no correlated N+1) ──
-    agent_counts_sq = (
-        select(
-            Agent.user_id,
-            func.count(Agent.id).label("total_agents"),
-        )
-        .group_by(Agent.user_id)
-        .subquery()
-    )
-    run_counts_sq = (
-        select(
-            Run.user_id,
-            func.count(Run.id).label("total_runs"),
-        )
-        .group_by(Run.user_id)
-        .subquery()
-    )
-
-    agent_count_col = func.coalesce(agent_counts_sq.c.total_agents, 0).label("total_agents")
-    run_count_col = func.coalesce(run_counts_sq.c.total_runs, 0).label("total_runs")
-
-    query = (
-        select(User, agent_count_col, run_count_col)
-        .outerjoin(agent_counts_sq, User.id == agent_counts_sq.c.user_id)
-        .outerjoin(run_counts_sq, User.id == run_counts_sq.c.user_id)
-    )
+    # DB-3: avoid an unbounded GROUP BY of agents+runs on every admin request.
+    # Fetch the agent/run counts ONLY for the page we're returning, after the
+    # main query selects the relevant user IDs. This turns a full-table scan
+    # into a small index lookup keyed by the actual user_ids in this page.
+    query = select(User)
 
     # ── Apply filters ─────────────────────────────────────
     filters = []
@@ -176,30 +155,48 @@ async def list_users(
     query = query.offset(offset).limit(limit)
 
     result = await db.execute(query)
-    rows = result.all()
+    rows = result.scalars().all()
 
-    user_ids = [row.User.id for row in rows]
+    user_ids = [u.id for u in rows]
     providers_map = await user_service.get_oauth_providers(db, user_ids)
+
+    # DB-3: compute agent/run counts for ONLY this page's user IDs. Indexed
+    # by (user_id) on both tables — small lookup, no full-table GROUP BY.
+    agent_counts_map: dict[str, int] = {}
+    run_counts_map: dict[str, int] = {}
+    if user_ids:
+        agent_counts_res = await db.execute(
+            select(Agent.user_id, func.count(Agent.id))
+            .where(Agent.user_id.in_(user_ids))
+            .group_by(Agent.user_id)
+        )
+        agent_counts_map = dict(agent_counts_res.all())
+        run_counts_res = await db.execute(
+            select(Run.user_id, func.count(Run.id))
+            .where(Run.user_id.in_(user_ids))
+            .group_by(Run.user_id)
+        )
+        run_counts_map = dict(run_counts_res.all())
 
     users_out = [
         AdminUserOut(
-            id=row.User.id,
-            email=row.User.email,
-            name=row.User.name,
-            tier=row.User.tier,
-            credits=row.User.credits,
-            is_active=row.User.is_active,
-            is_admin=row.User.is_admin,
-            is_verified=row.User.is_verified,
-            has_password=row.User.password_hash is not None,
-            oauth_provider=row.User.oauth_provider,
-            oauth_providers=providers_map.get(row.User.id, []),
-            total_agents=row.total_agents,
-            total_runs=row.total_runs,
-            created_at=row.User.created_at,
-            last_login_at=row.User.last_login_at,
+            id=u.id,
+            email=u.email,
+            name=u.name,
+            tier=u.tier,
+            credits=u.credits,
+            is_active=u.is_active,
+            is_admin=u.is_admin,
+            is_verified=u.is_verified,
+            has_password=u.password_hash is not None,
+            oauth_provider=u.oauth_provider,
+            oauth_providers=providers_map.get(u.id, []),
+            total_agents=agent_counts_map.get(u.id, 0),
+            total_runs=run_counts_map.get(u.id, 0),
+            created_at=u.created_at,
+            last_login_at=u.last_login_at,
         )
-        for row in rows
+        for u in rows
     ]
 
     total_pages = math.ceil(total / limit) if total > 0 else 1

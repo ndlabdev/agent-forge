@@ -88,10 +88,20 @@ async def list_marketplace(
 
     total: int | None = None
     if include_total:
-        count_query = select(func.count()).select_from(Agent).where(base_filter)
-        for f in filters:
-            count_query = count_query.where(f)
-        total = (await db.execute(count_query)).scalar() or 0
+        # DB-8: cache the count for 30s — marketplace browsing reloads often
+        # but a stale total is acceptable, and the COUNT(*) is the expensive
+        # part of this endpoint as the public catalog grows.
+        from app.core.response_cache import cache_get, cache_set
+        cache_key = f"marketplace:count:{search or ''}:{model or ''}:{tool or ''}"
+        cached = await cache_get(cache_key)
+        if cached is not None:
+            total = int(cached)
+        else:
+            count_query = select(func.count()).select_from(Agent).where(base_filter)
+            for f in filters:
+                count_query = count_query.where(f)
+            total = (await db.execute(count_query)).scalar() or 0
+            await cache_set(cache_key, total, ttl_seconds=30)
 
     result = await db.execute(query)
     rows = result.all()

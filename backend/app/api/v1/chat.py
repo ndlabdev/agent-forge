@@ -468,18 +468,23 @@ async def chat_session_ws(
     session_id: str,
     run_id: str,
     websocket: WebSocket,
-    token: str = Query(...),
+    token: str | None = Query(default=None),
 ) -> None:
     """Stream assistant response for a chat session's run.
 
-    Auth via JWT in query (same pattern as runs WS). Validates session ownership
-    and that the run belongs to the assistant message of this session. Reuses
-    the existing engine `run:{run_id}` Redis channel.
+    Auth via Sec-WebSocket-Protocol `bearer.<JWT>` (preferred) or `?token=`
+    query (legacy). Validates session ownership and that the run belongs to
+    the assistant message of this session. Reuses the engine run:{run_id}
+    Redis channel.
     """
-    from app.api.v1.runs import _ws_authenticate, _ws_subscribe_and_forward
+    from app.api.v1.runs import _extract_ws_token, _ws_authenticate, _ws_subscribe_and_forward
 
     request_id_var.set(f"chat-ws-{token_hex(6)}")
-    user_id = await _ws_authenticate(websocket, token)
+    extracted = _extract_ws_token(websocket, token)
+    if not extracted:
+        await websocket.close(code=4401)
+        return
+    user_id = await _ws_authenticate(websocket, extracted)
     if not user_id:
         return
 

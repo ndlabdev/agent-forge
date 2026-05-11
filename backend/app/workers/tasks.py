@@ -1121,7 +1121,10 @@ async def _process_due_schedules() -> None:
     now = datetime.now(timezone.utc)
 
     async with _get_session_factory()() as db:
-        # Batch-load schedules with user + agent (eliminates 2N queries)
+        # DB-16: use `FOR UPDATE SKIP LOCKED` on the schedule rows so multiple
+        # beat workers (rare but possible) don't double-fire the same row.
+        # Without this, if processing exceeds the 120s Redis lock and a
+        # second beat tick fires, the same schedule can run twice.
         result = await db.execute(
             select(AgentSchedule, User, Agent)
             .join(User, AgentSchedule.user_id == User.id)
@@ -1132,6 +1135,7 @@ async def _process_due_schedules() -> None:
                 User.is_active == True,  # noqa: E712
                 Agent.is_active == True,  # noqa: E712
             )
+            .with_for_update(of=AgentSchedule, skip_locked=True)
         )
         rows = result.all()
         if rows:
@@ -1266,6 +1270,10 @@ def _kb_error_message(exc: Exception) -> str:
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 3},
+    # DB-17: large PDFs / many embeddings can take longer than the global
+    # 11min cap. Override per-task.
+    soft_time_limit=1500,
+    time_limit=1800,
 )
 def process_kb_document_task(self, doc_id: str) -> None:
     asyncio.run(_process_kb_document(doc_id))

@@ -937,6 +937,22 @@ async def export_run(
     )
 
 
+def _extract_ws_token(websocket: WebSocket, query_token: str | None) -> str | None:
+    """Extract auth token from WS subprotocol or fall back to query param.
+
+    Browsers cannot set custom headers on WebSocket connects, so the protocol
+    list (Sec-WebSocket-Protocol) is the only header-like channel available.
+    Convention: send `bearer.<JWT>` as a subprotocol; the query-string form
+    is kept for backward compatibility but logs the JWT to server access logs
+    and referer headers. See PRODUCTION_AUDIT FE-2.
+    """
+    proto_header = websocket.headers.get("sec-websocket-protocol", "")
+    for proto in (p.strip() for p in proto_header.split(",")):
+        if proto.startswith("bearer."):
+            return proto[len("bearer."):]
+    return query_token
+
+
 async def _ws_authenticate(websocket: WebSocket, token: str) -> str | None:
     """Shared WebSocket auth: origin check, JWT decode, rate limit.
 
@@ -972,7 +988,18 @@ async def _ws_authenticate(websocket: WebSocket, token: str) -> str | None:
         await websocket.close(code=4401)
         return None
 
-    await websocket.accept()
+    # If the client used the subprotocol auth path, echo the selected protocol
+    # so the browser accepts the handshake. Otherwise plain accept.
+    proto_header = websocket.headers.get("sec-websocket-protocol", "")
+    chosen_proto: str | None = None
+    for proto in (p.strip() for p in proto_header.split(",")):
+        if proto.startswith("bearer."):
+            chosen_proto = proto
+            break
+    if chosen_proto:
+        await websocket.accept(subprotocol=chosen_proto)
+    else:
+        await websocket.accept()
 
     try:
         await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
@@ -1020,10 +1047,14 @@ async def _ws_subscribe_and_forward(
 async def run_ws(
     run_id: str,
     websocket: WebSocket,
-    token: str = Query(...),
+    token: str | None = Query(default=None),
 ) -> None:
     request_id_var.set(f"ws-{token_hex(6)}")
-    user_id = await _ws_authenticate(websocket, token)
+    extracted = _extract_ws_token(websocket, token)
+    if not extracted:
+        await websocket.close(code=4401)
+        return
+    user_id = await _ws_authenticate(websocket, extracted)
     if not user_id:
         return
 
@@ -1060,7 +1091,7 @@ async def run_ws(
 async def sandbox_ws(
     sandbox_run_id: str,
     websocket: WebSocket,
-    token: str = Query(...),
+    token: str | None = Query(default=None),
 ) -> None:
     """WebSocket for sandbox run streaming — same auth, owner-validated."""
     request_id_var.set(f"ws-{token_hex(6)}")
@@ -1068,7 +1099,11 @@ async def sandbox_ws(
         await websocket.close(code=4400)
         return
 
-    user_id = await _ws_authenticate(websocket, token)
+    extracted = _extract_ws_token(websocket, token)
+    if not extracted:
+        await websocket.close(code=4401)
+        return
+    user_id = await _ws_authenticate(websocket, extracted)
     if not user_id:
         return
 

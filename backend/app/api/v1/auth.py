@@ -158,11 +158,24 @@ async def login(
 @router.post("/refresh", summary="Refresh access token", response_model=TokenResponse)
 async def refresh(
     response: Response,
+    request: Request,
     body: RefreshRequest = RefreshRequest(),
     cookie_token: str | None = Cookie(default=None, alias="refresh_token"),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(refresh_rate_limit),
 ) -> dict:
+    # CSRF guard for the cookie path: SameSite=strict alone isn't enough when
+    # frontend and API share a parent domain. Require a custom header that
+    # only same-origin JS (via fetch) can set; cross-site form submissions
+    # cannot. Body-token clients (machine-to-machine) skip this. See
+    # PRODUCTION_AUDIT SEC-H7.
+    if cookie_token and not body.refresh_token:
+        if not request.headers.get("X-Requested-With"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "CSRF_REQUIRED", "message": "X-Requested-With header required for cookie refresh"},
+            )
+
     token = cookie_token or body.refresh_token
     if not token:
         raise HTTPException(

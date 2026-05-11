@@ -232,6 +232,13 @@ async def widget_chat(
 
     widget, agent, user = row
 
+    # SEC-H13: per-widget-owner global cap on top of the per-IP limit above.
+    # Without this, a botnet can spread requests across IPs to drain the
+    # owner's credits at 10/min × N_IPs — the per-IP limit doesn't protect
+    # the budget. Limit is per-minute aggregate across all IPs hitting any
+    # widget owned by this user.
+    await check_rate_limit(f"rl:widget_owner:{user.id}", limit=120, window_seconds=60)
+
     # Domain validation
     origin = request.headers.get("origin", "")
     if widget.allowed_domains:

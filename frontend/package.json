@@ -8,7 +8,13 @@
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
     "lint": "eslint .",
-    "typecheck": "nuxt typecheck"
+    "lint:staged": "lint-staged",
+    "typecheck": "nuxt typecheck",
+    "prepare": "cd .. && husky frontend/.husky"
+  },
+  "lint-staged": {
+    "*.{ts,vue}": "eslint --fix --max-warnings=999",
+    "*.{json,md,yml}": []
   },
   "dependencies": {
     "@iconify-json/lucide": "^1.2.90",
@@ -28,6 +34,8 @@
     "@nuxt/eslint": "^1.15.1",
     "@types/marked": "^6.0.0",
     "eslint": "^10.0.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.0.4",
     "typescript": "^5.9.3",
     "vue-tsc": "^3.2.4"
   },
