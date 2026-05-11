@@ -83,11 +83,22 @@ export function useSendMessageMutation(sessionId: MaybeRefOrGetter<string>) {
   const qc = useQueryClient()
 
   return useMutation({
-    mutationFn: (body: { content: string, attachments_run_id?: string }) =>
-      api<ApiResponse<ChatSendResponse>>(`/chat/sessions/${toValue(sessionId)}/messages`, {
+    mutationFn: ({ content, files, attachments_run_id }: { content: string, files?: File[], attachments_run_id?: string }) => {
+      // Multipart when files attached — otherwise JSON
+      if (files?.length) {
+        const formData = new FormData()
+        formData.append('content', content)
+        for (const f of files) formData.append('files', f)
+        return api<ApiResponse<ChatSendResponse>>(`/chat/sessions/${toValue(sessionId)}/messages/upload`, {
+          method: 'POST',
+          body: formData
+        })
+      }
+      return api<ApiResponse<ChatSendResponse>>(`/chat/sessions/${toValue(sessionId)}/messages`, {
         method: 'POST',
-        body
-      }),
+        body: { content, attachments_run_id }
+      })
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.chat.session(toValue(sessionId)) })
       qc.invalidateQueries({ queryKey: ['chat', 'sessions'] })

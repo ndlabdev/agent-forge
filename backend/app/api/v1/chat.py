@@ -13,7 +13,7 @@ import uuid
 from secrets import token_hex
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -250,19 +250,24 @@ async def list_messages(
     }
 
 
-@chat_router.post(
-    "/sessions/{session_id}/messages",
-    status_code=status.HTTP_201_CREATED,
-    summary="Send a user message and trigger assistant response",
-    response_model=None,
-)
-async def send_message(
+async def _send_message_core(
     session_id: str,
-    body: ChatMessageCreate,
-    current_user: User = Depends(require_scope("runs:create")),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(run_rate_limit),
+    content: str,
+    attachments: list[dict] | None,
+    current_user: User,
+    db: AsyncSession,
+    run_id: str | None = None,
 ) -> dict:
+    """Shared logic for both JSON and multipart message-send endpoints.
+
+    Inserts the user ChatMessage, creates a Run (no auto-dispatch — chat fires
+    its own worker), inserts the assistant placeholder, updates rollups, and
+    dispatches the chat worker task. Returns the API payload.
+
+    When *run_id* is provided, it is used for the Run row so that the storage
+    directory (which the multipart endpoint pre-generates to save files into)
+    matches the actual Run.id — keeps cleanup consistent with /run/upload.
+    """
     from app.api.v1.runs import _preflight_and_create_run
     from app.workers.tasks import run_chat_message_task
 
@@ -276,43 +281,28 @@ async def send_message(
     )
     next_seq = (seq_result.scalar() or 0) + 1
 
-    # Optional: link attachments from a previously-uploaded sandbox run id is not
-    # implemented yet; left as a future enhancement (FileDropZone integration).
-    attachments = None
-    if body.attachments_run_id:
-        # Defence-in-depth: only allow pulling attachments from a Run owned by this user
-        att_result = await db.execute(
-            select(Run.attachments).where(
-                and_(Run.id == body.attachments_run_id, Run.user_id == current_user.id)
-            )
-        )
-        attachments = att_result.scalar_one_or_none()
-
-    # Insert user message
     user_msg = ChatMessage(
         session_id=session_id,
         sequence=next_seq,
         role=ChatMessageRole.USER,
-        content=body.content,
+        content=content,
         attachments=attachments,
     )
     db.add(user_msg)
 
-    # Auto-title from first user message
     if session.message_count == 0:
-        session.title = _auto_title(body.content)
+        session.title = _auto_title(content)
 
     await db.flush()
 
     # Create the Run (reuses concurrency/credit/byok checks); chat dispatches
-    # `run_chat_message_task` explicitly below — pass auto_dispatch=False to
-    # avoid the engine being executed twice for the same run.
+    # `run_chat_message_task` explicitly — pass auto_dispatch=False to avoid
+    # the engine being executed twice for the same run.
     run = await _preflight_and_create_run(
-        session.agent_id, body.content, current_user, db,
-        attachments=attachments, debug=False, auto_dispatch=False,
+        session.agent_id, content, current_user, db,
+        attachments=attachments, run_id=run_id, debug=False, auto_dispatch=False,
     )
 
-    # Insert assistant placeholder
     assistant_msg = ChatMessage(
         session_id=session_id,
         sequence=next_seq + 1,
@@ -322,7 +312,6 @@ async def send_message(
     )
     db.add(assistant_msg)
 
-    # Update session rollups
     session.message_count += 1
     session.last_message_at = user_msg.created_at or func.now()
 
@@ -331,7 +320,6 @@ async def send_message(
     await db.refresh(assistant_msg)
     await db.refresh(session)
 
-    # Kick off worker; the task reads history from DB and runs the engine
     run_chat_message_task.delay(assistant_msg.id)
 
     return {
@@ -342,6 +330,131 @@ async def send_message(
             run_id=run.id,
         ).model_dump(),
     }
+
+
+@chat_router.post(
+    "/sessions/{session_id}/messages",
+    status_code=status.HTTP_201_CREATED,
+    summary="Send a user message and trigger assistant response",
+    response_model=None,
+)
+async def send_message(
+    session_id: str,
+    body: ChatMessageCreate,
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    # Optional: pull attachments from a previously-uploaded Run owned by user
+    attachments: list[dict] | None = None
+    if body.attachments_run_id:
+        att_result = await db.execute(
+            select(Run.attachments).where(
+                and_(Run.id == body.attachments_run_id, Run.user_id == current_user.id)
+            )
+        )
+        attachments = att_result.scalar_one_or_none()
+
+    return await _send_message_core(session_id, body.content, attachments, current_user, db)
+
+
+@chat_router.post(
+    "/sessions/{session_id}/messages/upload",
+    status_code=status.HTTP_201_CREATED,
+    summary="Send a message with file attachments",
+    response_model=None,
+)
+async def send_message_with_files(
+    session_id: str,
+    content: str = Form(..., min_length=1, max_length=10_000),
+    files: list[UploadFile] = File(...),
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    """Send a message with uploaded files. Mirrors the tier-aware validation
+    used by /agents/{id}/run/upload — same image limits, MIME allowlist,
+    storage layout."""
+    import asyncio as _asyncio
+    from app.config import get_settings
+    from app.core.engine import get_image_limits, IMAGE_CONTENT_TYPES
+    from app.utils.storage import save_upload, delete_run_files
+
+    content = content.strip()
+    if not content:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "INVALID_CONTENT", "message": "Message cannot be empty"},
+        )
+
+    # Verify session ownership early (cheap)
+    await _get_owned_session(session_id, current_user.id, db)
+
+    if not files:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "NO_FILES", "message": "At least one file is required"},
+        )
+
+    settings = get_settings()
+    if len(files) > settings.UPLOAD_MAX_FILES_PER_RUN:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "TOO_MANY_FILES", "message": f"Maximum {settings.UPLOAD_MAX_FILES_PER_RUN} files per message"},
+        )
+
+    # Tier-based image limits (count + per-image size)
+    image_limits = get_image_limits(current_user.tier)
+    max_images = image_limits["max_images"]
+    max_image_size_bytes = image_limits["max_image_size_mb"] * 1024 * 1024
+
+    image_count = sum(1 for f in files if (f.content_type or "") in IMAGE_CONTENT_TYPES)
+    if image_count > max_images:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "IMAGE_LIMIT_EXCEEDED",
+                "message": f"Your '{current_user.tier}' plan allows {max_images} image(s) per message.",
+                "tier": current_user.tier,
+                "max_images": max_images,
+            },
+        )
+
+    # Pre-generate the Run ID so storage path matches the actual Run.id — keeps
+    # cleanup (delete_run_files / re-run paths) consistent with /agents/{id}/run/upload.
+    run_id = str(uuid.uuid4())
+
+    attachment_list: list[dict] = []
+    try:
+        for file in files:
+            att = await save_upload(current_user.id, run_id, file)
+            if att.get("content_type", "") in IMAGE_CONTENT_TYPES and att.get("size", 0) > max_image_size_bytes:
+                await _asyncio.to_thread(delete_run_files, current_user.id, run_id)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail={
+                        "code": "IMAGE_SIZE_EXCEEDED",
+                        "message": f"Image '{att.get('filename')}' exceeds the {image_limits['max_image_size_mb']}MB limit.",
+                        "tier": current_user.tier,
+                        "max_image_size_mb": image_limits["max_image_size_mb"],
+                    },
+                )
+            attachment_list.append(att)
+    except ValueError as exc:
+        await _asyncio.to_thread(delete_run_files, current_user.id, run_id)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"code": "UPLOAD_ERROR", "message": str(exc)},
+        )
+
+    try:
+        return await _send_message_core(
+            session_id, content, attachment_list, current_user, db, run_id=run_id,
+        )
+    except Exception:
+        # Clean up orphaned files if message/run creation fails (insufficient credits etc.)
+        await _asyncio.to_thread(delete_run_files, current_user.id, run_id)
+        raise
 
 
 # ── WebSocket ─────────────────────────────────────────────────

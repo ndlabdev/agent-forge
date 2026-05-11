@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { formatTimeAgo } from '~/utils/formatters'
+import { formatTimeAgo, formatFileSize } from '~/utils/formatters'
 import { renderMarkdown } from '~/composables/useMarkdown'
 import type { ChatMessage } from '~/types/chat'
 
@@ -9,6 +9,7 @@ const props = defineProps<{
 
 const isUser = computed(() => props.message.role === 'user')
 const hasError = computed(() => !!props.message.error)
+const attachments = computed(() => props.message.attachments ?? [])
 const timeAgo = computed(() => {
   try {
     return formatTimeAgo(props.message.created_at)
@@ -22,6 +23,10 @@ const renderedHtml = computed(() => {
   if (isUser.value || hasError.value || !props.message.content) return ''
   return renderMarkdown(props.message.content)
 })
+
+function isImage(contentType: string): boolean {
+  return contentType.startsWith('image/')
+}
 </script>
 
 <template>
@@ -64,6 +69,26 @@ const renderedHtml = computed(() => {
         class="markdown-body rounded-lg px-3 py-2 text-sm break-words bg-elevated text-default"
         v-html="renderedHtml || '...'"
       />
+
+      <!-- Attachments (shown for both user uploads and assistant-generated files) -->
+      <div
+        v-if="attachments.length > 0"
+        class="flex flex-wrap gap-2"
+        :class="isUser ? 'justify-end' : 'justify-start'"
+      >
+        <div
+          v-for="att in attachments"
+          :key="att.id"
+          class="flex items-center gap-2 rounded-md border border-default bg-default px-2 py-1.5 text-xs max-w-[220px]"
+        >
+          <UIcon
+            :name="isImage(att.content_type) ? 'i-lucide-image' : att.content_type === 'application/pdf' ? 'i-lucide-file-text' : 'i-lucide-file'"
+            class="size-3.5 text-muted shrink-0"
+          />
+          <span class="truncate">{{ att.filename }}</span>
+          <span class="text-muted shrink-0">{{ formatFileSize(att.size) }}</span>
+        </div>
+      </div>
 
       <div class="flex items-center gap-2 text-[11px] text-muted px-1">
         <span>{{ timeAgo }}</span>

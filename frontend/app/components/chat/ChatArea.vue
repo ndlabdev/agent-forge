@@ -64,16 +64,24 @@ function attachWs(runId: string) {
   })
 }
 
-async function onSend(content: string) {
+async function onSend(payload: { content: string, files: File[] }) {
   if (isStreaming.value) {
     toast.add({ title: 'Please wait', description: 'Assistant is still responding.', color: 'warning' })
     return
   }
   try {
-    const res = await sendMutation.mutateAsync({ content })
+    const res = await sendMutation.mutateAsync({
+      content: payload.content,
+      files: payload.files.length > 0 ? payload.files : undefined
+    })
     attachWs(res.data.run_id)
   } catch (err) {
-    toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to send message.'), color: 'error' })
+    const code = getErrorCode(err)
+    const msg = getErrorMessage(err, 'Failed to send message.')
+    const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
+      ? 'Image limit'
+      : 'Error'
+    toast.add({ title, description: msg, color: 'error' })
   }
 }
 
