@@ -92,6 +92,47 @@ def _truncate_tool_result_in_history(result: str, max_chars: int = _MAX_TOOL_RES
     return result[:half] + "\n\n[...truncated for token efficiency...]\n\n" + result[-half:]
 
 
+# ── Chat history helpers ─────────────────────────────────────
+_CHAT_RECENT_TURNS_FULL = 10           # keep last N turns at full length
+_CHAT_OLD_TURN_MAX_CHARS = 400         # older turns get compressed to this many chars
+_CHAT_MAX_HISTORY_TOKENS = 30_000      # reserve budget for the new user message + tools
+
+
+def truncate_chat_history(history: list[dict]) -> list[dict]:
+    """Truncate older chat turns so history fits within token budget.
+
+    Strategy:
+    1. Keep the last `_CHAT_RECENT_TURNS_FULL` turns intact.
+    2. Compress older turns' string content to `_CHAT_OLD_TURN_MAX_CHARS`.
+    3. If still over budget, drop oldest turns one-by-one until under limit.
+    """
+    if not history:
+        return []
+
+    out: list[dict] = []
+    n = len(history)
+    cutoff = max(0, n - _CHAT_RECENT_TURNS_FULL)
+
+    for i, msg in enumerate(history):
+        if i >= cutoff:
+            out.append(msg)
+            continue
+        # Older message — compress string content; leave structured content alone
+        content = msg.get("content")
+        if isinstance(content, str) and len(content) > _CHAT_OLD_TURN_MAX_CHARS:
+            half = _CHAT_OLD_TURN_MAX_CHARS // 2
+            compressed = content[:half] + " [...] " + content[-half:]
+            out.append({**msg, "content": compressed})
+        else:
+            out.append(msg)
+
+    # If still over budget, drop oldest until we fit
+    while out and _estimate_history_tokens(out) > _CHAT_MAX_HISTORY_TOKENS:
+        out.pop(0)
+
+    return out
+
+
 def _compress_old_tool_results(messages: list[dict]) -> list[dict]:
     """Truncate tool results from older messages to reduce token usage.
 
@@ -190,6 +231,7 @@ class AgentEngine:
         db: AsyncSession,
         emit: Callable[[str, dict], Awaitable[None]] | None = None,
         user_api_key: str | None = None,
+        history: list[dict] | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -269,7 +311,11 @@ class AgentEngine:
                 run.task, run.attachments, tier=user_tier,
             )
 
-        messages: list[dict] = [{"role": "user", "content": user_content}]
+        # Multi-turn chat: prepend prior conversation history (already truncated by caller)
+        if history:
+            messages: list[dict] = [*history, {"role": "user", "content": user_content}]
+        else:
+            messages = [{"role": "user", "content": user_content}]
         steps: list[dict[str, Any]] = []
         generated_attachments: list[dict[str, Any]] = []
         total_tokens = 0

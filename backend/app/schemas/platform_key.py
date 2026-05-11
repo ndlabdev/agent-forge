@@ -12,6 +12,7 @@ VALID_SCOPES = {
     "workflows:read", "workflows:write", "workflows:run",
     "kb:read", "kb:write",
     "schedules:read", "schedules:write",
+    "chat:create", "chat:read", "chat:update", "chat:delete",
 }
 
 

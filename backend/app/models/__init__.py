@@ -36,6 +36,7 @@ from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget
 from app.models.batch_run import BatchRun, BatchRunItem
 from app.models.approval_request import ApprovalRequest
+from app.models.chat import ChatSession, ChatMessage
 
 __all__ = [
     "User",
@@ -83,4 +84,6 @@ __all__ = [
     "BatchRun",
     "BatchRunItem",
     "ApprovalRequest",
+    "ChatSession",
+    "ChatMessage",
 ]

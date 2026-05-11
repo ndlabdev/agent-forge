@@ -59,8 +59,14 @@ async def _preflight_and_create_run(
     attachments: list[dict] | None = None,
     run_id: str | None = None,
     debug: bool = False,
+    auto_dispatch: bool = True,
 ) -> Run:
-    """Shared run creation logic: validates credits, concurrency, creates Run row."""
+    """Shared run creation logic: validates credits, concurrency, creates Run row.
+
+    If *auto_dispatch* is True (default), enqueues `run_agent_task` after commit.
+    Callers handling their own dispatch (e.g. chat → `run_chat_message_task`)
+    must pass False to avoid the engine being run twice.
+    """
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider, get_models
@@ -143,7 +149,8 @@ async def _preflight_and_create_run(
         )
         await db.commit()
 
-    run_agent_task.delay(run.id)
+    if auto_dispatch:
+        run_agent_task.delay(run.id)
     return run
 
 

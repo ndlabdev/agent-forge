@@ -200,5 +200,10 @@ export const queryKeys = {
     detail: (id: string) => ['alerts', 'rules', id] as const,
     events: ['alerts', 'events'] as const,
     stats: ['alerts', 'stats'] as const
+  },
+  chat: {
+    sessions: (agentId: string) => ['chat', 'sessions', agentId] as const,
+    session: (sessionId: string) => ['chat', 'session', sessionId] as const,
+    messages: (sessionId: string) => ['chat', 'messages', sessionId] as const
   }
 }

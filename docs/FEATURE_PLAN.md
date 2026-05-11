@@ -42,31 +42,41 @@
 Currently agents run single tasks only. Chat mode enables interactive multi-turn conversations.
 
 **Backend:**
-- [ ] `ChatSession` model — `id, agent_id, user_id, title, created_at, updated_at`
-- [ ] `ChatMessage` model — `id, session_id, role (user/assistant), content, token_usage, cost, created_at`
-- [ ] `POST /agents/{agent_id}/chat/sessions` — create new chat session
-- [ ] `GET /agents/{agent_id}/chat/sessions` — list sessions (cursor pagination)
-- [ ] `GET /chat/sessions/{session_id}` — get session with message history
-- [ ] `DELETE /chat/sessions/{session_id}` — delete session
-- [ ] `POST /chat/sessions/{session_id}/messages` — send message (triggers agent run)
-- [ ] `WebSocket /chat/sessions/{session_id}` — streaming response
-- [ ] Update `AgentEngine` to support conversation context (message history injection)
-- [ ] Configurable context window (max messages / max tokens to include)
-- [ ] Chat-specific rate limiting
+- [x] `ChatSession` model — `id, agent_id, user_id, title, rollups (message_count/total_tokens/total_cost), last_message_at, created_at, updated_at`
+- [x] `ChatMessage` model — `id, session_id, sequence, role (user/assistant/system), content, run_id?, attachments?, tokens, cost, error?, created_at`
+- [x] Alembic migration `c1h2a3t4m5s6` — both tables + indexes (session/seq, agent, user/recency)
+- [x] `POST /agents/{agent_id}/chat/sessions` — create new chat session
+- [x] `GET /agents/{agent_id}/chat/sessions` — list sessions (cursor pagination)
+- [x] `GET /chat/sessions/{session_id}` — get session with message history
+- [x] `PATCH /chat/sessions/{session_id}` — rename
+- [x] `DELETE /chat/sessions/{session_id}` — cascade delete messages
+- [x] `POST /chat/sessions/{session_id}/messages` — send message (auto-title first message, creates Run, links assistant placeholder, triggers Celery `run_chat_message_task`)
+- [x] `GET /chat/sessions/{session_id}/messages` — cursor pagination (before_sequence)
+- [x] `WebSocket /chat/sessions/{session_id}/ws/{run_id}` — proxies existing `run:{id}` Redis channel
+- [x] `AgentEngine.run()` accepts optional `history` param; `truncate_chat_history()` compresses old turns by char limit + drops oldest until under token budget
+- [x] Celery `run_chat_message_task` — builds history from DB, calls engine, finalizes ChatMessage + session rollups inside same transaction as Run update
+- [x] Run rate limit (existing dependency) protects send-message endpoint
+- [x] RBAC: 4 new scopes `chat:create/read/update/delete` added to `VALID_SCOPES`
 
 **Frontend:**
-- [ ] `/agents/[id]/chat` page — chat interface
-- [ ] `chat/SessionList.vue` — sidebar with chat sessions
-- [ ] `chat/MessageBubble.vue` — message display (user/assistant)
-- [ ] `chat/InputBar.vue` — message input with send/stop
-- [ ] `chat/StreamingMessage.vue` — streaming response display
-- [ ] Composable `useChatWebSocket.ts`
-- [ ] Query hooks `useChat.ts`
-- [ ] Chat tab in agent detail page
+- [x] Chat tab in `/agents/[id]` (between Run and Playground)
+- [x] `chat/ChatPanel.vue` — 2-column layout (SessionList + ChatArea)
+- [x] `chat/SessionList.vue` — list with search, new button, rename/delete via dropdown
+- [x] `chat/SessionItem.vue` — row with title, msg count, relative time
+- [x] `chat/ChatArea.vue` — header + MessageList + InputBar, attaches WS on assistant placeholder
+- [x] `chat/MessageList.vue` — auto-scroll on new message / streaming text
+- [x] `chat/MessageBubble.vue` — user/assistant bubble with error + "view run" link
+- [x] `chat/StreamingMessage.vue` — animated cursor during stream
+- [x] `chat/InputBar.vue` — auto-resize textarea, Enter to send, Shift+Enter newline
+- [x] Composable `useChatWebSocket()` (reuses `useStreamWebSocket` from useWebSocket)
+- [x] Query hooks `useChat.ts` — sessions list (infinite), session detail, create/update/delete, send-message, messages pagination
+- [x] Query keys registered in `keys.ts`
+- [x] Types `chat.ts`
 
 **Admin:**
-- [ ] `GET /admin/chat/sessions` — list all sessions
-- [ ] Admin chat sessions page + detail modal
+- [x] `GET /admin/chat/sessions` — list with search/filter + total
+- [x] `GET /admin/chat/sessions/{id}` — detail with messages
+- [x] `/admin/chat-sessions` Vue page — table + detail modal + sidebar nav link
 
 ---
 
@@ -307,7 +317,7 @@ Deep execution tracing for debugging.
 
 | Feature | Phase | Priority | Status | Target | Notes |
 |---------|-------|----------|--------|--------|-------|
-| A1. Chat Mode | A | HIGH | Not started | Sprint 1 | Core UX improvement |
+| A1. Chat Mode | A | HIGH | **Done** | Sprint 1 | Multi-turn chat, WS streaming, 9 components, admin page, RBAC, history truncation |
 | A2. Secrets | A | HIGH | **Done** | Sprint 1 | CRUD + toggle + valibot + migration + template resolution + secret picker |
 | B1. Embed Widget | B | HIGH | **Done** | Sprint 2 | Full CRUD, public chat + WS, embed.js SDK, responsive UI |
 | B2. Batch Run | B | MEDIUM | **Done** | Sprint 3 | Full CRUD, Celery task, UTable, file upload, export JSON |

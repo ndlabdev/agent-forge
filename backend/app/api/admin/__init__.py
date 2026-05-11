@@ -4,6 +4,7 @@ from app.api.admin import (
     analytics, users, agents, runs, orgs, billing, audit_logs, tools, ai_models,
     workflows, knowledge_bases, marketplace, custom_tools,
     mcp_servers, schedules, webhooks, ab_tests, fine_tuning, alert_rules, platform_keys,
+    chat,
 )
 
 router = APIRouter()
@@ -28,3 +29,4 @@ router.include_router(ab_tests.router, prefix="/ab-tests", tags=["admin-ab-tests
 router.include_router(fine_tuning.router, prefix="/fine-tuning", tags=["admin-fine-tuning"])
 router.include_router(alert_rules.router, prefix="/alert-rules", tags=["admin-alert-rules"])
 router.include_router(platform_keys.router, prefix="/platform-keys", tags=["admin-platform-keys"])
+router.include_router(chat.router, prefix="/chat/sessions", tags=["admin-chat"])

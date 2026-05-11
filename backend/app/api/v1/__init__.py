@@ -6,7 +6,7 @@ from app.api.v1 import (
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, fine_tuning, ab_testing, developer_docs,
-    secrets, widgets, batch_runs, approvals,
+    secrets, widgets, batch_runs, approvals, chat,
 )
 
 router = APIRouter()
@@ -19,6 +19,8 @@ router.include_router(tools.router, prefix="/tools", tags=["tools"])
 router.include_router(agents.router, prefix="/agents", tags=["agents"])
 router.include_router(runs.agents_router, prefix="/agents", tags=["runs"])
 router.include_router(runs.runs_router, prefix="/runs", tags=["runs"])
+router.include_router(chat.agents_chat_router, prefix="/agents", tags=["chat"])
+router.include_router(chat.chat_router, prefix="/chat", tags=["chat"])
 router.include_router(billing.router, prefix="/billing", tags=["billing"])
 router.include_router(api_keys.router, prefix="/api-keys", tags=["api-keys"])
 router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])

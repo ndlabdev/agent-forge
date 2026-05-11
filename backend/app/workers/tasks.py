@@ -100,12 +100,21 @@ def run_agent_task(self, run_id: str) -> None:
         asyncio.run(_execute(run_id))
 
 
-async def _execute(run_id: str) -> None:
+async def _execute(
+    run_id: str,
+    history: list[dict] | None = None,
+    chat_message_id: str | None = None,
+) -> None:
     redis_conn = await _get_redis()
-    await _execute_inner(run_id, redis_conn)
+    await _execute_inner(run_id, redis_conn, history=history, chat_message_id=chat_message_id)
 
 
-async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
+async def _execute_inner(
+    run_id: str,
+    redis_conn: aioredis.Redis,
+    history: list[dict] | None = None,
+    chat_message_id: str | None = None,
+) -> None:
     emit = _make_emit(redis_conn, run_id)
 
     async with _get_session_factory()() as db:
@@ -274,6 +283,7 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
                 db=db,
                 emit=emit,
                 user_api_key=user_api_key,
+                history=history,
             )
 
             credits_used = 0 if user_api_key else credit_cost
@@ -336,6 +346,13 @@ async def _execute_inner(run_id: str, redis_conn: aioredis.Redis) -> None:
             # Release reserved credits on error
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             await emit("done", {"status": "error", "result": user_message})
+
+        # Propagate Run outcome back to the linked ChatMessage + session rollup
+        if chat_message_id:
+            try:
+                await _finalize_chat_message(db, chat_message_id, run)
+            except Exception:
+                logger.exception("chat_message_finalize_failed run=%s msg=%s", run.id, chat_message_id)
 
         await db.commit()
 
@@ -2464,3 +2481,108 @@ async def _process_batch(batch_id: str) -> None:
         )
         await db.commit()
         logger.info("batch_done batch=%s status=%s", batch_id, new_status)
+
+
+# ── Chat Mode ─────────────────────────────────────────────────
+
+
+async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) -> None:
+    """Copy Run outcome into the linked ChatMessage and bump session rollups.
+
+    Called from _execute_inner inside the same transaction as the Run update,
+    so either both succeed or both roll back.
+    """
+    from app.models.chat import ChatMessage, ChatSession
+
+    msg_result = await db.execute(select(ChatMessage).where(ChatMessage.id == message_id))
+    msg = msg_result.scalar_one_or_none()
+    if not msg:
+        logger.warning("chat_message_missing message_id=%s run=%s", message_id, run.id)
+        return
+
+    from decimal import Decimal
+
+    if run.status == RunStatus.SUCCESS:
+        msg.content = run.result or ""
+        msg.error = None
+    else:
+        msg.content = ""
+        msg.error = (run.error_message or run.status.value)[:500]
+
+    # Engine returns total_cost as float; DECIMAL column expects Decimal for arithmetic
+    msg_tokens = int(run.total_tokens or 0)
+    msg_cost = Decimal(str(run.total_cost or 0))
+    msg.tokens = msg_tokens
+    msg.cost = msg_cost
+
+    # Session rollup
+    sess_result = await db.execute(select(ChatSession).where(ChatSession.id == msg.session_id))
+    session = sess_result.scalar_one_or_none()
+    if session:
+        session.message_count += 1  # +1 for the assistant message being finalized
+        session.total_tokens = (session.total_tokens or 0) + msg_tokens
+        session.total_cost = Decimal(str(session.total_cost or 0)) + msg_cost
+        session.last_message_at = datetime.now(timezone.utc)
+
+
+async def _build_chat_history(db: AsyncSession, session_id: str, exclude_sequence: int) -> list[dict]:
+    """Build engine-ready history from previous chat messages, oldest first.
+
+    User messages with non-empty content + assistant messages with non-empty
+    content (i.e. previously finalized turns). Skips the pending assistant row
+    being processed (identified by `exclude_sequence`).
+    """
+    from app.models.chat import ChatMessage
+
+    result = await db.execute(
+        select(ChatMessage)
+        .where(
+            ChatMessage.session_id == session_id,
+            ChatMessage.sequence < exclude_sequence,
+        )
+        .order_by(ChatMessage.sequence.asc())
+    )
+    rows = result.scalars().all()
+
+    history: list[dict] = []
+    for r in rows:
+        if not r.content:
+            continue
+        history.append({"role": r.role, "content": r.content})
+    return history
+
+
+@celery_app.task(
+    name="run_chat_message",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def run_chat_message_task(self, message_id: str) -> None:
+    """Execute the assistant turn for a ChatMessage placeholder.
+
+    Reads the linked Run + prior chat history, calls the engine with history,
+    and back-fills the ChatMessage on completion (handled by _execute_inner).
+    """
+    from app.core.engine import truncate_chat_history
+    from app.core.metrics import task_duration_seconds
+
+    async def _run() -> None:
+        from app.models.chat import ChatMessage
+
+        async with _get_session_factory()() as db:
+            msg_result = await db.execute(
+                select(ChatMessage).where(ChatMessage.id == message_id)
+            )
+            msg = msg_result.scalar_one_or_none()
+            if not msg or not msg.run_id:
+                logger.warning("chat_message_missing_or_no_run message=%s", message_id)
+                return
+            history_raw = await _build_chat_history(db, msg.session_id, msg.sequence)
+
+        history = truncate_chat_history(history_raw)
+        await _execute(msg.run_id, history=history, chat_message_id=message_id)
+
+    with task_duration_seconds.labels("run_chat_message").time():
+        asyncio.run(_run())

@@ -52,6 +52,7 @@ const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 
 const allNavItems = [
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
+  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
   { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
@@ -221,6 +222,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentRunTab
                     v-if="activeTab === 'run'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <ChatPanel
+                    v-if="activeTab === 'chat'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>
