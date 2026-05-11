@@ -19,3 +19,24 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "INVALID_CURSOR", "message": "Invalid pagination cursor"},
         )
+
+
+# Hard cap on offset-based pagination — prevents `page=10000&limit=100` from
+# scanning a million rows on admin tables. Callers that need deeper reach
+# should switch to keyset cursor pagination. See PRODUCTION_AUDIT DB-6.
+ADMIN_MAX_OFFSET = 100_000
+
+
+def enforce_offset_cap(page: int, limit: int) -> None:
+    """Raise 400 if (page-1)*limit exceeds the hard cap."""
+    if (page - 1) * limit > ADMIN_MAX_OFFSET:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "code": "PAGE_TOO_DEEP",
+                "message": (
+                    f"Offset pagination capped at {ADMIN_MAX_OFFSET} rows. "
+                    "Narrow your filters or use cursor pagination."
+                ),
+            },
+        )

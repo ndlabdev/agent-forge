@@ -328,13 +328,24 @@ class S3StorageBackend(StorageBackend):
         if expires_in <= 0:
             expires_in = settings.S3_PRESIGN_EXPIRES
 
+        # SEC-H11: encode the filename per RFC 5987 so it can't break out of
+        # the quoted Content-Disposition header (e.g. via embedded `"` or
+        # newline). Falls back to a quoted ASCII variant for legacy clients.
+        from urllib.parse import quote
+        safe_ascii = quote(filename, safe="").replace('"', "")
+        rfc5987 = quote(filename, safe="")
+        disposition = (
+            f'attachment; filename="{safe_ascii}"; '
+            f"filename*=UTF-8''{rfc5987}"
+        )
+
         async with self._session.client("s3", **self._client_kwargs()) as s3:
             url: str = await s3.generate_presigned_url(
                 "get_object",
                 Params={
                     "Bucket": self._bucket,
                     "Key": relative_path,
-                    "ResponseContentDisposition": f'attachment; filename="{filename}"',
+                    "ResponseContentDisposition": disposition,
                 },
                 ExpiresIn=expires_in,
             )

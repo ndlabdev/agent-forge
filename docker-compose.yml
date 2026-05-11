@@ -86,6 +86,9 @@ services:
 
   worker:
     build: ./backend
+    # Skip auto-migration on worker — backend handles it (FE-10)
+    environment:
+      AUTO_MIGRATE: "0"
     command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default
     env_file: .env
     volumes:
@@ -104,6 +107,8 @@ services:
 
   beat:
     build: ./backend
+    environment:
+      AUTO_MIGRATE: "0"
     command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
     env_file: .env
     depends_on:

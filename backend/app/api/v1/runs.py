@@ -507,7 +507,17 @@ async def _execute_sandbox(
             db.expunge(agent)
             agent.system_prompt = system_prompt_override or agent.system_prompt
             raw_tools = tools_override if tools_override is not None else (agent.tools or [])
-            agent.tools = [t for t in raw_tools if t not in _SANDBOX_BLOCKED_TOOLS]
+            # SEC-H10: restrict sandbox to built-in non-side-effect tools only.
+            # Custom HTTP tools and MCP servers can call arbitrary external
+            # endpoints (email, billing, S3) — the sandbox is supposed to be
+            # a no-credit playground for testing prompts, not a free pass to
+            # invoke real-world side effects.
+            from app.tools.registry import ALL_TOOL_NAMES as _BUILTIN_TOOLS
+            _BUILTIN_SET = set(_BUILTIN_TOOLS)
+            agent.tools = [
+                t for t in raw_tools
+                if t in _BUILTIN_SET and t not in _SANDBOX_BLOCKED_TOOLS
+            ]
             agent.max_steps = _SANDBOX_MAX_STEPS
             agent.max_budget = _SANDBOX_MAX_BUDGET
 

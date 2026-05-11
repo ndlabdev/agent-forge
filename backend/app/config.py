@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY_PREVIOUS: str = ""
     JWT_ACCESS_TOKEN_EXPIRES: int = 900
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
+
+    # Observability
+    SENTRY_DSN: str = ""
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.05
+    SENTRY_PROFILES_SAMPLE_RATE: float = 0.0
+    RELEASE_TAG: str = ""
     ANTHROPIC_API_KEY: str
     OPENAI_API_KEY: str = ""  # optional — OpenAI models
     GOOGLE_API_KEY: str = ""  # optional — Google Gemini models

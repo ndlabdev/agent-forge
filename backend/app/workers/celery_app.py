@@ -1,12 +1,23 @@
 import logging
 
 from celery import Celery
-from celery.signals import worker_shutting_down
+from celery.signals import worker_process_init, worker_shutting_down
 
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+
+
+@worker_process_init.connect
+def _init_worker(**_kwargs: object) -> None:
+    """Initialize Sentry inside each forked worker process.
+
+    Celery uses prefork by default, so init at module import time only sets
+    up the parent — children need their own init. See PRODUCTION_AUDIT REL-7.
+    """
+    from app.core.sentry import init_sentry
+    init_sentry("worker")
 
 celery_app = Celery(
     "agentforge",

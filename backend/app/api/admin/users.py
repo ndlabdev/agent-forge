@@ -170,6 +170,8 @@ async def list_users(
     query = query.order_by(order_clause, User.id.desc())
 
     # ── Offset pagination ─────────────────────────────────
+    from app.utils.pagination import enforce_offset_cap
+    enforce_offset_cap(page, limit)
     offset = (page - 1) * limit
     query = query.offset(offset).limit(limit)
 

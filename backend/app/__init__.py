@@ -176,6 +176,10 @@ async def _lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    # Initialize Sentry before app creation so init errors are captured too.
+    # No-op when SENTRY_DSN is unset. See PRODUCTION_AUDIT REL-7.
+    from app.core.sentry import init_sentry
+    init_sentry("api")
     app = FastAPI(
         title="AgentForge API",
         description="AI agent platform API — create, configure, and run autonomous agents powered by Claude.",

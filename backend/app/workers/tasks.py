@@ -117,6 +117,13 @@ async def _execute_inner(
     history: list[dict] | None = None,
     chat_message_id: str | None = None,
 ) -> None:
+    # FIXME(DB-2): this function holds a single AsyncSession for the entire
+    # 30s–10min run (LLM calls, tool HTTP, ChromaDB). Mitigated by the
+    # connection-pool reduction in Sprint 1 (5+10 per process) and the
+    # recommendation to deploy behind PgBouncer. A full split (load+reserve
+    # in session A → engine in its own short-lived sessions → finalize in
+    # session B) requires refactoring AgentEngine's ~10 DB touchpoints —
+    # tracked for a dedicated sprint.
     # Propagate a correlation ID so worker logs join with API request logs.
     # See PRODUCTION_AUDIT REL-8.
     from app.core.logging_config import request_id_var
@@ -1962,11 +1969,38 @@ async def _poll_fine_tune_jobs() -> None:
                 else:
                     pollable.append((job, encrypted_key))
 
-            async def _poll_one(job: FineTuneJob, encrypted_key: str) -> None:
+            # See PRODUCTION_AUDIT REL-2 — previous implementation ran the
+            # _poll_one coroutines concurrently while all mutating the same
+            # AsyncSession. SQLAlchemy AsyncSession is not safe for concurrent
+            # use; cursor corruption was observed. Now we do the network calls
+            # concurrently (no DB touch) and apply DB writes sequentially.
+
+            async def _fetch_one(job: FineTuneJob, encrypted_key: str) -> tuple[str, object]:
                 try:
                     api_key = decrypt_api_key(encrypted_key)
                     client = openai.AsyncOpenAI(api_key=api_key)
                     ft_job = await client.fine_tuning.jobs.retrieve(job.openai_job_id)
+                    return (job.id, ft_job)
+                except openai.APIError as exc:
+                    logger.warning("fine_tune_poll_error job=%s status=%s", job.id, getattr(exc, "status_code", "unknown"))
+                    return (job.id, exc)
+                except Exception as exc:
+                    logger.warning("fine_tune_poll_error job=%s", job.id, exc_info=True)
+                    return (job.id, exc)
+
+            if pollable:
+                fetched = await asyncio.gather(
+                    *(_fetch_one(j, k) for j, k in pollable),
+                    return_exceptions=False,
+                )
+                results_by_id: dict[str, object] = dict(fetched)
+
+                # Apply DB writes sequentially on the single session
+                for job, _ in pollable:
+                    res = results_by_id.get(job.id)
+                    if res is None or isinstance(res, Exception):
+                        continue
+                    ft_job = res
 
                     if ft_job.status == "succeeded":
                         job.status = FineTuneStatus.SUCCEEDED
@@ -1977,46 +2011,27 @@ async def _poll_fine_tune_jobs() -> None:
                             "fine_tune_succeeded job=%s model=%s tokens=%s",
                             job.id, ft_job.fine_tuned_model, ft_job.trained_tokens,
                         )
-
-                        # Send notification — escape external model name to prevent XSS
-                        model_name = html_escape(
-                            (ft_job.fine_tuned_model or "unknown")[:200]
-                        )
-                        notif = Notification(
+                        model_name = html_escape((ft_job.fine_tuned_model or "unknown")[:200])
+                        db.add(Notification(
                             user_id=job.user_id,
                             agent_id=job.agent_id,
                             event="fine_tune_complete",
                             title="Fine-tuning complete",
                             body="Your fine-tuned model is ready: %s" % model_name,
-                        )
-                        db.add(notif)
-
+                        ))
                     elif ft_job.status == "failed":
                         job.status = FineTuneStatus.FAILED
                         raw_err = ft_job.error.message if ft_job.error else "Unknown error"
-                        job.error_message = sanitize_error(
-                            Exception(raw_err), is_byok=True
-                        )[:500]
+                        job.error_message = sanitize_error(Exception(raw_err), is_byok=True)[:500]
                         job.completed_at = func.now()
                         logger.warning("fine_tune_failed job=%s", job.id)
-
                     elif ft_job.status == "cancelled":
                         job.status = FineTuneStatus.CANCELLED
                         job.completed_at = func.now()
-
                     elif ft_job.status == "validating_files":
                         job.status = FineTuneStatus.VALIDATING
-
                     elif ft_job.status == "running":
                         job.status = FineTuneStatus.RUNNING
-
-                except openai.APIError as exc:
-                    logger.warning("fine_tune_poll_error job=%s status=%s", job.id, getattr(exc, "status_code", "unknown"))
-                except Exception:
-                    logger.warning("fine_tune_poll_error job=%s", job.id, exc_info=True)
-
-            if pollable:
-                await asyncio.gather(*(_poll_one(j, k) for j, k in pollable))
 
             await db.commit()
     finally:
@@ -2064,6 +2079,12 @@ async def _run_ab_test(test_id: str) -> None:
             test.error_message = "Agent or user not found"
             await db.commit()
             return
+
+        # REL-6: detach the Agent ORM object so per-variant prompt overrides
+        # below are kept in memory only — without expunge, intermediate
+        # db.commit() calls persist the variant prompt to the real Agent row
+        # and concurrent readers briefly see wrong data.
+        db.expunge(agent)
 
         if test.status != ABTestStatus.RUNNING:
             return
@@ -2503,12 +2524,42 @@ async def _process_batch(batch_id: str) -> None:
 
                 run_agent_task.delay(run.id)
 
-                # Poll for completion (2s interval, 3 min max)
-                for _ in range(90):
-                    await asyncio.sleep(2)
-                    await db.refresh(run)
-                    if run.status in RS.TERMINAL:
-                        break
+                # REL-5: previous code did a busy poll (2s × 90 iterations =
+                # 3min worker hold per item). For a 100-item batch that was
+                # 5 hours of worker time wasted on sleep. We now subscribe to
+                # the run's Redis channel and wake on the "done" event; the
+                # 180s timeout still bounds wait if pubsub is missed.
+                ps_redis = await _get_redis()
+                channel_name = f"run:{run.id}"
+                got_done = False
+                try:
+                    async with ps_redis.pubsub() as ps:
+                        await ps.subscribe(channel_name)
+                        try:
+                            async with asyncio.timeout(TIMEOUT_SECONDS + 30):
+                                async for message in ps.listen():
+                                    if message.get("type") != "message":
+                                        continue
+                                    try:
+                                        payload = json.loads(message["data"])
+                                    except Exception:
+                                        continue
+                                    if payload.get("event") == "done":
+                                        got_done = True
+                                        break
+                        except TimeoutError:
+                            pass
+                except Exception:
+                    logger.warning("batch_pubsub_wait_failed run=%s", run.id, exc_info=True)
+
+                await db.refresh(run)
+                if not got_done and run.status not in RS.TERMINAL:
+                    # Fallback brief poll in case pubsub was unreliable
+                    for _ in range(5):
+                        await asyncio.sleep(2)
+                        await db.refresh(run)
+                        if run.status in RS.TERMINAL:
+                            break
 
                 if run.status == RS.SUCCESS:
                     item.status = "success"
