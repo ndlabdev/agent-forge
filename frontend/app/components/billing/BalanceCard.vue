@@ -1,22 +1,19 @@
 <script setup lang="ts">
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserQuery } from '~/queries/useUser'
+import { TIER_CREDITS } from '~/utils/constants'
 
-// Allowance per tier — must match backend PLAN_CONFIG. Used to compute a
-// 20%-remaining warning threshold so paid users get an early signal instead
-// of finding out they ran out mid-task. See docs/PRICING.md.
-const TIER_ALLOWANCE: Record<string, number> = {
-  free: 150,
-  pro: 1200,
-  business: 4000
-}
+// Low-balance warning fires at 20% of the tier's monthly allowance so paid
+// users get an early signal instead of finding out mid-task. TIER_CREDITS
+// in constants.ts is the single source of truth (mirrors backend
+// PLAN_CONFIG). See docs/PRICING.md.
 const LOW_BALANCE_PCT = 0.2
 
 const { data: credits, refetch, isFetching } = useCreditsQuery()
 const { data: userData } = useUserQuery()
 
-const tier = computed(() => userData.value?.data?.tier ?? 'free')
-const allowance = computed(() => TIER_ALLOWANCE[tier.value] ?? TIER_ALLOWANCE.free)
+const tier = computed(() => (userData.value?.data?.tier ?? 'free') as keyof typeof TIER_CREDITS)
+const allowance = computed(() => TIER_CREDITS[tier.value] ?? TIER_CREDITS.free)
 const lowThreshold = computed(() => Math.max(10, Math.floor(allowance.value * LOW_BALANCE_PCT)))
 const isLowBalance = computed(() => (credits.value ?? 0) <= lowThreshold.value)
 const usagePct = computed(() => {

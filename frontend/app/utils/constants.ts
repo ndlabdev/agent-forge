@@ -523,6 +523,15 @@ export const HTTP_METHOD_COLORS: Record<string, string> = {
   DELETE: 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40'
 }
 
+// ── Plan credit allowance (single source of truth) ─────────
+// Must match backend PLAN_CONFIG in app/api/v1/billing.py and User.credits
+// default in app/models/user.py. See docs/PRICING.md.
+export const TIER_CREDITS: Record<'free' | 'pro' | 'business', number> = {
+  free: 150,
+  pro: 1200,
+  business: 4000
+}
+
 // ── Rate Limits ────────────────────────────────────────────
 
 export const RATE_LIMITS = [

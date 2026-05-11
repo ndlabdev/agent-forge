@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useSubscribeMutation } from '~/queries/useBilling'
+import { TIER_CREDITS } from '~/utils/constants'
 
 const props = defineProps<{
   currentTier: string
@@ -52,7 +53,7 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-circle-user',
     isCurrent: props.currentTier === 'free',
     highlight: false,
-    credits: '150',
+    credits: TIER_CREDITS.free.toLocaleString(),
     creditsNote: 'one-time',
     creditsHint: '≈ 50 Sonnet or 150 Flash runs',
     inheritsFrom: null,
@@ -101,7 +102,7 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-crown',
     isCurrent: props.currentTier === 'pro',
     highlight: true,
-    credits: '1,200',
+    credits: TIER_CREDITS.pro.toLocaleString(),
     creditsNote: '/month',
     creditsHint: '~13 Sonnet / 40 Flash runs per day',
     inheritsFrom: 'free',
@@ -156,7 +157,7 @@ const plans = computed<Plan[]>(() => [
     icon: 'i-lucide-gem',
     isCurrent: props.currentTier === 'business',
     highlight: false,
-    credits: '4,000',
+    credits: TIER_CREDITS.business.toLocaleString(),
     creditsNote: '/month',
     creditsHint: '~44 Sonnet / 133 Flash runs per day',
     inheritsFrom: 'pro',
@@ -231,7 +232,7 @@ const compareData: CompareCategory[] = [
     title: 'Pricing',
     rows: [
       { label: 'Monthly price', free: 'Free', pro: '$24', business: '$59', highlight: true },
-      { label: 'Credits', free: '150 one-time', pro: '1,200 / month', business: '4,000 / month', highlight: true },
+      { label: 'Credits', free: `${TIER_CREDITS.free.toLocaleString()} one-time`, pro: `${TIER_CREDITS.pro.toLocaleString()} / month`, business: `${TIER_CREDITS.business.toLocaleString()} / month`, highlight: true },
       { label: 'Approx. Sonnet runs / day', free: '— (one-time)', pro: '~13', business: '~44' },
       { label: 'Approx. Flash runs / day', free: '— (one-time)', pro: '~40', business: '~133' }
     ]

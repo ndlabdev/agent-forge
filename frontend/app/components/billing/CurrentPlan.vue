@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useSubscriptionQuery, usePortalMutation } from '~/queries/useBilling'
-import { getTier } from '~/utils/constants'
+import { getTier, TIER_CREDITS } from '~/utils/constants'
 
 const props = defineProps<{
   tier: string
@@ -13,10 +13,12 @@ const toast = useToast()
 const subscription = computed(() => subData.value?.data)
 const hasActiveSubscription = computed(() => subscription.value?.status === 'active')
 
+// Pulls the credit count from the single source of truth (TIER_CREDITS in
+// constants.ts) so a future allowance change is one edit.
 const TIER_DESC: Record<string, string> = {
   free: 'Upgrade to unlock more models & features',
-  pro: '600 credits/month included',
-  business: '1,800 credits/month included'
+  pro: `${TIER_CREDITS.pro.toLocaleString()} credits/month included`,
+  business: `${TIER_CREDITS.business.toLocaleString()} credits/month included`
 }
 
 const plan = computed(() => ({
