@@ -1,0 +1,45 @@
+# AgentForge reverse proxy — TLS termination + routing.
+# See PRODUCTION_AUDIT CRIT-DEPLOY-2.
+#
+# Caddy auto-provisions Let's Encrypt certs for the configured domain. For
+# local prod-like testing set DOMAIN=localhost (Caddy uses its local CA) or
+# leave APP_DOMAIN unset and Caddy issues a self-signed cert.
+
+{
+	# Email used by Let's Encrypt for cert renewal notifications
+	email {$LETSENCRYPT_EMAIL:admin@localhost}
+	# Use staging by default in dev so we don't hit prod rate limits;
+	# unset ACME_CA in real production to use the production directory.
+	{$ACME_CA}
+}
+
+{$APP_DOMAIN:localhost} {
+	encode zstd gzip
+
+	# Security headers — backend also sets these but layer-in-depth.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Remove server fingerprinting
+		-Server
+	}
+
+	# WebSocket + REST API
+	@api path /api/* /docs /redoc /openapi.json
+	handle @api {
+		reverse_proxy backend:8000 {
+			# Long timeout so streaming WebSocket / long polls aren't cut
+			transport http {
+				read_timeout 600s
+				write_timeout 600s
+			}
+		}
+	}
+
+	# Frontend
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

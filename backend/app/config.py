@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     REDIS_PUBSUB_URL: str = ""  # WebSocket pub/sub — falls back to REDIS_URL
     PGBOUNCER_ENABLED: bool = False  # Use NullPool when behind PgBouncer
     JWT_SECRET_KEY: str
+    # Previous key kept valid for verification during rotation grace period.
+    # See utils/security.py and PRODUCTION_AUDIT CRIT-SEC-4.
+    JWT_SECRET_KEY_PREVIOUS: str = ""
     JWT_ACCESS_TOKEN_EXPIRES: int = 900
     JWT_REFRESH_TOKEN_EXPIRES: int = 604800
     ANTHROPIC_API_KEY: str

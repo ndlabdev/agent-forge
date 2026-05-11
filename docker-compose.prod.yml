@@ -1,7 +1,58 @@
+# Production overlay. Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+#
+# Secrets:
+#   For real production, replace `env_file: .env` with Docker secrets — see
+#   PRODUCTION_AUDIT CRIT-DEPLOY-4 and the `secrets:` example at the bottom
+#   of this file.
+#
+# TLS:
+#   Caddy auto-issues Let's Encrypt certs for APP_DOMAIN. Set
+#   APP_DOMAIN=your-domain.com and LETSENCRYPT_EMAIL=ops@your-domain.com
+#   in the production .env. For staging, set
+#   ACME_CA="acme_ca https://acme-staging-v02.api.letsencrypt.org/directory"
+#   to avoid hitting LE rate limits during initial setup.
+
 services:
-  backend:
+  # ── Reverse proxy + TLS termination ───────────────────────────
+  # See PRODUCTION_AUDIT CRIT-DEPLOY-2.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+      LETSENCRYPT_EMAIL: ${LETSENCRYPT_EMAIL:-admin@localhost}
+      ACME_CA: ${ACME_CA:-}
+    depends_on:
+      - backend
+      - frontend
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    # Internal only — Caddy fronts traffic
+    expose:
+      - "8000"
     read_only: true
     tmpfs:
       - /tmp
@@ -13,6 +64,39 @@ services:
           cpus: "1.0"
           memory: 512M
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ── Frontend (Nuxt SSR) ───────────────────────────────────────
+  # See PRODUCTION_AUDIT CRIT-DEPLOY-1.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    expose:
+      - "3000"
+    environment:
+      NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-/api/v1}
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     logging:
       driver: json-file
       options:
@@ -146,3 +230,62 @@ services:
       options:
         max-size: "5m"
         max-file: "3"
+
+  # ── Automated Postgres backups ────────────────────────────────
+  # See PRODUCTION_AUDIT CRIT-DEPLOY-5. Backs up daily at 02:30 UTC to
+  # the postgres_backups volume and (if AWS_BACKUP_BUCKET set) to S3.
+  postgres-backup:
+    build:
+      context: ./infra/postgres-backup
+    restart: unless-stopped
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      BACKUP_RETAIN_DAYS: ${BACKUP_RETAIN_DAYS:-7}
+      AWS_BACKUP_BUCKET: ${AWS_BACKUP_BUCKET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+    volumes:
+      - postgres_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "5"
+
+volumes:
+  caddy_data:
+  caddy_config:
+  postgres_backups:
+
+# ── Docker secrets template (uncomment + replace env_file for hard prod) ──
+# secrets:
+#   postgres_password:
+#     file: ./secrets/postgres_password.txt
+#   jwt_secret_key:
+#     file: ./secrets/jwt_secret_key.txt
+#   stripe_secret_key:
+#     file: ./secrets/stripe_secret_key.txt
+#   anthropic_api_key:
+#     file: ./secrets/anthropic_api_key.txt
+#
+# Then in each service replace `env_file: .env` with:
+#   environment:
+#     POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+#     JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
+#   secrets:
+#     - postgres_password
+#     - jwt_secret_key
+#
+# And update app/config.py to read *_FILE env vars when set.

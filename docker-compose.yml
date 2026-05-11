@@ -64,7 +64,11 @@ services:
 
   redis-broker:
     image: redis:7-alpine
-    command: redis-server --save "" --appendonly no --maxmemory 512mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    # AOF persistence so Celery task queue + scheduled jobs survive restart.
+    # See PRODUCTION_AUDIT CRIT-DEPLOY-3. Cache/pubsub instances stay ephemeral.
+    command: redis-server --appendonly yes --appendfsync everysec --maxmemory 512mb --maxmemory-policy noeviction --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_broker_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "--no-auth-warning", "ping"]
       interval: 5s
@@ -111,7 +115,8 @@ services:
     volumes:
       - chroma_data:/chroma/chroma
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8000/api/v1/heartbeat || exit 1"]
+      # Use Python (bundled with the image) instead of curl which is not present
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/heartbeat')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -121,3 +126,4 @@ volumes:
   postgres_data:
   chroma_data:
   uploads_data:
+  redis_broker_data:
