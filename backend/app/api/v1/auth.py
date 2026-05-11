@@ -373,11 +373,36 @@ async def set_password(
             detail={"code": "PASSWORD_ALREADY_SET", "message": "Account already has a password. Use change-password instead."},
         )
 
+    # SEC-H2: if the account has 2FA enabled, require a fresh TOTP. Without
+    # this, a stolen access token could permanently persist by adding a
+    # password to an OAuth-only account and ignoring future OAuth revocation.
+    if current_user.totp_enabled:
+        from app.utils.crypto import decrypt_api_key
+        import pyotp
+        if not body.totp_code:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "TOTP_REQUIRED", "message": "Enter your 2FA code to set a password"},
+            )
+        try:
+            totp_secret = decrypt_api_key(current_user.totp_secret_encrypted) if current_user.totp_secret_encrypted else None
+        except Exception:
+            totp_secret = None
+        if not totp_secret or not pyotp.TOTP(totp_secret).verify(body.totp_code, valid_window=1):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "INVALID_TOTP", "message": "Invalid 2FA code"},
+            )
+
     current_user.password_hash = hash_password(body.new_password)
     await db.commit()
 
-    logger.info("set_password user=%s", current_user.id)
-    return {"status": "success", "message": "Password has been set successfully"}
+    # Revoke other sessions so a stolen token loses access after this change
+    await revoke_refresh_token(current_user.id)
+    await blacklist_all_user_tokens(current_user.id)
+
+    logger.info("set_password user=%s totp_enabled=%s", current_user.id, current_user.totp_enabled)
+    return {"status": "success", "message": "Password has been set successfully. Please log in again."}
 
 
 # ── OAuth helpers ─────────────────────────────────────────────

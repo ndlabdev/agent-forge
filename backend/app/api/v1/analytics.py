@@ -84,6 +84,15 @@ async def get_analytics_overview(
 ):
     period, since, until = _parse_date_range(period, start_date, end_date)
     user_id = current_user.id
+
+    # Cache 60s — see PRODUCTION_AUDIT DB-4. Dashboards reload often, but the
+    # 5-query aggregate is expensive. Refresh on the minute is acceptable UX.
+    from app.core.response_cache import cache_get, cache_set
+    cache_key = f"analytics:overview:{user_id}:{period}:{since.isoformat()}:{until.isoformat() if until else 'now'}"
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     filters = _base_filter(user_id, since, until)
 
     # Build all 4 queries upfront — execute sequentially on same session
@@ -202,7 +211,11 @@ async def get_analytics_overview(
         ),
     )
 
-    return {"status": "success", "data": overview}
+    # Cache the JSON-serializable form so Redis stores plain dicts; response
+    # model conversion still runs on cache hits.
+    payload = {"status": "success", "data": overview.model_dump()}
+    await cache_set(cache_key, payload, ttl_seconds=60)
+    return payload
 
 
 def _validated_period(

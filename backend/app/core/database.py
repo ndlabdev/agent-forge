@@ -12,13 +12,18 @@ settings = get_settings()
 # Pool configuration
 # When PgBouncer is enabled we use NullPool because PgBouncer manages its own
 # connection pool; holding connections open in SQLAlchemy would fight it.
+#
+# Without PgBouncer the per-process pool is sized conservatively: with N=4
+# uvicorn workers + N=4 celery workers, max concurrent connections is
+# (5 + 10) * 8 = 120 — still over Postgres default `max_connections=100`, so
+# PgBouncer is strongly recommended for production. See PRODUCTION_AUDIT DB-1.
 # ---------------------------------------------------------------------------
 _pool_kwargs: dict[str, object] = (
     {"poolclass": NullPool}
     if settings.PGBOUNCER_ENABLED
     else {
-        "pool_size": 20,
-        "max_overflow": 40,
+        "pool_size": 5,
+        "max_overflow": 10,
         "pool_pre_ping": True,
         "pool_recycle": 1800,
         "pool_timeout": 10,

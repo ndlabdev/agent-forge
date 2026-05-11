@@ -2,12 +2,22 @@ import type { ApprovalRequest } from '~/types/approval'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
+/**
+ * Returns a refetchInterval value that becomes `false` (paused) when the
+ * page is hidden. See PRODUCTION_AUDIT FE-4 — without this, the 5s poll
+ * keeps running in background tabs and drains battery + API quota.
+ */
+function pollWhenVisible(intervalMs: number) {
+  return () => (import.meta.client && document.visibilityState === 'hidden' ? false : intervalMs)
+}
+
 export function useApprovalsQuery(statusFilter: string = 'pending') {
   const { api } = useApi()
   return useQuery({
     queryKey: [...queryKeys.approvals.list, statusFilter] as const,
     queryFn: () => api<ApiResponse<ApprovalRequest[]>>(`/approvals?status_filter=${statusFilter}`),
-    refetchInterval: 5000,
+    refetchInterval: pollWhenVisible(5000),
+    refetchIntervalInBackground: false,
     staleTime: 4000
   })
 }
@@ -17,7 +27,8 @@ export function usePendingApprovalCountQuery() {
   return useQuery({
     queryKey: queryKeys.approvals.count,
     queryFn: () => api<ApiResponse<{ count: number }>>('/approvals/count'),
-    refetchInterval: 10000,
+    refetchInterval: pollWhenVisible(10000),
+    refetchIntervalInBackground: false,
     staleTime: 9000
   })
 }

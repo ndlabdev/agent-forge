@@ -1,10 +1,13 @@
 import { queryKeys } from '~/queries/keys'
 
+// Platform-admin gate for /admin/* pages. `is_admin` is the User-level
+// superuser flag (see backend/app/models/user.py:45) — it is intentionally
+// separate from the org RBAC roles (owner/admin/editor/viewer) which gate
+// per-organization resources via require_org_permission on the backend.
 export default defineNuxtRouteMiddleware(async () => {
   const queryClient = useQueryClient()
 
   try {
-    // Use ensureQueryData to leverage TanStack Query cache — avoids duplicate /users/me calls
     const { api } = useApi()
     const res = await queryClient.ensureQueryData({
       queryKey: queryKeys.user.me,

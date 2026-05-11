@@ -60,7 +60,7 @@ export function useUpdateChatSessionMutation() {
       }),
     onSuccess: (_data, vars) => {
       qc.invalidateQueries({ queryKey: queryKeys.chat.session(vars.sessionId) })
-      qc.invalidateQueries({ queryKey: ['chat', 'sessions'] })
+      qc.invalidateQueries({ queryKey: queryKeys.chat.all })
     }
   })
 }
@@ -73,7 +73,7 @@ export function useDeleteChatSessionMutation() {
     mutationFn: (sessionId: string) =>
       api<ApiResponse<{ id: string }>>(`/chat/sessions/${sessionId}`, { method: 'DELETE' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['chat'] })
+      qc.invalidateQueries({ queryKey: queryKeys.chat.all })
     }
   })
 }
@@ -101,7 +101,7 @@ export function useSendMessageMutation(sessionId: MaybeRefOrGetter<string>) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.chat.session(toValue(sessionId)) })
-      qc.invalidateQueries({ queryKey: ['chat', 'sessions'] })
+      qc.invalidateQueries({ queryKey: queryKeys.chat.all })
     }
   })
 }

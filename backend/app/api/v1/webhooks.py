@@ -448,9 +448,12 @@ async def trigger_run(
                 detail={"code": "INSUFFICIENT_CREDITS", "message": f"Agent owner needs {credit_cost} credits"},
             )
 
-    # Advisory lock to prevent TOCTOU race on concurrent run count
+    # Advisory lock to prevent TOCTOU race on concurrent run count.
+    # Use Postgres' `hashtext` for a deterministic lock id — Python's `hash()`
+    # is salted per-process so concurrent workers would compute different ids
+    # and the lock would not actually serialize them. See SEC-H3.
     from app.core.llm_router import get_concurrent_limit
-    await db.execute(sa.text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": hash(str(webhook.user_id)) % (2**31)})
+    await db.execute(sa.text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": webhook.user_id})
 
     # Check concurrent run limit
     concurrent_limit = get_concurrent_limit(user.tier)

@@ -263,6 +263,39 @@ async def create_run_with_files(
     return _run_response(run)
 
 
+async def _load_user_secret_values(db: AsyncSession, user_id: str) -> set[str]:
+    """Decrypt all of a user's (and active org's) secrets so callers can redact
+    them from outgoing debug traces. Returns plaintext values — keep in
+    function scope only. See PRODUCTION_AUDIT SEC-H4."""
+    from app.models.secret import Secret
+    from app.models.user import User as _User
+    from app.utils.crypto import decrypt_api_key
+    from sqlalchemy import or_
+
+    org_row = await db.execute(select(_User.active_org_id).where(_User.id == user_id))
+    active_org_id = org_row.scalar_one_or_none()
+
+    scope = [Secret.user_id == user_id]
+    if active_org_id:
+        scope.append(Secret.org_id == active_org_id)
+
+    result = await db.execute(
+        select(Secret.encrypted_value).where(
+            Secret.is_active.is_(True),
+            or_(*scope),
+        )
+    )
+    values: set[str] = set()
+    for (enc,) in result.all():
+        try:
+            v = decrypt_api_key(enc)
+            if v:
+                values.add(v)
+        except Exception:
+            continue
+    return values
+
+
 @runs_router.get("/{run_id}/trace", summary="Get debug trace for a run")
 async def get_run_trace(
     run_id: str,
@@ -285,6 +318,24 @@ async def get_run_trace(
             detail={"code": "NOT_DEBUG_RUN", "message": "This run was not created with debug mode enabled"},
         )
 
+    # SEC-H4: load the user's secret values and redact them from any debug
+    # string before returning. Tool inputs are otherwise echoed verbatim,
+    # including resolved {{SECRET_NAME}} values inside Bearer headers.
+    secret_values = await _load_user_secret_values(db, current_user.id)
+
+    def _redact(value):
+        if isinstance(value, str):
+            redacted = value
+            for sec in secret_values:
+                if sec and sec in redacted:
+                    redacted = redacted.replace(sec, "[REDACTED_SECRET]")
+            return redacted
+        if isinstance(value, list):
+            return [_redact(v) for v in value]
+        if isinstance(value, dict):
+            return {k: _redact(v) for k, v in value.items()}
+        return value
+
     # Extract debug data from steps
     trace = []
     for step in (run.steps or []):
@@ -296,11 +347,11 @@ async def get_run_trace(
             "output_tokens": step.get("output_tokens"),
             "cost": step.get("cost"),
             "stop_reason": step.get("stop_reason"),
-            "output": step.get("output"),
-            "tool_calls": step.get("tool_calls", []),
+            "output": _redact(step.get("output")),
+            "tool_calls": _redact(step.get("tool_calls", [])),
         }
         if step.get("debug"):
-            trace_entry["debug"] = step["debug"]
+            trace_entry["debug"] = _redact(step["debug"])
         trace.append(trace_entry)
 
     return {

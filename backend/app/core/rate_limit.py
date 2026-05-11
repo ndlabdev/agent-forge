@@ -43,13 +43,30 @@ _request_counter = 0
 
 
 def _get_client_ip(request: Request) -> str:
-    """Return real client IP. Only trusts X-Forwarded-For from configured proxies."""
-    client_ip = request.client.host if request.client else "unknown"
-    if client_ip in settings.TRUSTED_PROXIES:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return client_ip
+    """Return the real client IP, honoring X-Forwarded-For only from trusted proxies.
+
+    Walks the XFF chain right-to-left, peeling off each trusted hop. The first
+    untrusted address from the right is the true client. Naively taking the
+    leftmost XFF value (the OLD implementation) let any client spoof
+    `X-Forwarded-For: <victim_ip>` and pin rate-limit counters on the victim
+    (DoS) or rotate values to bypass per-IP register/login limits.
+    See PRODUCTION_AUDIT SEC-H1.
+    """
+    immediate = request.client.host if request.client else "unknown"
+    if immediate not in settings.TRUSTED_PROXIES:
+        # Connection is not from a proxy we trust — ignore XFF entirely
+        return immediate
+
+    forwarded = request.headers.get("X-Forwarded-For")
+    if not forwarded:
+        return immediate
+
+    # Peel from the right: each hop should be a trusted proxy; the first
+    # non-trusted IP is the originator
+    hops = [ip.strip() for ip in forwarded.split(",") if ip.strip()]
+    while hops and hops[-1] in settings.TRUSTED_PROXIES:
+        hops.pop()
+    return hops[-1] if hops else immediate
 
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:

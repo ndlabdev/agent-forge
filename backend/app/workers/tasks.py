@@ -67,9 +67,11 @@ def _get_session_factory() -> async_sessionmaker:
     current_loop_id = id(asyncio.get_running_loop())
 
     if _session_factory is None or _bound_loop_id != current_loop_id:
-        # Dispose old engine connections if switching loops
+        # Dispose old engine; close=True returns existing connections to the
+        # OS instead of leaking them when the asyncio loop changes between
+        # Celery tasks. See PRODUCTION_AUDIT REL-3.
         if _engine is not None:
-            _engine.sync_engine.dispose(close=False)
+            _engine.sync_engine.dispose(close=True)
         _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=1800, pool_size=5, pool_timeout=30)
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
@@ -115,6 +117,10 @@ async def _execute_inner(
     history: list[dict] | None = None,
     chat_message_id: str | None = None,
 ) -> None:
+    # Propagate a correlation ID so worker logs join with API request logs.
+    # See PRODUCTION_AUDIT REL-8.
+    from app.core.logging_config import request_id_var
+    request_id_var.set(f"run-{run_id}")
     emit = _make_emit(redis_conn, run_id)
 
     async with _get_session_factory()() as db:
@@ -2577,14 +2583,19 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
     msg.tokens = msg_tokens
     msg.cost = msg_cost
 
-    # Session rollup
-    sess_result = await db.execute(select(ChatSession).where(ChatSession.id == msg.session_id))
-    session = sess_result.scalar_one_or_none()
-    if session:
-        session.message_count += 1  # +1 for the assistant message being finalized
-        session.total_tokens = (session.total_tokens or 0) + msg_tokens
-        session.total_cost = Decimal(str(session.total_cost or 0)) + msg_cost
-        session.last_message_at = datetime.now(timezone.utc)
+    # Session rollup — use an atomic SQL increment, not Python read-modify-write,
+    # so two concurrent assistant turns on the same session can't lose an
+    # increment. See PRODUCTION_AUDIT REL-4.
+    await db.execute(
+        update(ChatSession)
+        .where(ChatSession.id == msg.session_id)
+        .values(
+            message_count=ChatSession.message_count + 1,
+            total_tokens=ChatSession.total_tokens + msg_tokens,
+            total_cost=ChatSession.total_cost + msg_cost,
+            last_message_at=datetime.now(timezone.utc),
+        )
+    )
 
 
 async def _build_chat_history(db: AsyncSession, session_id: str, exclude_sequence: int) -> list[dict]:

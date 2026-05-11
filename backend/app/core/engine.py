@@ -264,13 +264,26 @@ class AgentEngine:
         )
         kb_ids = [row[0] for row in kb_result.all()]
 
+        # Memory and KB recall are best-effort context enrichment — if either
+        # backend (ChromaDB) is unavailable the run should still proceed with
+        # what we have. See PRODUCTION_AUDIT REL-1.
         if kb_ids:
-            memories, kb_chunks = await asyncio.gather(
+            recall_results = await asyncio.gather(
                 memory.recall(agent.id, run.task),
                 kb.recall_kb(kb_ids, run.task),
+                return_exceptions=True,
             )
+            memories = recall_results[0] if not isinstance(recall_results[0], Exception) else []
+            kb_chunks = recall_results[1] if not isinstance(recall_results[1], Exception) else []
+            for r in recall_results:
+                if isinstance(r, Exception):
+                    logger.warning("recall_partial_failure run=%s err=%s", run.id, type(r).__name__)
         else:
-            memories = await memory.recall(agent.id, run.task)
+            try:
+                memories = await memory.recall(agent.id, run.task)
+            except Exception as exc:
+                logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
+                memories = []
             kb_chunks = []
 
         memory_context = memory.format_for_prompt(memories)

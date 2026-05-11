@@ -400,7 +400,9 @@ async def discover_tools(
     except Exception as exc:
         sanitized = sanitize_error(exc, is_byok=False)
         errors.append(sanitized)
-        server.last_error = str(exc)[:500]
+        # Persist the sanitized message — raw str(exc) can leak internal
+        # hostnames, queries, or SDK details. See PRODUCTION_AUDIT SEC-H6.
+        server.last_error = sanitized[:500]
         await db.commit()
         logger.warning("mcp_discover_failed server=%s user=%s: %s", server_id, current_user.id, exc)
 

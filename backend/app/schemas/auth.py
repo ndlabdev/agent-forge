@@ -33,6 +33,11 @@ class ResetPasswordRequest(BaseModel):
 
 class SetPasswordRequest(BaseModel):
     new_password: str = _PASSWORD_FIELD
+    # Required when the account has 2FA enabled — see PRODUCTION_AUDIT SEC-H2.
+    # Set Password is otherwise reachable for OAuth accounts where a stolen
+    # access token could persist by adding a password and ignoring future
+    # OAuth revocation. Requiring the TOTP for 2FA-enabled accounts closes that.
+    totp_code: str | None = Field(default=None, min_length=6, max_length=6)
 
 
 class TokenData(BaseModel):

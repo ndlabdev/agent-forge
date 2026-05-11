@@ -25,6 +25,14 @@ async def list_templates(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # Templates are static catalog data (rarely updated). Cache 1h.
+    # See PRODUCTION_AUDIT DB-7. Admin writes should call cache_invalidate("templates:*").
+    from app.core.response_cache import cache_get, cache_set
+    cache_key = f"templates:{category or 'all'}"
+    cached = await cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     query = select(AgentTemplate).order_by(AgentTemplate.category, AgentTemplate.name).limit(100)
     if category:
         query = query.where(AgentTemplate.category == category)
@@ -32,10 +40,12 @@ async def list_templates(
     result = await db.execute(query)
     templates = result.scalars().all()
 
-    return {
+    payload = {
         "status": "success",
         "data": [AgentTemplateOut.model_validate(t).model_dump() for t in templates],
     }
+    await cache_set(cache_key, payload, ttl_seconds=3600)
+    return payload
 
 
 @router.post(
