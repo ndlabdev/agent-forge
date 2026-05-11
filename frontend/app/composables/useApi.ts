@@ -1,6 +1,48 @@
 const AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password']
 const FETCH_TIMEOUT_MS = 30_000
+const REFRESH_TIMEOUT_MS = 10_000
 let refreshPromise: Promise<string> | null = null
+
+/**
+ * Build a fresh AbortSignal that aborts after `ms` milliseconds.
+ *
+ * `AbortSignal.timeout()` is single-use: once fired, the signal is permanently
+ * aborted. It MUST be created per-request — sharing one across calls (e.g. by
+ * putting it in `$fetch.create()` defaults) silently breaks every request
+ * after the first timeout fires.
+ */
+function createTimeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return AbortSignal.timeout(ms)
+  }
+  // Fallback for runtimes without AbortSignal.timeout (Node < 17.3, older browsers).
+  const controller = new AbortController()
+  setTimeout(() => controller.abort(new DOMException('Timeout', 'TimeoutError')), ms)
+  return controller.signal
+}
+
+/**
+ * Combine multiple AbortSignals into one. The returned signal aborts as soon
+ * as any input aborts. Used to layer a per-request timeout on top of a
+ * caller-supplied cancellation signal.
+ */
+function combineSignals(...signals: (AbortSignal | undefined | null)[]): AbortSignal | undefined {
+  const real = signals.filter((s): s is AbortSignal => !!s)
+  if (real.length === 0) return undefined
+  if (real.length === 1) return real[0]
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(real)
+
+  // Manual fallback for runtimes without AbortSignal.any
+  const controller = new AbortController()
+  for (const sig of real) {
+    if (sig.aborted) {
+      controller.abort(sig.reason)
+      break
+    }
+    sig.addEventListener('abort', () => controller.abort(sig.reason), { once: true })
+  }
+  return controller.signal
+}
 
 function isTokenExpired(token: string): boolean {
   try {
@@ -52,7 +94,9 @@ export function useApi() {
         baseURL: config.public.apiBase,
         method: 'POST',
         credentials: 'include',
-        headers: requestHeaders
+        headers: requestHeaders,
+        // Fresh signal each call — never share AbortSignal.timeout() across requests
+        signal: createTimeoutSignal(REFRESH_TIMEOUT_MS)
       })
         .then((res) => {
           setToken(res.data.access_token)
@@ -90,7 +134,14 @@ export function useApi() {
   const rawApi = $fetch.create({
     baseURL: config.public.apiBase,
     credentials: 'include',
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    onRequest({ options }) {
+      // Always attach a fresh per-request timeout signal. If the caller passed
+      // their own signal (e.g. for user cancellation), combine both so the
+      // request aborts on whichever fires first.
+      const timeout = createTimeoutSignal(FETCH_TIMEOUT_MS)
+      const callerSignal = options.signal as AbortSignal | undefined
+      options.signal = combineSignals(callerSignal, timeout)
+    }
   })
 
   async function api<T>(url: string, options?: Parameters<typeof rawApi>[1]): Promise<T> {
