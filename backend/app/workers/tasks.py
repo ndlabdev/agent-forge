@@ -67,12 +67,20 @@ def _get_session_factory() -> async_sessionmaker:
     current_loop_id = id(asyncio.get_running_loop())
 
     if _session_factory is None or _bound_loop_id != current_loop_id:
-        # Dispose old engine; close=True returns existing connections to the
-        # OS instead of leaking them when the asyncio loop changes between
-        # Celery tasks. See PRODUCTION_AUDIT REL-3.
+        # Cross-loop disposal: connections from the previous (now-closed)
+        # asyncio loop cannot be awaited, so `close=True` would raise
+        # MissingGreenlet. Use NullPool instead — every Celery task opens
+        # fresh connections and discards them when the session closes; in
+        # production this is fronted by PgBouncer which pools at infra
+        # level. See PRODUCTION_AUDIT REL-3 (revised).
+        from sqlalchemy.pool import NullPool
         if _engine is not None:
-            _engine.sync_engine.dispose(close=True)
-        _engine = create_async_engine(settings.DATABASE_URL, pool_pre_ping=True, pool_recycle=1800, pool_size=5, pool_timeout=30)
+            _engine.sync_engine.dispose(close=False)
+        _engine = create_async_engine(
+            settings.DATABASE_URL,
+            poolclass=NullPool,
+            pool_pre_ping=True,
+        )
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
 
