@@ -62,6 +62,38 @@ _STOP_REASON_MAP = {
 }
 
 
+def _convert_content_for_openai(content):
+    """Convert Anthropic-style content (str or list of blocks) to OpenAI format."""
+    if not isinstance(content, list):
+        return content
+    out: list[dict] = []
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type")
+        if btype == "text":
+            out.append({"type": "text", "text": block.get("text", "")})
+        elif btype == "image":
+            src = block.get("source") or {}
+            if src.get("type") == "base64":
+                data_url = f"data:{src.get('media_type', 'image/png')};base64,{src.get('data', '')}"
+                out.append({"type": "image_url", "image_url": {"url": data_url}})
+            elif src.get("type") == "url":
+                out.append({"type": "image_url", "image_url": {"url": src.get("url", "")}})
+    return out
+
+
+def _normalize_messages_for_openai(messages: list[dict]) -> list[dict]:
+    """Return new message list with content blocks remapped to OpenAI shape."""
+    normalized: list[dict] = []
+    for msg in messages:
+        if isinstance(msg.get("content"), list):
+            normalized.append({**msg, "content": _convert_content_for_openai(msg["content"])})
+        else:
+            normalized.append(msg)
+    return normalized
+
+
 class OpenAIAdapter(ProviderAdapter):
     async def call(
         self,
@@ -76,7 +108,7 @@ class OpenAIAdapter(ProviderAdapter):
         # o-series models use "developer" role instead of "system"
         system_role = "developer" if model.startswith("o") else "system"
         oai_messages = [{"role": system_role, "content": system_prompt}]
-        oai_messages.extend(messages)
+        oai_messages.extend(_normalize_messages_for_openai(messages))
 
         # o-series models use max_completion_tokens instead of max_tokens
         token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
@@ -150,7 +182,7 @@ class OpenAIAdapter(ProviderAdapter):
     ) -> AsyncIterator[StreamEvent]:
         system_role = "developer" if model.startswith("o") else "system"
         oai_messages = [{"role": system_role, "content": system_prompt}]
-        oai_messages.extend(messages)
+        oai_messages.extend(_normalize_messages_for_openai(messages))
 
         token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
         kwargs: dict = {

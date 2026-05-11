@@ -1,17 +1,29 @@
 interface ApiError {
   data?: {
-    detail?: {
+    detail?: string | {
+      code?: string
       message?: string
       error?: { message?: string }
     }
   }
+  message?: string
 }
 
 export function getErrorMessage(err: unknown, fallback = 'Something went wrong.'): string {
   const e = err as ApiError
-  return e?.data?.detail?.message
-    ?? e?.data?.detail?.error?.message
+  const detail = e?.data?.detail
+  if (typeof detail === 'string') return detail
+  return detail?.message
+    ?? detail?.error?.message
+    ?? e?.message
     ?? fallback
+}
+
+/** Extract a structured error code (e.g. "IMAGE_LIMIT_EXCEEDED") if the API returns one. */
+export function getErrorCode(err: unknown): string | undefined {
+  const e = err as ApiError
+  const detail = e?.data?.detail
+  return typeof detail === 'object' ? detail?.code : undefined
 }
 
 export const ERROR_CATEGORIES: Record<string, { label: string, icon: string }> = {

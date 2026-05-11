@@ -24,6 +24,7 @@ class _ModelInfo:
     output_price: float
     is_free_tier: bool
     max_output_tokens: int
+    supports_vision: bool = True
 
 
 @dataclass
@@ -52,6 +53,7 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             AIModel.output_price,
             AIModel.is_free_tier,
             AIModel.max_output_tokens,
+            AIModel.supports_vision,
         ).where(AIModel.is_active.is_(True))
     )
     rows = result.all()
@@ -66,6 +68,7 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             output_price=float(row.output_price),
             is_free_tier=row.is_free_tier,
             max_output_tokens=int(row.max_output_tokens),
+            supports_vision=bool(row.supports_vision),
         )
 
     _cache.models = models
@@ -164,23 +167,48 @@ _COMPLEX_KEYWORDS = {"analyze", "research", "compare", "summarize", "write", "ge
 _COMPLEX_TASK_LEN = 500
 
 
+def supports_vision(model: str, db_models: dict[str, _ModelInfo] | None = None) -> bool:
+    """Fail-closed: if model is unknown, assume no vision support."""
+    info = (db_models or _cache.models).get(model)
+    return bool(info.supports_vision) if info else False
+
+
 def select_model(
     tier: str, agent_model_preference: str, task: str,
     db_models: dict[str, _ModelInfo] | None = None,
+    has_images: bool = False,
 ) -> str:
-    """Select LLM model based on user tier + agent config + task complexity."""
+    """Select LLM model based on user tier + agent config + task complexity.
+
+    When *has_images* is True, only vision-capable models are eligible.
+    Fail-closed: unknown models are treated as non-vision when has_images is True.
+    """
     models = db_models or _cache.models
 
-    # Build free-tier set from DB
-    free_models = {m_id for m_id, m in models.items() if m.is_free_tier}
+    def _vision_ok(model_id: str) -> bool:
+        if not has_images:
+            return True
+        m = models.get(model_id)
+        return bool(m.supports_vision) if m else False  # fail-closed
 
-    # Find cheapest model (lowest credit_cost, prefer google for free tier)
+    # Build candidate sets (filtered by vision when needed)
+    free_models = {
+        m_id for m_id, m in models.items()
+        if m.is_free_tier and (not has_images or m.supports_vision)
+    }
+
+    eligible = [m for m in models.values() if _vision_ok(m.model_id)]
+
+    # Find cheapest model (lowest credit_cost) among eligible
     cheapest = _DEFAULT_FREE_MODEL
-    if models:
-        cheapest_info = min(models.values(), key=lambda m: (m.credit_cost, m.model_id))
+    if eligible:
+        cheapest_info = min(eligible, key=lambda m: (m.credit_cost, m.model_id))
         cheapest = cheapest_info.model_id
 
     if agent_model_preference not in ("auto", ""):
+        # If user picked a non-vision model but sent images, fall back to cheapest vision-capable
+        if has_images and not _vision_ok(agent_model_preference):
+            return cheapest
         if tier == "free" and agent_model_preference not in free_models:
             return cheapest
         return agent_model_preference
@@ -192,9 +220,7 @@ def select_model(
     task_lower = task.lower()
     is_complex = len(task) > _COMPLEX_TASK_LEN or any(kw in task_lower for kw in _COMPLEX_KEYWORDS)
 
-    # Find best model per tier from DB
-    # balanced = credit_cost 3, premium = highest credit_cost
-    sorted_models = sorted(models.values(), key=lambda m: m.credit_cost, reverse=True)
+    sorted_models = sorted(eligible, key=lambda m: m.credit_cost, reverse=True)
     premium = sorted_models[0].model_id if sorted_models else cheapest
     balanced = next(
         (m.model_id for m in sorted_models if m.credit_cost == 3 and m.provider == "anthropic"),

@@ -10,7 +10,6 @@ const toast = useToast()
 const startRun = useStartWorkflowRunMutation(props.workflowId)
 const { data: credits } = useCreditsQuery()
 const input = ref('')
-const files = ref<File[]>([])
 
 const hasCredits = computed(() => credits.value > 0)
 const canRun = computed(() => input.value.trim().length > 0 && hasCredits.value)
@@ -20,7 +19,6 @@ async function onRun() {
   try {
     const res = await startRun.mutateAsync(input.value.trim())
     input.value = ''
-    files.value = []
     await navigateTo(`/workflows/runs/${res.data.id}`)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to start workflow run.')
@@ -72,11 +70,6 @@ function onKeydown(e: KeyboardEvent) {
     :rows="5"
     class="w-full"
     @keydown="onKeydown"
-  />
-
-  <CommonFileDropZone
-    v-model:files="files"
-    class="mt-3"
   />
 
   <div class="flex items-center justify-between mt-4">

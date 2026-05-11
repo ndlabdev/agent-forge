@@ -18,7 +18,7 @@ from sqlalchemy.orm import defer
 from app.api.deps import get_current_user, get_owned_agent, require_scope
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit, sandbox_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
-from app.core.engine import AgentEngine, TIMEOUT_SECONDS
+from app.core.engine import AgentEngine, TIMEOUT_SECONDS, get_image_limits, IMAGE_CONTENT_TYPES
 from app.core.providers.errors import sanitize_error
 from app.config import get_settings
 from app.core.logging_config import request_id_var
@@ -189,6 +189,27 @@ async def create_run_with_files(
             detail={"code": "TOO_MANY_FILES", "message": f"Maximum {settings.UPLOAD_MAX_FILES_PER_RUN} files per run"},
         )
 
+    # Tier-based multi-modal limits (image count + per-image size)
+    image_limits = get_image_limits(current_user.tier)
+    max_images = image_limits["max_images"]
+    max_image_size_bytes = image_limits["max_image_size_mb"] * 1024 * 1024
+
+    # Pre-flight count check (cheap, before any I/O)
+    image_files_count = sum(1 for f in files if (f.content_type or "") in IMAGE_CONTENT_TYPES)
+    if image_files_count > max_images:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "IMAGE_LIMIT_EXCEEDED",
+                "message": (
+                    f"Your '{current_user.tier}' plan allows {max_images} image(s) per run. "
+                    f"Upgrade to send more."
+                ),
+                "tier": current_user.tier,
+                "max_images": max_images,
+            },
+        )
+
     # Pre-generate run ID so files are stored under the actual run directory
     run_id = str(uuid.uuid4())
 
@@ -196,6 +217,22 @@ async def create_run_with_files(
     try:
         for file in files:
             att = await save_upload(current_user.id, run_id, file)
+            # Enforce per-image size against persisted bytes (covers f.size=None bypass)
+            if att.get("content_type", "") in IMAGE_CONTENT_TYPES and att.get("size", 0) > max_image_size_bytes:
+                from app.utils.storage import delete_run_files
+                await asyncio.to_thread(delete_run_files, current_user.id, run_id)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail={
+                        "code": "IMAGE_SIZE_EXCEEDED",
+                        "message": (
+                            f"Image '{att.get('filename')}' exceeds the {image_limits['max_image_size_mb']}MB "
+                            f"limit for the '{current_user.tier}' plan."
+                        ),
+                        "tier": current_user.tier,
+                        "max_image_size_mb": image_limits["max_image_size_mb"],
+                    },
+                )
             attachment_list.append(att)
     except ValueError as exc:
         from app.utils.storage import delete_run_files
@@ -300,6 +337,38 @@ async def rerun(
     # Safe because run files are only deleted via explicit delete_run_files, not on TTL.
     upload_attachments = [a for a in (original.attachments or []) if a.get("source") == "upload"]
 
+    # Re-validate tier image limits — user may have downgraded since original run
+    image_limits = get_image_limits(current_user.tier)
+    image_atts = [a for a in upload_attachments if a.get("content_type", "") in IMAGE_CONTENT_TYPES]
+    if len(image_atts) > image_limits["max_images"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "IMAGE_LIMIT_EXCEEDED",
+                "message": (
+                    f"Original run had {len(image_atts)} image(s); your '{current_user.tier}' plan "
+                    f"now allows {image_limits['max_images']}. Upgrade or start a new run with fewer images."
+                ),
+                "tier": current_user.tier,
+                "max_images": image_limits["max_images"],
+            },
+        )
+    max_bytes = image_limits["max_image_size_mb"] * 1024 * 1024
+    for a in image_atts:
+        if (a.get("size") or 0) > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "IMAGE_SIZE_EXCEEDED",
+                    "message": (
+                        f"Image '{a.get('filename')}' exceeds the {image_limits['max_image_size_mb']}MB "
+                        f"limit for the '{current_user.tier}' plan."
+                    ),
+                    "tier": current_user.tier,
+                    "max_image_size_mb": image_limits["max_image_size_mb"],
+                },
+            )
+
     run = await _preflight_and_create_run(
         original.agent_id, original.task, current_user, db,
         attachments=upload_attachments or None,
@@ -365,13 +434,15 @@ async def _execute_sandbox(
             cheapest = min(db_models.values(), key=lambda m: (m.credit_cost, m.model_id))
             model = cheapest.model_id
 
-            # Build a detached fake Run for engine compatibility (not added to session)
+            # Build a detached fake Run for engine compatibility (not added to session).
+            # Attachments are intentionally None — sandbox does not support file uploads.
             fake_run = Run(
                 id=sandbox_run_id,
                 agent_id=agent_id,
                 user_id=user_id,
                 task=task,
                 status=RunStatus.RUNNING,
+                attachments=None,
             )
 
             # Apply overrides without mutating the original — use expunge + direct set

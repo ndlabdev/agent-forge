@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useStartRunMutation } from '~/queries/useRuns'
 import { useCreditsQuery } from '~/queries/useCredits'
+import { useUserTier } from '~/composables/useUserTier'
 
 const props = defineProps<{
   agentId: string
@@ -9,6 +10,7 @@ const props = defineProps<{
 const toast = useToast()
 const startRun = useStartRunMutation(props.agentId)
 const { data: credits } = useCreditsQuery()
+const { tier: userTier } = useUserTier()
 const task = ref('')
 const files = ref<File[]>([])
 const debugMode = ref(false)
@@ -28,8 +30,12 @@ async function onRun() {
     files.value = []
     await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
+    const code = getErrorCode(err)
     const msg = getErrorMessage(err, 'Failed to start run.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
+      ? 'Image limit'
+      : 'Error'
+    toast.add({ title, description: msg, color: 'error' })
   }
 }
 
@@ -72,6 +78,7 @@ function onKeydown(e: KeyboardEvent) {
 
   <CommonFileDropZone
     v-model:files="files"
+    :tier="userTier"
     class="mt-3"
   />
 

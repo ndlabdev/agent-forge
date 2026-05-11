@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import logging
 import time
@@ -194,13 +195,25 @@ class AgentEngine:
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
         Raises: TimeoutError, RuntimeError
         """
-        model = llm_router.select_model(user_tier, agent.model_preference, run.task)
+        has_images = has_image_attachments(run.attachments)
+        model = llm_router.select_model(
+            user_tier, agent.model_preference, run.task, has_images=has_images,
+        )
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
         tools = await get_tools_async(agent.tools or [], user_id=run.user_id)
         for t in tools:
             t.set_run_context(run.id, run.user_id)
         tool_map = {t.name: t for t in tools}
+
+        # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
+        if has_images:
+            image_tokens = estimate_image_tokens(run.attachments, tier=user_tier)
+            if image_tokens >= _MAX_HISTORY_TOKENS:
+                raise RuntimeError(
+                    f"Image attachments alone (~{image_tokens} tokens) exceed the "
+                    f"history budget ({_MAX_HISTORY_TOKENS}). Reduce the number of images."
+                )
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
 
         # Recall memories and KB chunks concurrently
@@ -252,7 +265,9 @@ class AgentEngine:
         # Build user message — inject file contents if attachments exist
         user_content = run.task
         if run.attachments:
-            user_content = await _build_message_with_attachments(run.task, run.attachments)
+            user_content = await _build_message_with_attachments(
+                run.task, run.attachments, tier=user_tier,
+            )
 
         messages: list[dict] = [{"role": "user", "content": user_content}]
         steps: list[dict[str, Any]] = []
@@ -325,13 +340,23 @@ class AgentEngine:
 
                 # Debug mode: capture full prompt/response for tracing
                 if run.debug_mode:
+                    def _last_user_text(msgs: list[dict]) -> str | None:
+                        for m in reversed(msgs):
+                            if m.get("role") != "user":
+                                continue
+                            c = m.get("content")
+                            if isinstance(c, str):
+                                return c[:2000]
+                            if isinstance(c, list):
+                                texts = [b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text"]
+                                if texts:
+                                    return "\n".join(texts)[:2000]
+                        return None
+
                     step_record["debug"] = {
                         "system_prompt": effective_system[:5000] if step_num == 1 else None,
                         "messages_count": len(messages),
-                        "last_user_message": next(
-                            (m.get("content", "")[:2000] for m in reversed(messages) if m.get("role") == "user"),
-                            None,
-                        ),
+                        "last_user_message": _last_user_text(messages),
                         "raw_response_text": (response.text or "")[:5000],
                     }
 
@@ -536,51 +561,134 @@ class AgentEngine:
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
 _PDF_CONTENT_TYPE = "application/pdf"
+IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 _MAX_PER_FILE_CHARS = 12_000
 _MAX_TOTAL_ATTACHMENT_CHARS = 24_000
 
+# Per-tier multi-modal limits. Free tier gets a taste; paid tiers unlock more.
+TIER_IMAGE_LIMITS: dict[str, dict[str, int]] = {
+    "free": {"max_images": 1, "max_image_size_mb": 5},
+    "pro": {"max_images": 5, "max_image_size_mb": 10},
+    "business": {"max_images": 10, "max_image_size_mb": 20},
+}
+_DEFAULT_IMAGE_LIMITS = TIER_IMAGE_LIMITS["free"]
 
-async def _build_message_with_attachments(task: str, attachments: list[dict]) -> str:
-    """Build user message with file contents injected from disk."""
-    from app.utils.storage import read_text_file, read_pdf_file
+# Conservative per-image input-token estimate (covers Claude/Gemini high-detail mode)
+_IMAGE_INPUT_TOKENS_ESTIMATE = 2_000
 
-    parts = [task, "\n\n---\nAttached files:\n"]
+
+def get_image_limits(tier: str) -> dict[str, int]:
+    return TIER_IMAGE_LIMITS.get(tier, _DEFAULT_IMAGE_LIMITS)
+
+
+def has_image_attachments(attachments: list[dict] | None) -> bool:
+    if not attachments:
+        return False
+    return any(att.get("content_type", "") in IMAGE_CONTENT_TYPES for att in attachments)
+
+
+def estimate_image_tokens(attachments: list[dict] | None, tier: str = "free") -> int:
+    """Conservative pre-flight estimate of input tokens used by image attachments."""
+    if not attachments:
+        return 0
+    limit = get_image_limits(tier)["max_images"]
+    image_count = sum(1 for a in attachments if a.get("content_type", "") in IMAGE_CONTENT_TYPES)
+    return min(image_count, limit) * _IMAGE_INPUT_TOKENS_ESTIMATE
+
+
+def _safe_filename_for_prompt(name: str) -> str:
+    """Strip newlines/control chars so a malicious filename can't inject instructions."""
+    return "".join(c for c in (name or "unknown") if c.isprintable() and c not in "\r\n")[:120]
+
+
+def _encode_image_to_b64(raw: bytes) -> str:
+    return base64.b64encode(raw).decode("ascii")
+
+
+async def _build_message_with_attachments(
+    task: str, attachments: list[dict], tier: str = "free",
+) -> str | list[dict]:
+    """Build user message with file contents injected from disk.
+
+    Returns a plain string when no images are attached. When images are present,
+    returns Anthropic-style content blocks: a list of text/image dicts that the
+    provider adapters know how to translate.
+
+    Tier controls the max number of images included in the prompt. Excess
+    images beyond the tier limit are skipped with a note (the upload endpoint
+    rejects them earlier, but this is a defence-in-depth check).
+    """
+    from app.utils.storage import read_text_file, read_pdf_file, get_storage
+
+    limits = get_image_limits(tier)
+    max_images = limits["max_images"]
+
+    text_parts = [task, "\n\n---\nAttached files:\n"]
+    image_blocks: list[dict] = []
     total_chars = 0
+    image_count = 0
 
     for att in attachments:
-        filename = att.get("filename", "unknown")
+        filename = _safe_filename_for_prompt(att.get("filename", "unknown"))
         content_type = att.get("content_type", "")
         storage_path = att.get("storage_path", "")
 
         if not storage_path:
-            parts.append(f"\n### {filename}\n(file path missing)\n")
+            text_parts.append(f"\n### {filename}\n(file path missing)\n")
             continue
-
-        if total_chars >= _MAX_TOTAL_ATTACHMENT_CHARS:
-            parts.append(f"\n### {filename}\n(skipped — total attachment size budget exceeded)\n")
-            continue
-
-        remaining = _MAX_TOTAL_ATTACHMENT_CHARS - total_chars
-        per_file_limit = min(_MAX_PER_FILE_CHARS, remaining)
 
         try:
+            if content_type in IMAGE_CONTENT_TYPES:
+                if image_count >= max_images:
+                    text_parts.append(
+                        f"\n### {filename}\n(skipped — {tier} tier allows {max_images} image(s) per run)\n"
+                    )
+                    continue
+                data = await get_storage().read_file(storage_path)
+                # base64 of large images is CPU-bound; run off the event loop
+                encoded = await asyncio.to_thread(_encode_image_to_b64, data)
+                image_blocks.append({
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": content_type,
+                        "data": encoded,
+                    },
+                })
+                image_count += 1
+                text_parts.append(f"\n### {filename}\n(image attached — see image block)\n")
+                continue
+
+            if total_chars >= _MAX_TOTAL_ATTACHMENT_CHARS:
+                text_parts.append(f"\n### {filename}\n(skipped — total attachment size budget exceeded)\n")
+                continue
+
+            remaining = _MAX_TOTAL_ATTACHMENT_CHARS - total_chars
+            per_file_limit = min(_MAX_PER_FILE_CHARS, remaining)
+
             if content_type in _TEXT_CONTENT_TYPES:
                 content = await asyncio.to_thread(read_text_file, storage_path, per_file_limit)
                 total_chars += len(content)
-                parts.append(f"\n### {filename}\n```\n{content}\n```\n")
+                text_parts.append(f"\n### {filename}\n```\n{content}\n```\n")
             elif content_type == _PDF_CONTENT_TYPE:
                 content = await asyncio.to_thread(read_pdf_file, storage_path)
                 if len(content) > per_file_limit:
                     content = content[:per_file_limit] + "\n...(truncated)"
                 total_chars += len(content)
-                parts.append(f"\n### {filename}\n{content}\n")
+                text_parts.append(f"\n### {filename}\n{content}\n")
             else:
                 size = att.get("size", 0)
-                parts.append(f"\n### {filename}\n({content_type}, {size} bytes — binary file, content not shown)\n")
+                text_parts.append(f"\n### {filename}\n({content_type}, {size} bytes — binary file, content not shown)\n")
         except Exception as exc:
             logger.warning("Failed to read attachment %s: %s", filename, exc)
-            parts.append(f"\n### {filename}\n(could not read file)\n")
+            text_parts.append(f"\n### {filename}\n(could not read file)\n")
 
-    return "".join(parts)
+    text_payload = "".join(text_parts)
+
+    if not image_blocks:
+        return text_payload
+
+    # Multimodal: text first, then image blocks (Anthropic-style)
+    return [{"type": "text", "text": text_payload}, *image_blocks]
 
 

@@ -278,6 +278,8 @@ class GoogleAdapter(ProviderAdapter):
 
     def _build_contents(self, messages: list[dict]) -> list:
         """Convert generic messages to Gemini Content format."""
+        import base64 as _b64
+
         contents = []
         for msg in messages:
             role = msg["role"]
@@ -294,8 +296,26 @@ class GoogleAdapter(ProviderAdapter):
             elif isinstance(content, str):
                 contents.append(types.Content(role=role, parts=[types.Part(text=content)]))
             elif isinstance(content, list):
-                # Tool results from format_tool_results
-                contents.append(types.Content(role=role, parts=content))
+                converted_parts = []
+                for block in content:
+                    if not isinstance(block, dict):
+                        # Pre-built Part (tool results from format_tool_results)
+                        converted_parts.append(block)
+                        continue
+                    btype = block.get("type")
+                    if btype == "text":
+                        converted_parts.append(types.Part(text=block.get("text", "")))
+                    elif btype == "image":
+                        src = block.get("source") or {}
+                        if src.get("type") == "base64":
+                            raw = _b64.b64decode(src.get("data", ""))
+                            converted_parts.append(types.Part.from_bytes(
+                                data=raw, mime_type=src.get("media_type", "image/png"),
+                            ))
+                    else:
+                        # Unknown / pre-built Part — pass through
+                        converted_parts.append(block)
+                contents.append(types.Content(role=role, parts=converted_parts))
             else:
                 contents.append(types.Content(role=role, parts=[types.Part(text=str(content))]))
 

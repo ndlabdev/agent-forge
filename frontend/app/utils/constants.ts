@@ -810,6 +810,29 @@ export const UPLOAD_ALLOWED_TYPES = [
   'image/webp'
 ]
 
+export const UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+
+// Tier-based multi-modal limits — mirrors backend TIER_IMAGE_LIMITS in engine.py
+export type UserTier = 'free' | 'pro' | 'business'
+
+export interface ImageLimits {
+  maxImages: number
+  maxImageSizeMb: number
+}
+
+export const TIER_IMAGE_LIMITS: Record<UserTier, ImageLimits> = {
+  free: { maxImages: 1, maxImageSizeMb: 5 },
+  pro: { maxImages: 5, maxImageSizeMb: 10 },
+  business: { maxImages: 10, maxImageSizeMb: 20 }
+}
+
+export function getImageLimits(tier: UserTier | string | undefined): ImageLimits {
+  if (tier && tier in TIER_IMAGE_LIMITS) {
+    return TIER_IMAGE_LIMITS[tier as UserTier]
+  }
+  return TIER_IMAGE_LIMITS.free
+}
+
 // ── Batch Run ──────────────────────────────────────────────
 
 export const BATCH_STATUS_COLORS: Record<BatchRun['status'], BadgeColor> = {

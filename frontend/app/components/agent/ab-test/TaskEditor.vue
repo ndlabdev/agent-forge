@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { useUserTier } from '~/composables/useUserTier'
+
 const tasks = defineModel<string[]>('tasks', { required: true })
 const taskFiles = defineModel<File[][]>('taskFiles', { required: true })
 
 defineProps<{
   taskKeys: number[]
 }>()
+
+const { tier: userTier } = useUserTier()
 
 const emit = defineEmits<{
   add: []
@@ -66,7 +70,10 @@ const emit = defineEmits<{
 
         <!-- File upload per task -->
         <div class="ml-8">
-          <CommonFileDropZone v-model:files="taskFiles[i]" />
+          <CommonFileDropZone
+            v-model:files="taskFiles[i]"
+            :tier="userTier"
+          />
         </div>
       </div>
     </div>

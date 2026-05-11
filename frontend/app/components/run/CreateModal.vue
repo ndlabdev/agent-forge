@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { runSchema, type RunForm } from '~/validations/run'
 import { useStartRunMutation } from '~/queries/useRuns'
+import { useUserTier } from '~/composables/useUserTier'
 
 const props = defineProps<{
   agentId?: string | null
@@ -11,6 +12,7 @@ const emit = defineEmits<{ close: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const toast = useToast()
+const { tier: userTier } = useUserTier()
 
 const form = reactive<RunForm>({
   agent_id: props.agentId ?? '',
@@ -19,15 +21,14 @@ const form = reactive<RunForm>({
 const files = ref<File[]>([])
 const debugMode = ref(false)
 
-// Mutation — uses computed agentId
 const startRun = useStartRunMutation(computed(() => form.agent_id))
 
-// Reset form when opening
 watch(open, (val) => {
   if (val) {
     if (props.agentId) form.agent_id = props.agentId
     form.task = ''
     files.value = []
+    debugMode.value = false
   }
 })
 
@@ -49,106 +50,99 @@ async function onSubmit() {
     close()
     await navigateTo(`/runs/${res.data.id}`)
   } catch (err: unknown) {
+    const code = getErrorCode(err)
     const msg = getErrorMessage(err, 'Failed to start run.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
+      ? 'Image limit'
+      : 'Error'
+    toast.add({ title, description: msg, color: 'error' })
   }
 }
 </script>
 
 <template>
   <UModal
-    :open="open"
-    @close="close"
+    v-model:open="open"
+    title="New Run"
+    :dismissible="!startRun.isPending.value"
+    :ui="{ footer: 'justify-between' }"
     @after:leave="emit('close')"
   >
-    <template #content>
-      <UCard>
-        <template #header>
-          <div class="flex items-center gap-2">
-            <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-50 dark:bg-primary-950">
-              <UIcon
-                name="i-lucide-play"
-                class="w-4 h-4 text-primary"
-              />
-            </div>
-            <h3 class="text-base font-semibold">
-              New Run
-            </h3>
-          </div>
-        </template>
-
-        <UForm
-          :schema="runSchema"
-          :state="form"
-          class="space-y-4"
-          @submit="onSubmit"
+    <template #body>
+      <UForm
+        id="run-form"
+        :schema="runSchema"
+        :state="form"
+        class="space-y-4"
+        @submit="onSubmit"
+      >
+        <UFormField
+          label="Agent"
+          name="agent_id"
+          required
         >
-          <UFormField
-            label="Agent"
-            name="agent_id"
-            required
-          >
-            <AgentSelectMenu
-              v-model="form.agent_id"
-              placeholder="Select an agent..."
-              class="w-full"
-            />
-          </UFormField>
-
-          <UFormField
-            label="Task"
-            name="task"
-            required
-          >
-            <UTextarea
-              v-model="form.task"
-              placeholder="Describe the task you want this agent to perform..."
-              :rows="4"
-              class="w-full"
-              autofocus
-            />
-            <template #hint>
-              Max 10,000 characters
-            </template>
-          </UFormField>
-
-          <CommonFileDropZone
-            v-model:files="files"
+          <AgentSelectMenu
+            v-model="form.agent_id"
+            placeholder="Select an agent..."
+            class="w-full"
           />
+        </UFormField>
 
-          <div class="flex items-center justify-between pt-2">
-            <label class="flex items-center gap-2 cursor-pointer">
-              <USwitch
-                v-model="debugMode"
-                size="xs"
-              />
-              <span class="text-xs text-muted flex items-center gap-1">
-                <UIcon
-                  name="i-lucide-bug"
-                  class="size-3"
-                />
-                Debug
-              </span>
-            </label>
-            <div class="flex gap-3">
-              <UButton
-                color="neutral"
-                variant="outline"
-                @click="close"
-              >
-                Cancel
-              </UButton>
-              <UButton
-                type="submit"
-                icon="i-lucide-play"
-                :loading="startRun.isPending.value"
-              >
-                Run Agent
-              </UButton>
-            </div>
-          </div>
-        </UForm>
-      </UCard>
+        <UFormField
+          label="Task"
+          name="task"
+          required
+        >
+          <UTextarea
+            v-model="form.task"
+            placeholder="Describe the task you want this agent to perform..."
+            :rows="4"
+            class="w-full"
+            autofocus
+          />
+          <template #hint>
+            Max 10,000 characters
+          </template>
+        </UFormField>
+
+        <CommonFileDropZone
+          v-model:files="files"
+          :tier="userTier"
+        />
+      </UForm>
+    </template>
+
+    <template #footer>
+      <label class="flex items-center gap-2 cursor-pointer">
+        <USwitch
+          v-model="debugMode"
+          size="xs"
+        />
+        <span class="text-xs text-muted flex items-center gap-1">
+          <UIcon
+            name="i-lucide-bug"
+            class="size-3"
+          />
+          Debug
+        </span>
+      </label>
+      <div class="flex gap-3">
+        <UButton
+          color="neutral"
+          variant="outline"
+          @click="close"
+        >
+          Cancel
+        </UButton>
+        <UButton
+          type="submit"
+          form="run-form"
+          icon="i-lucide-play"
+          :loading="startRun.isPending.value"
+        >
+          Run Agent
+        </UButton>
+      </div>
     </template>
   </UModal>
 </template>
