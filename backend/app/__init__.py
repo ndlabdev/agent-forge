@@ -196,7 +196,11 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.ALLOWED_ORIGINS,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "Authorization"],
+        # X-Requested-With is required by the CSRF guard on /auth/refresh
+        # (SEC-H7). Without listing it here, browsers fail the preflight and
+        # silently block the actual request, logging the user out on every
+        # page reload.
+        allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
         allow_credentials=True,
     )
     @app.exception_handler(RequestValidationError)
