@@ -1,5 +1,6 @@
 import base64
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -8,6 +9,13 @@ from app.tools.base import Tool
 _API_BASE = "https://api.github.com"
 _REQUEST_TIMEOUT = 20
 _MAX_OPERATIONS_PER_RUN = 15
+
+
+def _rate_limit_suffix(resp: httpx.Response) -> str:
+    if resp.headers.get("x-ratelimit-remaining") == "0":
+        reset = resp.headers.get("x-ratelimit-reset", "")
+        return f" [GitHub rate limit exhausted; resets at unix={reset}]"
+    return ""
 
 
 class GitHubTool(Tool):
@@ -63,13 +71,6 @@ class GitHubTool(Tool):
     def __init__(self) -> None:
         super().__init__()
         self._op_count = 0
-        self._client: httpx.AsyncClient | None = None
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Reuse a single httpx client across operations."""
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT)
-        return self._client
 
     async def _run(
         self,
@@ -96,8 +97,6 @@ class GitHubTool(Tool):
         if token:
             headers["Authorization"] = f"Bearer {token}"
 
-        client = await self._get_client()
-
         handlers = {
             "get_repo": self._get_repo,
             "list_issues": self._list_issues,
@@ -112,35 +111,35 @@ class GitHubTool(Tool):
         if not handler:
             return f"Error: unknown operation '{operation}'"
 
-        return await handler(
-            client=client,
-            owner=owner,
-            repo=repo,
-            headers=headers,
-            title=title,
-            body=body,
-            path=path,
-            query=query,
-            issue_number=issue_number,
-            state=state,
-        )
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+            return await handler(
+                client=client,
+                owner=owner,
+                repo=repo,
+                headers=headers,
+                title=title,
+                body=body,
+                path=path,
+                query=query,
+                issue_number=issue_number,
+                state=state,
+            )
 
     async def _get_repo(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, **kwargs: Any) -> str:
         resp = await client.get(f"{_API_BASE}/repos/{owner}/{repo}", headers=headers)
 
         if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         data = resp.json()
-        return (
-            f"Repository: {data['full_name']}\n"
-            f"Description: {data.get('description', 'N/A')}\n"
-            f"Stars: {data.get('stargazers_count', 0)} | Forks: {data.get('forks_count', 0)}\n"
-            f"Language: {data.get('language', 'N/A')}\n"
-            f"Default branch: {data.get('default_branch', 'main')}\n"
-            f"Open issues: {data.get('open_issues_count', 0)}\n"
-            f"URL: {data.get('html_url', '')}"
-        )
+        parts = [
+            f"{data['full_name']} ★{data.get('stargazers_count', 0)} ⑂{data.get('forks_count', 0)}",
+            f"lang={data.get('language') or '-'} branch={data.get('default_branch', 'main')} open_issues={data.get('open_issues_count', 0)}",
+        ]
+        if data.get("description"):
+            parts.append(data["description"])
+        parts.append(data.get("html_url", ""))
+        return "\n".join(parts)
 
     async def _list_issues(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, state: str = "open", **kwargs: Any) -> str:
         resp = await client.get(
@@ -150,22 +149,20 @@ class GitHubTool(Tool):
         )
 
         if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         issues = resp.json()
         if not issues:
-            return f"No {state} issues found."
+            return f"No {state} issues."
 
-        lines = [f"{state.capitalize()} issues for {owner}/{repo}:\n"]
+        lines = []
         for issue in issues:
-            labels = ", ".join(label["name"] for label in issue.get("labels", []))
+            labels = ",".join(label["name"] for label in issue.get("labels", []))
+            tail = f" [{labels}]" if labels else ""
             lines.append(
-                f"#{issue['number']} — {issue['title']}\n"
-                f"  State: {issue['state']} | Labels: {labels or 'none'} | "
-                f"By: {issue['user']['login']}"
+                f"#{issue['number']} ({issue['state']}, @{issue['user']['login']}){tail} {issue['title']}"
             )
-
-        return "\n\n".join(lines)
+        return "\n".join(lines)
 
     async def _create_issue(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, title: str | None = None, body: str | None = None, **kwargs: Any) -> str:
         if not title:
@@ -178,7 +175,7 @@ class GitHubTool(Tool):
         )
 
         if resp.status_code not in (200, 201):
-            return f"Error creating issue: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error creating issue: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         data = resp.json()
         return f"Issue created: #{data['number']} — {data['title']}\nURL: {data['html_url']}"
@@ -187,30 +184,28 @@ class GitHubTool(Tool):
         if not path:
             return "Error: 'path' is required to get a file"
 
+        encoded_path = quote(path, safe="/")
         resp = await client.get(
-            f"{_API_BASE}/repos/{owner}/{repo}/contents/{path}",
+            f"{_API_BASE}/repos/{owner}/{repo}/contents/{encoded_path}",
             headers=headers,
         )
 
         if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         data = resp.json()
 
-        # Directory listing
         if isinstance(data, list):
-            lines = [f"Directory: {path}\n"]
-            for item in data:
-                icon = "dir" if item["type"] == "dir" else "file"
-                lines.append(f"  [{icon}] {item['name']}")
-            return "\n".join(lines)
+            return "\n".join(
+                f"{'d' if item['type'] == 'dir' else 'f'} {item['name']}"
+                for item in data
+            )
 
-        # File content
         if data.get("encoding") == "base64":
             content = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
-            return f"File: {path} ({data.get('size', 0)} bytes)\n\n{content}"
+            return content
 
-        return f"File: {path} (binary or unsupported encoding)"
+        return f"{path} (binary)"
 
     async def _search_code(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, query: str | None = None, **kwargs: Any) -> str:
         if not query:
@@ -225,18 +220,16 @@ class GitHubTool(Tool):
         )
 
         if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         data = resp.json()
         items = data.get("items", [])
 
         if not items:
-            return f"No code matches found for '{query}'"
+            return "No matches."
 
-        lines = [f"Code search results for '{query}' ({data.get('total_count', 0)} total):\n"]
-        for item in items:
-            lines.append(f"  {item['path']} (score: {item.get('score', 'N/A')})")
-
+        total = data.get("total_count", 0)
+        lines = [f"{len(items)}/{total} matches:"] + [item["path"] for item in items]
         return "\n".join(lines)
 
     async def _list_pulls(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, state: str = "open", **kwargs: Any) -> str:
@@ -247,20 +240,18 @@ class GitHubTool(Tool):
         )
 
         if resp.status_code != 200:
-            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         pulls = resp.json()
         if not pulls:
-            return f"No {state} pull requests found."
+            return f"No {state} PRs."
 
-        lines = [f"{state.capitalize()} PRs for {owner}/{repo}:\n"]
+        lines = []
         for pr in pulls:
             lines.append(
-                f"#{pr['number']} — {pr['title']}\n"
-                f"  {pr['head']['ref']} → {pr['base']['ref']} | By: {pr['user']['login']}"
+                f"#{pr['number']} ({pr['head']['ref']}→{pr['base']['ref']}, @{pr['user']['login']}) {pr['title']}"
             )
-
-        return "\n\n".join(lines)
+        return "\n".join(lines)
 
     async def _create_comment(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, issue_number: int | None = None, body: str | None = None, **kwargs: Any) -> str:
         if not issue_number:
@@ -275,7 +266,7 @@ class GitHubTool(Tool):
         )
 
         if resp.status_code not in (200, 201):
-            return f"Error creating comment: HTTP {resp.status_code} — {resp.text[:200]}"
+            return f"Error creating comment: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
 
         data = resp.json()
         return f"Comment added to #{issue_number}\nURL: {data['html_url']}"

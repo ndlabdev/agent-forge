@@ -46,10 +46,14 @@ class PdfReadTool(Tool):
                 if resp.status_code != 200:
                     return f"Error: failed to download PDF — HTTP {resp.status_code}"
 
-                # Check Content-Length header first if available
-                cl = resp.headers.get("content-length")
-                if cl and int(cl) > _MAX_PDF_SIZE:
-                    return f"Error: PDF too large ({int(cl) // 1024 // 1024}MB). Maximum is {_MAX_PDF_SIZE // 1024 // 1024}MB."
+                content_length = resp.headers.get("content-length")
+                if content_length:
+                    try:
+                        cl = int(content_length)
+                    except ValueError:
+                        cl = 0
+                    if cl > _MAX_PDF_SIZE:
+                        return f"Error: PDF too large ({cl // 1024 // 1024}MB). Maximum is {_MAX_PDF_SIZE // 1024 // 1024}MB."
 
                 # Stream with size limit
                 chunks: list[bytes] = []
@@ -107,11 +111,10 @@ def _extract_text(pdf_bytes: bytes, pages_str: str | None) -> str:
     else:
         page_indices = list(range(min(total_pages, _MAX_PAGES)))
 
-    lines = [f"PDF: {total_pages} pages total, extracting {len(page_indices)} pages\n"]
-
+    lines = [f"{total_pages} pages, showing {len(page_indices)}:"]
     for idx in page_indices:
         page = reader.pages[idx]
-        text = page.extract_text() or ""
-        lines.append(f"--- Page {idx + 1} ---\n{text.strip()}")
+        text = (page.extract_text() or "").strip()
+        lines.append(f"[p{idx + 1}]\n{text}")
 
     return "\n\n".join(lines)

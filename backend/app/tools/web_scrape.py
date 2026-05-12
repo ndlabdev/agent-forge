@@ -62,10 +62,14 @@ class WebScrapeTool(Tool):
 
                     resp.raise_for_status()
 
-                    # Check Content-Length header first if available
                     content_length = resp.headers.get("content-length")
-                    if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
-                        raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
+                    if content_length:
+                        try:
+                            cl = int(content_length)
+                        except ValueError:
+                            cl = 0
+                        if cl > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large ({cl} bytes). Max: {_MAX_RESPONSE_BYTES}.")
 
                     # Read with size limit
                     chunks: list[bytes] = []
@@ -111,7 +115,6 @@ class WebScrapeTool(Tool):
         title, cleaned = await loop.run_in_executor(None, _parse_html)
 
         if cleaned is None:
-            return f"Could not extract content from {url}"
+            return f"No extractable content at {url}"
 
-        header = f"URL: {current_url}\nTitle: {title}\n\n"
-        return header + cleaned
+        return f"{title}\n{current_url}\n\n{cleaned}" if title else f"{current_url}\n\n{cleaned}"

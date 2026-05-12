@@ -11,17 +11,25 @@ _MAX_CONTENT_SIZE = 5 * 1024 * 1024  # 5MB
 _MAX_UPLOADS_PER_RUN = 10
 _REQUEST_TIMEOUT = 30
 
-# Only allow known S3-compatible hostnames
-_S3_HOST_PATTERNS = (
-    ".s3.amazonaws.com",
-    ".s3.us-",
-    ".s3.eu-",
-    ".s3.ap-",
+# Only allow known S3-compatible hostnames. AWS hosts always end with
+# `.amazonaws.com`; the `.s3.` substring check excludes unrelated AWS services
+# (EC2, SQS…) from sneaking through with a forged presigned-URL host.
+_S3_AMAZON_SUFFIX = ".amazonaws.com"
+_S3_HOST_SUFFIXES = (
     ".r2.cloudflarestorage.com",
     ".storage.googleapis.com",
     ".digitaloceanspaces.com",
     ".blob.core.windows.net",
 )
+
+
+def _is_allowed_s3_host(hostname: str) -> bool:
+    # AWS S3: match an "s3" label in the hostname under `.amazonaws.com`,
+    # covering virtual-hosted (`bucket.s3.region.amazonaws.com`) and
+    # path-style (`s3.region.amazonaws.com`) presigned URLs.
+    if hostname.endswith(_S3_AMAZON_SUFFIX) and "s3" in hostname.split("."):
+        return True
+    return any(hostname.endswith(suffix) for suffix in _S3_HOST_SUFFIXES)
 
 
 class S3UploadTool(Tool):
@@ -68,9 +76,8 @@ class S3UploadTool(Tool):
         if parsed.scheme not in ("http", "https"):
             return "Error: presigned URL must use http or https"
 
-        # Validate hostname is a known S3-compatible provider
         hostname = (parsed.hostname or "").lower()
-        if not any(hostname.endswith(p) for p in _S3_HOST_PATTERNS):
+        if not _is_allowed_s3_host(hostname):
             return (
                 "Error: presigned URL must point to a known S3-compatible provider "
                 "(AWS S3, Cloudflare R2, GCS, DigitalOcean Spaces, Azure Blob)"
@@ -97,10 +104,6 @@ class S3UploadTool(Tool):
         if resp.status_code in (200, 201, 204):
             size_kb = len(content_bytes) / 1024
             display_name = filename or "content"
-            return (
-                f"Upload successful: '{display_name}' "
-                f"({size_kb:.1f}KB, hash: {content_hash}) "
-                f"({self._upload_count}/{_MAX_UPLOADS_PER_RUN} uploads used)"
-            )
+            return f"Uploaded {display_name} ({size_kb:.1f}KB, md5={content_hash})"
 
         return f"Upload failed: HTTP {resp.status_code} — {resp.text[:200]}"

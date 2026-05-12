@@ -50,14 +50,15 @@ class JsonTransformTool(Tool):
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON: {exc}") from exc
 
+        # Pretty stays indented (it's the explicit "make readable" op).
+        # All others use compact JSON to save tokens.
         if operation == "pretty":
             return json.dumps(obj, indent=2, ensure_ascii=False)
 
         if operation == "keys":
             if not isinstance(obj, dict):
                 raise ValueError("'keys' requires a JSON object, got " + type(obj).__name__)
-            keys = list(obj.keys())
-            return f"Top-level keys ({len(keys)}): {', '.join(str(k) for k in keys)}"
+            return ", ".join(str(k) for k in obj.keys())
 
         if operation == "extract":
             if not path:
@@ -76,7 +77,7 @@ class JsonTransformTool(Tool):
                 else:
                     raise ValueError(f"Path '{path}' — cannot traverse into {type(current).__name__} at '{part}'")
             if isinstance(current, (dict, list)):
-                return json.dumps(current, indent=2, ensure_ascii=False)
+                return json.dumps(current, separators=(",", ":"), ensure_ascii=False)
             return str(current)
 
         if operation == "filter":
@@ -88,6 +89,6 @@ class JsonTransformTool(Tool):
                 item for item in obj
                 if isinstance(item, dict) and str(item.get(filter_key, "")) == str(filter_value or "")
             ]
-            return f"Filtered {len(matched)}/{len(obj)} items:\n{json.dumps(matched, indent=2, ensure_ascii=False)}"
+            return f"{len(matched)}/{len(obj)}:\n{json.dumps(matched, separators=(',', ':'), ensure_ascii=False)}"
 
         raise ValueError(f"Unknown operation: '{operation}'")

@@ -92,18 +92,17 @@ class DatabaseQueryTool(Tool):
         rows, columns = result
 
         if not rows:
-            return "Query returned 0 rows."
+            return "0 rows."
 
-        truncated = len(rows) > _MAX_ROWS
+        total = len(rows)
+        truncated = total > _MAX_ROWS
         rows = rows[:_MAX_ROWS]
 
-        lines = [f"Columns: {', '.join(columns)}", f"Rows returned: {len(rows)}{' (truncated)' if truncated else ''}", ""]
-
-        # Format as table
-        for row in rows:
-            row_dict = dict(zip(columns, row))
-            lines.append(json.dumps(row_dict, default=str, ensure_ascii=False))
-
+        header = f"{len(rows)}{'/' + str(total) if truncated else ''} row(s):"
+        lines = [header] + [
+            json.dumps(dict(zip(columns, row)), default=str, ensure_ascii=False, separators=(",", ":"))
+            for row in rows
+        ]
         return "\n".join(lines)
 
 

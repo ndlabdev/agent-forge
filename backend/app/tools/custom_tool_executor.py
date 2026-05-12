@@ -191,11 +191,18 @@ class CustomToolExecutor(Tool):
         req_headers: dict[str, str] = {}
         if self._headers_template:
             req_headers = _resolve_dict_placeholders(self._headers_template, merged_params)
-        # Filter blocked headers
-        req_headers = {
-            k: v for k, v in req_headers.items()
-            if k.lower() not in _BLOCKED_HEADERS
-        }
+        # Filter blocked headers and reject CRLF injection (defense-in-depth;
+        # httpx ≥0.27 also rejects, but a clear error beats a generic 400).
+        sanitized: dict[str, str] = {}
+        for k, v in req_headers.items():
+            if k.lower() in _BLOCKED_HEADERS:
+                continue
+            if not isinstance(v, str):
+                v = str(v)
+            if "\r" in v or "\n" in v or "\r" in k or "\n" in k:
+                raise ValueError(f"Header '{k}' contains illegal CR/LF characters")
+            sanitized[k] = v
+        req_headers = sanitized
 
         # Apply authentication
         req_headers = self._apply_auth(req_headers)

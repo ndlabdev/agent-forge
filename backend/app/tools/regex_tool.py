@@ -6,6 +6,7 @@ from app.tools.base import Tool
 
 _MAX_PATTERN_LEN = 1_000
 _MAX_TEXT_BYTES = 100_000  # 100KB
+_MAX_REPLACEMENT_LEN = 10_000
 _MAX_FINDALL_RESULTS = 200
 _REGEX_TIMEOUT = 5  # seconds — prevents catastrophic backtracking (ReDoS)
 
@@ -63,10 +64,14 @@ class RegexTool(Tool):
             raise ValueError(f"Pattern too long (max {_MAX_PATTERN_LEN} chars)")
         if len(text.encode("utf-8", errors="replace")) > _MAX_TEXT_BYTES:
             raise ValueError(f"Text too large (max {_MAX_TEXT_BYTES // 1024}KB)")
+        if operation == "sub" and len(replacement) > _MAX_REPLACEMENT_LEN:
+            raise ValueError(f"Replacement too long (max {_MAX_REPLACEMENT_LEN} chars)")
 
         combined_flags = 0
         for f in flags or []:
-            combined_flags |= _FLAG_MAP.get(f, 0)
+            if f not in _FLAG_MAP:
+                raise ValueError(f"Unknown regex flag: '{f}'. Allowed: {', '.join(_FLAG_MAP)}")
+            combined_flags |= _FLAG_MAP[f]
 
         try:
             compiled = re.compile(pattern, combined_flags)
@@ -92,19 +97,19 @@ class RegexTool(Tool):
         if operation == "findall":
             matches = compiled.findall(text)
             if not matches:
-                return f"Pattern '{pattern}': no matches found"
+                return "No matches."
             truncated = matches[:_MAX_FINDALL_RESULTS]
-            note = f" (showing first {_MAX_FINDALL_RESULTS})" if len(matches) > _MAX_FINDALL_RESULTS else ""
-            lines = [f"Pattern '{pattern}': {len(matches)} match(es){note}:"]
-            for i, m in enumerate(truncated, 1):
-                lines.append(f"  {i}. {m!r}")
+            note = f" (first {_MAX_FINDALL_RESULTS})" if len(matches) > _MAX_FINDALL_RESULTS else ""
+            lines = [f"{len(matches)} match(es){note}:"]
+            for m in truncated:
+                lines.append(repr(m))
             return "\n".join(lines)
 
         if operation == "search":
             m = compiled.search(text)
             if not m:
-                return f"Pattern '{pattern}': no match found"
-            result = f"Pattern '{pattern}': match at position {m.start()}-{m.end()}\nMatch: {m.group(0)!r}"
+                return "No match."
+            result = f"Pos {m.start()}-{m.end()}: {m.group(0)!r}"
             if m.groups():
                 result += f"\nGroups: {m.groups()!r}"
             return result
@@ -112,14 +117,19 @@ class RegexTool(Tool):
         if operation == "match":
             m = compiled.match(text)
             if not m:
-                return f"Pattern '{pattern}': no match at start of text"
-            result = f"Pattern '{pattern}': matched — {m.group(0)!r}"
+                return "No match at start."
+            result = repr(m.group(0))
             if m.groups():
                 result += f"\nGroups: {m.groups()!r}"
             return result
 
         if operation == "sub":
-            output, count = compiled.subn(replacement, text)
-            return f"Pattern '{pattern}': {count} replacement(s) made.\nResult:\n{output}"
+            output, count = compiled.subn(replacement, text, count=_MAX_FINDALL_RESULTS * 10)
+            if len(output) > _MAX_TEXT_BYTES * 2:
+                raise ValueError(
+                    f"Substitution output too large ({len(output)} chars). "
+                    "Use a shorter replacement string."
+                )
+            return f"{count} replacement(s):\n{output}"
 
         raise ValueError(f"Unknown operation: '{operation}'")

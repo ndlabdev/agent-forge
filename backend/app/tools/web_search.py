@@ -37,14 +37,13 @@ class WebSearchTool(Tool):
         results: list[dict] = await asyncio.get_running_loop().run_in_executor(None, _search)
 
         if not results:
-            return f"No results found for: {query}"
+            return "No results."
 
-        lines = [f"Search results for '{query}':\n"]
+        lines = []
         for i, r in enumerate(results, 1):
             lines.append(
-                f"{i}. **{r.get('title', 'No title')}**\n"
-                f"   URL: {r.get('href', '')}\n"
+                f"{i}. {r.get('title', '')} — {r.get('href', '')}\n"
                 f"   {r.get('body', '')}"
             )
 
-        return "\n\n".join(lines)
+        return "\n".join(lines)

@@ -78,20 +78,15 @@ class CodeExecuteTool(Tool):
         if stdout:
             output = stdout[:_MAX_OUTPUT_LENGTH]
             if len(stdout) > _MAX_OUTPUT_LENGTH:
-                output += "\n[output truncated]"
-            lines.append(f"Output:\n{output}")
-
+                output += "\n[truncated]"
+            lines.append(output)
         if stderr:
-            err_output = stderr[:_MAX_OUTPUT_LENGTH]
-            lines.append(f"Stderr:\n{err_output}")
-
+            lines.append(f"stderr: {stderr[:_MAX_OUTPUT_LENGTH]}")
         if returncode != 0:
-            lines.append(f"Exit code: {returncode}")
-
+            lines.append(f"exit={returncode}")
         if not lines:
-            lines.append("Code executed successfully (no output)")
-
-        return "\n\n".join(lines)
+            return "(no output)"
+        return "\n".join(lines)
 
 
 async def _run_subprocess(cmd: list[str]) -> tuple[str, str, int]:

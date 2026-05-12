@@ -84,28 +84,23 @@ class FileCreateTool(Tool):
         if self._run_id and self._user_id:
             attachment = await self._save_to_disk(safe_name, content, format)
 
-        # Build response text
         if format == "csv":
-            summary = (
-                f"File '{safe_name}' created ({len(rows)} rows, "
-                f"{len(rows[0]) if rows else 0} columns)."
-            )
+            summary = f"{safe_name}: {len(rows)} rows x {len(rows[0]) if rows else 0} cols"
         else:
             lines = content.count("\n") + 1
-            summary = f"File '{safe_name}' created ({lines} lines)."
+            summary = f"{safe_name}: {lines} lines"
 
         if attachment:
-            summary += " File is available for download."
+            summary += " (downloadable)"
 
-        # Preview first 500 chars for the LLM
-        preview = content[:500]
-        if len(content) > 500:
-            preview += "\n...(truncated)"
-
-        result_text = f"{summary}\n\n```{format}\n{preview}\n```"
+        # Short preview helps the LLM confirm structure without re-echoing the
+        # whole file (which it just generated anyway).
+        preview = content[:200]
+        if len(content) > 200:
+            preview += "…"
 
         return ToolResult(
-            content=result_text,
+            content=f"{summary}\n{preview}",
             metadata={"attachment": attachment} if attachment else {},
         )
 

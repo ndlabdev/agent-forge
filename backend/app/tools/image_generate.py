@@ -85,11 +85,6 @@ class ImageGenerateTool(Tool):
         image_url = image_data.get("url", "")
         revised_prompt = image_data.get("revised_prompt", "")
 
-        lines = [
-            f"Image generated successfully ({self._generate_count}/{_MAX_IMAGES_PER_RUN} images used)",
-            f"URL: {image_url}",
-        ]
         if revised_prompt:
-            lines.append(f"Revised prompt: {revised_prompt}")
-
-        return "\n".join(lines)
+            return f"{image_url}\nRevised: {revised_prompt}"
+        return image_url

@@ -46,13 +46,6 @@ class GoogleSheetsTool(Tool):
     def __init__(self) -> None:
         super().__init__()
         self._op_count = 0
-        self._client: httpx.AsyncClient | None = None
-
-    async def _get_client(self) -> httpx.AsyncClient:
-        """Reuse a single httpx client across operations."""
-        if self._client is None or self._client.is_closed:
-            self._client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT)
-        return self._client
 
     async def _run(
         self,
@@ -70,41 +63,37 @@ class GoogleSheetsTool(Tool):
         if operation not in ("read", "write"):
             return "Error: operation must be 'read' or 'write'"
 
-        # Parse service account key
         try:
             key_data = json.loads(service_account_key)
         except (json.JSONDecodeError, TypeError):
             return "Error: invalid service account key JSON"
 
-        # Validate required fields
         if "client_email" not in key_data or "private_key" not in key_data:
             return "Error: service account key must contain 'client_email' and 'private_key'"
 
-        # Get access token from service account
-        try:
-            client = await self._get_client()
-            token = await _get_access_token(key_data, client)
-        except Exception as exc:
-            return f"Error authenticating with Google: {exc!s}"[:500]
-
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        }
-
         base_url = f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}"
 
-        if operation == "read":
-            return await _read_sheet(base_url, range, headers, client)
+        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+            try:
+                token = await _get_access_token(key_data, client)
+            except Exception as exc:
+                return f"Error authenticating with Google: {exc!s}"[:500]
 
-        # Write operation
-        if not values:
-            return "Error: 'values' is required for write operation"
+            headers = {
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            }
 
-        if len(values) > _MAX_WRITE_ROWS:
-            return f"Error: too many rows ({len(values)}). Maximum is {_MAX_WRITE_ROWS} per write."
+            if operation == "read":
+                return await _read_sheet(base_url, range, headers, client)
 
-        return await _write_sheet(base_url, range, values, headers, client)
+            if not values:
+                return "Error: 'values' is required for write operation"
+
+            if len(values) > _MAX_WRITE_ROWS:
+                return f"Error: too many rows ({len(values)}). Maximum is {_MAX_WRITE_ROWS} per write."
+
+            return await _write_sheet(base_url, range, values, headers, client)
 
 
 async def _get_access_token(key_data: dict, client: httpx.AsyncClient) -> str:

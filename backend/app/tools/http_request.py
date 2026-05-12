@@ -95,10 +95,14 @@ class HttpRequestTool(Tool):
                         req_params = None
                         continue
 
-                    # Check Content-Length header first if available
                     content_length = resp.headers.get("content-length")
-                    if content_length and int(content_length) > _MAX_RESPONSE_BYTES:
-                        raise ValueError(f"Response too large ({int(content_length)} bytes). Max: {_MAX_RESPONSE_BYTES}.")
+                    if content_length:
+                        try:
+                            cl = int(content_length)
+                        except ValueError:
+                            cl = 0
+                        if cl > _MAX_RESPONSE_BYTES:
+                            raise ValueError(f"Response too large ({cl} bytes). Max: {_MAX_RESPONSE_BYTES}.")
 
                     # Read with size limit
                     chunks: list[bytes] = []

@@ -67,6 +67,6 @@ class SlackNotifyTool(Tool):
             resp = await client.post(webhook_url, json=payload)
 
         if resp.status_code == 200 and resp.text == "ok":
-            return f"Message sent to Slack successfully ({self._send_count}/{_MAX_MESSAGES_PER_RUN} messages used)"
+            return "Sent."
 
-        return f"Slack API error: HTTP {resp.status_code} — {resp.text[:200]}"
+        return f"Slack error: HTTP {resp.status_code} — {resp.text[:200]}"

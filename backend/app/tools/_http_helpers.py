@@ -2,7 +2,6 @@
 
 import json
 
-# Headers included in formatted tool responses
 IMPORTANT_RESPONSE_HEADERS = {"content-type", "x-request-id", "x-ratelimit-remaining"}
 
 
@@ -13,9 +12,12 @@ def format_http_response(
     headers: dict[str, str],
     raw_body: bytes,
 ) -> str:
-    """Format an HTTP response into a human-readable string for tool output."""
+    """Format an HTTP response for tool output. Compact JSON (no indent) to
+    minimise tokens — Claude handles compact JSON fine and a typical API
+    response shrinks 30-50% vs indent=2.
+    """
     try:
-        body = json.dumps(json.loads(raw_body), indent=2, ensure_ascii=False)
+        body = json.dumps(json.loads(raw_body), separators=(",", ":"), ensure_ascii=False)
     except Exception:
         body = raw_body.decode("utf-8", errors="replace")
 
@@ -24,12 +26,9 @@ def format_http_response(
         if k.lower() in IMPORTANT_RESPONSE_HEADERS
     }
 
-    lines = [
-        f"Status: {status_code} {reason}",
-        f"URL: {url}",
-    ]
+    lines = [f"{status_code} {reason} {url}"]
     if important:
-        lines.append(f"Headers: {json.dumps(important)}")
-    lines.append(f"\nBody:\n{body}")
+        lines.append(json.dumps(important, separators=(",", ":")))
+    lines.append(body)
 
     return "\n".join(lines)

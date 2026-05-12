@@ -94,14 +94,10 @@ class CalculatorTool(Tool):
         tree = ast.parse(expression.strip(), mode="eval")
         result = _SafeEval().visit(tree)
 
-        # Handle inf/nan
-        if isinstance(result, float) and (result != result or abs(result) == float("inf")):
-            return f"Expression: {expression}\nResult: {result} (not a finite number)"
+        import math
+        if isinstance(result, float) and not math.isfinite(result):
+            return f"{result} (not finite)"
 
-        # Format: avoid trailing .0 for whole numbers
         if isinstance(result, float) and result == int(result) and abs(result) < 1e15:
-            formatted = str(int(result))
-        else:
-            formatted = str(result)
-
-        return f"Expression: {expression}\nResult: {formatted}"
+            return str(int(result))
+        return str(result)

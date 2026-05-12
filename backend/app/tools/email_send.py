@@ -82,6 +82,6 @@ class EmailSendTool(Tool):
 
         if resp.status_code in (200, 201):
             email_id = resp.json().get("id", "unknown")
-            return f"Email sent successfully to {to}. ID: {email_id} ({self._send_count}/{_MAX_EMAILS_PER_RUN} emails used)"
+            return f"Sent to {to} (id={email_id})"
 
-        return f"Failed to send email: HTTP {resp.status_code}"
+        return f"Send failed: HTTP {resp.status_code}"
