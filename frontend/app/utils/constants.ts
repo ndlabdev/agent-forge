@@ -47,9 +47,13 @@ export function getTier(key: string) {
 export const TIER_ORDER: Record<string, number> = { free: 0, pro: 1, business: 2 }
 
 // ── HTTP Methods ────────────────────────────────────────────
+// Radix Vue's <SelectItem> forbids empty-string values (it conflicts with
+// the internal "no value" state that renders the placeholder). Use a
+// non-empty sentinel `ALL` and map it to undefined at the call site.
+export const HTTP_METHOD_ALL = 'ALL' as const
 
 export const HTTP_METHOD_OPTIONS = [
-  { label: 'All Methods', value: '' },
+  { label: 'All Methods', value: HTTP_METHOD_ALL },
   { label: 'GET', value: 'GET' },
   { label: 'POST', value: 'POST' },
   { label: 'PUT', value: 'PUT' },

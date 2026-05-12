@@ -128,13 +128,13 @@ function clearFilters() {
               @update:model-value="filters = { ...filters, search: $event || undefined }"
             />
             <USelect
-              :model-value="filters.method ?? ''"
+              :model-value="filters.method ?? HTTP_METHOD_ALL"
               :items="HTTP_METHOD_OPTIONS"
               value-key="value"
               label-key="label"
               placeholder="Method"
               class="w-36"
-              @update:model-value="filters = { ...filters, method: $event || undefined }"
+              @update:model-value="filters = { ...filters, method: $event === HTTP_METHOD_ALL ? undefined : $event }"
             />
             <UBadge
               v-if="hasFilters"
