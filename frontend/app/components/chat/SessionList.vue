@@ -28,8 +28,12 @@ const sessions = computed<ChatSession[]>(
 )
 
 const search = ref('')
+// Debounce the local filter so typing in the search box doesn't re-run the
+// filter + re-render the list on every keystroke. 250ms is fast enough to
+// feel instant while batching bursts of typing into a single update.
+const searchDebounced = refDebounced(search, 250)
 const filtered = computed(() => {
-  const q = search.value.trim().toLowerCase()
+  const q = searchDebounced.value.trim().toLowerCase()
   if (!q) return sessions.value
   return sessions.value.filter(s => s.title.toLowerCase().includes(q))
 })
