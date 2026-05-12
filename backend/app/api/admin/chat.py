@@ -1,6 +1,7 @@
 """Admin chat session monitoring endpoints."""
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select
@@ -14,6 +15,16 @@ from app.models.user import User
 
 router = APIRouter()
 
+_SORT_COLUMNS = {
+    "title": ChatSession.title,
+    "message_count": ChatSession.message_count,
+    "total_tokens": ChatSession.total_tokens,
+    "total_cost": ChatSession.total_cost,
+    "last_message_at": ChatSession.last_message_at,
+    "created_at": ChatSession.created_at,
+    "updated_at": ChatSession.updated_at,
+}
+
 
 @router.get("")
 async def list_sessions(
@@ -22,6 +33,8 @@ async def list_sessions(
     agent_id: str | None = Query(None),
     created_from: datetime | None = Query(None),
     created_to: datetime | None = Query(None),
+    sort_by: Literal["title", "message_count", "total_tokens", "total_cost", "last_message_at", "created_at", "updated_at"] = Query("updated_at"),
+    sort_order: Literal["asc", "desc"] = Query("desc"),
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=100),
     admin: User = Depends(require_admin),
@@ -59,8 +72,11 @@ async def list_sessions(
         count_stmt = count_stmt.outerjoin(User, User.id == ChatSession.user_id).where(where)
     total = (await db.execute(count_stmt)).scalar() or 0
 
+    sort_col = _SORT_COLUMNS.get(sort_by, ChatSession.updated_at)
+    order_clause = sort_col.asc() if sort_order == "asc" else sort_col.desc()
     rows = (await db.execute(
-        base.order_by(ChatSession.updated_at.desc()).offset((page - 1) * limit).limit(limit)
+        base.order_by(order_clause, ChatSession.id.desc())
+        .offset((page - 1) * limit).limit(limit)
     )).all()
 
     items = []
@@ -80,12 +96,17 @@ async def list_sessions(
             "updated_at": session.updated_at,
         })
 
+    import math
+    total_pages = math.ceil(total / limit) if total > 0 else 1
     return {
         "status": "success",
         "data": items,
-        "total": total,
-        "page": page,
-        "limit": limit,
+        "meta": {
+            "page": page,
+            "limit": limit,
+            "total": total,
+            "total_pages": total_pages,
+        },
     }
 
 

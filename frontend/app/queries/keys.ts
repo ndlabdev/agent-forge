@@ -148,7 +148,9 @@ export const queryKeys = {
     alertRules: (filters: object) => ['admin', 'alert-rules', filters] as const,
     alertRuleDetail: (id: string) => ['admin', 'alert-rules', id] as const,
     platformKeys: (filters: object) => ['admin', 'platform-keys', filters] as const,
-    platformKeyDetail: (id: string) => ['admin', 'platform-keys', id] as const
+    platformKeyDetail: (id: string) => ['admin', 'platform-keys', id] as const,
+    chatSessions: (filters: object) => ['admin', 'chat-sessions', filters] as const,
+    chatSessionDetail: (id: string) => ['admin', 'chat-sessions', id] as const
   },
   knowledgeBases: {
     all: ['knowledge-bases'] as const,

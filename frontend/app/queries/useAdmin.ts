@@ -64,7 +64,10 @@ import type {
   AdminAlertRuleListParams,
   AdminPlatformKeyOut,
   AdminPlatformKeyDetail,
-  AdminPlatformKeyListParams
+  AdminPlatformKeyListParams,
+  AdminChatSessionOut,
+  AdminChatSessionDetail,
+  AdminChatSessionListParams
 } from '~/types/admin'
 import { queryKeys } from '~/queries/keys'
 
@@ -916,5 +919,39 @@ export function useAdminRevokePlatformKeyMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'platform-keys'] })
     }
+  })
+}
+
+// ── Chat Sessions ────────────────────────────────────────────
+
+interface ChatSessionListResponse {
+  status: string
+  data: AdminChatSessionOut[]
+  meta: PaginationMeta
+}
+
+export function useAdminChatSessionsQuery(params: MaybeRefOrGetter<AdminChatSessionListParams> = {}) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.chatSessions(toValue(params))),
+    queryFn: () =>
+      api<ChatSessionListResponse>('/admin/chat/sessions', {
+        params: { ...toValue(params) }
+      }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminChatSessionDetailQuery(sessionId: MaybeRefOrGetter<string | null>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.admin.chatSessionDetail(toValue(sessionId) ?? '')),
+    queryFn: () =>
+      api<ApiResponse<AdminChatSessionDetail>>(`/admin/chat/sessions/${toValue(sessionId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(sessionId))
   })
 }

@@ -258,6 +258,17 @@ export const ADMIN_RUN_COLUMNS = [
   { accessorKey: 'actions', header: '' }
 ]
 
+export const ADMIN_CHAT_SESSION_COLUMNS = [
+  { accessorKey: 'title', header: 'Title' },
+  { accessorKey: 'agent', header: 'Agent' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'messages', header: 'Msgs' },
+  { accessorKey: 'tokens', header: 'Tokens' },
+  { accessorKey: 'cost', header: 'Cost' },
+  { accessorKey: 'lastActivity', header: 'Last activity' },
+  { accessorKey: 'actions', header: '' }
+]
+
 export const PAGE_SIZE_OPTIONS = [
   { label: '10 / page', value: 10 },
   { label: '20 / page', value: 20 },

@@ -354,7 +354,7 @@ export interface AdminAIModelListParams { search?: string, provider?: string, is
 export interface AdminWorkflowOut { id: string, name: string, description: string | null, is_active: boolean, step_count: number, owner_email: string, user_id: string, created_at: string }
 export type WorkflowSortField = 'name' | 'step_count' | 'created_at'
 export interface AdminWorkflowListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: WorkflowSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: any[], updated_at: string | null }
+export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: Record<string, unknown>[], updated_at: string | null }
 export interface AdminWorkflowUpdate { is_active?: boolean }
 
 // ── Knowledge Bases ───────────────────────────────────
@@ -419,3 +419,45 @@ export interface AdminPlatformKeyOut { id: string, name: string, key_prefix: str
 export type PlatformKeySortField = 'name' | 'last_used_at' | 'created_at'
 export interface AdminPlatformKeyListParams { search?: string, is_active?: boolean, owner_email?: string, sort_by?: PlatformKeySortField, sort_order?: SortOrder, page?: number, limit?: number }
 export interface AdminPlatformKeyDetail extends AdminPlatformKeyOut { request_count: number, error_count: number, expires_at: string | null }
+
+// ── Chat Sessions ─────────────────────────────────────
+export interface AdminChatSessionOut {
+  id: string
+  agent_id: string
+  agent_name: string | null
+  user_id: string
+  user_email: string | null
+  title: string
+  message_count: number
+  total_tokens: number
+  total_cost: number
+  last_message_at: string | null
+  created_at: string
+  updated_at: string
+}
+export type ChatSessionSortField = 'title' | 'message_count' | 'total_tokens' | 'total_cost' | 'last_message_at' | 'created_at' | 'updated_at'
+export interface AdminChatSessionListParams {
+  search?: string
+  user_id?: string
+  agent_id?: string
+  created_from?: string
+  created_to?: string
+  sort_by?: ChatSessionSortField
+  sort_order?: SortOrder
+  page?: number
+  limit?: number
+}
+export interface AdminChatMessage {
+  id: string
+  sequence: number
+  role: string
+  content: string
+  run_id: string | null
+  tokens: number
+  cost: number
+  error: string | null
+  created_at: string
+}
+export interface AdminChatSessionDetail extends AdminChatSessionOut {
+  messages: AdminChatMessage[]
+}
