@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { KBUpdate } from '~/types/knowledge-base'
 import {
   useKnowledgeBaseQuery,
   useUpdateKBMutation,
@@ -81,16 +80,18 @@ async function onUpload(file: File) {
       </div>
 
       <template v-else-if="kb">
-        <UButton
-          to="/knowledge-bases"
-          icon="i-lucide-arrow-left"
-          color="neutral"
-          variant="ghost"
-          size="sm"
-          class="mb-4"
-        >
-          Back to Knowledge Bases
-        </UButton>
+        <div class="flex items-center gap-2.5">
+          <UButton
+            to="/knowledge-bases"
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            class="mb-4"
+          >
+            Back to Knowledge Bases
+          </UButton>
+        </div>
 
         <!-- Tabs -->
         <div class="flex gap-2 mb-6">
