@@ -207,7 +207,7 @@ const docCount = computed(() => files.value.length - currentImageCount.value)
           <div
             v-for="(file, index) in files"
             :key="fileKey(file)"
-            class="flex items-center gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2"
+            class="flex items-center gap-2 rounded-md bg-gray-50 dark:bg-gray-800 px-3 py-2 min-w-0"
           >
             <img
               v-if="file.type.startsWith('image/') && previewFor(file)"
@@ -221,7 +221,10 @@ const docCount = computed(() => files.value.length - currentImageCount.value)
               class="w-4 h-4 text-gray-500 shrink-0"
               aria-hidden="true"
             />
-            <span class="text-sm truncate flex-1">{{ file.name }}</span>
+            <span
+              class="text-sm truncate flex-1 min-w-0"
+              :title="file.name"
+            >{{ file.name }}</span>
             <span class="text-xs text-gray-400 shrink-0">{{ formatFileSize(file.size) }}</span>
             <UButton
               icon="i-lucide-x"

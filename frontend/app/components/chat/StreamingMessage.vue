@@ -1,11 +1,72 @@
 <script setup lang="ts">
 import { renderMarkdown } from '~/composables/useMarkdown'
+import type { RunEvent } from '~/types/run'
 
 const props = defineProps<{
   text: string
+  events?: RunEvent[]
 }>()
 
+interface ToolActivity {
+  key: string
+  name: string
+  status: 'running' | 'done' | 'error'
+}
+
+const toolActivities = computed<ToolActivity[]>(() => {
+  const map = new Map<string, ToolActivity>()
+  for (const e of props.events ?? []) {
+    if (e.event === 'tool_call') {
+      const name = String(e.data.tool ?? '')
+      const step = Number(e.data.step ?? 0)
+      const key = `${step}:${name}`
+      if (!map.has(key)) {
+        map.set(key, { key, name, status: 'running' })
+      }
+    } else if (e.event === 'tool_result') {
+      const name = String(e.data.tool ?? '')
+      const step = Number(e.data.step ?? 0)
+      const key = `${step}:${name}`
+      const existing = map.get(key)
+      if (existing) {
+        existing.status = e.data.ok === false ? 'error' : 'done'
+      }
+    }
+  }
+  return Array.from(map.values())
+})
+
+const lastStep = computed(() => {
+  const events = props.events ?? []
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]
+    if (e.event === 'step_start') return Number(e.data.step ?? 0)
+  }
+  return 0
+})
+
+const hasText = computed(() => props.text.length > 0)
 const renderedHtml = computed(() => renderMarkdown(props.text))
+
+// Status label for the footer
+const statusLabel = computed(() => {
+  if (hasText.value) return 'Generating…'
+  const running = toolActivities.value.find(t => t.status === 'running')
+  if (running) return `Using ${running.name}…`
+  return 'Thinking…'
+})
+
+function toolIcon(t: ToolActivity): string {
+  if (t.status === 'running') return 'i-lucide-loader-2'
+  if (t.status === 'error') return 'i-lucide-circle-x'
+  return 'i-lucide-circle-check'
+}
+
+function toolIconClass(t: ToolActivity): string {
+  if (t.status === 'running') return 'size-3 animate-spin text-muted'
+  if (t.status === 'error') return 'size-3 text-error'
+  return 'size-3 text-success'
+}
 </script>
 
 <template>
@@ -16,18 +77,44 @@ const renderedHtml = computed(() => renderMarkdown(props.text))
         class="size-4"
       />
     </div>
-    <div class="max-w-[80%] space-y-1">
-      <!-- v-html: LLM stream sanitized in renderMarkdown() -->
+    <div class="max-w-[80%] space-y-1.5 flex-1">
+      <!-- Tool activity timeline (only when there's any tool action or no text yet) -->
       <div
+        v-if="toolActivities.length > 0"
+        class="rounded-lg bg-elevated/60 border border-default px-3 py-2 space-y-1"
+      >
+        <div
+          v-for="t in toolActivities"
+          :key="t.key"
+          class="flex items-center gap-1.5 text-xs"
+          :class="t.status === 'error' ? 'text-error' : 'text-default'"
+        >
+          <UIcon
+            :name="toolIcon(t)"
+            :class="toolIconClass(t)"
+          />
+          <span class="font-mono">{{ t.name }}</span>
+        </div>
+      </div>
+
+      <!-- Streaming text bubble — only render when there is actual text -->
+      <div
+        v-if="hasText"
         class="markdown-body rounded-lg px-3 py-2 text-sm break-words bg-elevated text-default"
         v-html="renderedHtml + '<span class=&quot;streaming-cursor&quot;>▋</span>'"
       />
-      <div class="flex items-center gap-1 text-[11px] text-muted px-1">
+
+      <!-- Footer status line -->
+      <div class="flex items-center gap-1.5 text-[11px] text-muted px-1">
         <UIcon
           name="i-lucide-loader-2"
           class="size-3 animate-spin"
         />
-        <span>Generating…</span>
+        <span>{{ statusLabel }}</span>
+        <span
+          v-if="lastStep > 0"
+          class="text-muted/60"
+        >· step {{ lastStep }}</span>
       </div>
     </div>
   </div>

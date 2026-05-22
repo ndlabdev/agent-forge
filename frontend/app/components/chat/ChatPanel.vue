@@ -17,7 +17,7 @@ function onSelect(sessionId: string) {
       :active-session-id="activeSessionId"
       @select="onSelect"
     />
-    <div class="flex-1 flex flex-col">
+    <div class="flex-1 flex flex-col min-w-0">
       <ChatArea
         v-if="activeSessionId"
         :key="activeSessionId"

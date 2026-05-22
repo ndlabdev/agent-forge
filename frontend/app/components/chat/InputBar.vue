@@ -59,7 +59,7 @@ function onKeydown(e: KeyboardEvent) {
         autoresize
         :placeholder="placeholder ?? 'Message the agent... (Shift+Enter for new line)'"
         :disabled="disabled"
-        class="flex-1"
+        class="flex-1 min-w-0"
         @keydown="onKeydown"
       />
       <UButton

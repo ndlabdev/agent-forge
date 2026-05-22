@@ -356,7 +356,7 @@ async def _execute_inner(
                 credit_txn.type = "deduction"
                 credit_txn.description = f"Agent run (confirmed): {agent.name} ({model})"
 
-            await emit("done", {"status": "success", "result": engine_result.result})
+            done_event = {"status": "success", "result": engine_result.result}
             logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, engine_result.total_tokens, engine_result.total_cost, run.duration_ms)
 
         except TimeoutError:
@@ -365,23 +365,20 @@ async def _execute_inner(
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
-            # Release reserved credits on timeout
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
-            await emit("done", {"status": "timeout", "result": "Task exceeded time limit"})
+            done_event = {"status": "timeout", "result": "Task exceeded time limit"}
             logger.warning("run_failed run=%s status=timeout duration=%dms", run.id, run.duration_ms)
 
         except Exception as exc:
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
-            # Sanitize error — don't leak internal details to user
             user_message = sanitize_error(exc, is_byok=bool(user_api_key))
             run.status = RunStatus.ERROR
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
-            # Release reserved credits on error
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
-            await emit("done", {"status": "error", "result": user_message})
+            done_event = {"status": "error", "result": user_message}
 
         # Propagate Run outcome back to the linked ChatMessage + session rollup
         if chat_message_id:
@@ -391,6 +388,12 @@ async def _execute_inner(
                 logger.exception("chat_message_finalize_failed run=%s msg=%s", run.id, chat_message_id)
 
         await db.commit()
+
+        # Emit `done` AFTER commit so any WS subscriber that refetches on this
+        # event sees the persisted assistant message content. Previously this
+        # was emitted pre-commit and racing chat refetches saw an empty
+        # placeholder — the chat UI then appeared blank until manual refresh.
+        await emit("done", done_event)
 
         # Clean up user-uploaded files (content already injected into prompt).
         # Tool-generated files must persist for user download.

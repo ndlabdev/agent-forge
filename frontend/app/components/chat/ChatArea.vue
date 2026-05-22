@@ -2,6 +2,7 @@
 import { useChatSessionQuery, useSendMessageMutation } from '~/queries/useChat'
 import { useChatWebSocket } from '~/composables/useWebSocket'
 import type { ChatMessage } from '~/types/chat'
+import type { RunEvent } from '~/types/run'
 
 const props = defineProps<{
   sessionId: string
@@ -15,27 +16,36 @@ const sendMutation = useSendMessageMutation(() => props.sessionId)
 const session = computed(() => sessionData.value?.data)
 const messages = computed<ChatMessage[]>(() => session.value?.messages ?? [])
 
-// Active streaming Run for current session (assistant placeholder being filled in)
 const activeRunId = ref<string | null>(null)
 const streamingText = ref('')
+const streamingEvents = ref<RunEvent[]>([])
 const isStreaming = ref(false)
 let activeWs: ReturnType<typeof useChatWebSocket> | null = null
+let textWatchStop: (() => void) | null = null
+let eventsWatchStop: (() => void) | null = null
+let doneWatchStop: (() => void) | null = null
 
 function teardownWs() {
+  textWatchStop?.()
+  eventsWatchStop?.()
+  doneWatchStop?.()
+  textWatchStop = null
+  eventsWatchStop = null
+  doneWatchStop = null
   if (!activeWs) return
   activeWs.close()
   activeWs = null
 }
 
 watch(() => props.sessionId, () => {
-  // Reset on session change
   teardownWs()
   activeRunId.value = null
   streamingText.value = ''
+  streamingEvents.value = []
   isStreaming.value = false
 })
 
-// If the latest message is an empty assistant placeholder, attach WS
+// Auto-attach WS for any assistant placeholder still being filled in
 watch(messages, (msgs) => {
   if (!msgs.length) return
   const last = msgs[msgs.length - 1]
@@ -48,19 +58,31 @@ function attachWs(runId: string) {
   teardownWs()
   activeRunId.value = runId
   streamingText.value = ''
+  streamingEvents.value = []
   isStreaming.value = true
 
   const ws = useChatWebSocket(props.sessionId, runId)
   activeWs = ws
 
-  watch(ws.streamingText, (val) => {
+  textWatchStop = watch(ws.streamingText, (val) => {
     streamingText.value = val
   })
-  watch(ws.isDone, async (done) => {
+  eventsWatchStop = watch(ws.events, (val) => {
+    streamingEvents.value = [...val]
+  }, { deep: true })
+  doneWatchStop = watch(ws.isDone, async (done) => {
     if (!done) return
-    isStreaming.value = false
-    streamingText.value = ''
-    await refetch()
+    // Keep the streaming bubble visible until refetch returns the persisted
+    // assistant content; otherwise there's a flicker between bubble-disappear
+    // and refetched-message-appear. The backend now emits `done` after commit,
+    // so refetch is guaranteed to see the saved content.
+    try {
+      await refetch()
+    } finally {
+      isStreaming.value = false
+      streamingText.value = ''
+      streamingEvents.value = []
+    }
   })
 }
 
@@ -69,6 +91,11 @@ async function onSend(payload: { content: string, files: File[] }) {
     toast.add({ title: 'Please wait', description: 'Assistant is still responding.', color: 'warning' })
     return
   }
+  // Optimistic streaming UI — show "Thinking…" immediately, before the WS
+  // even attaches. This removes the visual gap between send and first event.
+  isStreaming.value = true
+  streamingText.value = ''
+  streamingEvents.value = []
   try {
     const res = await sendMutation.mutateAsync({
       content: payload.content,
@@ -76,6 +103,7 @@ async function onSend(payload: { content: string, files: File[] }) {
     })
     attachWs(res.data.run_id)
   } catch (err) {
+    isStreaming.value = false
     const code = getErrorCode(err)
     const msg = getErrorMessage(err, 'Failed to send message.')
     const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
@@ -89,7 +117,7 @@ onBeforeUnmount(() => teardownWs())
 </script>
 
 <template>
-  <div class="flex flex-col h-full flex-1">
+  <div class="flex flex-col h-full flex-1 min-w-0">
     <div class="px-4 py-3 border-b border-default flex items-center justify-between">
       <div class="flex-1 min-w-0">
         <h3 class="text-sm font-semibold truncate">
@@ -117,6 +145,7 @@ onBeforeUnmount(() => teardownWs())
       v-else
       :messages="messages.filter(m => m.role !== 'assistant' || m.content || m.error)"
       :streaming-text="streamingText"
+      :streaming-events="streamingEvents"
       :is-streaming="isStreaming"
     />
 

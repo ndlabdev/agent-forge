@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { ChatMessage } from '~/types/chat'
+import type { RunEvent } from '~/types/run'
 
 const props = defineProps<{
   messages: ChatMessage[]
   streamingText?: string
+  streamingEvents?: RunEvent[]
   isStreaming?: boolean
 }>()
 
@@ -19,6 +21,10 @@ function scrollToBottom(smooth = true) {
 
 watch(() => props.messages.length, () => scrollToBottom())
 watch(() => props.streamingText, () => scrollToBottom(false))
+watch(() => props.streamingEvents?.length, () => scrollToBottom(false))
+watch(() => props.isStreaming, (val) => {
+  if (val) scrollToBottom(false)
+})
 
 onMounted(() => scrollToBottom(false))
 </script>
@@ -40,8 +46,9 @@ onMounted(() => scrollToBottom(false))
       :message="msg"
     />
     <ChatStreamingMessage
-      v-if="isStreaming && streamingText"
-      :text="streamingText"
+      v-if="isStreaming"
+      :text="streamingText ?? ''"
+      :events="streamingEvents ?? []"
     />
   </div>
 </template>
