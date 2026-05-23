@@ -47,15 +47,18 @@ _redis_bound_loop_id: int | None = None
 
 
 async def _get_redis() -> aioredis.Redis:
-    """Return Redis connection for pub/sub publishing (uses REDIS_PUBSUB_URL if set)."""
+    """Return a Redis connection bound to the current event loop.
+
+    Same loop-rebinding rationale as _get_session_factory: aioredis sockets
+    register protocol callbacks on the creating loop and crash when reused
+    on a fresh loop. Abandon the old client — GC closes the socket.
+    """
     global _redis_conn, _redis_bound_loop_id
     loop_id = id(asyncio.get_running_loop())
-    if _redis_conn is None or _redis_bound_loop_id != loop_id:
-        if _redis_conn:
-            try:
-                await _redis_conn.aclose()
-            except (RuntimeError, OSError, ConnectionError):
-                pass  # Old connection bound to a closed event loop
+    if _redis_bound_loop_id != loop_id:
+        _redis_conn = None
+        _redis_bound_loop_id = None
+    if _redis_conn is None:
         url = settings.REDIS_PUBSUB_URL or settings.REDIS_URL
         _redis_conn = aioredis.Redis.from_url(url, decode_responses=True)
         _redis_bound_loop_id = loop_id
@@ -63,23 +66,34 @@ async def _get_redis() -> aioredis.Redis:
 
 
 def _get_session_factory() -> async_sessionmaker:
+    """Return an async_sessionmaker bound to the current event loop.
+
+    Each Celery task runs `asyncio.run(...)` which creates and tears down its
+    own loop. The previous run's engine still holds asyncpg ``Protocol``
+    objects whose ``Future``s belong to that now-dead loop — reusing them on
+    a fresh loop crashes mid-query with ``got Future attached to a different
+    loop`` / ``Event loop is closed``. NullPool prevents pooled-connection
+    reuse, but the engine instance itself (and the Protocol callbacks it has
+    registered) is loop-bound, so we abandon it on every new loop.
+
+    GC handles fd cleanup of the orphaned engine — we deliberately do NOT
+    call ``dispose(close=False)``: the prior implementation triggered the
+    very cross-loop contamination this is meant to avoid. Connection
+    multiplexing in production is handled by PgBouncer.
+    """
     global _engine, _session_factory, _bound_loop_id
     current_loop_id = id(asyncio.get_running_loop())
 
-    if _session_factory is None or _bound_loop_id != current_loop_id:
-        # Cross-loop disposal: connections from the previous (now-closed)
-        # asyncio loop cannot be awaited, so `close=True` would raise
-        # MissingGreenlet. Use NullPool instead — every Celery task opens
-        # fresh connections and discards them when the session closes; in
-        # production this is fronted by PgBouncer which pools at infra
-        # level. See PRODUCTION_AUDIT REL-3 (revised).
+    if _bound_loop_id != current_loop_id:
+        _engine = None
+        _session_factory = None
+        _bound_loop_id = None
+
+    if _session_factory is None:
         from sqlalchemy.pool import NullPool
-        if _engine is not None:
-            _engine.sync_engine.dispose(close=False)
         _engine = create_async_engine(
             settings.DATABASE_URL,
             poolclass=NullPool,
-            pool_pre_ping=True,
         )
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
@@ -2668,12 +2682,15 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
     )
 
 
-async def _build_chat_history(db: AsyncSession, session_id: str, exclude_sequence: int) -> list[dict]:
-    """Build engine-ready history from previous chat messages, oldest first.
+async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence: int) -> list[dict]:
+    """Build engine-ready history of PRIOR finalised turns, oldest first.
 
-    User messages with non-empty content + assistant messages with non-empty
-    content (i.e. previously finalized turns). Skips the pending assistant row
-    being processed (identified by `exclude_sequence`).
+    Excludes the current user message (its content + attachments are passed
+    separately as run.task / run.attachments and re-injected by the engine).
+    Including it here would duplicate the user turn — and for image uploads
+    the duplicate text-only copy causes vision models to respond as if no
+    image was attached, since the latter occurrence is the only one with
+    the actual image block.
     """
     from app.models.chat import ChatMessage
 
@@ -2681,7 +2698,7 @@ async def _build_chat_history(db: AsyncSession, session_id: str, exclude_sequenc
         select(ChatMessage)
         .where(
             ChatMessage.session_id == session_id,
-            ChatMessage.sequence < exclude_sequence,
+            ChatMessage.sequence < before_sequence,
         )
         .order_by(ChatMessage.sequence.asc())
     )
@@ -2722,7 +2739,10 @@ def run_chat_message_task(self, message_id: str) -> None:
             if not msg or not msg.run_id:
                 logger.warning("chat_message_missing_or_no_run message=%s", message_id)
                 return
-            history_raw = await _build_chat_history(db, msg.session_id, msg.sequence)
+            # `msg` is the assistant placeholder at sequence N+1; the user
+            # message we're answering is at N. Exclude both — the user turn
+            # is delivered through run.task / run.attachments by the engine.
+            history_raw = await _build_chat_history(db, msg.session_id, msg.sequence - 1)
 
         history = truncate_chat_history(history_raw)
         await _execute(msg.run_id, history=history, chat_message_id=message_id)

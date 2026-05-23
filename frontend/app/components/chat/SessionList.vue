@@ -38,7 +38,18 @@ const filtered = computed(() => {
   return sessions.value.filter(s => s.title.toLowerCase().includes(q))
 })
 
+// Reuse a still-empty session instead of spawning another one. The list is
+// already sorted newest-first by the server, so the first match is the most
+// recent empty slot the user opened.
+const emptySession = computed<ChatSession | null>(
+  () => sessions.value.find(s => s.message_count === 0) ?? null
+)
+
 async function onNew() {
+  if (emptySession.value) {
+    emit('select', emptySession.value.id)
+    return
+  }
   try {
     const res = await createMutation.mutateAsync({})
     emit('select', res.data.id)

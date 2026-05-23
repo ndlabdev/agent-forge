@@ -356,6 +356,21 @@ class AgentEngine:
                                 run.id, step_num, est_tokens, _estimate_history_tokens(messages),
                             )
 
+                # Diagnostic: confirm multimodal blocks reach the adapter.
+                # No content is logged — only block-type counts per message.
+                if step_num == 1 and has_image_attachments(run.attachments):
+                    summary = []
+                    for m in messages:
+                        c = m.get("content")
+                        if isinstance(c, list):
+                            types = [b.get("type") for b in c if isinstance(b, dict)]
+                            summary.append(f"{m.get('role')}=[{','.join(types)}]")
+                        elif isinstance(c, str):
+                            summary.append(f"{m.get('role')}=text({len(c)})")
+                        else:
+                            summary.append(f"{m.get('role')}=other")
+                    logger.info("mm_payload run=%s msgs=%s", run.id, "|".join(summary))
+
                 t0 = time.monotonic()
                 response = await _call_with_streaming(
                     model=model,
