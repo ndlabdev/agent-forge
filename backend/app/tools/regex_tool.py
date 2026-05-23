@@ -124,11 +124,19 @@ class RegexTool(Tool):
             return result
 
         if operation == "sub":
-            output, count = compiled.subn(replacement, text, count=_MAX_FINDALL_RESULTS * 10)
+            # Pre-cap matches so we can't blow memory before the post-hoc check.
+            # Worst-case output ≈ len(text) + max_matches*len(replacement).
+            max_matches = _MAX_FINDALL_RESULTS  # 200
+            projected = len(text) + max_matches * len(replacement)
+            if projected > _MAX_TEXT_BYTES * 2:
+                raise ValueError(
+                    "Substitution would exceed the size limit. "
+                    "Use a shorter replacement or restrict the pattern."
+                )
+            output, count = compiled.subn(replacement, text, count=max_matches)
             if len(output) > _MAX_TEXT_BYTES * 2:
                 raise ValueError(
-                    f"Substitution output too large ({len(output)} chars). "
-                    "Use a shorter replacement string."
+                    f"Substitution output too large ({len(output)} chars)."
                 )
             return f"{count} replacement(s):\n{output}"
 

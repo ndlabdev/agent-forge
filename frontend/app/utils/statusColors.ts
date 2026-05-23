@@ -24,10 +24,13 @@ export function getSuccessRateBg(rate: number): string {
 }
 
 export function getModelColor(model: string): BadgeColor {
-  switch (model) {
-    case 'claude-opus-4-6': return 'warning'
-    case 'claude-sonnet-4-6': return 'primary'
-    case 'claude-haiku-4-5-20251001': return 'success'
-    default: return 'neutral'
-  }
+  // Match Anthropic family by prefix so future model bumps (e.g. opus-4-8)
+  // keep the same colour without code changes. Historical runs still
+  // display correctly because we don't strip deprecated rows.
+  if (model.startsWith('claude-opus')) return 'warning'
+  if (model.startsWith('claude-sonnet')) return 'primary'
+  if (model.startsWith('claude-haiku')) return 'success'
+  if (model.startsWith('gpt-5') || model.startsWith('gpt-4')) return 'info'
+  if (model.startsWith('gemini')) return 'secondary'
+  return 'neutral'
 }

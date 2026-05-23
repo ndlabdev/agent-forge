@@ -1,11 +1,17 @@
 import json
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import jwt
 
 from app.tools.base import Tool
+
+
+def _seg(value: str) -> str:
+    """URL-encode a path segment (strict — no slashes pass through)."""
+    return quote(str(value or ""), safe="")
 
 _MAX_ROWS = 500
 _MAX_WRITE_ROWS = 100
@@ -71,7 +77,7 @@ class GoogleSheetsTool(Tool):
         if "client_email" not in key_data or "private_key" not in key_data:
             return "Error: service account key must contain 'client_email' and 'private_key'"
 
-        base_url = f"https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet_id}"
+        base_url = f"https://sheets.googleapis.com/v4/spreadsheets/{_seg(spreadsheet_id)}"
 
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
             try:
@@ -125,7 +131,7 @@ async def _get_access_token(key_data: dict, client: httpx.AsyncClient) -> str:
 
 async def _read_sheet(base_url: str, range: str, headers: dict, client: httpx.AsyncClient) -> str:
     """Read values from a Google Sheet."""
-    resp = await client.get(f"{base_url}/values/{range}", headers=headers)
+    resp = await client.get(f"{base_url}/values/{_seg(range)}", headers=headers)
 
     if resp.status_code != 200:
         return f"Error reading sheet: HTTP {resp.status_code} — {resp.text[:200]}"
@@ -165,7 +171,7 @@ async def _write_sheet(
 ) -> str:
     """Write values to a Google Sheet."""
     resp = await client.put(
-        f"{base_url}/values/{range}",
+        f"{base_url}/values/{_seg(range)}",
         headers=headers,
         params={"valueInputOption": "USER_ENTERED"},
         json={"values": values},

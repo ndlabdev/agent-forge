@@ -2233,7 +2233,7 @@ async def _run_ab_test(test_id: str) -> None:
                 model = select_model(effective_tier, run_model, ab_run.task_text, db_models=db_models)
             except Exception:
                 logger.warning("ab_test_model_select_fallback test=%s model=%s", test_id, run_model, exc_info=True)
-                model = run_model or "gpt-4o-mini"
+                model = run_model or "claude-haiku-4-5-20251001"
 
             # Attach files for this task (shared across all variants)
             task_files = None

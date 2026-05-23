@@ -21,6 +21,7 @@ class AIModelOut(BaseModel):
     supports_streaming: bool
     icon: str
     color: str
+    needs_pricing: bool = False
 
     model_config = {"from_attributes": True}
 

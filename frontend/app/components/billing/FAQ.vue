@@ -22,7 +22,7 @@ const FAQ_ITEMS = [
   },
   {
     label: 'How is credit usage calculated?',
-    content: 'Each agent run costs a fixed number of credits based on the model used: Haiku (1 credit), Sonnet (3 credits), Opus (15 credits). See the Model Pricing section above for details.'
+    content: 'Each agent run costs a fixed number of credits based on the model used: Haiku (1 credit), Sonnet (3 credits), Opus (5 credits). See the Model Pricing section above for details.'
   }
 ]
 </script>

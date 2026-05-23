@@ -470,6 +470,69 @@ export function useAdminToggleAIModelMutation() {
   })
 }
 
+// ── Model lifecycle (health check / catalog poll) ─────────────
+
+export interface ModelLifecycleEvent {
+  id: string
+  event_type: string
+  provider: string | null
+  model_id: string | null
+  severity: string
+  details: Record<string, unknown> | null
+  created_at: string | null
+}
+
+export function useAdminTriggerHealthCheckMutation() {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      api<ApiResponse<{ deprecated: number }>>(
+        '/admin/ai-models/lifecycle/health-check',
+        { method: 'POST' }
+      ),
+    onSuccess: (res) => {
+      // Event log always refreshes (the run itself adds rows). Catalog
+      // queries only need invalidation when something actually changed.
+      qc.invalidateQueries({ queryKey: ['admin', 'ai-models', 'lifecycle-events'] })
+      if ((res.data?.deprecated ?? 0) > 0) {
+        qc.invalidateQueries({ queryKey: ['admin', 'ai-models'] })
+        qc.invalidateQueries({ queryKey: ['ai-models'] })
+      }
+    }
+  })
+}
+
+export function useAdminTriggerCatalogPollMutation() {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      api<ApiResponse<{ new_models: number }>>(
+        '/admin/ai-models/lifecycle/catalog-poll',
+        { method: 'POST' }
+      ),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['admin', 'ai-models', 'lifecycle-events'] })
+      if ((res.data?.new_models ?? 0) > 0) {
+        qc.invalidateQueries({ queryKey: ['admin', 'ai-models'] })
+      }
+    }
+  })
+}
+
+export function useAdminLifecycleEventsQuery(limit = 50) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: ['admin', 'ai-models', 'lifecycle-events', limit],
+    queryFn: () =>
+      api<ApiResponse<ModelLifecycleEvent[]>>('/admin/ai-models/lifecycle/events', {
+        params: { limit }
+      }),
+    staleTime: 30_000
+  })
+}
+
 // ── Workflows ─────────────────────────────────────────────────
 
 interface WorkflowListResponse {

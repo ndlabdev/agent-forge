@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
 from app.core.database import get_db
+from app.core.rate_limit import model_lifecycle_trigger_rate_limit
 from app.models.ai_model import AIModel
 from app.models.user import User
 from app.schemas.admin import (
@@ -234,3 +235,78 @@ async def delete_ai_model(
 
     from app.core.llm_router import invalidate_model_cache
     await invalidate_model_cache()
+
+
+# ── Model lifecycle (health check / catalog poll) ────────────
+
+
+@router.post("/lifecycle/health-check", dependencies=[Depends(model_lifecycle_trigger_rate_limit)])
+async def trigger_health_check(
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Run the daily health check synchronously and return its result.
+
+    Rate-limited to 3 calls / 5 min per admin — each run does 3 outbound
+    provider API calls plus DB writes; spamming would burn quota.
+    """
+    from app.workers.model_lifecycle import _run_health_check
+    await admin_service.record_admin_action(
+        db, admin.id, "trigger_model_health_check", "ai_model", "all",
+        request=request,
+    )
+    await db.commit()
+    result = await _run_health_check()
+    return {"status": "success", "data": result}
+
+
+@router.post("/lifecycle/catalog-poll", dependencies=[Depends(model_lifecycle_trigger_rate_limit)])
+async def trigger_catalog_poll(
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Run the weekly catalog poll synchronously and return its result.
+
+    Rate-limited to 3 calls / 5 min per admin.
+    """
+    from app.workers.model_lifecycle import _run_catalog_poll
+    await admin_service.record_admin_action(
+        db, admin.id, "trigger_model_catalog_poll", "ai_model", "all",
+        request=request,
+    )
+    await db.commit()
+    result = await _run_catalog_poll()
+    return {"status": "success", "data": result}
+
+
+@router.get("/lifecycle/events")
+async def list_lifecycle_events(
+    limit: int = Query(50, ge=1, le=200),
+    event_type: str | None = Query(None, max_length=50),
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return recent model lifecycle events for admin review."""
+    from app.models.model_lifecycle_event import ModelLifecycleEvent
+
+    query = select(ModelLifecycleEvent).order_by(ModelLifecycleEvent.created_at.desc()).limit(limit)
+    if event_type:
+        query = query.where(ModelLifecycleEvent.event_type == event_type)
+    rows = (await db.execute(query)).scalars().all()
+    return {
+        "status": "success",
+        "data": [
+            {
+                "id": r.id,
+                "event_type": r.event_type,
+                "provider": r.provider,
+                "model_id": r.model_id,
+                "severity": r.severity,
+                "details": r.details,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }

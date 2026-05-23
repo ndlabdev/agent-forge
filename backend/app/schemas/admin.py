@@ -345,6 +345,7 @@ class AdminAIModelOut(BaseModel):
     icon: str
     color: str
     is_active: bool
+    needs_pricing: bool = False
     sort_order: int
     created_at: datetime
     updated_at: datetime
@@ -387,6 +388,7 @@ class AdminAIModelUpdate(BaseModel):
     icon: str | None = Field(default=None, max_length=50)
     color: str | None = Field(default=None, max_length=20)
     is_active: bool | None = None
+    needs_pricing: bool | None = None
     sort_order: int | None = Field(default=None, ge=0)
 
 

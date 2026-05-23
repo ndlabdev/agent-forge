@@ -33,6 +33,7 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""  # optional — OpenAI models
     GOOGLE_API_KEY: str = ""  # optional — Google Gemini models
     RESEND_API_KEY: str = ""  # optional — email_send tool
+    ADMIN_NOTIFICATION_EMAIL: str = ""  # optional — model lifecycle + system alerts
     CHROMA_HOST: str = "chromadb"
     CHROMA_PORT: int = 8000
     FRONTEND_URL: str = "http://localhost:3000"

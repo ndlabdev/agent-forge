@@ -18,6 +18,15 @@ def _rate_limit_suffix(resp: httpx.Response) -> str:
     return ""
 
 
+def _seg(value: str | int | None) -> str:
+    """URL-encode a path segment. Strict: no slashes pass through.
+
+    Without this, an agent-supplied owner/repo containing `..`, `/`, `?`, `#`
+    can change request semantics (e.g. `owner=foo&` overrides query params).
+    """
+    return quote(str(value or ""), safe="")
+
+
 class GitHubTool(Tool):
     name = "github"
     description = "Interact with GitHub: browse repos, manage issues/PRs, read files, and search code."
@@ -126,7 +135,7 @@ class GitHubTool(Tool):
             )
 
     async def _get_repo(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, **kwargs: Any) -> str:
-        resp = await client.get(f"{_API_BASE}/repos/{owner}/{repo}", headers=headers)
+        resp = await client.get(f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}", headers=headers)
 
         if resp.status_code != 200:
             return f"Error: HTTP {resp.status_code} — {resp.text[:200]}{_rate_limit_suffix(resp)}"
@@ -143,7 +152,7 @@ class GitHubTool(Tool):
 
     async def _list_issues(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, state: str = "open", **kwargs: Any) -> str:
         resp = await client.get(
-            f"{_API_BASE}/repos/{owner}/{repo}/issues",
+            f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}/issues",
             headers=headers,
             params={"state": state, "per_page": 20},
         )
@@ -169,7 +178,7 @@ class GitHubTool(Tool):
             return "Error: 'title' is required to create an issue"
 
         resp = await client.post(
-            f"{_API_BASE}/repos/{owner}/{repo}/issues",
+            f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}/issues",
             headers=headers,
             json={"title": title, "body": body or ""},
         )
@@ -186,7 +195,7 @@ class GitHubTool(Tool):
 
         encoded_path = quote(path, safe="/")
         resp = await client.get(
-            f"{_API_BASE}/repos/{owner}/{repo}/contents/{encoded_path}",
+            f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}/contents/{encoded_path}",
             headers=headers,
         )
 
@@ -211,6 +220,9 @@ class GitHubTool(Tool):
         if not query:
             return "Error: 'query' is required for code search"
 
+        # Note: search_query is passed via params (httpx encodes it); only
+        # the q-string content itself remains LLM-controlled — the repo qualifier
+        # is a GitHub filter, not a path.
         search_query = f"{query} repo:{owner}/{repo}"
 
         resp = await client.get(
@@ -234,7 +246,7 @@ class GitHubTool(Tool):
 
     async def _list_pulls(self, client: httpx.AsyncClient, owner: str, repo: str, headers: dict, state: str = "open", **kwargs: Any) -> str:
         resp = await client.get(
-            f"{_API_BASE}/repos/{owner}/{repo}/pulls",
+            f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}/pulls",
             headers=headers,
             params={"state": state, "per_page": 20},
         )
@@ -260,7 +272,7 @@ class GitHubTool(Tool):
             return "Error: 'body' is required to create a comment"
 
         resp = await client.post(
-            f"{_API_BASE}/repos/{owner}/{repo}/issues/{issue_number}/comments",
+            f"{_API_BASE}/repos/{_seg(owner)}/{_seg(repo)}/issues/{_seg(issue_number)}/comments",
             headers=headers,
             json={"body": body},
         )

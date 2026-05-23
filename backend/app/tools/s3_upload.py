@@ -71,10 +71,11 @@ class S3UploadTool(Tool):
         if self._upload_count > _MAX_UPLOADS_PER_RUN:
             return f"Error: upload limit reached ({_MAX_UPLOADS_PER_RUN} per run)"
 
-        # Validate URL scheme
+        # Validate URL scheme — https only. Real presigned URLs are always
+        # TLS; an http:// URL would leak the body and content-type headers.
         parsed = urlparse(presigned_url)
-        if parsed.scheme not in ("http", "https"):
-            return "Error: presigned URL must use http or https"
+        if parsed.scheme != "https":
+            return "Error: presigned URL must use https"
 
         hostname = (parsed.hostname or "").lower()
         if not _is_allowed_s3_host(hostname):

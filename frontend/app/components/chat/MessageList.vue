@@ -11,22 +11,28 @@ const props = defineProps<{
 
 const scrollContainer = ref<HTMLElement>()
 
-function scrollToBottom(smooth = true) {
-  nextTick(() => {
+// Coalesce all scroll triggers into one rAF so 4 watchers firing in the same
+// tick (new token → text + events both change) only schedule ONE scroll —
+// previously they queued competing scroll animations against each other.
+let scrollPending = false
+function scheduleScroll(smooth = false) {
+  if (scrollPending) return
+  scrollPending = true
+  requestAnimationFrame(() => {
+    scrollPending = false
     const el = scrollContainer.value
     if (!el) return
     el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   })
 }
 
-watch(() => props.messages.length, () => scrollToBottom())
-watch(() => props.streamingText, () => scrollToBottom(false))
-watch(() => props.streamingEvents?.length, () => scrollToBottom(false))
-watch(() => props.isStreaming, (val) => {
-  if (val) scrollToBottom(false)
-})
+watch(() => props.messages.length, () => scheduleScroll(true))
+watch(
+  () => [props.streamingText, props.streamingEvents?.length, props.isStreaming] as const,
+  () => scheduleScroll(false),
+)
 
-onMounted(() => scrollToBottom(false))
+onMounted(() => scheduleScroll(false))
 </script>
 
 <template>

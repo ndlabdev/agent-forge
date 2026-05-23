@@ -108,6 +108,19 @@ async def login_rate_limit(request: Request) -> None:
     await check_rate_limit(f"rl:login:{ip}", limit=5, window_seconds=900)
 
 
+async def model_lifecycle_trigger_rate_limit(
+    current_user: User = Depends(get_current_user_or_api_key),
+) -> None:
+    """Cool-down on manual model lifecycle triggers. Each manual run hits
+    three provider APIs synchronously, so an admin spamming the button can
+    burn rate budget / DB connections."""
+    await check_rate_limit(
+        f"rl:model_lifecycle:{current_user.id}",
+        limit=3,
+        window_seconds=300,
+    )
+
+
 async def run_rate_limit(
     request: Request,
     current_user: User = Depends(get_current_user_or_api_key),

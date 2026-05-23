@@ -14,4 +14,5 @@ export interface AIModelOut {
   supports_streaming: boolean
   icon: string
   color: string
+  needs_pricing: boolean
 }

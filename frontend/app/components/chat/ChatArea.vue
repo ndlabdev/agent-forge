@@ -67,9 +67,12 @@ function attachWs(runId: string) {
   textWatchStop = watch(ws.streamingText, (val) => {
     streamingText.value = val
   })
-  eventsWatchStop = watch(ws.events, (val) => {
-    streamingEvents.value = [...val]
-  }, { deep: true })
+  // Watch length, not the array — pushing to the events ref already triggers
+  // reactivity; deep:true would walk the whole array on every push (O(n²)
+  // over a long run). length is O(1) and triggers on every push().
+  eventsWatchStop = watch(() => ws.events.value.length, () => {
+    streamingEvents.value = ws.events.value.slice()
+  })
   doneWatchStop = watch(ws.isDone, async (done) => {
     if (!done) return
     // Keep the streaming bubble visible until refetch returns the persisted
