@@ -196,13 +196,38 @@ services:
 
   beat:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app beat --loglevel=warning
+    # `--schedule` lands the schedule file in a tmpfs-writable location; the
+    # container otherwise runs read-only. Healthcheck below tails the mtime
+    # of that file — beat rewrites it on every tick (default ~5s).
+    command:
+      - celery
+      - -A
+      - app.workers.celery_app.celery_app
+      - beat
+      - --loglevel=warning
+      - --schedule
+      - /tmp/celerybeat-schedule
+      - --pidfile
+      - /tmp/celerybeat.pid
     env_file: .env
     read_only: true
     tmpfs:
       - /tmp
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      # Pass when /tmp/celerybeat-schedule was modified < 120s ago; fail when
+      # beat is stuck or dead.
+      test:
+        - CMD-SHELL
+        - >-
+          python -c "import os,sys,time;
+          p='/tmp/celerybeat-schedule';
+          sys.exit(0 if os.path.exists(p) and time.time()-os.path.getmtime(p) < 120 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     deploy:
       resources:
         limits:
@@ -264,10 +289,41 @@ services:
         max-size: "5m"
         max-file: "5"
 
+  # ── ChromaDB snapshot sidecar ────────────────────────────────
+  # Daily tar+gzip of the chroma volume so KB embeddings survive volume loss.
+  # Hot snapshot — see infra/chroma-backup/backup.sh for caveats.
+  chroma-backup:
+    build:
+      context: ./infra/chroma-backup
+    restart: unless-stopped
+    environment:
+      BACKUP_RETAIN_DAYS: ${BACKUP_RETAIN_DAYS:-7}
+      AWS_BACKUP_BUCKET: ${AWS_BACKUP_BUCKET:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+    volumes:
+      - chroma_data:/chroma/chroma:ro
+      - chroma_backups:/backups
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "5"
+
 volumes:
   caddy_data:
   caddy_config:
   postgres_backups:
+  chroma_backups:
 
 # ── Docker secrets template (uncomment + replace env_file for hard prod) ──
 # secrets:
