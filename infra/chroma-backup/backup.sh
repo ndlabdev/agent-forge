@@ -36,12 +36,20 @@ else
 	exit 1
 fi
 
-# Optional offsite copy
+# Optional offsite copy. Set AWS_S3_ENDPOINT_URL to push to Cloudflare R2 /
+# Backblaze B2 / MinIO instead of AWS S3. STANDARD_IA is AWS-only and dropped
+# when an alternate endpoint is configured.
 if [ -n "${AWS_BACKUP_BUCKET:-}" ]; then
 	echo "[$(date -u)] uploading to s3://${AWS_BACKUP_BUCKET}/"
-	aws s3 cp "${DEST}" "s3://${AWS_BACKUP_BUCKET}/$(basename "${DEST}")" \
-		--storage-class STANDARD_IA \
-		|| echo "[$(date -u)] s3 upload failed (continuing)"
+	if [ -n "${AWS_S3_ENDPOINT_URL:-}" ]; then
+		aws s3 cp "${DEST}" "s3://${AWS_BACKUP_BUCKET}/$(basename "${DEST}")" \
+			--endpoint-url "${AWS_S3_ENDPOINT_URL}" \
+			|| echo "[$(date -u)] s3 upload failed (continuing)"
+	else
+		aws s3 cp "${DEST}" "s3://${AWS_BACKUP_BUCKET}/$(basename "${DEST}")" \
+			--storage-class STANDARD_IA \
+			|| echo "[$(date -u)] s3 upload failed (continuing)"
+	fi
 fi
 
 echo "[$(date -u)] pruning local backups older than ${RETAIN_DAYS} days"

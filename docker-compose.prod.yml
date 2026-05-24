@@ -273,6 +273,9 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      # Point uploads at an S3-compatible service (Cloudflare R2, Backblaze
+      # B2, MinIO). Leave empty to use AWS S3.
+      AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL:-}
     volumes:
       - postgres_backups:/backups
     depends_on:
@@ -302,6 +305,7 @@ services:
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL:-}
     volumes:
       - chroma_data:/chroma/chroma:ro
       - chroma_backups:/backups
