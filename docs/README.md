@@ -1,0 +1,92 @@
+# AgentForge — Documentation
+
+Reference docs for AgentForge, an AI agent builder platform. Code references
+use `path:line` notation so you can jump to source directly.
+
+> **Looking for ops docs?** Existing files live alongside this README:
+> [DEPLOY.md](DEPLOY.md), [PRICING.md](PRICING.md),
+> [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md), [SCALING_PLAN.md](SCALING_PLAN.md).
+
+## How the docs are organised
+
+```
+docs/
+├── README.md                    ← you are here
+├── architecture/                System-level: components, data model, streaming
+├── features/                    Per-feature deep dives — what it does, how, why
+├── api/                         Consolidated REST + WebSocket reference
+├── flows/                       End-to-end user journeys with sequence diagrams
+└── operations/                  Day-2 ops (runbook, monitoring, recovery)
+```
+
+## Where to start
+
+| Audience | Read first |
+|---|---|
+| New engineer joining the team | [architecture/overview.md](architecture/overview.md) → [architecture/data-model.md](architecture/data-model.md) |
+| Building a feature | feature doc → [api/reference.md](api/reference.md) |
+| Debugging an incident | [operations/runbook.md](operations/runbook.md) → [architecture/streaming.md](architecture/streaming.md) |
+| Deploying for the first time | [DEPLOY.md](DEPLOY.md) → [operations/runbook.md](operations/runbook.md) |
+| External integration | [features/widget.md](features/widget.md) or [api/reference.md](api/reference.md) |
+
+## Architecture
+
+| Doc | Covers |
+|---|---|
+| [overview.md](architecture/overview.md) | Container topology, request lifecycle, sync vs async paths |
+| [data-model.md](architecture/data-model.md) | 42 SQLAlchemy models grouped by domain, relationships |
+| [streaming.md](architecture/streaming.md) | Worker → Redis pubsub → WebSocket event flow |
+
+## Features
+
+| Doc | Touches |
+|---|---|
+| [auth.md](features/auth.md) | Email/password, OAuth (Google/GitHub), JWT rotation, 2FA, refresh, sessions |
+| [agents.md](features/agents.md) | CRUD, system prompts, model preference, tool binding, versions, templates, marketplace, import/export |
+| [runs.md](features/runs.md) | One-shot execution, debug trace, sandbox, re-run, ratings, attachments |
+| [chat.md](features/chat.md) | Multi-turn sessions, message history, image upload, streaming |
+| [tools.md](features/tools.md) | 17 built-in tools, custom HTTP tools, MCP servers, secret resolution |
+| [knowledge-bases.md](features/knowledge-bases.md) | Document ingest (PDF/text/MD), chunking, embeddings, vector search |
+| [workflows.md](features/workflows.md) | Multi-step DAG, conditional branching, step results, streaming |
+| [billing.md](features/billing.md) | Credit ledger, Stripe checkout & subscriptions, tier limits, BYOK |
+| [widget.md](features/widget.md) | Public embed widget, domain allowlist, public chat endpoint |
+| [organizations.md](features/organizations.md) | Multi-tenant orgs, RBAC, invitations, agent assignment |
+| [alerts.md](features/alerts.md) | Usage alerts, alert rules, alert events |
+| [model-lifecycle.md](features/model-lifecycle.md) | Auto sync provider catalog, daily health check, weekly poll |
+
+## API reference
+
+| Doc | Covers |
+|---|---|
+| [reference.md](api/reference.md) | All ~180 endpoints across v1 + admin, grouped by router |
+
+## User flows
+
+End-to-end journeys with Mermaid sequence diagrams.
+
+| Doc | Scenario |
+|---|---|
+| [01-user-signup.md](flows/01-user-signup.md) | Sign up via email and via Google OAuth |
+| [02-create-agent.md](flows/02-create-agent.md) | Create agent → attach tools/KB → save version |
+| [03-run-agent.md](flows/03-run-agent.md) | Start run → worker executes → WebSocket streams → complete |
+| [04-chat-session.md](flows/04-chat-session.md) | Open chat → send message + image → assistant streams reply |
+| [05-kb-ingest.md](flows/05-kb-ingest.md) | Upload PDF → chunk → embed → searchable in agent context |
+| [06-billing-upgrade.md](flows/06-billing-upgrade.md) | Free → Pro upgrade via Stripe checkout |
+
+## Operations
+
+| Doc | Covers |
+|---|---|
+| [runbook.md](operations/runbook.md) | Daily checks, common incidents, escalation, recovery procedures |
+| [DEPLOY.md](DEPLOY.md) | First-time production deploy (already in docs/ root) |
+| [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md) | Sprint audit log (CRIT-DEPLOY-N references) |
+
+## Conventions used in these docs
+
+- **File links** use `path:line` format and resolve from repo root, e.g.
+  [backend/app/core/engine.py:240](../backend/app/core/engine.py#L240).
+- **Diagrams** are Mermaid — render natively on GitHub.
+- **Code blocks** are copy-pasteable; environment-specific values are
+  marked `<like-this>`.
+- **Why-vs-what** — these docs explain *why* something is shaped this way,
+  not just what it does (the code already shows what).
