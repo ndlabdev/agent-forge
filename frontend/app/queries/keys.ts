@@ -208,5 +208,15 @@ export const queryKeys = {
     sessions: (agentId: string) => ['chat', 'sessions', agentId] as const,
     session: (sessionId: string) => ['chat', 'session', sessionId] as const,
     messages: (sessionId: string) => ['chat', 'messages', sessionId] as const
+  },
+  prompts: {
+    all: ['prompts'] as const,
+    filtered: (filters: object) => ['prompts', filters] as const,
+    detail: (id: string) => ['prompts', id] as const,
+    versions: (id: string) => ['prompts', id, 'versions'] as const
+  },
+  promptMarketplace: {
+    list: (filters: object) => ['prompt-marketplace', filters] as const,
+    detail: (slug: string) => ['prompt-marketplace', slug] as const
   }
 }

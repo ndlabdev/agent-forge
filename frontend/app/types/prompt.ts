@@ -1,0 +1,111 @@
+export interface PromptVariable {
+  name: string
+  required: boolean
+  default: string | null
+  description: string | null
+}
+
+export interface PromptTemplate {
+  id: string
+  user_id: string
+  org_id: string | null
+  name: string
+  slug: string | null
+  description: string | null
+  category: string
+  icon: string
+  tags: string[]
+  current_version: number
+  is_public: boolean
+  is_active: boolean
+  clone_count: number
+  use_count: number
+  published_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PromptVersion {
+  id: string
+  template_id: string
+  version: number
+  content: string
+  variables: PromptVariable[]
+  estimated_tokens: number
+  changelog: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface PromptVersionSummary {
+  id: string
+  version: number
+  estimated_tokens: number
+  changelog: string | null
+  created_by: string | null
+  created_at: string
+}
+
+export interface PromptTemplateDetail extends PromptTemplate {
+  current: PromptVersion
+}
+
+export interface PromptTemplateCreate {
+  name: string
+  description?: string | null
+  content: string
+  variables: PromptVariable[]
+  category?: string
+  icon?: string
+  tags?: string[]
+  changelog?: string | null
+}
+
+export interface PromptTemplateUpdate {
+  name?: string
+  description?: string | null
+  category?: string
+  icon?: string
+  tags?: string[]
+  is_active?: boolean
+}
+
+export interface PromptVersionCreate {
+  content: string
+  variables: PromptVariable[]
+  changelog?: string | null
+}
+
+export interface PromptRenderRequest {
+  values: Record<string, string>
+  version?: number
+}
+
+export interface PromptRenderResult {
+  rendered: string
+  version: number
+  estimated_tokens: number
+}
+
+export interface MarketplacePrompt {
+  id: string
+  name: string
+  slug: string
+  description: string | null
+  category: string
+  icon: string
+  tags: string[]
+  current_version: number
+  clone_count: number
+  use_count: number
+  creator_name: string
+  creator_id: string
+  published_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface MarketplaceListMeta {
+  next_cursor: string | null
+  total: number | null
+}

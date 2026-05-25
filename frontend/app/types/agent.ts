@@ -16,6 +16,9 @@ export interface AgentOut {
   version: number
   total_runs: number
   success_rate: number
+  prompt_template_id: string | null
+  prompt_version_pinned: number | null
+  prompt_template_values: Record<string, string> | null
   created_at: string
   updated_at: string
 }
@@ -24,6 +27,21 @@ export interface AgentFilters {
   search?: string
   model?: string
   tool?: string
+}
+
+export interface AgentUpdate {
+  name?: string
+  description?: string | null
+  system_prompt?: string
+  model_preference?: string
+  tools?: string[]
+  max_steps?: number
+  max_budget?: number
+  is_public?: boolean
+  approval_config?: ApprovalConfig | null
+  prompt_template_id?: string | null
+  prompt_version_pinned?: number | null
+  prompt_template_values?: Record<string, string> | null
 }
 
 export interface AgentCreate {

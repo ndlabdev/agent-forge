@@ -222,6 +222,36 @@ async def secret_create_rate_limit(
     await check_rate_limit(f"rl:secret:{current_user.id}", limit=30, window_seconds=3600)
 
 
+async def prompt_create_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:prompt:{current_user.id}", limit=20, window_seconds=3600)
+
+
+async def prompt_version_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:prompt_ver:{current_user.id}", limit=30, window_seconds=3600)
+
+
+async def prompt_publish_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:prompt_pub:{current_user.id}", limit=10, window_seconds=3600)
+
+
+async def prompt_render_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:prompt_render:{current_user.id}", limit=60, window_seconds=3600)
+
+
+async def prompt_clone_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    await check_rate_limit(f"rl:prompt_clone:{current_user.id}", limit=10, window_seconds=60)
+
+
 async def org_create_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:

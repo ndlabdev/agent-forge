@@ -253,6 +253,7 @@ const agentStats = computed(() =>
                       is-edit
                       @submit="onSave"
                     />
+                    <AgentPromptLink :agent-id="agentId" />
                     <AgentApprovalConfig :agent-id="agentId" />
                   </div>
                 </KeepAlive>

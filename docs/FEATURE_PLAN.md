@@ -288,12 +288,33 @@ Deep execution tracing for debugging.
 - [ ] Custom dashboard builder
 
 #### D2. Prompt Library
-> Priority: **LOW** | Effort: 1 week
+> Priority: **LOW** | Effort: 1 week | Status: **Done**
 
-- [ ] `PromptTemplate` model — reusable system prompts
-- [ ] CRUD endpoints + versioning
-- [ ] Org-level sharing
-- [ ] Marketplace for public prompts
+**Backend:**
+- [x] `PromptTemplate` + `PromptTemplateVersion` models (header + immutable versions, 3NF)
+- [x] Alembic migrations `p1l2t3m4p5l6` (tables + 9 indexes incl. partial unique on (user,name) WHERE org_id IS NULL, GIN on tags WHERE is_public)
+- [x] Alembic migration `p2l3a4g5e6n7` — agents.prompt_template_id + prompt_version_pinned + prompt_template_values
+- [x] Render service (`services/prompt_render.py`) — regex-only `{{var}}` substitution, no Jinja → no SSTI risk; single-pass, no recursive expansion; SECRET_ prefix reserved
+- [x] Resolver service (`services/prompt_resolver.py`) — 2-layer Redis cache (current_version 5min, content 24h immutable)
+- [x] Engine integration in `core/engine.py` — resolves template + renders before wrapping with memory/KB context; graceful fallback on resolve error
+- [x] Worker fire-and-forget `_bump_prompt_template_use()` on successful runs
+- [x] CRUD + versioning endpoints with `SELECT ... FOR UPDATE` to serialize version bumps; UNIQUE (template_id, content_hash) for dedupe with 409 DUPLICATE_CONTENT
+- [x] Render preview, publish/unpublish, marketplace list/clone, secret-reference block on publish
+- [x] RBAC permissions (prompts.create/edit/delete/publish), 4 roles, platform-key scopes (prompts:read/write)
+- [x] Rate limits: create 20/hr, version 30/hr, publish 10/hr, render 60/hr, clone 10/min
+- [x] Audit log on delete/publish/unpublish
+
+**Frontend:**
+- [x] `/prompt-library` index page with search, inline create form
+- [x] `/prompt-library/[id]` detail page — metadata edit, version creation, version list, preview, publish/delete
+- [x] `/marketplace/prompts` browse + clone
+- [x] Components: Card, Editor (variable auto-detect), VariableEditor, VersionList, PreviewModal, PublishModal, PickerModal
+- [x] Agent edit tab `AgentPromptLink` — pick/unlink template, set per-agent variable values, optional version pinning
+- [x] Types, Valibot validations, TanStack Query hooks
+- [x] Sidebar nav link
+
+**Tests:**
+- [x] 20 unit tests for prompt_render covering SSTI safety, recursive-expansion prevention, required-var enforcement, value length cap, secret detection, hash determinism
 
 #### D3. Multi-modal Input
 > Priority: **LOW** | Effort: 1 week
@@ -326,7 +347,7 @@ Deep execution tracing for debugging.
 | C2. SSO/SAML | C | MEDIUM | Not started | Sprint 5 | Enterprise requirement |
 | C3. Debug Mode | C | MEDIUM | **Done** | Sprint 5 | Debug toggle, per-step trace, system prompt + raw response viewer |
 | D1. Export | D | LOW | Not started | Backlog | |
-| D2. Prompt Library | D | LOW | Not started | Backlog | |
+| D2. Prompt Library | D | LOW | **Done** | Backlog | Templates + versions, render service, marketplace, agent link tab |
 | D3. Multi-modal | D | LOW | Not started | Backlog | |
 | D4. Advanced Workflows | D | LOW | Not started | Backlog | |
 

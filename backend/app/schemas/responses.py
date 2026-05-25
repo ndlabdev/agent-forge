@@ -27,6 +27,14 @@ from app.schemas.analytics import (
 )
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
+from app.schemas.prompt_template import (
+    MarketplacePromptOut,
+    PromptRenderOut,
+    PromptTemplateDetail,
+    PromptTemplateOut,
+    PromptVersionOut,
+    PromptVersionSummary,
+)
 from app.schemas.widget import WidgetOut, WidgetPublicConfig
 from app.schemas.approval import ApprovalRequestOut
 from app.schemas.batch_run import BatchRunOut, BatchRunDetailOut, BatchRunEstimate
@@ -370,6 +378,42 @@ class UnreadCountResponse(SuccessResponse):
 
 class AgentTemplateListResponse(SuccessResponse):
     data: list[AgentTemplateOut]
+
+
+# ── Prompt Library ───────────────────────────────────────────
+
+
+class PromptTemplateResponse(SuccessResponse):
+    data: PromptTemplateOut
+
+
+class PromptTemplateDetailResponse(SuccessResponse):
+    data: PromptTemplateDetail
+
+
+class PromptTemplateListResponse(SuccessResponse):
+    data: list[PromptTemplateOut]
+
+
+class PromptVersionResponse(SuccessResponse):
+    data: PromptVersionOut
+
+
+class PromptVersionListResponse(SuccessResponse):
+    data: list[PromptVersionSummary]
+
+
+class PromptRenderResponse(SuccessResponse):
+    data: PromptRenderOut
+
+
+class MarketplacePromptResponse(SuccessResponse):
+    data: MarketplacePromptOut
+
+
+class MarketplacePromptListResponse(SuccessResponse):
+    data: list[MarketplacePromptOut]
+    meta: dict
 
 
 # ── Webhooks ────────────────────────────────────────────────────

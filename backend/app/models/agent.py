@@ -20,6 +20,10 @@ class Agent(Base):
             postgresql_where="is_public = true AND is_active = true",
         ),
         Index("idx_agents_model_preference", "model_preference"),
+        Index(
+            "ix_agents_prompt_template", "prompt_template_id",
+            postgresql_where="prompt_template_id IS NOT NULL",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -28,6 +32,11 @@ class Agent(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
+    prompt_template_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("prompt_templates.id", ondelete="SET NULL"), nullable=True,
+    )
+    prompt_version_pinned: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    prompt_template_values: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     model_preference: Mapped[str] = mapped_column(String(50), default="auto")
     tools: Mapped[list] = mapped_column(JSONB, default=list)
     approval_config: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

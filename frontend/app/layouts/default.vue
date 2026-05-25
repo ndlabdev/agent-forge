@@ -38,6 +38,11 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/custom-tools',
   onSelect: () => { open.value = false }
 }, {
+  label: 'Prompt Library',
+  icon: 'i-lucide-file-text',
+  to: '/prompt-library',
+  onSelect: () => { open.value = false }
+}, {
   label: 'MCP Servers',
   icon: 'i-lucide-server',
   to: '/mcp-servers',

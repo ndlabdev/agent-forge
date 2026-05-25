@@ -46,6 +46,9 @@ class AgentUpdate(BaseModel):
     max_budget: float | None = Field(default=None, ge=0.01, le=10.0)
     is_public: bool | None = None
     approval_config: ApprovalConfigUpdate | None = None
+    prompt_template_id: str | None = Field(default=None, max_length=64)
+    prompt_version_pinned: int | None = Field(default=None, ge=1)
+    prompt_template_values: dict[str, str] | None = None
 
 
 class AgentOut(BaseModel):
@@ -64,6 +67,9 @@ class AgentOut(BaseModel):
     version: int
     total_runs: int
     success_rate: float
+    prompt_template_id: str | None = None
+    prompt_version_pinned: int | None = None
+    prompt_template_values: dict[str, str] | None = None
     created_at: datetime
     updated_at: datetime
 

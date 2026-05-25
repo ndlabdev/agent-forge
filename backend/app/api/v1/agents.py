@@ -197,6 +197,31 @@ async def update_agent(
     if body.tools is not None:
         await _validate_tools(body.tools, user_id=current_user.id)
 
+    # Validate prompt template access — caller must see the template through
+    # the same visibility filter used by the prompt-library API. Without this
+    # check a user could link an arbitrary template_id and snoop usage stats
+    # via the use_count counter or trigger spurious cache work.
+    if body.prompt_template_id is not None:
+        from app.models.prompt_template import PromptTemplate
+        from sqlalchemy import or_ as _or
+        conds = [PromptTemplate.user_id == current_user.id]
+        if current_user.active_org_id:
+            conds.append(PromptTemplate.org_id == current_user.active_org_id)
+        ok = (
+            await db.execute(
+                select(PromptTemplate.id).where(
+                    PromptTemplate.id == body.prompt_template_id,
+                    PromptTemplate.is_active.is_(True),
+                    _or(*conds),
+                ).limit(1)
+            )
+        ).scalar_one_or_none()
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not accessible"},
+            )
+
     updates = body.model_dump(exclude_unset=True)
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
 

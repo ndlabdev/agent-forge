@@ -7,6 +7,7 @@ from app.api.v1 import (
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, fine_tuning, ab_testing, developer_docs,
     secrets, widgets, batch_runs, approvals, chat,
+    prompt_templates, prompt_marketplace,
 )
 
 router = APIRouter()
@@ -34,6 +35,9 @@ router.include_router(webhooks.management_router, prefix="/agents", tags=["webho
 router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhooks"])
 router.include_router(workflows.workflows_router, prefix="/workflows", tags=["workflows"])
 router.include_router(workflows.workflow_runs_router, prefix="/workflow-runs", tags=["workflow-runs"])
+# Register specific marketplace subpaths BEFORE the generic /marketplace/{id}
+# router so they win the route match.
+router.include_router(prompt_marketplace.router, prefix="/marketplace/prompts", tags=["prompts"])
 router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
 router.include_router(reviews.router, prefix="/marketplace", tags=["reviews"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
@@ -57,3 +61,4 @@ router.include_router(widgets.public_router, prefix="/widget", tags=["widgets"])
 router.include_router(batch_runs.agents_router, prefix="/agents", tags=["batch-runs"])
 router.include_router(batch_runs.batch_router, prefix="/batch-runs", tags=["batch-runs"])
 router.include_router(approvals.router, prefix="/approvals", tags=["approvals"])
+router.include_router(prompt_templates.router, prefix="/prompt-templates", tags=["prompts"])

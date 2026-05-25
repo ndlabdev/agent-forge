@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { AgentOut, AgentCreate, AgentExport, AgentFilters } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentUpdate } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -51,7 +51,7 @@ export function useUpdateAgentMutation(id: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: Partial<AgentCreate>) =>
+    mutationFn: (data: Partial<AgentCreate> | AgentUpdate) =>
       api<ApiResponse<AgentOut>>(`/agents/${toValue(id)}`, { method: 'PUT', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })

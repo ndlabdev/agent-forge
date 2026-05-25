@@ -13,6 +13,7 @@ VALID_SCOPES = {
     "kb:read", "kb:write",
     "schedules:read", "schedules:write",
     "chat:create", "chat:read", "chat:update", "chat:delete",
+    "prompts:read", "prompts:write",
 }
 
 
