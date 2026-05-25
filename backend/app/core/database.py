@@ -1,3 +1,4 @@
+import sys
 from collections.abc import AsyncIterator
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
@@ -13,14 +14,23 @@ settings = get_settings()
 # When PgBouncer is enabled we use NullPool because PgBouncer manages its own
 # connection pool; holding connections open in SQLAlchemy would fight it.
 #
+# Celery workers ALSO force NullPool regardless of PgBouncer: prefork workers
+# run each task inside its own `asyncio.run()`, which closes the event loop
+# afterwards. Pooled asyncpg connections cached across tasks then try to
+# schedule cancel/close callbacks on the dead loop on next teardown, raising
+# `RuntimeError: Event loop is closed`. NullPool sidesteps this by opening
+# (and closing) a fresh connection inside the same loop for every session.
+#
 # Without PgBouncer the per-process pool is sized conservatively: with N=4
 # uvicorn workers + N=4 celery workers, max concurrent connections is
 # (5 + 10) * 8 = 120 — still over Postgres default `max_connections=100`, so
 # PgBouncer is strongly recommended for production. See PRODUCTION_AUDIT DB-1.
 # ---------------------------------------------------------------------------
+_IS_CELERY_WORKER = any("celery" in arg for arg in sys.argv)
+
 _pool_kwargs: dict[str, object] = (
     {"poolclass": NullPool}
-    if settings.PGBOUNCER_ENABLED
+    if settings.PGBOUNCER_ENABLED or _IS_CELERY_WORKER
     else {
         "pool_size": 5,
         "max_overflow": 10,

@@ -121,12 +121,15 @@ async def login(
     request: Request,
     response: Response,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(login_rate_limit),
 ) -> dict:
+    # Rate limit counts only failed attempts. Successful logins don't burn a
+    # slot, so a user can log in/out repeatedly without getting locked out;
+    # brute-force protection still kicks in at 5 wrong attempts per 15 min.
     result = await db.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
 
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
+        await login_rate_limit(request)
         logger.warning("login_failed ip=%s", request.client.host if request.client else "unknown")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

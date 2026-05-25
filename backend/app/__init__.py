@@ -205,6 +205,14 @@ def create_app() -> FastAPI:
     )
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
+        # exc.errors() in the installed pydantic version does not accept the
+        # include_input/include_context kwargs from newer pydantic; call it
+        # bare and strip the user-supplied input ourselves so we don't echo
+        # secrets/PII into the response payload.
+        details = [
+            {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
+            for e in exc.errors()
+        ]
         return JSONResponse(
             status_code=422,
             content={
@@ -212,10 +220,7 @@ def create_app() -> FastAPI:
                 "error": {
                     "code": "VALIDATION_ERROR",
                     "message": "Request validation failed",
-                    "details": [
-                        {"loc": e.get("loc"), "msg": e.get("msg"), "type": e.get("type")}
-                        for e in exc.errors(include_input=False, include_context=False)
-                    ],
+                    "details": details,
                 },
             },
         )
