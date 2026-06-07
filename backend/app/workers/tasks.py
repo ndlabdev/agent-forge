@@ -1001,6 +1001,97 @@ async def _execute_workflow_body(
                 pointer = step_lookup[next_step_num]
                 continue
 
+            # ── Parallel step: run branches concurrently ──
+            if step_type == "parallel":
+                branches = step_def.get("branches") or []
+                on_error = step_def.get("on_error", "stop")
+
+                await _publish(redis_conn, channel, "step_start", {
+                    "step": step_num,
+                    "parallel": True,
+                    "branches": len(branches),
+                })
+
+                # Create one child run per branch (Run.id is assigned at
+                # construction, so a single commit suffices).
+                children: list[Run] = []
+                for b in branches:
+                    resolved = _resolve_template(b["task_template"], wf_run.input, step_results)
+                    child = Run(
+                        agent_id=b["agent_id"],
+                        user_id=wf_run.user_id,
+                        task=resolved,
+                        status=RunStatus.PENDING,
+                        workflow_run_id=wf_run.id,
+                    )
+                    db.add(child)
+                    children.append(child)
+                await db.commit()
+                child_ids = [c.id for c in children]
+
+                # Execute all branches concurrently — LLM calls are I/O-bound, so
+                # this is real parallelism and keeps wall-clock ≈ a single branch.
+                # Each _execute_inner opens its own session + handles its own credit
+                # reservation; concurrent per-user deductions serialise on the row.
+                await asyncio.gather(
+                    *[_execute_inner(cid, redis_conn) for cid in child_ids],
+                    return_exceptions=True,
+                )
+
+                branch_results: list[str] = []
+                any_failed = False
+                for idx, cid in enumerate(child_ids):
+                    # Column query (not the entity) so we read each child's freshly
+                    # committed outcome, bypassing this session's identity map — the
+                    # child objects were created here as PENDING and would read stale.
+                    row = (
+                        await db.execute(
+                            select(
+                                Run.status, Run.result, Run.credits_used,
+                                Run.total_cost, Run.error_message,
+                            ).where(Run.id == cid)
+                        )
+                    ).first()
+                    if row is None:
+                        any_failed = True
+                        branch_results.append(f"[Branch {idx + 1}] (run missing)")
+                        continue
+                    total_credits += row.credits_used or 0
+                    total_cost += float(row.total_cost or 0)
+                    if row.status == RunStatus.SUCCESS:
+                        branch_results.append(f"[Branch {idx + 1}] {row.result or ''}")
+                    else:
+                        any_failed = True
+                        branch_results.append(
+                            f"[Branch {idx + 1}] (failed: {row.error_message or row.status})"
+                        )
+
+                step_results[step_num] = "\n\n".join(branch_results)
+                last_executed_step_num = step_num
+
+                await _publish(redis_conn, channel, "step_done", {
+                    "step": step_num,
+                    "status": "error" if any_failed else "success",
+                    "result": step_results[step_num][:500],
+                })
+
+                if any_failed and on_error == "stop":
+                    wf_run.status = RunStatus.ERROR
+                    wf_run.error_message = f"Step {step_num} (parallel) had a failed branch"
+                    wf_run.total_credits_used = total_credits
+                    wf_run.total_cost = total_cost
+                    wf_run.duration_ms = _now_ms() - start_ms
+                    wf_run.completed_at = datetime.now(timezone.utc)
+                    await db.commit()
+                    await _publish(redis_conn, channel, "done", {
+                        "status": "error",
+                        "result": wf_run.error_message,
+                    })
+                    return
+
+                pointer += 1
+                continue
+
             # ── Agent step: execute agent ──
             agent_id = step_def["agent_id"]
             task_template = step_def["task_template"]

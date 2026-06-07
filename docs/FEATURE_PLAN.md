@@ -329,13 +329,13 @@ Deep execution tracing for debugging.
 - Follow-ups: image >10MB on paid tiers (F-A1), audio magic-byte (F-A2), transcription/image credit metering (F-A4)
 
 #### D4. Advanced Workflow Builder
-> Priority: **LOW** | Effort: 3 weeks
+> Priority: **LOW** | Effort: 3 weeks | Status: **Partial (L1–L2)** — see `docs/ADVANCED_WORKFLOW_DESIGN.md`
 
-- [ ] Parallel execution branches
-- [ ] Conditional routing (if/else based on output)
-- [ ] Loop nodes
-- [ ] Agent-to-agent message passing
-- [ ] Visual drag-and-drop workflow editor
+- [x] Parallel execution branches (step_type=parallel, asyncio.gather, ≤5 branches, identity-map-safe)
+- [x] Conditional routing (if/else) — already existed
+- [x] Loop nodes — via conditional back-jumps (bounded by MAX_EXECUTIONS=50)
+- [x] Agent-to-agent message passing — covered by Agent-to-Agent Collaboration (#2)
+- [ ] Visual drag-and-drop editor — deferred to L3 (needs graph lib + linear→DAG data-model redesign)
 
 ---
 
@@ -354,7 +354,7 @@ Deep execution tracing for debugging.
 | D1. Export | D | LOW | **Done** | Backlog | CSV export (3 reports, injection-safe) + scheduled weekly/monthly email reports; PDF deferred |
 | D2. Prompt Library | D | LOW | **Done** | Backlog | Templates + versions, render service, marketplace, agent link tab |
 | D3. Multi-modal | D | LOW | **Done** | Backlog | Image + audio (Whisper), vision routing, chat image replay, magic-byte hardening |
-| D4. Advanced Workflows | D | LOW | Not started | Backlog | |
+| D4. Advanced Workflows | D | LOW | **Partial** | Backlog | Parallel steps + loop (back-jump) done; visual DAG editor deferred |
 
 ---
 

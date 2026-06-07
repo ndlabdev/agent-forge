@@ -36,6 +36,22 @@ workflows_router = APIRouter()
 workflow_runs_router = APIRouter()
 
 
+def _collect_agent_ids(steps: list[dict]) -> list[str]:
+    """Every agent id referenced by a workflow's steps — agent steps plus each
+    branch of parallel steps. Used for ownership validation and the run-time
+    concurrency/credit pre-check."""
+    ids: list[str] = []
+    for s in steps:
+        st = s.get("step_type", "agent")
+        if st == "agent" and s.get("agent_id"):
+            ids.append(s["agent_id"])
+        elif st == "parallel":
+            for b in (s.get("branches") or []):
+                if b.get("agent_id"):
+                    ids.append(b["agent_id"])
+    return ids
+
+
 # ── Workflow CRUD ─────────────────────────────────────────────
 
 
@@ -92,8 +108,9 @@ async def create_workflow(
     current_user: User = Depends(require_scope("workflows:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Validate that all agent_ids exist and belong to user (skip condition steps)
-    agent_ids = [s.agent_id for s in body.steps if s.step_type == "agent" and s.agent_id]
+    # Validate that all referenced agents (incl. parallel branches) belong to user
+    step_dicts = [s.model_dump() for s in body.steps]
+    agent_ids = _collect_agent_ids(step_dicts)
     if agent_ids:
         result = await db.execute(
             select(Agent.id).where(
@@ -114,7 +131,7 @@ async def create_workflow(
         user_id=current_user.id,
         name=body.name,
         description=body.description,
-        steps=[s.model_dump() for s in body.steps],
+        steps=step_dicts,
     )
     db.add(workflow)
     await db.commit()
@@ -145,8 +162,9 @@ async def update_workflow(
     update_data = body.model_dump(exclude_unset=True)
 
     if "steps" in update_data and update_data["steps"] is not None:
-        # Validate agent_ids (skip condition steps)
-        agent_ids = [s.agent_id for s in body.steps if s.step_type == "agent" and s.agent_id]  # type: ignore[union-attr]
+        # Validate all referenced agents (incl. parallel branches) belong to user
+        step_dicts = [s.model_dump() for s in body.steps]  # type: ignore[union-attr]
+        agent_ids = _collect_agent_ids(step_dicts)
         if agent_ids:
             result = await db.execute(
                 select(Agent.id).where(
@@ -162,7 +180,7 @@ async def update_workflow(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail={"code": "INVALID_AGENT", "message": f"Agent(s) not found: {', '.join(missing)}"},
                 )
-        update_data["steps"] = [s.model_dump() for s in body.steps]  # type: ignore[union-attr]
+        update_data["steps"] = step_dicts
 
     for field, value in update_data.items():
         setattr(workflow, field, value)
@@ -211,32 +229,36 @@ async def start_workflow_run(
     # Credit pre-check — check BYOK keys match providers needed by workflow agents
     from app.core.llm_router import get_credit_cost, get_provider
 
-    agent_ids = [s["agent_id"] for s in workflow.steps if s.get("step_type", "agent") == "agent" and s.get("agent_id")]
+    # All agent occurrences = total runs (parallel branches may reuse an agent,
+    # so agent_ids can contain duplicates — each is one run).
+    agent_ids = _collect_agent_ids(workflow.steps)
+    distinct_ids = set(agent_ids)
     agents_result = await db.execute(
-        select(Agent.model_preference).where(
-            Agent.id.in_(agent_ids),
+        select(Agent.id, Agent.model_preference).where(
+            Agent.id.in_(distinct_ids),
             Agent.user_id == current_user.id,
             Agent.is_active == True,  # noqa: E712
         )
-    ) if agent_ids else None
-    agent_prefs = [row[0] for row in agents_result.all()] if agents_result else []
+    ) if distinct_ids else None
+    pref_map = {row[0]: row[1] for row in agents_result.all()} if agents_result else {}
 
-    if len(agent_prefs) != len(agent_ids):
+    if len(pref_map) != len(distinct_ids):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "INVALID_AGENTS", "message": "Some agents are inactive or not owned by you"},
         )
 
-    # Determine providers needed — resolve "auto"/"" to default (anthropic)
-    needed_providers: set[str] = set()
-    for pref in agent_prefs:
+    def _provider_for(aid: str) -> str:
+        pref = pref_map.get(aid, "auto")
         if pref in ("auto", ""):
-            needed_providers.add("anthropic")
-        else:
-            try:
-                needed_providers.add(get_provider(pref))
-            except ValueError:
-                needed_providers.add("anthropic")
+            return "anthropic"
+        try:
+            return get_provider(pref)
+        except ValueError:
+            return "anthropic"
+
+    # Providers needed across all runs (incl. parallel branches)
+    needed_providers: set[str] = {_provider_for(aid) for aid in agent_ids}
 
     # Check which needed providers have BYOK keys
     byok_result = await db.execute(
@@ -245,15 +267,11 @@ async def start_workflow_run(
             UserApiKey.provider.in_(needed_providers),
             UserApiKey.is_active == True,  # noqa: E712
         )
-    )
-    byok_providers = {row[0] for row in byok_result.all()}
+    ) if needed_providers else None
+    byok_providers = {row[0] for row in byok_result.all()} if byok_result else set()
 
-    # Count steps without BYOK coverage
-    non_byok_steps = 0
-    for pref in agent_prefs:
-        provider = "anthropic" if pref in ("auto", "") else get_provider(pref)
-        if provider not in byok_providers:
-            non_byok_steps += 1
+    # Count runs without BYOK coverage (per occurrence, so parallel counts each)
+    non_byok_steps = sum(1 for aid in agent_ids if _provider_for(aid) not in byok_providers)
 
     if non_byok_steps > 0:
         min_cost = get_credit_cost("claude-haiku-4-5-20251001") * non_byok_steps
@@ -508,12 +526,15 @@ async def _workflow_response(db: AsyncSession, workflow: Workflow) -> dict:
 async def _enrich_steps_with_agent_names(
     db: AsyncSession, workflows_data: list[dict],
 ) -> list[dict]:
-    """Add agent_name to each step dict in workflow responses."""
+    """Add agent_name to each step dict (agent steps + parallel branches)."""
     agent_ids: set[str] = set()
     for w in workflows_data:
         for step in w.get("steps", []):
             if aid := step.get("agent_id"):
                 agent_ids.add(aid)
+            for b in (step.get("branches") or []):
+                if bid := b.get("agent_id"):
+                    agent_ids.add(bid)
     if not agent_ids:
         return workflows_data
 
@@ -527,8 +548,12 @@ async def _enrich_steps_with_agent_names(
 
     for w in workflows_data:
         for step in w.get("steps", []):
-            if step.get("step_type", "agent") == "agent":
+            st = step.get("step_type", "agent")
+            if st == "agent":
                 step["agent_name"] = name_map.get(step.get("agent_id", ""), "Unknown Agent")
+            elif st == "parallel":
+                for b in (step.get("branches") or []):
+                    b["agent_name"] = name_map.get(b.get("agent_id", ""), "Unknown Agent")
     return workflows_data
 
 
