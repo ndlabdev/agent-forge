@@ -7,6 +7,7 @@ import stripe
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel
 from sqlalchemy import select, update, func as sa_func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_org_owner
@@ -513,10 +514,55 @@ async def stripe_webhook(
     return {"received": True}
 
 
+async def _commit_idempotent(db: AsyncSession, reference_id: str) -> bool:
+    """Commit a credit grant, treating a duplicate reference_id as a no-op.
+
+    The unique index on credit_transactions.reference_id is the real idempotency
+    guard: if two duplicate webhook deliveries race past the up-front existence
+    check, the second commit hits the constraint and is rolled back here — so
+    credits are granted exactly once and Stripe gets a clean 200 (not a 500).
+    Returns True if this call performed the grant, False if it was a duplicate.
+    """
+    try:
+        await db.commit()
+        return True
+    except IntegrityError:
+        await db.rollback()
+        logger.info("Concurrent duplicate webhook for %s — ignored", reference_id)
+        return False
+
+
+def _plan_from_invoice(invoice: dict) -> str | None:
+    """Map a subscription invoice's line price_id to a known plan.
+
+    Derived from the invoice itself (not the local tier) so monthly credits are
+    correct even if Stripe delivers invoice.paid before customer.subscription.*
+    (event ordering is not guaranteed)."""
+    lines = (invoice.get("lines") or {}).get("data") or []
+    for line in lines:
+        price_id = (line.get("price") or {}).get("id") or (line.get("plan") or {}).get("id")
+        if price_id:
+            mapped = _plan_from_price_id(price_id)
+            if mapped:
+                return mapped
+    return None
+
+
 async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
     """Handle one-time credit pack purchase (user or org)."""
     # Only process payment mode (credit packs), not subscription mode
     if session.get("mode") != "payment":
+        return
+
+    # Only grant credits once the payment has actually cleared. With delayed /
+    # async payment methods (e.g. bank debits) the session can complete while
+    # still "unpaid"; granting then would hand out credits for money that may
+    # never arrive. Card payments are "paid" here, so this is a safe gate.
+    if session.get("payment_status") != "paid":
+        logger.info(
+            "checkout.session.completed not paid (status=%s) session=%s — skipping",
+            session.get("payment_status"), session.get("id"),
+        )
         return
 
     metadata = session.get("metadata", {})
@@ -566,7 +612,8 @@ async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
             description=f"Purchased {credits} org credits",
             reference_id=reference_id,
         ))
-        await db.commit()
+        if not await _commit_idempotent(db, reference_id):
+            return
         logger.info("Added %d credits to org %s (session %s)", credits, org_id, reference_id)
     else:
         # User credit topup
@@ -594,7 +641,8 @@ async def _handle_checkout_completed(session: dict, db: AsyncSession) -> None:
             description=f"Purchased {credits} credits",
             reference_id=reference_id,
         ))
-        await db.commit()
+        if not await _commit_idempotent(db, reference_id):
+            return
         logger.info("Added %d credits to user %s (session %s)", credits, user_id, reference_id)
 
 
@@ -720,8 +768,12 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
     if not subscription_id:
         return
 
+    # Grant on the first invoice (subscription_create) AND each renewal
+    # (subscription_cycle). Proration invoices from mid-cycle plan changes
+    # (subscription_update) are deliberately excluded so credits can't be farmed
+    # by repeatedly switching plans.
     billing_reason = invoice.get("billing_reason", "")
-    if billing_reason != "subscription_cycle":
+    if billing_reason not in ("subscription_create", "subscription_cycle"):
         return
 
     customer_id = invoice.get("customer")
@@ -738,12 +790,16 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
         logger.info("Duplicate invoice.paid for %s, skipping", reference_id)
         return
 
+    # Derive the plan from the invoice's price (order-independent) and fall back
+    # to the locally-stored tier only if the price isn't recognized.
+    invoice_plan = _plan_from_invoice(invoice)
+
     # Check org first
     org = await _find_org_by_customer_id(customer_id, db)
     if org:
-        config = PLAN_CONFIG.get(org.tier)
+        config = PLAN_CONFIG.get(invoice_plan) or PLAN_CONFIG.get(org.tier)
         if not config:
-            logger.warning("Org %s has tier '%s' with no plan config", org.id, org.tier)
+            logger.warning("Org %s: no plan config (invoice_plan=%s, tier=%s)", org.id, invoice_plan, org.tier)
             return
 
         monthly_credits = config["monthly_credits"]
@@ -763,11 +819,13 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
             type="subscription",
             amount=monthly_credits,
             balance_after=row[0],
-            description=f"Monthly org {org.tier.title()} plan credits ({monthly_credits})",
+            description=f"Monthly org {config['tier'].title()} plan credits ({monthly_credits})",
             reference_id=reference_id,
         ))
-        await db.commit()
-        logger.info("Added %d monthly credits to org %s (invoice %s)", monthly_credits, org.id, reference_id)
+        if not await _commit_idempotent(db, reference_id):
+            return
+        logger.info("Added %d monthly credits to org %s (invoice %s, reason %s)",
+                    monthly_credits, org.id, reference_id, billing_reason)
         return
 
     user = await _find_user_by_customer_id(customer_id, db)
@@ -775,9 +833,9 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
         logger.warning("No active user/org found for Stripe customer %s on invoice.paid", customer_id)
         return
 
-    config = PLAN_CONFIG.get(user.tier)
+    config = PLAN_CONFIG.get(invoice_plan) or PLAN_CONFIG.get(user.tier)
     if not config:
-        logger.warning("User %s has tier '%s' with no plan config", user.id, user.tier)
+        logger.warning("User %s: no plan config (invoice_plan=%s, tier=%s)", user.id, invoice_plan, user.tier)
         return
 
     monthly_credits = config["monthly_credits"]
@@ -799,11 +857,13 @@ async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
         type="subscription",
         amount=monthly_credits,
         balance_after=balance_after,
-        description=f"Monthly {user.tier.title()} plan credits ({monthly_credits})",
+        description=f"Monthly {config['tier'].title()} plan credits ({monthly_credits})",
         reference_id=reference_id,
     ))
-    await db.commit()
-    logger.info("Added %d monthly credits to user %s (invoice %s)", monthly_credits, user.id, reference_id)
+    if not await _commit_idempotent(db, reference_id):
+        return
+    logger.info("Added %d monthly credits to user %s (invoice %s, reason %s)",
+                monthly_credits, user.id, reference_id, billing_reason)
 
 
 async def _handle_invoice_payment_failed(invoice: dict, db: AsyncSession) -> None:
