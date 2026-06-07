@@ -1,3 +1,5 @@
+import type { WorkflowStepDef } from '~/types/workflow'
+
 export interface ConfirmAction {
   title: string
   description: string
@@ -366,7 +368,7 @@ export interface AdminAIModelListParams { search?: string, provider?: string, is
 export interface AdminWorkflowOut { id: string, name: string, description: string | null, is_active: boolean, step_count: number, owner_email: string, user_id: string, created_at: string }
 export type WorkflowSortField = 'name' | 'step_count' | 'created_at'
 export interface AdminWorkflowListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: WorkflowSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: Record<string, unknown>[], updated_at: string | null }
+export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: WorkflowStepDef[], updated_at: string | null }
 export interface AdminWorkflowUpdate { is_active?: boolean }
 
 // ── Workflow Runs ─────────────────────────────────────
