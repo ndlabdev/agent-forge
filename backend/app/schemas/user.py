@@ -9,6 +9,7 @@ class UserUpdate(BaseModel):
     name: str | None = Field(None, max_length=100)
     email_notifications: bool | None = None
     email_digest: str | None = Field(None, pattern=r"^(off|daily|weekly)$")
+    email_report_frequency: str | None = Field(None, pattern=r"^(off|weekly|monthly)$")
 
 
 class ChangePasswordRequest(BaseModel):
@@ -30,6 +31,7 @@ class UserOut(BaseModel):
     active_org_id: str | None = None
     email_notifications: bool
     email_digest: str
+    email_report_frequency: str = "off"
     is_verified: bool
     is_admin: bool = False
     has_password: bool = True

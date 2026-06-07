@@ -280,12 +280,13 @@ Deep execution tracing for debugging.
 ### Phase D — Nice-to-Have (Backlog)
 
 #### D1. Export & Reporting
-> Priority: **LOW** | Effort: 1 week
+> Priority: **LOW** | Effort: 1 week | Status: **Done (L1–L2)**
 
-- [ ] Export analytics as CSV/PDF
-- [ ] Scheduled email reports (weekly/monthly summary)
-- [ ] Cost allocation report per agent / per org member
-- [ ] Custom dashboard builder
+- [x] Export analytics as CSV (`/analytics/export`: summary / cost_by_agent / runs; formula-injection safe)
+- [x] Scheduled email reports (weekly/monthly summary via `send_reports` beat task + opt-in)
+- [x] Cost allocation report per agent (CSV + in the email report)
+- [ ] PDF export — deferred to L3 (needs a PDF writer dependency)
+- [ ] Per-org-member allocation, custom dashboard builder — deferred
 
 #### D2. Prompt Library
 > Priority: **LOW** | Effort: 1 week | Status: **Done**
@@ -350,7 +351,7 @@ Deep execution tracing for debugging.
 | C1. RBAC | C | MEDIUM | **Done** | Sprint 4 | 4 roles, 11 permissions, hierarchy, role dropdown in member list |
 | C2. SSO/SAML | C | MEDIUM | Not started | Sprint 5 | Enterprise requirement |
 | C3. Debug Mode | C | MEDIUM | **Done** | Sprint 5 | Debug toggle, per-step trace, system prompt + raw response viewer |
-| D1. Export | D | LOW | Not started | Backlog | |
+| D1. Export | D | LOW | **Done** | Backlog | CSV export (3 reports, injection-safe) + scheduled weekly/monthly email reports; PDF deferred |
 | D2. Prompt Library | D | LOW | **Done** | Backlog | Templates + versions, render service, marketplace, agent link tab |
 | D3. Multi-modal | D | LOW | **Done** | Backlog | Image + audio (Whisper), vision routing, chat image replay, magic-byte hardening |
 | D4. Advanced Workflows | D | LOW | Not started | Backlog | |

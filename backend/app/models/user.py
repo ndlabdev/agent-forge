@@ -43,6 +43,8 @@ class User(Base):
     backup_codes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     email_digest: Mapped[str] = mapped_column(String(10), default="off", server_default="'off'")
+    # Scheduled analytics report: "off" | "weekly" | "monthly"
+    email_report_frequency: Mapped[str] = mapped_column(String(10), default="off", server_default="off")
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")

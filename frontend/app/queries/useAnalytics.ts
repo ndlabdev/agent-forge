@@ -23,6 +23,33 @@ function filterKey(filter: AnalyticsFilter): string {
   return String(filter.period)
 }
 
+export type AnalyticsReport = 'summary' | 'cost_by_agent' | 'runs'
+
+export function useExportAnalytics() {
+  const config = useRuntimeConfig()
+  const { ensureToken } = useApi()
+
+  async function exportAnalytics(report: AnalyticsReport, filter: AnalyticsFilter) {
+    const token = await ensureToken()
+    const blob = await $fetch<Blob>(
+      `/analytics/export?report=${report}&format=csv&${buildQueryString(filter)}`,
+      {
+        baseURL: config.public.apiBase,
+        headers: { Authorization: `Bearer ${token}` },
+        responseType: 'blob'
+      }
+    )
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${report.replace(/_/g, '-')}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return { exportAnalytics }
+}
+
 export function useAnalyticsOverviewQuery(filter: MaybeRef<AnalyticsFilter>) {
   const { api } = useApi()
 

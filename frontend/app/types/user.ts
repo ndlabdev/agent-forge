@@ -7,6 +7,7 @@ export interface UserOut {
   active_org_id: string | null
   email_notifications: boolean
   email_digest: 'off' | 'daily' | 'weekly'
+  email_report_frequency: 'off' | 'weekly' | 'monthly'
   is_verified: boolean
   is_admin: boolean
   has_password: boolean
@@ -21,6 +22,7 @@ export interface UserUpdate {
   name?: string | null
   email_notifications?: boolean
   email_digest?: 'off' | 'daily' | 'weekly'
+  email_report_frequency?: 'off' | 'weekly' | 'monthly'
 }
 
 export interface ChangePasswordRequest {

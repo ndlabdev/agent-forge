@@ -34,6 +34,18 @@ async function updateDigest(value: string) {
   }
 }
 
+async function updateReport(value: string) {
+  try {
+    await updateProfile({ email_report_frequency: value as 'off' | 'weekly' | 'monthly' })
+    toast.add({
+      title: value === 'off' ? 'Reports disabled' : `${value.charAt(0).toUpperCase() + value.slice(1)} report enabled`,
+      color: 'success'
+    })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to update', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
 async function handleSendTestEmail() {
   try {
     await sendTestEmail()
@@ -84,6 +96,12 @@ async function handleSendTestEmail() {
             :user="user"
             :is-pending="isPending"
             @select="updateDigest"
+          />
+
+          <SettingsNotificationReportSelector
+            :user="user"
+            :is-pending="isPending"
+            @select="updateReport"
           />
 
           <SettingsNotificationTestEmail

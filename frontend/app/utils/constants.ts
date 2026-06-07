@@ -154,6 +154,12 @@ export const DIGEST_OPTIONS = [
   { label: 'Weekly', value: 'weekly', description: 'Every Monday at 9:00 AM UTC', icon: 'i-lucide-calendar-range' }
 ] as const
 
+export const REPORT_OPTIONS = [
+  { label: 'Off', value: 'off', description: 'No scheduled report', icon: 'i-lucide-bell-off' },
+  { label: 'Weekly', value: 'weekly', description: 'Cost & usage summary every Monday', icon: 'i-lucide-calendar-range' },
+  { label: 'Monthly', value: 'monthly', description: 'Cost & usage summary on the 1st', icon: 'i-lucide-calendar' }
+] as const
+
 // ── Audit Log ──────────────────────────────────────────────
 
 export const AUDIT_ACTION_LABELS: Record<string, { label: string, icon: string, color: string, bg: string }> = {
