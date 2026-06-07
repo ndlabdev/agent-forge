@@ -24,7 +24,7 @@
 | 1 | **Multi-modal Input** | P1 | 🟡 | Không | Tận dụng model vision có sẵn, ROI nhanh, mở khoá Chat/Run chất lượng |
 | 2 | **Agent-to-Agent Collaboration** | P1 | 🔴 | Run tree, engine | Tác động cao nhất, là "moat" sản phẩm |
 | 3 | **Export & Reporting** ✅ | P2 | 🟢 | Analytics có sẵn | **DONE** — CSV export + scheduled email reports |
-| 4 | **SSO / SAML** | P2 | 🔴 | Auth, Org | Chốt chặn bán enterprise |
+| ~~4~~ | ~~**SSO / SAML**~~ | — | — | — | **Đã loại khỏi plan** — chỉ làm khi có khách enterprise yêu cầu (xem §4) |
 | 5 | **Advanced Workflow Builder** ✅ | P3 | 🔴 | A2A (#2) | **DONE (L1–L2)** — parallel steps; visual editor deferred |
 | 6 | **Marketplace Monetization** | P3 | 🔴 | Billing, Stripe Connect | Doanh thu nền tảng, cần pháp lý |
 | 7 | **Plugin System** | P3 | 🔴 | Tool registry | Dài hạn, rủi ro bảo mật cao |
@@ -130,28 +130,13 @@
 
 ---
 
-## 4. SSO / SAML  (P2 · 🔴) — *chốt bán enterprise*
+## 4. ~~SSO / SAML~~ — ❌ **ĐÃ LOẠI KHỎI PLAN**
 
-**Hiện trạng:** Auth đã có OAuth + JWT rotation + Org RBAC → có nền tốt. Cần thêm SAML/OIDC ở cấp org.
+**Quyết định (2026-06-07):** không ưu tiên SSO/SAML lúc này.
 
-### L0 — Nền móng
-- [ ] Model `SSOConfig`: `org_id, provider(saml|oidc), metadata_url, entity_id, certificate(encrypted), enabled` + migration. Dùng AES-256-GCM (`utils/crypto.py`) cho certificate/secret.
+**Lý do:** đây là feature *driven-by-sales* (chỉ cần khi khách enterprise bắt buộc), độ khó/rủi ro bảo mật cao nhất (chữ ký XML, replay, auto-provision; không được tự code crypto), và **không test được trọn vẹn** nếu thiếu tài khoản IdP thật (Okta/Azure). ROI thấp khi chưa có nhu cầu cụ thể.
 
-### L1 — MVP OIDC
-- [ ] OIDC generic trước (đơn giản hơn SAML): `GET /auth/sso/{org_slug}` initiate, `POST /auth/sso/callback`.
-- [ ] Auto-provision user khi đăng nhập lần đầu (gắn vào org).
-- [ ] Nút "Đăng nhập SSO" theo org slug trên trang login.
-
-### L2 — SAML 2.0
-- [ ] SAML SP (python3-saml), hỗ trợ Okta/Azure AD.
-- [ ] Trang cấu hình SSO trong org settings.
-- [ ] Tùy chọn ép buộc SSO-only cho thành viên org.
-
-### L3
-- [ ] IP allowlist per-org.
-- [ ] SCIM provisioning (đồng bộ user tự động) — backlog.
-
-**Rủi ro:** bảo mật cao (chữ ký, replay) → cần test kỹ + thư viện chuẩn, không tự code crypto SAML.
+**Khi nào làm lại:** chỉ khi có khách enterprise yêu cầu SSO như điều kiện mua. Lúc đó **làm OIDC trước** (dễ hơn, tận dụng OAuth/JWT sẵn có), SAML 2.0 sau (python3-saml/authlib — dùng thư viện chuẩn).
 
 ---
 
@@ -218,9 +203,9 @@
 | **S1** | Multi-modal L0+L1 · Export L1 | Ảnh trong Run + xuất CSV |
 | **S2** | A2A L0+L1 · Multi-modal L2 | Delegation tuần tự + ảnh trong Chat |
 | **S3** | A2A L2 · Export L2 | Cây run + visualize + email report |
-| **S4** | SSO L0+L1 (OIDC) | Đăng nhập OIDC cho org |
-| **S5** | SSO L2 (SAML) · A2A L3 | Okta/Azure + pattern parallel/debate |
-| **S6+** | Advanced Workflow → Monetization → Plugin → Mobile | Theo nhu cầu thị trường |
+| **S4+** | Monetization → Plugin → Mobile, hoặc các L3 deferred | Theo nhu cầu thị trường |
+
+> SSO/SAML đã loại khỏi lộ trình (xem §4) — chỉ làm lại khi có khách enterprise yêu cầu.
 
 ## Nguyên tắc xuyên suốt (theo Architecture Notes có sẵn)
 - Mọi tính năng: FastAPI router + SQLAlchemy model + Pydantic + TanStack Query + Valibot.
