@@ -15,6 +15,16 @@ CONDITION_OPERATORS = (
 )
 
 
+# Max agents that may run concurrently in a single parallel step. Bounds the
+# fan-out's concurrent DB connections + LLM calls and keeps wall-clock small.
+MAX_PARALLEL_BRANCHES = 5
+
+
+class ParallelBranch(BaseModel):
+    agent_id: str = Field(min_length=1, max_length=64)
+    task_template: str = Field(min_length=1, max_length=10000)
+
+
 class ConditionDef(BaseModel):
     source: str = Field(min_length=1, max_length=1000)
     operator: Literal[
@@ -33,13 +43,15 @@ class ConditionDef(BaseModel):
 
 class WorkflowStepDef(BaseModel):
     step_number: int = Field(ge=1)
-    step_type: Literal["agent", "condition"] = "agent"
+    step_type: Literal["agent", "condition", "parallel"] = "agent"
     # Agent fields
     agent_id: str | None = None
     task_template: str | None = Field(default=None, max_length=10000)
     on_error: Literal["stop", "skip"] = "stop"
     # Condition fields
     condition: ConditionDef | None = None
+    # Parallel fields
+    branches: list[ParallelBranch] | None = Field(default=None, max_length=MAX_PARALLEL_BRANCHES)
 
     @model_validator(mode="after")
     def validate_step_fields(self):
@@ -49,6 +61,9 @@ class WorkflowStepDef(BaseModel):
         elif self.step_type == "condition":
             if not self.condition:
                 raise ValueError("condition is required for condition steps")
+        elif self.step_type == "parallel":
+            if not self.branches or len(self.branches) < 2:
+                raise ValueError("parallel steps require at least 2 branches")
         return self
 
 

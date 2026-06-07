@@ -12,12 +12,15 @@ const emit = defineEmits<{
   submit: [data: WorkflowForm]
 }>()
 
-// Track agent names for pipeline preview (seeded from backend response)
-const agentNameMap = reactive<Record<string, string>>(
-  Object.fromEntries(
-    props.initial?.steps?.filter(s => s.agent_name).map(s => [s.agent_id!, s.agent_name!]) ?? []
-  )
-)
+// Track agent names for pipeline preview (seeded from backend response,
+// including agents referenced inside parallel branches)
+const agentNameMap = reactive<Record<string, string>>({})
+for (const s of props.initial?.steps ?? []) {
+  if (s.agent_id && s.agent_name) agentNameMap[s.agent_id] = s.agent_name
+  for (const b of s.branches ?? []) {
+    if (b.agent_id && b.agent_name) agentNameMap[b.agent_id] = b.agent_name
+  }
+}
 
 function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
   if (s.step_type === 'condition' && s.condition) {
@@ -30,6 +33,16 @@ function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
         then_step: s.condition.then_step,
         else_step: s.condition.else_step
       }
+    }
+  }
+  if (s.step_type === 'parallel') {
+    return {
+      step_type: 'parallel' as const,
+      on_error: s.on_error ?? 'stop',
+      branches: (s.branches ?? []).map(b => ({
+        agent_id: b.agent_id,
+        task_template: b.task_template
+      }))
     }
   }
   return {
@@ -57,6 +70,29 @@ function addConditionStep() {
     step_type: 'condition',
     condition: { source: '', operator: 'contains', value: '', then_step: 1, else_step: 1 }
   })
+}
+
+function addParallelStep() {
+  form.steps.push({
+    step_type: 'parallel',
+    on_error: 'stop',
+    branches: [
+      { agent_id: '', task_template: '' },
+      { agent_id: '', task_template: '' }
+    ]
+  })
+}
+
+function addBranch(step: WorkflowStepForm) {
+  if (step.step_type !== 'parallel') return
+  if (step.branches.length >= 5) return
+  step.branches.push({ agent_id: '', task_template: '' })
+}
+
+function removeBranch(step: WorkflowStepForm, branchIdx: number) {
+  if (step.step_type !== 'parallel') return
+  if (step.branches.length <= 2) return
+  step.branches.splice(branchIdx, 1)
 }
 
 function removeStep(idx: number) {
@@ -143,6 +179,16 @@ const stepNumberOptions = computed(() =>
           >
             Condition
           </UButton>
+          <UButton
+            icon="i-lucide-split"
+            size="xs"
+            variant="outline"
+            color="info"
+            :disabled="form.steps.length >= 20"
+            @click="addParallelStep"
+          >
+            Parallel
+          </UButton>
         </div>
       </div>
 
@@ -174,7 +220,7 @@ const stepNumberOptions = computed(() =>
           </span>
           <!-- Condition step pill -->
           <span
-            v-else
+            v-else-if="step.step_type === 'condition'"
             class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0 bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300"
           >
             <UIcon
@@ -182,6 +228,17 @@ const stepNumberOptions = computed(() =>
               class="w-3 h-3 shrink-0"
             />
             If/Else
+          </span>
+          <!-- Parallel step pill -->
+          <span
+            v-else
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0 bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300"
+          >
+            <UIcon
+              name="i-lucide-split"
+              class="w-3 h-3 shrink-0"
+            />
+            {{ step.step_type === 'parallel' ? `${step.branches.length}× parallel` : 'Step' }}
           </span>
         </template>
       </div>
@@ -226,11 +283,11 @@ const stepNumberOptions = computed(() =>
                   {{ idx + 1 }}
                 </span>
                 <UBadge
-                  :color="step.step_type === 'condition' ? 'warning' : 'primary'"
+                  :color="step.step_type === 'condition' ? 'warning' : step.step_type === 'parallel' ? 'info' : 'primary'"
                   variant="subtle"
                   size="xs"
                 >
-                  {{ step.step_type === 'condition' ? 'Condition' : 'Agent' }}
+                  {{ step.step_type === 'condition' ? 'Condition' : step.step_type === 'parallel' ? 'Parallel' : 'Agent' }}
                 </UBadge>
                 <span
                   v-if="step.step_type === 'agent'"
@@ -412,6 +469,77 @@ const stepNumberOptions = computed(() =>
                   </template>
                   → Step {{ step.condition.then_step }}, else → Step {{ step.condition.else_step }}
                 </span>
+              </div>
+            </template>
+
+            <!-- Parallel step fields -->
+            <template v-if="step.step_type === 'parallel'">
+              <p class="text-xs text-muted">
+                All branches run concurrently; their results are combined for the next step.
+              </p>
+
+              <div
+                v-for="(branch, bIdx) in step.branches"
+                :key="bIdx"
+                class="rounded-lg border border-default bg-elevated/40 p-3 space-y-2"
+              >
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-muted">Branch {{ bIdx + 1 }}</span>
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    size="xs"
+                    variant="ghost"
+                    color="error"
+                    :disabled="step.branches.length <= 2"
+                    @click="removeBranch(step, bIdx)"
+                  />
+                </div>
+                <UFormField
+                  :name="`steps.${idx}.branches.${bIdx}.agent_id`"
+                  required
+                >
+                  <AgentSelectMenu
+                    v-model="branch.agent_id"
+                    :default-label="agentNameMap[branch.agent_id ?? '']"
+                    placeholder="Select an agent"
+                    class="w-full"
+                    @select="onAgentSelect"
+                  />
+                </UFormField>
+                <UFormField
+                  :name="`steps.${idx}.branches.${bIdx}.task_template`"
+                  required
+                >
+                  <UTextarea
+                    v-model="branch.task_template"
+                    placeholder="Use {{input}} or {{step_N.result}}"
+                    :rows="2"
+                    class="w-full text-sm"
+                  />
+                </UFormField>
+              </div>
+
+              <div class="flex items-center justify-between gap-2">
+                <UButton
+                  icon="i-lucide-plus"
+                  size="xs"
+                  variant="soft"
+                  :disabled="step.branches.length >= 5"
+                  @click="addBranch(step)"
+                >
+                  Add branch
+                </UButton>
+                <USelect
+                  v-model="step.on_error"
+                  :items="[
+                    { label: 'Stop on branch error', value: 'stop' },
+                    { label: 'Continue on error', value: 'skip' }
+                  ]"
+                  value-key="value"
+                  label-key="label"
+                  size="xs"
+                  class="w-48"
+                />
               </div>
             </template>
           </div>

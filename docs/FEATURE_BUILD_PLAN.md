@@ -25,7 +25,7 @@
 | 2 | **Agent-to-Agent Collaboration** | P1 | 🔴 | Run tree, engine | Tác động cao nhất, là "moat" sản phẩm |
 | 3 | **Export & Reporting** ✅ | P2 | 🟢 | Analytics có sẵn | **DONE** — CSV export + scheduled email reports |
 | 4 | **SSO / SAML** | P2 | 🔴 | Auth, Org | Chốt chặn bán enterprise |
-| 5 | **Advanced Workflow Builder** | P3 | 🔴 | A2A (#2) | Nên làm sau A2A để dùng chung hạ tầng |
+| 5 | **Advanced Workflow Builder** ✅ | P3 | 🔴 | A2A (#2) | **DONE (L1–L2)** — parallel steps; visual editor deferred |
 | 6 | **Marketplace Monetization** | P3 | 🔴 | Billing, Stripe Connect | Doanh thu nền tảng, cần pháp lý |
 | 7 | **Plugin System** | P3 | 🔴 | Tool registry | Dài hạn, rủi ro bảo mật cao |
 | 8 | **Mobile App** | P3 | 🟡 | API ổn định | Làm cuối, sau khi API đóng băng |
@@ -155,21 +155,23 @@
 
 ---
 
-## 5. Advanced Workflow Builder  (P3 · 🔴)
+## 5. Advanced Workflow Builder  (P3 · 🔴) — ✅ **DONE (L1–L2; visual editor deferred)**
 
-**Hiện trạng:** Workflow đã có DAG tuần tự + rẽ nhánh điều kiện. Còn thiếu song song, loop, kéo-thả. **Nên làm sau A2A** để dùng chung hạ tầng run-tree + parallel.
+**Đã triển khai** (chi tiết: `docs/ADVANCED_WORKFLOW_DESIGN.md`). 85 test + smoke DB thật pass.
 
-### L1 — Parallel & loop (backend)
-- [ ] Node chạy song song (dùng lại concurrency slot logic).
-- [ ] Loop node với cap an toàn (đã có MAX 50 iterations).
+### L1 — Parallel (backend) — ✅
+- [x] `step_type="parallel"` + `branches[]` chạy đồng thời qua `asyncio.gather` (≤5 branch); kết quả gộp `{{step_N.result}}`; credit rollup; on_error.
+- [x] Fix bug **identity-map staleness** (parallel luôn fail) → đọc theo column.
+- [x] API gom agent_id cả branch (ownership + preflight đếm theo run, sửa bug agent trùng).
+- [x] Loop — đã có sẵn qua condition back-jump (cap MAX_EXECUTIONS=50).
 
-### L2 — Visual editor
-- [ ] Trình kéo-thả workflow (frontend) — node, edge, điều kiện.
-- [ ] Agent-to-agent message passing trong workflow (dựa trên #2).
+### L2 — Frontend parallel — ✅
+- [x] Form.vue: nút "Parallel" + editor branch (thêm/xoá 2–5) + preview pill.
+- [x] StepList.vue nhãn "N× parallel"; types + valibot variant.
 
-### L3
-- [ ] Pause/resume workflow (hiện chạy trong 1 Celery task → cần tách state) — **limitation đã ghi nhận**.
-- [ ] Sub-workflow lồng nhau.
+### L3 — Defer (ghi rõ)
+- [ ] **Visual drag-drop DAG editor** (cần Vue Flow + redesign data model linear→graph — dự án lớn riêng).
+- [ ] Explicit loop nodes (back-jump đã đủ); pause/resume; sub-workflow lồng nhau.
 
 ---
 

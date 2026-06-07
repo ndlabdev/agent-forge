@@ -72,7 +72,9 @@ defineProps<{
           <!-- Agent step -->
           <template v-if="step.step_type !== 'condition'">
             <span class="text-sm font-medium">
-              Step {{ step.step_number }}{{ step.agent_name ? ` — ${step.agent_name}` : '' }}
+              Step {{ step.step_number }}{{ step.step_type === 'parallel'
+                ? ` — ${step.branches?.length ?? 0}× parallel`
+                : (step.agent_name ? ` — ${step.agent_name}` : '') }}
             </span>
             <p class="text-xs text-muted mt-0.5 line-clamp-2">
               {{ step.task_template }}

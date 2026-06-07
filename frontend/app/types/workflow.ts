@@ -17,9 +17,15 @@ export interface ConditionDef {
   else_step: number
 }
 
+export interface ParallelBranch {
+  agent_id: string
+  agent_name?: string
+  task_template: string
+}
+
 export interface WorkflowStepDef {
   step_number: number
-  step_type: 'agent' | 'condition'
+  step_type: 'agent' | 'condition' | 'parallel'
   // Agent fields
   agent_id?: string
   agent_name?: string
@@ -27,6 +33,8 @@ export interface WorkflowStepDef {
   on_error?: 'stop' | 'skip'
   // Condition fields
   condition?: ConditionDef
+  // Parallel fields
+  branches?: ParallelBranch[]
 }
 
 export interface WorkflowOut {

@@ -32,9 +32,29 @@ const conditionStepSchema = v.object({
   condition: conditionSchema
 })
 
+const parallelBranchSchema = v.object({
+  agent_id: v.pipe(v.string(), v.nonEmpty('Agent is required')),
+  task_template: v.pipe(
+    v.string(),
+    v.nonEmpty('Task template is required'),
+    v.maxLength(10000, 'Task must be at most 10000 characters')
+  )
+})
+
+const parallelStepSchema = v.object({
+  step_type: v.literal('parallel'),
+  on_error: v.picklist(['stop', 'skip']),
+  branches: v.pipe(
+    v.array(parallelBranchSchema),
+    v.minLength(2, 'At least 2 parallel branches required'),
+    v.maxLength(5, 'Maximum 5 parallel branches')
+  )
+})
+
 export const workflowStepSchema = v.variant('step_type', [
   agentStepSchema,
-  conditionStepSchema
+  conditionStepSchema,
+  parallelStepSchema
 ])
 
 export const workflowSchema = v.object({
@@ -58,3 +78,4 @@ export type WorkflowForm = v.InferOutput<typeof workflowSchema>
 export type WorkflowStepForm = v.InferOutput<typeof workflowStepSchema>
 export type AgentStepForm = v.InferOutput<typeof agentStepSchema>
 export type ConditionStepForm = v.InferOutput<typeof conditionStepSchema>
+export type ParallelStepForm = v.InferOutput<typeof parallelStepSchema>
