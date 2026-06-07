@@ -2928,6 +2928,12 @@ async def _run_eval(eval_run_id: str) -> None:
         score_sum = 0.0
         scored = 0
 
+        # Wall-clock budget — stop gracefully (finalize what's done) before the
+        # Celery hard time-limit (3300s) so a large/slow suite never ends up stuck
+        # RUNNING after a hard kill. Remaining cases are simply left unrun.
+        loop_start_ms = _now_ms()
+        _EVAL_WALL_BUDGET_MS = 2_700_000  # 45 min
+
         for idx, case in enumerate(cases):
             if idx % 5 == 0:
                 cur = (
@@ -2935,6 +2941,9 @@ async def _run_eval(eval_run_id: str) -> None:
                 ).scalar_one_or_none()
                 if cur == EvalStatus.CANCELLED:
                     break
+            if _now_ms() - loop_start_ms > _EVAL_WALL_BUDGET_MS:
+                logger.warning("eval_wall_budget_exceeded run=%s done=%d/%d", eval_run_id, idx, len(cases))
+                break
 
             # Resume-safe: skip a case already scored (e.g. a transient-error retry
             # re-entered the task). Prevents duplicate results + double credit charge.
