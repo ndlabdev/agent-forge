@@ -136,8 +136,9 @@ function openRename(s: ChatSession) {
     </div>
 
     <UModal
-      v-model:open="renameTarget"
+      :open="!!renameTarget"
       title="Rename conversation"
+      @update:open="(v: boolean) => { if (!v) renameTarget = null }"
     >
       <template #body>
         <UInput

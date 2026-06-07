@@ -11,13 +11,14 @@ const emit = defineEmits<{
   save: [config: WidgetConfig, domains: string[]]
 }>()
 
-const form = reactive<WidgetConfig>({
+// logo_url is string|null on the wire but the input needs a plain string.
+const form = reactive<Omit<WidgetConfig, 'logo_url'> & { logo_url: string }>({
   primary_color: props.config.primary_color,
   position: props.config.position,
   welcome_message: props.config.welcome_message,
   placeholder_text: props.config.placeholder_text,
   title: props.config.title,
-  logo_url: props.config.logo_url
+  logo_url: props.config.logo_url ?? ''
 })
 
 const domainsText = ref(props.allowedDomains.join('\n'))

@@ -49,6 +49,7 @@ watch(() => props.sessionId, () => {
 watch(messages, (msgs) => {
   if (!msgs.length) return
   const last = msgs[msgs.length - 1]
+  if (!last) return
   if (last.role === 'assistant' && !last.content && !last.error && last.run_id && activeRunId.value !== last.run_id) {
     attachWs(last.run_id)
   }

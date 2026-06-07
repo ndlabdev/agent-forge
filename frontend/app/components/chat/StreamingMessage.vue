@@ -40,7 +40,7 @@ const lastStep = computed(() => {
   const events = props.events ?? []
   for (let i = events.length - 1; i >= 0; i--) {
     const e = events[i]
-    if (e.event === 'step_start') return Number(e.data.step ?? 0)
+    if (e && e.event === 'step_start') return Number(e.data.step ?? 0)
   }
   return 0
 })

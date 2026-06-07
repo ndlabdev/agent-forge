@@ -191,7 +191,7 @@ const referencedSecrets = computed(() => {
   for (const val of [form.url_template, form.headers_json, form.body_json, form.query_params_json]) {
     if (!val) continue
     for (const match of val.matchAll(re)) {
-      names.add(match[1])
+      if (match[1]) names.add(match[1])
     }
   }
   return [...names]
