@@ -461,8 +461,22 @@ async def _release_credits(
     if not credit_txn or credit_cost <= 0:
         return
 
-    # Idempotency guard — prevent double-refund
+    # Idempotency guard — prevent double-refund (fast in-memory path).
     if credit_txn.type == "refund":
+        return
+
+    # Atomically claim the reservation→refund transition. This guards the
+    # cross-session race where the stuck-run reaper and the original worker both
+    # try to finalize the same run: only the session whose UPDATE matches the
+    # still-"reservation" row proceeds to move the balance; the loser is a no-op.
+    claim = await db.execute(
+        update(CreditTransaction)
+        .where(CreditTransaction.id == credit_txn.id, CreditTransaction.type == "reservation")
+        .values(type="refund")
+        .returning(CreditTransaction.id)
+    )
+    if claim.fetchone() is None:
+        # Already deducted or refunded by another session — nothing to release.
         return
 
     # Refund credits
@@ -1677,115 +1691,122 @@ async def _send_email_digests() -> None:
             if now.weekday() == 0:  # Monday
                 digest_types.append("weekly")
 
-            # Fetch users with active digest preferences
-            result = await db.execute(
-                select(User).where(
-                    User.email_digest.in_(digest_types),
-                    User.email_notifications.is_(True),
-                    User.email.isnot(None),
-                    User.is_active.is_(True),
+            # Fetch opted-in users in keyset-paginated batches, selecting only the
+            # columns the digest needs — so a large user base never loads every
+            # full User row into memory at once. Row objects still expose
+            # .id/.email/.email_digest by attribute, so the body is unchanged.
+            _DIGEST_BATCH = 500
+            last_id = ""
+            while True:
+                batch_result = await db.execute(
+                    select(User.id, User.email, User.email_digest).where(
+                        User.email_digest.in_(digest_types),
+                        User.email_notifications.is_(True),
+                        User.email.isnot(None),
+                        User.is_active.is_(True),
+                        User.id > last_id,
+                    ).order_by(User.id.asc()).limit(_DIGEST_BATCH)
                 )
-            )
-            users = result.scalars().all()
+                users = batch_result.all()
+                if not users:
+                    break
+                last_id = users[-1].id
 
-            if not users:
-                return
+                for user in users:
+                    try:
+                        # Determine time window
+                        if user.email_digest == "weekly":
+                            since = now - timedelta(days=7)
+                        else:
+                            since = now - timedelta(days=1)
 
-            for user in users:
-                try:
-                    # Determine time window
-                    if user.email_digest == "weekly":
-                        since = now - timedelta(days=7)
-                    else:
-                        since = now - timedelta(days=1)
-
-                    # Fetch completed runs in the window
-                    runs_result = await db.execute(
-                        select(Run).where(
-                            Run.user_id == user.id,
-                            Run.completed_at >= since,
-                            Run.status.in_(RunStatus.TERMINAL),
-                        ).order_by(Run.completed_at.desc()).limit(50)
-                    )
-                    runs = runs_result.scalars().all()
-
-                    if not runs:
-                        continue
-
-                    # Build summary counts
-                    completed = sum(1 for r in runs if r.status == RunStatus.SUCCESS)
-                    failed = sum(1 for r in runs if r.status == RunStatus.ERROR)
-                    timed_out = sum(1 for r in runs if r.status == RunStatus.TIMEOUT)
-                    total = len(runs)
-
-                    period = "week" if user.email_digest == "weekly" else "day"
-                    subject = f"AgentForge {period.title()}ly Digest — {total} run{'s' if total != 1 else ''}"
-
-                    # Build HTML email
-                    rows = ""
-                    for r in runs[:20]:
-                        status_color = {
-                            RunStatus.SUCCESS: "#10b981",
-                            RunStatus.ERROR: "#ef4444",
-                            RunStatus.TIMEOUT: "#f59e0b",
-                        }.get(r.status, "#6b7280")
-                        task_preview = escape((r.task or "")[:80])
-                        rows += (
-                            f'<tr>'
-                            f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{task_preview}</td>'
-                            f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:{status_color};font-weight:600">{r.status}</td>'
-                            f'</tr>'
+                        # Fetch completed runs in the window
+                        runs_result = await db.execute(
+                            select(Run).where(
+                                Run.user_id == user.id,
+                                Run.completed_at >= since,
+                                Run.status.in_(RunStatus.TERMINAL),
+                            ).order_by(Run.completed_at.desc()).limit(50)
                         )
+                        runs = runs_result.scalars().all()
 
-                    html = f"""
-                    <div style="font-family:-apple-system,sans-serif;max-width:600px;margin:0 auto">
-                      <h2 style="color:#111827">Your {period}ly digest</h2>
-                      <p style="color:#6b7280">Here's a summary of your agent runs from the past {period}.</p>
+                        if not runs:
+                            continue
 
-                      <div style="display:flex;gap:16px;margin:20px 0">
-                        <div style="background:#ecfdf5;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
-                          <div style="font-size:24px;font-weight:700;color:#10b981">{completed}</div>
-                          <div style="font-size:12px;color:#6b7280">Completed</div>
+                        # Build summary counts
+                        completed = sum(1 for r in runs if r.status == RunStatus.SUCCESS)
+                        failed = sum(1 for r in runs if r.status == RunStatus.ERROR)
+                        timed_out = sum(1 for r in runs if r.status == RunStatus.TIMEOUT)
+                        total = len(runs)
+
+                        period = "week" if user.email_digest == "weekly" else "day"
+                        subject = f"AgentForge {period.title()}ly Digest — {total} run{'s' if total != 1 else ''}"
+
+                        # Build HTML email
+                        rows = ""
+                        for r in runs[:20]:
+                            status_color = {
+                                RunStatus.SUCCESS: "#10b981",
+                                RunStatus.ERROR: "#ef4444",
+                                RunStatus.TIMEOUT: "#f59e0b",
+                            }.get(r.status, "#6b7280")
+                            task_preview = escape((r.task or "")[:80])
+                            rows += (
+                                f'<tr>'
+                                f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{task_preview}</td>'
+                                f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;color:{status_color};font-weight:600">{r.status}</td>'
+                                f'</tr>'
+                            )
+
+                        html = f"""
+                        <div style="font-family:-apple-system,sans-serif;max-width:600px;margin:0 auto">
+                          <h2 style="color:#111827">Your {period}ly digest</h2>
+                          <p style="color:#6b7280">Here's a summary of your agent runs from the past {period}.</p>
+
+                          <div style="display:flex;gap:16px;margin:20px 0">
+                            <div style="background:#ecfdf5;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                              <div style="font-size:24px;font-weight:700;color:#10b981">{completed}</div>
+                              <div style="font-size:12px;color:#6b7280">Completed</div>
+                            </div>
+                            <div style="background:#fef2f2;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                              <div style="font-size:24px;font-weight:700;color:#ef4444">{failed}</div>
+                              <div style="font-size:12px;color:#6b7280">Failed</div>
+                            </div>
+                            <div style="background:#fffbeb;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                              <div style="font-size:24px;font-weight:700;color:#f59e0b">{timed_out}</div>
+                              <div style="font-size:12px;color:#6b7280">Timed Out</div>
+                            </div>
+                          </div>
+
+                          <table style="width:100%;border-collapse:collapse;font-size:14px">
+                            <thead>
+                              <tr style="background:#f9fafb">
+                                <th style="padding:8px 12px;text-align:left;font-weight:600">Task</th>
+                                <th style="padding:8px 12px;text-align:left;font-weight:600">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody>{rows}</tbody>
+                          </table>
+
+                          <p style="margin-top:24px">
+                            <a href="{settings.FRONTEND_URL}/runs"
+                               style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:500">
+                              View all runs
+                            </a>
+                          </p>
+
+                          <p style="margin-top:24px;font-size:12px;color:#9ca3af">
+                            You're receiving this because you enabled {period}ly digests.
+                            <a href="{settings.FRONTEND_URL}/settings/notifications">Manage preferences</a>
+                          </p>
                         </div>
-                        <div style="background:#fef2f2;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
-                          <div style="font-size:24px;font-weight:700;color:#ef4444">{failed}</div>
-                          <div style="font-size:12px;color:#6b7280">Failed</div>
-                        </div>
-                        <div style="background:#fffbeb;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
-                          <div style="font-size:24px;font-weight:700;color:#f59e0b">{timed_out}</div>
-                          <div style="font-size:12px;color:#6b7280">Timed Out</div>
-                        </div>
-                      </div>
+                        """
 
-                      <table style="width:100%;border-collapse:collapse;font-size:14px">
-                        <thead>
-                          <tr style="background:#f9fafb">
-                            <th style="padding:8px 12px;text-align:left;font-weight:600">Task</th>
-                            <th style="padding:8px 12px;text-align:left;font-weight:600">Status</th>
-                          </tr>
-                        </thead>
-                        <tbody>{rows}</tbody>
-                      </table>
+                        await send_email(user.email, subject, html)
+                        logger.info("Email digest sent to user=%s type=%s runs=%d", user.id, user.email_digest, total)
 
-                      <p style="margin-top:24px">
-                        <a href="{settings.FRONTEND_URL}/runs"
-                           style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:500">
-                          View all runs
-                        </a>
-                      </p>
-
-                      <p style="margin-top:24px;font-size:12px;color:#9ca3af">
-                        You're receiving this because you enabled {period}ly digests.
-                        <a href="{settings.FRONTEND_URL}/settings/notifications">Manage preferences</a>
-                      </p>
-                    </div>
-                    """
-
-                    await send_email(user.email, subject, html)
-                    logger.info("Email digest sent to user=%s type=%s runs=%d", user.id, user.email_digest, total)
-
-                except Exception:
-                    logger.exception("Failed to send digest to user %s", user.id)
+                    except Exception:
+                        logger.exception("Failed to send digest to user %s", user.id)
 
         except Exception:
             logger.exception("Failed to process email digests")
@@ -3464,15 +3485,22 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
         image_attachment_names,
     )
 
+    # Load only the most recent slice rather than the whole session — the engine
+    # truncates history to _CHAT_MAX_HISTORY_TOKENS (30k) and replays at most the
+    # last few image turns, so older messages are discarded anyway. Without this
+    # cap a long-lived session loads thousands of rows into memory every turn.
+    # Uses the (session_id, sequence) index; fetched DESC then reversed to ASC.
+    _MAX_HISTORY_MESSAGES = 500
     result = await db.execute(
         select(ChatMessage)
         .where(
             ChatMessage.session_id == session_id,
             ChatMessage.sequence < before_sequence,
         )
-        .order_by(ChatMessage.sequence.asc())
+        .order_by(ChatMessage.sequence.desc())
+        .limit(_MAX_HISTORY_MESSAGES)
     )
-    rows = result.scalars().all()
+    rows = list(reversed(result.scalars().all()))
 
     # Indices of prior user turns that carried images; replay only the most
     # recent few to keep the context window bounded.

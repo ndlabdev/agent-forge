@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 
 import httpx
 
-from app.tools._ssrf import check_ssrf
+from app.tools._ssrf import resolve_pinned
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ class McpClient:
         """Return the shared httpx client, creating an unmanaged one if needed."""
         if self._http is None:
             timeout = httpx.Timeout(connect=_CONNECT_TIMEOUT, read=_READ_TIMEOUT, write=10, pool=10)
-            self._http = httpx.AsyncClient(timeout=timeout)
+            self._http = httpx.AsyncClient(timeout=timeout, follow_redirects=False)
             self._owns_http = True
         return self._http
 
@@ -95,10 +95,20 @@ class McpClient:
             await self._http.aclose()
             self._http = None
 
+    async def _post(self, client: httpx.AsyncClient, url: str, payload: dict) -> httpx.Response:
+        """POST JSON-RPC to *url*, pinning the socket to the validated IP so a
+        DNS-rebinding (TOCTOU) attacker can't redirect us to an internal address
+        between validation and connect. SNI/Host/cert-verify stay on the
+        hostname so TLS still works. Re-validates on every call."""
+        pinned, host, ext = await resolve_pinned(url)
+        return await client.post(
+            pinned, json=payload,
+            headers={**self._auth_headers, "Content-Type": "application/json", "Host": host},
+            extensions=ext,
+        )
+
     async def initialize(self) -> dict:
         """Send initialize request and return server capabilities."""
-        await check_ssrf(self._url)
-
         if self._transport == "sse":
             return await self._initialize_sse()
         return await self._initialize_streamable()
@@ -106,11 +116,13 @@ class McpClient:
     async def _initialize_sse(self) -> dict:
         """SSE transport: open SSE stream to get session endpoint, then POST initialize."""
         client = self._get_http()
-        # Open SSE connection to discover the session endpoint
-        async with client.stream("GET", self._url, headers={
+        # Open SSE connection (pinned to the validated IP) to discover the endpoint
+        sse_pinned, sse_host, sse_ext = await resolve_pinned(self._url)
+        async with client.stream("GET", sse_pinned, headers={
             **self._auth_headers,
             "Accept": "text/event-stream",
-        }) as sse_resp:
+            "Host": sse_host,
+        }, extensions=sse_ext) as sse_resp:
             sse_resp.raise_for_status()
             async for line in sse_resp.aiter_lines():
                 line = line.strip()
@@ -127,25 +139,19 @@ class McpClient:
         if not self._session_url:
             raise ConnectionError("MCP server did not provide a session endpoint")
 
-        await check_ssrf(self._session_url)
-
-        # Send initialize request
+        # Send initialize request (session_url is server-supplied → pin it too)
         init_req = _jsonrpc_request("initialize", {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
             "clientInfo": {"name": "AgentForge", "version": "1.0.0"},
         })
-        resp = await client.post(
-            self._session_url,
-            json=init_req,
-            headers=self._auth_headers,
-        )
+        resp = await self._post(client, self._session_url, init_req)
         resp.raise_for_status()
         result = resp.json()
 
         # Send initialized notification
         notif = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-        await client.post(self._session_url, json=notif, headers=self._auth_headers)
+        await self._post(client, self._session_url, notif)
 
         self._initialized = True
         return result.get("result", {})
@@ -159,18 +165,14 @@ class McpClient:
             "capabilities": {},
             "clientInfo": {"name": "AgentForge", "version": "1.0.0"},
         })
-        resp = await client.post(
-            self._session_url,
-            json=init_req,
-            headers={**self._auth_headers, "Content-Type": "application/json"},
-        )
+        resp = await self._post(client, self._session_url, init_req)
         resp.raise_for_status()
 
         result = self._parse_response(resp)
 
         # Send initialized notification
         notif = {"jsonrpc": "2.0", "method": "notifications/initialized"}
-        await client.post(self._session_url, json=notif, headers=self._auth_headers)
+        await self._post(client, self._session_url, notif)
 
         self._initialized = True
         return result.get("result", {})
@@ -182,11 +184,7 @@ class McpClient:
 
         req = _jsonrpc_request("tools/list")
         client = self._get_http()
-        resp = await client.post(
-            self._session_url,  # type: ignore[arg-type]
-            json=req,
-            headers={**self._auth_headers, "Content-Type": "application/json"},
-        )
+        resp = await self._post(client, self._session_url, req)  # type: ignore[arg-type]
         resp.raise_for_status()
 
         result = self._parse_response(resp)
@@ -202,11 +200,7 @@ class McpClient:
             "arguments": arguments,
         })
         client = self._get_http()
-        resp = await client.post(
-            self._session_url,  # type: ignore[arg-type]
-            json=req,
-            headers={**self._auth_headers, "Content-Type": "application/json"},
-        )
+        resp = await self._post(client, self._session_url, req)  # type: ignore[arg-type]
         resp.raise_for_status()
 
         result = self._parse_response(resp)

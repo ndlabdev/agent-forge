@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from app.tools._ssrf import check_ssrf
+from app.tools._ssrf import resolve_pinned
 from app.tools.base import Tool
 
 _MAX_CONTENT_SIZE = 5 * 1024 * 1024  # 5MB
@@ -84,8 +84,10 @@ class S3UploadTool(Tool):
                 "(AWS S3, Cloudflare R2, GCS, DigitalOcean Spaces, Azure Blob)"
             )
 
-        # SSRF check — validate resolved IP is not internal
-        await check_ssrf(presigned_url)
+        # SSRF check + pin the connection to the validated IP (defeats DNS
+        # rebinding); Host/SNI stay on the hostname so the presigned signature
+        # and TLS still validate.
+        pinned_url, host_header, extensions = await resolve_pinned(presigned_url)
 
         # Check content size
         content_bytes = content.encode("utf-8")
@@ -97,9 +99,10 @@ class S3UploadTool(Tool):
 
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
             resp = await client.put(
-                presigned_url,
+                pinned_url,
                 content=content_bytes,
-                headers={"Content-Type": content_type},
+                headers={"Content-Type": content_type, "Host": host_header},
+                extensions=extensions,
             )
 
         if resp.status_code in (200, 201, 204):
