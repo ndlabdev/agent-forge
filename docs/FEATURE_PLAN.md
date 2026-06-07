@@ -232,27 +232,12 @@ Granular permissions beyond owner/member.
 
 ---
 
-#### C2. SSO / SAML (Enterprise Auth)
-> Priority: **MEDIUM** | Effort: 2 weeks
+#### C2. ~~SSO / SAML (Enterprise Auth)~~ — ❌ REMOVED FROM PLAN (2026-06-07)
 
-Enterprise single sign-on.
-
-**Backend:**
-- [ ] `SSOConfig` model — `id, org_id, provider (saml/oidc), metadata_url, entity_id, certificate, enabled`
-- [ ] SAML 2.0 SP implementation (python3-saml)
-- [ ] OIDC provider support (generic, Okta, Azure AD)
-- [ ] `GET /orgs/sso` — get SSO config
-- [ ] `PUT /orgs/sso` — configure SSO
-- [ ] `GET /auth/sso/{org_slug}` — initiate SSO login
-- [ ] `POST /auth/sso/callback` — handle SSO callback
-- [ ] Auto-provision users on first SSO login
-- [ ] Enforce SSO-only login for org members (optional)
-- [ ] IP allowlisting per org
-
-**Frontend:**
-- [ ] SSO configuration page in org settings
-- [ ] SSO login button on login page (org slug based)
-- [ ] IP allowlist management UI
+Descoped. Sales-driven feature with the highest security risk (XML signature /
+replay / auto-provision; must use a vetted library, can't be fully tested without
+a real IdP). Revisit only when an enterprise customer requires SSO as a purchase
+condition — and do OIDC first (reuses the existing OAuth/JWT stack), SAML later.
 
 ---
 
@@ -349,7 +334,7 @@ Deep execution tracing for debugging.
 | B2. Batch Run | B | MEDIUM | **Done** | Sprint 3 | Full CRUD, Celery task, UTable, file upload, export JSON |
 | B3. Human-in-the-Loop | B | MEDIUM | **Done** | Sprint 3 | Approval workflow + inline UI + re-run + Redis pub/sub |
 | C1. RBAC | C | MEDIUM | **Done** | Sprint 4 | 4 roles, 11 permissions, hierarchy, role dropdown in member list |
-| C2. SSO/SAML | C | MEDIUM | Not started | Sprint 5 | Enterprise requirement |
+| ~~C2. SSO/SAML~~ | C | — | **Removed** | — | Descoped — revisit only on enterprise demand |
 | C3. Debug Mode | C | MEDIUM | **Done** | Sprint 5 | Debug toggle, per-step trace, system prompt + raw response viewer |
 | D1. Export | D | LOW | **Done** | Backlog | CSV export (3 reports, injection-safe) + scheduled weekly/monthly email reports; PDF deferred |
 | D2. Prompt Library | D | LOW | **Done** | Backlog | Templates + versions, render service, marketplace, agent link tab |
