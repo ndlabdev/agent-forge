@@ -49,6 +49,28 @@ PLAN_CONFIG: dict[str, dict] = {
     "business": {"tier": "business", "monthly_credits": 4000},
 }
 
+# Stripe subscription statuses that still grant the paid tier. "past_due" is
+# kept entitled deliberately: it's Stripe's dunning/grace window while the card
+# is being retried. Once Stripe gives up the subscription moves to "unpaid" /
+# "canceled" (or fails to start: "incomplete"/"incomplete_expired"), and the
+# tier drops to free. Entitlement is enforced via the stored `tier`, which these
+# webhook handlers keep accurate — so admin-comped accounts (tier set with no
+# subscription) are unaffected.
+_ENTITLED_SUB_STATUSES = frozenset({"active", "trialing", "past_due"})
+
+
+def _entitled_tier(plan: str | None, status: str | None) -> str | None:
+    """Resolve the tier a subscription should grant given its Stripe status.
+
+    Returns "free" if the status is not entitled (lapsed/incomplete); the plan's
+    tier if entitled and the plan is known; or None if entitled but the plan
+    can't be determined (caller should leave the current tier untouched)."""
+    if status not in _ENTITLED_SUB_STATUSES:
+        return "free"
+    if plan:
+        return PLAN_CONFIG[plan]["tier"]
+    return None
+
 
 def _get_price_id(plan: str) -> str:
     if plan == "pro":
@@ -668,16 +690,20 @@ async def _handle_subscription_created(subscription: dict, db: AsyncSession) -> 
         logger.warning("Unknown price_id %s in subscription %s", price_id, subscription["id"])
         return
 
-    config = PLAN_CONFIG[plan]
+    status_str = subscription["status"]
+    # Only grant the paid tier once the subscription is actually entitled — an
+    # "incomplete" subscription (first payment not yet succeeded) must not unlock
+    # paid features until it becomes active.
+    target_tier = _entitled_tier(plan, status_str) or "free"
 
     # Check org first, then user
     org = await _find_org_by_customer_id(customer_id, db)
     if org:
-        org.tier = config["tier"]
+        org.tier = target_tier
         org.stripe_subscription_id = subscription["id"]
-        org.subscription_status = subscription["status"]
+        org.subscription_status = status_str
         await db.commit()
-        logger.info("Org subscription created for org %s: plan=%s", org.id, plan)
+        logger.info("Org subscription created for org %s: plan=%s tier=%s status=%s", org.id, plan, target_tier, status_str)
         return
 
     user = await _find_user_by_customer_id(customer_id, db)
@@ -685,11 +711,11 @@ async def _handle_subscription_created(subscription: dict, db: AsyncSession) -> 
         logger.warning("No user/org found for Stripe customer %s", customer_id)
         return
 
-    user.tier = config["tier"]
+    user.tier = target_tier
     user.stripe_subscription_id = subscription["id"]
-    user.subscription_status = subscription["status"]
+    user.subscription_status = status_str
     await db.commit()
-    logger.info("Subscription created for user %s: plan=%s, status=%s", user.id, plan, subscription["status"])
+    logger.info("Subscription created for user %s: plan=%s tier=%s status=%s", user.id, plan, target_tier, status_str)
 
 
 async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> None:
@@ -701,18 +727,22 @@ async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> 
     price_id = subscription["items"]["data"][0]["price"]["id"] if subscription.get("items", {}).get("data") else None
     plan = _plan_from_price_id(price_id) if price_id else None
 
+    status_str = subscription["status"]
+    # Resolve the tier from (plan, status): handles upgrade, downgrade, AND a
+    # lapse to free when the subscription becomes unpaid/canceled/incomplete.
+    # None means "entitled but plan unknown" → leave the current tier as-is.
+    target_tier = _entitled_tier(plan, status_str)
+
     # Check org first
     org = await _find_org_by_customer_id(customer_id, db)
     if org:
-        org.subscription_status = subscription["status"]
+        org.subscription_status = status_str
         org.stripe_subscription_id = subscription["id"]
-        if plan:
-            config = PLAN_CONFIG[plan]
-            if org.tier != config["tier"]:
-                logger.info("Org %s plan changed: %s → %s", org.id, org.tier, config["tier"])
-                org.tier = config["tier"]
+        if target_tier is not None and org.tier != target_tier:
+            logger.info("Org %s tier changed: %s → %s (status=%s)", org.id, org.tier, target_tier, status_str)
+            org.tier = target_tier
         await db.commit()
-        logger.info("Org subscription updated for org %s: status=%s", org.id, subscription["status"])
+        logger.info("Org subscription updated for org %s: status=%s tier=%s", org.id, status_str, org.tier)
         return
 
     user = await _find_user_by_customer_id(customer_id, db)
@@ -720,17 +750,14 @@ async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> 
         logger.warning("No user/org found for Stripe customer %s", customer_id)
         return
 
-    user.subscription_status = subscription["status"]
+    user.subscription_status = status_str
     user.stripe_subscription_id = subscription["id"]
-
-    if plan:
-        config = PLAN_CONFIG[plan]
-        if user.tier != config["tier"]:
-            logger.info("User %s plan changed: %s → %s", user.id, user.tier, config["tier"])
-            user.tier = config["tier"]
+    if target_tier is not None and user.tier != target_tier:
+        logger.info("User %s tier changed: %s → %s (status=%s)", user.id, user.tier, target_tier, status_str)
+        user.tier = target_tier
 
     await db.commit()
-    logger.info("Subscription updated for user %s: status=%s", user.id, subscription["status"])
+    logger.info("Subscription updated for user %s: status=%s tier=%s", user.id, status_str, user.tier)
 
 
 async def _handle_subscription_deleted(subscription: dict, db: AsyncSession) -> None:
