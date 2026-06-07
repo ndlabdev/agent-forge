@@ -3,7 +3,6 @@ import io
 from typing import Any
 from urllib.parse import urlparse
 
-from app.tools._ssrf import check_ssrf
 from app.tools.base import Tool
 
 _ALLOWED_SCHEMES = {"http", "https"}
@@ -36,18 +35,19 @@ class PdfReadTool(Tool):
         pages: str | None = None,
         **kwargs: Any,
     ) -> str:
-        from app.tools._ssrf import safe_async_client
+        from app.tools._ssrf import resolve_pinned, safe_async_client
 
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             return f"Error: URL scheme '{parsed.scheme}' not allowed. Use http or https."
-        # SSRF check (also runs `normalize_url` internally? — explicit here)
-        await check_ssrf(url)
+        # SSRF check + pin the connection to the validated IP (defeats DNS
+        # rebinding); redirects are disabled by safe_async_client.
+        pinned_url, host_header, extensions = await resolve_pinned(url)
 
         # Download PDF. `safe_async_client` disables redirects so SSRF can't
         # bounce us to an internal address mid-fetch.
         async with safe_async_client(timeout=_REQUEST_TIMEOUT) as client:
-            async with client.stream("GET", url) as resp:
+            async with client.stream("GET", pinned_url, headers={"Host": host_header}, extensions=extensions) as resp:
                 # Reject redirects + non-200 explicitly (no silent follow).
                 if resp.status_code != 200:
                     return f"Error: failed to download PDF — HTTP {resp.status_code}"

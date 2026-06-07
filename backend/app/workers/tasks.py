@@ -118,6 +118,13 @@ def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Await
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 3},
+    # An approval-enabled (or collaboration) run blocks inline waiting for human
+    # input / child runs, so it needs more than the global 600s/660s. The engine
+    # caps its own deadline (TIMEOUT_SECONDS + MAX_EXTRA_TIMEOUT_SECONDS = 3000s)
+    # below these limits so it always finalizes itself instead of being SIGKILLed
+    # and re-queued. Stays under the stuck-run reaper threshold (3900s).
+    soft_time_limit=3300,
+    time_limit=3540,
 )
 def run_agent_task(self, run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
@@ -1306,6 +1313,31 @@ async def _process_due_schedules() -> None:
                 if not await _can_schedule_run(db, schedule, sched_user, schedule_agent):
                     continue
 
+                # Compute next run time
+                tz = zoneinfo.ZoneInfo(schedule.timezone)
+                cron = croniter(schedule.cron_expression, datetime.now(tz))
+                next_run = cron.get_next(datetime).astimezone(timezone.utc)
+
+                # Atomic claim: advance the schedule only if it is still due. The
+                # per-row commit below drops the SELECT ... FOR UPDATE lock on the
+                # remaining rows, so if the 120s Redis lock expires mid-batch a
+                # second worker could re-select them. The `next_run_at <= now`
+                # guard makes exactly one worker win the claim — the loser's
+                # UPDATE matches no row and we skip, so no double-fire / charge.
+                claim = await db.execute(
+                    update(AgentSchedule)
+                    .where(AgentSchedule.id == schedule.id, AgentSchedule.next_run_at <= now)
+                    .values(
+                        next_run_at=next_run,
+                        last_run_at=now,
+                        total_runs=AgentSchedule.total_runs + 1,
+                    )
+                    .returning(AgentSchedule.id)
+                )
+                if claim.fetchone() is None:
+                    await db.commit()  # release; another worker already claimed it
+                    continue
+
                 # Create a run for this schedule
                 run = Run(
                     agent_id=schedule.agent_id,
@@ -1315,21 +1347,6 @@ async def _process_due_schedules() -> None:
                     schedule_id=schedule.id,
                 )
                 db.add(run)
-
-                # Compute next run time
-                tz = zoneinfo.ZoneInfo(schedule.timezone)
-                cron = croniter(schedule.cron_expression, datetime.now(tz))
-                next_run = cron.get_next(datetime).astimezone(timezone.utc)
-
-                await db.execute(
-                    update(AgentSchedule)
-                    .where(AgentSchedule.id == schedule.id)
-                    .values(
-                        next_run_at=next_run,
-                        last_run_at=now,
-                        total_runs=AgentSchedule.total_runs + 1,
-                    )
-                )
 
                 await db.commit()
                 await db.refresh(run)
@@ -2405,8 +2422,10 @@ async def _poll_fine_tune_jobs() -> None:
             async def _fetch_one(job: FineTuneJob, encrypted_key: str) -> tuple[str, object]:
                 try:
                     api_key = decrypt_api_key(encrypted_key)
-                    client = openai.AsyncOpenAI(api_key=api_key)
-                    ft_job = await client.fine_tuning.jobs.retrieve(job.openai_job_id)
+                    # `async with` so the underlying httpx client (and its socket
+                    # pool) is closed — otherwise up to 100 clients leak per poll.
+                    async with openai.AsyncOpenAI(api_key=api_key) as client:
+                        ft_job = await client.fine_tuning.jobs.retrieve(job.openai_job_id)
                     return (job.id, ft_job)
                 except openai.APIError as exc:
                     logger.warning("fine_tune_poll_error job=%s status=%s", job.id, getattr(exc, "status_code", "unknown"))
@@ -2609,6 +2628,14 @@ async def _run_ab_test(test_id: str) -> None:
             pass
 
         for ab_run in ab_runs:
+            # Resume-safe: a prior attempt (Celery retry after a transient error)
+            # may have already executed this run. Each retry mints a fresh run_id,
+            # so the credit_transactions.reference_id UNIQUE guard does NOT dedupe
+            # — without this skip the completed run would be re-executed and the
+            # user re-charged. A processed placeholder has a non-null status.
+            if ab_run.status is not None:
+                completed += 1
+                continue
             # Check if test was cancelled (every N runs to avoid N+1 queries)
             if completed % _cancel_check_interval == 0:
                 await db.refresh(test)
@@ -2673,14 +2700,22 @@ async def _run_ab_test(test_id: str) -> None:
 
             ab_run.run_id = run_id
 
+            # Pre-bind everything the except/finally blocks touch, so a failure in
+            # model/provider resolution below can't raise a NameError out of the
+            # handler and leave the whole ABTest stuck RUNNING.
+            credit_cost = 0
+            variant_api_key = None
+            ab_credit_txn = None
+            start_ms = _now_ms()
+            original_prompt = agent.system_prompt
+            original_model = agent.model_preference
+
             # Execute the run inline (not via Celery — we need sequential)
             try:
-                # Build a temporary agent-like config with variant overrides
-                original_prompt = agent.system_prompt
+                # Apply variant overrides onto the shared agent object
+                # (restored in `finally`).
                 if variant.system_prompt is not None:
                     agent.system_prompt = variant.system_prompt
-
-                original_model = agent.model_preference
                 if variant.model:
                     agent.model_preference = variant.model
 
@@ -3032,6 +3067,11 @@ async def _run_eval(eval_run_id: str) -> None:
 
             cr = EvalCaseResult(eval_run_id=eval_run_id, case_index=idx, input=input_text, run_id=run_id)
             credit_txn = None
+            # Pre-bind vars the except blocks reference, so a model/provider
+            # resolution failure below can't raise a NameError out of the handler
+            # and leave the EvalRun stuck RUNNING.
+            credit_cost = 0
+            case_api_key = None
             start_ms = _now_ms()
             try:
                 model = select_model(effective_tier, agent.model_preference, input_text, db_models=db_models)

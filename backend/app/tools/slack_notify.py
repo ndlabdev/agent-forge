@@ -3,7 +3,7 @@ from typing import Any
 
 import httpx
 
-from app.tools._ssrf import check_ssrf
+from app.tools._ssrf import resolve_pinned
 from app.tools.base import Tool
 
 _SLACK_WEBHOOK_RE = re.compile(r"^https://hooks\.slack\.com/services/[A-Za-z0-9/]+$")
@@ -55,8 +55,9 @@ class SlackNotifyTool(Tool):
         if not message or not message.strip():
             return "Error: Message cannot be empty"
 
-        # SSRF check for defense-in-depth
-        await check_ssrf(webhook_url)
+        # SSRF check + pin the connection to the validated IP (defeats DNS
+        # rebinding) for defense-in-depth.
+        pinned_url, host_header, extensions = await resolve_pinned(webhook_url)
 
         message = message[:_MAX_MESSAGE_LEN]
         payload: dict[str, Any] = {"text": message}
@@ -64,7 +65,7 @@ class SlackNotifyTool(Tool):
             payload["username"] = username[:80]
 
         async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT, follow_redirects=False) as client:
-            resp = await client.post(webhook_url, json=payload)
+            resp = await client.post(pinned_url, json=payload, headers={"Host": host_header}, extensions=extensions)
 
         if resp.status_code == 200 and resp.text == "ok":
             return "Sent."
