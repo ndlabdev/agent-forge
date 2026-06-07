@@ -1239,6 +1239,79 @@ async def _process_due_schedules() -> None:
 
 
 @celery_app.task(
+    name="reap_orphan_collaboration_runs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def reap_orphan_collaboration_runs_task() -> None:
+    """Reclaim agent-to-agent delegation child runs left active by a dead parent.
+
+    Children (root_run_id set) are approval-free and engine-bounded, so any that
+    are still PENDING/RUNNING long past the Celery hard limit are orphans — their
+    parent task crashed mid-delegation. We mark them ERROR and refund any reserved
+    credits. Scoped to children only, so approval runs (top-level, can wait hours)
+    are never touched."""
+    asyncio.run(_reap_orphan_collaboration_runs())
+
+
+async def _reap_orphan_collaboration_runs() -> None:
+    from app.core.collaboration import ORPHAN_CHILD_REAP_AFTER_SECONDS
+
+    # Distributed lock — only one worker reaps at a time.
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:reap_orphan_collaboration_runs", "1", nx=True, ex=120):
+        logger.debug("Skipping reap_orphan_collaboration_runs — another instance holds the lock")
+        return
+
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=ORPHAN_CHILD_REAP_AFTER_SECONDS)
+    async with _get_session_factory()() as db:
+        orphans = (
+            await db.execute(
+                select(Run)
+                .where(
+                    Run.root_run_id.isnot(None),       # delegation child only
+                    Run.status.in_(RunStatus.ACTIVE),  # pending or running
+                    Run.created_at < cutoff,
+                )
+                .limit(200)
+            )
+        ).scalars().all()
+
+        if not orphans:
+            return
+
+        for child in orphans:
+            # Refund a reservation if one was made (BYOK children have none).
+            txn = (
+                await db.execute(
+                    select(CreditTransaction).where(
+                        CreditTransaction.run_id == child.id,
+                        CreditTransaction.type == "reservation",
+                    )
+                )
+            ).scalar_one_or_none()
+            if txn:
+                user = (
+                    await db.execute(select(User).where(User.id == child.user_id))
+                ).scalar_one_or_none()
+                org = None
+                if txn.org_id:
+                    org = (
+                        await db.execute(select(Organization).where(Organization.id == txn.org_id))
+                    ).scalar_one_or_none()
+                if user:
+                    await _release_credits(db, txn, user, org, abs(int(txn.amount)), child.id)
+
+            child.status = RunStatus.ERROR
+            child.error_message = "Sub-agent run orphaned (parent ended); reclaimed by reaper"
+            child.completed_at = datetime.now(timezone.utc)
+
+        await db.commit()
+        logger.warning("reaped_orphan_collaboration_runs count=%d", len(orphans))
+
+
+@celery_app.task(
     name="cleanup_orphan_uploads",
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,

@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining } from '~/types/run'
+import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -60,6 +60,20 @@ export function useRunQuery(id: MaybeRefOrGetter<string>) {
 
       return 2000
     }
+  })
+}
+
+export function useRunTreeQuery(
+  id: MaybeRefOrGetter<string>,
+  live?: MaybeRefOrGetter<boolean>
+) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.runs.detail(toValue(id)), 'tree']),
+    queryFn: () => api<ApiResponse<RunTree>>(`/runs/${toValue(id)}/tree`),
+    // While the run is live, poll so the tree fills in as children complete.
+    refetchInterval: () => (toValue(live) ? 3000 : false)
   })
 }
 

@@ -60,6 +60,7 @@ export interface RunOut {
   attachments: RunAttachment[] | null
   rating: number | null
   workflow_run_id: string | null
+  is_tree_node?: boolean
   created_at: string
   completed_at: string | null
 }
@@ -69,6 +70,27 @@ export interface RunFilters {
   agent?: string
   model?: string
   datePreset?: string
+}
+
+export interface RunTreeNode {
+  id: string
+  agent_id: string
+  agent_name: string | null
+  parent_run_id: string | null
+  depth: number
+  status: RunStatus
+  total_cost: number
+  credits_used: number
+  total_tokens: number
+  created_at: string | null
+}
+
+export interface RunTree {
+  root_run_id: string
+  node_count: number
+  total_credits: number
+  total_cost: number
+  nodes: RunTreeNode[]
 }
 
 export interface SandboxRunOut {

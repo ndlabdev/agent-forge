@@ -68,9 +68,16 @@
 
 ---
 
-## 2. Agent-to-Agent Collaboration  (P1 · 🔴) — *tính năng "moat"*
+## 2. Agent-to-Agent Collaboration  (P1 · 🔴) — *tính năng "moat"* — ✅ **DONE (L1–L2)**
 
-**Hiện trạng:** Run **chưa có** `parent_run_id` (chỉ có `workflow_run_id`). Engine chạy 1 agent/loop. Cần mở rộng có kiểm soát để tránh đệ quy vô hạn / nổ chi phí.
+**Đã triển khai** (chi tiết: `docs/AGENT_COLLABORATION_DESIGN.md`). Migration đã chạy; 68 test + 4 DB smoke pass.
+- ✅ L0: run tree (`parent_run_id`/`root_run_id`/`depth` + index), `collaboration_config`, schema + validation, constants.
+- ✅ L1: tool `delegate_to_agent` (hidden, roster động), engine wiring, timeout, UI config — chạy **tuần tự** (delegation đồng bộ).
+- ✅ L2: streaming child events, `GET /runs/{id}/tree`, viz cây live, budget guard ($10 + count + 570s).
+- ✅ Reliability: orphan-child reaper (refund credit + đóng run kẹt).
+- ⏳ L3 (defer): parallel/debate/shared-context (cần orchestrator task riêng), org-collaboration, fail-fast option.
+
+**Hiện trạng ban đầu:** Run **chưa có** `parent_run_id` (chỉ có `workflow_run_id`). Engine chạy 1 agent/loop. Cần mở rộng có kiểm soát để tránh đệ quy vô hạn / nổ chi phí.
 
 ### L0 — Nền móng (run tree)
 - [ ] Migration: thêm `parent_run_id` (FK self, `SET NULL`) + `depth` (SmallInt) vào `runs` + index.

@@ -38,6 +38,9 @@ class Run(Base):
         Index("idx_runs_model_used", "model_used"),
         Index("idx_runs_completed_at", "user_id", "completed_at", postgresql_where=text("completed_at IS NOT NULL")),
         Index("idx_runs_agent_rated", "agent_id", "user_id", "created_at", postgresql_where="rating IS NOT NULL"),
+        # Agent-to-agent delegation tree (partial — top-level runs have NULL parent/root)
+        Index("idx_runs_parent", "parent_run_id", postgresql_where="parent_run_id IS NOT NULL"),
+        Index("idx_runs_root", "root_run_id", "created_at", postgresql_where="root_run_id IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -58,6 +61,11 @@ class Run(Base):
     completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
     schedule_id: Mapped[str | None] = mapped_column(String, ForeignKey("agent_schedules.id", ondelete="SET NULL"), nullable=True)
     workflow_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("workflow_runs.id", ondelete="SET NULL"), nullable=True)
+    # Agent-to-agent delegation tree. Top-level runs: parent/root NULL, depth 0.
+    # A child sets parent_run_id=<caller>, root_run_id=<caller's root or caller>, depth=caller.depth+1.
+    parent_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    root_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
+    depth: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0", nullable=False)
     debug_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)

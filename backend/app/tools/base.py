@@ -19,6 +19,10 @@ class Tool(ABC):
     description: str
     input_schema: dict
 
+    # Per-tool wall-clock budget. Most tools use the default; a tool that wraps a
+    # heavier operation (e.g. delegating to a full agent run) overrides this.
+    timeout_seconds: int = TOOL_TIMEOUT_SECONDS
+
     # Run context — set by engine before execution
     _run_id: str | None = None
     _user_id: str | None = None
@@ -30,7 +34,7 @@ class Tool(ABC):
     async def execute(self, **kwargs: Any) -> ToolResult:
         """Run tool with timeout + output size limit. Never raises."""
         try:
-            raw = await asyncio.wait_for(self._run(**kwargs), timeout=TOOL_TIMEOUT_SECONDS)
+            raw = await asyncio.wait_for(self._run(**kwargs), timeout=self.timeout_seconds)
 
             # Tools may return a full ToolResult (with metadata) or a plain string
             if isinstance(raw, ToolResult):
@@ -46,7 +50,7 @@ class Tool(ABC):
 
         except TimeoutError:
             return ToolResult(
-                content=f"Tool '{self.name}' timed out after {TOOL_TIMEOUT_SECONDS}s",
+                content=f"Tool '{self.name}' timed out after {self.timeout_seconds}s",
                 is_error=True,
             )
         except Exception as exc:

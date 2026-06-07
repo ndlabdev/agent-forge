@@ -255,6 +255,7 @@ const agentStats = computed(() =>
                     />
                     <AgentPromptLink :agent-id="agentId" />
                     <AgentApprovalConfig :agent-id="agentId" />
+                    <AgentCollaborationConfig :agent-id="agentId" />
                   </div>
                 </KeepAlive>
 

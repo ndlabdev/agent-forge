@@ -150,6 +150,12 @@ const exportItems = [
           :steps="run.steps"
         />
 
+        <RunDelegationTree
+          v-if="run.is_tree_node"
+          :run-id="runId"
+          :live="isActiveRun"
+        />
+
         <RunGeneratedFiles
           v-if="generatedFiles.length"
           :run-id="runId"
