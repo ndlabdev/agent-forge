@@ -189,3 +189,64 @@ async def test_invoice_unknown_customer_no_grant(db):
     await billing._handle_invoice_paid(_invoice("in_5", "cus_missing"), db)
     rows = (await db.execute(select(CreditTransaction).where(CreditTransaction.reference_id == "in_5"))).scalars().all()
     assert rows == []
+
+
+# ── Subscription status → tier ────────────────────────────────
+
+
+def _sub(sub_id, customer, status, *, price=PRO_PRICE):
+    return {
+        "id": sub_id,
+        "customer": customer,
+        "status": status,
+        "items": {"data": [{"price": {"id": price}}]},
+    }
+
+
+@pytest.mark.asyncio
+async def test_sub_created_incomplete_does_not_grant_tier(db):
+    user = await _mk_user(db, tier="free", customer="cus_s1")
+    await billing._handle_subscription_created(_sub("sub_1", "cus_s1", "incomplete"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "free"
+
+
+@pytest.mark.asyncio
+async def test_sub_created_active_grants_tier(db):
+    user = await _mk_user(db, tier="free", customer="cus_s2")
+    await billing._handle_subscription_created(_sub("sub_2", "cus_s2", "active"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "pro"
+
+
+@pytest.mark.asyncio
+async def test_sub_trialing_is_entitled(db):
+    user = await _mk_user(db, tier="free", customer="cus_s3")
+    await billing._handle_subscription_created(_sub("sub_3", "cus_s3", "trialing"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "pro"
+
+
+@pytest.mark.asyncio
+async def test_sub_past_due_keeps_tier_grace(db):
+    user = await _mk_user(db, tier="pro", customer="cus_s4")
+    await billing._handle_subscription_updated(_sub("sub_4", "cus_s4", "past_due"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "pro"
+
+
+@pytest.mark.asyncio
+async def test_sub_unpaid_downgrades_to_free(db):
+    user = await _mk_user(db, tier="business", customer="cus_s5")
+    await billing._handle_subscription_updated(_sub("sub_5", "cus_s5", "unpaid", price=BUSINESS_PRICE), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "free"
+
+
+@pytest.mark.asyncio
+async def test_sub_canceled_downgrades_to_free(db):
+    user = await _mk_user(db, tier="pro", customer="cus_s6")
+    await billing._handle_subscription_updated(_sub("sub_6", "cus_s6", "canceled"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "free"
+
+
+@pytest.mark.asyncio
+async def test_sub_upgrade_pro_to_business(db):
+    user = await _mk_user(db, tier="pro", customer="cus_s7")
+    await billing._handle_subscription_updated(_sub("sub_7", "cus_s7", "active", price=BUSINESS_PRICE), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "business"

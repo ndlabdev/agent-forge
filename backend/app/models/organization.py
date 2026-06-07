@@ -18,7 +18,7 @@ class Organization(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     slug: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
     credits: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    tier: Mapped[str] = mapped_column(String(20), default="business", server_default="'business'")
+    tier: Mapped[str] = mapped_column(String(20), default="free", server_default="'free'")
     owner_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     stripe_customer_id: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(255), nullable=True)

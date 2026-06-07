@@ -59,7 +59,11 @@ async def create_org(
         name=body.name,
         slug=body.slug,
         owner_id=current_user.id,
-        tier="business",
+        # New orgs start free; the org subscription webhook promotes the tier
+        # once a Business/Pro plan is actually paid for. Defaulting to "business"
+        # handed out paid-tier compute (model routing, 100x concurrency, higher
+        # multimodal limits) to anyone who created an org — esp. via BYOK.
+        tier="free",
     )
     db.add(org)
     await db.flush()
