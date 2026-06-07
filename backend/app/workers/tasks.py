@@ -18,6 +18,7 @@ from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.providers.errors import classify_llm_error, sanitize_error
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
+from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.credit_transaction import CreditTransaction
 from app.models.agent_webhook import AgentWebhook
 from app.models.notification import Notification
@@ -830,6 +831,11 @@ async def _send_webhook_callback(
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 3},
+    # A workflow runs its steps' child runs sequentially inline, so a multi-step
+    # workflow needs more than the default 600s/660s. Idempotency guard prevents
+    # re-execution of a terminal run on retry.
+    soft_time_limit=2400,
+    time_limit=2700,
 )
 def run_workflow_task(self, workflow_run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
@@ -974,9 +980,23 @@ async def _execute_workflow_body(
         pointer = 0
         executions = 0
         MAX_EXECUTIONS = 50
+        # Stop before the Celery hard limit (2700s) so a long workflow finalizes
+        # gracefully instead of being force-killed and left stuck RUNNING.
+        _WORKFLOW_WALL_BUDGET_MS = 2_100_000  # 35 min
         last_executed_step_num = steps[0]["step_number"] if steps else 0
 
         while pointer < len(steps) and executions < MAX_EXECUTIONS:
+            if _now_ms() - start_ms > _WORKFLOW_WALL_BUDGET_MS:
+                wf_run.status = RunStatus.TIMEOUT
+                wf_run.error_message = "Workflow exceeded its time budget"
+                wf_run.total_credits_used = total_credits
+                wf_run.total_cost = total_cost
+                wf_run.duration_ms = _now_ms() - start_ms
+                wf_run.completed_at = datetime.now(timezone.utc)
+                await db.commit()
+                await _publish(redis_conn, channel, "done", {"status": "timeout", "result": wf_run.error_message})
+                return
+
             step_def = steps[pointer]
             step_num = step_def["step_number"]
             step_type = step_def.get("step_type", "agent")
@@ -1329,39 +1349,43 @@ async def _process_due_schedules() -> None:
 # ── Upload cleanup (safety net) ───────────────────────────
 
 
+# Past the longest legitimate run: the eval batch (55-min hard limit) is the max;
+# every other task type is killed by Celery far sooner. So any run still active
+# beyond this is orphaned (its worker died) and safe to reclaim — regardless of
+# type (normal, approval, eval/A-B/workflow/delegation child).
+_STUCK_RUN_REAP_AFTER_SECONDS = 3900  # 65 min
+# Grace after a pending approval's own timeout for the worker to resume and
+# finalize the run before the reaper treats it as orphaned.
+_APPROVAL_RESUME_GRACE_SECONDS = 900  # 15 min
+
+
 @celery_app.task(
-    name="reap_orphan_collaboration_runs",
+    name="reap_stuck_runs",
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 3},
 )
-def reap_orphan_collaboration_runs_task() -> None:
-    """Reclaim agent-to-agent delegation child runs left active by a dead parent.
-
-    Children (root_run_id set) are approval-free and engine-bounded, so any that
-    are still PENDING/RUNNING long past the Celery hard limit are orphans — their
-    parent task crashed mid-delegation. We mark them ERROR and refund any reserved
-    credits. Scoped to children only, so approval runs (top-level, can wait hours)
-    are never touched."""
-    asyncio.run(_reap_orphan_collaboration_runs())
+def reap_stuck_runs_task() -> None:
+    """Reclaim any run left PENDING/RUNNING by a dead worker (normal / approval /
+    eval / A-B / workflow / delegation child). Marks them TIMEOUT and refunds any
+    reserved credits. The threshold exceeds the longest legitimate run, so a live
+    run is never touched."""
+    asyncio.run(_reap_stuck_runs())
 
 
-async def _reap_orphan_collaboration_runs() -> None:
-    from app.core.collaboration import ORPHAN_CHILD_REAP_AFTER_SECONDS
-
+async def _reap_stuck_runs() -> None:
     # Distributed lock — only one worker reaps at a time.
     redis_conn = await _get_redis()
-    if not await redis_conn.set("lock:reap_orphan_collaboration_runs", "1", nx=True, ex=120):
-        logger.debug("Skipping reap_orphan_collaboration_runs — another instance holds the lock")
+    if not await redis_conn.set("lock:reap_stuck_runs", "1", nx=True, ex=120):
+        logger.debug("Skipping reap_stuck_runs — another instance holds the lock")
         return
 
-    cutoff = datetime.now(timezone.utc) - timedelta(seconds=ORPHAN_CHILD_REAP_AFTER_SECONDS)
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=_STUCK_RUN_REAP_AFTER_SECONDS)
     async with _get_session_factory()() as db:
         orphans = (
             await db.execute(
                 select(Run)
                 .where(
-                    Run.root_run_id.isnot(None),       # delegation child only
                     Run.status.in_(RunStatus.ACTIVE),  # pending or running
                     Run.created_at < cutoff,
                 )
@@ -1372,19 +1396,49 @@ async def _reap_orphan_collaboration_runs() -> None:
         if not orphans:
             return
 
-        for child in orphans:
-            # Refund a reservation if one was made (BYOK children have none).
+        # Don't reap a run that is legitimately blocked waiting on a human
+        # approval. A run with a still-pending approval whose own timeout — plus
+        # a grace window for the worker to resume and finalize after expiry — has
+        # not elapsed is alive, not orphaned. (Approval runs can extend their
+        # engine deadline well past a normal run; see engine.py extra_timeout.)
+        now = datetime.now(timezone.utc)
+        run_ids = [r.id for r in orphans]
+        live_approval_run_ids: set[str] = set()
+        pending_approvals = (
+            await db.execute(
+                select(
+                    ApprovalRequest.run_id,
+                    ApprovalRequest.created_at,
+                    ApprovalRequest.timeout_seconds,
+                ).where(
+                    ApprovalRequest.run_id.in_(run_ids),
+                    ApprovalRequest.status == ApprovalStatus.PENDING,
+                )
+            )
+        ).all()
+        for ap_run_id, ap_created, ap_timeout in pending_approvals:
+            deadline = ap_created + timedelta(
+                seconds=(ap_timeout or 300) + _APPROVAL_RESUME_GRACE_SECONDS
+            )
+            if deadline > now:
+                live_approval_run_ids.add(ap_run_id)
+        orphans = [r for r in orphans if r.id not in live_approval_run_ids]
+        if not orphans:
+            return
+
+        for run in orphans:
+            # Refund a reservation if one was made (BYOK runs have none).
             txn = (
                 await db.execute(
                     select(CreditTransaction).where(
-                        CreditTransaction.run_id == child.id,
+                        CreditTransaction.run_id == run.id,
                         CreditTransaction.type == "reservation",
                     )
                 )
             ).scalar_one_or_none()
             if txn:
                 user = (
-                    await db.execute(select(User).where(User.id == child.user_id))
+                    await db.execute(select(User).where(User.id == run.user_id))
                 ).scalar_one_or_none()
                 org = None
                 if txn.org_id:
@@ -1392,14 +1446,14 @@ async def _reap_orphan_collaboration_runs() -> None:
                         await db.execute(select(Organization).where(Organization.id == txn.org_id))
                     ).scalar_one_or_none()
                 if user:
-                    await _release_credits(db, txn, user, org, abs(int(txn.amount)), child.id)
+                    await _release_credits(db, txn, user, org, abs(int(txn.amount)), run.id)
 
-            child.status = RunStatus.ERROR
-            child.error_message = "Sub-agent run orphaned (parent ended); reclaimed by reaper"
-            child.completed_at = datetime.now(timezone.utc)
+            run.status = RunStatus.TIMEOUT
+            run.error_message = "Run orphaned (worker ended); reclaimed by the stuck-run reaper"
+            run.completed_at = datetime.now(timezone.utc)
 
         await db.commit()
-        logger.warning("reaped_orphan_collaboration_runs count=%d", len(orphans))
+        logger.warning("reaped_stuck_runs count=%d", len(orphans))
 
 
 @celery_app.task(
@@ -2420,6 +2474,10 @@ async def _poll_fine_tune_jobs() -> None:
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 2},
+    # Runs up to variants×tasks child runs sequentially → needs more than the
+    # default 600s/660s. Idempotency guard prevents re-execution on retry.
+    soft_time_limit=2400,
+    time_limit=2700,
 )
 def run_ab_test_task(self, test_id: str) -> None:
     """Execute all variants × tasks for an A/B test sequentially."""
@@ -2542,6 +2600,10 @@ async def _run_ab_test(test_id: str) -> None:
         MAX_CONSECUTIVE_ERRORS = 3
 
         _cancel_check_interval = 5  # Check for cancellation every N runs
+        # Stop before the Celery hard limit (2700s) so a large test finalizes
+        # gracefully (partial) instead of being force-killed and left stuck.
+        _ab_loop_start = _now_ms()
+        _AB_WALL_BUDGET_MS = 2_100_000  # 35 min
 
         async def noop_emit(event: str, data: dict) -> None:
             pass
@@ -2553,6 +2615,9 @@ async def _run_ab_test(test_id: str) -> None:
             if test.status == ABTestStatus.CANCELLED:
                 logger.info("ab_test_cancelled test=%s after %d runs", test_id, completed)
                 return
+            if _now_ms() - _ab_loop_start > _AB_WALL_BUDGET_MS:
+                logger.warning("ab_test_wall_budget test=%s completed=%d/%d", test_id, completed, len(ab_runs))
+                break
 
             # Abort early if too many consecutive errors (e.g. API key invalid, credits exhausted)
             if consecutive_errors >= MAX_CONSECUTIVE_ERRORS:

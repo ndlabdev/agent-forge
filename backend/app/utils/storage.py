@@ -39,21 +39,22 @@ _ALLOWED_EXTENSIONS = frozenset({
     ".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mpga", ".mp4",
 })
 
-# Leading magic bytes for the image types we accept. Both the upload MIME type
-# and the extension are client-supplied, so a non-image payload can be labelled
-# image/png and slip past the allowlists. We never decode images server-side,
-# but a spoofed image wastes a provider round-trip and weakens validation — so
-# we fingerprint the first bytes as defence-in-depth.
+# Leading magic bytes for the media types we accept. Both the upload MIME type
+# and the extension are client-supplied, so a non-media payload can be labelled
+# image/png (or audio/mpeg) and slip past the allowlists. We never decode media
+# server-side, but a spoofed file wastes a provider round-trip (vision/transcribe)
+# and weakens validation — so we fingerprint the first bytes as defence-in-depth.
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _JPEG_SIGNATURE = b"\xff\xd8\xff"
 
 
-def _verify_image_signature(head: bytes, content_type: str) -> bool:
-    """Return True if *head* matches the declared image *content_type*.
+def _verify_media_signature(head: bytes, content_type: str) -> bool:
+    """Return True if *head* matches the declared image/audio *content_type*.
 
-    Only the image types in the allowlist are fingerprinted; every other type
-    passes through (it is validated by the extension/MIME allowlist instead).
+    Only types in the allowlist are fingerprinted; every other type passes
+    through (it is validated by the extension/MIME allowlist instead).
     """
+    # ── Images ──
     if content_type == "image/png":
         return head.startswith(_PNG_SIGNATURE)
     if content_type == "image/jpeg":
@@ -61,6 +62,23 @@ def _verify_image_signature(head: bytes, content_type: str) -> bool:
     if content_type == "image/webp":
         # RIFF<4-byte little-endian size>WEBP
         return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    # ── Audio ──
+    if content_type in ("audio/mpeg", "audio/mp3"):
+        # ID3v2 tag, or a raw MPEG-audio frame sync (11 set bits: FF Ex/Fx).
+        return head.startswith(b"ID3") or (
+            len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0
+        )
+    if content_type in ("audio/wav", "audio/x-wav"):
+        # RIFF<size>WAVE
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WAVE"
+    if content_type == "audio/ogg":
+        return head.startswith(b"OggS")
+    if content_type == "audio/webm":
+        # EBML header (shared with Matroska)
+        return head.startswith(b"\x1aE\xdf\xa3")
+    if content_type in ("audio/mp4", "audio/x-m4a", "audio/m4a"):
+        # ISO base media: bytes 4..8 are the 'ftyp' box type
+        return len(head) >= 8 and head[4:8] == b"ftyp"
     return True
 
 # ---------------------------------------------------------------------------
@@ -175,10 +193,10 @@ class LocalStorageBackend(StorageBackend):
             async with aiofiles.open(file_path, "wb") as f:
                 while chunk := await file.read(_CHUNK_SIZE):
                     if first_chunk:
-                        if not _verify_image_signature(chunk, content_type):
+                        if not _verify_media_signature(chunk, content_type):
                             raise ValueError(
                                 f"File '{safe_name}' content does not match its declared "
-                                f"image type ({content_type})"
+                                f"type ({content_type})"
                             )
                         first_chunk = False
                     total_size += len(chunk)
@@ -302,10 +320,10 @@ class S3StorageBackend(StorageBackend):
         first_chunk = True
         while chunk := await file.read(_CHUNK_SIZE):
             if first_chunk:
-                if not _verify_image_signature(chunk, content_type):
+                if not _verify_media_signature(chunk, content_type):
                     raise ValueError(
                         f"File '{safe_name}' content does not match its declared "
-                        f"image type ({content_type})"
+                        f"type ({content_type})"
                     )
                 first_chunk = False
             total_size += len(chunk)

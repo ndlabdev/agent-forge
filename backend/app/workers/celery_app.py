@@ -60,8 +60,8 @@ celery_app.conf.update(
             "task": "cleanup_orphan_uploads",
             "schedule": 3600.0,
         },
-        "reap-orphan-collaboration-runs": {
-            "task": "reap_orphan_collaboration_runs",
+        "reap-stuck-runs": {
+            "task": "reap_stuck_runs",
             "schedule": 300.0,
         },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
@@ -101,7 +101,7 @@ celery_app.conf.task_routes = {
     "app.workers.tasks.send_email_digests": {"queue": "notifications"},
     "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
     "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
-    "app.workers.tasks.reap_orphan_collaboration_runs": {"queue": "maintenance"},
+    "app.workers.tasks.reap_stuck_runs": {"queue": "maintenance"},
     "app.workers.tasks.send_reports": {"queue": "notifications"},
     "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
     "app.workers.tasks.poll_fine_tune_jobs": {"queue": "maintenance"},

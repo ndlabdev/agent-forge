@@ -38,9 +38,5 @@ MAX_DELEGATION_RESULT_CHARS = 8_000
 # Backstop on top of MAX_CHILD_RUNS in case sub-agents have high per-run budgets.
 MAX_TREE_COST_USD = 10.0
 
-# A delegation child run (root_run_id set) can't legitimately stay active beyond
-# its engine deadline (≤570s) — and children are approval-free, so they never
-# wait on a human. Any child still active past this generous threshold is an
-# orphan (its parent task died mid-flight); the reaper reclaims it + refunds.
-# Comfortably above the Celery hard time-limit (660s) so live runs are never hit.
-ORPHAN_CHILD_REAP_AFTER_SECONDS = 900
+# Orphaned delegation children are reclaimed by the general stuck-run reaper
+# (workers/tasks.py: _reap_stuck_runs), which covers every run type.

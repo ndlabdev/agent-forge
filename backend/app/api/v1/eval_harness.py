@@ -3,7 +3,7 @@
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
@@ -234,7 +234,13 @@ async def start_eval_run(
             detail={"code": "NO_CASES", "message": "Suite has no cases"},
         )
 
-    # One active eval run per suite at a time.
+    # One active eval run per suite at a time. Serialize concurrent starts on
+    # the same suite with a txn-scoped advisory lock so the check+insert below
+    # is atomic (two parallel POSTs can't both pass the count and double-create).
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+        {"k": f"eval_run:{suite_id}"},
+    )
     active = (
         await db.execute(
             select(func.count()).select_from(EvalRun).where(

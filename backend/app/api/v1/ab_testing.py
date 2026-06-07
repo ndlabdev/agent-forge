@@ -3,7 +3,7 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,6 +69,13 @@ async def create_ab_test(
 
     await get_owned_agent(agent_id, current_user.id, db)
 
+    # Serialize concurrent creates on the same agent with a txn-scoped advisory
+    # lock so the active-count check + insert below is atomic (two parallel
+    # POSTs can't both pass the count and create two active tests).
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
+        {"k": f"ab_test:{agent_id}"},
+    )
     # Check for active A/B tests on this agent
     active_count_result = await db.execute(
         select(func.count()).select_from(ABTest).where(
