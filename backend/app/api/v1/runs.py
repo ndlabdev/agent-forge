@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, and_, or_
+from sqlalchemy import func, select, and_, or_, exists as sa_exists
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
@@ -412,6 +412,73 @@ async def get_run_trace(
             "total_cost": float(run.total_cost),
             "duration_ms": run.duration_ms,
             "steps": trace,
+        },
+    }
+
+
+@runs_router.get("/{run_id}/tree", summary="Get the agent-to-agent delegation tree for a run")
+async def get_run_tree(
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # Locate the run and resolve the tree root (a run with no root_run_id IS the root).
+    run = (
+        await db.execute(
+            select(Run.id, Run.root_run_id).where(
+                and_(Run.id == run_id, Run.user_id == current_user.id)
+            )
+        )
+    ).first()
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
+        )
+    root_id = run.root_run_id or run.id
+
+    # Whole tree (root + descendants), scoped to the caller. Uses idx_runs_root.
+    rows = (
+        await db.execute(
+            select(
+                Run.id, Run.agent_id, Run.parent_run_id, Run.depth, Run.status,
+                Run.total_cost, Run.credits_used, Run.total_tokens, Run.created_at,
+                Agent.name.label("agent_name"),
+            )
+            .outerjoin(Agent, Run.agent_id == Agent.id)
+            .where(
+                and_(
+                    Run.user_id == current_user.id,
+                    or_(Run.root_run_id == root_id, Run.id == root_id),
+                )
+            )
+            .order_by(Run.depth.asc(), Run.created_at.asc())
+        )
+    ).all()
+
+    nodes = [
+        {
+            "id": r.id,
+            "agent_id": r.agent_id,
+            "agent_name": r.agent_name,
+            "parent_run_id": r.parent_run_id,
+            "depth": r.depth,
+            "status": r.status,
+            "total_cost": float(r.total_cost or 0),
+            "credits_used": r.credits_used or 0,
+            "total_tokens": r.total_tokens or 0,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
+    return {
+        "status": "success",
+        "data": {
+            "root_run_id": root_id,
+            "node_count": len(nodes),
+            "total_credits": sum(n["credits_used"] for n in nodes),
+            "total_cost": round(sum(n["total_cost"] for n in nodes), 6),
+            "nodes": nodes,
         },
     }
 
@@ -837,7 +904,17 @@ async def get_run(
             detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
         )
     run, agent_name = row
-    return _run_response(run, agent_name)
+    # Is this run part of an agent-to-agent delegation tree? A child has
+    # root_run_id set; a coordinator root has children. The frontend uses this to
+    # avoid fetching /tree for ordinary runs. EXISTS uses idx_runs_parent.
+    is_tree_node = run.root_run_id is not None
+    if not is_tree_node:
+        is_tree_node = bool(
+            (await db.execute(select(sa_exists().where(Run.parent_run_id == run.id)))).scalar()
+        )
+    resp = _run_response(run, agent_name)
+    resp["data"]["is_tree_node"] = is_tree_node
+    return resp
 
 
 @runs_router.patch("/{run_id}/rating", summary="Rate a run (thumbs up/down)", response_model=RunResponse)

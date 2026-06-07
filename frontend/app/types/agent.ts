@@ -1,4 +1,5 @@
 import type { ApprovalConfig } from '~/types/approval'
+import type { CollaborationConfig } from '~/types/collaboration'
 
 export interface AgentOut {
   id: string
@@ -9,6 +10,7 @@ export interface AgentOut {
   model_preference: string
   tools: string[]
   approval_config: ApprovalConfig | null
+  collaboration_config: CollaborationConfig | null
   max_steps: number
   max_budget: number
   is_public: boolean
@@ -39,6 +41,7 @@ export interface AgentUpdate {
   max_budget?: number
   is_public?: boolean
   approval_config?: ApprovalConfig | null
+  collaboration_config?: CollaborationConfig | null
   prompt_template_id?: string | null
   prompt_version_pinned?: number | null
   prompt_template_values?: Record<string, string> | null

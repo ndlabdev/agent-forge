@@ -52,16 +52,18 @@
 
 #### 1.2 Agent-to-Agent Collaboration
 
-- **Status:** Not started
+- **Status:** Done (L1–L2; design in `docs/AGENT_COLLABORATION_DESIGN.md`)
 - **Why:** Complex tasks often need multiple specialists (researcher + writer + reviewer).
 - **Scope:**
-  - [ ] DB: multi-agent run model (parent run + child runs with `parent_run_id`)
-  - [ ] Engine: agent delegation tool — coordinator calls other agents as tools
-  - [ ] Engine: shared context between collaborating agents
-  - [ ] Engine: collaboration patterns (sequential, parallel, debate)
-  - [ ] API: create multi-agent run, get run tree
-  - [ ] Frontend: multi-agent run visualization (tree/graph of agent interactions)
-  - [ ] Frontend: collaboration config UI on agent detail
+  - [x] DB: run tree (`parent_run_id`, `root_run_id`, `depth`) + partial indexes; `agents.collaboration_config`
+  - [x] Engine: hidden `delegate_to_agent` tool — coordinator calls other agents as tools (dynamic roster)
+  - [x] Engine: sequential pattern + safety caps (depth ≤2, ≤3 child runs, $10 + 570s budget)
+  - [x] API: `GET /runs/{id}/tree`; `is_tree_node` flag on run detail
+  - [x] Frontend: delegation tree visualization (live) + collaboration config UI on agent detail
+  - [x] Reliability: orphan-child reaper (beat task) refunds credits + closes stuck child runs
+  - [ ] Engine: shared context between agents — deferred to L3
+  - [ ] Engine: parallel + debate patterns — deferred to L3 (needs separate-task orchestrator)
+  - [ ] Org-shared sub-agents — deferred (L1 is personal-only)
 
 ---
 

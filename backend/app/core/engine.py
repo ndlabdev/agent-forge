@@ -274,6 +274,49 @@ class AgentEngine:
         tools = await get_tools_async(agent.tools or [], user_id=run.user_id)
         for t in tools:
             t.set_run_context(run.id, run.user_id)
+
+        # Agent-to-agent collaboration: inject the (hidden) delegation tool only
+        # when enabled AND at least one allowed collaborator still exists. It is
+        # never in the public registry, so an agent can't add it via tools[].
+        collaboration_enabled = bool(
+            agent.collaboration_config and agent.collaboration_config.get("enabled")
+        )
+        if collaboration_enabled:
+            allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
+            roster_rows = []
+            if allowed_ids:
+                roster_rows = (
+                    await db.execute(
+                        select(Agent.id, Agent.name, Agent.description).where(
+                            Agent.id.in_(allowed_ids),
+                            Agent.user_id == run.user_id,  # personal agents only (L1)
+                            Agent.is_active.is_(True),
+                        )
+                    )
+                ).all()
+            if roster_rows:
+                from app.tools.delegate import DelegateToAgentTool
+                delegate = DelegateToAgentTool()
+                delegate.set_run_context(run.id, run.user_id)
+                delegate.set_delegation_context(
+                    caller_run_id=run.id,
+                    root_run_id=run.root_run_id,  # NULL when this run is the tree root
+                    caller_depth=run.depth,
+                    allowed_agent_ids=[r.id for r in roster_rows],
+                )
+                # Tell the coordinator which agents it can call and what they do.
+                roster = "\n".join(
+                    f"- {r.name} (agent_id: {r.id}): {(r.description or 'no description')[:200]}"
+                    for r in roster_rows
+                )
+                delegate.description = (
+                    f"{delegate.description}\n\nAvailable collaborators you may delegate to:\n{roster}"
+                )
+                tools.append(delegate)
+            else:
+                # No valid collaborators left — behave as a normal run.
+                collaboration_enabled = False
+
         tool_map = {t.name: t for t in tools}
 
         # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
@@ -683,6 +726,13 @@ class AgentEngine:
         extra_timeout = 0
         if agent.approval_config and agent.approval_config.get("enabled"):
             extra_timeout = agent.approval_config.get("timeout_seconds", 300) * MAX_TOOL_CALLS
+
+        # Collaboration: the coordinator orchestrates child runs inline, so give it
+        # the whole-tree wall-clock budget. Kept under the Celery soft-time-limit
+        # (TIMEOUT_SECONDS + COLLAB_TREE_BUDGET_SECONDS = 570 < 600).
+        if collaboration_enabled:
+            from app.core.collaboration import COLLAB_TREE_BUDGET_SECONDS
+            extra_timeout += COLLAB_TREE_BUDGET_SECONDS
 
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS + extra_timeout

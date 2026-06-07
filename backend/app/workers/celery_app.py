@@ -60,6 +60,10 @@ celery_app.conf.update(
             "task": "cleanup_orphan_uploads",
             "schedule": 3600.0,
         },
+        "reap-orphan-collaboration-runs": {
+            "task": "reap_orphan_collaboration_runs",
+            "schedule": 300.0,
+        },
         "evaluate-alert-rules": {
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
@@ -90,6 +94,7 @@ celery_app.conf.task_routes = {
     "app.workers.tasks.send_email_digests": {"queue": "notifications"},
     "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
     "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
+    "app.workers.tasks.reap_orphan_collaboration_runs": {"queue": "maintenance"},
     "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
     "app.workers.tasks.poll_fine_tune_jobs": {"queue": "maintenance"},
     "app.workers.tasks.process_due_schedules": {"queue": "maintenance"},

@@ -222,6 +222,52 @@ async def update_agent(
                 detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not accessible"},
             )
 
+    # Validate collaboration targets — a coordinator may only delegate to agents
+    # the caller can access, never itself, and (L1) never to an approval-gated
+    # agent (a delegated run can't pause for a human without hanging the parent).
+    if body.collaboration_config is not None and body.collaboration_config.enabled:
+        cfg = body.collaboration_config
+        if agent_id in cfg.allowed_agent_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"code": "COLLAB_SELF", "message": "An agent cannot delegate to itself"},
+            )
+        # L1: personal agents only. The runtime delegate tool verifies
+        # Agent.user_id == run.user_id, so allowing org-shared sub-agents here
+        # would let a config save that then silently fails at run time. Org
+        # collaboration is deferred to L2 (needs run-time org/assignment context).
+        rows = (
+            await db.execute(
+                select(Agent.id, Agent.approval_config).where(
+                    Agent.id.in_(cfg.allowed_agent_ids),
+                    Agent.is_active.is_(True),
+                    Agent.user_id == current_user.id,
+                )
+            )
+        ).all()
+        found = {r.id: r.approval_config for r in rows}
+        missing = [aid for aid in cfg.allowed_agent_ids if aid not in found]
+        if missing:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail={
+                    "code": "COLLAB_AGENT_NOT_FOUND",
+                    "message": f"Sub-agent(s) not accessible: {', '.join(missing)}",
+                },
+            )
+        approval_blocked = [aid for aid, ac in found.items() if ac and ac.get("enabled")]
+        if approval_blocked:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={
+                    "code": "COLLAB_APPROVAL_UNSUPPORTED",
+                    "message": (
+                        "Sub-agent(s) have human approval enabled, which is not supported "
+                        f"in delegation yet: {', '.join(approval_blocked)}"
+                    ),
+                },
+            )
+
     updates = body.model_dump(exclude_unset=True)
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
 
