@@ -201,6 +201,12 @@ async def get_run(
             "credits_used": run.credits_used,
             "duration_ms": run.duration_ms,
             "owner_email": row.owner_email,
+            # Agent-to-agent delegation tree (null for ordinary top-level runs)
+            "parent_run_id": run.parent_run_id,
+            "root_run_id": run.root_run_id,
+            "depth": run.depth,
+            # Multi-modal attachments (images / audio / files)
+            "attachments": run.attachments,
             "started_at": run.started_at,
             "completed_at": run.completed_at,
             "created_at": run.created_at,

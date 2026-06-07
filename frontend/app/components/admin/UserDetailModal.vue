@@ -28,6 +28,7 @@ const infoItems = computed(() => {
     { label: 'Auth', value: user.value.oauth_providers?.length ? user.value.oauth_providers.join(', ') : 'Password' },
     { label: 'Email Notifications', value: user.value.email_notifications ? 'Enabled' : 'Disabled' },
     { label: 'Email Digest', value: user.value.email_digest },
+    { label: 'Analytics Report', value: user.value.email_report_frequency || 'off' },
     { label: 'Subscription', value: user.value.subscription_status || 'None' },
     { label: 'Total Agents', value: formatNumber(user.value.total_agents) },
     { label: 'Total Runs', value: formatNumber(user.value.total_runs) },

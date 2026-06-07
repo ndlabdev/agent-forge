@@ -66,6 +66,7 @@ class AdminUserDetail(AdminUserOut):
 
     email_notifications: bool
     email_digest: str
+    email_report_frequency: str = "off"
     subscription_status: str | None = None
 
 
@@ -428,6 +429,54 @@ class AdminWorkflowUpdate(BaseModel):
     """Fields an admin can modify on a workflow."""
 
     is_active: bool | None = None
+
+
+class WorkflowRunSortField(str, Enum):
+    """Sortable fields for admin workflow-run list."""
+
+    STATUS = "status"
+    TOTAL_COST = "total_cost"
+    CREDITS = "total_credits_used"
+    DURATION = "duration_ms"
+    CREATED_AT = "created_at"
+
+
+class AdminWorkflowRunOut(BaseModel):
+    """Workflow-run item in admin list."""
+
+    id: str
+    workflow_id: str
+    workflow_name: str | None = None
+    status: str
+    current_step: int = 0
+    total_steps: int = 0
+    total_credits_used: int = 0
+    total_cost: float = 0
+    duration_ms: int | None = None
+    owner_email: str | None = None
+    created_at: datetime
+
+
+class AdminWorkflowRunChild(BaseModel):
+    """A child run within a workflow-run (one per executed step/branch)."""
+
+    id: str
+    agent_id: str
+    agent_name: str | None = None
+    status: str
+    credits_used: int = 0
+    total_cost: float = 0
+
+
+class AdminWorkflowRunDetail(AdminWorkflowRunOut):
+    """Extended workflow-run detail for admin view."""
+
+    input: str | None = None
+    result: str | None = None
+    error_message: str | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    child_runs: list[AdminWorkflowRunChild] = Field(default_factory=list)
 
 
 # ── Knowledge Base Management ────────────────────────────────
