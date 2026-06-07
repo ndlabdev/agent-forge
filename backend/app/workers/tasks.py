@@ -2834,6 +2834,311 @@ async def _run_ab_test(test_id: str) -> None:
         )
 
 
+# ── Eval Harness ─────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="run_eval",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 2},
+    # Eval is an explicit batch job (up to 50 cases run sequentially), so it gets
+    # a longer ceiling than the default 600s/660s. Retries are disabled-in-effect
+    # by the idempotency guard (a RUNNING→terminal run won't re-execute).
+    soft_time_limit=3000,
+    time_limit=3300,
+)
+def run_eval_task(self, eval_run_id: str) -> None:
+    asyncio.run(_run_eval(eval_run_id))
+
+
+async def _run_eval(eval_run_id: str) -> None:
+    from app.core.engine import AgentEngine, TIMEOUT_SECONDS as ENGINE_TIMEOUT
+    from app.core import eval_scoring
+    from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
+    from app.models.eval import EvalSuite, EvalRun, EvalCaseResult, EvalStatus
+
+    redis_conn = await _get_redis()
+    channel = f"eval_run:{eval_run_id}"
+
+    async def emit(event: str, data: dict) -> None:
+        await _publish(redis_conn, channel, event, data)
+
+    async def noop_emit(event: str, data: dict) -> None:
+        return None
+
+    async with _get_session_factory()() as db:
+        row = (
+            await db.execute(
+                select(EvalRun, EvalSuite, Agent, User)
+                .outerjoin(EvalSuite, EvalRun.suite_id == EvalSuite.id)
+                .outerjoin(Agent, EvalRun.agent_id == Agent.id)
+                .outerjoin(User, EvalRun.user_id == User.id)
+                .where(EvalRun.id == eval_run_id)
+            )
+        ).one_or_none()
+        if not row:
+            return
+        eval_run, suite, agent, user = row
+        if eval_run.status in EvalStatus.TERMINAL:
+            return  # idempotency on retry
+        if not suite or not agent or not user:
+            eval_run.status = EvalStatus.FAILED
+            eval_run.error_message = "Suite, agent, or user not found"
+            eval_run.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+            return
+
+        cases = list(suite.cases or [])
+        eval_run.status = EvalStatus.RUNNING
+        eval_run.total_cases = len(cases)
+        eval_run.started_at = datetime.now(timezone.utc)
+        await db.commit()
+        await emit("status_change", {"status": "running", "total_cases": len(cases)})
+
+        db_models = await get_models(db)
+
+        org = None
+        if agent.org_id:
+            org = (
+                await db.execute(
+                    select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
+                )
+            ).scalar_one_or_none()
+        effective_tier = org.tier if org else user.tier
+
+        byok_by_provider: dict[str, str] = {}
+        for k in (
+            await db.execute(
+                select(UserApiKey).where(UserApiKey.user_id == user.id, UserApiKey.is_active == True)  # noqa: E712
+            )
+        ).scalars().all():
+            try:
+                byok_by_provider[k.provider] = decrypt_api_key(k.encrypted_key)
+            except Exception:
+                logger.warning("eval_decrypt_error run=%s provider=%s", eval_run_id, k.provider)
+
+        # Cheap model for the LLM judge (short prompt → select_model returns cheapest).
+        judge_model = select_model(effective_tier, "auto", "evaluate output", db_models=db_models)
+        judge_api_key = byok_by_provider.get(get_provider(judge_model, db_models))
+
+        passed = failed = total_errors = total_credits = 0
+        total_cost = 0.0
+        score_sum = 0.0
+        scored = 0
+
+        for idx, case in enumerate(cases):
+            if idx % 5 == 0:
+                cur = (
+                    await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run_id))
+                ).scalar_one_or_none()
+                if cur == EvalStatus.CANCELLED:
+                    break
+
+            # Resume-safe: skip a case already scored (e.g. a transient-error retry
+            # re-entered the task). Prevents duplicate results + double credit charge.
+            already = (
+                await db.execute(
+                    select(EvalCaseResult.id).where(
+                        EvalCaseResult.eval_run_id == eval_run_id, EvalCaseResult.case_index == idx
+                    )
+                )
+            ).scalar_one_or_none()
+            if already:
+                continue
+
+            input_text = str(case.get("input", ""))
+            assertions = case.get("assertions", []) or []
+
+            run_id = str(uuid.uuid4())
+            run = Run(id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING)
+            db.add(run)
+            await db.commit()
+
+            cr = EvalCaseResult(eval_run_id=eval_run_id, case_index=idx, input=input_text, run_id=run_id)
+            credit_txn = None
+            start_ms = _now_ms()
+            try:
+                model = select_model(effective_tier, agent.model_preference, input_text, db_models=db_models)
+                provider = get_provider(model, db_models)
+                credit_cost = get_credit_cost(model, db_models=db_models)
+                case_api_key = byok_by_provider.get(provider)
+
+                if not case_api_key:
+                    pool = Organization if org else User
+                    pool_id = org.id if org else user.id
+                    reserve = await db.execute(
+                        update(pool).where(pool.id == pool_id, pool.credits >= credit_cost)
+                        .values(credits=pool.credits - credit_cost).returning(pool.credits)
+                    )
+                    bal = reserve.fetchone()
+                    if bal is None:
+                        cr.status = "error"
+                        cr.passed = False
+                        cr.score = 0.0
+                        run.status = RunStatus.ERROR
+                        run.error_message = "Insufficient credits"
+                        run.completed_at = datetime.now(timezone.utc)
+                        db.add(cr)
+                        failed += 1
+                        total_errors += 1
+                        eval_run.completed_cases = idx + 1
+                        await db.commit()
+                        continue
+                    credit_txn = CreditTransaction(
+                        user_id=user.id, org_id=org.id if org else None, type="reservation",
+                        amount=-credit_cost, balance_after=bal[0],
+                        description=f"Eval run: {agent.name} ({model})", run_id=run_id, reference_id=run_id,
+                    )
+                    db.add(credit_txn)
+
+                run.status = RunStatus.RUNNING
+                run.started_at = datetime.now(timezone.utc)
+                run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=ENGINE_TIMEOUT)
+                await db.commit()
+
+                engine_result = await AgentEngine().run(
+                    agent=agent, run=run, user_tier=effective_tier, db=db,
+                    emit=noop_emit, user_api_key=case_api_key,
+                )
+                output = engine_result.result or ""
+                run.status = RunStatus.SUCCESS
+                run.result = output
+                run.steps = engine_result.steps
+                run.total_tokens = engine_result.total_tokens
+                run.total_cost = engine_result.total_cost
+                run.credits_used = 0 if case_api_key else credit_cost
+                run.model_used = engine_result.model_used
+                run.duration_ms = _now_ms() - start_ms
+                run.completed_at = datetime.now(timezone.utc)
+                if credit_txn:
+                    credit_txn.type = "deduction"
+                total_cost += float(engine_result.total_cost or 0)
+                total_credits += 0 if case_api_key else credit_cost
+
+                # ── Score assertions ──
+                details: list[dict] = []
+                all_pass = True
+                case_score_sum = 0.0
+                first_judge_reason = None
+                for a in assertions:
+                    atype = a.get("type")
+                    if atype == "judge":
+                        p, sc, reason = await eval_scoring.judge(
+                            a.get("criteria", ""), input_text, output,
+                            model=judge_model, api_key=judge_api_key,
+                        )
+                        details.append({"type": "judge", "passed": p, "score": round(sc, 3), "detail": reason})
+                        case_score_sum += sc
+                        if first_judge_reason is None:
+                            first_judge_reason = reason
+                    else:
+                        p, detail = eval_scoring.evaluate_deterministic(atype, a.get("value", ""), output)
+                        details.append({"type": atype, "passed": p, "detail": detail})
+                        case_score_sum += 1.0 if p else 0.0
+                    if not p:
+                        all_pass = False
+
+                case_score = case_score_sum / len(assertions) if assertions else 0.0
+                cr.output = output[:20000]
+                cr.passed = all_pass
+                cr.score = round(case_score, 3)
+                cr.judge_reasoning = first_judge_reason
+                cr.assertions = details
+                cr.status = "success"
+                cr.total_cost = float(engine_result.total_cost or 0)
+                cr.duration_ms = run.duration_ms
+                passed += 1 if all_pass else 0
+                failed += 0 if all_pass else 1
+                score_sum += case_score
+                scored += 1
+
+            except TimeoutError:
+                run.status = RunStatus.TIMEOUT
+                run.error_message = "Task exceeded time limit"
+                run.completed_at = datetime.now(timezone.utc)
+                cr.status = "timeout"
+                cr.passed = False
+                cr.score = 0.0
+                failed += 1
+                total_errors += 1
+                await _release_credits(db, credit_txn, user, org, credit_cost, run_id)
+            except Exception as exc:
+                logger.error("eval_case_error run=%s case=%d", eval_run_id, idx, exc_info=True)
+                run.status = RunStatus.ERROR
+                run.error_message = sanitize_error(exc, is_byok=bool(case_api_key))[:500]
+                run.completed_at = datetime.now(timezone.utc)
+                cr.status = "error"
+                cr.passed = False
+                cr.score = 0.0
+                failed += 1
+                total_errors += 1
+                await _release_credits(db, credit_txn, user, org, credit_cost, run_id)
+
+            db.add(cr)
+            eval_run.completed_cases = idx + 1
+            await db.commit()
+            await emit("case_done", {
+                "case_index": idx, "passed": cr.passed, "score": cr.score,
+                "status": cr.status, "completed": idx + 1, "total": len(cases),
+            })
+
+        # ── Finalize ── aggregate from persisted results so totals are correct
+        # even if a transient-error retry resumed mid-run (see resume guard above).
+        was_cancelled = (
+            await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run_id))
+        ).scalar_one() == EvalStatus.CANCELLED
+
+        result_rows = (
+            await db.execute(
+                select(EvalCaseResult.passed, EvalCaseResult.score, EvalCaseResult.status, EvalCaseResult.total_cost)
+                .where(EvalCaseResult.eval_run_id == eval_run_id)
+            )
+        ).all()
+        agg_passed = sum(1 for r in result_rows if r.passed)
+        agg_failed = sum(1 for r in result_rows if not r.passed)
+        scores = [r.score for r in result_rows if r.score is not None]
+        agg_cost = sum(float(r.total_cost or 0) for r in result_rows)
+        any_success = any(r.status == "success" for r in result_rows)
+        # Credits actually charged to the child runs of this eval (resume-safe).
+        agg_credits = (
+            await db.execute(
+                select(func.coalesce(func.sum(Run.credits_used), 0))
+                .select_from(EvalCaseResult)
+                .join(Run, EvalCaseResult.run_id == Run.id)
+                .where(EvalCaseResult.eval_run_id == eval_run_id)
+            )
+        ).scalar() or 0
+
+        eval_run.passed = agg_passed
+        eval_run.failed = agg_failed
+        eval_run.avg_score = round(sum(scores) / len(scores), 3) if scores else None
+        eval_run.total_cost = round(agg_cost, 6)
+        eval_run.total_credits_used = int(agg_credits)
+        if was_cancelled:
+            eval_run.status = EvalStatus.CANCELLED
+        elif result_rows and not any_success:
+            eval_run.status = EvalStatus.FAILED
+            eval_run.error_message = "All cases errored"
+        else:
+            eval_run.status = EvalStatus.COMPLETED
+        eval_run.completed_at = datetime.now(timezone.utc)
+        await db.commit()
+
+        passed, failed = agg_passed, agg_failed
+        await emit("done", {"status": eval_run.status, "passed": passed, "failed": failed,
+                            "avg_score": eval_run.avg_score})
+        db.add(Notification(
+            user_id=user.id, agent_id=agent.id,
+            event="eval_complete" if eval_run.status == EvalStatus.COMPLETED else "eval_failed",
+            title="Eval run finished" if eval_run.status == EvalStatus.COMPLETED else "Eval run failed",
+            body="Eval '%s': %d passed / %d failed." % (html_escape(suite.name[:100]), passed, failed),
+        ))
+        await db.commit()
+        logger.info("eval_done run=%s status=%s passed=%d failed=%d", eval_run_id, eval_run.status, passed, failed)
+
+
 # ── Batch Run Processing ─────────────────────────────────────
 
 

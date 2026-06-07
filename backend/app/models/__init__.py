@@ -32,6 +32,7 @@ from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJob
 from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
+from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
 from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget
 from app.models.batch_run import BatchRun, BatchRunItem
@@ -89,4 +90,7 @@ __all__ = [
     "ChatMessage",
     "PromptTemplate",
     "PromptTemplateVersion",
+    "EvalSuite",
+    "EvalRun",
+    "EvalCaseResult",
 ]

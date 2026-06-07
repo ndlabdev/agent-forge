@@ -97,6 +97,7 @@ celery_app.conf.update(
 celery_app.conf.task_routes = {
     "app.workers.tasks.run_agent_task": {"queue": "agent_runs"},
     "app.workers.tasks.run_workflow_task": {"queue": "agent_runs"},
+    "app.workers.tasks.run_eval_task": {"queue": "agent_runs"},
     "app.workers.tasks.send_email_digests": {"queue": "notifications"},
     "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
     "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},

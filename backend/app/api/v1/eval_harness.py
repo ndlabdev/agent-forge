@@ -1,0 +1,296 @@
+"""Agent Eval Harness — suite CRUD (L0). Execution + scoring added in L1."""
+
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user, get_owned_agent
+from app.core.database import get_db
+from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
+from app.models.user import User
+from app.schemas.eval import (
+    EvalCaseResultOut,
+    EvalRunCreate,
+    EvalRunDetailOut,
+    EvalRunOut,
+    EvalSuiteCreate,
+    EvalSuiteOut,
+    EvalSuiteUpdate,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter()
+
+
+def _require_paid(user: User) -> None:
+    if user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The eval harness requires a Pro or Business plan.",
+        )
+
+
+async def _get_owned_suite(suite_id: str, user_id: str, db: AsyncSession) -> EvalSuite:
+    suite = (
+        await db.execute(
+            select(EvalSuite).where(and_(EvalSuite.id == suite_id, EvalSuite.user_id == user_id))
+        )
+    ).scalar_one_or_none()
+    if not suite:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "EVAL_SUITE_NOT_FOUND", "message": "Eval suite not found"},
+        )
+    return suite
+
+
+@router.post("/{agent_id}/eval-suites", status_code=status.HTTP_201_CREATED, summary="Create an eval suite")
+async def create_suite(
+    agent_id: str,
+    body: EvalSuiteCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_paid(current_user)
+    await get_owned_agent(agent_id, current_user.id, db)
+
+    suite = EvalSuite(
+        agent_id=agent_id,
+        user_id=current_user.id,
+        name=body.name,
+        description=body.description,
+        cases=[c.model_dump() for c in body.cases],
+    )
+    db.add(suite)
+    await db.commit()
+    await db.refresh(suite)
+    return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
+
+
+@router.get("/{agent_id}/eval-suites", summary="List eval suites for an agent")
+async def list_suites(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(50, ge=1, le=100),
+) -> dict:
+    await get_owned_agent(agent_id, current_user.id, db)
+    rows = (
+        await db.execute(
+            select(EvalSuite)
+            .where(and_(EvalSuite.agent_id == agent_id, EvalSuite.user_id == current_user.id))
+            .order_by(EvalSuite.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    return {"status": "success", "data": [EvalSuiteOut.model_validate(s).model_dump() for s in rows]}
+
+
+@router.get("/{agent_id}/eval-suites/{suite_id}", summary="Get an eval suite")
+async def get_suite(
+    agent_id: str,
+    suite_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
+
+
+@router.patch("/{agent_id}/eval-suites/{suite_id}", summary="Update an eval suite")
+async def update_suite(
+    agent_id: str,
+    suite_id: str,
+    body: EvalSuiteUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    updates = body.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is not None:
+        suite.name = updates["name"]
+    if "description" in updates:
+        suite.description = updates["description"]
+    if "cases" in updates and updates["cases"] is not None:
+        suite.cases = updates["cases"]
+    await db.commit()
+    await db.refresh(suite)
+    return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
+
+
+@router.delete("/{agent_id}/eval-suites/{suite_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an eval suite")
+async def delete_suite(
+    agent_id: str,
+    suite_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    await db.delete(suite)
+    await db.commit()
+
+
+# ── Eval runs ────────────────────────────────────────────────
+
+
+async def _get_owned_eval_run(run_id: str, user_id: str, db: AsyncSession) -> EvalRun:
+    run = (
+        await db.execute(
+            select(EvalRun).where(and_(EvalRun.id == run_id, EvalRun.user_id == user_id))
+        )
+    ).scalar_one_or_none()
+    if not run:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "EVAL_RUN_NOT_FOUND", "message": "Eval run not found"},
+        )
+    return run
+
+
+@router.post("/{agent_id}/eval-suites/{suite_id}/run", status_code=status.HTTP_201_CREATED, summary="Start an eval run")
+async def start_eval_run(
+    agent_id: str,
+    suite_id: str,
+    body: EvalRunCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_paid(current_user)
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    if not suite.cases:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NO_CASES", "message": "Suite has no cases"},
+        )
+
+    # One active eval run per suite at a time.
+    active = (
+        await db.execute(
+            select(func.count()).select_from(EvalRun).where(
+                EvalRun.suite_id == suite_id, EvalRun.status.in_(EvalStatus.ACTIVE)
+            )
+        )
+    ).scalar() or 0
+    if active > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "EVAL_ALREADY_RUNNING", "message": "This suite already has a running eval"},
+        )
+
+    # Validate baseline belongs to the same suite (if provided).
+    if body.baseline_run_id:
+        ok = (
+            await db.execute(
+                select(EvalRun.id).where(
+                    EvalRun.id == body.baseline_run_id,
+                    EvalRun.suite_id == suite_id,
+                    EvalRun.user_id == current_user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_BASELINE", "message": "Baseline run not found for this suite"},
+            )
+
+    eval_run = EvalRun(
+        suite_id=suite_id,
+        agent_id=suite.agent_id,
+        user_id=current_user.id,
+        baseline_run_id=body.baseline_run_id,
+        status=EvalStatus.RUNNING,
+        total_cases=len(suite.cases),
+    )
+    db.add(eval_run)
+    await db.commit()
+    await db.refresh(eval_run)
+
+    from app.workers.tasks import run_eval_task
+    run_eval_task.delay(eval_run.id)
+
+    return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
+
+
+@router.get("/{agent_id}/eval-suites/{suite_id}/eval-runs", summary="List eval runs for a suite")
+async def list_eval_runs(
+    agent_id: str,
+    suite_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(50, ge=1, le=100),
+) -> dict:
+    await _get_owned_suite(suite_id, current_user.id, db)
+    rows = (
+        await db.execute(
+            select(EvalRun)
+            .where(and_(EvalRun.suite_id == suite_id, EvalRun.user_id == current_user.id))
+            .order_by(EvalRun.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    return {"status": "success", "data": [EvalRunOut.model_validate(r).model_dump() for r in rows]}
+
+
+@router.get("/{agent_id}/eval-runs/{run_id}", summary="Get eval run detail with case results + regression")
+async def get_eval_run(
+    agent_id: str,
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    eval_run = await _get_owned_eval_run(run_id, current_user.id, db)
+
+    results = (
+        await db.execute(
+            select(EvalCaseResult)
+            .where(EvalCaseResult.eval_run_id == run_id)
+            .order_by(EvalCaseResult.case_index.asc())
+        )
+    ).scalars().all()
+
+    # Regression vs baseline: compare pass/fail per case_index.
+    regressions: dict[int, str] = {}
+    if eval_run.baseline_run_id:
+        base_rows = (
+            await db.execute(
+                select(EvalCaseResult.case_index, EvalCaseResult.passed)
+                .where(EvalCaseResult.eval_run_id == eval_run.baseline_run_id)
+            )
+        ).all()
+        base_passed = {r.case_index: r.passed for r in base_rows}
+        for r in results:
+            if r.case_index in base_passed:
+                was, now = base_passed[r.case_index], r.passed
+                if was and not now:
+                    regressions[r.case_index] = "regressed"
+                elif not was and now:
+                    regressions[r.case_index] = "fixed"
+                else:
+                    regressions[r.case_index] = "same"
+
+    data = EvalRunDetailOut.model_validate(eval_run).model_dump()
+    data["case_results"] = [EvalCaseResultOut.model_validate(r).model_dump() for r in results]
+    data["regressions"] = regressions
+    return {"status": "success", "data": data}
+
+
+@router.post("/{agent_id}/eval-runs/{run_id}/cancel", summary="Cancel a running eval")
+async def cancel_eval_run(
+    agent_id: str,
+    run_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    eval_run = await _get_owned_eval_run(run_id, current_user.id, db)
+    if eval_run.status not in EvalStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NOT_ACTIVE", "message": "Eval run is not active"},
+        )
+    eval_run.status = EvalStatus.CANCELLED
+    await db.commit()
+    return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
