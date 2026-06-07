@@ -451,9 +451,12 @@ async def send_message_with_files(
     try:
         for file in files:
             is_audio = (file.content_type or "") in AUDIO_CONTENT_TYPES
+            is_image = (file.content_type or "") in IMAGE_CONTENT_TYPES
+            # Cap the stream at the per-tier limit so a paid tier's larger image
+            # cap (e.g. business 20MB) isn't clipped by the 10MB global default.
             att = await save_upload(
                 current_user.id, run_id, file,
-                max_bytes=max_audio_size_bytes if is_audio else None,
+                max_bytes=max_audio_size_bytes if is_audio else max_image_size_bytes if is_image else None,
             )
             att_type = att.get("content_type", "")
             att_size = att.get("size", 0)

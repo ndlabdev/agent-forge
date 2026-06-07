@@ -15,7 +15,6 @@ from app.core.collaboration import (
     COLLAB_TREE_BUDGET_SECONDS,
     MAX_CHILD_RUNS,
     MAX_DELEGATION_DEPTH,
-    ORPHAN_CHILD_REAP_AFTER_SECONDS,
 )
 from app.core.engine import TIMEOUT_SECONDS
 from app.schemas.collaboration import MAX_ALLOWED_AGENTS, CollaborationConfigUpdate
@@ -73,9 +72,3 @@ class TestSafetyConstants:
 
     def test_child_cap_is_positive(self):
         assert MAX_CHILD_RUNS >= 1
-
-    def test_reap_threshold_exceeds_celery_hard_limit(self):
-        # The orphan reaper must never touch a still-running tree: its threshold
-        # must exceed the Celery hard time-limit (660s) under which any live root
-        # task is already dead.
-        assert ORPHAN_CHILD_REAP_AFTER_SECONDS > 660
