@@ -8,8 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
+from app.models.agent import Agent
 from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
+from app.models.organization import Organization
 from app.models.user import User
+from app.models.user_api_key import UserApiKey
 from app.schemas.eval import (
     EvalCaseResultOut,
     EvalRunCreate,
@@ -87,6 +90,71 @@ async def list_suites(
         )
     ).scalars().all()
     return {"status": "success", "data": [EvalSuiteOut.model_validate(s).model_dump() for s in rows]}
+
+
+@router.get("/{agent_id}/eval-suites/{suite_id}/estimate", summary="Estimate credit cost of running this eval")
+async def estimate_eval(
+    agent_id: str,
+    suite_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Approximate credits a full eval run would use = cases × per-case agent cost.
+
+    The LLM judge is absorbed by the platform (not billed), so it isn't counted.
+    Per-case cost can vary slightly with the auto model heuristic, hence 'estimate'.
+    """
+    from app.core.llm_router import get_credit_cost, get_models, get_provider, select_model
+
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    agent = (
+        await db.execute(select(Agent).where(Agent.id == suite.agent_id))
+    ).scalar_one_or_none()
+    if not agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
+        )
+
+    # Effective tier mirrors execution (org pool overrides personal).
+    tier = current_user.tier
+    if agent.org_id:
+        org = (
+            await db.execute(
+                select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
+            )
+        ).scalar_one_or_none()
+        if org:
+            tier = org.tier
+
+    db_models = await get_models(db)
+    sample = str(suite.cases[0].get("input", "")) if suite.cases else ""
+    model = select_model(tier, agent.model_preference, sample, db_models=db_models)
+    provider = get_provider(model, db_models)
+
+    # BYOK for this provider → the run is free of credits.
+    has_byok = (
+        await db.execute(
+            select(UserApiKey.id).where(
+                UserApiKey.user_id == current_user.id,
+                UserApiKey.provider == provider,
+                UserApiKey.is_active == True,  # noqa: E712
+            )
+        )
+    ).scalar_one_or_none() is not None
+
+    per_case = 0 if has_byok else get_credit_cost(model, db_models=db_models)
+    cases = len(suite.cases or [])
+    return {
+        "status": "success",
+        "data": {
+            "cases": cases,
+            "model": model,
+            "credit_per_case": per_case,
+            "estimated_credits": cases * per_case,
+            "byok": has_byok,
+        },
+    }
 
 
 @router.get("/{agent_id}/eval-suites/{suite_id}", summary="Get an eval suite")

@@ -5,7 +5,8 @@ import {
   useEvalRunsQuery,
   useStartEvalRunMutation,
   useEvalRunDetailQuery,
-  useCancelEvalRunMutation
+  useCancelEvalRunMutation,
+  useEvalEstimateQuery
 } from '~/queries/useEvals'
 import type { EvalStatus } from '~/types/eval'
 import type { BadgeColor } from '~/types/ui'
@@ -31,6 +32,9 @@ const cancelRun = useCancelEvalRunMutation(() => props.agentId)
 
 const { data: runsData } = useEvalRunsQuery(() => props.agentId, () => selectedSuiteId.value ?? '')
 const runs = computed(() => runsData.value?.data ?? [])
+
+const { data: estimateData } = useEvalEstimateQuery(() => props.agentId, () => selectedSuiteId.value)
+const estimate = computed(() => estimateData.value?.data ?? null)
 
 const { data: runDetailData } = useEvalRunDetailQuery(() => props.agentId, () => selectedRunId.value)
 const runDetail = computed(() => runDetailData.value?.data ?? null)
@@ -158,6 +162,18 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           >
             Run eval
           </UButton>
+          <p
+            v-if="estimate"
+            class="text-xs text-muted text-center"
+          >
+            <template v-if="estimate.byok">
+              Uses your own API key (no credits)
+            </template>
+            <template v-else>
+              ≈ {{ estimate.estimated_credits }} credit{{ estimate.estimated_credits === 1 ? '' : 's' }}
+              ({{ estimate.cases }} × {{ estimate.credit_per_case }})
+            </template>
+          </p>
           <p class="text-xs font-medium text-muted px-1">
             Runs
           </p>
