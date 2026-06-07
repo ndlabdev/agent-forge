@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     # File uploads
     UPLOAD_DIR: str = "/data/uploads"
     UPLOAD_MAX_FILE_SIZE_MB: int = 10
+    # Audio is transcribed up front; OpenAI's transcription API caps input at 25MB.
+    AUDIO_MAX_FILE_SIZE_MB: int = 25
     UPLOAD_MAX_FILES_PER_RUN: int = 5
     UPLOAD_ALLOWED_TYPES: list[str] = [
         "application/pdf",
@@ -60,7 +62,20 @@ class Settings(BaseSettings):
         "image/png",
         "image/jpeg",
         "image/webp",
+        # Audio (transcribed to text via the transcription service)
+        "audio/mpeg",
+        "audio/mp3",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/webm",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/m4a",
+        "audio/ogg",
     ]
+
+    # Audio transcription (speech-to-text). Enabled when OPENAI_API_KEY is set.
+    TRANSCRIPTION_MODEL: str = "whisper-1"
 
     # Storage backend
     STORAGE_BACKEND: str = "local"  # "local" or "s3"

@@ -2715,8 +2715,19 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
     the duplicate text-only copy causes vision models to respond as if no
     image was attached, since the latter occurrence is the only one with
     the actual image block.
+
+    Prior user turns that carried images get those images re-attached so the
+    model "remembers" them across the conversation. Only the most recent image
+    turns are replayed (see engine `_CHAT_HISTORY_*` constants); older image
+    turns degrade to a text note naming the omitted files to bound token cost.
     """
-    from app.models.chat import ChatMessage
+    from app.models.chat import ChatMessage, ChatMessageRole
+    from app.core.engine import (
+        _CHAT_HISTORY_IMAGE_TURNS,
+        _CHAT_HISTORY_MAX_IMAGES,
+        build_history_image_blocks,
+        image_attachment_names,
+    )
 
     result = await db.execute(
         select(ChatMessage)
@@ -2728,9 +2739,36 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
     )
     rows = result.scalars().all()
 
+    # Indices of prior user turns that carried images; replay only the most
+    # recent few to keep the context window bounded.
+    image_turn_idx = [
+        i for i, r in enumerate(rows)
+        if r.role == ChatMessageRole.USER and image_attachment_names(r.attachments)
+    ]
+    replay_idx = set(image_turn_idx[-_CHAT_HISTORY_IMAGE_TURNS:])
+
     history: list[dict] = []
-    for r in rows:
+    remaining_images = _CHAT_HISTORY_MAX_IMAGES
+    for i, r in enumerate(rows):
         if not r.content:
+            continue
+        names = image_attachment_names(r.attachments) if r.role == ChatMessageRole.USER else []
+        if names and i in replay_idx and remaining_images > 0:
+            blocks = await build_history_image_blocks(r.attachments, remaining_images)
+            if blocks:
+                remaining_images -= len(blocks)
+                history.append(
+                    {"role": r.role, "content": [{"type": "text", "text": r.content}, *blocks]}
+                )
+                continue
+        if names:
+            # Image existed but isn't replayed (older turn, cap reached, or the
+            # file was unreadable) — leave a breadcrumb so the model has context.
+            note = (
+                f"\n[Image attachment(s) from this earlier turn omitted from "
+                f"context: {', '.join(names)}]"
+            )
+            history.append({"role": r.role, "content": r.content + note})
             continue
         history.append({"role": r.role, "content": r.content})
     return history

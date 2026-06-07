@@ -317,11 +317,15 @@ Deep execution tracing for debugging.
 - [x] 20 unit tests for prompt_render covering SSTI safety, recursive-expansion prevention, required-var enforcement, value length cap, secret detection, hash determinism
 
 #### D3. Multi-modal Input
-> Priority: **LOW** | Effort: 1 week
+> Priority: **LOW** | Effort: 1 week | Status: **Done**
 
-- [ ] Image upload in run/chat input
-- [ ] Vision model routing (GPT-4V, Claude vision, Gemini)
-- [ ] File attachment processing in agent context
+- [x] Image upload in run/chat input (tier-aware limits, drag-drop)
+- [x] Vision model routing (Claude / Gemini / OpenAI via `supports_vision`, fail-closed)
+- [x] File attachment processing in agent context (text/PDF inline + image blocks)
+- [x] Audio input via transcription (Whisper → text, paid tiers, 25MB)
+- [x] Chat-history image replay (≤2 recent image turns, ≤3 images, token-bounded)
+- [x] Hardening: image magic-byte anti-spoof, image-aware token estimation
+- Follow-ups: image >10MB on paid tiers (F-A1), audio magic-byte (F-A2), transcription/image credit metering (F-A4)
 
 #### D4. Advanced Workflow Builder
 > Priority: **LOW** | Effort: 3 weeks
@@ -348,7 +352,7 @@ Deep execution tracing for debugging.
 | C3. Debug Mode | C | MEDIUM | **Done** | Sprint 5 | Debug toggle, per-step trace, system prompt + raw response viewer |
 | D1. Export | D | LOW | Not started | Backlog | |
 | D2. Prompt Library | D | LOW | **Done** | Backlog | Templates + versions, render service, marketplace, agent link tab |
-| D3. Multi-modal | D | LOW | Not started | Backlog | |
+| D3. Multi-modal | D | LOW | **Done** | Backlog | Image + audio (Whisper), vision routing, chat image replay, magic-byte hardening |
 | D4. Advanced Workflows | D | LOW | Not started | Backlog | |
 
 ---
