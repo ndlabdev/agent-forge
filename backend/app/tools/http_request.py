@@ -2,7 +2,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from app.tools._http_helpers import format_http_response
-from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
+from app.tools._ssrf import normalize_url, resolve_pinned, safe_async_client
 from app.tools.base import Tool
 
 _ALLOWED_METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE"}
@@ -61,7 +61,8 @@ class HttpRequestTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
-        await check_ssrf(url)
+        # Pin the connection to the validated IP (defeats DNS rebinding).
+        pinned_url, host_header, extensions = await resolve_pinned(url)
 
         # Filter out security-sensitive headers
         req_headers = {
@@ -71,6 +72,9 @@ class HttpRequestTool(Tool):
 
         # Follow redirects manually — each hop validated against SSRF
         current_url = url
+        current_pinned = pinned_url
+        current_host = host_header
+        current_ext = extensions
         # Only send body/params on the first request (not on redirect GETs)
         req_body = body
         req_params = params
@@ -78,7 +82,8 @@ class HttpRequestTool(Tool):
 
         async with safe_async_client(timeout=_REQUEST_TIMEOUT) as client:
             for _ in range(_MAX_REDIRECTS):
-                async with client.stream(req_method, current_url, headers=req_headers, json=req_body, params=req_params) as resp:
+                hop_headers = {**req_headers, "Host": current_host}
+                async with client.stream(req_method, current_pinned, headers=hop_headers, json=req_body, params=req_params, extensions=current_ext) as resp:
                     if 300 <= resp.status_code < 400:
                         location = resp.headers.get("location")
                         if not location:
@@ -87,7 +92,7 @@ class HttpRequestTool(Tool):
                         next_parsed = urlparse(next_url)
                         if next_parsed.scheme not in _ALLOWED_SCHEMES:
                             raise ValueError(f"Redirect to disallowed scheme: {next_parsed.scheme}")
-                        await check_ssrf(next_url)
+                        current_pinned, current_host, current_ext = await resolve_pinned(next_url)
                         current_url = next_url
                         # Redirects follow as GET without body (RFC 7231)
                         req_method = "GET"

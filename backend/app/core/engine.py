@@ -25,6 +25,12 @@ logger = logging.getLogger(__name__)
 MAX_STEPS = 15
 MAX_TOOL_CALLS = 20
 TIMEOUT_SECONDS = 120
+# Hard ceiling on the extra wall-clock an approval/collaboration run may add to
+# the engine deadline. Must keep TIMEOUT_SECONDS + this strictly under
+# run_agent_task's Celery soft_time_limit (3300s) — otherwise the worker is
+# SIGKILLed mid-run, the task is re-queued, and the still-RUNNING run risks being
+# re-executed. See reliability audit.
+MAX_EXTRA_TIMEOUT_SECONDS = 2880  # 48 min
 
 
 @dataclass(frozen=True, slots=True)
@@ -733,6 +739,11 @@ class AgentEngine:
         if collaboration_enabled:
             from app.core.collaboration import COLLAB_TREE_BUDGET_SECONDS
             extra_timeout += COLLAB_TREE_BUDGET_SECONDS
+
+        # Clamp so the engine deadline stays under the Celery task time limit; a
+        # too-long approval then fails cleanly here (caught → refund) instead of
+        # the worker being killed and the task re-queued.
+        extra_timeout = min(extra_timeout, MAX_EXTRA_TIMEOUT_SECONDS)
 
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS + extra_timeout

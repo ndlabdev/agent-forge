@@ -4,7 +4,7 @@ from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
-from app.tools._ssrf import check_ssrf, normalize_url, safe_async_client
+from app.tools._ssrf import normalize_url, resolve_pinned, safe_async_client
 from app.tools.base import Tool
 
 # Tags that never contain useful readable content
@@ -33,7 +33,8 @@ class WebScrapeTool(Tool):
         parsed = urlparse(url)
         if parsed.scheme not in _ALLOWED_SCHEMES:
             raise ValueError(f"URL scheme '{parsed.scheme}' not allowed. Use http or https.")
-        await check_ssrf(url)
+        # Pin the connection to the validated IP (defeats DNS rebinding).
+        pinned_url, host_header, extensions = await resolve_pinned(url)
 
         headers = {
             "User-Agent": "Mozilla/5.0 (compatible; AgentForge/1.0; +https://agentforge.dev)",
@@ -43,9 +44,13 @@ class WebScrapeTool(Tool):
 
         # Follow redirects manually — each hop validated against SSRF
         current_url = url
+        current_pinned = pinned_url
+        current_host = host_header
+        current_ext = extensions
         async with safe_async_client(timeout=_FETCH_TIMEOUT) as client:
             for _ in range(_MAX_REDIRECTS):
-                async with client.stream("GET", current_url, headers=headers) as resp:
+                hop_headers = {**headers, "Host": current_host}
+                async with client.stream("GET", current_pinned, headers=hop_headers, extensions=current_ext) as resp:
                     if 300 <= resp.status_code < 400:
                         location = resp.headers.get("location")
                         if not location:
@@ -55,8 +60,8 @@ class WebScrapeTool(Tool):
                         next_parsed = urlparse(next_url)
                         if next_parsed.scheme not in _ALLOWED_SCHEMES:
                             raise ValueError(f"Redirect to disallowed scheme: {next_parsed.scheme}")
-                        # SSRF check on redirect target
-                        await check_ssrf(next_url)
+                        # Re-pin the redirect target
+                        current_pinned, current_host, current_ext = await resolve_pinned(next_url)
                         current_url = next_url
                         continue
 

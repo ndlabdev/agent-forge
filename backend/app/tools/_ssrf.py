@@ -62,6 +62,33 @@ async def check_ssrf(url: str) -> str:
     raise ValueError(f"No valid addresses found for '{hostname}'")
 
 
+async def resolve_pinned(url: str) -> tuple[str, str, dict[str, str]]:
+    """Validate *url* and return httpx connection params that PIN the socket to
+    the validated IP while keeping SNI / Host / TLS-cert-verification on the
+    original hostname.
+
+    This defeats DNS rebinding (the TOCTOU gap where ``check_ssrf`` resolves a
+    public IP but httpx re-resolves at connect time and the attacker now answers
+    with an internal IP). Pinning the connection to the already-validated IP — and
+    passing the hostname via the ``sni_hostname`` extension so TLS still verifies
+    against the real cert — closes that window without breaking HTTPS.
+
+    Usage::
+
+        pinned_url, host, ext = await resolve_pinned(url)
+        await client.get(pinned_url, headers={"Host": host, ...}, extensions=ext)
+    """
+    resolved_ip = await check_ssrf(url)
+    parsed = urlparse(url)
+    hostname = parsed.hostname or ""
+    netloc_ip = f"[{resolved_ip}]" if ":" in resolved_ip else resolved_ip
+    if parsed.port:
+        netloc_ip = f"{netloc_ip}:{parsed.port}"
+    pinned_url = parsed._replace(netloc=netloc_ip).geturl()
+    host_header = hostname if not parsed.port else f"{hostname}:{parsed.port}"
+    return pinned_url, host_header, {"sni_hostname": hostname}
+
+
 _SSL_CA_FILE = "/etc/ssl/certs/ca-certificates.crt"
 _SSL_VERIFY: str | bool = _SSL_CA_FILE if os.path.exists(_SSL_CA_FILE) else True
 
