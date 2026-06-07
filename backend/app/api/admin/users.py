@@ -245,6 +245,7 @@ async def get_user(
             oauth_providers=providers_map.get(user.id, []),
             email_notifications=user.email_notifications,
             email_digest=user.email_digest,
+            email_report_frequency=user.email_report_frequency,
             subscription_status=user.subscription_status,
             total_agents=user_data["total_agents"],
             total_runs=user_data["total_runs"],

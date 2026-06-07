@@ -33,6 +33,9 @@ import type {
   AdminWorkflowDetail,
   AdminWorkflowListParams,
   AdminWorkflowUpdate,
+  AdminWorkflowRunOut,
+  AdminWorkflowRunDetail,
+  AdminWorkflowRunListParams,
   AdminKBOut,
   AdminKBDetail,
   AdminKBListParams,
@@ -580,6 +583,40 @@ export function useAdminModerateWorkflowMutation() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'workflows'] })
     }
+  })
+}
+
+// ── Workflow Runs ─────────────────────────────────────────────
+
+interface WorkflowRunListResponse {
+  status: string
+  data: AdminWorkflowRunOut[]
+  meta: { total: number, page: number, limit: number, total_pages: number }
+}
+
+export function useAdminWorkflowRunsQuery(params: MaybeRefOrGetter<AdminWorkflowRunListParams> = {}) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => ['admin', 'workflow-runs', toValue(params)]),
+    queryFn: () =>
+      api<WorkflowRunListResponse>('/admin/workflow-runs', {
+        params: { ...toValue(params) }
+      }),
+    staleTime: 30_000,
+    placeholderData: keepPreviousData
+  })
+}
+
+export function useAdminWorkflowRunDetailQuery(runId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => ['admin', 'workflow-run-detail', toValue(runId)]),
+    queryFn: () =>
+      api<ApiResponse<AdminWorkflowRunDetail>>(`/admin/workflow-runs/${toValue(runId)}`),
+    staleTime: 30_000,
+    enabled: computed(() => !!toValue(runId))
   })
 }
 

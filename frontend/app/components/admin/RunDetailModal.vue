@@ -28,7 +28,9 @@ async function onCopyResult() {
     await navigator.clipboard.writeText(run.value.result)
     copiedResult.value = true
     toast.add({ title: 'Result copied', color: 'success' })
-    setTimeout(() => { copiedResult.value = false }, 2000)
+    setTimeout(() => {
+      copiedResult.value = false
+    }, 2000)
   } catch {
     toast.add({ title: 'Failed to copy', color: 'error' })
   }
@@ -41,6 +43,13 @@ const STATUS_BADGE_COLORS: Record<string, BadgeColor> = {
   running: 'info',
   pending: 'neutral'
 }
+
+// A run is part of an agent-to-agent delegation tree when it's a child (has a
+// parent/root or depth > 0). Root coordinators can't be detected here cheaply.
+const isDelegationChild = computed(
+  () => !!run.value && (run.value.depth > 0 || !!run.value.parent_run_id || !!run.value.root_run_id)
+)
+const attachments = computed(() => run.value?.attachments ?? [])
 
 const infoItems = computed(() => {
   if (!run.value) return []
@@ -109,6 +118,53 @@ const infoItems = computed(() => {
               {{ item.value }}
             </p>
           </div>
+        </div>
+
+        <!-- Delegation (agent-to-agent) -->
+        <div
+          v-if="isDelegationChild"
+          class="rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50/50 dark:bg-violet-950/20 p-3 text-sm"
+        >
+          <div class="flex items-center gap-2 mb-1">
+            <UIcon
+              name="i-lucide-network"
+              class="size-4 text-violet-500"
+            />
+            <span class="font-medium">Delegation child (depth {{ run.depth }})</span>
+          </div>
+          <p class="text-xs text-muted">
+            Parent: <span class="font-mono">{{ run.parent_run_id || '—' }}</span>
+          </p>
+          <NuxtLink
+            v-if="run.root_run_id"
+            :to="`/runs/${run.root_run_id}`"
+            class="text-xs text-primary hover:underline font-mono"
+          >
+            View delegation tree (root {{ run.root_run_id.slice(0, 8) }}…)
+          </NuxtLink>
+        </div>
+
+        <!-- Attachments (multi-modal) -->
+        <div v-if="attachments.length">
+          <p class="text-xs text-muted mb-1">
+            Attachments ({{ attachments.length }})
+          </p>
+          <ul class="rounded-lg bg-muted/30 p-3 text-sm space-y-1">
+            <li
+              v-for="(att, i) in attachments"
+              :key="i"
+              class="flex items-center gap-2"
+            >
+              <UIcon
+                :name="att.content_type?.startsWith('image/')
+                  ? 'i-lucide-image'
+                  : att.content_type?.startsWith('audio/') ? 'i-lucide-file-audio' : 'i-lucide-file'"
+                class="size-4 text-muted shrink-0"
+              />
+              <span class="truncate flex-1">{{ att.filename || 'file' }}</span>
+              <span class="text-xs text-muted shrink-0">{{ att.content_type || '' }}</span>
+            </li>
+          </ul>
         </div>
 
         <!-- Task -->

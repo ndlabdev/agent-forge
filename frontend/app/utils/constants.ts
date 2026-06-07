@@ -677,6 +677,16 @@ export const ADMIN_WORKFLOW_COLUMNS = [
   { accessorKey: 'actions', header: '' }
 ]
 
+export const ADMIN_WORKFLOW_RUN_COLUMNS = [
+  { accessorKey: 'workflow', header: 'Workflow' },
+  { accessorKey: 'status', header: 'Status' },
+  { accessorKey: 'progress', header: 'Progress' },
+  { accessorKey: 'credits', header: 'Credits' },
+  { accessorKey: 'owner', header: 'Owner' },
+  { accessorKey: 'created_at', header: 'Created' },
+  { accessorKey: 'actions', header: '' }
+]
+
 // ── Admin: Knowledge Bases ──────────────────────────────────
 
 export const ADMIN_KB_COLUMNS = [

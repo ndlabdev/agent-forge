@@ -57,6 +57,7 @@ export interface AdminUserListParams {
 export interface AdminUserDetail extends AdminUserOut {
   email_notifications: boolean
   email_digest: string
+  email_report_frequency: string
   stripe_customer_id: string | null
   subscription_status: string | null
 }
@@ -156,11 +157,21 @@ export interface AdminRunOut {
   created_at: string
 }
 
+export interface AdminRunAttachment {
+  filename?: string
+  content_type?: string
+  size?: number
+}
+
 export interface AdminRunDetail extends AdminRunOut {
   user_id: string
   result: string | null
   error_message: string | null
   steps: unknown[]
+  parent_run_id: string | null
+  root_run_id: string | null
+  depth: number
+  attachments: AdminRunAttachment[] | null
   started_at: string | null
   completed_at: string | null
 }
@@ -357,6 +368,13 @@ export type WorkflowSortField = 'name' | 'step_count' | 'created_at'
 export interface AdminWorkflowListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: WorkflowSortField, sort_order?: SortOrder, page?: number, limit?: number }
 export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: Record<string, unknown>[], updated_at: string | null }
 export interface AdminWorkflowUpdate { is_active?: boolean }
+
+// ── Workflow Runs ─────────────────────────────────────
+export interface AdminWorkflowRunOut { id: string, workflow_id: string, workflow_name: string | null, status: string, current_step: number, total_steps: number, total_credits_used: number, total_cost: number, duration_ms: number | null, owner_email: string | null, created_at: string }
+export interface AdminWorkflowRunChild { id: string, agent_id: string, agent_name: string | null, status: string, credits_used: number, total_cost: number }
+export interface AdminWorkflowRunDetail extends AdminWorkflowRunOut { input: string | null, result: string | null, error_message: string | null, started_at: string | null, completed_at: string | null, child_runs: AdminWorkflowRunChild[] }
+export type WorkflowRunSortField = 'status' | 'total_cost' | 'total_credits_used' | 'duration_ms' | 'created_at'
+export interface AdminWorkflowRunListParams { status?: string, workflow_id?: string, owner_email?: string, sort_by?: WorkflowRunSortField, sort_order?: SortOrder, page?: number, limit?: number }
 
 // ── Knowledge Bases ───────────────────────────────────
 export interface AdminKBOut { id: string, name: string, description: string | null, is_active: boolean, total_documents: number, total_size_bytes: number, owner_email: string, user_id: string, created_at: string }
