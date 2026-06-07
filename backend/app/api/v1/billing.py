@@ -718,6 +718,46 @@ async def _handle_subscription_created(subscription: dict, db: AsyncSession) -> 
     logger.info("Subscription created for user %s: plan=%s tier=%s status=%s", user.id, plan, target_tier, status_str)
 
 
+async def _live_subscription_status(subscription_id: str) -> str | None:
+    """Fetch the current status of a subscription straight from Stripe.
+
+    Returns None if it can't be retrieved (so callers can choose the safe,
+    entitlement-preserving path on error)."""
+    try:
+        loop = asyncio.get_running_loop()
+        sub = await loop.run_in_executor(
+            None,
+            lambda: stripe.Subscription.retrieve(subscription_id, api_key=settings.STRIPE_SECRET_KEY),
+        )
+        return sub.get("status") if isinstance(sub, dict) else getattr(sub, "status", None)
+    except Exception:
+        logger.warning("Could not re-fetch subscription %s for downgrade confirmation", subscription_id, exc_info=True)
+        return None
+
+
+async def _resolve_update_tier(subscription_id: str, plan: str | None, status_str: str) -> tuple[str, str | None]:
+    """Resolve (status_to_store, target_tier) for a subscription.updated event.
+
+    Critically, before ANY downgrade to free we re-confirm the live status from
+    Stripe — so a stale / out-of-order / redelivered webhook (e.g. an old
+    `past_due` arriving after the card was fixed and the sub is `active` again)
+    can never strip a paying customer's entitlements. On a confirmed lapse the
+    downgrade proceeds; if Stripe can't be reached we leave the tier unchanged
+    (target=None) rather than risk a wrongful downgrade — `subscription.deleted`
+    remains the backstop for real cancellations."""
+    target = _entitled_tier(plan, status_str)
+    if target != "free" or not settings.STRIPE_SECRET_KEY:
+        return status_str, target
+
+    live = await _live_subscription_status(subscription_id)
+    if live is None:
+        return status_str, None  # unconfirmed → don't strip entitlements
+    if live in _ENTITLED_SUB_STATUSES:
+        # Stale event: the subscription is actually still in good standing.
+        return live, _entitled_tier(plan, live)
+    return live, "free"
+
+
 async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> None:
     """Handle plan change (upgrade/downgrade) or status change."""
     customer_id = subscription.get("customer")
@@ -727,11 +767,13 @@ async def _handle_subscription_updated(subscription: dict, db: AsyncSession) -> 
     price_id = subscription["items"]["data"][0]["price"]["id"] if subscription.get("items", {}).get("data") else None
     plan = _plan_from_price_id(price_id) if price_id else None
 
-    status_str = subscription["status"]
     # Resolve the tier from (plan, status): handles upgrade, downgrade, AND a
-    # lapse to free when the subscription becomes unpaid/canceled/incomplete.
-    # None means "entitled but plan unknown" → leave the current tier as-is.
-    target_tier = _entitled_tier(plan, status_str)
+    # lapse to free when unpaid/canceled/incomplete — with a live re-confirm
+    # before any downgrade so a stale event can't strip an active customer.
+    # target_tier None means "leave the current tier as-is".
+    status_str, target_tier = await _resolve_update_tier(
+        subscription["id"], plan, subscription["status"]
+    )
 
     # Check org first
     org = await _find_org_by_customer_id(customer_id, db)
