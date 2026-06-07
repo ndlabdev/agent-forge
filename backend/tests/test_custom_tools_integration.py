@@ -48,7 +48,9 @@ FAKE_USER = User(
     id=FAKE_USER_ID,
     email="testuser@example.com",
     name="Test User",
-    tier="free",
+    # Custom tools require a paid plan (see custom_tools.create_tool); the CRUD
+    # tests below exercise the authorized path, so use a paid tier here.
+    tier="business",
     credits=100,
     is_active=True,
     is_admin=False,
@@ -100,7 +102,7 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
                 "id": FAKE_USER_ID,
                 "email": "testuser@example.com",
                 "name": "Test User",
-                "tier": "free",
+                "tier": "business",
                 "credits": 100,
                 "is_active": True,
                 "is_admin": False,
@@ -479,3 +481,20 @@ async def test_full_crud_lifecycle(client: AsyncClient):
     # 6. Verify gone
     gone_resp = await client.get(f"/api/v1/custom-tools/{tool_id}", headers=_auth_headers())
     assert gone_resp.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_tool_rejected_for_free_tier(client: AsyncClient):
+    """Free-tier users cannot create custom tools (paid-plan gate)."""
+    original_tier = FAKE_USER.tier
+    FAKE_USER.tier = "free"
+    try:
+        resp = await client.post(
+            "/api/v1/custom-tools",
+            json=VALID_TOOL_PAYLOAD,
+            headers=_auth_headers(),
+        )
+        assert resp.status_code == 403, resp.text
+        assert "Pro or Business" in resp.text
+    finally:
+        FAKE_USER.tier = original_tier
