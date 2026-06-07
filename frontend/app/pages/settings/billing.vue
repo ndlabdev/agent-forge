@@ -24,6 +24,9 @@ onMounted(() => {
   if (checkout === 'success') {
     toast.add({ title: 'Payment successful!', description: 'Credits have been added to your account.', color: 'success' })
     refetch()
+    // Also refresh the org balance — an org credit-pack purchase tops up the
+    // org pool, which useCreditsQuery (personal) doesn't cover.
+    queryClient.invalidateQueries({ queryKey: queryKeys.org.current })
     navigateTo('/settings/billing', { replace: true })
   } else if (checkout === 'cancel') {
     toast.add({ title: 'Checkout cancelled', description: 'No charges were made.', color: 'neutral' })
