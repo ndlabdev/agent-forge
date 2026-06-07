@@ -1,0 +1,77 @@
+export type AssertionType = 'contains' | 'not_contains' | 'equals' | 'regex' | 'judge'
+
+export interface Assertion {
+  type: AssertionType
+  value?: string
+  criteria?: string
+}
+
+export interface EvalCaseDef {
+  input: string
+  assertions: Assertion[]
+}
+
+export interface EvalSuiteOut {
+  id: string
+  agent_id: string
+  name: string
+  description: string | null
+  cases: EvalCaseDef[]
+  created_at: string
+  updated_at: string
+}
+
+export interface EvalSuiteCreate {
+  name: string
+  description?: string | null
+  cases: EvalCaseDef[]
+}
+
+export type EvalStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled'
+
+export interface EvalRunOut {
+  id: string
+  suite_id: string
+  agent_id: string
+  status: EvalStatus
+  baseline_run_id: string | null
+  total_cases: number
+  completed_cases: number
+  passed: number
+  failed: number
+  avg_score: number | null
+  total_cost: number | null
+  total_credits_used: number
+  error_message: string | null
+  started_at: string | null
+  completed_at: string | null
+  created_at: string
+}
+
+export interface EvalAssertionResult {
+  type: string
+  passed: boolean
+  score?: number
+  detail?: string
+}
+
+export interface EvalCaseResultOut {
+  id: string
+  case_index: number
+  run_id: string | null
+  input: string
+  output: string | null
+  passed: boolean
+  score: number | null
+  judge_reasoning: string | null
+  assertions: EvalAssertionResult[] | null
+  status: string | null
+  total_cost: number | null
+  duration_ms: number | null
+  created_at: string
+}
+
+export interface EvalRunDetailOut extends EvalRunOut {
+  case_results: EvalCaseResultOut[]
+  regressions: Record<number, 'regressed' | 'fixed' | 'same'>
+}

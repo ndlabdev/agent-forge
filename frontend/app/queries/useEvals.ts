@@ -1,0 +1,97 @@
+import type { ApiResponse } from '~/types/api'
+import type {
+  EvalSuiteOut,
+  EvalSuiteCreate,
+  EvalRunOut,
+  EvalRunDetailOut
+} from '~/types/eval'
+
+const RUN_POLL_MS = 2500
+
+export function useEvalSuitesQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => ['evals', 'suites', toValue(agentId)]),
+    queryFn: () => api<ApiResponse<EvalSuiteOut[]>>(`/agents/${toValue(agentId)}/eval-suites`)
+  })
+}
+
+export function useCreateEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: EvalSuiteCreate) =>
+      api<ApiResponse<EvalSuiteOut>>(`/agents/${toValue(agentId)}/eval-suites`, { method: 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['evals', 'suites', toValue(agentId)] })
+  })
+}
+
+export function useUpdateEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ suiteId, body }: { suiteId: string, body: Partial<EvalSuiteCreate> }) =>
+      api<ApiResponse<EvalSuiteOut>>(`/agents/${toValue(agentId)}/eval-suites/${suiteId}`, { method: 'PATCH', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['evals', 'suites', toValue(agentId)] })
+  })
+}
+
+export function useDeleteEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (suiteId: string) =>
+      api(`/agents/${toValue(agentId)}/eval-suites/${suiteId}`, { method: 'DELETE' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['evals', 'suites', toValue(agentId)] })
+  })
+}
+
+export function useEvalRunsQuery(agentId: MaybeRefOrGetter<string>, suiteId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => ['evals', 'runs', toValue(agentId), toValue(suiteId)]),
+    queryFn: () =>
+      api<ApiResponse<EvalRunOut[]>>(`/agents/${toValue(agentId)}/eval-suites/${toValue(suiteId)}/eval-runs`),
+    enabled: computed(() => !!toValue(suiteId)),
+    refetchInterval: (q) => {
+      const runs = q.state.data?.data
+      return runs?.some(r => r.status === 'running' || r.status === 'draft') ? RUN_POLL_MS : false
+    }
+  })
+}
+
+export function useStartEvalRunMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ suiteId, baseline_run_id }: { suiteId: string, baseline_run_id?: string | null }) =>
+      api<ApiResponse<EvalRunOut>>(`/agents/${toValue(agentId)}/eval-suites/${suiteId}/run`, {
+        method: 'POST',
+        body: { baseline_run_id: baseline_run_id ?? null }
+      }),
+    onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: ['evals', 'runs', toValue(agentId), vars.suiteId] })
+  })
+}
+
+export function useEvalRunDetailQuery(agentId: MaybeRefOrGetter<string>, runId: MaybeRefOrGetter<string | null>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => ['evals', 'run-detail', toValue(runId)]),
+    queryFn: () => api<ApiResponse<EvalRunDetailOut>>(`/agents/${toValue(agentId)}/eval-runs/${toValue(runId)}`),
+    enabled: computed(() => !!toValue(runId)),
+    refetchInterval: (q) => {
+      const s = q.state.data?.data?.status
+      return s === 'running' || s === 'draft' ? RUN_POLL_MS : false
+    }
+  })
+}
+
+export function useCancelEvalRunMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (runId: string) =>
+      api<ApiResponse<EvalRunOut>>(`/agents/${toValue(agentId)}/eval-runs/${runId}/cancel`, { method: 'POST' }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['evals'] })
+  })
+}

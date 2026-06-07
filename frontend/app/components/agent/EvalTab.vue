@@ -1,0 +1,291 @@
+<script setup lang="ts">
+import {
+  useEvalSuitesQuery,
+  useDeleteEvalSuiteMutation,
+  useEvalRunsQuery,
+  useStartEvalRunMutation,
+  useEvalRunDetailQuery,
+  useCancelEvalRunMutation
+} from '~/queries/useEvals'
+import type { EvalStatus } from '~/types/eval'
+import type { BadgeColor } from '~/types/ui'
+import { getErrorMessage } from '~/utils/error'
+
+const props = defineProps<{ agentId: string }>()
+const toast = useToast()
+
+const { data: suitesData, isLoading } = useEvalSuitesQuery(() => props.agentId)
+const suites = computed(() => suitesData.value?.data ?? [])
+
+const selectedSuiteId = ref<string | null>(null)
+const selectedRunId = ref<string | null>(null)
+const modalOpen = ref(false)
+
+watchEffect(() => {
+  if (!selectedSuiteId.value && suites.value.length) selectedSuiteId.value = suites.value[0]!.id
+})
+
+const deleteSuite = useDeleteEvalSuiteMutation(() => props.agentId)
+const startRun = useStartEvalRunMutation(() => props.agentId)
+const cancelRun = useCancelEvalRunMutation(() => props.agentId)
+
+const { data: runsData } = useEvalRunsQuery(() => props.agentId, () => selectedSuiteId.value ?? '')
+const runs = computed(() => runsData.value?.data ?? [])
+
+const { data: runDetailData } = useEvalRunDetailQuery(() => props.agentId, () => selectedRunId.value)
+const runDetail = computed(() => runDetailData.value?.data ?? null)
+
+const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
+  draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning'
+}
+
+async function onRun() {
+  if (!selectedSuiteId.value) return
+  try {
+    // Use the latest completed run as baseline for regression detection.
+    const baseline = runs.value.find(r => r.status === 'completed')
+    const res = await startRun.mutateAsync({ suiteId: selectedSuiteId.value, baseline_run_id: baseline?.id })
+    selectedRunId.value = res.data.id
+    toast.add({ title: 'Eval started', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to start', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+async function onDeleteSuite(id: string) {
+  try {
+    await deleteSuite.mutateAsync(id)
+    if (selectedSuiteId.value === id) {
+      selectedSuiteId.value = null
+      selectedRunId.value = null
+    }
+    toast.add({ title: 'Suite deleted', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to delete', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+function regressionBadge(idx: number): { label: string, color: BadgeColor } | null {
+  const r = runDetail.value?.regressions?.[idx]
+  if (r === 'regressed') return { label: 'Regression', color: 'error' }
+  if (r === 'fixed') return { label: 'Fixed', color: 'success' }
+  return null
+}
+</script>
+
+<template>
+  <div class="space-y-4">
+    <div class="flex items-center justify-between">
+      <div>
+        <h2 class="text-base font-semibold">
+          Eval Harness
+        </h2>
+        <p class="text-xs text-muted mt-0.5">
+          Golden test cases scored by assertions + an LLM judge. Re-run after changes to catch regressions.
+        </p>
+      </div>
+      <UButton
+        icon="i-lucide-plus"
+        size="sm"
+        @click="modalOpen = true"
+      >
+        New suite
+      </UButton>
+    </div>
+
+    <div
+      v-if="isLoading"
+      class="space-y-2"
+    >
+      <USkeleton
+        v-for="i in 3"
+        :key="i"
+        class="h-10 rounded"
+      />
+    </div>
+
+    <div
+      v-else-if="!suites.length"
+      class="rounded-xl border border-dashed border-default p-8 text-center text-muted"
+    >
+      <UIcon
+        name="i-lucide-clipboard-check"
+        class="size-8 mx-auto mb-2 opacity-50"
+      />
+      <p class="text-sm">
+        No eval suites yet. Create one to start testing this agent.
+      </p>
+    </div>
+
+    <div
+      v-else
+      class="grid grid-cols-1 lg:grid-cols-3 gap-4"
+    >
+      <!-- Suites + runs -->
+      <div class="space-y-3 lg:col-span-1">
+        <div
+          v-for="s in suites"
+          :key="s.id"
+          class="rounded-lg border p-3 cursor-pointer transition-colors"
+          :class="selectedSuiteId === s.id ? 'border-primary bg-primary/5' : 'border-default'"
+          @click="selectedSuiteId = s.id; selectedRunId = null"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-sm font-medium truncate">{{ s.name }}</span>
+            <UButton
+              icon="i-lucide-trash-2"
+              size="xs"
+              variant="ghost"
+              color="error"
+              @click.stop="onDeleteSuite(s.id)"
+            />
+          </div>
+          <p class="text-xs text-muted">
+            {{ s.cases.length }} case{{ s.cases.length === 1 ? '' : 's' }}
+          </p>
+        </div>
+
+        <div
+          v-if="selectedSuiteId"
+          class="pt-2 space-y-2"
+        >
+          <UButton
+            icon="i-lucide-play"
+            size="sm"
+            block
+            :loading="startRun.isPending.value"
+            @click="onRun"
+          >
+            Run eval
+          </UButton>
+          <p class="text-xs font-medium text-muted px-1">
+            Runs
+          </p>
+          <button
+            v-for="r in runs"
+            :key="r.id"
+            class="w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted/40"
+            :class="{ 'bg-muted/40': selectedRunId === r.id }"
+            @click="selectedRunId = r.id"
+          >
+            <UBadge
+              :color="STATUS_COLOR[r.status]"
+              variant="subtle"
+              size="xs"
+            >
+              {{ r.status }}
+            </UBadge>
+            <span class="text-xs text-muted tabular-nums">
+              {{ r.passed }}/{{ r.total_cases }} pass
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Run detail -->
+      <div class="lg:col-span-2">
+        <div
+          v-if="!runDetail"
+          class="rounded-xl border border-dashed border-default p-8 text-center text-muted text-sm"
+        >
+          Select or start a run to see results.
+        </div>
+        <div
+          v-else
+          class="space-y-3"
+        >
+          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3">
+            <UBadge
+              :color="STATUS_COLOR[runDetail.status]"
+              variant="subtle"
+            >
+              {{ runDetail.status }}
+            </UBadge>
+            <span class="text-sm">
+              <strong>{{ runDetail.passed }}</strong> passed ·
+              <strong>{{ runDetail.failed }}</strong> failed
+            </span>
+            <span
+              v-if="runDetail.avg_score != null"
+              class="text-sm text-muted"
+            >avg score {{ runDetail.avg_score }}</span>
+            <span class="text-xs text-muted tabular-nums ml-auto">
+              {{ runDetail.completed_cases }}/{{ runDetail.total_cases }} done · {{ runDetail.total_credits_used }} cr
+            </span>
+            <UButton
+              v-if="runDetail.status === 'running'"
+              size="xs"
+              color="warning"
+              variant="soft"
+              @click="cancelRun.mutateAsync(runDetail.id)"
+            >
+              Cancel
+            </UButton>
+          </div>
+
+          <div
+            v-for="cr in runDetail.case_results"
+            :key="cr.id"
+            class="rounded-lg border p-3 space-y-1"
+            :class="cr.passed ? 'border-default' : 'border-red-200 dark:border-red-900/50'"
+          >
+            <div class="flex items-center gap-2">
+              <UIcon
+                :name="cr.passed ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
+                :class="cr.passed ? 'text-success' : 'text-error'"
+                class="size-4 shrink-0"
+              />
+              <span class="text-sm font-medium">Case {{ cr.case_index + 1 }}</span>
+              <span
+                v-if="cr.score != null"
+                class="text-xs text-muted"
+              >score {{ cr.score }}</span>
+              <UBadge
+                v-if="regressionBadge(cr.case_index)"
+                :color="regressionBadge(cr.case_index)!.color"
+                variant="subtle"
+                size="xs"
+              >
+                {{ regressionBadge(cr.case_index)!.label }}
+              </UBadge>
+              <span
+                v-if="cr.status && cr.status !== 'success'"
+                class="text-xs text-error ml-auto"
+              >{{ cr.status }}</span>
+            </div>
+            <p class="text-xs text-muted truncate">
+              {{ cr.input }}
+            </p>
+            <div
+              v-if="cr.assertions?.length"
+              class="flex flex-wrap gap-1.5"
+            >
+              <UBadge
+                v-for="(a, ai) in cr.assertions"
+                :key="ai"
+                :color="a.passed ? 'success' : 'error'"
+                variant="subtle"
+                size="xs"
+              >
+                {{ a.type }}{{ a.passed ? ' ✓' : ' ✗' }}
+              </UBadge>
+            </div>
+            <p
+              v-if="cr.judge_reasoning"
+              class="text-xs text-muted italic"
+            >
+              Judge: {{ cr.judge_reasoning }}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <AgentEvalSuiteModal
+      :open="modalOpen"
+      :agent-id="agentId"
+      @close="modalOpen = false"
+      @saved="modalOpen = false"
+    />
+  </div>
+</template>

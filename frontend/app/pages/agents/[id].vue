@@ -64,6 +64,7 @@ const allNavItems = [
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
   { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.', minTier: 'business' },
   { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
+  { label: 'Evals', value: 'evals', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
   { label: 'Widget', value: 'widget', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
   { label: 'Batch', value: 'batch', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' }
@@ -319,6 +320,13 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentAbTestTab
                     v-if="activeTab === 'ab-tests'"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+
+                <KeepAlive>
+                  <AgentEvalTab
+                    v-if="activeTab === 'evals'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>
