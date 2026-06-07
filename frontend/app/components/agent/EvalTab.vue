@@ -11,9 +11,14 @@ import {
 import type { EvalStatus } from '~/types/eval'
 import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
+import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{ agentId: string }>()
 const toast = useToast()
+
+// ── Tier gate (Pro+) — defense-in-depth alongside the nav-level filter ──
+const { data: userData } = useUserQuery()
+const tierBlocked = computed(() => (userData.value?.data?.tier ?? 'free') === 'free')
 
 const { data: suitesData, isLoading } = useEvalSuitesQuery(() => props.agentId)
 const suites = computed(() => suitesData.value?.data ?? [])
@@ -78,7 +83,36 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
 </script>
 
 <template>
-  <div class="space-y-4">
+  <!-- Tier gate: Pro+ required -->
+  <div
+    v-if="tierBlocked"
+    class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
+  >
+    <UIcon
+      name="i-lucide-lock"
+      class="size-8 text-muted"
+    />
+    <div>
+      <p class="text-sm font-semibold">
+        Upgrade to Pro
+      </p>
+      <p class="text-xs text-muted mt-1">
+        Run golden-test eval suites to catch agent regressions before they ship.
+      </p>
+    </div>
+    <UButton
+      to="/settings/billing"
+      size="sm"
+      color="primary"
+    >
+      View Plans
+    </UButton>
+  </div>
+
+  <div
+    v-else
+    class="space-y-4"
+  >
     <div class="flex items-center justify-between">
       <div>
         <h2 class="text-base font-semibold">
