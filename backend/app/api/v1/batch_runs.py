@@ -104,6 +104,16 @@ async def create_batch_run(
     await check_rate_limit(f"rl:batch:{current_user.id}", limit=5, window_seconds=60)
 
     ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=body.tasks[0])
+
+    # Batch runs are a Pro+ feature (matches the frontend gate). Use the
+    # effective tier so a Business/Pro org's agent qualifies, but a free
+    # personal user (or free org) does not.
+    if ctx["effective_tier"] == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "UPGRADE_REQUIRED", "message": "Batch runs require a Pro or Business plan."},
+        )
+
     total_tasks = len(body.tasks)
 
     # Credit check for entire batch

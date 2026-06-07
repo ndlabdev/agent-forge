@@ -87,6 +87,14 @@ async def create_or_update_widget(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+
+    # Embeddable widgets are a Pro+ feature (matches the frontend gate).
+    if current_user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "UPGRADE_REQUIRED", "message": "Embeddable widgets require a Pro or Business plan."},
+        )
+
     widget = await _find_widget(agent_id, current_user.id, db)
 
     if widget:
