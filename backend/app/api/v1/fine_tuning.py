@@ -556,6 +556,14 @@ async def apply_fine_tuned_model(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(fine_tune_apply_rate_limit),
 ) -> dict:
+    # Business-only — mirrors the create-dataset/create-job gates so a user who
+    # built a job while on Business and then downgraded can't newly apply it.
+    if current_user.tier != "business":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "UPGRADE_REQUIRED", "message": "Fine-tuning requires a Business plan."},
+        )
+
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     job_result = await db.execute(

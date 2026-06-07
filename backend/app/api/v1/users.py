@@ -134,8 +134,14 @@ async def get_quotas(
         )
     )).scalar() or 0
 
-    # Monthly credits by plan
-    monthly_credits = {"free": 0, "pro": 600, "business": 1800}
+    # Monthly credits by plan — sourced from billing PLAN_CONFIG (single source
+    # of truth) so the displayed allowance can't drift from what's granted.
+    from app.api.v1.billing import PLAN_CONFIG
+    monthly_credits = {
+        "free": 0,
+        "pro": PLAN_CONFIG["pro"]["monthly_credits"],
+        "business": PLAN_CONFIG["business"]["monthly_credits"],
+    }
 
     return {
         "status": "success",
