@@ -36,7 +36,32 @@ _CHUNK_SIZE = 64 * 1024  # 64KB
 _ALLOWED_EXTENSIONS = frozenset({
     ".pdf", ".txt", ".csv", ".md",
     ".png", ".jpg", ".jpeg", ".webp",
+    ".mp3", ".wav", ".m4a", ".webm", ".ogg", ".mpga", ".mp4",
 })
+
+# Leading magic bytes for the image types we accept. Both the upload MIME type
+# and the extension are client-supplied, so a non-image payload can be labelled
+# image/png and slip past the allowlists. We never decode images server-side,
+# but a spoofed image wastes a provider round-trip and weakens validation — so
+# we fingerprint the first bytes as defence-in-depth.
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_JPEG_SIGNATURE = b"\xff\xd8\xff"
+
+
+def _verify_image_signature(head: bytes, content_type: str) -> bool:
+    """Return True if *head* matches the declared image *content_type*.
+
+    Only the image types in the allowlist are fingerprinted; every other type
+    passes through (it is validated by the extension/MIME allowlist instead).
+    """
+    if content_type == "image/png":
+        return head.startswith(_PNG_SIGNATURE)
+    if content_type == "image/jpeg":
+        return head.startswith(_JPEG_SIGNATURE)
+    if content_type == "image/webp":
+        # RIFF<4-byte little-endian size>WEBP
+        return len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    return True
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -84,8 +109,13 @@ class StorageBackend(ABC):
     """Protocol for pluggable file storage."""
 
     @abstractmethod
-    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
-        """Save an uploaded file and return metadata dict."""
+    async def save(
+        self, user_id: str, sub_dir: str, file: UploadFile, max_bytes: int | None = None,
+    ) -> dict[str, Any]:
+        """Save an uploaded file and return metadata dict.
+
+        *max_bytes* overrides the default per-file size cap (e.g. larger audio).
+        """
 
     @abstractmethod
     async def delete_dir(self, relative_dir: str) -> None:
@@ -122,9 +152,11 @@ class LocalStorageBackend(StorageBackend):
 
     # -- save ---------------------------------------------------------------
 
-    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
+    async def save(
+        self, user_id: str, sub_dir: str, file: UploadFile, max_bytes: int | None = None,
+    ) -> dict[str, Any]:
         settings = get_settings()
-        max_bytes = settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+        size_cap = max_bytes if max_bytes is not None else settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
         content_type, safe_name, _ = _validate_upload(file)
 
         file_id = uuid.uuid4().hex[:12]
@@ -138,13 +170,21 @@ class LocalStorageBackend(StorageBackend):
         file_path = dir_path / storage_name
 
         total_size = 0
+        first_chunk = True
         try:
             async with aiofiles.open(file_path, "wb") as f:
                 while chunk := await file.read(_CHUNK_SIZE):
+                    if first_chunk:
+                        if not _verify_image_signature(chunk, content_type):
+                            raise ValueError(
+                                f"File '{safe_name}' content does not match its declared "
+                                f"image type ({content_type})"
+                            )
+                        first_chunk = False
                     total_size += len(chunk)
-                    if total_size > max_bytes:
+                    if total_size > size_cap:
                         raise ValueError(
-                            f"File '{safe_name}' exceeds {settings.UPLOAD_MAX_FILE_SIZE_MB}MB limit"
+                            f"File '{safe_name}' exceeds the {size_cap // (1024 * 1024)}MB limit"
                         )
                     await f.write(chunk)
         except Exception:
@@ -245,9 +285,11 @@ class S3StorageBackend(StorageBackend):
 
     # -- save ---------------------------------------------------------------
 
-    async def save(self, user_id: str, sub_dir: str, file: UploadFile) -> dict[str, Any]:
+    async def save(
+        self, user_id: str, sub_dir: str, file: UploadFile, max_bytes: int | None = None,
+    ) -> dict[str, Any]:
         settings = get_settings()
-        max_bytes = settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
+        size_cap = max_bytes if max_bytes is not None else settings.UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
         content_type, safe_name, _ = _validate_upload(file)
 
         file_id = uuid.uuid4().hex[:12]
@@ -257,11 +299,19 @@ class S3StorageBackend(StorageBackend):
         # Read all chunks while enforcing the size limit, then upload.
         buf = io.BytesIO()
         total_size = 0
+        first_chunk = True
         while chunk := await file.read(_CHUNK_SIZE):
+            if first_chunk:
+                if not _verify_image_signature(chunk, content_type):
+                    raise ValueError(
+                        f"File '{safe_name}' content does not match its declared "
+                        f"image type ({content_type})"
+                    )
+                first_chunk = False
             total_size += len(chunk)
-            if total_size > max_bytes:
+            if total_size > size_cap:
                 raise ValueError(
-                    f"File '{safe_name}' exceeds {settings.UPLOAD_MAX_FILE_SIZE_MB}MB limit"
+                    f"File '{safe_name}' exceeds the {size_cap // (1024 * 1024)}MB limit"
                 )
             buf.write(chunk)
 
@@ -384,9 +434,13 @@ async def save_upload(
     user_id: str,
     run_id: str,
     file: UploadFile,
+    max_bytes: int | None = None,
 ) -> dict[str, Any]:
-    """Save an uploaded file for a run. Returns attachment metadata dict."""
-    return await get_storage().save(user_id, run_id, file)
+    """Save an uploaded file for a run. Returns attachment metadata dict.
+
+    *max_bytes* overrides the default per-file size cap (e.g. larger audio).
+    """
+    return await get_storage().save(user_id, run_id, file, max_bytes=max_bytes)
 
 
 async def save_ab_test_upload(

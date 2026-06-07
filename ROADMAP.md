@@ -82,15 +82,17 @@
 
 #### 2.2 Multi-modal Input
 
-- **Status:** Not started
+- **Status:** Done
 - **Why:** Modern LLMs support vision/audio but agents only accept text + file attachments.
 - **Scope:**
-  - [ ] Engine: image input support (base64 / URL) for vision-capable models
-  - [ ] Engine: audio transcription preprocessing (Whisper API)
-  - [ ] Engine: model capability detection (auto-check vision support)
-  - [ ] Frontend: image paste/drag-drop in run input
-  - [ ] Frontend: audio recording/upload component
-  - [ ] Frontend: multi-modal content preview in run history
+  - [x] Engine: image input support (base64) for vision-capable models
+  - [x] Engine: audio transcription preprocessing (Whisper) → text, provider-agnostic
+  - [x] Engine: model capability detection (`supports_vision` routing + fail-closed fallback)
+  - [x] Engine: chat-history image replay (model remembers images across turns)
+  - [x] Security: image magic-byte verification (anti-spoof); audio tier gating (paid only)
+  - [x] Frontend: image + audio drag-drop in run/chat input (tier-aware limits)
+  - [ ] Frontend: audio recording (upload only — in-browser recording not built)
+  - [~] Frontend: multi-modal preview in run history (image thumbnail in picker; past-message images shown as icon — thumbnail TODO)
 
 #### 2.3 Agent Monitoring & Alerts
 

@@ -377,7 +377,12 @@ async def send_message_with_files(
     storage layout."""
     import asyncio as _asyncio
     from app.config import get_settings
-    from app.core.engine import get_image_limits, IMAGE_CONTENT_TYPES
+    from app.core.engine import (
+        AUDIO_CONTENT_TYPES,
+        IMAGE_CONTENT_TYPES,
+        get_audio_limits,
+        get_image_limits,
+    )
     from app.utils.storage import save_upload, delete_run_files
 
     content = content.strip()
@@ -403,10 +408,13 @@ async def send_message_with_files(
             detail={"code": "TOO_MANY_FILES", "message": f"Maximum {settings.UPLOAD_MAX_FILES_PER_RUN} files per message"},
         )
 
-    # Tier-based image limits (count + per-image size)
+    # Tier-based limits (image + audio count / per-file size)
     image_limits = get_image_limits(current_user.tier)
     max_images = image_limits["max_images"]
     max_image_size_bytes = image_limits["max_image_size_mb"] * 1024 * 1024
+    audio_limits = get_audio_limits(current_user.tier)
+    max_audio = audio_limits["max_audio"]
+    max_audio_size_bytes = audio_limits["max_audio_size_mb"] * 1024 * 1024
 
     image_count = sum(1 for f in files if (f.content_type or "") in IMAGE_CONTENT_TYPES)
     if image_count > max_images:
@@ -419,6 +427,21 @@ async def send_message_with_files(
                 "max_images": max_images,
             },
         )
+    audio_count = sum(1 for f in files if (f.content_type or "") in AUDIO_CONTENT_TYPES)
+    if audio_count > max_audio:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "AUDIO_LIMIT_EXCEEDED",
+                "message": (
+                    f"Your '{current_user.tier}' plan allows {max_audio} audio file(s) per message. "
+                    f"Upgrade to send audio." if max_audio == 0 else
+                    f"Your '{current_user.tier}' plan allows {max_audio} audio file(s) per message."
+                ),
+                "tier": current_user.tier,
+                "max_audio": max_audio,
+            },
+        )
 
     # Pre-generate the Run ID so storage path matches the actual Run.id — keeps
     # cleanup (delete_run_files / re-run paths) consistent with /agents/{id}/run/upload.
@@ -427,8 +450,14 @@ async def send_message_with_files(
     attachment_list: list[dict] = []
     try:
         for file in files:
-            att = await save_upload(current_user.id, run_id, file)
-            if att.get("content_type", "") in IMAGE_CONTENT_TYPES and att.get("size", 0) > max_image_size_bytes:
+            is_audio = (file.content_type or "") in AUDIO_CONTENT_TYPES
+            att = await save_upload(
+                current_user.id, run_id, file,
+                max_bytes=max_audio_size_bytes if is_audio else None,
+            )
+            att_type = att.get("content_type", "")
+            att_size = att.get("size", 0)
+            if att_type in IMAGE_CONTENT_TYPES and att_size > max_image_size_bytes:
                 await _asyncio.to_thread(delete_run_files, current_user.id, run_id)
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
@@ -437,6 +466,17 @@ async def send_message_with_files(
                         "message": f"Image '{att.get('filename')}' exceeds the {image_limits['max_image_size_mb']}MB limit.",
                         "tier": current_user.tier,
                         "max_image_size_mb": image_limits["max_image_size_mb"],
+                    },
+                )
+            if att_type in AUDIO_CONTENT_TYPES and att_size > max_audio_size_bytes:
+                await _asyncio.to_thread(delete_run_files, current_user.id, run_id)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail={
+                        "code": "AUDIO_SIZE_EXCEEDED",
+                        "message": f"Audio '{att.get('filename')}' exceeds the {audio_limits['max_audio_size_mb']}MB limit.",
+                        "tier": current_user.tier,
+                        "max_audio_size_mb": audio_limits["max_audio_size_mb"],
                     },
                 )
             attachment_list.append(att)

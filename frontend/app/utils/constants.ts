@@ -824,6 +824,8 @@ export const PLATFORM_KEY_MAX_VISIBLE_SCOPES = 3
 
 export const UPLOAD_MAX_FILES = 5
 export const UPLOAD_MAX_FILE_SIZE_MB = 10
+// Audio is transcribed server-side; allow a larger ceiling (OpenAI caps at 25MB).
+export const UPLOAD_AUDIO_MAX_FILE_SIZE_MB = 25
 export const UPLOAD_ALLOWED_TYPES = [
   'application/pdf',
   'text/plain',
@@ -831,10 +833,31 @@ export const UPLOAD_ALLOWED_TYPES = [
   'text/markdown',
   'image/png',
   'image/jpeg',
-  'image/webp'
+  'image/webp',
+  // Audio (transcribed to text by the backend)
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/ogg'
 ]
 
 export const UPLOAD_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp']
+export const UPLOAD_AUDIO_TYPES = [
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/x-wav',
+  'audio/webm',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/m4a',
+  'audio/ogg'
+]
 
 // Tier-based multi-modal limits — mirrors backend TIER_IMAGE_LIMITS in engine.py
 export type UserTier = 'free' | 'pro' | 'business'
@@ -855,6 +878,25 @@ export function getImageLimits(tier: UserTier | string | undefined): ImageLimits
     return TIER_IMAGE_LIMITS[tier as UserTier]
   }
   return TIER_IMAGE_LIMITS.free
+}
+
+export interface AudioLimits {
+  maxAudio: number
+  maxAudioSizeMb: number
+}
+
+// Mirrors backend TIER_AUDIO_LIMITS in engine.py — audio is a paid-tier feature.
+export const TIER_AUDIO_LIMITS: Record<UserTier, AudioLimits> = {
+  free: { maxAudio: 0, maxAudioSizeMb: 0 },
+  pro: { maxAudio: 2, maxAudioSizeMb: 25 },
+  business: { maxAudio: 5, maxAudioSizeMb: 25 }
+}
+
+export function getAudioLimits(tier: UserTier | string | undefined): AudioLimits {
+  if (tier && tier in TIER_AUDIO_LIMITS) {
+    return TIER_AUDIO_LIMITS[tier as UserTier]
+  }
+  return TIER_AUDIO_LIMITS.free
 }
 
 // ── Batch Run ──────────────────────────────────────────────

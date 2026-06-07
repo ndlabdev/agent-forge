@@ -4,7 +4,9 @@ import {
   UPLOAD_MAX_FILE_SIZE_MB,
   UPLOAD_ALLOWED_TYPES,
   UPLOAD_IMAGE_TYPES,
+  UPLOAD_AUDIO_TYPES,
   getImageLimits,
+  getAudioLimits,
   type UserTier
 } from '~/utils/constants'
 import { formatFileSize } from '~/utils/formatters'
@@ -28,6 +30,11 @@ const currentImageCount = computed(
 )
 const imageQuotaReached = computed(
   () => currentImageCount.value >= imageLimits.value.maxImages
+)
+
+const audioLimits = computed(() => getAudioLimits(props.tier))
+const currentAudioCount = computed(
+  () => files.value.filter(f => UPLOAD_AUDIO_TYPES.includes(f.type)).length
 )
 
 // Preview lifecycle — single source of truth via watchEffect + onCleanup.
@@ -63,8 +70,11 @@ function previewFor(f: File): string | undefined {
 
 function validateAndAddFiles(newFiles: FileList | File[]) {
   const { maxImages, maxImageSizeMb } = imageLimits.value
+  const { maxAudio, maxAudioSizeMb } = audioLimits.value
   let imageCount = currentImageCount.value
+  let audioCount = currentAudioCount.value
   const imageMaxBytes = maxImageSizeMb * 1024 * 1024
+  const audioMaxBytes = maxAudioSizeMb * 1024 * 1024
   const docMaxBytes = UPLOAD_MAX_FILE_SIZE_MB * 1024 * 1024
   const tier = props.tier ?? 'free'
 
@@ -80,6 +90,7 @@ function validateAndAddFiles(newFiles: FileList | File[]) {
     }
 
     const isImage = UPLOAD_IMAGE_TYPES.includes(file.type)
+    const isAudio = UPLOAD_AUDIO_TYPES.includes(file.type)
 
     if (isImage) {
       if (imageCount >= maxImages) {
@@ -98,6 +109,31 @@ function validateAndAddFiles(newFiles: FileList | File[]) {
         })
         continue
       }
+    } else if (isAudio) {
+      if (maxAudio === 0) {
+        toast.add({
+          title: 'Audio not available',
+          description: `Audio is not available on the ${tier} plan. Upgrade to Pro to send audio.`,
+          color: 'warning'
+        })
+        continue
+      }
+      if (audioCount >= maxAudio) {
+        toast.add({
+          title: 'Audio limit reached',
+          description: `Your ${tier} plan allows ${maxAudio} audio file(s) per run.`,
+          color: 'warning'
+        })
+        continue
+      }
+      if (file.size > audioMaxBytes) {
+        toast.add({
+          title: 'Audio too large',
+          description: `${file.name} exceeds the ${maxAudioSizeMb}MB limit for your plan.`,
+          color: 'error'
+        })
+        continue
+      }
     } else if (file.size > docMaxBytes) {
       toast.add({ title: 'File too large', description: `${file.name} exceeds ${UPLOAD_MAX_FILE_SIZE_MB}MB limit`, color: 'error' })
       continue
@@ -109,6 +145,7 @@ function validateAndAddFiles(newFiles: FileList | File[]) {
 
     files.value.push(file)
     if (isImage) imageCount += 1
+    else if (isAudio) audioCount += 1
   }
 }
 
@@ -148,7 +185,9 @@ function onDropzoneKey(e: KeyboardEvent) {
   }
 }
 
-const docCount = computed(() => files.value.length - currentImageCount.value)
+const docCount = computed(
+  () => files.value.length - currentImageCount.value - currentAudioCount.value
+)
 </script>
 
 <template>
@@ -193,6 +232,12 @@ const docCount = computed(() => files.value.length - currentImageCount.value)
         <p class="text-xs text-gray-400 dark:text-gray-500">
           Images: {{ imageLimits.maxImages }} × up to {{ imageLimits.maxImageSizeMb }}MB
         </p>
+        <p
+          v-if="audioLimits.maxAudio > 0"
+          class="text-xs text-gray-400 dark:text-gray-500"
+        >
+          Audio (transcribed): {{ audioLimits.maxAudio }} × up to {{ audioLimits.maxAudioSizeMb }}MB
+        </p>
       </div>
 
       <div
@@ -217,7 +262,9 @@ const docCount = computed(() => files.value.length - currentImageCount.value)
             >
             <UIcon
               v-else
-              :name="file.type === 'application/pdf' ? 'i-lucide-file-text' : 'i-lucide-file'"
+              :name="file.type.startsWith('audio/')
+                ? 'i-lucide-file-audio'
+                : file.type === 'application/pdf' ? 'i-lucide-file-text' : 'i-lucide-file'"
               class="w-4 h-4 text-gray-500 shrink-0"
               aria-hidden="true"
             />
@@ -258,6 +305,13 @@ const docCount = computed(() => files.value.length - currentImageCount.value)
             >·</span>
             <span v-if="currentImageCount > 0 || imageLimits.maxImages > 0">
               {{ currentImageCount }}/{{ imageLimits.maxImages }} images
+            </span>
+            <span
+              v-if="currentAudioCount > 0"
+              class="mx-1"
+            >·</span>
+            <span v-if="currentAudioCount > 0">
+              {{ currentAudioCount }}/{{ audioLimits.maxAudio }} audio
             </span>
           </span>
         </div>

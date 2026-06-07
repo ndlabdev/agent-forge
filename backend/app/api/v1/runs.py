@@ -18,7 +18,14 @@ from sqlalchemy.orm import defer
 from app.api.deps import get_current_user, get_owned_agent, require_scope
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit, sandbox_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
-from app.core.engine import AgentEngine, TIMEOUT_SECONDS, get_image_limits, IMAGE_CONTENT_TYPES
+from app.core.engine import (
+    AgentEngine,
+    TIMEOUT_SECONDS,
+    AUDIO_CONTENT_TYPES,
+    IMAGE_CONTENT_TYPES,
+    get_audio_limits,
+    get_image_limits,
+)
 from app.core.providers.errors import sanitize_error
 from app.config import get_settings
 from app.core.logging_config import request_id_var
@@ -196,12 +203,15 @@ async def create_run_with_files(
             detail={"code": "TOO_MANY_FILES", "message": f"Maximum {settings.UPLOAD_MAX_FILES_PER_RUN} files per run"},
         )
 
-    # Tier-based multi-modal limits (image count + per-image size)
+    # Tier-based multi-modal limits (image + audio count / per-file size)
     image_limits = get_image_limits(current_user.tier)
     max_images = image_limits["max_images"]
     max_image_size_bytes = image_limits["max_image_size_mb"] * 1024 * 1024
+    audio_limits = get_audio_limits(current_user.tier)
+    max_audio = audio_limits["max_audio"]
+    max_audio_size_bytes = audio_limits["max_audio_size_mb"] * 1024 * 1024
 
-    # Pre-flight count check (cheap, before any I/O)
+    # Pre-flight count checks (cheap, before any I/O)
     image_files_count = sum(1 for f in files if (f.content_type or "") in IMAGE_CONTENT_TYPES)
     if image_files_count > max_images:
         raise HTTPException(
@@ -216,6 +226,21 @@ async def create_run_with_files(
                 "max_images": max_images,
             },
         )
+    audio_files_count = sum(1 for f in files if (f.content_type or "") in AUDIO_CONTENT_TYPES)
+    if audio_files_count > max_audio:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "AUDIO_LIMIT_EXCEEDED",
+                "message": (
+                    f"Your '{current_user.tier}' plan allows {max_audio} audio file(s) per run. "
+                    f"Upgrade to send audio." if max_audio == 0 else
+                    f"Your '{current_user.tier}' plan allows {max_audio} audio file(s) per run."
+                ),
+                "tier": current_user.tier,
+                "max_audio": max_audio,
+            },
+        )
 
     # Pre-generate run ID so files are stored under the actual run directory
     run_id = str(uuid.uuid4())
@@ -223,9 +248,17 @@ async def create_run_with_files(
     attachment_list = []
     try:
         for file in files:
-            att = await save_upload(current_user.id, run_id, file)
+            # Audio may legitimately exceed the default per-file cap, so raise the
+            # storage ceiling for audio; the tier size is enforced below.
+            is_audio = (file.content_type or "") in AUDIO_CONTENT_TYPES
+            att = await save_upload(
+                current_user.id, run_id, file,
+                max_bytes=max_audio_size_bytes if is_audio else None,
+            )
+            att_type = att.get("content_type", "")
+            att_size = att.get("size", 0)
             # Enforce per-image size against persisted bytes (covers f.size=None bypass)
-            if att.get("content_type", "") in IMAGE_CONTENT_TYPES and att.get("size", 0) > max_image_size_bytes:
+            if att_type in IMAGE_CONTENT_TYPES and att_size > max_image_size_bytes:
                 from app.utils.storage import delete_run_files
                 await asyncio.to_thread(delete_run_files, current_user.id, run_id)
                 raise HTTPException(
@@ -238,6 +271,21 @@ async def create_run_with_files(
                         ),
                         "tier": current_user.tier,
                         "max_image_size_mb": image_limits["max_image_size_mb"],
+                    },
+                )
+            if att_type in AUDIO_CONTENT_TYPES and att_size > max_audio_size_bytes:
+                from app.utils.storage import delete_run_files
+                await asyncio.to_thread(delete_run_files, current_user.id, run_id)
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail={
+                        "code": "AUDIO_SIZE_EXCEEDED",
+                        "message": (
+                            f"Audio '{att.get('filename')}' exceeds the {audio_limits['max_audio_size_mb']}MB "
+                            f"limit for the '{current_user.tier}' plan."
+                        ),
+                        "tier": current_user.tier,
+                        "max_audio_size_mb": audio_limits["max_audio_size_mb"],
                     },
                 )
             attachment_list.append(att)
@@ -426,6 +474,23 @@ async def rerun(
                     "max_image_size_mb": image_limits["max_image_size_mb"],
                 },
             )
+
+    # Re-validate tier audio limits — user may have downgraded since original run
+    audio_limits = get_audio_limits(current_user.tier)
+    audio_atts = [a for a in upload_attachments if a.get("content_type", "") in AUDIO_CONTENT_TYPES]
+    if len(audio_atts) > audio_limits["max_audio"]:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "AUDIO_LIMIT_EXCEEDED",
+                "message": (
+                    f"Original run had {len(audio_atts)} audio file(s); your '{current_user.tier}' plan "
+                    f"now allows {audio_limits['max_audio']}. Upgrade or start a new run with fewer audio files."
+                ),
+                "tier": current_user.tier,
+                "max_audio": audio_limits["max_audio"],
+            },
+        )
 
     run = await _preflight_and_create_run(
         original.agent_id, original.task, current_user, db,

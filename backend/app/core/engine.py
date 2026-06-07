@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import kb, llm_router, memory
+from app.core import kb, llm_router, memory, transcription
 from app.core.providers import LLMResponse, get_adapter
 from app.models.agent import Agent
 from app.models.agent_knowledge_base import AgentKnowledgeBase
@@ -71,11 +71,31 @@ def _estimate_tokens(text: str) -> int:
 
 
 def _estimate_message_tokens(msg: dict) -> int:
-    """Estimate tokens for a single message dict."""
+    """Estimate tokens for a single message dict.
+
+    Image blocks carry a base64 payload that is ~1.33x the raw image bytes —
+    counting that string as text would massively over-estimate (a 2MB image
+    would read as ~680k tokens) and wrongly trigger history truncation. Vision
+    models bill images by resized tile area, so we charge a flat per-image
+    estimate instead and only count the textual parts as text.
+    """
     content = msg.get("content", "")
     if isinstance(content, str):
         return _estimate_tokens(content)
-    # Structured content (Anthropic tool_result blocks, OpenAI tool_calls, etc.)
+    if isinstance(content, list):
+        total = 0
+        for block in content:
+            if not isinstance(block, dict):
+                total += _estimate_tokens(str(block))
+            elif block.get("type") == "image":
+                total += _IMAGE_INPUT_TOKENS_ESTIMATE
+            elif block.get("type") == "text":
+                total += _estimate_tokens(block.get("text", ""))
+            else:
+                # tool_use / tool_result / provider-specific blocks
+                total += _estimate_tokens(json.dumps(block, default=str))
+        return total
+    # Other structured content (e.g. Google parts)
     return _estimate_tokens(json.dumps(content, default=str))
 
 
@@ -96,6 +116,14 @@ def _truncate_tool_result_in_history(result: str, max_chars: int = _MAX_TOOL_RES
 _CHAT_RECENT_TURNS_FULL = 10           # keep last N turns at full length
 _CHAT_OLD_TURN_MAX_CHARS = 400         # older turns get compressed to this many chars
 _CHAT_MAX_HISTORY_TOKENS = 30_000      # reserve budget for the new user message + tools
+
+# Image replay in chat history is a context-budget policy, not an entitlement
+# check — the images were validated and billed when first uploaded. We only
+# re-attach images from the most recent image-bearing turns so a long thread of
+# screenshots can't blow the context window; older image turns degrade to a
+# text note naming the omitted files.
+_CHAT_HISTORY_IMAGE_TURNS = 2          # replay images from at most the last N image turns
+_CHAT_HISTORY_MAX_IMAGES = 3           # hard cap on total replayed images across history
 
 
 def truncate_chat_history(history: list[dict]) -> list[dict]:
@@ -671,7 +699,11 @@ class AgentEngine:
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
 _PDF_CONTENT_TYPE = "application/pdf"
-IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+# Keep in sync with storage._ALLOWED_EXTENSIONS, config.UPLOAD_ALLOWED_TYPES and
+# the frontend UPLOAD_IMAGE_TYPES. Only formats that can actually be uploaded
+# belong here — otherwise routing/token-estimation treats a type as an image
+# that the upload layer can never produce.
+IMAGE_CONTENT_TYPES = {"image/png", "image/jpeg", "image/webp"}
 _MAX_PER_FILE_CHARS = 12_000
 _MAX_TOTAL_ATTACHMENT_CHARS = 24_000
 
@@ -686,9 +718,39 @@ _DEFAULT_IMAGE_LIMITS = TIER_IMAGE_LIMITS["free"]
 # Conservative per-image input-token estimate (covers Claude/Gemini high-detail mode)
 _IMAGE_INPUT_TOKENS_ESTIMATE = 2_000
 
+# Audio is transcribed to text before reaching the LLM (see core.transcription),
+# so it works with any agent model. Transcription has real cost, so the free
+# tier is excluded — audio is a paid-tier capability.
+AUDIO_CONTENT_TYPES = {
+    "audio/mpeg", "audio/mp3", "audio/wav", "audio/x-wav",
+    "audio/webm", "audio/mp4", "audio/x-m4a", "audio/m4a", "audio/ogg",
+}
+TIER_AUDIO_LIMITS: dict[str, dict[str, int]] = {
+    "free": {"max_audio": 0, "max_audio_size_mb": 0},
+    "pro": {"max_audio": 2, "max_audio_size_mb": 25},
+    "business": {"max_audio": 5, "max_audio_size_mb": 25},
+}
+_DEFAULT_AUDIO_LIMITS = TIER_AUDIO_LIMITS["free"]
+# Cap a single transcript so an hour-long recording can't dominate the context.
+_MAX_TRANSCRIPT_CHARS = 16_000
+# Transcription runs before the engine loop's timeout window, so bound the total
+# time it can consume — otherwise many slow files could approach the Celery
+# task soft-time-limit (600s) and get the whole run killed. See PRODUCTION_AUDIT.
+_MAX_TOTAL_TRANSCRIPTION_SECONDS = 300.0
+
 
 def get_image_limits(tier: str) -> dict[str, int]:
     return TIER_IMAGE_LIMITS.get(tier, _DEFAULT_IMAGE_LIMITS)
+
+
+def get_audio_limits(tier: str) -> dict[str, int]:
+    return TIER_AUDIO_LIMITS.get(tier, _DEFAULT_AUDIO_LIMITS)
+
+
+def has_audio_attachments(attachments: list[dict] | None) -> bool:
+    if not attachments:
+        return False
+    return any(att.get("content_type", "") in AUDIO_CONTENT_TYPES for att in attachments)
 
 
 def has_image_attachments(attachments: list[dict] | None) -> bool:
@@ -732,11 +794,14 @@ async def _build_message_with_attachments(
 
     limits = get_image_limits(tier)
     max_images = limits["max_images"]
+    max_audio = get_audio_limits(tier)["max_audio"]
 
     text_parts = [task, "\n\n---\nAttached files:\n"]
     image_blocks: list[dict] = []
     total_chars = 0
     image_count = 0
+    audio_count = 0
+    audio_seconds_used = 0.0
 
     for att in attachments:
         filename = _safe_filename_for_prompt(att.get("filename", "unknown"))
@@ -767,6 +832,36 @@ async def _build_message_with_attachments(
                 })
                 image_count += 1
                 text_parts.append(f"\n### {filename}\n(image attached — see image block)\n")
+                continue
+
+            if content_type in AUDIO_CONTENT_TYPES:
+                if audio_count >= max_audio:
+                    text_parts.append(
+                        f"\n### {filename}\n(skipped — '{tier}' tier allows {max_audio} audio file(s) per run)\n"
+                    )
+                    continue
+                if not transcription.is_enabled():
+                    text_parts.append(f"\n### {filename}\n(audio attached — transcription not configured)\n")
+                    continue
+                if audio_seconds_used >= _MAX_TOTAL_TRANSCRIPTION_SECONDS:
+                    text_parts.append(f"\n### {filename}\n(audio attached — transcription time budget exceeded)\n")
+                    continue
+                try:
+                    data = await get_storage().read_file(storage_path)
+                    _t0 = time.monotonic()
+                    transcript = await transcription.transcribe(data, filename)
+                    audio_seconds_used += time.monotonic() - _t0
+                except Exception as exc:
+                    logger.warning("transcription_skip file=%s err=%s", filename, type(exc).__name__)
+                    text_parts.append(f"\n### {filename}\n(audio attached — could not transcribe)\n")
+                    continue
+                if not transcript:
+                    text_parts.append(f"\n### {filename}\n(audio attached — empty transcript)\n")
+                    continue
+                transcript = transcript[:_MAX_TRANSCRIPT_CHARS]
+                total_chars += len(transcript)
+                audio_count += 1
+                text_parts.append(f"\n### {filename} (audio transcript)\n{transcript}\n")
                 continue
 
             if total_chars >= _MAX_TOTAL_ATTACHMENT_CHARS:
@@ -800,5 +895,59 @@ async def _build_message_with_attachments(
 
     # Multimodal: text first, then image blocks (Anthropic-style)
     return [{"type": "text", "text": text_payload}, *image_blocks]
+
+
+def image_attachment_names(attachments: list[dict] | None) -> list[str]:
+    """Return sanitized filenames of image attachments (for history placeholders)."""
+    if not attachments:
+        return []
+    return [
+        _safe_filename_for_prompt(a.get("filename", "image"))
+        for a in attachments
+        if a.get("content_type", "") in IMAGE_CONTENT_TYPES
+    ]
+
+
+async def build_history_image_blocks(
+    attachments: list[dict] | None, max_images: int,
+) -> list[dict]:
+    """Read up to *max_images* image attachments and return Anthropic-style
+    image blocks for replay in chat history.
+
+    Unlike `_build_message_with_attachments`, this re-attaches images only — the
+    turn's text is already carried by the stored message content, and non-image
+    files were summarised in the prior assistant answer, so re-reading them would
+    waste tokens. Missing/unreadable files are skipped (the file may have been
+    deleted since the original turn).
+    """
+    if not attachments or max_images <= 0:
+        return []
+
+    from app.utils.storage import get_storage
+
+    blocks: list[dict] = []
+    for att in attachments:
+        if len(blocks) >= max_images:
+            break
+        if att.get("content_type", "") not in IMAGE_CONTENT_TYPES:
+            continue
+        storage_path = att.get("storage_path", "")
+        if not storage_path:
+            continue
+        try:
+            data = await get_storage().read_file(storage_path)
+            encoded = await asyncio.to_thread(_encode_image_to_b64, data)
+        except Exception as exc:
+            logger.warning("history_image_skip path=%s err=%s", storage_path, type(exc).__name__)
+            continue
+        blocks.append({
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": att.get("content_type", "image/png"),
+                "data": encoded,
+            },
+        })
+    return blocks
 
 
