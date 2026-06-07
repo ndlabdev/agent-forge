@@ -60,6 +60,24 @@ export function useEvalRunsQuery(agentId: MaybeRefOrGetter<string>, suiteId: May
   })
 }
 
+export interface EvalEstimate {
+  cases: number
+  model: string
+  credit_per_case: number
+  estimated_credits: number
+  byok: boolean
+}
+
+export function useEvalEstimateQuery(agentId: MaybeRefOrGetter<string>, suiteId: MaybeRefOrGetter<string | null>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => ['evals', 'estimate', toValue(agentId), toValue(suiteId)]),
+    queryFn: () =>
+      api<ApiResponse<EvalEstimate>>(`/agents/${toValue(agentId)}/eval-suites/${toValue(suiteId)}/estimate`),
+    enabled: computed(() => !!toValue(suiteId))
+  })
+}
+
 export function useStartEvalRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const qc = useQueryClient()
