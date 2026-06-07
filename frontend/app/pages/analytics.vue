@@ -2,9 +2,11 @@
 import type { CalendarDate } from '@internationalized/date'
 import { DateFormatter, getLocalTimeZone, today as calToday } from '@internationalized/date'
 import type { AnalyticsFilter, AnalyticsPeriod } from '~/types/analytics'
-import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
+import { useAnalyticsOverviewQuery, useExportAnalytics, type AnalyticsReport } from '~/queries/useAnalytics'
 
 definePageMeta({ middleware: 'auth' })
+
+const toast = useToast()
 
 // ── Filter state ────────────────────────────────────────────
 const presetPeriod = ref<AnalyticsPeriod>(30)
@@ -126,40 +128,27 @@ const prevSuccessRate = computed(() => {
   return Math.round((prev.success_count / prev.total_runs) * 100)
 })
 
-// ── CSV export ──────────────────────────────────────────────
-function exportCsv() {
-  if (!overview.value) return
-  const o = overview.value
-  const rows = [
-    ['Metric', 'Value'],
-    ['Period (days)', String(o.period_days)],
-    ['Total Runs', String(o.total_runs)],
-    ['Success', String(o.status_counts.success)],
-    ['Error', String(o.status_counts.error)],
-    ['Timeout', String(o.status_counts.timeout)],
-    ['Total Tokens', String(o.total_tokens)],
-    ['Total Cost', String(o.total_cost)],
-    ['Credits Used', String(o.total_credits_used)],
-    ['Avg Duration (ms)', String(o.avg_duration_ms ?? 'N/A')],
-    [],
-    ['Date', 'Runs'],
-    ...o.daily_runs.map(d => [d.date, String(d.run_count)]),
-    [],
-    ['Model', 'Runs'],
-    ...o.model_usage.map(m => [m.model, String(m.run_count)]),
-    [],
-    ['Agent', 'Runs', 'Success Rate'],
-    ...o.top_agents.map(a => [a.agent_name, String(a.run_count), `${Math.round(a.success_rate * 100)}%`])
-  ]
-  const csv = rows.map(r => r.join(',')).join('\n')
-  const blob = new Blob([csv], { type: 'text/csv' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `analytics-${periodLabel.value.replace(/\s+/g, '-')}.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+// ── CSV export (server-side: correct quoting + formula-injection safe) ──
+const { exportAnalytics } = useExportAnalytics()
+const isExporting = ref(false)
+
+async function runExport(report: AnalyticsReport) {
+  if (isExporting.value) return
+  isExporting.value = true
+  try {
+    await exportAnalytics(report, filter.value)
+  } catch {
+    toast.add({ title: 'Export failed', description: 'Could not generate the CSV. Try again.', color: 'error' })
+  } finally {
+    isExporting.value = false
+  }
 }
+
+const exportItems = [[
+  { label: 'Summary', icon: 'i-lucide-file-text', onSelect: () => runExport('summary') },
+  { label: 'Cost by agent', icon: 'i-lucide-users', onSelect: () => runExport('cost_by_agent') },
+  { label: 'Runs (detailed)', icon: 'i-lucide-list', onSelect: () => runExport('runs') }
+]]
 </script>
 
 <template>
@@ -220,14 +209,20 @@ function exportCsv() {
             </div>
 
             <!-- Actions -->
-            <UButton
-              icon="i-lucide-download"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :disabled="!hasData"
-              @click="exportCsv"
-            />
+            <UDropdownMenu
+              :items="exportItems"
+              :popper="{ placement: 'bottom-end' }"
+            >
+              <UButton
+                icon="i-lucide-download"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :loading="isExporting"
+                :disabled="!hasData"
+                aria-label="Export analytics as CSV"
+              />
+            </UDropdownMenu>
             <UButton
               icon="i-lucide-refresh-cw"
               size="xs"

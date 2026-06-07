@@ -64,6 +64,12 @@ celery_app.conf.update(
             "task": "reap_orphan_collaboration_runs",
             "schedule": 300.0,
         },
+        # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
+        # weekly (Mon) / monthly (1st) per each user's preference.
+        "send-reports": {
+            "task": "send_reports",
+            "schedule": crontab(hour="9", minute="5"),
+        },
         "evaluate-alert-rules": {
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
@@ -95,6 +101,7 @@ celery_app.conf.task_routes = {
     "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
     "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
     "app.workers.tasks.reap_orphan_collaboration_runs": {"queue": "maintenance"},
+    "app.workers.tasks.send_reports": {"queue": "notifications"},
     "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
     "app.workers.tasks.poll_fine_tune_jobs": {"queue": "maintenance"},
     "app.workers.tasks.process_due_schedules": {"queue": "maintenance"},

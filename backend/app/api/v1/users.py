@@ -63,6 +63,8 @@ async def update_profile(
         current_user.email_notifications = body.email_notifications
     if body.email_digest is not None:
         current_user.email_digest = body.email_digest
+    if body.email_report_frequency is not None:
+        current_user.email_report_frequency = body.email_report_frequency
 
     await db.commit()
     await db.refresh(current_user)

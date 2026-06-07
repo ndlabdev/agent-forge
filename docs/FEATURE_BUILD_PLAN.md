@@ -23,7 +23,7 @@
 |---|---|---|---|---|---|
 | 1 | **Multi-modal Input** | P1 | 🟡 | Không | Tận dụng model vision có sẵn, ROI nhanh, mở khoá Chat/Run chất lượng |
 | 2 | **Agent-to-Agent Collaboration** | P1 | 🔴 | Run tree, engine | Tác động cao nhất, là "moat" sản phẩm |
-| 3 | **Export & Reporting** | P2 | 🟢 | Analytics có sẵn | Rẻ, doanh nghiệp thích, làm xen kẽ |
+| 3 | **Export & Reporting** ✅ | P2 | 🟢 | Analytics có sẵn | **DONE** — CSV export + scheduled email reports |
 | 4 | **SSO / SAML** | P2 | 🔴 | Auth, Org | Chốt chặn bán enterprise |
 | 5 | **Advanced Workflow Builder** | P3 | 🔴 | A2A (#2) | Nên làm sau A2A để dùng chung hạ tầng |
 | 6 | **Marketplace Monetization** | P3 | 🔴 | Billing, Stripe Connect | Doanh thu nền tảng, cần pháp lý |
@@ -105,19 +105,23 @@
 
 ---
 
-## 3. Export & Reporting  (P2 · 🟢) — *quick win*
+## 3. Export & Reporting  (P2 · 🟢) — *quick win* — ✅ **DONE (L1–L2)**
 
-**Hiện trạng:** Analytics endpoints đã có sẵn data; chỉ thiếu xuất file + báo cáo định kỳ.
+**Đã triển khai.** Migration `r1e2p3o4r5t6` đã chạy; 77 test + 2 DB smoke pass.
 
-### L1 — Export thủ công
-- [ ] `GET /analytics/export?format=csv|pdf` tái dùng query analytics hiện có.
-- [ ] CSV trước (dễ), PDF sau (dùng lib render server-side).
-- [ ] Nút Export trên trang Analytics.
+### L1 — Export CSV — ✅
+- [x] `GET /analytics/export?report=summary|cost_by_agent|runs&format=csv` (tái dùng `_parse_date_range`/`_base_filter`).
+- [x] **Chống CSV formula-injection** (`utils/csv_export.py`) + cap 10k dòng cho runs.
+- [x] Dropdown Export trên trang Analytics (thay CSV client cũ vốn không escape comma).
 
-### L2 — Báo cáo định kỳ
-- [ ] Celery beat: email report tuần/tháng (tái dùng hạ tầng email digest có sẵn).
-- [ ] Cost allocation per-agent / per-member (org).
-- [ ] Cấu hình bật/tắt trong notification settings.
+### L2 — Báo cáo định kỳ — ✅
+- [x] `User.email_report_frequency` (off/weekly/monthly) + migration + opt-in UI (`ReportSelector.vue`).
+- [x] Celery beat `send_reports` (crontab 09:05 UTC, self-gate weekly Mon / monthly 1st) — tái dùng email digest.
+- [x] Cost allocation per-agent (CSV + trong email report).
+
+### L3 / Follow-up (defer)
+- [ ] **PDF export** (cần thêm dependency reportlab/weasyprint).
+- [ ] Per-org-member allocation, custom dashboard builder.
 
 ### L3
 - [ ] Custom dashboard builder (kéo-thả widget) — tách backlog riêng.

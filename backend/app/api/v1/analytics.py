@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import case, cast, func, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -517,3 +519,117 @@ async def get_scheduled_vs_manual(
         scheduled=_to_stats(sched),
         manual=_to_stats(manual),
     )}
+
+
+# ── Export ───────────────────────────────────────────────────
+# Cap the row-level export so a wide date range can't generate an unbounded file.
+_EXPORT_RUNS_MAX = 10_000
+
+
+@router.get("/export", summary="Export analytics as CSV")
+async def export_analytics(
+    report: Literal["summary", "cost_by_agent", "runs"] = Query("cost_by_agent"),
+    format: Literal["csv"] = Query("csv"),
+    period: int = Query(30),
+    start_date: str | None = Query(None),
+    end_date: str | None = Query(None),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Export the caller's analytics for a period as a CSV file.
+
+    Scoped to the current user via _base_filter. CSV cells are sanitised against
+    spreadsheet formula injection (see utils.csv_export).
+    """
+    from app.utils.csv_export import rows_to_csv
+
+    days, since, until = _parse_date_range(period, start_date, end_date)
+    base = _base_filter(current_user.id, since, until)
+
+    if report == "summary":
+        agg = (
+            await db.execute(
+                select(
+                    func.count().label("total"),
+                    func.coalesce(func.sum(case((Run.status == RunStatus.SUCCESS, 1), else_=0)), 0).label("success"),
+                    func.coalesce(func.sum(case((Run.status == RunStatus.ERROR, 1), else_=0)), 0).label("error"),
+                    func.coalesce(func.sum(case((Run.status == RunStatus.TIMEOUT, 1), else_=0)), 0).label("timeout"),
+                    func.coalesce(func.sum(Run.total_tokens), 0).label("tokens"),
+                    func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
+                    func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
+                    func.avg(Run.duration_ms).label("avg_ms"),
+                ).where(*base)
+            )
+        ).one()
+        header = ["Metric", "Value"]
+        rows = [
+            ["Period (days)", days],
+            ["Total runs", agg.total],
+            ["Successful", agg.success],
+            ["Errors", agg.error],
+            ["Timeouts", agg.timeout],
+            ["Total tokens", agg.tokens],
+            ["Total cost (USD)", round(float(agg.cost), 6)],
+            ["Credits used", agg.credits],
+            ["Avg duration (ms)", round(float(agg.avg_ms or 0))],
+        ]
+        filename = "analytics-summary"
+
+    elif report == "cost_by_agent":
+        result = (
+            await db.execute(
+                select(
+                    Agent.name,
+                    func.count().label("runs"),
+                    func.coalesce(func.sum(case((Run.status == RunStatus.SUCCESS, 1), else_=0)), 0).label("success"),
+                    func.coalesce(func.sum(Run.total_tokens), 0).label("tokens"),
+                    func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
+                    func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
+                )
+                .join(Agent, Run.agent_id == Agent.id)
+                .where(*base)
+                .group_by(Agent.id, Agent.name)
+                .order_by(func.coalesce(func.sum(Run.total_cost), 0).desc())
+            )
+        ).all()
+        header = ["Agent", "Runs", "Successful", "Success rate (%)", "Tokens", "Cost (USD)", "Credits"]
+        rows = [
+            [
+                r.name, r.runs, r.success,
+                round(100 * r.success / r.runs, 1) if r.runs else 0,
+                r.tokens, round(float(r.cost), 6), r.credits,
+            ]
+            for r in result
+        ]
+        filename = "cost-by-agent"
+
+    else:  # runs
+        result = (
+            await db.execute(
+                select(
+                    Run.id, Run.created_at, Agent.name.label("agent_name"), Run.status,
+                    Run.model_used, Run.total_tokens, Run.total_cost, Run.credits_used, Run.duration_ms,
+                )
+                .outerjoin(Agent, Run.agent_id == Agent.id)
+                .where(*base)
+                .order_by(Run.created_at.desc())
+                .limit(_EXPORT_RUNS_MAX)
+            )
+        ).all()
+        header = ["Run ID", "Created", "Agent", "Status", "Model", "Tokens", "Cost (USD)", "Credits", "Duration (ms)"]
+        rows = [
+            [
+                r.id, r.created_at.isoformat() if r.created_at else "", r.agent_name, r.status,
+                r.model_used or "", r.total_tokens, round(float(r.total_cost or 0), 6),
+                r.credits_used, r.duration_ms or 0,
+            ]
+            for r in result
+        ]
+        filename = "runs"
+
+    csv_text = rows_to_csv(header, rows)
+    return Response(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}-{days}d.csv"'},
+    )

@@ -1629,6 +1629,158 @@ async def _send_email_digests() -> None:
             logger.exception("Failed to process email digests")
 
 
+# ── Scheduled analytics reports ────────────────────────────────
+
+
+@celery_app.task(
+    name="send_reports",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def send_reports_task() -> None:
+    """Email scheduled analytics reports (weekly/monthly) to opted-in users."""
+    asyncio.run(_send_reports())
+
+
+async def _send_reports() -> None:
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:send_reports", "1", nx=True, ex=120):
+        logger.debug("Skipping send_reports — another instance holds the lock")
+        return
+
+    now = datetime.now(timezone.utc)
+    if now.hour != 9:  # fire once per day, 9:00 UTC
+        return
+
+    # Weekly reports on Monday; monthly on the 1st. A user has a single frequency,
+    # so each opted-in user is selected (and emailed) at most once per run.
+    frequencies: list[str] = []
+    if now.weekday() == 0:
+        frequencies.append("weekly")
+    if now.day == 1:
+        frequencies.append("monthly")
+    if not frequencies:
+        return
+
+    async with _get_session_factory()() as db:
+        try:
+            users = (
+                await db.execute(
+                    select(User).where(
+                        User.email_report_frequency.in_(frequencies),
+                        User.email_notifications.is_(True),
+                        User.email.isnot(None),
+                        User.is_active.is_(True),
+                    )
+                )
+            ).scalars().all()
+            if not users:
+                return
+
+            for user in users:
+                try:
+                    freq = user.email_report_frequency
+                    days = 7 if freq == "weekly" else 30
+                    since = now - timedelta(days=days)
+
+                    agg = (
+                        await db.execute(
+                            select(
+                                func.count().label("total"),
+                                func.coalesce(func.sum(case((Run.status == RunStatus.SUCCESS, 1), else_=0)), 0).label("success"),
+                                func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
+                                func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
+                            ).where(Run.user_id == user.id, Run.created_at >= since)
+                        )
+                    ).one()
+                    if not agg.total:
+                        continue  # no activity → skip
+
+                    top = (
+                        await db.execute(
+                            select(
+                                Agent.name,
+                                func.count().label("runs"),
+                                func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
+                                func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
+                            )
+                            .join(Agent, Run.agent_id == Agent.id)
+                            .where(Run.user_id == user.id, Run.created_at >= since)
+                            .group_by(Agent.id, Agent.name)
+                            .order_by(func.coalesce(func.sum(Run.total_cost), 0).desc())
+                            .limit(5)
+                        )
+                    ).all()
+
+                    period = "Weekly" if freq == "weekly" else "Monthly"
+                    success_rate = round(100 * agg.success / agg.total) if agg.total else 0
+                    subject = f"AgentForge {period} Report — {agg.total} run{'s' if agg.total != 1 else ''}, {agg.credits} credits"
+
+                    agent_rows = "".join(
+                        f'<tr>'
+                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{escape(t.name or "—")}</td>'
+                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">{t.runs}</td>'
+                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">${float(t.cost):.4f}</td>'
+                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">{t.credits}</td>'
+                        f'</tr>'
+                        for t in top
+                    )
+
+                    html = f"""
+                    <div style="font-family:-apple-system,sans-serif;max-width:640px;margin:0 auto">
+                      <h2 style="color:#111827">Your {period.lower()} report</h2>
+                      <p style="color:#6b7280">Activity from the past {days} days.</p>
+
+                      <div style="display:flex;gap:16px;margin:20px 0">
+                        <div style="background:#eef2ff;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#6366f1">{agg.total}</div>
+                          <div style="font-size:12px;color:#6b7280">Runs</div>
+                        </div>
+                        <div style="background:#ecfdf5;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#10b981">{success_rate}%</div>
+                          <div style="font-size:12px;color:#6b7280">Success</div>
+                        </div>
+                        <div style="background:#fffbeb;padding:12px 16px;border-radius:8px;flex:1;text-align:center">
+                          <div style="font-size:24px;font-weight:700;color:#f59e0b">{agg.credits}</div>
+                          <div style="font-size:12px;color:#6b7280">Credits</div>
+                        </div>
+                      </div>
+
+                      <h3 style="color:#111827;font-size:15px;margin-bottom:8px">Top agents by cost</h3>
+                      <table style="width:100%;border-collapse:collapse;font-size:14px">
+                        <thead>
+                          <tr style="background:#f9fafb">
+                            <th style="padding:8px 12px;text-align:left;font-weight:600">Agent</th>
+                            <th style="padding:8px 12px;text-align:right;font-weight:600">Runs</th>
+                            <th style="padding:8px 12px;text-align:right;font-weight:600">Cost</th>
+                            <th style="padding:8px 12px;text-align:right;font-weight:600">Credits</th>
+                          </tr>
+                        </thead>
+                        <tbody>{agent_rows}</tbody>
+                      </table>
+
+                      <p style="margin-top:24px">
+                        <a href="{settings.FRONTEND_URL}/analytics"
+                           style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none;font-weight:500">
+                          Open analytics
+                        </a>
+                      </p>
+                      <p style="margin-top:24px;font-size:12px;color:#9ca3af">
+                        You're receiving this because you enabled {period.lower()} reports.
+                        <a href="{settings.FRONTEND_URL}/settings/notifications">Manage preferences</a>
+                      </p>
+                    </div>
+                    """
+
+                    await send_email(user.email, subject, html)
+                    logger.info("Report sent user=%s freq=%s runs=%d", user.id, freq, agg.total)
+                except Exception:
+                    logger.exception("Failed to send report to user %s", user.id)
+        except Exception:
+            logger.exception("Failed to process scheduled reports")
+
+
 # ── Alert rule evaluation ──────────────────────────────────────
 
 
