@@ -250,3 +250,50 @@ async def test_sub_upgrade_pro_to_business(db):
     user = await _mk_user(db, tier="pro", customer="cus_s7")
     await billing._handle_subscription_updated(_sub("sub_7", "cus_s7", "active", price=BUSINESS_PRICE), db)
     assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "business"
+
+
+# ── Stale-event guard: never strip an active customer ─────────
+
+
+@pytest.mark.asyncio
+async def test_stale_event_does_not_strip_active_user(db, monkeypatch):
+    # A redelivered/old "canceled" event arrives, but Stripe says the sub is
+    # actually still active → the paying user must KEEP their tier.
+    user = await _mk_user(db, tier="business", customer="cus_s8")
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "sk_test")
+
+    async def fake_live(_sub_id):
+        return "active"
+    monkeypatch.setattr(billing, "_live_subscription_status", fake_live)
+
+    await billing._handle_subscription_updated(_sub("sub_8", "cus_s8", "canceled", price=BUSINESS_PRICE), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "business"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_cancel_downgrades(db, monkeypatch):
+    # Live status confirms the cancellation → downgrade proceeds.
+    user = await _mk_user(db, tier="business", customer="cus_s9")
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "sk_test")
+
+    async def fake_live(_sub_id):
+        return "canceled"
+    monkeypatch.setattr(billing, "_live_subscription_status", fake_live)
+
+    await billing._handle_subscription_updated(_sub("sub_9", "cus_s9", "canceled", price=BUSINESS_PRICE), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "free"
+
+
+@pytest.mark.asyncio
+async def test_unconfirmable_lapse_keeps_tier(db, monkeypatch):
+    # Stripe unreachable during a downgrade decision → keep the tier rather than
+    # risk wrongly stripping a paying user (subscription.deleted is the backstop).
+    user = await _mk_user(db, tier="pro", customer="cus_s10")
+    monkeypatch.setattr(billing.settings, "STRIPE_SECRET_KEY", "sk_test")
+
+    async def fake_live(_sub_id):
+        return None
+    monkeypatch.setattr(billing, "_live_subscription_status", fake_live)
+
+    await billing._handle_subscription_updated(_sub("sub_10", "cus_s10", "unpaid"), db)
+    assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "pro"
