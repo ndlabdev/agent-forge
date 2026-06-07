@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
+from app.core.rate_limit import export_rate_limit
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -535,6 +536,7 @@ async def export_analytics(
     end_date: str | None = Query(None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    _: None = Depends(export_rate_limit),
 ) -> Response:
     """Export the caller's analytics for a period as a CSV file.
 
@@ -545,6 +547,7 @@ async def export_analytics(
 
     days, since, until = _parse_date_range(period, start_date, end_date)
     base = _base_filter(current_user.id, since, until)
+    export_truncated = False
 
     if report == "summary":
         agg = (
@@ -626,10 +629,12 @@ async def export_analytics(
             for r in result
         ]
         filename = "runs"
+        # Surface the cap instead of silently returning a partial export.
+        if len(rows) >= _EXPORT_RUNS_MAX:
+            export_truncated = True
 
     csv_text = rows_to_csv(header, rows)
-    return Response(
-        content=csv_text,
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}-{days}d.csv"'},
-    )
+    headers = {"Content-Disposition": f'attachment; filename="{filename}-{days}d.csv"'}
+    if export_truncated:
+        headers["X-Export-Truncated"] = "true"
+    return Response(content=csv_text, media_type="text/csv", headers=headers)

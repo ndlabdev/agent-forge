@@ -142,6 +142,14 @@ async def checkout_rate_limit(
     await check_rate_limit(f"rl:checkout:{current_user.id}", limit=5, window_seconds=60)
 
 
+async def export_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    # CSV export runs aggregation/row queries — heavier than cached analytics, so
+    # cap it. Generous for a human downloading reports; blocks scripted abuse.
+    await check_rate_limit(f"rl:export:{current_user.id}", limit=20, window_seconds=60)
+
+
 async def resend_verification_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
