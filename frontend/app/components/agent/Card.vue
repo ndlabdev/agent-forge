@@ -9,7 +9,9 @@ const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 const { modelLabels } = useAIModelMaps()
 const modelColor = computed(() => getModelColor(props.agent.model_preference))
 
-const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate * 100)))
+// agent.success_rate is already a 0–100 percentage (backend _update_agent_stats
+// / Agent.success_rate DECIMAL(5,2)). Do NOT multiply by 100.
+const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate)))
 
 const { toolLabels: toolLabelMap } = useToolMaps()
 const toolLabelList = computed(() =>
@@ -172,7 +174,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             name="i-lucide-check-circle"
             class="w-3.5 h-3.5"
           />
-          {{ Math.round(agent.success_rate * 100) }}%
+          {{ Math.round(agent.success_rate) }}%
         </span>
       </UTooltip>
       <UTooltip

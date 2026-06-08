@@ -17,7 +17,8 @@ const toolLabels = computed(() =>
 )
 const visibleTools = computed(() => toolLabels.value.slice(0, 3))
 const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))
-const successPercent = computed(() => Math.round(props.agent.success_rate * 100))
+// success_rate is already 0–100 (marketplace API returns float(agent.success_rate)).
+const successPercent = computed(() => Math.round(props.agent.success_rate))
 const successColor = computed(() => getSuccessRateColor(successPercent.value))
 </script>
 

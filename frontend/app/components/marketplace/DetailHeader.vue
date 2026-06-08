@@ -8,7 +8,8 @@ const props = defineProps<{
 const { modelLabels } = useAIModelMaps()
 const { toolLabels: toolLabelMap } = useToolMaps()
 
-const successPercent = computed(() => Math.round(props.agent.success_rate * 100))
+// success_rate is already 0–100 (marketplace API returns float(agent.success_rate)).
+const successPercent = computed(() => Math.round(props.agent.success_rate))
 </script>
 
 <template>
