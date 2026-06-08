@@ -136,7 +136,7 @@ const infoItems = computed(() => {
                 </div>
                 <div>
                   <span class="text-xs text-muted">Success Rate:</span>
-                  <span class="ml-1">{{ variant.success_rate != null ? `${(variant.success_rate * 100).toFixed(1)}%` : '-' }}</span>
+                  <span class="ml-1">{{ variant.success_rate != null ? `${variant.success_rate.toFixed(1)}%` : '-' }}</span>
                 </div>
                 <div>
                   <span class="text-xs text-muted">Avg Cost:</span>
