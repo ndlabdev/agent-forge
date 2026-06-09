@@ -58,6 +58,15 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
       { key: 'schedules:read', label: 'Read Schedules' },
       { key: 'schedules:write', label: 'Write Schedules' }
     ]
+  },
+  {
+    label: 'Chat',
+    scopes: [
+      { key: 'chat:create', label: 'Create Chat Sessions' },
+      { key: 'chat:read', label: 'Read Chat Sessions' },
+      { key: 'chat:update', label: 'Update Chat Sessions' },
+      { key: 'chat:delete', label: 'Delete Chat Sessions' }
+    ]
   }
 ]
 </script>
