@@ -10,6 +10,10 @@ export type PlatformKeyScope
     | 'kb:write'
     | 'schedules:read'
     | 'schedules:write'
+    | 'chat:create'
+    | 'chat:read'
+    | 'chat:update'
+    | 'chat:delete'
 
 export type PlatformKeyWebhookEvent
   = 'run.completed'

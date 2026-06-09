@@ -511,7 +511,11 @@ export const VALID_SCOPES = [
   'kb:read',
   'kb:write',
   'schedules:read',
-  'schedules:write'
+  'schedules:write',
+  'chat:create',
+  'chat:read',
+  'chat:update',
+  'chat:delete'
 ] as const
 
 export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
@@ -525,7 +529,11 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
   'kb:read': 'Read Knowledge Bases',
   'kb:write': 'Write Knowledge Bases',
   'schedules:read': 'Read Schedules',
-  'schedules:write': 'Write Schedules'
+  'schedules:write': 'Write Schedules',
+  'chat:create': 'Create Chat Sessions',
+  'chat:read': 'Read Chat Sessions',
+  'chat:update': 'Update Chat Sessions',
+  'chat:delete': 'Delete Chat Sessions'
 }
 
 export const VALID_WEBHOOK_EVENTS = [
