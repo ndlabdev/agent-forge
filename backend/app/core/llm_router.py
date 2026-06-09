@@ -118,11 +118,12 @@ _FALLBACK_PROVIDER: dict[str, str] = {
     "gemini-2.5-pro": "google",
     "claude-haiku-4-5-20251001": "anthropic",
     "claude-sonnet-4-6": "anthropic",
-    "claude-opus-4-7": "anthropic",
+    "claude-opus-4-8": "anthropic",
     "gpt-5.4-nano": "openai",
     "gpt-5.4-mini": "openai",
     "gpt-5.1": "openai",
     # Deprecated — left in for graceful fallback only.
+    "claude-opus-4-7": "anthropic",
     "claude-opus-4-6": "anthropic",
     "gpt-4.1-nano": "openai",
     "gpt-4.1-mini": "openai",
