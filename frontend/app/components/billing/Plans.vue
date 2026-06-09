@@ -166,7 +166,7 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'All models incl. Opus 4.7', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'All models incl. Opus 4.8', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-infinity', label: '100 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-server', label: 'Dedicated workers (no queue contention)', iconClass: 'text-indigo-500' }
         ]
@@ -243,7 +243,7 @@ const compareData: CompareCategory[] = [
     rows: [
       { label: 'Gemini 2.5 Flash', free: '✓', pro: '✓', business: '✓' },
       { label: 'GPT-5.4, Sonnet 4.6, Gemini 2.5 Pro', free: '—', pro: '✓', business: '✓' },
-      { label: 'Claude Opus 4.7 + GPT-5.1 reasoning', free: '—', pro: '—', business: '✓' },
+      { label: 'Claude Opus 4.8 + GPT-5.1 reasoning', free: '—', pro: '—', business: '✓' },
       { label: 'Smart auto model routing', free: '—', pro: '✓', business: '✓' },
       { label: 'BYOK (bring your own API key)', free: '✓', pro: '✓', business: '✓' }
     ]
