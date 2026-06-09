@@ -24,7 +24,7 @@ function badgeFor(cost: number): { label: string, color: RowVM['color'] } {
 const rows = computed<RowVM[]>(() => {
   const models = data.value?.data ?? []
   // De-dupe by display_name across providers so the public pricing card
-  // shows one row per tier (Haiku 4.5 / Sonnet 4.6 / Opus 4.7 …),
+  // shows one row per tier (Haiku 4.5 / Sonnet 4.6 / Opus 4.8 …),
   // keeping the cheapest credit_cost per tier as the canonical row.
   const byCost = new Map<number, AIModelOut>()
   for (const m of models) {
