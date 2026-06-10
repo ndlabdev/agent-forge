@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { useAIModelsQuery } from '~/queries/useAIModels'
-import type { AIModelOut } from '~/types/ai-model'
 
 const { data, isLoading } = useAIModelsQuery()
 
@@ -23,19 +22,10 @@ function badgeFor(cost: number): { label: string, color: RowVM['color'] } {
 
 const rows = computed<RowVM[]>(() => {
   const models = data.value?.data ?? []
-  // De-dupe by display_name across providers so the public pricing card
-  // shows one row per tier (Haiku 4.5 / Sonnet 4.6 / Opus 4.8 …),
-  // keeping the cheapest credit_cost per tier as the canonical row.
-  const byCost = new Map<number, AIModelOut>()
-  for (const m of models) {
-    const existing = byCost.get(m.credit_cost)
-    // Prefer Anthropic for the public card (familiar names: Haiku/Sonnet/Opus).
-    if (!existing || (m.provider === 'anthropic' && existing.provider !== 'anthropic')) {
-      byCost.set(m.credit_cost, m)
-    }
-  }
-  return Array.from(byCost.values())
-    .sort((a, b) => a.credit_cost - b.credit_cost)
+  // List every active model (cheapest first; ties broken by name) so users see
+  // the full catalog — Claude, GPT, and Gemini — not just one row per price tier.
+  return [...models]
+    .sort((a, b) => a.credit_cost - b.credit_cost || a.display_name.localeCompare(b.display_name))
     .map((m) => {
       const b = badgeFor(m.credit_cost)
       return {
