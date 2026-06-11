@@ -193,6 +193,18 @@ async def _execute_inner(
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
+        # Agents are soft-deleted (is_active=False); the row lingers so foreign
+        # keys / JSONB references (workflow steps, schedules) don't dangle. Refuse
+        # to execute a deleted agent here — this is the shared chokepoint for every
+        # path (direct run, workflow step, re-run), so it stays consistent with
+        # get_owned_agent, the delegate tool, and the schedule processor, which all
+        # treat is_active=False as unavailable. No credits are reserved yet, so this
+        # is a clean failure; in a workflow it surfaces as "Step N failed: ...".
+        if not agent.is_active:
+            await _fail(db, run, "AGENT_DELETED", "This agent has been deleted and can no longer run")
+            await emit("done", {"status": "error", "result": "AGENT_DELETED: This agent has been deleted"})
+            return
+
         # Resolve org for org agents (determines tier + credit pool)
         org: Organization | None = None
         if agent.org_id:
