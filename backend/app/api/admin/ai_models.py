@@ -225,6 +225,21 @@ async def delete_ai_model(
 ):
     model = await _get_model_or_404(model_id, db)
 
+    # model_preference is a bare string (not a FK), so hard-deleting the model
+    # would leave agents/templates pointing at a now-missing id. Repoint live
+    # configs to "auto" (smart router) in the same transaction so nothing dangles
+    # and the UI shows a real model. (Runtime select_model also fail-closes, and
+    # historical agent_versions are covered by that fallback on restore.)
+    from sqlalchemy import update as _sa_update
+    from app.models.agent import Agent
+    from app.models.agent_template import AgentTemplate
+    for _tbl in (Agent, AgentTemplate):
+        await db.execute(
+            _sa_update(_tbl)
+            .where(_tbl.model_preference == model.model_id)
+            .values(model_preference="auto")
+        )
+
     await admin_service.record_admin_action(
         db, admin.id, "delete_ai_model", "ai_model", model_id,
         request=request, changes={"model_id": model.model_id},
