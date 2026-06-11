@@ -234,7 +234,13 @@ def select_model(
         cheapest_info = min(eligible, key=lambda m: (m.credit_cost, m.model_id))
         cheapest = cheapest_info.model_id
 
-    if agent_model_preference not in ("auto", ""):
+    # Honour an explicit preference only if it's still in the active catalog.
+    # A preference that's no longer present (model deactivated/hard-deleted by an
+    # admin — model_preference is a bare string, not a FK) is treated as "auto"
+    # so the agent falls through to tier-appropriate routing instead of being
+    # returned verbatim and later crashing get_provider/get_credit_cost with
+    # "Unknown model" (which, in the worker, left runs stuck before the try/except).
+    if agent_model_preference not in ("auto", "") and agent_model_preference in models:
         # If user picked a non-vision model but sent images, fall back to cheapest vision-capable
         if has_images and not _vision_ok(agent_model_preference):
             return cheapest

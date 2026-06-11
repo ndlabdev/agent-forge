@@ -198,8 +198,14 @@ async def delete_review(
         "comment": review.comment,
     }
 
+    agent_id = review.agent_id
     await db.delete(review)
     await db.flush()
+
+    # Recompute the agent's denormalized avg_rating / review_count — the
+    # user-facing delete does this; without it moderation leaves stale aggregates.
+    from app.api.v1.reviews import _refresh_agent_rating
+    await _refresh_agent_rating(agent_id, db)
 
     await admin_service.record_admin_action(
         db, admin.id, "delete_review", "review", review_id,
