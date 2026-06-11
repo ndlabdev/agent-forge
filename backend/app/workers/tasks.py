@@ -204,6 +204,11 @@ async def _execute_inner(
             await _fail(db, run, "AGENT_DELETED", "This agent has been deleted and can no longer run")
             await emit("done", {"status": "error", "result": "AGENT_DELETED: This agent has been deleted"})
             return
+        # A run queued before the owner was deactivated/banned must not execute.
+        if not user.is_active:
+            await _fail(db, run, "USER_INACTIVE", "This account is inactive")
+            await emit("done", {"status": "error", "result": "USER_INACTIVE: This account is inactive"})
+            return
 
         # Resolve org for org agents (determines tier + credit pool)
         org: Organization | None = None

@@ -234,7 +234,28 @@ async def delete_account(
 
     user_id = str(current_user.id)
 
-    # Delete data without CASCADE (runs, workflows, workflow_runs, notifications)
+    # Refuse while the user still owns an organization: organizations.owner_id is
+    # ON DELETE CASCADE, so deleting the user would hard-wipe the whole org and
+    # every other member's data (memberships, assignments, org activity) —
+    # bypassing the soft org-delete flow. Force transfer/deletion of orgs first.
+    from app.models.organization import Organization
+    owned_orgs = (await db.execute(
+        select(func.count()).select_from(Organization).where(
+            and_(Organization.owner_id == user_id, Organization.is_active == True)  # noqa: E712
+        )
+    )).scalar() or 0
+    if owned_orgs:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "OWNS_ORGANIZATIONS",
+                "message": f"You still own {owned_orgs} organization(s). Transfer ownership or delete them before deleting your account.",
+            },
+        )
+
+    # Belt-and-suspenders: these FKs to users.id are already ON DELETE CASCADE,
+    # so the explicit deletes below are redundant — kept as an explicit ordering
+    # safety net. (Do NOT assume a new user-child table is covered by this loop.)
     await db.execute(delete(WorkflowRun).where(WorkflowRun.user_id == user_id))
     await db.execute(delete(Workflow).where(Workflow.user_id == user_id))
     await db.execute(delete(Run).where(Run.user_id == user_id))
