@@ -116,8 +116,13 @@ class CustomToolExecutor(Tool):
             timeout_seconds=model.timeout_seconds,
         )
 
-    async def _resolve_secrets(self) -> dict[str, str]:
+    async def _resolve_secrets(self) -> tuple[dict[str, str], set[str]]:
         """Fetch and decrypt secrets for {{SECRET_NAME}} resolution.
+
+        Returns (resolved_values, revoked_names). *revoked_names* are placeholder
+        names that match a secret in scope which has been **deactivated**
+        (is_active=False) — the caller fails closed on those instead of silently
+        substituting an empty string (which would send a blank credential).
 
         Scope: the executing user's own secrets, plus any secrets belonging to
         that user's active organization. Previously this filter included
@@ -125,7 +130,7 @@ class CustomToolExecutor(Tool):
         org's secrets — a cross-tenant leak. See PRODUCTION_AUDIT CRIT-SEC-1.
         """
         if not self._user_id:
-            return {}
+            return {}, set()
 
         # Collect all secret names from templates
         templates = [self._url_template]
@@ -139,7 +144,7 @@ class CustomToolExecutor(Tool):
         for t in templates:
             names.update(_PLACEHOLDER_RE.findall(t))
         if not names:
-            return {}
+            return {}, set()
 
         from app.core.database import AsyncSessionFactory
         from app.models.secret import Secret
@@ -171,13 +176,31 @@ class CustomToolExecutor(Tool):
                     secrets[secret.name] = decrypt_api_key(secret.encrypted_value)
                 except Exception:
                     pass
-        return secrets
+
+            # Names that match a secret in scope but is_active=False → revoked.
+            # (Excludes any name already satisfied by an active secret.)
+            inactive = await db.execute(
+                select(Secret.name).where(
+                    Secret.name.in_(names),
+                    Secret.is_active.is_(False),
+                    or_(*scope_conditions),
+                )
+            )
+            revoked = {n for (n,) in inactive.all()} - set(secrets.keys())
+        return secrets, revoked
 
     async def _run(self, **kwargs: Any) -> str:
         # Resolve secrets first — {{SECRET_NAME}} replaced with decrypted values.
         # Secrets win over kwargs so an LLM-supplied value cannot shadow a real
         # secret name (e.g. injecting STRIPE_KEY="evil" via tool input).
-        secret_values = await self._resolve_secrets()
+        secret_values, revoked_secrets = await self._resolve_secrets()
+        if revoked_secrets:
+            # Fail closed — don't send a request with a blank credential where a
+            # now-revoked secret used to be.
+            raise ValueError(
+                "Secret(s) referenced by this tool are inactive/revoked: "
+                f"{', '.join(sorted(revoked_secrets))}. Re-enable them or update the tool."
+            )
         merged_params = {**kwargs, **secret_values}
 
         # Resolve URL placeholders (URL-encode values to prevent injection)
