@@ -9,7 +9,7 @@ from html import escape as html_escape
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
@@ -460,7 +460,7 @@ async def _execute_inner(
                 logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
 
         # Send notification (decoupled — never fails the run)
-        await _send_run_notification(db, run, agent, user)
+        await _send_run_notification(db, run, agent, user, redis_conn)
 
         # Send webhook callback (decoupled — never fails the run)
         await _send_webhook_callback(db, run, agent)
@@ -695,7 +695,8 @@ _TITLE_MAP = {
 
 
 async def _send_run_notification(
-    db: AsyncSession, run: Run, agent: Agent, user: User
+    db: AsyncSession, run: Run, agent: Agent, user: User,
+    redis_conn: aioredis.Redis | None = None,
 ) -> None:
     """Create in-app notification and optionally send email after a run completes."""
     try:
@@ -720,20 +721,39 @@ async def _send_run_notification(
 
         # In-app notification
         if not setting or setting.channel_in_app:
-            db.add(Notification(
+            notif = Notification(
                 user_id=user.id,
                 agent_id=agent.id,
                 run_id=run.id,
                 event=run.status,
                 title=title,
                 body=body,
-            ))
-            await db.commit()
+            )
+            db.add(notif)
+            await db.commit()  # python-side default makes notif.id available without a refresh
+
+            # Push to the user's real-time stream so the bell updates instantly
+            # instead of waiting for the 30s poll. Best-effort — a pub/sub failure
+            # must not break the run or block email below. created_at is stamped
+            # client-side (the stream only triggers a refetch, never reads it).
+            if redis_conn is not None:
+                try:
+                    await _publish(redis_conn, f"user:{user.id}", "notification", {
+                        "id": notif.id,
+                        "title": notif.title,
+                        "body": notif.body,
+                        "event": notif.event,
+                        "run_id": notif.run_id,
+                        "agent_id": notif.agent_id,
+                        "is_read": False,
+                        "created_at": datetime.now(timezone.utc).isoformat(),
+                    })
+                except Exception:
+                    logger.warning("notification_publish_failed run=%s", run.id, exc_info=True)
 
             # Prune old notifications — keep max 200 per user (ID-based to avoid
             # off-by-one when multiple notifications share the same timestamp)
             _MAX_NOTIFICATIONS = 200
-            from sqlalchemy import delete
             excess_ids = (
                 select(Notification.id)
                 .where(Notification.user_id == user.id)
@@ -756,8 +776,75 @@ async def _send_run_notification(
             )
             await send_email(user.email, title, html)
 
+        # Web Push notification (per-agent opt-in; no-op unless VAPID configured
+        # and the user has registered at least one browser subscription)
+        if setting and setting.channel_push:
+            await _send_web_push(db, user.id, title, body, run.id)
+
     except Exception:
         logger.exception("Failed to send notification for run %s", run.id)
+
+
+async def _send_web_push(
+    db: AsyncSession, user_id: str, title: str, body: str, run_id: str
+) -> None:
+    """Deliver a Web Push message to all of a user's registered browsers.
+
+    No-op when VAPID isn't configured or the user has no subscriptions. Dead
+    subscriptions (HTTP 404/410 from the push service) are pruned. Never raises
+    into the caller — a push failure must not affect the run.
+    """
+    if not (settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY):
+        return
+
+    from app.models.push_subscription import PushSubscription
+
+    subs = (await db.execute(
+        select(PushSubscription).where(PushSubscription.user_id == user_id)
+    )).scalars().all()
+    if not subs:
+        return
+
+    # Keep the payload well under the ~4KB Web Push limit.
+    payload = json.dumps({
+        "title": title[:200],
+        "body": body[:300],
+        "run_id": run_id,
+        "url": f"/runs/{run_id}",
+    })
+
+    from pywebpush import webpush, WebPushException
+
+    vapid_claims = {"sub": settings.VAPID_SUBJECT}
+    dead_ids: list[str] = []
+
+    for sub in subs:
+        try:
+            await asyncio.to_thread(
+                webpush,
+                subscription_info={
+                    "endpoint": sub.endpoint,
+                    "keys": {"p256dh": sub.p256dh, "auth": sub.auth},
+                },
+                data=payload,
+                vapid_private_key=settings.VAPID_PRIVATE_KEY,
+                vapid_claims=dict(vapid_claims),  # pywebpush mutates (adds exp/aud)
+                timeout=10,
+            )
+        except WebPushException as e:
+            status_code = getattr(e.response, "status_code", None)
+            if status_code in (404, 410):
+                dead_ids.append(sub.id)  # subscription expired/unsubscribed
+            else:
+                logger.warning("web_push_failed user=%s status=%s", user_id, status_code)
+        except Exception:
+            logger.warning("web_push_error user=%s sub=%s", user_id, sub.id, exc_info=True)
+
+    if dead_ids:
+        await db.execute(
+            delete(PushSubscription).where(PushSubscription.id.in_(dead_ids))
+        )
+        await db.commit()
 
 
 # ── Webhook callbacks ─────────────────────────────────────────

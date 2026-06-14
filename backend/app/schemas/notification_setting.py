@@ -9,6 +9,7 @@ class NotificationSettingUpdate(BaseModel):
     on_timeout: bool = True
     channel_in_app: bool = True
     channel_email: bool = False
+    channel_push: bool = False
 
 
 class NotificationSettingOut(BaseModel):
@@ -19,6 +20,7 @@ class NotificationSettingOut(BaseModel):
     on_timeout: bool
     channel_in_app: bool
     channel_email: bool
+    channel_push: bool
     created_at: datetime
     updated_at: datetime
 

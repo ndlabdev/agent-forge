@@ -7,6 +7,9 @@ const open = ref(false)
 const { data: userData } = useUserQuery()
 const isAdmin = computed(() => userData.value?.data?.is_admin ?? false)
 
+// Real-time notification stream (bell updates instantly when a run finishes).
+useNotificationStream()
+
 const mainLinks: NavigationMenuItem[] = [{
   label: 'Dashboard',
   icon: 'i-lucide-house',

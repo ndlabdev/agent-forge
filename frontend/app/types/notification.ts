@@ -28,6 +28,7 @@ export interface NotificationSettingOut {
   on_timeout: boolean
   channel_in_app: boolean
   channel_email: boolean
+  channel_push: boolean
   created_at: string
   updated_at: string
 }
@@ -38,6 +39,7 @@ export interface NotificationSettingUpdate {
   on_timeout: boolean
   channel_in_app: boolean
   channel_email: boolean
+  channel_push: boolean
 }
 
 export interface NotificationSettingResponse {

@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     CHROMA_PORT: int = 8000
     FRONTEND_URL: str = "http://localhost:3000"
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
+
+    # Web Push (VAPID). All optional — feature stays disabled until configured.
+    # VAPID_PRIVATE_KEY is a SECRET: env only, never persisted or returned to clients.
+    VAPID_PUBLIC_KEY: str = ""
+    VAPID_PRIVATE_KEY: str = ""
+    VAPID_SUBJECT: str = "mailto:admin@agentforge.local"
+
     STRIPE_SECRET_KEY: str = ""
     STRIPE_WEBHOOK_SECRET: str = ""
     STRIPE_PRO_PRICE_ID: str = ""

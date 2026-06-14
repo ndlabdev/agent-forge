@@ -36,6 +36,9 @@ PyJWT[crypto]==2.10.1
 aiomysql==0.2.0
 aiosqlite==0.21.0
 
+# Web Push (browser push notifications)
+pywebpush==2.3.0
+
 # Payments
 stripe==14.4.0
 
