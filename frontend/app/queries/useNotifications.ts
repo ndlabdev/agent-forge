@@ -30,7 +30,9 @@ export function useUnreadCountQuery() {
     queryKey: queryKeys.notifications.unread,
     queryFn: () => api<UnreadCountResponse>('/notifications/unread-count'),
     staleTime: 30_000,
-    refetchInterval: 30_000
+    // Real-time updates arrive via useNotificationStream (WebSocket); this long
+    // interval is just a safety net in case the socket drops.
+    refetchInterval: 300_000
   })
 }
 

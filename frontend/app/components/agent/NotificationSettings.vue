@@ -21,6 +21,7 @@ async function toggle(field: string, value: boolean | string) {
       on_timeout: settings.value.on_timeout,
       channel_in_app: settings.value.channel_in_app,
       channel_email: settings.value.channel_email,
+      channel_push: settings.value.channel_push,
       [field]: Boolean(value)
     })
   } catch {
@@ -79,6 +80,11 @@ async function toggle(field: string, value: boolean | string) {
             :model-value="settings.channel_email"
             label="Email notifications"
             @update:model-value="toggle('channel_email', $event)"
+          />
+          <UCheckbox
+            :model-value="settings.channel_push"
+            label="Browser push notifications"
+            @update:model-value="toggle('channel_push', $event)"
           />
         </div>
       </div>

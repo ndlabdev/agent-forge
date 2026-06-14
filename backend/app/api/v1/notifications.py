@@ -1,9 +1,12 @@
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from secrets import token_hex
+
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, status
 from sqlalchemy import case, func, select, update, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.core.database import get_db
+from app.core.database import AsyncSessionFactory, get_db
+from app.core.logging_config import request_id_var
 from app.models.notification import Notification
 from app.models.user import User
 from app.schemas.notification import NotificationOut
@@ -11,6 +14,10 @@ from app.schemas.responses import NotificationListResponse, UnreadCountResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 
 router = APIRouter()
+
+# Per-user notification stream stays open far longer than a single run; the
+# client auto-reconnects, so an hour-long ceiling just bounds idle sockets.
+_NOTIFICATION_WS_TIMEOUT = 3600
 
 
 @router.get(
@@ -137,3 +144,47 @@ async def mark_read(
     await db.commit()
 
     return {"status": "success", "message": "Notification marked as read"}
+
+
+@router.websocket("/ws")
+async def notifications_ws(
+    websocket: WebSocket,
+    token: str | None = Query(default=None),
+) -> None:
+    """Per-user real-time notification stream.
+
+    Subscribes the client to its own ``user:{user_id}`` Redis Pub/Sub channel.
+    The worker publishes a ``notification`` event here right after persisting an
+    in-app notification (run completed / failed / timed out), so the bell updates
+    instantly instead of waiting for the 30s poll. Long-lived: stays open until
+    the client disconnects or the idle timeout elapses.
+    """
+    # Reuse the run WebSocket auth/forward helpers (token extraction, JWT decode,
+    # origin + revocation checks, rate limit). Imported lazily to avoid a circular
+    # import at module load (runs.py imports from several siblings).
+    from app.api.v1.runs import (
+        _extract_ws_token,
+        _ws_authenticate,
+        _ws_subscribe_and_forward,
+    )
+
+    request_id_var.set(f"ws-{token_hex(6)}")
+    extracted = _extract_ws_token(websocket, token)
+    if not extracted:
+        await websocket.close(code=4401)
+        return
+    user_id = await _ws_authenticate(websocket, extracted)
+    if not user_id:
+        return
+
+    async with AsyncSessionFactory() as db:
+        is_active = (await db.execute(
+            select(User.is_active).where(User.id == user_id)
+        )).scalar_one_or_none()
+        if not is_active:
+            await websocket.close(code=4401)
+            return
+
+    await _ws_subscribe_and_forward(
+        websocket, f"user:{user_id}", _NOTIFICATION_WS_TIMEOUT, close_on_done=False
+    )

@@ -1156,9 +1156,15 @@ async def _ws_authenticate(websocket: WebSocket, token: str) -> str | None:
 
 
 async def _ws_subscribe_and_forward(
-    websocket: WebSocket, channel: str, timeout: int,
+    websocket: WebSocket, channel: str, timeout: int, close_on_done: bool = True,
 ) -> None:
-    """Subscribe to a Redis Pub/Sub channel and forward events to the WebSocket."""
+    """Subscribe to a Redis Pub/Sub channel and forward events to the WebSocket.
+
+    By default the loop stops once it forwards a ``done`` event (per-run streams
+    end when the run finishes). Pass ``close_on_done=False`` for long-lived
+    channels (e.g. a per-user notification stream) that should stay open until
+    the client disconnects or the timeout elapses.
+    """
     ws_active_connections.inc()
     try:
         redis = await get_pubsub_redis()
@@ -1175,7 +1181,7 @@ async def _ws_subscribe_and_forward(
                             logger.warning("Malformed JSON from Redis pubsub: %s", message["data"][:200])
                             continue
                         await websocket.send_text(message["data"])
-                        if event_payload.get("event") == "done":
+                        if close_on_done and event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:
                     pass

@@ -8,6 +8,7 @@ from app.models.credit_transaction import CreditTransaction
 from app.models.agent_memory import AgentMemory
 from app.models.notification_setting import NotificationSetting
 from app.models.notification import Notification
+from app.models.push_subscription import PushSubscription
 from app.models.agent_template import AgentTemplate
 from app.models.agent_webhook import AgentWebhook
 from app.models.workflow import Workflow
@@ -51,6 +52,7 @@ __all__ = [
     "AgentMemory",
     "NotificationSetting",
     "Notification",
+    "PushSubscription",
     "AgentTemplate",
     "AgentWebhook",
     "Workflow",

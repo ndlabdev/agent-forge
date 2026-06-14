@@ -30,6 +30,7 @@ class NotificationSetting(Base):
     # Channel toggles
     channel_in_app: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     channel_email: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    channel_push: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

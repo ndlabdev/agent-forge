@@ -92,6 +92,8 @@ async function handleSendTestEmail() {
             @toggle="toggleEmailNotifications"
           />
 
+          <SettingsNotificationPushToggle />
+
           <SettingsNotificationDigestSelector
             :user="user"
             :is-pending="isPending"
