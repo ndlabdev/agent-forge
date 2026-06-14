@@ -77,8 +77,9 @@ End-to-end journeys with Mermaid sequence diagrams.
 
 | Doc | Covers |
 |---|---|
-| [runbook.md](operations/runbook.md) | Daily checks, common incidents, escalation, recovery procedures |
-| [DEPLOY.md](DEPLOY.md) | First-time production deploy (already in docs/ root) |
+| [deploy-plan.md](operations/deploy-plan.md) | **Day-1 production deploy plan** — step-by-step from zero to live URL |
+| [runbook.md](operations/runbook.md) | Day-2 ops: daily checks, common incidents, escalation, recovery |
+| [DEPLOY.md](DEPLOY.md) | Original short deploy notes (kept for reference) |
 | [PRODUCTION_AUDIT.md](PRODUCTION_AUDIT.md) | Sprint audit log (CRIT-DEPLOY-N references) |
 
 ## Conventions used in these docs
