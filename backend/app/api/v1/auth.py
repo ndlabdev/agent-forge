@@ -454,7 +454,10 @@ async def _oauth_upsert_user(
     user = result.scalar_one_or_none()
     if user:
         user.last_login_at = datetime.now(timezone.utc)
-        if avatar_url:
+        # Refresh the avatar from the social provider on each login, but never
+        # clobber an avatar the user uploaded themselves (those are served from
+        # our own "/users/.." path; provider avatars are absolute http(s) URLs).
+        if avatar_url and not (user.avatar_url or "").startswith("/users/"):
             user.avatar_url = avatar_url
         await db.commit()
         return user
@@ -483,7 +486,10 @@ async def _oauth_upsert_user(
         oauth_account = OAuthAccount(user_id=user.id, provider=provider, provider_id=provider_id)
         db.add(oauth_account)
         user.last_login_at = datetime.now(timezone.utc)
-        if avatar_url:
+        # Refresh the avatar from the social provider on each login, but never
+        # clobber an avatar the user uploaded themselves (those are served from
+        # our own "/users/.." path; provider avatars are absolute http(s) URLs).
+        if avatar_url and not (user.avatar_url or "").startswith("/users/"):
             user.avatar_url = avatar_url
         try:
             await db.commit()

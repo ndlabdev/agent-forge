@@ -11,9 +11,11 @@ defineProps<{
 const { mutate: logoutMutate } = useLogoutMutation()
 const { data: userData } = useUserQuery()
 
+const resolveAvatar = useAvatarUrl()
 const user = computed(() => ({
   name: userData.value?.data?.name ?? 'User',
   avatar: {
+    src: resolveAvatar(userData.value?.data?.avatar_url),
     alt: userData.value?.data?.name ?? 'U'
   }
 }))

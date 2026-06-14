@@ -14,6 +14,7 @@ export interface UserOut {
   totp_enabled: boolean
   oauth_provider: string | null
   oauth_providers: string[]
+  avatar_url: string | null
   last_login_at: string | null
   created_at: string
 }

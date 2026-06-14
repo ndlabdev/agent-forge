@@ -1,6 +1,10 @@
 import logging
+import mimetypes
+import re
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy import and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +14,7 @@ from app.api.deps import get_current_user
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.llm_router import TIER_CONCURRENT_LIMITS
-from app.core.rate_limit import change_password_rate_limit, test_email_rate_limit
+from app.core.rate_limit import change_password_rate_limit, check_rate_limit, test_email_rate_limit
 from app.core.redis_client import revoke_refresh_token
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
@@ -26,9 +30,15 @@ from app.schemas.user import ChangePasswordRequest, DeleteAccountRequest, UserOu
 from app.services import user_service
 from app.utils.email import send_email
 from app.utils.security import hash_password, verify_password
+from app.utils.storage import generate_download_url, get_storage, LocalStorageBackend
 
 settings = get_settings()
 router = APIRouter()
+
+# Avatars are a tight subset of the general upload allowlist.
+_AVATAR_ALLOWED_TYPES = frozenset({"image/png", "image/jpeg", "image/webp"})
+_AVATAR_MAX_BYTES = 2 * 1024 * 1024  # 2MB
+_AVATAR_FILENAME_RE = re.compile(r"^[a-zA-Z0-9._-]+$")
 
 
 async def _build_user_out(user: User, db: AsyncSession) -> UserOut:
@@ -73,6 +83,117 @@ async def update_profile(
         "status": "success",
         "data": await _build_user_out(current_user, db),
     }
+
+
+@router.post("/me/avatar", summary="Upload a profile avatar", response_model=UserResponse)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await check_rate_limit(f"rl:avatar:{current_user.id}", limit=10, window_seconds=60)
+
+    if file.content_type not in _AVATAR_ALLOWED_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_IMAGE", "message": "Avatar must be a PNG, JPEG, or WebP image"},
+        )
+
+    storage = get_storage()
+    # One avatar per user — clear any prior uploaded file before saving the new one.
+    await storage.delete_dir(f"{current_user.id}/avatar")
+
+    try:
+        meta = await storage.save(current_user.id, "avatar", file, max_bytes=_AVATAR_MAX_BYTES)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_IMAGE", "message": str(e)},
+        )
+
+    storage_name = meta["storage_path"].rsplit("/", 1)[-1]
+    # Relative to the API base; the random file id in the name busts browser cache.
+    current_user.avatar_url = f"/users/{current_user.id}/avatar/{storage_name}"
+    await db.commit()
+    await db.refresh(current_user)
+
+    return {"status": "success", "data": await _build_user_out(current_user, db)}
+
+
+@router.delete("/me/avatar", summary="Remove the profile avatar", response_model=UserResponse)
+async def remove_avatar(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await get_storage().delete_dir(f"{current_user.id}/avatar")
+    current_user.avatar_url = None
+    await db.commit()
+    await db.refresh(current_user)
+
+    return {"status": "success", "data": await _build_user_out(current_user, db)}
+
+
+@router.get(
+    "/{user_id}/avatar/{filename}",
+    summary="Serve a user's uploaded avatar (public)",
+    response_model=None,
+)
+async def get_avatar(
+    user_id: str,
+    filename: str,
+) -> FileResponse | RedirectResponse:
+    # Public by design (loadable in <img>; the random file id makes the path
+    # unguessable). Avatars are meant to be displayed, like an OAuth picture URL.
+    if not _AVATAR_FILENAME_RE.match(filename):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PATH", "message": "Invalid file path"},
+        )
+
+    relative_path = f"{user_id}/avatar/{filename}"
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    if not media_type.startswith("image/"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_FOUND", "message": "Avatar not found"},
+        )
+
+    backend = get_storage()
+
+    # S3 backend: redirect to a presigned URL.
+    if not isinstance(backend, LocalStorageBackend):
+        url = await generate_download_url(relative_path, filename)
+        if url:
+            return RedirectResponse(url=url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_FOUND", "message": "Avatar not found"},
+        )
+
+    # Local backend: serve inline from disk with a path-traversal guard.
+    upload_root = Path(get_settings().UPLOAD_DIR).resolve()
+    file_path = (upload_root / user_id / "avatar" / filename).resolve()
+    try:
+        file_path.relative_to(upload_root)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "INVALID_PATH", "message": "Invalid file path"},
+        )
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "NOT_FOUND", "message": "Avatar not found"},
+        )
+
+    return FileResponse(
+        path=file_path,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/me/change-password", summary="Change account password", response_model=MessageResponse)
