@@ -11,12 +11,16 @@ const emit = defineEmits<{
 }>()
 
 const tier = computed(() => getTier(props.user.tier))
+
+const resolveAvatar = useAvatarUrl()
+const avatarSrc = computed(() => resolveAvatar(props.user.avatar_url))
 </script>
 
 <template>
   <div class="flex items-center gap-4 sm:gap-5">
     <div class="relative shrink-0">
       <UAvatar
+        :src="avatarSrc"
         :alt="user.name ?? 'U'"
         size="3xl"
         :ui="{ root: 'ring-2 ring-default' }"

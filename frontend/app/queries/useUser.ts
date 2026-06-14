@@ -25,6 +25,35 @@ export function useUpdateProfileMutation() {
   })
 }
 
+export function useUploadAvatarMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData()
+      formData.append('file', file)
+      return api<ApiResponse<UserOut>>('/users/me/avatar', { method: 'POST', body: formData })
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
+    }
+  })
+}
+
+export function useRemoveAvatarMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () =>
+      api<ApiResponse<UserOut>>('/users/me/avatar', { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
+    }
+  })
+}
+
 export function useChangePasswordMutation() {
   const { api } = useApi()
 
