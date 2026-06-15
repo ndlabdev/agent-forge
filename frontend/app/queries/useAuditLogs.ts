@@ -7,15 +7,16 @@ interface AuditLogListResponse {
   meta: { next_cursor: string | null, total: number }
 }
 
-export function useAuditLogsQuery() {
+export function useAuditLogsQuery(action: MaybeRefOrGetter<string | undefined> = undefined) {
   const { api } = useApi()
 
   return useInfiniteQuery({
-    queryKey: queryKeys.auditLogs.all,
+    queryKey: computed(() => queryKeys.auditLogs.list(toValue(action))),
     queryFn: ({ pageParam }) =>
       api<AuditLogListResponse>('/audit-logs', {
         params: {
           ...(pageParam ? { cursor: pageParam } : {}),
+          ...(toValue(action) ? { action: toValue(action) } : {}),
           limit: 20
         }
       }),

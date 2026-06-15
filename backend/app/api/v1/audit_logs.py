@@ -19,16 +19,21 @@ router = APIRouter()
 @router.get("", summary="List audit log entries", response_model=AuditLogListResponse)
 async def list_audit_logs(
     cursor: str | None = Query(None),
+    action: str | None = Query(None),
     limit: int = Query(20, ge=1, le=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Return paginated audit log entries for the current user."""
+    base_filter = AuditLog.user_id == current_user.id
+
     query = (
         select(AuditLog)
-        .where(AuditLog.user_id == current_user.id)
+        .where(base_filter)
         .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
     )
+    if action:
+        query = query.where(AuditLog.action == action)
 
     if cursor:
         cursor_entry = await db.get(AuditLog, cursor)
@@ -47,9 +52,10 @@ async def list_audit_logs(
     next_cursor = entries[limit].id if len(entries) > limit else None
     entries = entries[:limit]
 
-    total = (await db.execute(
-        select(func.count()).select_from(AuditLog).where(AuditLog.user_id == current_user.id)
-    )).scalar() or 0
+    count_query = select(func.count()).select_from(AuditLog).where(base_filter)
+    if action:
+        count_query = count_query.where(AuditLog.action == action)
+    total = (await db.execute(count_query)).scalar() or 0
 
     return {
         "status": "success",

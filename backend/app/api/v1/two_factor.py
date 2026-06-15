@@ -150,6 +150,7 @@ async def setup_2fa(
 @router.post("/2fa/confirm", summary="Confirm 2FA setup with TOTP code", response_model=TwoFactorBackupCodesResponse)
 async def confirm_2fa(
     body: TwoFactorConfirmRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(totp_setup_rate_limit),
@@ -179,6 +180,10 @@ async def confirm_2fa(
     backup_codes = _generate_backup_codes()
     current_user.backup_codes = _hash_backup_codes(backup_codes)
     current_user.totp_enabled = True
+
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "2fa_enabled", request)
+
     await db.commit()
 
     logger.info("2fa_enabled user=%s", current_user.id)
@@ -195,6 +200,7 @@ async def confirm_2fa(
 @router.post("/2fa/disable", summary="Disable 2FA", response_model=MessageResponse)
 async def disable_2fa(
     body: TwoFactorDisableRequest,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(totp_setup_rate_limit),
@@ -210,6 +216,10 @@ async def disable_2fa(
     current_user.totp_enabled = False
     current_user.totp_secret = None
     current_user.backup_codes = None
+
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "2fa_disabled", request)
+
     await db.commit()
 
     logger.info("2fa_disabled user=%s", current_user.id)

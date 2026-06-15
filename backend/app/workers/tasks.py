@@ -1629,8 +1629,9 @@ async def _cleanup_orphan_uploads() -> None:
             for run_dir in os.scandir(user_dir.path):
                 if not run_dir.is_dir():
                     continue
-                # Skip KB document storage — these are long-lived
-                if run_dir.name == "kb":
+                # Skip long-lived storage (KB documents, profile avatars) — these
+                # aren't per-run scratch files and must not be reaped.
+                if run_dir.name in ("kb", "avatar"):
                     continue
                 if run_dir.stat().st_mtime < cutoff:
                     shutil.rmtree(run_dir.path, ignore_errors=True)
@@ -1646,6 +1647,44 @@ async def _cleanup_orphan_uploads() -> None:
 
     if cleaned:
         logger.info("cleanup_orphan_uploads removed=%d", cleaned)
+
+
+# ── Audit log retention ────────────────────────────────────
+
+_AUDIT_LOG_RETENTION_DAYS = 180
+
+
+@celery_app.task(
+    name="prune_audit_logs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def prune_audit_logs_task() -> None:
+    """Delete audit-log entries older than the retention window. Audit logs are
+    security telemetry — useful recent, pure cost forever — so they're capped by age."""
+    asyncio.run(_prune_audit_logs())
+
+
+async def _prune_audit_logs() -> None:
+    from app.models.audit_log import AuditLog
+
+    # Distributed lock — only one worker prunes per cycle.
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:prune_audit_logs", "1", nx=True, ex=300):
+        logger.debug("Skipping prune_audit_logs — another instance holds the lock")
+        return
+
+    cutoff = datetime.now(timezone.utc) - timedelta(days=_AUDIT_LOG_RETENTION_DAYS)
+    async with _get_session_factory()() as db:
+        result = await db.execute(
+            delete(AuditLog).where(AuditLog.created_at < cutoff)
+        )
+        await db.commit()
+        deleted = result.rowcount or 0
+
+    if deleted:
+        logger.info("prune_audit_logs removed=%d older_than_days=%d", deleted, _AUDIT_LOG_RETENTION_DAYS)
 
 
 # ── Knowledge Base document processing ─────────────────────

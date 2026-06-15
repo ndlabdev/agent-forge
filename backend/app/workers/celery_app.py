@@ -60,6 +60,11 @@ celery_app.conf.update(
             "task": "cleanup_orphan_uploads",
             "schedule": 3600.0,
         },
+        # Daily at 03:33 UTC — prune audit-log entries past the retention window.
+        "prune-audit-logs": {
+            "task": "prune_audit_logs",
+            "schedule": crontab(hour="3", minute="33"),
+        },
         "reap-stuck-runs": {
             "task": "reap_stuck_runs",
             "schedule": 300.0,
@@ -101,6 +106,7 @@ celery_app.conf.task_routes = {
     "app.workers.tasks.send_email_digests": {"queue": "notifications"},
     "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
     "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
+    "app.workers.tasks.prune_audit_logs": {"queue": "maintenance"},
     "app.workers.tasks.reap_stuck_runs": {"queue": "maintenance"},
     "app.workers.tasks.send_reports": {"queue": "notifications"},
     "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},

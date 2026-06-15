@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,7 @@ async def list_api_keys(
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Add a new API key (BYOK)", response_model=ApiKeyResponse)
 async def create_api_key(
     body: ApiKeyCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(api_key_create_rate_limit),
@@ -52,6 +53,10 @@ async def create_api_key(
         key_hint=key_hint,
     )
     db.add(api_key)
+
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "api_key_created", request, details=f"provider={body.provider}")
+
     await db.commit()
     await db.refresh(api_key)
     logger.info("api_key_created user=%s provider=%s", current_user.id, body.provider)
@@ -65,6 +70,7 @@ async def create_api_key(
 @router.delete("/{key_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an API key")
 async def delete_api_key(
     key_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -79,9 +85,14 @@ async def delete_api_key(
             detail={"code": "API_KEY_NOT_FOUND", "message": "API key not found"},
         )
 
+    provider = api_key.provider
     await db.delete(api_key)
+
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "api_key_revoked", request, details=f"provider={provider}")
+
     await db.commit()
-    logger.info("api_key_deleted user=%s key=%s provider=%s", current_user.id, key_id, api_key.provider)
+    logger.info("api_key_deleted user=%s key=%s provider=%s", current_user.id, key_id, provider)
 
 
 @router.patch("/{key_id}/toggle", summary="Toggle API key active status", response_model=ApiKeyResponse)
