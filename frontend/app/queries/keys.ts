@@ -96,7 +96,8 @@ export const queryKeys = {
     subscription: ['org', 'subscription'] as const
   },
   auditLogs: {
-    all: ['audit-logs'] as const
+    all: ['audit-logs'] as const,
+    list: (action?: string) => ['audit-logs', { action: action ?? null }] as const
   },
   tools: {
     active: ['tools', 'active'] as const

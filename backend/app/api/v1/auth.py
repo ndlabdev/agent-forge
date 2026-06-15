@@ -129,7 +129,16 @@ async def login(
     user = result.scalar_one_or_none()
 
     if not user or not user.password_hash or not verify_password(body.password, user.password_hash):
+        # Rate-limit FIRST (per-IP, raises 429 once exceeded) so a spammer who
+        # knows a valid email can't amplify audit-log writes past the limit.
         await login_rate_limit(request)
+        # Record on the account owner's own security log (existing account, wrong
+        # password). Skipped for unknown emails — no user to attribute it to, and
+        # it avoids turning the audit log into an enumeration oracle.
+        if user:
+            from app.utils.audit import record_audit
+            await record_audit(db, user.id, "login_failed", request)
+            await db.commit()
         logger.warning("login_failed ip=%s", request.client.host if request.client else "unknown")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

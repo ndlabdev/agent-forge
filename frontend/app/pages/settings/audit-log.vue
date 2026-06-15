@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { useAuditLogsQuery } from '~/queries/useAuditLogs'
-import { getAuditActionInfo } from '~/utils/constants'
+import { getAuditActionInfo, AUDIT_ACTION_FILTER_OPTIONS, AUDIT_ACTION_ALL } from '~/utils/constants'
 import { formatDateTimeFull, formatUserAgent } from '~/utils/formatters'
 
 definePageMeta({ middleware: 'auth' })
 
-const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useAuditLogsQuery()
+const actionFilter = ref<string>(AUDIT_ACTION_ALL)
+const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useAuditLogsQuery(
+  () => (actionFilter.value === AUDIT_ACTION_ALL ? undefined : actionFilter.value)
+)
 
 const entries = computed(() => data.value?.pages.flatMap(p => p.data) ?? [])
 const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
@@ -35,23 +38,33 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
     <template #body>
       <div class="max-w-3xl space-y-6">
         <!-- Header -->
-        <div class="px-1">
-          <div class="flex items-center gap-2">
-            <h2 class="text-sm font-semibold">
-              Security Events
-            </h2>
-            <UBadge
-              v-if="total"
-              color="neutral"
-              variant="subtle"
-              size="xs"
-            >
-              {{ total }}
-            </UBadge>
+        <div class="flex items-start justify-between gap-3 px-1">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="text-sm font-semibold">
+                Security Events
+              </h2>
+              <UBadge
+                v-if="total"
+                color="neutral"
+                variant="subtle"
+                size="xs"
+              >
+                {{ total }}
+              </UBadge>
+            </div>
+            <p class="text-xs text-muted mt-0.5">
+              A record of security-related actions on your account
+            </p>
           </div>
-          <p class="text-xs text-muted mt-0.5">
-            A record of security-related actions on your account
-          </p>
+          <USelect
+            v-model="actionFilter"
+            :items="AUDIT_ACTION_FILTER_OPTIONS"
+            value-key="value"
+            label-key="label"
+            size="sm"
+            class="w-44 shrink-0"
+          />
         </div>
 
         <!-- Loading -->

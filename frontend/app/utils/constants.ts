@@ -163,17 +163,39 @@ export const REPORT_OPTIONS = [
 // ── Audit Log ──────────────────────────────────────────────
 
 export const AUDIT_ACTION_LABELS: Record<string, { label: string, icon: string, color: string, bg: string }> = {
-  login: { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
-  register: { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30' },
-  password_changed: { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' },
-  sessions_revoked: { label: 'Sessions Revoked', icon: 'i-lucide-shield-off', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
-  account_deleted: { label: 'Account Deleted', icon: 'i-lucide-user-x', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
-  oauth_login: { label: 'OAuth Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' }
+  'login': { label: 'Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
+  'register': { label: 'Registration', icon: 'i-lucide-user-plus', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30' },
+  'password_changed': { label: 'Password Changed', icon: 'i-lucide-key', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' },
+  'sessions_revoked': { label: 'Sessions Revoked', icon: 'i-lucide-shield-off', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
+  'account_deleted': { label: 'Account Deleted', icon: 'i-lucide-user-x', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
+  'oauth_login': { label: 'OAuth Login', icon: 'i-lucide-log-in', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
+  'login_failed': { label: 'Failed Login', icon: 'i-lucide-shield-alert', color: 'text-red-500', bg: 'bg-red-100 dark:bg-red-900/30' },
+  '2fa_enabled': { label: '2FA Enabled', icon: 'i-lucide-shield-check', color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
+  '2fa_disabled': { label: '2FA Disabled', icon: 'i-lucide-shield-off', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' },
+  'api_key_created': { label: 'API Key Added', icon: 'i-lucide-key-round', color: 'text-blue-500', bg: 'bg-blue-100 dark:bg-blue-900/30' },
+  'api_key_revoked': { label: 'API Key Revoked', icon: 'i-lucide-key-round', color: 'text-amber-500', bg: 'bg-amber-100 dark:bg-amber-900/30' }
 }
 
 export function getAuditActionInfo(action: string) {
   return AUDIT_ACTION_LABELS[action] ?? { label: action, icon: 'i-lucide-activity', color: 'text-muted', bg: 'bg-muted/50' }
 }
+
+// Options for the audit-log action filter dropdown. Radix's SelectItem forbids
+// empty-string values, so "all" is a non-empty sentinel mapped to undefined at
+// the call site (same pattern as HTTP_METHOD_ALL above).
+export const AUDIT_ACTION_ALL = 'all' as const
+
+export const AUDIT_ACTION_FILTER_OPTIONS = [
+  { label: 'All events', value: AUDIT_ACTION_ALL },
+  { label: 'Login', value: 'login' },
+  { label: 'Failed Login', value: 'login_failed' },
+  { label: 'Password Changed', value: 'password_changed' },
+  { label: 'Sessions Revoked', value: 'sessions_revoked' },
+  { label: '2FA Enabled', value: '2fa_enabled' },
+  { label: '2FA Disabled', value: '2fa_disabled' },
+  { label: 'API Key Added', value: 'api_key_created' },
+  { label: 'API Key Revoked', value: 'api_key_revoked' }
+]
 
 // ── Admin ───────────────────────────────────────────────────
 
