@@ -1,10 +1,14 @@
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import String, Text, ForeignKey, TIMESTAMP, Index, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 import uuid
 
+from app.config import get_settings
 from app.core.database import Base
+
+_DIMS = get_settings().EMBEDDING_DIMENSIONS
 
 
 class AgentMemory(Base):
@@ -21,5 +25,9 @@ class AgentMemory(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     memory_type: Mapped[str] = mapped_column(String(20), default="conversation")
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict)
-    embedding_id: Mapped[str | None] = mapped_column(String(255))
+    # Vector + the model that produced it (NULL until embedded, or when the
+    # embedding provider was unavailable at write time). A DB-generated
+    # ``search_tsv`` full-text column also exists (not mapped — see KBChunk).
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(_DIMS), nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

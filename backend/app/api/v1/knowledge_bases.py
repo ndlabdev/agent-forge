@@ -213,18 +213,18 @@ async def delete_kb(
     kb.is_active = False
     kb.status = "deleted"
 
-    # Delete agent assignments
+    # Delete agent assignments + the KB's chunks/vectors (same transaction;
+    # the KB row is soft-deleted, so its FK cascade doesn't fire)
+    from app.core.kb import delete_kb_chunks
     await db.execute(delete(AgentKnowledgeBase).where(AgentKnowledgeBase.kb_id == kb_id))
+    await delete_kb_chunks(db, kb_id)
     await db.commit()
 
-    # Clean up ChromaDB collection + files in background
+    # Clean up stored files in background
     async def _cleanup() -> None:
-        from app.core.kb import delete_kb_collection
         import shutil
         from pathlib import Path
         from app.config import get_settings
-
-        await asyncio.to_thread(delete_kb_collection, kb_id)
 
         # Delete stored files
         settings = get_settings()
@@ -428,12 +428,11 @@ async def delete_document(
     await db.delete(doc)
     await db.commit()
 
-    # Clean up chunks + file in background
+    # Chunks/vectors went with the document row (FK ON DELETE CASCADE).
+    # Clean up the stored file in background.
     async def _cleanup() -> None:
-        from app.core.kb import delete_document_chunks
         from app.utils.storage import resolve_path
 
-        await asyncio.to_thread(delete_document_chunks, kb_id, doc_id)
         try:
             full_path = resolve_path(doc.storage_path)
             await asyncio.to_thread(full_path.unlink, missing_ok=True)

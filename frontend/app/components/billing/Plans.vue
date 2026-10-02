@@ -180,7 +180,6 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Team & enterprise',
         items: [
-          { icon: 'i-lucide-brain', label: 'Fine-tuning (OpenAI)', iconClass: 'text-rose-500' },
           { icon: 'i-lucide-shield', label: 'Audit logs & activity feed', iconClass: 'text-rose-500' },
           { icon: 'i-lucide-headset', label: 'Priority support (SLA)', iconClass: 'text-emerald-500' }
         ]
@@ -290,8 +289,7 @@ const compareData: CompareCategory[] = [
       { label: 'Eval harness (golden tests + LLM judge)', free: '—', pro: '✓', business: '✓' },
       { label: 'Batch runs (up to 500 tasks)', free: '—', pro: '✓', business: '✓' },
       { label: 'Embeddable agent widget', free: '—', pro: '✓', business: '✓' },
-      { label: 'Monitoring & alert rules', free: '—', pro: '✓', business: '✓' },
-      { label: 'Fine-tuning (OpenAI)', free: '—', pro: '—', business: '✓' }
+      { label: 'Monitoring & alert rules', free: '—', pro: '✓', business: '✓' }
     ]
   },
   {

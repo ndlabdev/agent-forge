@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pytest
 from anthropic.types import TextBlock, ThinkingBlock, ToolUseBlock
-from anthropic.types.message_create_params import MessageCreateParamsNonStreaming
-from anthropic._utils._transform import maybe_transform
+import anthropic
+import httpx2
 
 from app.core import engine as engine_mod
 from app.core import llm_router
@@ -319,13 +319,9 @@ class TestSnapshotFidelity:
             {"role": "assistant", "content": blocks},
         ]
         restored = load_messages(json.loads(json.dumps(dump_messages(messages))))
-
-        def wire(msgs):
-            return maybe_transform(
-                {"model": "m", "max_tokens": 1, "messages": msgs}, MessageCreateParamsNonStreaming,
-            )["messages"]
-
-        assert wire(restored) == wire(messages)
+        # Compare the actual HTTP request bodies the SDK sends (public API +
+        # mock transport), so the test doesn't depend on SDK internals.
+        assert _wire_messages(restored) == _wire_messages(messages)
 
     def test_gemini_parts_keep_thought_signature(self):
         from google.genai import types
@@ -345,6 +341,25 @@ class TestSnapshotFidelity:
             check_size({"x": "a" * (MAX_SNAPSHOT_BYTES + 1)})
         with pytest.raises(SnapshotError):
             check_size({"x": "bad\x00byte"})
+
+
+def _wire_messages(messages: list[dict]) -> list:
+    """The `messages` JSON the Anthropic SDK actually puts on the wire."""
+    sent: list[dict] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return httpx2.Response(200, json={
+            "id": "msg_1", "type": "message", "role": "assistant", "model": "m",
+            "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+            "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1},
+        })
+
+    client = anthropic.Anthropic(
+        api_key="test", http_client=httpx2.Client(transport=httpx2.MockTransport(handler)),
+    )
+    client.messages.create(model="m", max_tokens=1, messages=messages)
+    return sent[0]["messages"]
 
 
 class TestRunStatusGroups:

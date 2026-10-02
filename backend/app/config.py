@@ -34,8 +34,12 @@ class Settings(BaseSettings):
     GOOGLE_API_KEY: str = ""  # optional — Google Gemini models
     RESEND_API_KEY: str = ""  # optional — email_send tool
     ADMIN_NOTIFICATION_EMAIL: str = ""  # optional — model lifecycle + system alerts
-    CHROMA_HOST: str = "chromadb"
-    CHROMA_PORT: int = 8000
+    # Embeddings for RAG (knowledge bases, run memory, learned examples).
+    # Vectors live in Postgres (pgvector); EMBEDDING_DIMENSIONS must match the
+    # vector(N) columns — changing it needs a migration + re-embed.
+    EMBEDDING_PROVIDER: str = "google"  # "google" | "openai"
+    EMBEDDING_MODEL: str = "gemini-embedding-2"
+    EMBEDDING_DIMENSIONS: int = 1536
     FRONTEND_URL: str = "http://localhost:3000"
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
 

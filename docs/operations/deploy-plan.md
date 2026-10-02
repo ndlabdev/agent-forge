@@ -285,7 +285,7 @@ watch docker compose ps
 # Hit Ctrl+C when all 13 services show "Up X (healthy)"
 ```
 
-Expected: backend, worker, beat, postgres, pgbouncer, redis-cache, redis-broker, redis-pubsub, chromadb, frontend, caddy, postgres-backup, chroma-backup — all healthy.
+Expected: backend, worker, beat, postgres, pgbouncer, redis-cache, redis-broker, redis-pubsub, frontend, caddy, postgres-backup — all healthy.
 
 If anything stuck at `(health: starting)` after 2 min, check logs:
 ```bash
@@ -532,7 +532,7 @@ docker compose start backend worker beat
 ```bash
 # On Hetzner: delete server (snapshots saved if you took one)
 # Provision fresh VPS, re-run this entire plan
-# Restore Postgres + Chroma from R2 backup
+# Restore Postgres (includes RAG vectors) from R2 backup
 ```
 
 Provisioning fresh is faster than debugging when in doubt.

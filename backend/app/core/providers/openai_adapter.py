@@ -5,7 +5,6 @@ import logging
 import threading
 from collections.abc import AsyncIterator
 
-import httpx
 import openai
 
 from app.config import get_settings
@@ -15,7 +14,8 @@ from app.tools.base import Tool
 
 logger = logging.getLogger(__name__)
 
-_LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
+# openai >= 1.x/3.x runs on httpx2 — use the SDK's own Timeout, not httpx's.
+_LLM_TIMEOUT = openai.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
 
 settings = get_settings()
 

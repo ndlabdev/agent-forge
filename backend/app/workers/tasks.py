@@ -9,16 +9,16 @@ from html import escape as html_escape
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import case, func, select, update, delete
+from sqlalchemy import case, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
 from app.core import memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
+from app.core.embeddings import EmbeddingError
 from app.core.providers.errors import classify_llm_error, sanitize_error
 from app.models.agent import Agent
-from app.models.agent_memory import AgentMemory
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.credit_transaction import CreditTransaction
 from app.models.agent_webhook import AgentWebhook
@@ -340,15 +340,8 @@ async def _execute_inner(
             await _update_agent_stats(db, agent.id, success=True)
             await _bump_prompt_template_use(getattr(agent, "prompt_template_id", None))
 
-            # Store run as long-term memory (ChromaDB + PostgreSQL audit)
-            embedding_id = await memory.store(agent.id, run.id, run.task, engine_result.result)
-            db.add(AgentMemory(
-                agent_id=agent.id,
-                run_id=run.id,
-                content=f"Task: {run.task[:300]}\n\nResult: {engine_result.result[:500]}",
-                memory_type="run",
-                embedding_id=embedding_id,
-            ))
+            # Store run as long-term memory (row + vector in Postgres)
+            await memory.store(db, agent.id, run.id, run.task, engine_result.result)
 
             # Confirm credit reservation on success
             if credit_txn:
@@ -2113,6 +2106,7 @@ async def _prune_audit_logs() -> None:
 # ── Knowledge Base document processing ─────────────────────
 
 _KB_SAFE_ERRORS: dict[type, str] = {
+    EmbeddingError: "The embedding service is temporarily unavailable. Please retry processing in a few minutes.",
     FileNotFoundError: "The uploaded file could not be found. Please re-upload the document.",
     PermissionError: "Permission denied when reading the file. Please re-upload the document.",
     UnicodeDecodeError: "The file contains characters that could not be decoded. Please ensure the file is UTF-8 encoded.",
@@ -2143,6 +2137,15 @@ def process_kb_document_task(self, doc_id: str) -> None:
     asyncio.run(_process_kb_document(doc_id))
 
 
+async def _extract_kb_text(doc) -> str:
+    """Text of a KB document from storage (PDF or text/csv/markdown)."""
+    if doc.content_type == "application/pdf":
+        from app.utils.storage import read_pdf_file
+        return await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
+    from app.utils.storage import read_text_file
+    return await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
+
+
 async def _process_kb_document(doc_id: str) -> None:
     from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
@@ -2159,14 +2162,7 @@ async def _process_kb_document(doc_id: str) -> None:
         await db.commit()
 
         try:
-            # Read file content based on type
-            if doc.content_type == "application/pdf":
-                from app.utils.storage import read_pdf_file
-                text = await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
-            else:
-                # text/plain, text/csv, text/markdown
-                from app.utils.storage import read_text_file
-                text = await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
+            text = await _extract_kb_text(doc)
 
             if not text or not text.strip():
                 doc.status = KBDocumentStatus.ERROR
@@ -2182,8 +2178,8 @@ async def _process_kb_document(doc_id: str) -> None:
                 await db.commit()
                 return
 
-            # Store chunks in ChromaDB
-            stored = await asyncio.to_thread(store_chunks, doc.kb_id, doc.id, chunks)
+            # Embed + store chunks in Postgres (pgvector)
+            stored = await store_chunks(db, doc.kb_id, doc.id, chunks, title=doc.filename)
 
             # Update document status
             doc.chunk_count = stored
@@ -2212,6 +2208,126 @@ async def _process_kb_document(doc_id: str) -> None:
             doc.status = KBDocumentStatus.ERROR
             doc.error_message = _kb_error_message(exc)
             await db.commit()
+
+
+# ── RAG re-index ──────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="reindex_rag",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+    soft_time_limit=3300,
+    time_limit=3540,
+)
+def reindex_rag_task() -> dict:
+    """Re-embed RAG data whose vectors are missing or were produced by a
+    different embedding model (after a provider/model change or a storage
+    migration). Idempotent and resumable: already-current rows are skipped."""
+    return asyncio.run(_reindex_rag())
+
+
+async def _reindex_rag() -> dict:
+    from app.core import embeddings
+    from app.core.kb import chunk_text, store_chunks
+    from app.models.agent_memory import AgentMemory
+    from app.models.kb_chunk import KBChunk
+    from app.models.kb_document import KBDocument, KBDocumentStatus
+    from app.models.knowledge_base import KnowledgeBase
+
+    model = embeddings.model_id()
+    stats = {"documents": 0, "documents_failed": 0, "chunks": 0, "memories": 0, "memories_failed": 0}
+
+    async with _get_session_factory()() as db:
+        # Documents of live KBs that have no chunk embedded with the current
+        # model — whatever their status, so a document that failed earlier
+        # (e.g. the embedding provider was down) is retried too.
+        current = select(KBChunk.doc_id).where(KBChunk.embedding_model == model)
+        doc_ids = (
+            await db.execute(
+                select(KBDocument.id)
+                .join(KnowledgeBase, KnowledgeBase.id == KBDocument.kb_id)
+                .where(KnowledgeBase.is_active.is_(True), KBDocument.id.not_in(current))
+            )
+        ).scalars().all()
+
+        for doc_id in doc_ids:
+            doc = await db.get(KBDocument, doc_id)
+            was_ready = doc.status == KBDocumentStatus.READY
+            try:
+                text = await _extract_kb_text(doc)
+                chunks = chunk_text(text or "")
+                if not chunks:
+                    raise ValueError("no usable text")
+                stored = await store_chunks(db, doc.kb_id, doc.id, chunks, title=doc.filename)
+                doc.chunk_count = stored
+                doc.status = KBDocumentStatus.READY
+                doc.error_message = None
+                await db.commit()
+                stats["documents"] += 1
+                stats["chunks"] += stored
+            except Exception as exc:
+                await db.rollback()
+                doc = await db.get(KBDocument, doc_id)
+                if was_ready or doc.status != KBDocumentStatus.ERROR:
+                    # It has no searchable index — say so.
+                    doc.status = KBDocumentStatus.ERROR
+                    doc.error_message = _kb_error_message(exc)
+                    doc.chunk_count = 0
+                    await db.commit()
+                stats["documents_failed"] += 1
+                logger.warning("reindex_doc_failed doc=%s err=%s", doc_id, type(exc).__name__)
+
+        # KB counters only count READY documents; recompute them from the
+        # documents themselves so status changes above (and any earlier
+        # drift) can't leave them wrong.
+        if doc_ids:
+            ready = (
+                select(
+                    func.count(KBDocument.id),
+                    func.coalesce(func.sum(KBDocument.size_bytes), 0),
+                )
+                .where(KBDocument.kb_id == KnowledgeBase.id, KBDocument.status == KBDocumentStatus.READY)
+            )
+            await db.execute(
+                update(KnowledgeBase)
+                .where(KnowledgeBase.is_active.is_(True))
+                .values(
+                    total_documents=ready.with_only_columns(func.count(KBDocument.id)).scalar_subquery(),
+                    total_size_bytes=ready.with_only_columns(
+                        func.coalesce(func.sum(KBDocument.size_bytes), 0)
+                    ).scalar_subquery(),
+                )
+            )
+            await db.commit()
+
+        # Memories without a current-model vector, in embedding-sized batches.
+        while True:
+            rows = (
+                await db.execute(
+                    select(AgentMemory)
+                    .where(or_(AgentMemory.embedding.is_(None), AgentMemory.embedding_model != model))
+                    .order_by(AgentMemory.created_at)
+                    .limit(64)
+                )
+            ).scalars().all()
+            if not rows:
+                break
+            try:
+                vectors = await embeddings.embed([r.content for r in rows], "document")
+            except Exception as exc:
+                logger.warning("reindex_memories_failed batch=%d err=%s", len(rows), type(exc).__name__)
+                stats["memories_failed"] += len(rows)
+                break  # provider down — stop; the next run resumes here
+            for row, vec in zip(rows, vectors):
+                row.embedding = vec
+                row.embedding_model = model
+            await db.commit()
+            stats["memories"] += len(rows)
+
+    logger.info("reindex_rag_done %s", stats)
+    return stats
 
 
 # ── Email digests ─────────────────────────────────────────────
@@ -2796,279 +2912,6 @@ def _build_alert_message(metric: str, value: float, operator: str, threshold: fl
         thr_str = f"{threshold:.0f}"
 
     return f"{metric_label} for {agent_label} is {val_str} ({op_label} {thr_str} threshold)"
-
-
-# ── Fine-tuning tasks ────────────────────────────────────────────
-
-
-@celery_app.task(
-    name="start_fine_tune",
-    bind=True,
-    autoretry_for=(ConnectionError, OSError),
-    retry_backoff=True,
-    retry_kwargs={"max_retries": 3},
-)
-def start_fine_tune_task(self, job_id: str) -> None:
-    """Upload training JSONL and create OpenAI fine-tune job."""
-    asyncio.run(_start_fine_tune(job_id))
-
-
-async def _start_fine_tune(job_id: str) -> None:
-    from app.models.fine_tune import FineTuneDatasetRun, FineTuneJob, FineTuneStatus
-    from app.utils.fine_tune_data import runs_to_jsonl
-    import io
-    import openai
-
-    async with _get_session_factory()() as db:
-        result = await db.execute(
-            select(FineTuneJob, Agent, User)
-            .outerjoin(Agent, FineTuneJob.agent_id == Agent.id)
-            .outerjoin(User, FineTuneJob.user_id == User.id)
-            .where(FineTuneJob.id == job_id)
-        )
-        row = result.one_or_none()
-        if not row:
-            return
-        job, agent, user = row
-
-        if not agent or not user:
-            job.status = FineTuneStatus.FAILED
-            job.error_message = "Agent or user not found"
-            await db.commit()
-            return
-
-        # Get BYOK key
-        byok_result = await db.execute(
-            select(UserApiKey).where(
-                UserApiKey.user_id == user.id,
-                UserApiKey.provider == "openai",
-                UserApiKey.is_active == True,  # noqa: E712
-            ).limit(1)
-        )
-        byok_key = byok_result.scalar_one_or_none()
-        if not byok_key:
-            job.status = FineTuneStatus.FAILED
-            job.error_message = "No active OpenAI API key found"
-            await db.commit()
-            return
-
-        try:
-            api_key = decrypt_api_key(byok_key.encrypted_key)
-        except Exception:
-            logger.warning("fine_tune_decrypt_error job=%s", job_id, exc_info=True)
-            job.status = FineTuneStatus.FAILED
-            job.error_message = "Failed to decrypt API key"
-            await db.commit()
-            return
-
-        # Mark as validating
-        job.status = FineTuneStatus.VALIDATING
-        await db.commit()
-
-        try:
-            # Fetch dataset runs in a single JOIN query (avoids N+1 / two-query pattern)
-            runs_result = await db.execute(
-                select(Run.id, Run.task, Run.result, Run.steps)
-                .join(FineTuneDatasetRun, FineTuneDatasetRun.run_id == Run.id)
-                .where(
-                    FineTuneDatasetRun.dataset_id == job.dataset_id,
-                    Run.status == "success",
-                )
-                .limit(5000)
-            )
-            runs = runs_result.all()
-
-            if not runs:
-                job.status = FineTuneStatus.FAILED
-                job.error_message = "Dataset has no successful runs"
-                await db.commit()
-                return
-
-            if len(runs) < 10:
-                job.status = FineTuneStatus.FAILED
-                job.error_message = f"Need at least 10 successful runs, found {len(runs)}"
-                await db.commit()
-                return
-
-            # Convert to JSONL
-            runs_data = [
-                {
-                    "system_prompt": agent.system_prompt or "You are a helpful assistant.",
-                    "task": run.task,
-                    "result": run.result or "",
-                    "steps": run.steps or [],
-                    "tools": agent.tools,
-                }
-                for run in runs
-            ]
-
-            jsonl_content = await asyncio.to_thread(runs_to_jsonl, runs_data)
-
-            if not jsonl_content.strip():
-                job.status = FineTuneStatus.FAILED
-                job.error_message = "No valid training examples could be generated"
-                await db.commit()
-                return
-
-            # Upload to OpenAI
-            client = openai.AsyncOpenAI(api_key=api_key)
-
-            file_obj = io.BytesIO(jsonl_content.encode("utf-8"))
-            file_obj.name = f"fine_tune_{job.id[:8]}.jsonl"
-
-            uploaded = await client.files.create(file=file_obj, purpose="fine-tune")
-            job.training_file_id = uploaded.id
-
-            # Create fine-tune job
-            ft_job = await client.fine_tuning.jobs.create(
-                training_file=uploaded.id,
-                model=job.base_model,
-                hyperparameters={"n_epochs": job.epochs},
-            )
-
-            job.openai_job_id = ft_job.id
-            job.status = FineTuneStatus.RUNNING
-            job.started_at = func.now()
-            await db.commit()
-
-            logger.info(
-                "fine_tune_started job=%s openai_job=%s file=%s runs=%d",
-                job.id, ft_job.id, uploaded.id, len(runs),
-            )
-
-        except openai.APIError as exc:
-            logger.error("fine_tune_api_error job=%s status=%s", job_id, getattr(exc, "status_code", "unknown"))
-            job.status = FineTuneStatus.FAILED
-            job.error_message = sanitize_error(exc, is_byok=True)[:500]
-            await db.commit()
-        except Exception as exc:
-            logger.exception("fine_tune_start_error job=%s", job_id)
-            job.status = FineTuneStatus.FAILED
-            job.error_message = sanitize_error(exc, is_byok=True)[:500]
-            await db.commit()
-
-
-@celery_app.task(
-    name="poll_fine_tune_jobs",
-    autoretry_for=(ConnectionError, OSError),
-    retry_backoff=True,
-    retry_kwargs={"max_retries": 3},
-)
-def poll_fine_tune_jobs_task() -> None:
-    """Poll OpenAI for active fine-tune job status updates."""
-    asyncio.run(_poll_fine_tune_jobs())
-
-
-async def _poll_fine_tune_jobs() -> None:
-    from app.models.fine_tune import FineTuneJob, FineTuneStatus
-    import openai
-
-    redis_conn = await _get_redis()
-    lock_key = "lock:poll_fine_tune_jobs"
-    if not await redis_conn.set(lock_key, "1", nx=True, ex=120):
-        logger.debug("Skipping poll_fine_tune_jobs — lock held")
-        return
-
-    try:
-        async with _get_session_factory()() as db:
-            # Fetch active jobs with their user's BYOK key
-            result = await db.execute(
-                select(FineTuneJob, UserApiKey.encrypted_key)
-                .outerjoin(
-                    UserApiKey,
-                    (UserApiKey.user_id == FineTuneJob.user_id)
-                    & (UserApiKey.provider == "openai")
-                    & (UserApiKey.is_active == True),  # noqa: E712
-                )
-                .where(
-                    FineTuneJob.status.in_(FineTuneStatus.ACTIVE),
-                    FineTuneJob.openai_job_id.isnot(None),
-                )
-                .limit(100)
-            )
-            rows = result.all()
-
-            if not rows:
-                return
-
-            # Mark jobs with missing keys synchronously, collect pollable jobs
-            pollable: list[tuple[FineTuneJob, str]] = []
-            for job, encrypted_key in rows:
-                if not encrypted_key:
-                    job.status = FineTuneStatus.FAILED
-                    job.error_message = "OpenAI API key no longer available"
-                else:
-                    pollable.append((job, encrypted_key))
-
-            # See PRODUCTION_AUDIT REL-2 — previous implementation ran the
-            # _poll_one coroutines concurrently while all mutating the same
-            # AsyncSession. SQLAlchemy AsyncSession is not safe for concurrent
-            # use; cursor corruption was observed. Now we do the network calls
-            # concurrently (no DB touch) and apply DB writes sequentially.
-
-            async def _fetch_one(job: FineTuneJob, encrypted_key: str) -> tuple[str, object]:
-                try:
-                    api_key = decrypt_api_key(encrypted_key)
-                    # `async with` so the underlying httpx client (and its socket
-                    # pool) is closed — otherwise up to 100 clients leak per poll.
-                    async with openai.AsyncOpenAI(api_key=api_key) as client:
-                        ft_job = await client.fine_tuning.jobs.retrieve(job.openai_job_id)
-                    return (job.id, ft_job)
-                except openai.APIError as exc:
-                    logger.warning("fine_tune_poll_error job=%s status=%s", job.id, getattr(exc, "status_code", "unknown"))
-                    return (job.id, exc)
-                except Exception as exc:
-                    logger.warning("fine_tune_poll_error job=%s", job.id, exc_info=True)
-                    return (job.id, exc)
-
-            if pollable:
-                fetched = await asyncio.gather(
-                    *(_fetch_one(j, k) for j, k in pollable),
-                    return_exceptions=False,
-                )
-                results_by_id: dict[str, object] = dict(fetched)
-
-                # Apply DB writes sequentially on the single session
-                for job, _ in pollable:
-                    res = results_by_id.get(job.id)
-                    if res is None or isinstance(res, Exception):
-                        continue
-                    ft_job = res
-
-                    if ft_job.status == "succeeded":
-                        job.status = FineTuneStatus.SUCCEEDED
-                        job.openai_model_id = ft_job.fine_tuned_model
-                        job.trained_tokens = ft_job.trained_tokens
-                        job.completed_at = func.now()
-                        logger.info(
-                            "fine_tune_succeeded job=%s model=%s tokens=%s",
-                            job.id, ft_job.fine_tuned_model, ft_job.trained_tokens,
-                        )
-                        model_name = html_escape((ft_job.fine_tuned_model or "unknown")[:200])
-                        db.add(Notification(
-                            user_id=job.user_id,
-                            agent_id=job.agent_id,
-                            event="fine_tune_complete",
-                            title="Fine-tuning complete",
-                            body="Your fine-tuned model is ready: %s" % model_name,
-                        ))
-                    elif ft_job.status == "failed":
-                        job.status = FineTuneStatus.FAILED
-                        raw_err = ft_job.error.message if ft_job.error else "Unknown error"
-                        job.error_message = sanitize_error(Exception(raw_err), is_byok=True)[:500]
-                        job.completed_at = func.now()
-                        logger.warning("fine_tune_failed job=%s", job.id)
-                    elif ft_job.status == "cancelled":
-                        job.status = FineTuneStatus.CANCELLED
-                        job.completed_at = func.now()
-                    elif ft_job.status == "validating_files":
-                        job.status = FineTuneStatus.VALIDATING
-                    elif ft_job.status == "running":
-                        job.status = FineTuneStatus.RUNNING
-
-            await db.commit()
-    finally:
-        await redis_conn.delete(lock_key)
 
 
 # ── A/B testing tasks ────────────────────────────────────────────

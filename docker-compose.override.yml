@@ -43,10 +43,6 @@ services:
     ports:
       - "6381:6379"
 
-  chromadb:
-    ports:
-      - "8001:8000"
-
   adminer:
     image: adminer:4-standalone
     ports:

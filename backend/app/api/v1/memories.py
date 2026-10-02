@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
-from app.core.memory import get_chroma_client, collection_name
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.user import User
@@ -91,19 +90,6 @@ async def delete_memory(
             detail={"code": "MEMORY_NOT_FOUND", "message": "Memory not found"},
         )
 
-    if mem.embedding_id:
-        loop = asyncio.get_running_loop()
-
-        def _delete_from_chroma():
-            try:
-                client = get_chroma_client()
-                col = client.get_collection(collection_name(agent_id))
-                col.delete(ids=[mem.embedding_id])
-            except Exception:
-                logger.warning("Failed to delete embedding %s from ChromaDB", mem.embedding_id, exc_info=True)
-
-        await loop.run_in_executor(None, _delete_from_chroma)
-
     await db.execute(
         delete(AgentMemory).where(AgentMemory.id == memory_id)
     )
@@ -117,17 +103,6 @@ async def clear_all_memories(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await _verify_agent_ownership(agent_id, current_user, db)
-
-    loop = asyncio.get_running_loop()
-
-    def _delete_collection():
-        try:
-            client = get_chroma_client()
-            client.delete_collection(collection_name(agent_id))
-        except Exception:
-            logger.warning("Failed to delete ChromaDB collection for agent %s", agent_id, exc_info=True)
-
-    await loop.run_in_executor(None, _delete_collection)
 
     await db.execute(
         delete(AgentMemory).where(AgentMemory.agent_id == agent_id)

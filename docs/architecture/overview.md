@@ -26,16 +26,14 @@ flowchart LR
 
     subgraph Data["Stateful tier"]
         PGB[pgbouncer<br/>:5432<br/>transaction pool, 100/1000]
-        PG[(postgres:16<br/>:5432)]
+        PG[(postgres:18 + pgvector<br/>:5432<br/>app data + RAG vectors / full-text)]
         RC[(redis-cache<br/>:6379 / host :6379<br/>allkeys-lru, ephemeral)]
         RB[(redis-broker<br/>:6379 / host :6380<br/>AOF everysec, durable)]
         RP[(redis-pubsub<br/>:6379 / host :6381<br/>ephemeral, fan-out)]
-        CHROMA[(chromadb 0.6.3<br/>:8000 / host :8001<br/>vectors for KB + memory)]
     end
 
     subgraph Backup["Backup sidecars"]
         PBK[postgres-backup<br/>pg_dump -> volume + S3]
-        CBK[chroma-backup<br/>tar+gz -> volume + S3]
     end
 
     U -->|HTTPS / WSS| CADDY
@@ -53,14 +51,11 @@ flowchart LR
     WK -->|fetch task| RB
     WK -->|asyncpg via NullPool| PGB
     WK -->|PUBLISH run:{id}| RP
-    WK -->|recall + store embeddings| CHROMA
 
     BEAT -->|beat_schedule ticks| RB
 
-    BE -->|KB recall, memory| CHROMA
 
     PG --> PBK
-    CHROMA --> CBK
 ```
 
 Ports listed `container / host` only differ in dev (`docker-compose.override.yml`); in prod only Caddy is exposed (`docker-compose.prod.yml:21-29`). Containers reach each other by service name on the default Compose bridge network.
@@ -79,20 +74,20 @@ Ports listed `container / host` only differ in dev (`docker-compose.override.yml
 | Markdown | `@nuxtjs/mdc`, Shiki | `0.20.2`, `^4.0.2` | Rendered chat messages with code highlighting |
 | Charts | `nuxt-charts` | `^2.1.3` | Analytics dashboards |
 | Package manager (FE) | Bun | `1.2.0` | `bun install`, `bun run dev` |
-| Backend framework | FastAPI | `0.133.0` | HTTP + WebSocket + OpenAPI |
-| ASGI server | uvicorn | `0.41.0` | `--reload` in dev |
-| ORM / DB driver | SQLAlchemy 2 async + asyncpg | `2.0.47` / `0.31.0` | Async Postgres |
-| Migrations | Alembic | `1.18.4` | Auto-applied on backend start (worker disables via `AUTO_MIGRATE=0`) |
-| Task queue | Celery | `5.6.2` | Prefork worker, 4 queues, beat scheduler |
+| Backend framework | FastAPI | `0.142.2` | HTTP + WebSocket + OpenAPI |
+| ASGI server | uvicorn | `0.54.0` | `--reload` in dev |
+| ORM / DB driver | SQLAlchemy 2 async + asyncpg | `2.1.2` / `0.31.0` | Async Postgres |
+| Migrations | Alembic | `1.20.0` | Auto-applied on backend start (worker disables via `AUTO_MIGRATE=0`) |
+| Task queue | Celery | `5.6.3` | Prefork worker, 4 queues, beat scheduler |
 | Cache + broker + pubsub | redis-py | `7.2.0` | One client lib, three physical Redis instances |
-| Auth | python-jose + bcrypt + pyotp | `3.5.0` / `5.0.0` / `2.9.0` | JWT, password hashing, TOTP 2FA |
-| LLM SDKs | anthropic, openai, google-genai | `0.83.0`, `>=1.30.0`, `>=1.0.0` | Provider adapters in `backend/app/core/providers/` |
-| Vector store client | chromadb-client | `0.6.3` | Pinned to match server image |
+| Auth | python-jose + bcrypt + pyotp | `3.5.0` / `5.0.0` / `2.10.0` | JWT, password hashing, TOTP 2FA |
+| LLM SDKs | anthropic, openai, google-genai | `1.11.0`, `3.23.0`, `2.27.0` | Provider adapters in `backend/app/core/providers/` (anthropic/openai run on httpx2) |
+| Vector search | pgvector (python) | `0.5.0` | SQLAlchemy `Vector` type; HNSW cosine indexes |
+| Embeddings | gemini-embedding-2 (default) | 1536 dims | `backend/app/core/embeddings.py`; provider/model configurable |
 | Payments | stripe | `14.4.0` | Subscriptions + credit purchases |
 | Object storage | aioboto3 | `14.1.0` | S3-compatible uploads, backups |
-| Observability | prometheus_client, Sentry SDK | `0.22.1` | `/metrics`, error tracking |
-| Database | PostgreSQL | `16-alpine` | Primary store for everything except vectors |
-| Vector DB | ChromaDB | `0.6.3` | Agent memory + knowledge-base embeddings |
+| Observability | prometheus_client, Sentry SDK | `0.26.0` | `/metrics`, error tracking |
+| Database | PostgreSQL + pgvector | `pgvector/pgvector:pg18` | Everything, including RAG vectors (HNSW) and full-text (`unaccent` + GIN) |
 | Connection pooler | PgBouncer | `edoburu/pgbouncer:1.22.1-p0` | Transaction pool, 100 default / 1000 client conn |
 
 ---
@@ -153,7 +148,6 @@ sequenceDiagram
     participant W as Celery worker
     participant LLM as LLM provider
     participant TOOL as Tool (HTTP / KB / MCP)
-    participant CH as ChromaDB
     participant RP as redis-pubsub
 
     U->>FE: send message
@@ -174,8 +168,9 @@ sequenceDiagram
     RP-->>BE: forward
     BE-->>FE: ws send
 
+    W->>LLM: embed task (embedding provider, best-effort)
+    W->>PG: memory.recall + kb.recall (pgvector, best-effort)
     loop step <= max_steps
-        W->>CH: memory.recall + kb.recall (best-effort)
         W->>LLM: messages + tool schemas
         LLM-->>W: text + tool_calls
         W->>RP: PUBLISH step_start / tool_call
@@ -188,7 +183,7 @@ sequenceDiagram
 
     W->>PG: update Run (status, result, tokens, cost, duration)
     W->>PG: confirm credit reservation (type=deduction)
-    W->>CH: memory.store(result)
+    W->>PG: memory.store(result + embedding)
     W->>PG: _finalize_chat_message (assistant_msg.content = result)
     W->>PG: COMMIT
     W->>RP: PUBLISH done
@@ -222,7 +217,7 @@ Co-locating these in one instance would mean picking one bad combination of `max
 
 **Why PgBouncer.** Async SQLAlchemy keeps connections open for the lifetime of an `AsyncSession`. A long-running agent run holds a session across LLM calls (FIXME flagged at [backend/app/workers/tasks.py:142-148](../../backend/app/workers/tasks.py#L142-L148)). With a 4-worker × 100-connection ceiling, that pegs Postgres at idle-in-transaction connections. PgBouncer in `transaction` mode multiplexes thousands of client connections onto ~100 backend ones, and absorbs the connection churn from the worker's per-asyncio-loop engine recreation (see invariant below).
 
-**Why ChromaDB.** Postgres `pgvector` would mean shipping embeddings, ANN index tuning, and KB-specific schema in the same database as our auth + billing data. ChromaDB gives us a purpose-built vector store with HNSW out of the box and lets us back up vectors independently (`chroma-backup` sidecar). Recall calls are best-effort — if Chroma is down the run still proceeds with degraded context ([backend/app/core/engine.py:266-287](../../backend/app/core/engine.py#L266-L287)).
+**Why pgvector (not a separate vector DB).** Retrieval needs *hybrid* search — keyword (full-text) + semantic (vector) fused and reranked — and must respect the same ownership filters as everything else. In Postgres that is one SQL statement joining `kb_chunks` to its documents and knowledge bases; deleting a document removes its vectors in the same transaction; backups, pooling and monitoring are the ones we already run. Self-hosted ChromaDB could not do sparse/BM25 hybrid search (a Chroma Cloud feature), needed a second store kept in sync, and a separate backup sidecar. Recall stays best-effort — if the embedding provider is down the run proceeds with degraded context. Rationale and trade-offs: [docs/RAG_REPLACES_FINE_TUNING_PLAN.md](../RAG_REPLACES_FINE_TUNING_PLAN.md).
 
 **Why Caddy, not nginx.** Two reasons: (1) automatic Let's Encrypt provisioning is a one-line config (`email`), no certbot sidecar; (2) the Caddyfile is ~45 lines vs the nginx equivalent's ~120 ([infra/Caddyfile](../../infra/Caddyfile)). We don't need nginx's plugin ecosystem — we proxy two upstreams and terminate TLS. WebSocket upgrade works without special-case `Upgrade` headers.
 

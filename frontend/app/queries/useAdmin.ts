@@ -59,9 +59,6 @@ import type {
   AdminABTestOut,
   AdminABTestDetail,
   AdminABTestListParams,
-  AdminFineTuneJobOut,
-  AdminFineTuneJobDetail,
-  AdminFineTuneJobListParams,
   AdminAlertRuleOut,
   AdminAlertRuleDetail,
   AdminAlertRuleListParams,
@@ -902,40 +899,6 @@ export function useAdminABTestDetailQuery(testId: MaybeRefOrGetter<string>) {
       api<ApiResponse<AdminABTestDetail>>(`/admin/ab-tests/${toValue(testId)}`),
     staleTime: 30_000,
     enabled: computed(() => !!toValue(testId))
-  })
-}
-
-// ── Fine-Tuning ───────────────────────────────────────────────
-
-interface FineTuneJobListResponse {
-  status: string
-  data: AdminFineTuneJobOut[]
-  meta: PaginationMeta
-}
-
-export function useAdminFineTuneJobsQuery(params: MaybeRefOrGetter<AdminFineTuneJobListParams> = {}) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.fineTuneJobs(toValue(params))),
-    queryFn: () =>
-      api<FineTuneJobListResponse>('/admin/fine-tuning', {
-        params: { ...toValue(params) }
-      }),
-    staleTime: 30_000,
-    placeholderData: keepPreviousData
-  })
-}
-
-export function useAdminFineTuneJobDetailQuery(jobId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.fineTuneJobDetail(toValue(jobId))),
-    queryFn: () =>
-      api<ApiResponse<AdminFineTuneJobDetail>>(`/admin/fine-tuning/${toValue(jobId)}`),
-    staleTime: 30_000,
-    enabled: computed(() => !!toValue(jobId))
   })
 }
 

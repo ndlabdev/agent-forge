@@ -7,7 +7,6 @@ from sqlalchemy import text
 
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory
-from app.core.memory import get_chroma_client
 from app.core.redis_client import get_redis
 from app.schemas.responses import HealthResponse, ServiceCheck
 
@@ -44,11 +43,16 @@ async def _check_redis() -> ServiceCheck:
         return ServiceCheck(status="error", error=_error_detail(exc))
 
 
-async def _check_chromadb() -> ServiceCheck:
+async def _check_vector() -> ServiceCheck:
+    """RAG storage: the pgvector extension must be installed in the app DB."""
     try:
         start = time.monotonic()
-        loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, lambda: get_chroma_client().heartbeat())
+        async with AsyncSessionFactory() as session:
+            version = (
+                await session.execute(text("SELECT extversion FROM pg_extension WHERE extname = 'vector'"))
+            ).scalar_one_or_none()
+        if version is None:
+            return ServiceCheck(status="error", error="pgvector extension not installed" if settings.DEBUG else None)
         latency = (time.monotonic() - start) * 1000
         return ServiceCheck(status="ok", latency_ms=round(latency, 2))
     except Exception as exc:
@@ -57,16 +61,16 @@ async def _check_chromadb() -> ServiceCheck:
 
 @router.get("/health", summary="Service health check with dependency status", response_model=HealthResponse)
 async def health_check():
-    postgres, redis, chromadb = await asyncio.gather(
+    postgres, redis, vector = await asyncio.gather(
         _check_postgres(),
         _check_redis(),
-        _check_chromadb(),
+        _check_vector(),
     )
 
     checks = {
         "postgres": postgres,
         "redis": redis,
-        "chromadb": chromadb,
+        "vector": vector,
     }
 
     all_ok = all(c.status == "ok" for c in checks.values())

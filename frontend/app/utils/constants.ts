@@ -595,37 +595,9 @@ export const RATE_LIMITS = [
   { tier: 'Business', limit: '600/min' }
 ] as const
 
-// ── Fine-tune ──────────────────────────────────────────────
-
-// Must match the Literal in backend schemas/fine_tune.py (OpenAI's currently
-// fine-tunable models).
-export const FINE_TUNE_BASE_MODELS = [
-  { label: 'GPT-4.1 Mini', value: 'gpt-4.1-mini-2025-04-14' },
-  { label: 'GPT-4.1', value: 'gpt-4.1-2025-04-14' },
-  { label: 'GPT-4.1 Nano', value: 'gpt-4.1-nano-2025-04-14' }
-]
-
-export const FINE_TUNE_DEFAULT_BASE_MODEL = 'gpt-4.1-mini-2025-04-14'
-export const FINE_TUNE_MIN_DATASET_RUNS = 10
-export const FINE_TUNE_MIN_EPOCHS = 1
-export const FINE_TUNE_MAX_EPOCHS = 10
-export const FINE_TUNE_DEFAULT_EPOCHS = 3
-
-export const FINE_TUNE_ACTIVE_STATUSES = new Set(['pending', 'validating', 'running'])
-export const FINE_TUNE_STATUS_SUCCEEDED = 'succeeded'
-
 // ── Rating ──────────────────────────────────────────────────
 export const RATING_POSITIVE = 1
 export const RATING_NEGATIVE = -1
-
-export const FINE_TUNE_JOB_STATUS_COLORS = Object.freeze<Record<string, BadgeColor>>({
-  pending: 'neutral',
-  validating: 'warning',
-  running: 'info',
-  succeeded: 'success',
-  failed: 'error',
-  cancelled: 'neutral'
-})
 
 // ── A/B Testing ────────────────────────────────────────────
 
@@ -815,25 +787,6 @@ export const ADMIN_AB_TEST_COLUMNS = [
   { accessorKey: 'agent', header: 'Agent' },
   { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'variants', header: 'Variants' },
-  { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' },
-  { accessorKey: 'actions', header: '' }
-]
-
-// ── Admin: Fine-Tuning ──────────────────────────────────────
-
-export const ADMIN_FINE_TUNE_STATUS_OPTIONS = [
-  { label: 'All Status', value: undefined },
-  { label: 'Pending', value: 'pending' },
-  { label: 'Running', value: 'running' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Failed', value: 'failed' }
-]
-
-export const ADMIN_FINE_TUNE_COLUMNS = [
-  { accessorKey: 'agent', header: 'Agent' },
-  { accessorKey: 'base_model', header: 'Base Model' },
-  { accessorKey: 'status', header: 'Status' },
   { accessorKey: 'owner', header: 'Owner' },
   { accessorKey: 'created_at', header: 'Created' },
   { accessorKey: 'actions', header: '' }

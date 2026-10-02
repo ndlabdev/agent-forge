@@ -62,7 +62,6 @@ const allNavItems = [
   { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
   { label: 'Versions', value: 'versions', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
-  { label: 'Fine-tune', value: 'fine-tune', icon: 'i-lucide-sparkles', title: 'Fine-tuning', description: 'Train a custom model on your best runs for improved performance.', minTier: 'business' },
   { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
   { label: 'Evals', value: 'evals', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
   { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
@@ -306,13 +305,6 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentNotificationSettings
                     v-if="activeTab === 'notifications'"
-                    :agent-id="agentId"
-                  />
-                </KeepAlive>
-
-                <KeepAlive>
-                  <AgentFineTuneTab
-                    v-if="activeTab === 'fine-tune'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

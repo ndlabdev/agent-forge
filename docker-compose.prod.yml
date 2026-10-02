@@ -108,7 +108,9 @@ services:
       resources:
         limits:
           cpus: "1.0"
-          memory: 512M
+          # Also serves vector (HNSW) + full-text search now that the
+          # separate vector store was folded into Postgres.
+          memory: 1G
     restart: unless-stopped
     logging:
       driver: json-file
@@ -243,19 +245,6 @@ services:
       redis-broker:
         condition: service_healthy
 
-  chromadb:
-    deploy:
-      resources:
-        limits:
-          cpus: "0.5"
-          memory: 512M
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "3"
-
   # ── Automated Postgres backups ────────────────────────────────
   # See PRODUCTION_AUDIT CRIT-DEPLOY-5. Backs up daily at 02:30 UTC to
   # the postgres_backups volume and (if AWS_BACKUP_BUCKET set) to S3.
@@ -292,42 +281,10 @@ services:
         max-size: "5m"
         max-file: "5"
 
-  # ── ChromaDB snapshot sidecar ────────────────────────────────
-  # Daily tar+gzip of the chroma volume so KB embeddings survive volume loss.
-  # Hot snapshot — see infra/chroma-backup/backup.sh for caveats.
-  chroma-backup:
-    build:
-      context: ./infra/chroma-backup
-    restart: unless-stopped
-    environment:
-      BACKUP_RETAIN_DAYS: ${BACKUP_RETAIN_DAYS:-7}
-      AWS_BACKUP_BUCKET: ${AWS_BACKUP_BUCKET:-}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
-      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
-      AWS_S3_ENDPOINT_URL: ${AWS_S3_ENDPOINT_URL:-}
-    volumes:
-      - chroma_data:/chroma/chroma:ro
-      - chroma_backups:/backups
-    depends_on:
-      chromadb:
-        condition: service_healthy
-    deploy:
-      resources:
-        limits:
-          cpus: "0.25"
-          memory: 128M
-    logging:
-      driver: json-file
-      options:
-        max-size: "5m"
-        max-file: "5"
-
 volumes:
   caddy_data:
   caddy_config:
   postgres_backups:
-  chroma_backups:
 
 # ── Docker secrets template (uncomment + replace env_file for hard prod) ──
 # secrets:

@@ -752,46 +752,6 @@ class AdminABTestDetail(AdminABTestOut):
     variants: list[AdminABTestVariantOut] = Field(default_factory=list)
 
 
-# ── Fine-Tune Job Management ─────────────────────────────────
-
-
-class FineTuneJobSortField(str, Enum):
-    """Sortable fields for admin fine-tune job list."""
-
-    STATUS = "status"
-    CREATED_AT = "created_at"
-
-
-class AdminFineTuneJobOut(BaseModel):
-    """Fine-tune job item in admin list."""
-
-    id: str
-    agent_id: str
-    agent_name: str | None = None
-    base_model: str
-    status: str
-    trained_tokens: int | None = None
-    run_count: int = 0
-    error_message: str | None = None
-    owner_email: str
-    user_id: str
-    created_at: datetime
-
-
-class AdminFineTuneJobDetail(AdminFineTuneJobOut):
-    """Extended fine-tune job detail for admin view."""
-
-    dataset_id: str | None = None
-    dataset_name: str | None = None
-    openai_job_id: str | None = None
-    openai_model_id: str | None = None
-    epochs: int = 3
-    training_file_id: str | None = None
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    updated_at: datetime | None = None
-
-
 # ── Alert Rule Management ────────────────────────────────────
 
 

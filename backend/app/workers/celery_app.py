@@ -84,10 +84,6 @@ celery_app.conf.update(
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
         },
-        "poll-fine-tune-jobs": {
-            "task": "poll_fine_tune_jobs",
-            "schedule": 300.0,
-        },
         # Daily at 03:17 UTC — odd minute to dodge top-of-hour spikes.
         "daily-model-health-check": {
             "task": "daily_model_health_check",
@@ -115,7 +111,6 @@ celery_app.conf.task_routes = {
     "app.workers.tasks.reap_stuck_runs": {"queue": "maintenance"},
     "app.workers.tasks.send_reports": {"queue": "notifications"},
     "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
-    "app.workers.tasks.poll_fine_tune_jobs": {"queue": "maintenance"},
     "app.workers.tasks.process_due_schedules": {"queue": "maintenance"},
     "app.workers.model_lifecycle.daily_model_health_check": {"queue": "maintenance"},
     "app.workers.model_lifecycle.weekly_model_catalog_poll": {"queue": "maintenance"},

@@ -144,8 +144,6 @@ export const queryKeys = {
     webhookDetail: (id: string) => ['admin', 'webhooks', id] as const,
     abTests: (filters: object) => ['admin', 'ab-tests', filters] as const,
     abTestDetail: (id: string) => ['admin', 'ab-tests', id] as const,
-    fineTuneJobs: (filters: object) => ['admin', 'fine-tuning', filters] as const,
-    fineTuneJobDetail: (id: string) => ['admin', 'fine-tuning', id] as const,
     alertRules: (filters: object) => ['admin', 'alert-rules', filters] as const,
     alertRuleDetail: (id: string) => ['admin', 'alert-rules', id] as const,
     platformKeys: (filters: object) => ['admin', 'platform-keys', filters] as const,
@@ -183,14 +181,6 @@ export const queryKeys = {
     all: ['mcp-servers'] as const,
     filtered: (filters: object) => ['mcp-servers', filters] as const,
     detail: (id: string) => ['mcp-servers', id] as const
-  },
-  fineTune: {
-    datasets: (agentId: string) => ['fine-tune', 'datasets', agentId] as const,
-    datasetDetail: (agentId: string, datasetId: string) => ['fine-tune', 'datasets', agentId, datasetId] as const,
-    datasetRuns: (agentId: string, datasetId: string) => ['fine-tune', 'datasets', agentId, datasetId, 'runs'] as const,
-    ratedRuns: (agentId: string) => ['fine-tune', 'rated-runs', agentId] as const,
-    jobs: (agentId: string) => ['fine-tune', 'jobs', agentId] as const,
-    jobDetail: (agentId: string, jobId: string) => ['fine-tune', 'jobs', agentId, jobId] as const
   },
   abTests: {
     all: (agentId: string) => ['ab-tests', agentId] as const,

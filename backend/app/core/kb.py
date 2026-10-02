@@ -1,30 +1,29 @@
-"""Knowledge Base processing: chunking, ChromaDB storage, and retrieval."""
+"""Knowledge Base: chunking, storage (Postgres + pgvector) and retrieval."""
 
-import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.core.memory import get_chroma_client, compute_embeddings
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core import embeddings
+from app.models.kb_chunk import KBChunk
+from app.models.kb_document import KBDocument
 
 logger = logging.getLogger(__name__)
 
-_COLLECTION_PREFIX = "kb_"
 _MAX_RECALL = 5
 _MAX_CHUNK_CHARS = 800  # Truncate each chunk in prompt
 
 
 @dataclass
-class KBChunk:
+class RetrievedChunk:
     content: str
+    # Cosine distance (0 = identical). Lower is more relevant.
     distance: float
     metadata: dict[str, Any] = field(default_factory=dict)
-
-
-def kb_collection_name(kb_id: str) -> str:
-    """ChromaDB collection name for a knowledge base."""
-    return f"{_COLLECTION_PREFIX}{kb_id.replace('-', '_')}"
 
 
 def chunk_text(text: str, chunk_size: int = 2000, overlap: int = 200) -> list[str]:
@@ -99,92 +98,70 @@ def chunk_text(text: str, chunk_size: int = 2000, overlap: int = 200) -> list[st
     return [c for c in result if c]
 
 
-def store_chunks(kb_id: str, doc_id: str, chunks: list[str]) -> int:
-    """Store text chunks in ChromaDB. Returns number of chunks stored.
 
-    Runs synchronously — call from Celery task via run_in_executor or directly.
+async def store_chunks(
+    db: AsyncSession,
+    kb_id: str,
+    doc_id: str,
+    chunks: list[str],
+    *,
+    title: str | None = None,
+    contexts: list[str | None] | None = None,
+) -> int:
+    """Embed and store a document's chunks, replacing any previous ones.
+
+    Idempotent per document (re-processing replaces its chunks). The caller
+    commits. Raises embeddings.EmbeddingError when the provider fails.
     """
+    await db.execute(delete(KBChunk).where(KBChunk.doc_id == doc_id))
     if not chunks:
         return 0
-
-    try:
-        client = get_chroma_client()
-        col = client.get_or_create_collection(kb_collection_name(kb_id))
-
-        ids = [f"{doc_id}_{i}" for i in range(len(chunks))]
-        metadatas = [{"doc_id": doc_id, "chunk_index": i} for i in range(len(chunks))]
-
-        # ChromaDB has batch limits — add in batches of 100
-        batch_size = 100
-        for start in range(0, len(chunks), batch_size):
-            end = start + batch_size
-            batch_docs = chunks[start:end]
-            batch_embeddings = compute_embeddings(batch_docs)
-            col.add(
-                documents=batch_docs,
-                embeddings=batch_embeddings,
-                ids=ids[start:end],
-                metadatas=metadatas[start:end],
-            )
-
-        return len(chunks)
-
-    except Exception as exc:
-        logger.error("ChromaDB store_chunks failed kb=%s doc=%s: %s", kb_id, doc_id, exc)
-        raise
-
-
-async def recall_kb(kb_ids: list[str], query: str, n: int = _MAX_RECALL) -> list[KBChunk]:
-    """Query multiple KB collections and merge results by distance."""
-    if not kb_ids:
-        return []
-
-    # Pre-compute query embedding once, share across all collections
-    query_embedding = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: compute_embeddings([query])[0]
-    )
-
-    def _query_single(kb_id: str) -> list[KBChunk]:
-        """Query a single KB collection. Designed for concurrent execution."""
-        try:
-            client = get_chroma_client()
-            col_name = kb_collection_name(kb_id)
-            try:
-                col = client.get_collection(col_name)
-            except Exception:
-                return []  # Collection doesn't exist yet
-
-            results = col.query(query_embeddings=[query_embedding], n_results=n)
-
-            docs = results.get("documents", [[]])[0]
-            metas = results.get("metadatas", [[]])[0]
-            dists = results.get("distances", [[]])[0]
-
-            return [
-                KBChunk(content=doc, distance=dist, metadata={**meta, "kb_id": kb_id})
-                for doc, meta, dist in zip(docs, metas, dists)
-            ]
-        except Exception as exc:
-            logger.warning("ChromaDB recall_kb failed kb=%s: %s", kb_id, exc)
-            return []
-
-    try:
-        loop = asyncio.get_running_loop()
-        # Query all KB collections concurrently
-        chunk_lists = await asyncio.gather(
-            *(loop.run_in_executor(None, _query_single, kb_id) for kb_id in kb_ids)
+    contexts = contexts or [None] * len(chunks)
+    # Context (when present) is embedded with the passage so the vector
+    # carries the document-level situation the passage alone lacks.
+    to_embed = [f"{ctx}\n\n{chunk}" if ctx else chunk for chunk, ctx in zip(chunks, contexts)]
+    vectors = await embeddings.embed(to_embed, "document", titles=[title] * len(chunks))
+    model = embeddings.model_id()
+    db.add_all([
+        KBChunk(
+            kb_id=kb_id, doc_id=doc_id, chunk_index=i, content=chunk, context=ctx,
+            embedding=vec, embedding_model=model,
         )
-        all_chunks = [c for chunks in chunk_lists for c in chunks]
-        # Sort by distance (lower = more relevant), return top n
-        all_chunks.sort(key=lambda c: c.distance)
-        return all_chunks[:n]
-    except Exception as exc:
-        logger.error("recall_kb failed: %s", exc)
+        for i, (chunk, ctx, vec) in enumerate(zip(chunks, contexts, vectors))
+    ])
+    return len(chunks)
+
+
+async def recall_kb(
+    db: AsyncSession, kb_ids: list[str], query_vector: list[float], n: int = _MAX_RECALL,
+) -> list[RetrievedChunk]:
+    """Nearest chunks across the given knowledge bases (cosine distance)."""
+    if not kb_ids or not query_vector:
         return []
+    distance = KBChunk.embedding.cosine_distance(query_vector).label("distance")
+    rows = (
+        await db.execute(
+            select(KBChunk.content, KBChunk.kb_id, KBChunk.doc_id, KBChunk.chunk_index,
+                   KBDocument.filename, distance)
+            .join(KBDocument, KBDocument.id == KBChunk.doc_id)
+            .where(KBChunk.kb_id.in_(kb_ids), KBChunk.embedding_model == embeddings.model_id())
+            .order_by(distance)
+            .limit(n)
+        )
+    ).all()
+    return [
+        RetrievedChunk(
+            content=r.content,
+            distance=float(r.distance),
+            metadata={"kb_id": r.kb_id, "doc_id": r.doc_id, "chunk_index": r.chunk_index,
+                      "filename": r.filename},
+        )
+        for r in rows
+    ]
 
 
-def format_kb_for_prompt(chunks: list[KBChunk]) -> str:
-    """Format KB chunks for injection into system prompt."""
+def format_kb_for_prompt(chunks: list[RetrievedChunk]) -> str:
+    """Format retrieved KB chunks for the <past_context> block."""
     if not chunks:
         return ""
 
@@ -198,28 +175,7 @@ def format_kb_for_prompt(chunks: list[KBChunk]) -> str:
     return "\n".join(lines)
 
 
-def delete_kb_collection(kb_id: str) -> None:
-    """Delete an entire KB collection from ChromaDB."""
-    try:
-        client = get_chroma_client()
-        col_name = kb_collection_name(kb_id)
-        client.delete_collection(col_name)
-        logger.info("Deleted ChromaDB collection %s", col_name)
-    except Exception as exc:
-        logger.warning("Failed to delete ChromaDB collection kb=%s: %s", kb_id, exc)
-
-
-def delete_document_chunks(kb_id: str, doc_id: str) -> None:
-    """Remove all chunks for a specific document from the KB collection."""
-    try:
-        client = get_chroma_client()
-        col_name = kb_collection_name(kb_id)
-        try:
-            col = client.get_collection(col_name)
-        except Exception:
-            return
-
-        col.delete(where={"doc_id": doc_id})
-        logger.info("Deleted chunks for doc=%s from kb=%s", doc_id, kb_id)
-    except Exception as exc:
-        logger.warning("Failed to delete document chunks doc=%s kb=%s: %s", doc_id, kb_id, exc)
+async def delete_kb_chunks(db: AsyncSession, kb_id: str) -> None:
+    """Remove every chunk of a knowledge base (KBs are soft-deleted, so the
+    FK cascade doesn't fire). Document deletes cascade on their own."""
+    await db.execute(delete(KBChunk).where(KBChunk.kb_id == kb_id))

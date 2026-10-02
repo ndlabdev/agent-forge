@@ -13,19 +13,18 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets` |
 | Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages`, `workflows`, `workflow_runs`, `ab_tests`, `ab_test_variants`, `ab_test_runs` |
 | Tools | `tools`, `custom_tools`, `mcp_servers`, `mcp_server_tools`, `secrets` |
-| Knowledge | `knowledge_bases`, `kb_documents` |
+| Knowledge (RAG) | `knowledge_bases`, `kb_documents`, `kb_chunks` (text + pgvector embedding + generated full-text `search_tsv`) |
 | AI catalog | `ai_models`, `model_lifecycle_events` |
 | Billing | `credit_transactions` |
 | Notifications | `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events` |
 | Audit | `audit_logs`, `admin_audit_logs` |
 | Approval | `approval_requests` |
 | Reviews | `reviews` |
-| Fine-tune | `fine_tune_datasets`, `fine_tune_dataset_runs`, `fine_tune_jobs` |
 | Platform integration | `platform_api_keys`, `platform_key_webhooks`, `webhook_deliveries` |
 
 ## 3. Core ER diagram
 
-Restricted to the hot-path entities — full graph would be unreadable. Auxiliary tables (audit, notifications, fine-tune, etc.) hang off `users`, `agents`, or `runs` with the same shape as those shown here.
+Restricted to the hot-path entities — full graph would be unreadable. Auxiliary tables (audit, notifications, etc.) hang off `users`, `agents`, or `runs` with the same shape as those shown here.
 
 ```mermaid
 erDiagram
@@ -44,6 +43,7 @@ erDiagram
     agents ||--o{ agent_knowledge_bases : uses
     knowledge_bases ||--o{ agent_knowledge_bases : "linked to"
     knowledge_bases ||--o{ kb_documents : contains
+    kb_documents ||--o{ kb_chunks : "split into"
     users ||--o{ knowledge_bases : owns
     agents }o--o{ tools : "selected by name in JSONB"
     ai_models ||--o{ runs : "model_used (string ref)"
@@ -106,7 +106,7 @@ erDiagram
 - **PK**: `id` (UUID).
 - **Key columns**: `user_id` (CASCADE), `org_id` (SET NULL — agent survives the org being deleted), `system_prompt` (text, required), `model_preference` (defaults to `auto` for routing), `tools` (JSONB array of selected tool names), `approval_config` (JSONB), `max_steps`, `max_budget` (DECIMAL 10,4), `is_public` / `clone_count` / `avg_rating` / `review_count` for marketplace, `version`, denormalised `total_runs` / `success_rate`.
 - **Indexes**: partial composites optimised for the dashboard list: `idx_agents_user_active`, `idx_agents_user_created` (both filtered `is_active = true`), `idx_agents_public_active` for the marketplace feed, plus `idx_agents_model_preference`.
-- **Lifecycle**: soft-deactivated via `is_active`. Hard delete cascades to runs, sessions, versions, schedules, webhooks, widgets, assignments, KB-links, memories, A/B tests, fine-tune datasets/jobs, reviews, notification settings, alert rules.
+- **Lifecycle**: soft-deactivated via `is_active`. Hard delete cascades to runs, sessions, versions, schedules, webhooks, widgets, assignments, KB-links, memories, A/B tests, reviews, notification settings, alert rules.
 
 ### `runs` — `backend/app/models/run.py:22`
 
@@ -141,16 +141,16 @@ erDiagram
 Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a row of `<owner>` triggers ...".
 
 - **User deletion** (`users.id`):
-  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `ab_tests`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `fine_tune_datasets`, `fine_tune_jobs`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
+  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `ab_tests`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
   - **SET NULL**: `org_invitations.invited_by`.
 - **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `org_activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
-- **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `ab_tests`, `notification_settings`, `alert_rules`, `approval_requests`, `fine_tune_datasets`, `fine_tune_jobs`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
-- **Run deletion**: CASCADE on `approval_requests`, `fine_tune_dataset_runs`. SET NULL on `chat_messages.run_id`, `credit_transactions.run_id`, `notifications.run_id`, `webhook_deliveries.run_id`, `batch_run_items.run_id`, `ab_test_runs.run_id`, `agent_memories.run_id`, `runs.schedule_id`, `runs.workflow_run_id`. The SET NULL pattern preserves audit history when the source run is purged.
-- **Knowledge base deletion**: CASCADE on `kb_documents`, `agent_knowledge_bases`.
+- **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `ab_tests`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
+- **Run deletion**: CASCADE on `approval_requests`. SET NULL on `chat_messages.run_id`, `credit_transactions.run_id`, `notifications.run_id`, `webhook_deliveries.run_id`, `batch_run_items.run_id`, `ab_test_runs.run_id`, `agent_memories.run_id`, `runs.schedule_id`, `runs.workflow_run_id`. The SET NULL pattern preserves audit history when the source run is purged.
+- **Knowledge base deletion**: CASCADE on `kb_documents`, `kb_chunks`, `agent_knowledge_bases`. KBs are soft-deleted in the app, so the API also deletes the KB's `kb_chunks` explicitly.
+- **KB document deletion**: CASCADE on `kb_chunks` (vectors go with the document).
 - **MCP server deletion**: CASCADE on `mcp_server_tools`.
 - **Workflow deletion**: CASCADE on `workflow_runs`.
 - **A/B test deletion**: CASCADE on `ab_test_variants`, `ab_test_runs`.
-- **Fine-tune dataset deletion**: CASCADE on `fine_tune_dataset_runs`. SET NULL on `fine_tune_jobs.dataset_id`.
 - **Platform API key deletion**: CASCADE on `platform_key_webhooks`.
 - **Agent webhook deletion**: CASCADE on `webhook_deliveries`.
 - **Alert rule deletion**: CASCADE on `alert_events`.
@@ -172,7 +172,7 @@ AgentForge does **not** use a `deleted_at` timestamp anywhere. Soft delete is co
 - `workflows.is_active`, `alert_rules.is_active`, `usage_alerts` (per-channel toggles)
 - `user_api_keys.is_active`, `platform_api_keys.is_active`, `platform_key_webhooks.is_active`, `secrets.is_active`
 
-Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `org_activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents`, all `ab_test_*` / `batch_run_*` / `workflow_runs` / `fine_tune_*` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
+Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `org_activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents` / `kb_chunks`, all `ab_test_*` / `batch_run_*` / `workflow_runs` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
 
 ## 7. JSON columns
 

@@ -425,12 +425,6 @@ export interface AdminABTestListParams { search?: string, status?: string, owner
 export interface AdminABTestVariantOut { id: string, name: string, system_prompt: string | null, model: string | null, avg_cost: number | null, avg_duration_ms: number | null, success_rate: number | null, total_runs: number }
 export interface AdminABTestDetail extends AdminABTestOut { description: string | null, task_count: number, total_runs: number, completed_runs: number, error_message: string | null, started_at: string | null, completed_at: string | null, updated_at: string | null, variants: AdminABTestVariantOut[] }
 
-// ── Fine-Tuning ───────────────────────────────────────
-export interface AdminFineTuneJobOut { id: string, agent_id: string, agent_name: string, status: string, base_model: string, owner_email: string, created_at: string }
-export type FineTuneJobSortField = 'status' | 'created_at'
-export interface AdminFineTuneJobListParams { search?: string, status?: string, owner_email?: string, sort_by?: FineTuneJobSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminFineTuneJobDetail extends AdminFineTuneJobOut { trained_tokens: number | null, run_count: number, error_message: string | null, dataset_id: string | null, dataset_name: string | null, openai_job_id: string | null, openai_model_id: string | null, epochs: number, training_file_id: string | null, started_at: string | null, completed_at: string | null, updated_at: string | null }
-
 // ── Alert Rules ───────────────────────────────────────
 export interface AdminAlertRuleOut { id: string, name: string, metric: string, operator: string, threshold: number, window_minutes: number, is_active: boolean, last_triggered_at: string | null, owner_email: string, user_id: string, created_at: string }
 export type AlertRuleSortField = 'name' | 'created_at'

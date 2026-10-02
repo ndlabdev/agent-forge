@@ -87,7 +87,7 @@ Two styles in use — see each endpoint's parameter list for which applies:
   base64-encoded `(created_at, id)` tuples produced by the previous page's
   response (`meta.next_cursor`). Used by agents, runs, marketplace, KB,
   notifications, webhooks deliveries, alert events, audit logs, org
-  activities, fine-tune rated runs, agent versions, marketplace reviews,
+  activities, agent versions, marketplace reviews,
   chat messages (variant: `before_sequence`).
 - **Page / limit** (offset): `?page=N&limit=M`. Used by schedules, billing
   transactions, and some admin list endpoints. Slower for large tables —
@@ -126,7 +126,6 @@ returns `429`. Selected values (defined in
 | Secret create | 30 | 1 h (per user) |
 | Org create | 5 | 1 h (per user) |
 | Org invite, accept | 10 / 10 | 1 h / 15 min (per user) |
-| Fine-tune job / cancel / apply | 3 / 5 / 5 | 1 h (per user) |
 | Dataset CRUD + runs | 10–20 | 1 h (per user) |
 | Rated-runs list | 30 | 60 s (per user) |
 | Run rating | 30 | 60 s (per user) |
@@ -448,25 +447,6 @@ returns `429`. Selected values (defined in
 | DELETE | `/{agent_id}/ab-tests/{test_id}` | user | Delete an A/B test |
 | WS     | `/{agent_id}/ab-tests/{test_id}/ws` | user (`?token`) | Stream test progress |
 
-### fine_tuning (`/api/v1/agents`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| POST   | `/{agent_id}/fine-tune/datasets` | user (business) | Create a dataset |
-| GET    | `/{agent_id}/fine-tune/datasets` | user | List datasets |
-| GET    | `/{agent_id}/fine-tune/datasets/{dataset_id}` | user | Get dataset |
-| PATCH  | `/{agent_id}/fine-tune/datasets/{dataset_id}` | user | Update dataset |
-| DELETE | `/{agent_id}/fine-tune/datasets/{dataset_id}` | user | Delete dataset |
-| POST   | `/{agent_id}/fine-tune/datasets/{dataset_id}/runs` | user | Add positively-rated runs to dataset |
-| GET    | `/{agent_id}/fine-tune/datasets/{dataset_id}/runs` | user | List runs in dataset |
-| DELETE | `/{agent_id}/fine-tune/datasets/{dataset_id}/runs/{run_id}` | user | Remove a run from dataset |
-| GET    | `/{agent_id}/fine-tune/rated-runs` | user | List positively-rated runs (cursor) for dataset building |
-| POST   | `/{agent_id}/fine-tune/jobs` | user (business + OpenAI BYOK) | Start a fine-tune job |
-| GET    | `/{agent_id}/fine-tune/jobs` | user | List jobs |
-| GET    | `/{agent_id}/fine-tune/jobs/{job_id}` | user | Get job |
-| POST   | `/{agent_id}/fine-tune/jobs/{job_id}/cancel` | user | Cancel a running job (also at OpenAI) |
-| POST   | `/{agent_id}/fine-tune/jobs/{job_id}/apply` | user | Apply succeeded model to agent |
-
 ### batch_runs (`/api/v1/agents` + `/api/v1/batch-runs`)
 
 | Method | Path | Auth | Purpose |
@@ -734,13 +714,6 @@ and AI-model catalog management.
 | ------ | ---- | ---- | ------- |
 | GET | `` | admin | List A/B tests |
 | GET | `/{test_id}` | admin | Test detail |
-
-### admin/fine_tuning (`/admin/fine-tuning`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| GET | `` | admin | List fine-tune jobs |
-| GET | `/{job_id}` | admin | Job detail |
 
 ### admin/alert_rules (`/admin/alert-rules`)
 

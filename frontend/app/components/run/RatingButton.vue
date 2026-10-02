@@ -11,8 +11,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const toast = useToast()
-const agentIdRef = computed(() => props.agentId)
-const updateRating = useUpdateRatingMutation(agentIdRef)
+const updateRating = useUpdateRatingMutation()
 
 async function onRate(value: number) {
   const newRating = props.currentRating === value ? null : value

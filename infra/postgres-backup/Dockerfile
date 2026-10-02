@@ -1,4 +1,5 @@
-FROM postgres:16-alpine
+# pg_dump must be >= the server major version (Postgres 18).
+FROM postgres:18-alpine
 
 # Tiny sidecar that runs pg_dump on a cron schedule.
 # See PRODUCTION_AUDIT CRIT-DEPLOY-5.

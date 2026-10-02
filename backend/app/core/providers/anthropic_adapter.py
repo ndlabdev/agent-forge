@@ -5,7 +5,6 @@ import threading
 from collections.abc import AsyncIterator
 
 import anthropic
-import httpx
 
 from app.config import get_settings
 from app.core.circuit_breaker import circuit_breaker
@@ -14,7 +13,8 @@ from app.tools.base import Tool
 
 logger = logging.getLogger(__name__)
 
-_LLM_TIMEOUT = httpx.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
+# anthropic >= 1.x/3.x runs on httpx2 — use the SDK's own Timeout, not httpx's.
+_LLM_TIMEOUT = anthropic.Timeout(connect=10.0, read=90.0, write=10.0, pool=10.0)
 
 settings = get_settings()
 

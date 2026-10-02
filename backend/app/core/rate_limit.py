@@ -323,30 +323,6 @@ async def webhook_regenerate_rate_limit(
     await check_rate_limit(f"rl:webhook_regen:{current_user.id}", limit=5, window_seconds=3600)
 
 
-async def fine_tune_job_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ft_job:{current_user.id}", limit=3, window_seconds=3600)
-
-
-async def fine_tune_cancel_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ft_cancel:{current_user.id}", limit=5, window_seconds=3600)
-
-
-async def fine_tune_apply_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ft_apply:{current_user.id}", limit=5, window_seconds=3600)
-
-
-async def dataset_create_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ds_create:{current_user.id}", limit=10, window_seconds=3600)
-
-
 async def dataset_update_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
@@ -375,12 +351,6 @@ async def run_rating_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:
     await check_rate_limit(f"rl:run_rating:{current_user.id}", limit=30, window_seconds=60)
-
-
-async def rated_runs_list_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:rated_runs:{current_user.id}", limit=30, window_seconds=60)
 
 
 async def ab_test_create_rate_limit(

@@ -53,7 +53,7 @@ lockstep — both files reference `docs/PRICING.md` for the canonical numbers.
 | Models | Flash-Lite / Haiku / nano (1-credit tier only) | + Sonnet 5.5, GPT-5.4 Mini, Gemini 3.8 Flash | + Opus 5.5, GPT-5.1 |
 | Run rate limit | 10/min | 10/min (priority queue) | 10/min (dedicated workers) |
 | Custom HTTP tools, MCP, A/B, batch, widget, monitoring | — | yes | yes |
-| Fine-tuning, audit logs, SLA support | — | — | yes |
+| Audit logs, SLA support | — | — | yes |
 
 The Free tier's 150-credit grant is **one-time** — `invoice.paid` never fires
 for it, so a spent Free user must buy a pack, upgrade, or wait for an admin

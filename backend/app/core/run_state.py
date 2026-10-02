@@ -57,11 +57,13 @@ def _dump_sdk_block(block: Any) -> dict:
         # bytes, which model_validate restores exactly.
         return {_GEMINI_PART_KEY: block.model_dump(mode="json", exclude_none=True)}
     if hasattr(block, "model_dump"):
-        # anthropic SDK (_utils/_transform.py): model_dump(exclude_unset=True,
-        # mode="json", exclude=__api_exclude__) — mirror it so the replayed
-        # block (incl. thinking signatures) is identical.
+        # anthropic SDK 1.x (_utils/_json.openapi_model_dump): model_dump(
+        # exclude_unset=True, mode="json", by_alias=True, exclude=__api_exclude__)
+        # — mirror it so the replayed block (incl. thinking signatures) is
+        # identical to what the SDK sent originally.
         return block.model_dump(
-            mode="json", exclude_unset=True, exclude=getattr(block, "__api_exclude__", None),
+            mode="json", exclude_unset=True, by_alias=True,
+            exclude=getattr(block, "__api_exclude__", None),
         )
     raise SnapshotError(f"unsupported content object: {type(block).__name__}")
 

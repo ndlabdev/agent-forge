@@ -100,7 +100,7 @@ export function useExportRun() {
   return { exportRun }
 }
 
-export function useUpdateRatingMutation(agentId?: MaybeRefOrGetter<string | undefined>) {
+export function useUpdateRatingMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
 
@@ -113,11 +113,6 @@ export function useUpdateRatingMutation(agentId?: MaybeRefOrGetter<string | unde
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.detail(variables.runId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
-      // Rating changes affect fine-tune rated runs lists
-      const aid = agentId ? toValue(agentId) : undefined
-      if (aid) {
-        queryClient.invalidateQueries({ queryKey: queryKeys.fineTune.ratedRuns(aid) })
-      }
     }
   })
 }

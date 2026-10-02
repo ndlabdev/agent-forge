@@ -26,12 +26,12 @@ from app.models.custom_tool import CustomTool
 from app.models.review import Review
 from app.models.knowledge_base import KnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
+from app.models.kb_chunk import KBChunk
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.usage_alert import UsageAlert
 from app.models.org_activity import OrgActivity
 from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
-from app.models.fine_tune import FineTuneDataset, FineTuneDatasetRun, FineTuneJob
 from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
 from app.models.secret import Secret
@@ -71,15 +71,13 @@ __all__ = [
     "KnowledgeBase",
     "KBDocument",
     "KBDocumentStatus",
+    "KBChunk",
     "AgentKnowledgeBase",
     "UsageAlert",
     "OrgActivity",
     "PlatformApiKey",
     "AlertRule",
     "AlertEvent",
-    "FineTuneDataset",
-    "FineTuneDatasetRun",
-    "FineTuneJob",
     "ABTest",
     "ABTestVariant",
     "ABTestRun",

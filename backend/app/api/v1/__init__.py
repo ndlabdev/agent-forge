@@ -5,7 +5,7 @@ from app.api.v1 import (
     memories, schedules, notification_settings, notifications, push,
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
-    two_factor, mcp_servers, alert_rules, fine_tuning, ab_testing, developer_docs,
+    two_factor, mcp_servers, alert_rules, ab_testing, developer_docs,
     secrets, widgets, batch_runs, approvals, chat,
     prompt_templates, prompt_marketplace, eval_harness,
 )
@@ -51,8 +51,6 @@ router.include_router(org_activities.router, prefix="/org-activities", tags=["or
 router.include_router(platform_keys.router, prefix="/platform-keys", tags=["platform-keys"])
 router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["mcp-servers"])
 router.include_router(alert_rules.router, prefix="/alerts", tags=["alerts"])
-router.include_router(fine_tuning.datasets_router, prefix="/agents", tags=["fine-tuning"])
-router.include_router(fine_tuning.jobs_router, prefix="/agents", tags=["fine-tuning"])
 router.include_router(ab_testing.router, prefix="/agents", tags=["ab-testing"])
 router.include_router(eval_harness.router, prefix="/agents", tags=["eval-harness"])
 router.include_router(files.router, prefix="/files", tags=["files"])

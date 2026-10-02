@@ -14,8 +14,7 @@ The stack runs on a single Docker host fronted by Caddy (TLS, see [`infra/Caddyf
 - `redis-pubsub` (`:128MB`) — WebSocket fanout
 - `worker` — Celery on queues `agent_runs,notifications,maintenance,default` (`--concurrency=4` in prod)
 - `beat` — Celery scheduler (writes `/tmp/celerybeat-schedule`, healthcheck tails its mtime)
-- `chromadb` — KB vector store
-- `postgres-backup`, `chroma-backup` — nightly snapshot sidecars (`infra/postgres-backup/backup.sh`, `infra/chroma-backup/backup.sh`)
+- `postgres-backup` — nightly `pg_dump` sidecar (`infra/postgres-backup/backup.sh`). RAG vectors (`kb_chunks`, `agent_memories.embedding`) live in Postgres (pgvector), so this one dump covers them.
 
 All commands below assume you've run them from the repo root and prefixed with the prod overlay where relevant:
 
@@ -57,10 +56,7 @@ Do these every Monday.
 dcp exec postgres-backup ls -lh /backups | tail -5
 docker volume inspect agentforge_postgres_backups
 
-# 2. Verify last Chroma snapshot
-dcp exec chroma-backup ls -lh /backups | tail -5
-
-# 3. Review model lifecycle events (deprecations, retirements, price changes)
+# 2. Review model lifecycle events (deprecations, retirements, price changes)
 curl -s -H "Authorization: Bearer $ADMIN_JWT" \
   https://$APP_DOMAIN/api/v1/admin/ai-models/lifecycle/events?limit=50 | jq .
 
@@ -76,7 +72,7 @@ dcp up -d
 
 Things to flag during the weekly:
 
-- A backup file older than yesterday → the sidecar cron is dead, restart `postgres-backup` / `chroma-backup`.
+- A backup file older than yesterday → the sidecar cron is dead, restart `postgres-backup`.
 - `model_lifecycle/events` includes `deprecation` or `removed` → schedule a catalog refresh and update the default model preference.
 - Daily credit spend trending toward Stripe payout — verify billing cycle is closing cleanly.
 
@@ -94,7 +90,7 @@ Triage table — symptom → likely cause → first diagnostic → fix.
 | Migration fails on deploy | New Alembic head conflicts, advisory lock stuck, irreversible data step | `dcp logs backend \| grep alembic` | Apply manually: `dcp run --rm backend alembic upgrade head -v`. If the lock is wedged, `dcp exec postgres psql -c "SELECT pg_advisory_unlock_all()"` in the backend session. |
 | High Postgres CPU | Missing index, runaway analytics query, vacuum storm | `dcp exec postgres psql -c "SELECT query, calls, mean_exec_time FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 20"` | Add the missing index in a new Alembic migration; kill rogue session with `pg_terminate_backend(pid)`. |
 | Redis OOM | Broker hit `maxmemory 512mb` (`docker-compose.yml:69`), `noeviction` policy refuses writes | `dcp exec redis-broker redis-cli -a "$REDIS_PASSWORD" INFO memory \| grep used_memory_human`; `LLEN celery` | Drain the queue by spinning more workers temporarily, then raise `--maxmemory` in compose. Never switch the broker to `allkeys-lru` — it would silently drop Celery tasks. |
-| ChromaDB unreachable | Container crashed; agent runs degrade with empty KB | Search backend logs for `recall_partial_failure` (`backend/app/core/engine.py:280`) | `dcp restart chromadb`. Runs continue to function with no KB context until back. |
+| RAG recall degraded (runs answer without KB / memory context) | Embedding provider down or out of quota (`EMBEDDING_PROVIDER` key), or pgvector extension missing | Worker logs `recall_embed_failed` / `kb_recall_failed`; `GET /api/health` → `checks.vector`; KB documents stuck in `error` with "embedding service is temporarily unavailable" | Restore provider access (key / quota), then `dcp exec worker celery -A app.workers.celery_app.celery_app call reindex_rag` to embed anything missed. Runs keep working without RAG context meanwhile. |
 | Stripe webhook stuck | Signing-secret mismatch, backend 5xx during webhook | Stripe Dashboard → Developers → Webhooks → endpoint → recent deliveries | Click "Resend" on each failed event; confirm `STRIPE_WEBHOOK_SECRET` matches dashboard. |
 | Free-tier credits not refilling | Daily-credit grant skipped because `tier` or `stripe_customer_id` drifted | `SELECT email, tier, stripe_customer_id, credits FROM users WHERE email='…'` | Manually call the grant Celery task or correct the tier with a one-off SQL update; cross-check with Stripe customer in the dashboard. |
 
@@ -125,20 +121,7 @@ dcp up -d backend worker beat
 
 If you're restoring from S3, copy the file into the `postgres_backups` volume first, or `aws s3 cp` then pipe directly.
 
-### 4.2 Restore ChromaDB
-
-Snapshots are hot tarballs of the `/chroma/chroma` directory (`infra/chroma-backup/backup.sh:27`). Restore is a stop-the-world wipe + extract:
-
-```bash
-dcp stop chromadb
-docker run --rm \
-  -v agentforge_chroma_data:/chroma/chroma \
-  -v $(pwd):/restore \
-  alpine sh -c "rm -rf /chroma/chroma/* && tar -xzf /restore/chroma-YYYYMMDD.tar.gz -C /chroma/"
-dcp start chromadb
-```
-
-Knowledge base recall starts working again as soon as the container reports healthy.
+Vectors restore with the dump (pgvector data is ordinary table data). If the embedding model changed since the backup, run `reindex_rag` afterwards (see §5) — rows embedded with another model are skipped at recall until re-embedded.
 
 ### 4.3 Rotate `JWT_SECRET_KEY` without forcing re-login
 
@@ -171,7 +154,7 @@ dcp exec postgres psql -U agentforge -c \
   "ALTER USER agentforge WITH PASSWORD 'new_password'"
 
 # 2. Update .env (POSTGRES_PASSWORD), then restart everything that connects
-dcp up -d backend worker beat pgbouncer postgres-backup chroma-backup
+dcp up -d backend worker beat pgbouncer postgres-backup
 ```
 
 The `postgres` container itself keeps running — only its consumers reconnect with the new credential. PgBouncer must be restarted so its server-side credential cache is rebuilt.
@@ -207,8 +190,9 @@ curl -X POST -H "Authorization: Bearer $ADMIN_JWT" \
 # Run Postgres backup right now (out-of-band of the 02:30 UTC cron)
 dcp exec postgres-backup /usr/local/bin/backup.sh
 
-# Run Chroma snapshot right now
-dcp exec chroma-backup /usr/local/bin/backup.sh
+# Re-embed RAG data missing a current-model vector (after a provider/model
+# change, an embedding outage, or a restore). Idempotent; resumable.
+dcp exec worker celery -A app.workers.celery_app.celery_app call reindex_rag
 
 # Clean orphan uploads (auto-hourly via beat — see backend/app/workers/celery_app.py:60)
 dcp exec worker celery -A app.workers.celery_app.celery_app call cleanup_orphan_uploads
@@ -315,8 +299,8 @@ Wrap any heavy analytical query in `EXPLAIN (ANALYZE, BUFFERS)` before running i
 Untested backups are not backups. Once per quarter:
 
 1. Spin up a staging-equivalent VPS (same Docker compose, empty volumes, dummy `.env`).
-2. Copy the most recent `agentforge-*.sql.gz` and `chroma-*.tar.gz` from prod's `postgres_backups` / `chroma_backups` volumes (or S3 mirror).
-3. Restore using procedures 4.1 and 4.2.
+2. Copy the most recent `agentforge-*.sql.gz` from prod's `postgres_backups` volume (or S3 mirror).
+3. Restore using procedure 4.1.
 4. Boot the stack; run `dcp exec backend alembic current` to confirm schema matches.
 5. Log in as a known test user; confirm dashboards, agents, knowledge base recall, and a fresh agent run all work.
 6. Record the restore time — that's the actual RTO. Update PRODUCTION_AUDIT if it drifts.
@@ -332,7 +316,6 @@ If any step fails, that's a P1 — the backup pipeline is broken even if files a
 - Production overlay: [`docker-compose.prod.yml`](../../docker-compose.prod.yml)
 - Reverse proxy: [`infra/Caddyfile`](../../infra/Caddyfile)
 - Postgres backup sidecar: [`infra/postgres-backup/backup.sh`](../../infra/postgres-backup/backup.sh)
-- Chroma backup sidecar: [`infra/chroma-backup/backup.sh`](../../infra/chroma-backup/backup.sh)
 - Celery beat schedule: [`backend/app/workers/celery_app.py:60`](../../backend/app/workers/celery_app.py)
 - Orphan upload cleanup task: [`backend/app/workers/tasks.py:1218`](../../backend/app/workers/tasks.py)
 - KB recall partial-failure log line: [`backend/app/core/engine.py:280`](../../backend/app/core/engine.py)

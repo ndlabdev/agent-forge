@@ -1,150 +1,78 @@
-import asyncio
+"""Agent run memory: past successful runs, embedded in Postgres (pgvector).
+
+Each memory is one ``agent_memories`` row carrying its own vector, so deleting
+a memory (or the agent) removes the vector with it — no external store to keep
+in sync.
+"""
+
 import logging
-import threading
 from dataclasses import dataclass, field
 from typing import Any
 
-import chromadb
-import openai
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
+from app.core import embeddings
+from app.models.agent_memory import AgentMemory
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
-_COLLECTION_PREFIX = "agent_"
 _MAX_RECALL = 3
 _MAX_MEMORY_CHARS = 500  # Truncate each memory in prompt to limit token waste
-
-_chroma_client = None
-_chroma_lock = threading.Lock()
-_openai_client = None
-_openai_lock = threading.Lock()
-
-_EMBEDDING_MODEL = "text-embedding-3-small"
 
 
 @dataclass
 class Memory:
     content: str
     run_id: str
+    # Cosine distance (0 = identical). Lower is more relevant.
     distance: float
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def get_chroma_client():
-    global _chroma_client
-    if _chroma_client is None:
-        with _chroma_lock:
-            if _chroma_client is None:
-                _chroma_client = chromadb.HttpClient(
-                    host=settings.CHROMA_HOST,
-                    port=settings.CHROMA_PORT,
-                )
-    return _chroma_client
+def memory_content(task: str, result: str) -> str:
+    return f"Task: {task[:300]}\n\nResult: {result[:500]}"
 
 
-def _get_openai_client() -> openai.OpenAI:
-    global _openai_client
-    if _openai_client is None:
-        with _openai_lock:
-            if _openai_client is None:
-                _openai_client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
-    return _openai_client
+async def store(db: AsyncSession, agent_id: str, run_id: str, task: str, result: str) -> AgentMemory:
+    """Stage a run memory (caller commits). Best-effort embedding: if the
+    provider is unavailable the row is still kept (without a vector) so the
+    audit trail is complete; it just won't be recalled until re-embedded."""
+    content = memory_content(task, result)
+    row = AgentMemory(agent_id=agent_id, run_id=run_id, content=content, memory_type="run")
+    try:
+        row.embedding = (await embeddings.embed([content], "document"))[0]
+        row.embedding_model = embeddings.model_id()
+    except Exception as exc:
+        logger.warning("memory_embed_failed run=%s err=%s", run_id, type(exc).__name__)
+    db.add(row)
+    return row
 
 
-def compute_embeddings(texts: list[str]) -> list[list[float]]:
-    """Compute embeddings via OpenAI API. Used by both memory and KB modules."""
-    client = _get_openai_client()
-    response = client.embeddings.create(input=texts, model=_EMBEDDING_MODEL)
-    return [item.embedding for item in response.data]
-
-
-def collection_name(agent_id: str) -> str:
-    # ChromaDB collection names: 3-63 chars, alphanumeric + underscore/hyphen
-    return f"{_COLLECTION_PREFIX}{agent_id.replace('-', '_')}"
-
-
-async def recall(agent_id: str, query: str, n: int = _MAX_RECALL) -> list[Memory]:
-    """
-    Retrieve the most relevant past memories for this agent based on query.
-    Returns [] if no memories exist or ChromaDB is unavailable.
-    """
-    def _query() -> list[Memory]:
-        try:
-            client = get_chroma_client()
-            col_name = collection_name(agent_id)
-
-            try:
-                col = client.get_collection(col_name)
-            except Exception:
-                return []  # No memories stored yet
-
-            count = col.count()
-            if count == 0:
-                return []
-
-            query_embedding = compute_embeddings([query])[0]
-            results = col.query(
-                query_embeddings=[query_embedding],
-                n_results=min(n, count),
+async def recall(
+    db: AsyncSession, agent_id: str, query_vector: list[float], n: int = _MAX_RECALL,
+) -> list[Memory]:
+    """Most similar past memories of this agent (same embedding model only)."""
+    if not query_vector:
+        return []
+    distance = AgentMemory.embedding.cosine_distance(query_vector).label("distance")
+    rows = (
+        await db.execute(
+            select(AgentMemory.content, AgentMemory.run_id, distance)
+            .where(
+                AgentMemory.agent_id == agent_id,
+                AgentMemory.embedding.is_not(None),
+                AgentMemory.embedding_model == embeddings.model_id(),
             )
-
-            memories = []
-            docs = results.get("documents", [[]])[0]
-            metas = results.get("metadatas", [[]])[0]
-            dists = results.get("distances", [[]])[0]
-
-            for doc, meta, dist in zip(docs, metas, dists):
-                memories.append(Memory(
-                    content=doc,
-                    run_id=meta.get("run_id", ""),
-                    distance=dist,
-                    metadata=meta,
-                ))
-            return memories
-
-        except ConnectionError as exc:
-            logger.error("ChromaDB connection failed: %s", exc)
-            return []
-        except Exception as exc:
-            logger.warning("ChromaDB recall failed: %s", exc)
-            return []
-
-    return await asyncio.get_running_loop().run_in_executor(None, _query)
-
-
-async def store(agent_id: str, run_id: str, task: str, result: str) -> str | None:
-    """
-    Store a run's task + result as a searchable memory.
-    Returns the embedding_id (= run_id) on success, None on failure.
-    """
-    content = f"Task: {task}\n\nResult: {result}"
-
-    def _store() -> str | None:
-        try:
-            client = get_chroma_client()
-            col = client.get_or_create_collection(collection_name(agent_id))
-            embedding = compute_embeddings([content])[0]
-            col.add(
-                documents=[content],
-                embeddings=[embedding],
-                ids=[run_id],
-                metadatas=[{"run_id": run_id, "agent_id": agent_id}],
-            )
-            return run_id
-        except ConnectionError as exc:
-            logger.error("ChromaDB connection failed: %s", exc)
-            return None
-        except Exception as exc:
-            logger.warning("ChromaDB store failed: %s", exc)
-            return None
-
-    return await asyncio.get_running_loop().run_in_executor(None, _store)
+            .order_by(distance)
+            .limit(n)
+        )
+    ).all()
+    return [Memory(content=r.content, run_id=r.run_id or "", distance=float(r.distance)) for r in rows]
 
 
 def format_for_prompt(memories: list[Memory]) -> str:
-    """Format recalled memories to inject into system prompt.
+    """Format recalled memories for the <past_context> block.
 
     Uses XML-style delimiters to prevent prompt injection from memory content.
     """

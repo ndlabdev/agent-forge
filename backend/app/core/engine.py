@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import kb, llm_router, memory, transcription
+from app.core import embeddings, kb, llm_router, memory, transcription
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
 from app.core.run_state import (
@@ -927,33 +927,35 @@ class AgentEngine:
                 )
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, tool_count)
 
-        # Recall memories and KB chunks concurrently
         kb_result = await db.execute(
             select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
         )
         kb_ids = [row[0] for row in kb_result.all()]
 
-        # Memory and KB recall are best-effort context enrichment — if either
-        # backend (ChromaDB) is unavailable the run should still proceed with
-        # what we have. See PRODUCTION_AUDIT REL-1.
-        if kb_ids:
-            recall_results = await asyncio.gather(
-                memory.recall(agent.id, run.task),
-                kb.recall_kb(kb_ids, run.task),
-                return_exceptions=True,
-            )
-            memories = recall_results[0] if not isinstance(recall_results[0], Exception) else []
-            kb_chunks = recall_results[1] if not isinstance(recall_results[1], Exception) else []
-            for r in recall_results:
-                if isinstance(r, Exception):
-                    logger.warning("recall_partial_failure run=%s err=%s", run.id, type(r).__name__)
-        else:
+        # Memory and KB recall are best-effort context enrichment — if the
+        # embedding provider or a query fails, the run proceeds without it.
+        # See PRODUCTION_AUDIT REL-1. The task is embedded once and shared;
+        # each query runs in a SAVEPOINT so a failure can't abort the
+        # engine's transaction.
+        memories: list = []
+        kb_chunks: list = []
+        try:
+            query_vector = await embeddings.embed_query(run.task)
+        except Exception as exc:
+            logger.warning("recall_embed_failed run=%s err=%s", run.id, type(exc).__name__)
+            query_vector = []
+        if query_vector:
             try:
-                memories = await memory.recall(agent.id, run.task)
+                async with db.begin_nested():
+                    memories = await memory.recall(db, agent.id, query_vector)
             except Exception as exc:
                 logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
-                memories = []
-            kb_chunks = []
+            if kb_ids:
+                try:
+                    async with db.begin_nested():
+                        kb_chunks = await kb.recall_kb(db, kb_ids, query_vector)
+                except Exception as exc:
+                    logger.warning("kb_recall_failed run=%s err=%s", run.id, type(exc).__name__)
 
         memory_context = memory.format_for_prompt(memories)
         kb_context = kb.format_kb_for_prompt(kb_chunks) if kb_chunks else ""
