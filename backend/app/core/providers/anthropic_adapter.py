@@ -52,7 +52,92 @@ def _get_byok_client(key_hash: str, api_key: str) -> anthropic.AsyncAnthropic:
         return client
 
 
+# ── Prompt caching ───────────────────────────────────────────
+# The prompt prefix is ordered tools → system → messages. We set two cache
+# breakpoints (the API allows 4):
+#   1. end of the system prompt — caches tools + system across steps and runs
+#   2. last block of the final message — caches the whole conversation so far,
+#      so each agent-loop step re-reads the previous step's prefix from cache
+# Prompts shorter than the model's minimum cacheable length are simply not
+# cached (no error), so marking them is always safe.
+
+
+def _cache_control() -> dict:
+    # Fresh dict per use so no request ever shares a mutable object with another.
+    return {"type": "ephemeral"}
+
+
+def _system_with_cache(system_prompt: str) -> str | list[dict]:
+    if not system_prompt:
+        # Empty text blocks are rejected by the API — leave the value as-is.
+        return system_prompt
+    return [{"type": "text", "text": system_prompt, "cache_control": _cache_control()}]
+
+
+def _messages_with_cache(messages: list[dict]) -> list[dict]:
+    """Return *messages* with a cache breakpoint on the final message's last block.
+
+    Never mutates the caller's list or dicts: the engine reuses its history
+    across steps, and markers accumulating there would exceed the API's limit
+    of 4 breakpoints per request.
+    """
+    if not messages:
+        return messages
+    last = messages[-1]
+    content = last.get("content")
+    if isinstance(content, str):
+        if not content:
+            return messages
+        new_content = [{"type": "text", "text": content, "cache_control": _cache_control()}]
+    elif isinstance(content, list) and content and isinstance(content[-1], dict):
+        block = content[-1]
+        if block.get("type") == "text" and not block.get("text"):
+            return messages
+        new_content = [*content[:-1], {**block, "cache_control": _cache_control()}]
+    else:
+        # SDK block objects (raw assistant content) or unknown shapes — skip
+        # the breakpoint rather than risk an invalid request.
+        return messages
+    return [*messages[:-1], {**last, "content": new_content}]
+
+
+def _usage_tokens(usage) -> tuple[int, int, int, int]:
+    """Return (input_total, output, cache_read, cache_write) from an Anthropic usage.
+
+    Anthropic's `input_tokens` excludes cached tokens, so they are added back
+    to keep `input_tokens` meaning "total prompt tokens" across providers.
+    """
+    cache_read = getattr(usage, "cache_read_input_tokens", None) or 0
+    cache_write = getattr(usage, "cache_creation_input_tokens", None) or 0
+    input_total = (usage.input_tokens or 0) + cache_read + cache_write
+    return input_total, usage.output_tokens or 0, cache_read, cache_write
+
+
 class AnthropicAdapter(ProviderAdapter):
+    def _build_request(
+        self,
+        model: str,
+        system_prompt: str,
+        messages: list[dict],
+        tools: list[Tool] | None,
+        max_tokens: int,
+    ) -> dict:
+        kwargs: dict = {
+            "model": model,
+            "max_tokens": max_tokens,
+            "system": _system_with_cache(system_prompt),
+            "messages": _messages_with_cache(messages),
+        }
+        if tools:
+            tool_schemas = [self._format_tool_schema(t) for t in tools]
+            if not system_prompt:
+                # No system block to carry breakpoint 1 — put it on the last
+                # tool instead so the tool definitions are still cached.
+                tool_schemas[-1] = {**tool_schemas[-1], "cache_control": _cache_control()}
+            kwargs["tools"] = tool_schemas
+            kwargs["tool_choice"] = {"type": "auto"}
+        return kwargs
+
     async def call(
         self,
         model: str,
@@ -62,15 +147,7 @@ class AnthropicAdapter(ProviderAdapter):
         max_tokens: int = 4096,
         api_key: str | None = None,
     ) -> LLMResponse:
-        kwargs: dict = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "system": system_prompt,
-            "messages": messages,
-        }
-        if tools:
-            kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
-            kwargs["tool_choice"] = {"type": "auto"}
+        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens)
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -113,12 +190,15 @@ class AnthropicAdapter(ProviderAdapter):
         elif stop_reason == "max_tokens":
             stop_reason = "max_tokens"
 
+        input_tokens, output_tokens, cache_read, cache_write = _usage_tokens(response.usage)
         return LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
             raw_response=response,
         )
 
@@ -132,15 +212,7 @@ class AnthropicAdapter(ProviderAdapter):
         api_key: str | None = None,
         response_holder: list[LLMResponse] | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        kwargs: dict = {
-            "model": model,
-            "max_tokens": max_tokens,
-            "system": system_prompt,
-            "messages": messages,
-        }
-        if tools:
-            kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
-            kwargs["tool_choice"] = {"type": "auto"}
+        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens)
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -174,12 +246,15 @@ class AnthropicAdapter(ProviderAdapter):
         if stop_reason not in ("end_turn", "tool_use", "max_tokens"):
             stop_reason = "end_turn"
 
+        input_tokens, output_tokens, cache_read, cache_write = _usage_tokens(response.usage)
         llm_response = LLMResponse(
             text=text,
             tool_calls=tool_calls,
             stop_reason=stop_reason,
-            input_tokens=response.usage.input_tokens,
-            output_tokens=response.usage.output_tokens,
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read,
+            cache_write_tokens=cache_write,
             raw_response=response,
         )
         if response_holder is not None:

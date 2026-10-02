@@ -24,6 +24,8 @@ const infoItems = computed(() => {
     { label: 'Credit Cost', value: model.value.credit_cost },
     { label: 'Input Price', value: `$${model.value.input_price}/1M tokens` },
     { label: 'Output Price', value: `$${model.value.output_price}/1M tokens` },
+    { label: 'Cache Read Price', value: model.value.cache_read_price == null ? 'Provider default' : `$${model.value.cache_read_price}/1M tokens` },
+    { label: 'Cache Write Price', value: model.value.cache_write_price == null ? 'Provider default' : `$${model.value.cache_write_price}/1M tokens` },
     { label: 'Free Tier', value: model.value.is_free_tier ? 'Yes' : 'No' },
     { label: 'Context Window', value: formatNumber(model.value.context_window) },
     { label: 'Max Output', value: formatNumber(model.value.max_output_tokens) },

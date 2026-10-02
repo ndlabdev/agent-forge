@@ -344,6 +344,8 @@ export interface AdminAIModelOut {
   description: string | null
   input_price: number
   output_price: number
+  cache_read_price: number | null
+  cache_write_price: number | null
   credit_cost: number
   is_free_tier: boolean
   context_window: number
@@ -359,8 +361,8 @@ export interface AdminAIModelOut {
   created_at: string
   updated_at: string
 }
-export interface AdminAIModelCreate { model_id: string, display_name: string, provider: string, description?: string, input_price: number, output_price: number, credit_cost: number, is_free_tier?: boolean, context_window?: number, max_output_tokens?: number, supports_tools?: boolean, supports_vision?: boolean, supports_streaming?: boolean, icon?: string, color?: string, is_active?: boolean, sort_order?: number }
-export interface AdminAIModelUpdate { display_name?: string, description?: string, input_price?: number, output_price?: number, credit_cost?: number, is_free_tier?: boolean, context_window?: number, max_output_tokens?: number, supports_tools?: boolean, supports_vision?: boolean, supports_streaming?: boolean, icon?: string, color?: string, is_active?: boolean, needs_pricing?: boolean, sort_order?: number }
+export interface AdminAIModelCreate { model_id: string, display_name: string, provider: string, description?: string, input_price: number, output_price: number, cache_read_price?: number, cache_write_price?: number, credit_cost: number, is_free_tier?: boolean, context_window?: number, max_output_tokens?: number, supports_tools?: boolean, supports_vision?: boolean, supports_streaming?: boolean, icon?: string, color?: string, is_active?: boolean, sort_order?: number }
+export interface AdminAIModelUpdate { display_name?: string, description?: string, input_price?: number, output_price?: number, cache_read_price?: number, cache_write_price?: number, credit_cost?: number, is_free_tier?: boolean, context_window?: number, max_output_tokens?: number, supports_tools?: boolean, supports_vision?: boolean, supports_streaming?: boolean, icon?: string, color?: string, is_active?: boolean, needs_pricing?: boolean, sort_order?: number }
 export type AIModelSortField = 'model_id' | 'provider' | 'credit_cost' | 'is_active' | 'sort_order' | 'created_at'
 export interface AdminAIModelListParams { search?: string, provider?: string, is_active?: boolean, sort_by?: AIModelSortField, sort_order?: SortOrder, page?: number, limit?: number }
 

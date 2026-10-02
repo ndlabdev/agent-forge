@@ -140,12 +140,15 @@ class GoogleAdapter(ProviderAdapter):
             reason_str = raw_reason.split(".")[-1] if "." in raw_reason else raw_reason
             stop_reason = _STOP_REASON_MAP.get(reason_str, "end_turn")
 
-        # Extract usage
+        # Extract usage. `prompt_token_count` already includes implicit-cache
+        # hits; `cached_content_token_count` is that cached subset.
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
         if response.usage_metadata:
             input_tokens = response.usage_metadata.prompt_token_count or 0
             output_tokens = response.usage_metadata.candidates_token_count or 0
+            cache_read_tokens = response.usage_metadata.cached_content_token_count or 0
 
         return LLMResponse(
             text=text,
@@ -153,6 +156,7 @@ class GoogleAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
             raw_response=response,
         )
 
@@ -192,6 +196,7 @@ class GoogleAdapter(ProviderAdapter):
         tool_calls: list[ToolCall] = []
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
 
         await circuit_breaker._before(cb_key)
         try:
@@ -208,6 +213,7 @@ class GoogleAdapter(ProviderAdapter):
                 if chunk.usage_metadata:
                     input_tokens = chunk.usage_metadata.prompt_token_count or 0
                     output_tokens = chunk.usage_metadata.candidates_token_count or 0
+                    cache_read_tokens = chunk.usage_metadata.cached_content_token_count or 0
 
                 if not chunk.candidates:
                     continue
@@ -242,6 +248,7 @@ class GoogleAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
             raw_response=None,
         )
         if response_holder is not None:
