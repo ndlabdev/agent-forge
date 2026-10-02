@@ -18,9 +18,9 @@
 
 | Model | Credits / run | Tier required |
 |---|---|---|
-| Gemini 2.5 Flash, GPT-4.1 Nano, Claude Haiku 4.5 | 1 | Free |
-| Gemini 2.5 Pro, Claude Sonnet 4.6, GPT-4.1 Mini | 3 | Pro+ |
-| o4-mini, Claude Opus 4.6 | 5 | Pro+ |
+| Gemini 3.5 Flash-Lite, GPT-5.4 Nano, Claude Haiku 4.5 | 1 | Free |
+| Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-5.4 Mini | 3 | Pro+ |
+| GPT-5.1, Claude Opus 5.5 | 5 | Pro+ |
 
 ## Daily usage envelope (approx.)
 
