@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import type { ApprovalRequest } from '~/types/approval'
+import { useDecideApprovalMutation } from '~/queries/useApprovals'
+import { getErrorMessage } from '~/utils/error'
+
+// Inline decision for a chat turn paused on a tool approval. After a decision
+// the run resumes and its events continue on the turn's existing stream.
+const props = defineProps<{ approval: ApprovalRequest }>()
+
+const toast = useToast()
+const decideMutation = useDecideApprovalMutation()
+
+async function decide(action: 'approve' | 'reject') {
+  try {
+    await decideMutation.mutateAsync({ id: props.approval.id, action })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err)
+    toast.add({
+      title: msg.toLowerCase().includes('already') ? 'Already decided' : 'Error',
+      description: msg,
+      color: msg.toLowerCase().includes('already') ? 'warning' : 'error'
+    })
+  }
+}
+</script>
+
+<template>
+  <div class="px-4 pb-2">
+    <p class="text-xs text-muted mb-2 flex items-center gap-1.5">
+      <UIcon
+        name="i-lucide-pause-circle"
+        class="size-3.5 text-orange-500"
+      />
+      The assistant is paused until you decide.
+    </p>
+    <ApprovalCard
+      :approval="approval"
+      :loading="decideMutation.isPending.value"
+      @approve="decide('approve')"
+      @reject="decide('reject')"
+    />
+  </div>
+</template>

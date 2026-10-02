@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useChatSessionQuery, useSendMessageMutation } from '~/queries/useChat'
+import { useRunPendingApprovalsQuery } from '~/queries/useApprovals'
 import { useChatWebSocket } from '~/composables/useWebSocket'
 import type { ChatMessage } from '~/types/chat'
 import type { RunEvent } from '~/types/run'
@@ -20,6 +21,10 @@ const activeRunId = ref<string | null>(null)
 const streamingText = ref('')
 const streamingEvents = ref<RunEvent[]>([])
 const isStreaming = ref(false)
+// True when the stream was attached to a turn already in flight (page load /
+// session switch): its earlier events — including an approval request — were
+// missed, so the pending approval has to be fetched.
+const attachedMidTurn = ref(false)
 let activeWs: ReturnType<typeof useChatWebSocket> | null = null
 let textWatchStop: (() => void) | null = null
 let eventsWatchStop: (() => void) | null = null
@@ -52,11 +57,13 @@ watch(messages, (msgs) => {
   if (!last) return
   if (last.role === 'assistant' && !last.content && !last.error && last.run_id && activeRunId.value !== last.run_id) {
     attachWs(last.run_id)
+    attachedMidTurn.value = true
   }
 }, { immediate: true })
 
 function attachWs(runId: string) {
   teardownWs()
+  attachedMidTurn.value = false
   activeRunId.value = runId
   streamingText.value = ''
   streamingEvents.value = []
@@ -89,6 +96,20 @@ function attachWs(runId: string) {
     }
   })
 }
+
+// Approval for the in-flight turn. Only polled once the turn signals it needs
+// one (or when its earlier events were missed), not on every chat turn.
+const approvalSignalled = computed(() => streamingEvents.value.some(
+  ev => ev.event === 'approval_needed'
+    || (ev.event === 'status_change' && ev.data.status === 'waiting_approval')
+))
+const { data: turnApprovals } = useRunPendingApprovalsQuery(
+  () => activeRunId.value ?? '',
+  () => isStreaming.value && (approvalSignalled.value || attachedMidTurn.value)
+)
+const turnApproval = computed(() =>
+  isStreaming.value ? (turnApprovals.value?.data?.[0] ?? null) : null
+)
 
 async function onSend(payload: { content: string, files: File[] }) {
   if (isStreaming.value) {
@@ -151,6 +172,12 @@ onBeforeUnmount(() => teardownWs())
       :streaming-text="streamingText"
       :streaming-events="streamingEvents"
       :is-streaming="isStreaming"
+    />
+
+    <ChatApprovalPrompt
+      v-if="turnApproval"
+      :key="turnApproval.id"
+      :approval="turnApproval"
     />
 
     <ChatInputBar

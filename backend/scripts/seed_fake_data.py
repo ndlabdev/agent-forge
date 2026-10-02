@@ -23,8 +23,8 @@ NUM_AGENTS = 6
 NUM_RUNS = 200  # spread over last 90 days
 MODELS = [
     "claude-haiku-4-5-20251001",
-    "claude-sonnet-4-6",
-    "claude-opus-4-6",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
 ]
 MODEL_WEIGHTS = [0.50, 0.35, 0.15]  # haiku most used
 
@@ -37,7 +37,7 @@ AGENT_TEMPLATES = [
         "description": "Reviews pull requests and suggests improvements",
         "system_prompt": "You are a senior code reviewer. Analyze code for bugs, style issues, and suggest improvements.",
         "tools": ["code_interpreter"],
-        "model_preference": "claude-sonnet-4-6",
+        "model_preference": "claude-sonnet-5-5",
     },
     {
         "name": "Research Assistant",
@@ -51,7 +51,7 @@ AGENT_TEMPLATES = [
         "description": "Analyzes datasets and generates insights",
         "system_prompt": "You are a data analyst. Process data and generate actionable insights with visualizations.",
         "tools": ["code_interpreter", "file_read"],
-        "model_preference": "claude-sonnet-4-6",
+        "model_preference": "claude-sonnet-5-5",
     },
     {
         "name": "Email Drafter",
@@ -65,14 +65,14 @@ AGENT_TEMPLATES = [
         "description": "Converts natural language to SQL queries",
         "system_prompt": "You are a SQL expert. Convert natural language questions into optimized SQL queries.",
         "tools": ["code_interpreter"],
-        "model_preference": "claude-sonnet-4-6",
+        "model_preference": "claude-sonnet-5-5",
     },
     {
         "name": "Content Writer",
         "description": "Creates blog posts, articles, and marketing copy",
         "system_prompt": "You are a content writer. Create engaging, well-structured content for various platforms.",
         "tools": ["web_search"],
-        "model_preference": "claude-opus-4-6",
+        "model_preference": "claude-opus-5-5",
     },
 ]
 
@@ -114,7 +114,7 @@ def make_run(agent: Agent, user_id: str) -> Run:
     created_at = random_date_in_range(90)
 
     # Token usage varies by model
-    base_tokens = {"claude-haiku-4-5-20251001": 800, "claude-sonnet-4-6": 2000, "claude-opus-4-6": 4000}
+    base_tokens = {"claude-haiku-4-5-20251001": 800, "claude-sonnet-5-5": 2000, "claude-opus-5-5": 4000}
     tokens = random.randint(
         base_tokens.get(model, 1000),
         base_tokens.get(model, 1000) * 3,
@@ -123,8 +123,8 @@ def make_run(agent: Agent, user_id: str) -> Run:
     # Cost per token (rough estimates)
     cost_per_token = {
         "claude-haiku-4-5-20251001": Decimal("0.000001"),
-        "claude-sonnet-4-6": Decimal("0.000005"),
-        "claude-opus-4-6": Decimal("0.000020"),
+        "claude-sonnet-5-5": Decimal("0.000005"),
+        "claude-opus-5-5": Decimal("0.000020"),
     }
     total_cost = cost_per_token.get(model, Decimal("0.000005")) * tokens
     credits_used = max(1, int(total_cost * 1000))

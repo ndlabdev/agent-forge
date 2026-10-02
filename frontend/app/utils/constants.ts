@@ -597,13 +597,15 @@ export const RATE_LIMITS = [
 
 // ── Fine-tune ──────────────────────────────────────────────
 
+// Must match the Literal in backend schemas/fine_tune.py (OpenAI's currently
+// fine-tunable models).
 export const FINE_TUNE_BASE_MODELS = [
-  { label: 'GPT-4o Mini', value: 'gpt-4o-mini-2024-07-18' },
-  { label: 'GPT-4o', value: 'gpt-4o-2024-08-06' },
-  { label: 'GPT-3.5 Turbo', value: 'gpt-3.5-turbo-0125' }
+  { label: 'GPT-4.1 Mini', value: 'gpt-4.1-mini-2025-04-14' },
+  { label: 'GPT-4.1', value: 'gpt-4.1-2025-04-14' },
+  { label: 'GPT-4.1 Nano', value: 'gpt-4.1-nano-2025-04-14' }
 ]
 
-export const FINE_TUNE_DEFAULT_BASE_MODEL = 'gpt-4o-mini-2024-07-18'
+export const FINE_TUNE_DEFAULT_BASE_MODEL = 'gpt-4.1-mini-2025-04-14'
 export const FINE_TUNE_MIN_DATASET_RUNS = 10
 export const FINE_TUNE_MIN_EPOCHS = 1
 export const FINE_TUNE_MAX_EPOCHS = 10

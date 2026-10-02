@@ -13,10 +13,13 @@ self.addEventListener('push', (event) => {
   const title = payload.title || 'AgentForge'
   const options = {
     body: payload.body || '',
-    icon: '/favicon.ico',
-    badge: '/favicon.ico',
-    // Coalesce repeated notifications for the same run instead of stacking.
-    tag: payload.run_id || undefined,
+    icon: '/icons/icon-192.png',
+    badge: '/icons/badge-96.png',
+    // Coalesce repeated notifications instead of stacking: per run for run
+    // events, per approval request for approvals (older payloads have no tag).
+    tag: payload.tag || payload.run_id || undefined,
+    // Approvals block the run until the user acts — keep them on screen.
+    requireInteraction: !!payload.require_interaction,
     data: { url: payload.url || '/' }
   }
 

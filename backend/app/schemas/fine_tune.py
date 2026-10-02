@@ -79,7 +79,11 @@ class DatasetRunOut(BaseModel):
 
 class FineTuneJobCreate(BaseModel):
     dataset_id: str = Field(min_length=1, max_length=50)
-    base_model: Literal["gpt-4o-mini-2024-07-18", "gpt-4o-2024-08-06", "gpt-3.5-turbo-0125"] = "gpt-4o-mini-2024-07-18"
+    # The models OpenAI currently accepts for supervised fine-tuning
+    # (gpt-4o / gpt-3.5 snapshots no longer are).
+    base_model: Literal[
+        "gpt-4.1-mini-2025-04-14", "gpt-4.1-2025-04-14", "gpt-4.1-nano-2025-04-14",
+    ] = "gpt-4.1-mini-2025-04-14"
     epochs: int = Field(default=3, ge=1, le=10)
 
     @field_validator("dataset_id")

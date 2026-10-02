@@ -56,7 +56,7 @@ recall is implicit when memories exist for the owner.
   the cheapest eligible model (`backend/app/core/llm_router.py:244`); paid
   users get "balanced" for short tasks, "premium" for complex ones
   (heuristic, `backend/app/core/llm_router.py:248`).
-- **Explicit id** (e.g. `"claude-opus-4-7"`) — honored when tier permits.
+- **Explicit id** (e.g. `"claude-opus-5-5"`) — honored when tier permits.
   Free users picking a non-free model are silently downgraded
   (`backend/app/core/llm_router.py:240`).
 - **Vision fallback** — runs with images on a non-vision model fall back to

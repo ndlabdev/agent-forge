@@ -125,7 +125,7 @@ erDiagram
 ### `ai_models` — `backend/app/models/ai_model.py:10`
 
 - **PK**: `id`. Admin-managed catalogue of LLMs available for selection.
-- **Key columns**: `model_id` (unique provider key, e.g. `claude-opus-4-7`), `display_name`, `provider`, `input_price` / `output_price` ($ per 1M tokens), `credit_cost`, `is_free_tier`, capability flags (`supports_tools`, `supports_vision`, `supports_streaming`), `context_window`, `max_output_tokens`, UI metadata (`icon`, `color`), `is_active`, `needs_pricing` (set when the weekly poll discovers a new model — admin must price it before users see it), `sort_order`.
+- **Key columns**: `model_id` (unique provider key, e.g. `claude-opus-5-5`), `display_name`, `provider`, `input_price` / `output_price` ($ per 1M tokens), `credit_cost`, `is_free_tier`, capability flags (`supports_tools`, `supports_vision`, `supports_streaming`), `context_window`, `max_output_tokens`, UI metadata (`icon`, `color`), `is_active`, `needs_pricing` (set when the weekly poll discovers a new model — admin must price it before users see it), `sort_order`.
 - **Indexes**: partial `idx_ai_models_active_provider` and `idx_ai_models_active_tier`, both filtered `is_active = true`.
 - **Lifecycle**: soft-delete via `is_active`. New models inserted by the catalog-poll task land with `needs_pricing=true, is_active=false` so they cannot be picked accidentally.
 
