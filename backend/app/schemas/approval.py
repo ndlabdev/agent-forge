@@ -10,7 +10,10 @@ ToolNameStr = Annotated[str, Field(max_length=100, pattern=r"^[a-zA-Z0-9_.\-]+$"
 class ApprovalConfigUpdate(BaseModel):
     enabled: bool = False
     tools: list[ToolNameStr] = Field(default_factory=list, max_length=50)
-    timeout_seconds: int = Field(300, ge=60, le=3600)
+    # Up to 24h: a run paused on an approval holds no worker. Runs that can't
+    # pause (workflow steps, delegation children) still wait at most 1h inline
+    # (engine.MAX_INLINE_APPROVAL_WAIT_SECONDS).
+    timeout_seconds: int = Field(300, ge=60, le=86400)
 
 
 class ApprovalDecision(BaseModel):

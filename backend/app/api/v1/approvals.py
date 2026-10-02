@@ -2,14 +2,15 @@ import logging
 from datetime import datetime, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_, select, func
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import and_, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.schemas.approval import ApprovalDecision, ApprovalRequestOut
 from app.schemas.responses import ApprovalRequestResponse, ApprovalRequestListResponse
@@ -25,8 +26,11 @@ async def list_approvals(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     status_filter: Literal["pending", "approved", "rejected", "expired", "all"] = "pending",
+    run_id: str | None = Query(default=None, max_length=64),
 ) -> dict:
     query = select(ApprovalRequest).where(ApprovalRequest.user_id == current_user.id)
+    if run_id:
+        query = query.where(ApprovalRequest.run_id == run_id)
     if status_filter != "all":
         query = query.where(ApprovalRequest.status == status_filter)
     query = query.order_by(ApprovalRequest.created_at.desc()).limit(50)
@@ -85,16 +89,49 @@ async def decide_approval(
         )
 
     new_status = ApprovalStatus.APPROVED if body.action == "approve" else ApprovalStatus.REJECTED
-    approval.status = new_status
-    approval.decided_by = current_user.id
-    approval.decided_at = datetime.now(timezone.utc)
-    await db.commit()
-
-    redis = await get_redis()
-    await redis.publish(
-        f"approval:{approval.run_id}:{approval.id}",
-        new_status,
+    # Conditional on still-pending: of two concurrent decisions (double click,
+    # two tabs) or a decision racing the expiry sweep, exactly one wins.
+    decided = await db.execute(
+        update(ApprovalRequest)
+        .where(
+            ApprovalRequest.id == approval.id,
+            ApprovalRequest.status == ApprovalStatus.PENDING,
+        )
+        .values(
+            status=new_status,
+            decided_by=current_user.id,
+            decided_at=datetime.now(timezone.utc),
+        )
+        .returning(ApprovalRequest.id)
     )
+    if decided.fetchone() is None:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "ALREADY_DECIDED", "message": "Request has already been decided"},
+        )
+    run_status = (
+        await db.execute(select(Run.status).where(Run.id == approval.run_id))
+    ).scalar_one_or_none()
+    await db.commit()
+    await db.refresh(approval)
+
+    if run_status == RunStatus.WAITING_APPROVAL:
+        # The run is paused (no worker attached) — schedule its resumption.
+        # If the broker is unreachable the paused-run sweeper picks it up
+        # within a minute, so the decision itself is never lost.
+        try:
+            from app.workers.tasks import resume_agent_run_task
+            resume_agent_run_task.delay(approval.run_id)
+        except Exception:
+            logger.warning("resume_enqueue_failed run=%s", approval.run_id, exc_info=True)
+    else:
+        # A run waiting inline (nested run that can't suspend) listens here.
+        redis = await get_redis()
+        await redis.publish(
+            f"approval:{approval.run_id}:{approval.id}",
+            new_status,
+        )
 
     logger.info(
         "approval_decided user=%s approval=%s run=%s tool=%s action=%s",

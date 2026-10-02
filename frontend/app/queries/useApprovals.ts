@@ -22,6 +22,21 @@ export function useApprovalsQuery(statusFilter: string = 'pending') {
   })
 }
 
+/** Pending approvals of one run — lets a paused run's page show its decision
+ * card even after a reload (the live stream only carries new events). */
+export function useRunPendingApprovalsQuery(runId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.approvals.list, 'run', toValue(runId)] as const),
+    queryFn: () => api<ApiResponse<ApprovalRequest[]>>(
+      `/approvals?status_filter=pending&run_id=${encodeURIComponent(toValue(runId))}`
+    ),
+    refetchInterval: pollWhenVisible(5000),
+    refetchIntervalInBackground: false,
+    staleTime: 4000
+  })
+}
+
 export function usePendingApprovalCountQuery() {
   const { api } = useApi()
   return useQuery({

@@ -98,6 +98,7 @@ export const STATUS_COLORS = Object.freeze<Record<string, string>>({
   error: '#f87171',
   timeout: '#fbbf24',
   running: '#60a5fa',
+  waiting_approval: '#fb923c',
   pending: '#9ca3af'
 })
 
@@ -106,6 +107,7 @@ export const STATUS_LABELS = Object.freeze<Record<string, string>>({
   error: 'Error',
   timeout: 'Timeout',
   running: 'Running',
+  waiting_approval: 'Awaiting approval',
   pending: 'Pending'
 })
 
@@ -114,6 +116,7 @@ export const STATUS_ICONS = Object.freeze<Record<string, string>>({
   error: 'i-lucide-x-circle',
   timeout: 'i-lucide-clock',
   running: 'i-lucide-loader',
+  waiting_approval: 'i-lucide-shield-alert',
   pending: 'i-lucide-circle-dashed'
 })
 
@@ -272,6 +275,7 @@ export const ADMIN_RUN_STATUS_OPTIONS = [
   { label: 'Success', value: 'success' },
   { label: 'Error', value: 'error' },
   { label: 'Running', value: 'running' },
+  { label: 'Awaiting approval', value: 'waiting_approval' },
   { label: 'Timeout', value: 'timeout' },
   { label: 'Pending', value: 'pending' }
 ]
@@ -977,7 +981,10 @@ export const APPROVAL_TIMEOUT_OPTIONS = [
   { value: 300, label: '5 minutes' },
   { value: 600, label: '10 minutes' },
   { value: 1800, label: '30 minutes' },
-  { value: 3600, label: '1 hour' }
+  { value: 3600, label: '1 hour' },
+  { value: 14400, label: '4 hours' },
+  { value: 43200, label: '12 hours' },
+  { value: 86400, label: '24 hours' }
 ]
 
 // ── Roles ──────────────────────────────────────────────────

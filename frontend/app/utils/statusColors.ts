@@ -6,6 +6,7 @@ export function getStatusIndicator(status: RunStatus): { color: string, ring: st
     case 'success': return { color: 'bg-green-500', ring: 'ring-green-500/20' }
     case 'error': return { color: 'bg-red-500', ring: 'ring-red-500/20' }
     case 'running': return { color: 'bg-blue-500', ring: 'ring-blue-500/20' }
+    case 'waiting_approval': return { color: 'bg-orange-500', ring: 'ring-orange-500/20' }
     case 'timeout': return { color: 'bg-amber-500', ring: 'ring-amber-500/20' }
     default: return { color: 'bg-gray-400', ring: 'ring-gray-400/20' }
   }
