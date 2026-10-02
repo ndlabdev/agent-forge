@@ -14,6 +14,8 @@ export interface RetrievalTrace {
     relevance: number | null
     distance: number
     keyword_hit: boolean | null
+    /** The query named this passage's document, so it skipped the relevance gate. */
+    named?: boolean
   }[]
 }
 
@@ -77,6 +79,17 @@ export interface KnowledgeSource {
   snippet: string
 }
 
+/** Embedding / rerank calls made for a run — platform cost, not billed. */
+export interface RetrievalUsage {
+  embedding_calls: number
+  /** Estimated when the provider reports no usage (Gemini). */
+  embedding_tokens: number
+  rerank_calls: number
+  rerank_input_tokens: number
+  rerank_output_tokens: number
+  cost: number
+}
+
 export interface RunOut {
   id: string
   agent_id: string
@@ -94,6 +107,7 @@ export interface RunOut {
   attachments: RunAttachment[] | null
   rating: number | null
   sources?: KnowledgeSource[] | null
+  retrieval_usage?: RetrievalUsage | null
   workflow_run_id: string | null
   is_tree_node?: boolean
   created_at: string

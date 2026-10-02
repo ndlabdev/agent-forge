@@ -13,7 +13,7 @@ const modelLabel = computed(() => {
 })
 
 const metaItems = computed(() => {
-  const items = []
+  const items: { icon: string, label: string | null, title?: string }[] = []
   if (props.run.model_used) {
     items.push({ icon: 'i-lucide-cpu', label: modelLabel.value })
   }
@@ -28,6 +28,17 @@ const metaItems = computed(() => {
   }
   if (props.run.credits_used != null) {
     items.push({ icon: 'i-lucide-coins', label: formatCredits(props.run.credits_used) })
+  }
+  const usage = props.run.retrieval_usage
+  if (usage) {
+    items.push({
+      icon: 'i-lucide-search',
+      label: `Retrieval ~${formatCost(usage.cost)}`,
+      title: `Knowledge retrieval (platform cost, not billed): `
+        + `${usage.embedding_calls} embedding call(s), ~${usage.embedding_tokens.toLocaleString()} tokens · `
+        + `${usage.rerank_calls} rerank call(s), ${usage.rerank_input_tokens.toLocaleString()} in / `
+        + `${usage.rerank_output_tokens.toLocaleString()} out tokens`
+    })
   }
   return items
 })
@@ -96,6 +107,7 @@ const metaItems = computed(() => {
         v-for="item in metaItems"
         :key="item.icon"
         class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-50 dark:bg-gray-800 text-xs text-muted"
+        :title="item.title"
       >
         <UIcon
           :name="item.icon"

@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     EMBEDDING_PROVIDER: str = "google"  # "google" | "openai"
     EMBEDDING_MODEL: str = "gemini-embedding-2"
     EMBEDDING_DIMENSIONS: int = 1536
+    # USD per 1M input tokens, for the retrieval-cost estimate on each run
+    # (embedding APIs aren't in the model catalog). 0.15 is the list price of
+    # gemini-embedding-001 — set it to your provider's current price.
+    EMBEDDING_PRICE_PER_MTOK: float = 0.15
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

@@ -59,6 +59,11 @@ const RERANK_LABEL: Record<string, string> = {
             <span class="font-mono font-semibold text-primary shrink-0">{{ r.id }}</span>
             <span class="truncate flex-1">{{ r.title }}</span>
             <span
+              v-if="r.named"
+              class="text-[10px] px-1 rounded bg-primary-50 dark:bg-primary-950/50 text-primary shrink-0"
+              title="The question names this document, so its passages are always included"
+            >named</span>
+            <span
               v-if="r.keyword_hit"
               class="text-[10px] px-1 rounded bg-gray-100 dark:bg-gray-800 text-muted shrink-0"
               title="Also matched by keyword search"

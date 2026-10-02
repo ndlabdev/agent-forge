@@ -292,7 +292,7 @@ function retrievals(step: ExecutionStep) {
             Output
           </p>
           <div class="text-sm leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-headings:mt-3 prose-headings:mb-1 prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none">
-            <MDC :value="step.output" />
+            <MDC :value="citationsToMdc(step.output)" />
           </div>
         </div>
 

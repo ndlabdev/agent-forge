@@ -81,6 +81,9 @@ class Run(Base):
     # Knowledge sources the answer cites: [{id, title, filename, section,
     # kb_id, doc_id, snippet}] (see core/citations.public_view).
     sources: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Embedding / rerank calls made for this run: counts, tokens and estimated
+    # USD cost. Paid by the platform — not part of total_cost or credits.
+    retrieval_usage: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Engine snapshot while status == WAITING_APPROVAL (see core/run_state.py).
     # Cleared when the run finishes.
     resume_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

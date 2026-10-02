@@ -22,7 +22,7 @@ const timeAgo = computed(() => {
 // User messages render as plain text; assistant uses markdown
 const renderedHtml = computed(() => {
   if (isUser.value || hasError.value || !props.message.content) return ''
-  return renderMarkdown(props.message.content)
+  return renderMarkdown(citationsToHtml(props.message.content))
 })
 
 function isImage(contentType: string): boolean {

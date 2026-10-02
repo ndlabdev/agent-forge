@@ -39,7 +39,7 @@ defineProps<{
         <div class="p-4 max-h-96 overflow-y-auto">
           <MDC
             v-if="run.result"
-            :value="run.result"
+            :value="citationsToMdc(run.result)"
             class="prose prose-sm dark:prose-invert max-w-none text-xs leading-relaxed"
           />
           <div

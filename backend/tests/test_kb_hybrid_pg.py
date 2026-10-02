@@ -165,7 +165,7 @@ class TestHybridRetrieval:
 
         async def scores(query, passages):
             table = {"alpha passage": 0.2, "beta passage": 0.9, "gamma passage": 0.6}
-            return [table[p] for p in passages]
+            return [table[p.removeprefix("Document: doc.md\n\n")] for p in passages]
         monkeypatch.setattr(rerank, "rerank", scores)
         hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)))
         # alpha is nearest by vector but the reranker judges it irrelevant.
@@ -204,6 +204,37 @@ class TestHybridRetrieval:
         assert rag_rerank_total.labels(outcome="fallback")._value.get() == fallback_before + 1
         assert rag_retrievals_total.labels(origin="tool", outcome="hit")._value.get() == hits_before + 1
         assert [h.content for h in hits] == ["near"]
+
+    async def test_named_document_pinned_past_relevance_gate(self, db, monkeypatch):
+        """'Which school, per NGUYEN_LONG_DANG.pdf?' — the reranker scores the
+        CV's chunks low, but the query names the file, so they still come back
+        (marked named); unrelated low-scored chunks still don't."""
+        from app.core import kb, rerank
+        cv, cv_doc = await _kb_with_doc(db, [("Education: Nha Trang University", _vec((3, 1.0)))],
+                                        filename="NGUYEN_LONG_DANG.pdf")
+        from app.models.kb_chunk import KBChunk
+        from app.models.kb_document import KBDocument
+        other = KBDocument(kb_id=cv.id, user_id=cv_doc.user_id, filename="handbook.md",
+                           content_type="text/markdown", size_bytes=1, storage_path="x", status="ready")
+        db.add(other)
+        await db.flush()
+        db.add(KBChunk(kb_id=cv.id, doc_id=other.id, chunk_index=0, content="Holiday policy",
+                       embedding=_vec((0, 1.0)), embedding_model="test/model@1536"))
+        await db.flush()
+
+        seen: list[str] = []
+
+        async def low(query, passages):
+            seen.extend(passages)
+            return [0.2] * len(passages)
+        monkeypatch.setattr(rerank, "rerank", low)
+
+        hits = await kb.recall_kb(db, [cv.id], "Học trường nào theo NGUYEN_LONG_DANG.pdf?", _vec((0, 1.0)))
+        assert [h.content for h in hits] == ["Education: Nha Trang University"]
+        assert hits[0].metadata["named"] is True
+        assert any(p.startswith("Document: NGUYEN_LONG_DANG.pdf") for p in seen)
+
+        assert await kb.recall_kb(db, [cv.id], "which school?", _vec((0, 1.0))) == []
 
     async def test_other_embedding_model_ignored(self, db, monkeypatch):
         from app.core import kb, embeddings

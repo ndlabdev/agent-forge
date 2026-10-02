@@ -46,7 +46,7 @@ const lastStep = computed(() => {
 })
 
 const hasText = computed(() => props.text.length > 0)
-const renderedHtml = computed(() => renderMarkdown(props.text))
+const renderedHtml = computed(() => renderMarkdown(citationsToHtml(props.text)))
 
 // Status label for the footer
 const statusLabel = computed(() => {

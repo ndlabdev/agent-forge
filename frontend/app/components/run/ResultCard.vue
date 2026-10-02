@@ -111,7 +111,7 @@ async function onCopy() {
         v-if="viewMode === 'rendered' && hasMarkdown"
         class="prose prose-sm dark:prose-invert max-w-none prose-headings:mt-4 prose-headings:mb-2 prose-p:my-2 prose-pre:my-3 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none"
       >
-        <MDC :value="result" />
+        <MDC :value="citationsToMdc(result)" />
       </div>
 
       <!-- Raw text -->

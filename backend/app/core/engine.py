@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import embeddings, examples, kb, llm_router, memory, transcription
+from app.core import embeddings, examples, kb, llm_router, memory, rag_usage, transcription
 from app.core.citations import SourceRegistry, format_sources, public_view
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
@@ -60,6 +60,8 @@ class EngineResult:
     attachments: list[dict[str, Any]] = field(default_factory=list)
     # Knowledge sources the final answer cites (public view, citation order).
     sources: list[dict[str, Any]] = field(default_factory=list)
+    # Embedding / rerank calls made for this run (platform cost, not billed).
+    retrieval_usage: dict[str, Any] | None = None
 
 # ── Token optimization constants ─────────────────────────────
 _CHARS_PER_TOKEN = 4  # conservative estimate for token counting
@@ -421,6 +423,9 @@ class AgentEngine:
 
         # Knowledge bases: agentic search tools + one citation registry per run
         # (part of the resumable state, so source ids survive an approval pause).
+        # Retrieval helper calls (embeddings, reranker) made during this run are
+        # tallied here — platform cost, reported on the run, not billed.
+        retrieval_usage = rag_usage.start(resume_state.get("retrieval_usage") if resuming else None)
         if resuming:
             kb_ids: list[str] = list(resume_state.get("kb_ids") or [])
             registry = SourceRegistry.from_state(resume_state.get("sources"))
@@ -514,6 +519,7 @@ class AgentEngine:
                 "delegate": delegate_info,
                 "kb_ids": kb_ids,
                 "sources": registry.to_state(),
+                "retrieval_usage": retrieval_usage.to_dict(),
                 "last_citations": last_citations,
                 "effective_system": effective_system,
                 "past_context": past_context,
@@ -972,6 +978,7 @@ class AgentEngine:
             model_used=model,
             attachments=generated_attachments,
             sources=[public_view(src) for src in cited],
+            retrieval_usage=None if retrieval_usage.empty else retrieval_usage.to_dict(),
         )
 
     async def _build_initial_context(

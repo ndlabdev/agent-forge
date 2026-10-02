@@ -34,8 +34,9 @@ _BASE_BACKOFF_SECONDS = 4.0
 _SYSTEM = (
     "You write retrieval context. Given the opening of a document, an excerpt around a chunk, "
     "and the chunk itself, write one or two short sentences that situate the chunk within the "
-    "document (what the document is, which part, what the chunk is about) so the chunk can be "
-    "found by search. Use the document's language. Reply with the context only."
+    "document (what the document is, which part) and name EVERY topic the chunk covers — a chunk "
+    "often spans several sections (e.g. 'work experience at X and education at Y'), and a topic "
+    "left out cannot be found by search. Use the document's language. Reply with the context only."
 )
 
 
@@ -77,6 +78,11 @@ async def _one(document: str, chunk: Chunk, title: str | None, sem: asyncio.Sema
                     continue
                 logger.debug("contextualize_failed err=%s", type(exc).__name__)
                 return None
+    from app.core import rag_usage
+    rag_usage.record_llm(
+        "contextualize", settings.RAG_HELPER_MODEL,
+        getattr(resp, "input_tokens", 0) or 0, getattr(resp, "output_tokens", 0) or 0,
+    )
     text = " ".join((resp.text or "").split())
     return text[:_MAX_CONTEXT_CHARS] or None
 

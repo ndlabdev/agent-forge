@@ -76,6 +76,7 @@ class RunOut(BaseModel):
     debug_mode: bool = False
     attachments: list[RunAttachment] | None = None
     sources: list[dict[str, Any]] | None = None
+    retrieval_usage: dict[str, Any] | None = None
     rating: int | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None

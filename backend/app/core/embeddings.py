@@ -29,6 +29,7 @@ Kind = Literal["query", "document"]
 _BATCH_SIZE = 32
 _MAX_ATTEMPTS = 5
 _BASE_BACKOFF_SECONDS = 2.0
+_CHARS_PER_TOKEN = 4  # usage estimate when the provider reports none
 # ~8k-token limit per text; keep a margin (≈4 chars/token).
 _MAX_CHARS_PER_TEXT = 24_000
 
@@ -94,11 +95,14 @@ async def _embed_batch(texts: list[str]) -> list[list[float]]:
             config=types.EmbedContentConfig(output_dimensionality=dims),
         )
         vectors = [list(e.values or []) for e in (result.embeddings or [])]
+        # The Gemini API reports no token usage for embeddings — estimate.
+        tokens = sum(len(t) for t in texts) // _CHARS_PER_TOKEN + len(texts)
     elif settings.EMBEDDING_PROVIDER == "openai":
         result = await _openai().embeddings.create(
             model=settings.EMBEDDING_MODEL, input=texts, dimensions=dims,
         )
         vectors = [list(d.embedding) for d in result.data]
+        tokens = result.usage.total_tokens if result.usage else sum(len(t) for t in texts) // _CHARS_PER_TOKEN
     else:
         raise EmbeddingError(f"Unknown EMBEDDING_PROVIDER: {settings.EMBEDDING_PROVIDER}")
 
@@ -107,6 +111,8 @@ async def _embed_batch(texts: list[str]) -> list[list[float]]:
             f"Embedding shape mismatch: got {len(vectors)} vectors for {len(texts)} texts "
             f"(expected {dims} dims each)"
         )
+    from app.core import rag_usage
+    rag_usage.record_embedding(tokens)
     return vectors
 
 

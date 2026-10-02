@@ -356,3 +356,45 @@ class TestSourceAssertions:
         assert Assertion(type="cites_source", value="faq.md").type == "cites_source"
         with pytest.raises(ValidationError):
             Assertion(type="retrieves_source", value=" ")
+
+
+class TestNamedDocuments:
+    @pytest.mark.parametrize("query, filename, expected", [
+        ("Review CV của NGUYEN_LONG_DANG.pdf, học trường nào?", "NGUYEN_LONG_DANG.pdf", True),
+        ("cv của Nguyễn Long Đăng", "NGUYEN_LONG_DANG.pdf", True),     # accents folded
+        ("summarise refund-policy", "refund-policy.md", True),          # multi-word stem
+        ("open notes.md", "notes.md", True),                            # full name, short stem
+        ("my notes please", "notes.md", False),                         # generic word alone
+        ("read the readme", "README.md", False),
+        ("long dang nguyen", "NGUYEN_LONG_DANG.pdf", False),            # word order matters
+    ])
+    def test_names_document(self, query, filename, expected):
+        from app.core.kb import _name_key, _names_document
+        assert _names_document(_name_key(query), filename) is expected
+
+    def test_rerank_passage_carries_document_name(self):
+        from app.core.kb import _rerank_passage
+        row = SimpleNamespace(filename="cv.pdf", context="Education section.", content="Nha Trang University")
+        assert _rerank_passage(row) == "Document: cv.pdf\nEducation section.\n\nNha Trang University"
+        row.context = None
+        assert _rerank_passage(row) == "Document: cv.pdf\n\nNha Trang University"
+
+
+class TestRagUsage:
+    def test_rerank_recorded_and_priced(self, monkeypatch):
+        from app.core import llm_router, rag_usage
+        monkeypatch.setattr(llm_router, "estimate_cost", lambda m, i, o: (i + 2 * o) / 1e6)
+        usage = rag_usage.start()
+        rag_usage.record_llm("rerank", "helper", 1000, 50)
+        rag_usage.record_llm("contextualize", "helper", 999, 99)  # ingest-only: not a run cost
+        assert (usage.rerank_calls, usage.rerank_input_tokens, usage.rerank_output_tokens) == (1, 1000, 50)
+        assert usage.cost == pytest.approx(1100 / 1e6)
+
+    def test_resume_continues_from_snapshot(self):
+        from app.core import rag_usage
+        first = rag_usage.start()
+        rag_usage.record_embedding(10)
+        resumed = rag_usage.start(json.loads(json.dumps(first.to_dict())))
+        rag_usage.record_embedding(5)
+        assert resumed.embedding_calls == 2 and resumed.embedding_tokens == 15
+        assert rag_usage.RagUsage().empty and not resumed.empty

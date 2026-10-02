@@ -3,6 +3,7 @@
 import logging
 import re
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -126,6 +127,71 @@ def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+# ── Documents named in the question ──────────────────────────
+# "Review NGUYEN_LONG_DANG.pdf — which school?" names the document, but a file
+# name is in neither the chunk text nor the full-text index, and the reranker
+# can't tell the education chunk belongs to that CV. When the query names a
+# document, its passages join the candidates and skip the relevance gate.
+_EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,5}$")
+_MAX_DOCS_SCANNED = 5_000
+_MAX_NAMED_DOCS = 3
+_MIN_NAME_CHARS = 8
+
+
+def _name_key(text: str) -> str:
+    """Lowercase, accents stripped, punctuation and underscores → spaces."""
+    folded = unicodedata.normalize("NFKD", text.replace("đ", "d").replace("Đ", "D"))
+    folded = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return " ".join(re.sub(r"[\W_]+", " ", folded.lower()).split())
+
+
+def _names_document(query_key: str, filename: str) -> bool:
+    """The full file name, or a distinctive stem (≥ 2 words or ≥ 8 chars,
+    so 'notes' or 'data' don't pin on every mention), as whole words."""
+    padded = f" {query_key} "
+    full = _name_key(filename)
+    if full and f" {full} " in padded:
+        return True
+    stem = _name_key(_EXT_RE.sub("", filename))
+    distinctive = " " in stem or len(stem) >= _MIN_NAME_CHARS
+    return bool(stem) and distinctive and f" {stem} " in padded
+
+
+async def _named_doc_ids(db: AsyncSession, kb_ids: list[str], query: str) -> list[str]:
+    from sqlalchemy import select
+    from app.models.kb_document import KBDocument, KBDocumentStatus
+
+    query_key = _name_key(query)
+    if not query_key:
+        return []
+    rows = (
+        await db.execute(
+            select(KBDocument.id, KBDocument.filename)
+            .where(KBDocument.kb_id.in_(kb_ids), KBDocument.status == KBDocumentStatus.READY)
+            .limit(_MAX_DOCS_SCANNED)
+        )
+    ).all()
+    return [doc_id for doc_id, filename in rows if _names_document(query_key, filename)][:_MAX_NAMED_DOCS]
+
+
+_NAMED_DOC_SQL = text("""
+SELECT c.id, c.content, c.context, c.kb_id, c.doc_id, c.chunk_index, d.filename,
+       0.0 AS rrf, false AS keyword_hit, c.embedding <=> CAST(:qv AS vector) AS dist
+FROM kb_chunks c
+JOIN kb_documents d ON d.id = c.doc_id
+WHERE c.doc_id = ANY(:doc_ids) AND c.kb_id = ANY(:kb_ids) AND c.embedding_model = :model
+ORDER BY dist
+LIMIT :n
+""")
+
+
+def _rerank_passage(row) -> str:
+    """What the reranker sees: the document name (questions often name it),
+    the chunk's context, then the chunk."""
+    head = f"Document: {row.filename}"
+    return f"{head}\n{row.context}\n\n{row.content}" if row.context else f"{head}\n\n{row.content}"
+
+
 async def recall_kb(
     db: AsyncSession,
     kb_ids: list[str],
@@ -161,12 +227,15 @@ async def recall_kb(
 
     # Filtered HNSW search: keep scanning until enough rows pass the kb_id
     # filter (pgvector 0.8 iterative scans) instead of returning too few.
+    params = {
+        "qv": "[" + ",".join(f"{x:.7g}" for x in query_vector) + "]",
+        "kb_ids": list(kb_ids),
+        "model": embeddings.model_id(),
+    }
     await db.execute(text("SET LOCAL hnsw.iterative_scan = 'relaxed_order'"))
     rows = (
         await db.execute(_HYBRID_SQL, {
-            "qv": "[" + ",".join(f"{x:.7g}" for x in query_vector) + "]",
-            "kb_ids": list(kb_ids),
-            "model": embeddings.model_id(),
+            **params,
             "tsq": _tsquery(query),
             "k": _CANDIDATES_PER_RETRIEVER,
             "rrf_k": _RRF_K,
@@ -185,20 +254,37 @@ async def recall_kb(
         candidates.append(r)
         if len(candidates) == _RERANK_CANDIDATES:
             break
+
+    # Passages of documents the query names, best-matching first.
+    pinned: set[str] = set()
+    named = await _named_doc_ids(db, list(kb_ids), query)
+    if named:
+        doc_rows = (
+            await db.execute(_NAMED_DOC_SQL, {**params, "doc_ids": named, "n": _RERANK_CANDIDATES})
+        ).all()
+        present = {r.id for r in candidates}
+        for r in doc_rows:
+            pinned.add(r.id)
+            key = _norm(r.content)
+            if r.id in present or key in seen:
+                continue
+            seen.add(key)
+            candidates.append(r)
     if not candidates:
         return _done([], 0, "skipped")
 
-    scores = await reranker.rerank(
-        query, [f"{r.context}\n\n{r.content}" if r.context else r.content for r in candidates],
-    )
+    scores = await reranker.rerank(query, [_rerank_passage(r) for r in candidates])
     rerank_outcome = "ok" if scores is not None else ("fallback" if settings.RAG_RERANK_ENABLED else "disabled")
     rag_rerank_total.labels(outcome=rerank_outcome).inc()
     if scores is not None:
         ranked = sorted(zip(candidates, scores), key=lambda pair: pair[1], reverse=True)
-        kept = [(r, s) for r, s in ranked if s >= settings.RAG_MIN_RELEVANCE]
+        kept = [(r, s) for r, s in ranked if s >= settings.RAG_MIN_RELEVANCE or r.id in pinned]
     else:
         # No reranker: fall back to semantic distance as the relevance gate.
-        kept = [(r, None) for r in candidates if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE]
+        kept = [
+            (r, None) for r in candidates
+            if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE or r.id in pinned
+        ]
 
     return _done([
         RetrievedChunk(
@@ -209,6 +295,7 @@ async def recall_kb(
                 "chunk_index": r.chunk_index, "filename": r.filename,
                 "context": r.context, "relevance": score,
                 "keyword_hit": bool(r.keyword_hit), "rrf": float(r.rrf),
+                "named": r.id in pinned,
             },
         )
         for r, score in kept[:n]
@@ -231,6 +318,7 @@ def trace_entry(
                 "relevance": chunk.metadata.get("relevance"),
                 "distance": round(chunk.distance, 4),
                 "keyword_hit": chunk.metadata.get("keyword_hit"),
+                "named": chunk.metadata.get("named", False),
             }
             for chunk, src in zip(chunks, sources)
         ],

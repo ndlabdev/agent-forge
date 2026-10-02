@@ -333,6 +333,7 @@ async def _execute_inner(
             run.result = engine_result.result
             run.steps = engine_result.steps
             run.sources = engine_result.sources or None
+            run.retrieval_usage = engine_result.retrieval_usage
             run.total_tokens = engine_result.total_tokens
             run.total_cost = engine_result.total_cost
             run.credits_used = credits_used
@@ -3260,6 +3261,7 @@ async def _run_ab_test(test_id: str) -> None:
                 run.result = engine_result.result
                 run.steps = engine_result.steps
                 run.sources = engine_result.sources or None
+                run.retrieval_usage = engine_result.retrieval_usage
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = 0 if variant_api_key else credit_cost
@@ -3586,6 +3588,7 @@ async def _run_eval(eval_run_id: str) -> None:
                 run.result = output
                 run.steps = engine_result.steps
                 run.sources = engine_result.sources or None
+                run.retrieval_usage = engine_result.retrieval_usage
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = 0 if case_api_key else credit_cost

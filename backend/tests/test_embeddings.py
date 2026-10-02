@@ -131,3 +131,24 @@ class TestEmbed:
     async def test_conftest_blocks_real_calls_by_default(self, google):
         with pytest.raises(EmbeddingError, match="disabled in tests"):
             await embeddings.embed(["a"], "query")
+
+    async def test_usage_recorded_on_current_run(self, google, monkeypatch):
+        """Gemini reports no embedding usage: tokens are estimated (~4 chars/token)
+        and priced with EMBEDDING_PRICE_PER_MTOK on the run's RagUsage."""
+        from app.core import rag_usage
+
+        class FakeResult:
+            embeddings = [type("E", (), {"values": [0.0] * 4})() for _ in range(2)]
+
+        class FakeModels:
+            async def embed_content(self, **_kw):
+                return FakeResult()
+
+        fake_client = type("C", (), {"aio": type("A", (), {"models": FakeModels()})()})()
+        monkeypatch.setattr(embeddings, "_google", lambda: fake_client)
+        monkeypatch.setattr(embeddings.settings, "EMBEDDING_PRICE_PER_MTOK", 1.0)
+        usage = rag_usage.start()
+        await _REAL_EMBED_BATCH(["x" * 400, "y" * 40])
+        assert usage.embedding_calls == 1
+        assert usage.embedding_tokens == 110 + 2  # 440 chars / 4 + one per text
+        assert usage.cost == pytest.approx(112 / 1_000_000)

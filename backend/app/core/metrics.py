@@ -101,6 +101,14 @@ rag_embedding_failures_total = Counter(
     ["kind"],
 )
 
+# Tokens spent by retrieval helpers (platform cost, not billed to runs).
+# purpose: "embedding" | "rerank" | "contextualize"; kind: "input" | "output".
+rag_helper_tokens_total = Counter(
+    "rag_helper_tokens_total",
+    "Tokens used by RAG helper calls",
+    ["purpose", "kind"],
+)
+
 # For runs that were shown knowledge sources: did the answer cite any?
 rag_answers_total = Counter(
     "rag_answers_total",

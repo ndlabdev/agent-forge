@@ -66,7 +66,9 @@ in every chunk; other text packs paragraphs, then sentences, with a short
 boundary paragraph carried over as overlap.
 
 **Contextual retrieval** (`app/core/contextualize.py`): the stored `context`
-is `Section: <heading path>.` plus the helper model's situating sentence. It is
+is `Section: <heading path>.` plus the helper model's situating sentence, which
+names every topic the chunk covers (a chunk often spans sections — e.g. a CV's
+experience *and* education — and an unnamed topic is hard to find). It is
 embedded and full-text indexed together with the chunk. The model sees the
 document's opening and a window around the chunk — not the whole document —
 so cost per chunk is bounded. Best-effort: on failure the context falls back
@@ -107,6 +109,15 @@ sequenceDiagram
   enough rows; the keyword leg is an OR of the query's meaningful terms
   (letters/digits only — user text never reaches tsquery syntax) ranked by
   `ts_rank_cd`; Reciprocal Rank Fusion (k = 60) merges them.
+- **Named documents**: when the query names a document of the agent's KBs
+  ("Review NGUYEN_LONG_DANG.pdf — which school?"; matched on the full file name,
+  or on a distinctive stem — ≥ 2 words or ≥ 8 chars, accents and `_`/`-`
+  folded), that document's best passages join the candidates and skip the
+  relevance gate (`named: true` in the trace). File names appear in neither
+  the chunk text nor the full-text index, so without this a question about
+  "the CV" depends on a borderline reranker score.
+- **Rerank input** is `Document: <filename>` + the chunk's context + the chunk,
+  so the reranker knows which document a passage belongs to.
 - **Relevance gate**: with the reranker, passages scoring below
   `RAG_MIN_RELEVANCE` (0.5) are dropped; without it (disabled or failed), a
   cosine-distance cutoff `RAG_MAX_VECTOR_DISTANCE` (0.42, calibrated for
@@ -192,6 +203,11 @@ time up to two active examples within the distance cutoff are shown in
   (`contextualize_partial`).
 - **KB deleted** — soft-delete; its `kb_chunks` are deleted in the same
   transaction. **Document deleted** — its chunks cascade.
+- **Retrieval cost**: embedding and rerank calls of a run are tallied in
+  `runs.retrieval_usage` (calls, tokens — embedding tokens are estimated, the
+  Gemini API reports none — and USD via `EMBEDDING_PRICE_PER_MTOK` and the
+  helper model's catalog price). Paid by the platform: not in `total_cost` or
+  credits. Shown as the "Retrieval ~$…" pill on the run page.
 - **Embedding model changed** — vectors of another model are ignored at recall
   (filtered on `embedding_model`); `reindex_rag` re-embeds them.
 
@@ -210,7 +226,8 @@ time up to two active examples within the distance cutoff are shown in
 - **Prometheus** (API `/metrics`, worker `:9100/metrics`):
   `rag_retrieval_duration_seconds{origin}`, `rag_retrievals_total{origin,outcome}`,
   `rag_rerank_total{outcome}`, `rag_embedding_failures_total{kind}`,
-  `rag_answers_total{cited}`. A rising `fallback` share means the reranker is
+  `rag_answers_total{cited}`, `rag_helper_tokens_total{purpose,kind}`
+  (embedding / rerank / contextualize tokens). A rising `fallback` share means the reranker is
   rate-limited; a rising `empty` share means questions the KBs don't cover.
 - Worker log events: `recall_embed_failed`, `kb_recall_failed`,
   `memory_recall_failed`, `examples_recall_failed`, `example_embed_failed`, `rerank_failed`, `rerank_unparseable`,

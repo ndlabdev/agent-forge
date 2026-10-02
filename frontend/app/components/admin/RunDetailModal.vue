@@ -194,7 +194,7 @@ const infoItems = computed(() => {
             </UTooltip>
           </div>
           <div class="rounded-lg bg-muted/30 p-3 text-sm max-h-48 overflow-y-auto prose prose-sm dark:prose-invert max-w-none prose-headings:mt-3 prose-headings:mb-1 prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none">
-            <MDC :value="run.result" />
+            <MDC :value="citationsToMdc(run.result)" />
           </div>
         </div>
 

@@ -84,6 +84,11 @@ async def rerank(query: str, passages: list[str]) -> list[float] | None:
                 continue
             logger.warning("rerank_failed err=%s", type(exc).__name__)
             return None
+    from app.core import rag_usage
+    rag_usage.record_llm(
+        "rerank", settings.RAG_HELPER_MODEL,
+        getattr(resp, "input_tokens", 0) or 0, getattr(resp, "output_tokens", 0) or 0,
+    )
     scores = _parse(resp.text, len(passages))
     if scores is None:
         logger.warning("rerank_unparseable passages=%d", len(passages))
