@@ -40,3 +40,6 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Celery beat schedule state (written into backend/ when beat mounts the source in dev)
+celerybeat-schedule*
