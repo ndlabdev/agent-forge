@@ -2045,7 +2045,7 @@ async def _send_reports() -> None:
 
                     agent_rows = "".join(
                         f'<tr>'
-                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{escape(t.name or "—")}</td>'
+                        f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb">{html_escape(t.name or "—")}</td>'
                         f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">{t.runs}</td>'
                         f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">${float(t.cost):.4f}</td>'
                         f'<td style="padding:8px 12px;border-bottom:1px solid #e5e7eb;text-align:right">{t.credits}</td>'
