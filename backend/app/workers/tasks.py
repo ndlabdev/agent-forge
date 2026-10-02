@@ -332,6 +332,7 @@ async def _execute_inner(
             run.resume_state = None
             run.result = engine_result.result
             run.steps = engine_result.steps
+            run.sources = engine_result.sources or None
             run.total_tokens = engine_result.total_tokens
             run.total_cost = engine_result.total_cost
             run.credits_used = credits_used
@@ -2335,6 +2336,30 @@ async def _reindex_rag() -> dict:
             await db.commit()
             stats["memories"] += len(rows)
 
+        # Learned examples without a current-model vector.
+        from app.models.agent_example import AgentExample
+        while True:
+            rows = (
+                await db.execute(
+                    select(AgentExample)
+                    .where(or_(AgentExample.embedding.is_(None), AgentExample.embedding_model != model))
+                    .limit(64)
+                )
+            ).scalars().all()
+            if not rows:
+                break
+            try:
+                vectors = await embeddings.embed([r.task for r in rows], "document")
+            except Exception as exc:
+                logger.warning("reindex_examples_failed batch=%d err=%s", len(rows), type(exc).__name__)
+                stats["examples_failed"] = stats.get("examples_failed", 0) + len(rows)
+                break
+            for row, vec in zip(rows, vectors):
+                row.embedding = vec
+                row.embedding_model = model
+            await db.commit()
+            stats["examples"] = stats.get("examples", 0) + len(rows)
+
     logger.info("reindex_rag_done %s", stats)
     return stats
 
@@ -3854,6 +3879,7 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
 
     if run.status == RunStatus.SUCCESS:
         msg.content = run.result or ""
+        msg.sources = run.sources
         msg.error = None
     else:
         msg.content = ""

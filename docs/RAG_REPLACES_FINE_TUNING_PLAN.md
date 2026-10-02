@@ -102,9 +102,9 @@ Agent:   bước 1: pre-retrieval nhẹ (chỉ chèn nếu vượt ngưỡng)
 
 | Giai đoạn | Nội dung | Ước lượng |
 |---|---|---|
-| **1. Nền móng** | Postgres 18 + pgvector; `EmbeddingProvider`; bảng `kb_chunks` / `agent_examples` / vector cho memory; chuyển ingest + recall sang Postgres; re-ingest dữ liệu dev; xoá Chroma; **xoá toàn bộ fine-tuning** | 3–4 ngày |
-| **2. Chất lượng truy hồi** | Hybrid + RRF; rerank; ngưỡng; chunk theo cấu trúc; contextual retrieval | 4–5 ngày |
-| **3. Agentic + trích dẫn + Examples** | Tool `search_knowledge` / `read_document`; search result blocks cho Claude, `[n]` cho provider khác; UI nguồn; Learned Examples (gợi ý từ run 👍 sẵn có) + tab Examples | 5–6 ngày |
+| **1. Nền móng** ✅ | Postgres 18 + pgvector; `EmbeddingProvider`; bảng `kb_chunks` / `agent_examples` / vector cho memory; chuyển ingest + recall sang Postgres; re-ingest dữ liệu dev; xoá Chroma; **xoá toàn bộ fine-tuning** | 3–4 ngày |
+| **2. Chất lượng truy hồi** ✅ | Hybrid + RRF; rerank; ngưỡng; chunk theo cấu trúc; contextual retrieval | 4–5 ngày |
+| **3. Agentic + trích dẫn + Examples** ✅ | Tool `search_knowledge` / `read_document`; search result blocks cho Claude, `[S#]` cho provider khác; UI nguồn; Learned Examples (gợi ý từ run 👍 sẵn có) + tab Examples | 5–6 ngày |
 | **4. Đo lường** | Trace truy hồi; hit@k và trích dẫn trong Eval Harness; metrics Prometheus | 2 ngày |
 
 ## 9. Đo thành công

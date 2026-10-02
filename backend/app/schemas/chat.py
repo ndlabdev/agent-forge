@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -75,6 +76,7 @@ class ChatMessageOut(BaseModel):
     content: str
     run_id: str | None
     attachments: list[ChatMessageAttachment] | None
+    sources: list[dict[str, Any]] | None = None
     tokens: int
     cost: Decimal
     error: str | None

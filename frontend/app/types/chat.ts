@@ -1,4 +1,4 @@
-import type { RunAttachment } from './run'
+import type { KnowledgeSource, RunAttachment } from './run'
 
 export type ChatMessageRole = 'user' | 'assistant' | 'system'
 
@@ -27,6 +27,7 @@ export interface ChatMessage {
   tokens: number
   cost: number
   error: string | null
+  sources?: KnowledgeSource[] | null
   created_at: string
 }
 

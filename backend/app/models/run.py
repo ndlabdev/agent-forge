@@ -78,6 +78,9 @@ class Run(Base):
     depth: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0", nullable=False)
     debug_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Knowledge sources the answer cites: [{id, title, filename, section,
+    # kb_id, doc_id, snippet}] (see core/citations.public_view).
+    sources: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Engine snapshot while status == WAITING_APPROVAL (see core/run_state.py).
     # Cleared when the run finishes.
     resume_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

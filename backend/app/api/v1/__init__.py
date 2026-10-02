@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
-    memories, schedules, notification_settings, notifications, push,
+    memories, examples, schedules, notification_settings, notifications, push,
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, ab_testing, developer_docs,
@@ -27,6 +27,7 @@ router.include_router(api_keys.router, prefix="/api-keys", tags=["api-keys"])
 router.include_router(analytics.router, prefix="/analytics", tags=["analytics"])
 router.include_router(agent_versions.router, prefix="/agents", tags=["agent-versions"])
 router.include_router(memories.router, prefix="/agents", tags=["memories"])
+router.include_router(examples.router, prefix="/agents", tags=["examples"])
 router.include_router(schedules.router, prefix="/agents", tags=["schedules"])
 router.include_router(notification_settings.router, prefix="/agents", tags=["notification-settings"])
 router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])

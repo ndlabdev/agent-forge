@@ -113,6 +113,52 @@ def _usage_tokens(usage) -> tuple[int, int, int, int]:
     return input_total, usage.output_tokens or 0, cache_read, cache_write
 
 
+def _search_result_blocks(results: list[dict]) -> list[dict]:
+    """Knowledge passages as search_result blocks → Claude cites them natively
+    (search_result_location citations carrying our source id)."""
+    from app.core.citations import CITATION_INSTRUCTION
+
+    blocks: list[dict] = [{"type": "text", "text": CITATION_INSTRUCTION}]
+    for r in results:
+        blocks.append({
+            "type": "search_result",
+            "source": r["id"],
+            "title": r["title"],
+            "content": [{"type": "text", "text": r["content"] or " "}],
+            # Must be the same for every search result in a request.
+            "citations": {"enabled": True},
+        })
+    return blocks
+
+
+def _text_and_citations(blocks) -> tuple[str, list[str]]:
+    """Answer text plus cited source ids.
+
+    With citations Claude splits the answer into several text blocks (one per
+    cited span), so they are joined without separators and each cited span
+    gets inline `[S#]` markers — the same shape other providers produce.
+    """
+    parts: list[str] = []
+    cited: list[str] = []
+    any_cited = False
+    for block in blocks:
+        if getattr(block, "type", None) != "text":
+            continue
+        text = getattr(block, "text", "") or ""
+        ids: list[str] = []
+        for citation in getattr(block, "citations", None) or []:
+            if getattr(citation, "type", None) == "search_result_location":
+                source = getattr(citation, "source", None)
+                if source and source not in ids:
+                    ids.append(source)
+        if ids:
+            any_cited = True
+            text = text.rstrip() + " " + "".join(f"[{i}]" for i in ids)
+            cited.extend(i for i in ids if i not in cited)
+        parts.append(text)
+    return ("" if any_cited else "\n").join(parts), cited
+
+
 class AnthropicAdapter(ProviderAdapter):
     def _build_request(
         self,
@@ -171,8 +217,7 @@ class AnthropicAdapter(ProviderAdapter):
             llm_request_duration_seconds.labels("anthropic", model).observe(_time.monotonic() - _llm_start)
 
         # Extract text
-        text_parts = [b.text for b in response.content if hasattr(b, "text")]
-        text = "\n".join(text_parts)
+        text, citations = _text_and_citations(response.content)
 
         # Extract tool calls
         tool_calls = [
@@ -197,6 +242,7 @@ class AnthropicAdapter(ProviderAdapter):
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,
             cache_write_tokens=cache_write,
+            citations=citations,
             raw_response=response,
         )
 
@@ -233,8 +279,7 @@ class AnthropicAdapter(ProviderAdapter):
         await circuit_breaker.record_success(cb_key)
 
         # Build LLMResponse from final message
-        text_parts = [b.text for b in response.content if hasattr(b, "text")]
-        text = "\n".join(text_parts)
+        text, citations = _text_and_citations(response.content)
         tool_calls = [
             ToolCall(id=b.id, name=b.name, input=b.input)
             for b in response.content
@@ -253,6 +298,7 @@ class AnthropicAdapter(ProviderAdapter):
             output_tokens=output_tokens,
             cache_read_tokens=cache_read,
             cache_write_tokens=cache_write,
+            citations=citations,
             raw_response=response,
         )
         if response_holder is not None:
@@ -263,7 +309,7 @@ class AnthropicAdapter(ProviderAdapter):
             {
                 "type": "tool_result",
                 "tool_use_id": tc["id"],
-                "content": tc["result"],
+                "content": _search_result_blocks(tc["search_results"]) if tc.get("search_results") else tc["result"],
                 "is_error": tc["is_error"],
             }
             for tc in tool_calls_with_results

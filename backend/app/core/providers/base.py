@@ -32,6 +32,9 @@ class LLMResponse:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    # Knowledge source ids the answer cites natively (Claude search_result
+    # citations). Provider-neutral `[S#]` markers are parsed from `text`.
+    citations: list[str] = field(default_factory=list)
     raw_response: Any = None  # original SDK response for message threading
 
 

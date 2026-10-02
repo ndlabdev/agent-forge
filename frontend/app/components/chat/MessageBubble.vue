@@ -10,6 +10,7 @@ const props = defineProps<{
 const isUser = computed(() => props.message.role === 'user')
 const hasError = computed(() => !!props.message.error)
 const attachments = computed(() => props.message.attachments ?? [])
+const sources = computed(() => (isUser.value ? [] : props.message.sources ?? []))
 const timeAgo = computed(() => {
   try {
     return formatTimeAgo(props.message.created_at)
@@ -88,6 +89,25 @@ function isImage(contentType: string): boolean {
           <span class="truncate">{{ att.filename }}</span>
           <span class="text-muted shrink-0">{{ formatFileSize(att.size) }}</span>
         </div>
+      </div>
+
+      <!-- Knowledge sources cited inline as [S#] -->
+      <div
+        v-if="sources.length > 0"
+        class="flex flex-wrap gap-1.5"
+      >
+        <UTooltip
+          v-for="src in sources"
+          :key="src.id"
+          :text="src.snippet"
+          :content="{ side: 'top' }"
+          :ui="{ content: 'max-w-sm h-auto', text: 'whitespace-normal line-clamp-6' }"
+        >
+          <span class="inline-flex items-center gap-1 rounded-md border border-default bg-default px-1.5 py-0.5 text-[11px] max-w-[240px]">
+            <span class="font-mono font-semibold text-primary">{{ src.id }}</span>
+            <span class="truncate text-muted">{{ src.title }}</span>
+          </span>
+        </UTooltip>
       </div>
 
       <div class="flex items-center gap-2 text-[11px] text-muted px-1">

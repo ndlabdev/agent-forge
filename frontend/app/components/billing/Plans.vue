@@ -77,7 +77,8 @@ const plans = computed<Plan[]>(() => [
         items: [
           { icon: 'i-lucide-message-square-text', label: 'Chat mode (multi-turn)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-wrench', label: '16 built-in tools', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-book-open', label: 'Knowledge bases (RAG)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-book-open', label: 'Knowledge bases with cited answers', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-graduation-cap', label: 'Learned examples from your best runs', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-clock', label: 'Schedules & workflows', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-shield-check', label: 'Approval gating (human-in-loop)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-bug', label: 'Debug mode trace', iconClass: 'text-cyan-500' },
@@ -269,7 +270,9 @@ const compareData: CompareCategory[] = [
     rows: [
       { label: 'Chat mode (multi-turn)', free: '✓', pro: '✓', business: '✓' },
       { label: '16 built-in tools', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Knowledge bases (RAG)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Knowledge bases (hybrid search + reranking)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Cited answers ([S1] sources)', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Learned examples (few-shot from 👍 runs)', free: '✓', pro: '✓', business: '✓' },
       { label: 'Schedules (cron)', free: '✓', pro: '✓', business: '✓' },
       { label: 'Multi-agent workflows', free: '✓', pro: '✓', business: '✓' },
       { label: 'Approval gating (human-in-loop)', free: '✓', pro: '✓', business: '✓' },

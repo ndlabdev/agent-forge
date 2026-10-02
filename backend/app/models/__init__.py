@@ -27,6 +27,7 @@ from app.models.review import Review
 from app.models.knowledge_base import KnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.kb_chunk import KBChunk
+from app.models.agent_example import AgentExample
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.usage_alert import UsageAlert
 from app.models.org_activity import OrgActivity
@@ -72,6 +73,7 @@ __all__ = [
     "KBDocument",
     "KBDocumentStatus",
     "KBChunk",
+    "AgentExample",
     "AgentKnowledgeBase",
     "UsageAlert",
     "OrgActivity",

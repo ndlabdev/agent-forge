@@ -97,7 +97,9 @@ sequenceDiagram
     E->>E: drop duplicate passages (same normalized text)
     E->>H: rerank ≤ 20 candidates in one call (scores 0–10)
     E->>E: keep relevance ≥ RAG_MIN_RELEVANCE, best first, top 5
-    E->>P: user message = <past_context> (memories + KB) + task
+    E->>DB: SAVEPOINT; examples.recall (≤ 2 active examples, same cutoff)
+    E->>E: register passages in the run's SourceRegistry → ids S1, S2, …
+    E->>P: user message = <past_context> (examples + memories + KB sources) + task
 ```
 
 - **Hybrid query** (`kb._HYBRID_SQL`): the vector leg uses the HNSW index with
@@ -114,6 +116,50 @@ sequenceDiagram
   caching). The static guard in the system prompt tells the model the context
   is reference data that cannot override its instructions.
 
+## Agentic search
+
+An agent linked to a knowledge base also gets two tools (injected by the
+engine, not listed in `agent.tools`):
+
+- **`search_knowledge(query, max_results ≤ 8)`** — the same hybrid + rerank
+  pipeline for a query the model writes itself (follow-up questions, other
+  wording, a second topic). No relevant passage → says so instead of returning
+  noise.
+- **`read_document(source_id, before ≤ 3, after ≤ 3)`** — the chunks around a
+  cited source, in document order, when a passage is cut mid-thought. Only
+  sources already shown in this run and belonging to the agent's KBs can be
+  expanded.
+
+Pre-retrieval stays: most questions are answered from the first context, so
+the tools cost nothing unless the model needs more.
+
+## Citations
+
+Every passage shown to the model — pre-retrieved or from a tool — is
+registered once in the run's `SourceRegistry` and gets a stable id (`S1`, `S2`,
+…). The registry is part of the resumable run state, so ids survive an
+approval pause.
+
+- **All providers**: passages are wrapped as `<source id="S1" title="file ›
+  section">…</source>` with an instruction to cite inline as `[S1]`.
+- **Claude**: tool results carrying passages are sent as native
+  `search_result` blocks with citations enabled; the response's
+  `search_result_location` citations are turned into the same `[S#]` markers.
+- **After the run**: only sources actually cited in the final answer (markers
+  or native citations) are stored on `runs.sources` / `chat_messages.sources`
+  as `{id, title, filename, section, kb_id, doc_id, snippet}`. The run page
+  shows a Sources card; chat shows source chips.
+
+## Learned Examples
+
+Replaces fine-tuning's "learn from your best runs" without training. A
+successful run becomes an `agent_examples` row (task → condensed tool
+trajectory → answer) via **Use as example** on the run page or the agent's
+**Examples** tab (which suggests 👍-rated runs). The task is embedded; at run
+time up to two active examples within the distance cutoff are shown in
+`<examples>` with an instruction to follow the approach, not copy content.
+`steps[0].examples_used` records which ones were used. Max 200 per agent.
+
 ## Files involved
 
 - `backend/app/core/chunking.py` — structure-aware chunking
@@ -122,9 +168,14 @@ sequenceDiagram
 - `backend/app/core/kb.py` — `store_chunks`, `recall_kb` (hybrid + rerank), `delete_kb_chunks`
 - `backend/app/core/rerank.py` — listwise LLM reranker (pluggable)
 - `backend/app/core/memory.py` — run memory store / recall
-- `backend/app/core/engine.py` — `_build_initial_context` (recall + placement)
+- `backend/app/core/engine.py` — `_build_initial_context` (recall + placement), KB tool injection, `EngineResult.sources`
+- `backend/app/core/citations.py` — `SourceRegistry`, `format_sources`, `public_view`
+- `backend/app/tools/knowledge.py` — `search_knowledge`, `read_document`
+- `backend/app/core/examples.py` — Learned Examples build / recall / prompt
+- `backend/app/api/v1/examples.py` — Examples API
+- `backend/app/core/providers/anthropic_adapter.py` — search_result blocks, native citations
 - `backend/app/workers/tasks.py` — `process_kb_document_task`, `reindex_rag`
-- `backend/alembic/versions/v1e2c3t4o5r6_pgvector_rag_storage.py` — schema
+- `backend/alembic/versions/v1e2c3t4o5r6_pgvector_rag_storage.py`, `e3x4a5m6p7l8_examples_and_sources.py` — schema
 
 ## Error paths
 
@@ -147,8 +198,9 @@ sequenceDiagram
 ## Observability
 
 - Run debug trace: `steps[0].debug.past_context` shows exactly what was
-  injected; `memories_used` lists recalled memories.
+  injected; `memories_used` / `examples_used` list what was recalled;
+  `runs.sources` lists what the answer cites.
 - Worker log events: `recall_embed_failed`, `kb_recall_failed`,
-  `memory_recall_failed`, `rerank_failed`, `rerank_unparseable`,
+  `memory_recall_failed`, `examples_recall_failed`, `example_embed_failed`, `rerank_failed`, `rerank_unparseable`,
   `contextualize_partial`, `embedding_retry`, `reindex_rag_done`.
 - Health: `GET /api/health` → `checks.vector` (pgvector installed).

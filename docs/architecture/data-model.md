@@ -10,7 +10,7 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | --- | --- |
 | Identity & Auth | `users`, `oauth_accounts`, `user_api_keys` |
 | Multi-tenant | `organizations`, `org_members`, `org_invitations`, `org_activities` |
-| Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets` |
+| Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_examples` (Learned Examples, pgvector embedding), `agent_schedules`, `agent_webhooks`, `agent_widgets` |
 | Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages`, `workflows`, `workflow_runs`, `ab_tests`, `ab_test_variants`, `ab_test_runs` |
 | Tools | `tools`, `custom_tools`, `mcp_servers`, `mcp_server_tools`, `secrets` |
 | Knowledge (RAG) | `knowledge_bases`, `kb_documents`, `kb_chunks` (text + pgvector embedding + generated full-text `search_tsv`) |
@@ -141,7 +141,7 @@ erDiagram
 Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a row of `<owner>` triggers ...".
 
 - **User deletion** (`users.id`):
-  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `ab_tests`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
+  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `ab_tests`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
   - **SET NULL**: `org_invitations.invited_by`.
 - **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `org_activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
 - **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `ab_tests`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.

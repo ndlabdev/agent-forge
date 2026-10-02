@@ -58,6 +58,8 @@ class ChatMessage(Base):
         String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True,
     )
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Knowledge sources the answer cites (copied from the run).
+    sources: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
     cost: Mapped[float] = mapped_column(DECIMAL(10, 6), default=0, server_default="0", nullable=False)
     error: Mapped[str | None] = mapped_column(String(500), nullable=True)

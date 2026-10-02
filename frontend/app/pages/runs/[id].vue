@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useRunQuery, useExportRun, useRerunMutation } from '~/queries/useRuns'
+import { useCreateExampleMutation } from '~/queries/useExamples'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -56,6 +57,31 @@ async function onRerun() {
     navigateTo(`/runs/${result.data.id}`)
   } catch (err: unknown) {
     toast.add({ title: 'Re-run failed', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+// Learned Examples: a successful run can become a few-shot example the agent
+// follows on similar tasks.
+const createExample = useCreateExampleMutation()
+const savedAsExample = ref(false)
+
+async function onUseAsExample() {
+  if (!run.value) return
+  try {
+    await createExample.mutateAsync({ agentId: run.value.agent_id, runId })
+    savedAsExample.value = true
+    toast.add({
+      title: 'Saved as example',
+      description: 'The agent will follow this approach on similar tasks.',
+      color: 'success'
+    })
+  } catch (err: unknown) {
+    if (getErrorCode(err) === 'EXAMPLE_EXISTS') {
+      savedAsExample.value = true
+      toast.add({ title: 'Already an example', color: 'info' })
+      return
+    }
+    toast.add({ title: 'Could not save example', description: getErrorMessage(err), color: 'error' })
   }
 }
 
@@ -152,6 +178,23 @@ const exportItems = [
             :current-rating="run.rating ?? null"
             :agent-id="run.agent_id"
           />
+          <UTooltip
+            v-if="run.status === 'success'"
+            text="The agent follows this run's approach on similar tasks"
+          >
+            <UButton
+              :icon="savedAsExample ? 'i-lucide-check' : 'i-lucide-graduation-cap'"
+              size="xs"
+              variant="soft"
+              :color="savedAsExample ? 'success' : 'neutral'"
+              class="ml-2"
+              :loading="createExample.isPending.value"
+              :disabled="savedAsExample"
+              @click="onUseAsExample"
+            >
+              {{ savedAsExample ? 'Saved as example' : 'Use as example' }}
+            </UButton>
+          </UTooltip>
         </div>
 
         <RunPendingApproval
@@ -187,6 +230,11 @@ const exportItems = [
         <RunResultCard
           v-if="run.result"
           :result="run.result"
+        />
+
+        <RunSourcesCard
+          v-if="run.sources?.length"
+          :sources="run.sources"
         />
 
         <RunErrorCard

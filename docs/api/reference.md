@@ -298,12 +298,24 @@ returns `429`. Selected values (defined in
 | DELETE | `/{agent_id}/schedules/{schedule_id}` | user `schedules:write` | Delete schedule |
 | PATCH  | `/{agent_id}/schedules/{schedule_id}/toggle` | user `schedules:write` | Pause or resume |
 
+### examples (`/api/v1/agents`)
+
+Learned Examples — successful runs the agent follows on similar tasks.
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| GET    | `/{agent_id}/examples` | user | List examples (`is_indexed` false until embedded) |
+| GET    | `/{agent_id}/examples/suggestions` | user | 👍-rated successful runs not yet used (max 20) |
+| POST   | `/{agent_id}/examples` | user | `{run_id}` → 201; 404 `RUN_NOT_FOUND`, 400 `RUN_NOT_SUCCESSFUL` / `EXAMPLE_LIMIT`, 409 `EXAMPLE_EXISTS` |
+| PATCH  | `/{agent_id}/examples/{example_id}` | user | `{is_active}` |
+| DELETE | `/{agent_id}/examples/{example_id}` | user | 204 |
+
 ### memories (`/api/v1/agents`)
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
 | GET    | `/{agent_id}/memories` | user | List agent memory entries (cursor) |
-| DELETE | `/{agent_id}/memories/{memory_id}` | user | Delete one memory (also from ChromaDB) |
+| DELETE | `/{agent_id}/memories/{memory_id}` | user | Delete one memory |
 | DELETE | `/{agent_id}/memories` | user | Drop all memory for the agent |
 
 ### tools (`/api/v1/tools`)

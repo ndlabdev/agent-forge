@@ -46,6 +46,17 @@ export interface RunAttachment {
   source: 'upload' | 'tool'
 }
 
+/** A knowledge-base passage the answer cites with an inline [S#] marker. */
+export interface KnowledgeSource {
+  id: string
+  title: string
+  filename: string | null
+  section: string | null
+  kb_id: string | null
+  doc_id: string | null
+  snippet: string
+}
+
 export interface RunOut {
   id: string
   agent_id: string
@@ -62,6 +73,7 @@ export interface RunOut {
   duration_ms: number | null
   attachments: RunAttachment[] | null
   rating: number | null
+  sources?: KnowledgeSource[] | null
   workflow_run_id: string | null
   is_tree_node?: boolean
   created_at: string

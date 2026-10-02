@@ -12,7 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import embeddings, kb, llm_router, memory, transcription
+from app.core import embeddings, examples, kb, llm_router, memory, transcription
+from app.core.citations import SourceRegistry, format_sources, public_view
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
 from app.core.run_state import (
@@ -57,6 +58,8 @@ class EngineResult:
     total_cost: float
     model_used: str
     attachments: list[dict[str, Any]] = field(default_factory=list)
+    # Knowledge sources the final answer cites (public view, citation order).
+    sources: list[dict[str, Any]] = field(default_factory=list)
 
 # ── Token optimization constants ─────────────────────────────
 _CHARS_PER_TOKEN = 4  # conservative estimate for token counting
@@ -404,6 +407,31 @@ class AgentEngine:
             delegate.description = delegate_info["description"]
             tools.append(delegate)
 
+        # Knowledge bases: agentic search tools + one citation registry per run
+        # (part of the resumable state, so source ids survive an approval pause).
+        if resuming:
+            kb_ids: list[str] = list(resume_state.get("kb_ids") or [])
+            registry = SourceRegistry.from_state(resume_state.get("sources"))
+        else:
+            kb_ids = [
+                row[0] for row in (
+                    await db.execute(
+                        select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
+                    )
+                ).all()
+            ]
+            registry = SourceRegistry()
+        if kb_ids:
+            from app.tools.knowledge import ReadDocumentTool, SearchKnowledgeTool
+            existing_names = {t.name for t in tools}
+            for tool_cls in (SearchKnowledgeTool, ReadDocumentTool):
+                if tool_cls.name in existing_names:
+                    continue
+                kb_tool = tool_cls()
+                kb_tool.set_run_context(run.id, run.user_id)
+                kb_tool.set_knowledge_context(kb_ids, registry)
+                tools.append(kb_tool)
+
         tool_map = {t.name: t for t in tools}
 
         async def _emit(event: str, data: dict) -> None:
@@ -414,6 +442,7 @@ class AgentEngine:
                     logger.warning("Streaming emit failed (non-blocking): %s", exc)
 
         memories: list = []
+        examples_used: list = []
         if resuming:
             effective_system: str = resume_state["effective_system"]
             past_context: str = resume_state.get("past_context") or ""
@@ -424,14 +453,15 @@ class AgentEngine:
             total_cost = float(resume_state["total_cost"])
             tool_call_count = int(resume_state["tool_call_count"])
             last_text: str = resume_state.get("last_text") or ""
+            last_citations: list[str] = list(resume_state.get("last_citations") or [])
             logger.info(
                 "engine_resume agent=%s run=%s model=%s decision=%s",
                 agent.id, run.id, model, approval_decision,
             )
         else:
-            effective_system, past_context, memories, messages = await self._build_initial_context(
+            effective_system, past_context, memories, examples_used, messages = await self._build_initial_context(
                 agent=agent, run=run, db=db, user_tier=user_tier, history=history,
-                model=model, tool_count=len(tools),
+                model=model, tool_count=len(tools), kb_ids=kb_ids, registry=registry,
             )
             steps = []
             generated_attachments = []
@@ -439,6 +469,7 @@ class AgentEngine:
             total_cost = 0.0
             tool_call_count = 0
             last_text = ""
+            last_citations = []
         effective_max_steps = min(agent.max_steps, MAX_STEPS)
         effective_max_budget = float(agent.max_budget)
 
@@ -468,6 +499,9 @@ class AgentEngine:
                 "model": model,
                 "tool_names": snapshot_tool_names,
                 "delegate": delegate_info,
+                "kb_ids": kb_ids,
+                "sources": registry.to_state(),
+                "last_citations": last_citations,
                 "effective_system": effective_system,
                 "past_context": past_context,
                 "messages": dump_messages(messages),
@@ -584,25 +618,34 @@ class AgentEngine:
                     tool_record["full_result"] = result_content
                 step_record["tool_calls"].append(tool_record)
 
-                results.append({
+                result_entry: dict[str, Any] = {
                     "id": tc.id,
                     "result": result_content,
                     "is_error": is_error,
-                })
+                }
+                # Retrieved passages travel with the result so adapters that
+                # support it (Claude search_result blocks) get native citations.
+                search_results = result.metadata.get("search_results") if run_it and not is_error else None
+                if search_results:
+                    result_entry["search_results"] = search_results
+                results.append(result_entry)
 
         def _finish_tool_step(
             step_record: dict[str, Any], results: list[dict[str, Any]], assistant_message: dict,
         ) -> None:
             steps.append(step_record)
-            # Feed results back to LLM — truncate large results for context efficiency
+            # Feed results back to LLM — truncate large results for context
+            # efficiency. Knowledge results are already bounded (≤ 8 passages)
+            # and truncating them would cut sources mid-passage.
             truncated_results = [
-                {**r, "result": _truncate_tool_result_in_history(r["result"])} for r in results
+                r if r.get("search_results") else {**r, "result": _truncate_tool_result_in_history(r["result"])}
+                for r in results
             ]
             messages.append(assistant_message)
             messages.extend(adapter.format_tool_results(truncated_results))
 
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
-            nonlocal total_tokens, total_cost, tool_call_count, messages, last_text
+            nonlocal total_tokens, total_cost, tool_call_count, messages, last_text, last_citations
 
             start_step = 1
             if resuming:
@@ -680,6 +723,7 @@ class AgentEngine:
 
                 if response.text:
                     last_text = response.text
+                    last_citations = list(response.citations)
 
                 step_record: dict[str, Any] = {
                     "step": step_num,
@@ -728,11 +772,15 @@ class AgentEngine:
                         "raw_response_text": (response.text or "")[:5000],
                     }
 
-                # Attach memories used to the first step
+                # Attach memories / learned examples used to the first step
                 if step_num == 1 and memories:
                     step_record["memories_used"] = [
                         {"content": m.content, "distance": round(m.distance, 4)}
                         for m in memories
+                    ]
+                if step_num == 1 and examples_used:
+                    step_record["examples_used"] = [
+                        {"id": ex.id, "task": ex.task[:200]} for ex in examples_used
                     ]
 
                 # Claude 5.x safety classifiers can decline a request (HTTP 200,
@@ -900,6 +948,7 @@ class AgentEngine:
             total_cost=cost,
             model_used=model,
             attachments=generated_attachments,
+            sources=[public_view(src) for src in registry.cited(result_text, last_citations)],
         )
 
     async def _build_initial_context(
@@ -912,10 +961,12 @@ class AgentEngine:
         history: list[dict] | None,
         model: str,
         tool_count: int,
-    ) -> tuple[str, str, list, list[dict]]:
+        kb_ids: list[str],
+        registry: SourceRegistry,
+    ) -> tuple[str, str, list, list, list[dict]]:
         """Build the system prompt and opening conversation for a new run.
 
-        Returns (effective_system, past_context, memories, messages).
+        Returns (effective_system, past_context, memories, examples_used, messages).
         """
         # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
         if has_image_attachments(run.attachments):
@@ -927,11 +978,6 @@ class AgentEngine:
                 )
         logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, tool_count)
 
-        kb_result = await db.execute(
-            select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
-        )
-        kb_ids = [row[0] for row in kb_result.all()]
-
         # Memory and KB recall are best-effort context enrichment — if the
         # embedding provider or a query fails, the run proceeds without it.
         # See PRODUCTION_AUDIT REL-1. The task is embedded once and shared;
@@ -939,6 +985,7 @@ class AgentEngine:
         # engine's transaction.
         memories: list = []
         kb_chunks: list = []
+        examples_used: list = []
         try:
             query_vector = await embeddings.embed_query(run.task)
         except Exception as exc:
@@ -950,6 +997,11 @@ class AgentEngine:
                     memories = await memory.recall(db, agent.id, query_vector)
             except Exception as exc:
                 logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
+            try:
+                async with db.begin_nested():
+                    examples_used = await examples.recall(db, agent.id, query_vector)
+            except Exception as exc:
+                logger.warning("examples_recall_failed run=%s err=%s", run.id, type(exc).__name__)
             if kb_ids:
                 try:
                     async with db.begin_nested():
@@ -958,7 +1010,8 @@ class AgentEngine:
                     logger.warning("kb_recall_failed run=%s err=%s", run.id, type(exc).__name__)
 
         memory_context = memory.format_for_prompt(memories)
-        kb_context = kb.format_kb_for_prompt(kb_chunks) if kb_chunks else ""
+        # Pre-retrieved passages get citation ids from the run's registry.
+        kb_context = format_sources([registry.add_chunk(c) for c in kb_chunks])
 
         # Resolve the base system prompt: prompt-library template if linked,
         # otherwise the agent's inline `system_prompt`. Render errors are
@@ -1003,6 +1056,9 @@ class AgentEngine:
         # The guard instruction is static and stays in the system prompt, so
         # the context still cannot override the agent's instructions.
         context_parts = []
+        examples_context = examples.format_for_prompt(examples_used)
+        if examples_context:
+            context_parts.append(examples_context)
         if memory_context:
             context_parts.append(memory_context)
         if kb_context:
@@ -1033,7 +1089,7 @@ class AgentEngine:
             messages: list[dict] = [*history, {"role": "user", "content": user_content}]
         else:
             messages = [{"role": "user", "content": user_content}]
-        return effective_system, past_context, memories, messages
+        return effective_system, past_context, memories, examples_used, messages
 
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
