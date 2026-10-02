@@ -19,6 +19,13 @@ services:
       redis-broker:
         condition: service_healthy
 
+  beat:
+    # Mount the source like backend/worker so the beat schedule (celery_app.py)
+    # tracks the working tree; otherwise beat keeps the schedule baked into
+    # its last image build. Restart beat after editing the schedule.
+    volumes:
+      - ./backend:/app
+
   postgres:
     # Expose port for local DB tools (TablePlus, DBeaver, ...)
     ports:
