@@ -800,17 +800,26 @@ class AgentEngine:
                     timeout_seconds=timeout,
                 )
                 approval_db.add(approval)
-                approval_db.add(Notification(
+                notification = Notification(
                     user_id=run.user_id,
                     agent_id=agent.id,
                     run_id=run.id,
                     event="approval_needed",
                     title=f"Approval needed: {tool_name}",
                     body=f"Agent '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.",
-                ))
+                )
+                approval_db.add(notification)
                 await approval_db.commit()
                 await approval_db.refresh(approval)
                 approval_id = approval.id
+
+                # Bell + Web Push (lazy import: workers.tasks imports this module).
+                from app.workers.tasks import _notify_approval_needed
+                await _notify_approval_needed(
+                    approval_db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
+                    approval_id=approval_id, tool_name=tool_name,
+                    notification_id=notification.id,
+                )
 
             await emit_fn("approval_needed", {
                 "approval_id": approval_id,

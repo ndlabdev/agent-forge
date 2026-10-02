@@ -36,7 +36,7 @@ from app.schemas.prompt_template import (
     PromptVersionSummary,
 )
 from app.schemas.widget import WidgetOut, WidgetPublicConfig
-from app.schemas.approval import ApprovalRequestOut
+from app.schemas.approval import ApprovalDetailOut, ApprovalRequestOut
 from app.schemas.batch_run import BatchRunOut, BatchRunDetailOut, BatchRunEstimate
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
 from app.schemas.notification import NotificationOut
@@ -278,6 +278,10 @@ class ApprovalRequestResponse(SuccessResponse):
 
 class ApprovalRequestListResponse(SuccessResponse):
     data: list[ApprovalRequestOut]
+
+
+class ApprovalDetailResponse(SuccessResponse):
+    data: ApprovalDetailOut
 
 
 # ── Billing ────────────────────────────────────────────────────

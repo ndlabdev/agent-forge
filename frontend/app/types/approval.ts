@@ -14,6 +14,14 @@ export interface ApprovalRequest {
   created_at: string
 }
 
+/** One approval with the context needed to decide it (GET /approvals/:id). */
+export interface ApprovalDetail extends ApprovalRequest {
+  agent_name: string | null
+  run_task: string | null
+  run_status: string | null
+  expires_at: string
+}
+
 export interface ApprovalConfig {
   enabled: boolean
   tools: string[]

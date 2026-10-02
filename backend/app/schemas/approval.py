@@ -34,3 +34,12 @@ class ApprovalRequestOut(BaseModel):
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ApprovalDetailOut(ApprovalRequestOut):
+    """One approval with the context needed to decide it (mobile review page)."""
+
+    agent_name: str | None = None
+    run_task: str | None = None
+    run_status: str | None = None
+    expires_at: datetime

@@ -360,7 +360,7 @@ async def _execute_inner(
 
         except EngineSuspended as exc:
             suspended = exc
-            _suspend_run(db, run, agent, exc, byok=bool(user_api_key))
+            approval_notification = _suspend_run(db, run, agent, exc, byok=bool(user_api_key))
 
         except TimeoutError:
             run.status = RunStatus.TIMEOUT
@@ -401,6 +401,11 @@ async def _execute_inner(
             })
             logger.info(
                 "run_suspended run=%s approval=%s tool=%s", run.id, ap["id"], ap["tool_name"],
+            )
+            await _notify_approval_needed(
+                db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
+                approval_id=ap["id"], tool_name=ap["tool_name"],
+                notification_id=approval_notification.id,
             )
             return
 
@@ -616,7 +621,7 @@ async def _prepare_resumed_run(
 
 def _suspend_run(
     db: AsyncSession, run: Run, agent: Agent, exc: EngineSuspended, *, byok: bool,
-) -> None:
+) -> Notification:
     """Stage the pause: snapshot, partial progress and the approval request.
     The caller commits — all of it lands in one transaction."""
     state = exc.state
@@ -639,14 +644,16 @@ def _suspend_run(
         tool_input=ap["tool_input"],
         timeout_seconds=ap["timeout_seconds"],
     ))
-    db.add(Notification(
+    notification = Notification(
         user_id=run.user_id,
         agent_id=agent.id,
         run_id=run.id,
         event="approval_needed",
         title=f"Approval needed: {ap['tool_name']}",
         body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
-    ))
+    )
+    db.add(notification)
+    return notification
 
 
 async def _prepare_new_run(
@@ -1095,9 +1102,18 @@ async def _send_run_notification(
 
 
 async def _send_web_push(
-    db: AsyncSession, user_id: str, title: str, body: str, run_id: str
+    db: AsyncSession, user_id: str, title: str, body: str, run_id: str,
+    *,
+    url: str | None = None,
+    tag: str | None = None,
+    require_interaction: bool = False,
 ) -> None:
     """Deliver a Web Push message to all of a user's registered browsers.
+
+    url: page opened when the notification is tapped (default: the run).
+    tag: notifications with the same tag replace each other (default: run id).
+    require_interaction: keep the notification on screen until the user acts
+        (used for approvals, which block the run).
 
     No-op when VAPID isn't configured or the user has no subscriptions. Dead
     subscriptions (HTTP 404/410 from the push service) are pruned. Never raises
@@ -1119,7 +1135,9 @@ async def _send_web_push(
         "title": title[:200],
         "body": body[:300],
         "run_id": run_id,
-        "url": f"/runs/{run_id}",
+        "url": url or f"/runs/{run_id}",
+        "tag": tag or run_id,
+        "require_interaction": require_interaction,
     })
 
     from pywebpush import webpush, WebPushException
@@ -1154,6 +1172,50 @@ async def _send_web_push(
             delete(PushSubscription).where(PushSubscription.id.in_(dead_ids))
         )
         await db.commit()
+
+
+async def _notify_approval_needed(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    agent_name: str,
+    run_id: str,
+    approval_id: str,
+    tool_name: str,
+    notification_id: str | None,
+) -> None:
+    """Real-time bell update + Web Push for a new approval request.
+
+    The in-app Notification row is created by the caller in its own
+    transaction. Push goes to every browser the user registered, regardless of
+    per-agent push settings (those cover run-finished events): an approval
+    blocks the run until this user acts. Best-effort — never raises.
+    """
+    title = f"Approval needed: {tool_name}"
+    body = f"Agent '{agent_name}' wants to call '{tool_name}'. Review and approve or reject."
+    try:
+        if notification_id:
+            conn = await _get_redis()
+            await _publish(conn, f"user:{user_id}", "notification", {
+                "id": notification_id,
+                "title": title,
+                "body": body,
+                "event": "approval_needed",
+                "run_id": run_id,
+                "is_read": False,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+    except Exception:
+        logger.warning("approval_notification_publish_failed run=%s", run_id, exc_info=True)
+    try:
+        await _send_web_push(
+            db, user_id, title, body, run_id,
+            url=f"/approvals/{approval_id}",
+            tag=f"approval-{approval_id}",
+            require_interaction=True,
+        )
+    except Exception:
+        logger.warning("approval_push_failed run=%s", run_id, exc_info=True)
 
 
 # ── Webhook callbacks ─────────────────────────────────────────

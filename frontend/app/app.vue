@@ -7,7 +7,11 @@ useHead({
     titleChunk ? `${titleChunk} · AgentForge` : 'AgentForge — AI agent platform',
   htmlAttrs: { lang: 'en' },
   link: [
-    { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' }
+    { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
+    // Installable app (Add to Home Screen). iOS only delivers Web Push to an
+    // installed PWA, so this is what makes approval notifications work on iPhone.
+    { rel: 'manifest', href: '/manifest.webmanifest' },
+    { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' }
   ],
   meta: [
     { charset: 'utf-8' },
@@ -17,6 +21,9 @@ useHead({
       content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, workflows, and a marketplace of templates.'
     },
     { name: 'theme-color', content: '#0f172a' },
+    { name: 'mobile-web-app-capable', content: 'yes' },
+    { name: 'apple-mobile-web-app-capable', content: 'yes' },
+    { name: 'apple-mobile-web-app-title', content: 'AgentForge' },
     // Open Graph
     { property: 'og:type', content: 'website' },
     { property: 'og:site_name', content: 'AgentForge' },
