@@ -122,15 +122,19 @@ _register_handler()
 # Deprecated IDs are kept for safety: an older agent row pointing at one of
 # them won't blow up with "Unknown model" before the runtime remap kicks in.
 _FALLBACK_PROVIDER: dict[str, str] = {
-    "gemini-2.5-flash": "google",
-    "gemini-2.5-pro": "google",
+    "gemini-3.5-flash-lite": "google",
+    "gemini-3.8-flash": "google",
     "claude-haiku-4-5-20251001": "anthropic",
-    "claude-sonnet-4-6": "anthropic",
-    "claude-opus-4-8": "anthropic",
+    "claude-sonnet-5-5": "anthropic",
+    "claude-opus-5-5": "anthropic",
     "gpt-5.4-nano": "openai",
     "gpt-5.4-mini": "openai",
     "gpt-5.1": "openai",
     # Deprecated — left in for graceful fallback only.
+    "gemini-2.5-flash": "google",
+    "gemini-2.5-pro": "google",
+    "claude-sonnet-4-6": "anthropic",
+    "claude-opus-4-8": "anthropic",
     "claude-opus-4-7": "anthropic",
     "claude-opus-4-6": "anthropic",
     "gpt-4.1-nano": "openai",
@@ -138,7 +142,7 @@ _FALLBACK_PROVIDER: dict[str, str] = {
     "o4-mini": "openai",
 }
 
-_DEFAULT_FREE_MODEL = "gemini-2.5-flash"
+_DEFAULT_FREE_MODEL = "gemini-3.5-flash-lite"
 
 
 # ── Concurrent run limits per tier ───────────────────────────

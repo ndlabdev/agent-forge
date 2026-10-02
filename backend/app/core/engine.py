@@ -604,6 +604,15 @@ class AgentEngine:
                         for m in memories
                     ]
 
+                # Claude 5.x safety classifiers can decline a request (HTTP 200,
+                # empty or partial content). Fail the run so credits are
+                # refunded instead of storing an empty answer as a success.
+                # The message contains "safety" → user-friendly text via
+                # providers.errors.sanitize_error.
+                if response.stop_reason == "refusal":
+                    steps.append(step_record)
+                    raise RuntimeError("Model declined the request under its safety policy (stop_reason=refusal)")
+
                 # ── Tool use ──────────────────────────────────────────────
                 if response.stop_reason == "tool_use":
                     tool_call_count += len(response.tool_calls)

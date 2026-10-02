@@ -23,7 +23,7 @@ class ToolCall:
 class LLMResponse:
     text: str
     tool_calls: list[ToolCall] = field(default_factory=list)
-    stop_reason: str = "end_turn"  # "end_turn" | "tool_use" | "max_tokens"
+    stop_reason: str = "end_turn"  # "end_turn" | "tool_use" | "max_tokens" | "refusal"
     # Total prompt tokens INCLUDING any served from / written to the prompt
     # cache — normalized across providers (Anthropic reports cache tokens
     # separately; OpenAI/Gemini already include them). The cache counts below

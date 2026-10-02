@@ -181,14 +181,12 @@ class AnthropicAdapter(ProviderAdapter):
             if b.type == "tool_use"
         ]
 
-        # Map stop reason
-        stop_reason = response.stop_reason
-        if stop_reason == "end_turn":
+        # Map stop reason to the unified set; "refusal" (Claude 5.x safety
+        # classifiers) is kept so the engine can fail the run instead of
+        # returning an empty answer as a success.
+        stop_reason = response.stop_reason or "end_turn"
+        if stop_reason not in ("end_turn", "tool_use", "max_tokens", "refusal"):
             stop_reason = "end_turn"
-        elif stop_reason == "tool_use":
-            stop_reason = "tool_use"
-        elif stop_reason == "max_tokens":
-            stop_reason = "max_tokens"
 
         input_tokens, output_tokens, cache_read, cache_write = _usage_tokens(response.usage)
         return LLMResponse(
@@ -243,7 +241,7 @@ class AnthropicAdapter(ProviderAdapter):
             if b.type == "tool_use"
         ]
         stop_reason = response.stop_reason or "end_turn"
-        if stop_reason not in ("end_turn", "tool_use", "max_tokens"):
+        if stop_reason not in ("end_turn", "tool_use", "max_tokens", "refusal"):
             stop_reason = "end_turn"
 
         input_tokens, output_tokens, cache_read, cache_write = _usage_tokens(response.usage)
