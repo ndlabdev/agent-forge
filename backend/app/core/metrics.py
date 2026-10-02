@@ -6,6 +6,7 @@ Exposes:
 - Active WebSocket connections gauge
 - Celery task latency histogram
 - LLM request latency histogram (by provider)
+- LLM prompt tokens counter (total / cache read / cache write)
 """
 
 from __future__ import annotations
@@ -58,6 +59,14 @@ llm_requests_total = Counter(
     "llm_requests_total",
     "Total LLM API calls",
     ["provider", "model", "status"],
+)
+
+# kind: "input" (total prompt tokens), "cache_read", "cache_write".
+# Cache hit rate = cache_read / input.
+llm_prompt_tokens_total = Counter(
+    "llm_prompt_tokens_total",
+    "LLM prompt tokens, split by prompt-cache usage",
+    ["provider", "model", "kind"],
 )
 
 # ── Endpoint ──────────────────────────────────────────────────────────────────

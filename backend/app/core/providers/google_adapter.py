@@ -57,6 +57,26 @@ _STOP_REASON_MAP = {
 }
 
 
+def _append_streamed_part(parts: list[types.Part], part: types.Part) -> None:
+    """Collect a streamed part, merging consecutive plain-text fragments.
+
+    Text arrives split across many chunks; merging plain fragments keeps the
+    replayed history compact. Any part carrying something besides plain text
+    (a function call, a thought flag, a thought_signature) is kept verbatim.
+    """
+    payload = part.model_dump(exclude_none=True)
+    if not payload or payload == {"text": ""}:
+        return  # empty keep-alive fragment — nothing to replay
+    is_plain_text = bool(part.text) and not part.thought and not part.thought_signature and not part.function_call
+    if is_plain_text and parts:
+        prev = parts[-1]
+        prev_plain = bool(prev.text) and not prev.thought and not prev.thought_signature and not prev.function_call
+        if prev_plain:
+            parts[-1] = types.Part(text=prev.text + part.text)
+            return
+    parts.append(part)
+
+
 class GoogleAdapter(ProviderAdapter):
     async def call(
         self,
@@ -140,12 +160,15 @@ class GoogleAdapter(ProviderAdapter):
             reason_str = raw_reason.split(".")[-1] if "." in raw_reason else raw_reason
             stop_reason = _STOP_REASON_MAP.get(reason_str, "end_turn")
 
-        # Extract usage
+        # Extract usage. `prompt_token_count` already includes implicit-cache
+        # hits; `cached_content_token_count` is that cached subset.
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
         if response.usage_metadata:
             input_tokens = response.usage_metadata.prompt_token_count or 0
             output_tokens = response.usage_metadata.candidates_token_count or 0
+            cache_read_tokens = response.usage_metadata.cached_content_token_count or 0
 
         return LLMResponse(
             text=text,
@@ -153,6 +176,7 @@ class GoogleAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
             raw_response=response,
         )
 
@@ -190,8 +214,14 @@ class GoogleAdapter(ProviderAdapter):
 
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
+        # The model's parts exactly as streamed. Gemini 3 models attach a
+        # thought_signature to function-call (and some text) parts and reject
+        # the next turn if it is missing, so the assistant message must be
+        # built from these originals — never re-created from name/args.
+        model_parts: list[types.Part] = []
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
 
         await circuit_breaker._before(cb_key)
         try:
@@ -208,6 +238,7 @@ class GoogleAdapter(ProviderAdapter):
                 if chunk.usage_metadata:
                     input_tokens = chunk.usage_metadata.prompt_token_count or 0
                     output_tokens = chunk.usage_metadata.candidates_token_count or 0
+                    cache_read_tokens = chunk.usage_metadata.cached_content_token_count or 0
 
                 if not chunk.candidates:
                     continue
@@ -217,6 +248,7 @@ class GoogleAdapter(ProviderAdapter):
                     continue
 
                 for part in candidate.content.parts:
+                    _append_streamed_part(model_parts, part)
                     if part.text:
                         text_parts.append(part.text)
                         yield StreamEvent(type="text_delta", text=part.text)
@@ -242,7 +274,12 @@ class GoogleAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
-            raw_response=None,
+            cache_read_tokens=cache_read_tokens,
+            # Same shape as the non-streaming response so format_assistant_message
+            # replays the original parts (with their thought signatures).
+            raw_response=types.GenerateContentResponse(
+                candidates=[types.Candidate(content=types.Content(role="model", parts=model_parts))],
+            ) if model_parts else None,
         )
         if response_holder is not None:
             response_holder.append(llm_response)

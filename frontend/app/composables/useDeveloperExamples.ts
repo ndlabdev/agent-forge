@@ -196,7 +196,7 @@ const RUN_ENDPOINTS: EndpointDef[] = [
     "steps": [
       {
         "step": 1,
-        "model": "claude-sonnet-4-6",
+        "model": "claude-sonnet-5-5",
         "debug": {
           "system_prompt": "...",
           "messages_count": 1,
@@ -345,7 +345,7 @@ const BATCH_ENDPOINTS: EndpointDef[] = [
     scope: 'runs:create',
     description: 'Estimate credit cost before starting a batch.',
     requestBody: `{ "tasks": ["...", "..."] }`,
-    responseBody: `{ "status": "success", "data": { "credits_required": 12, "model": "gemini-2.5-flash" } }`
+    responseBody: `{ "status": "success", "data": { "credits_required": 12, "model": "gemini-3.5-flash-lite" } }`
   },
   {
     method: 'GET',

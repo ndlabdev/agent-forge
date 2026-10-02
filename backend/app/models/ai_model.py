@@ -31,6 +31,10 @@ class AIModel(Base):
     # Pricing ($ per 1M tokens)
     input_price: Mapped[float] = mapped_column(DECIMAL(10, 4), nullable=False, default=0)
     output_price: Mapped[float] = mapped_column(DECIMAL(10, 4), nullable=False, default=0)
+    # Prompt-cache pricing ($ per 1M tokens). NULL → derived from input_price
+    # using the provider's default multiplier (llm_router._DEFAULT_CACHE_MULTIPLIERS).
+    cache_read_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
+    cache_write_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
 
     # Credits
     credit_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=1)

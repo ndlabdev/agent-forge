@@ -141,6 +141,17 @@ function toolLabel(name: string): string {
             {{ step.output_tokens.toLocaleString() }} out
           </span>
           <span
+            v-if="step.cache_read_tokens"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-50 dark:bg-cyan-950/30 text-[11px] font-medium text-cyan-600 dark:text-cyan-400"
+            title="Input tokens served from the prompt cache"
+          >
+            <UIcon
+              name="i-lucide-database-zap"
+              class="w-2.5 h-2.5"
+            />
+            {{ step.cache_read_tokens.toLocaleString() }} cached
+          </span>
+          <span
             v-if="step.latency_ms"
             class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/30 text-[11px] font-medium text-amber-600 dark:text-amber-400"
           >
@@ -215,6 +226,16 @@ function toolLabel(name: string): string {
               System Prompt
             </p>
             <pre class="text-xs bg-white dark:bg-gray-900 rounded-md p-2 overflow-x-auto max-h-32 whitespace-pre-wrap break-all">{{ step.debug.system_prompt }}</pre>
+          </div>
+
+          <div
+            v-if="step.debug.past_context"
+            class="space-y-1"
+          >
+            <p class="text-[10px] font-medium text-muted uppercase tracking-wider">
+              Past Context (memory + knowledge base)
+            </p>
+            <pre class="text-xs bg-white dark:bg-gray-900 rounded-md p-2 overflow-x-auto max-h-32 whitespace-pre-wrap break-all">{{ step.debug.past_context }}</pre>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">

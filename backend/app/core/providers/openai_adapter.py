@@ -62,6 +62,16 @@ _STOP_REASON_MAP = {
 }
 
 
+def _cached_prompt_tokens(usage) -> int:
+    """Prompt tokens served from OpenAI's automatic prompt cache.
+
+    Already included in `prompt_tokens` — returned separately only so the
+    cached portion can be billed at the discounted rate.
+    """
+    details = getattr(usage, "prompt_tokens_details", None)
+    return (getattr(details, "cached_tokens", None) or 0) if details else 0
+
+
 def _convert_content_for_openai(content):
     """Convert Anthropic-style content (str or list of blocks) to OpenAI format."""
     if not isinstance(content, list):
@@ -167,6 +177,7 @@ class OpenAIAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=response.usage.prompt_tokens if response.usage else 0,
             output_tokens=response.usage.completion_tokens if response.usage else 0,
+            cache_read_tokens=_cached_prompt_tokens(response.usage) if response.usage else 0,
             raw_response=response,
         )
 
@@ -216,12 +227,14 @@ class OpenAIAdapter(ProviderAdapter):
         finish_reason = None
         input_tokens = 0
         output_tokens = 0
+        cache_read_tokens = 0
 
         try:
             async for chunk in stream:
                 if chunk.usage:
                     input_tokens = chunk.usage.prompt_tokens or 0
                     output_tokens = chunk.usage.completion_tokens or 0
+                    cache_read_tokens = _cached_prompt_tokens(chunk.usage)
 
                 if not chunk.choices:
                     continue
@@ -274,6 +287,7 @@ class OpenAIAdapter(ProviderAdapter):
             stop_reason=stop_reason,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
             raw_response=None,
         )
         if response_holder is not None:

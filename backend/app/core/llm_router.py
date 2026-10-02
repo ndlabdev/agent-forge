@@ -25,6 +25,10 @@ class _ModelInfo:
     is_free_tier: bool
     max_output_tokens: int
     supports_vision: bool = True
+    # $ per 1M cached tokens. None → derive from input_price via the
+    # provider's default multiplier (see _DEFAULT_CACHE_MULTIPLIERS).
+    cache_read_price: float | None = None
+    cache_write_price: float | None = None
 
 
 @dataclass
@@ -54,6 +58,8 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             AIModel.is_free_tier,
             AIModel.max_output_tokens,
             AIModel.supports_vision,
+            AIModel.cache_read_price,
+            AIModel.cache_write_price,
         ).where(AIModel.is_active.is_(True))
     )
     rows = result.all()
@@ -69,6 +75,8 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             is_free_tier=row.is_free_tier,
             max_output_tokens=int(row.max_output_tokens),
             supports_vision=bool(row.supports_vision),
+            cache_read_price=float(row.cache_read_price) if row.cache_read_price is not None else None,
+            cache_write_price=float(row.cache_write_price) if row.cache_write_price is not None else None,
         )
 
     _cache.models = models
@@ -114,15 +122,19 @@ _register_handler()
 # Deprecated IDs are kept for safety: an older agent row pointing at one of
 # them won't blow up with "Unknown model" before the runtime remap kicks in.
 _FALLBACK_PROVIDER: dict[str, str] = {
-    "gemini-2.5-flash": "google",
-    "gemini-2.5-pro": "google",
+    "gemini-3.5-flash-lite": "google",
+    "gemini-3.8-flash": "google",
     "claude-haiku-4-5-20251001": "anthropic",
-    "claude-sonnet-4-6": "anthropic",
-    "claude-opus-4-8": "anthropic",
+    "claude-sonnet-5-5": "anthropic",
+    "claude-opus-5-5": "anthropic",
     "gpt-5.4-nano": "openai",
     "gpt-5.4-mini": "openai",
     "gpt-5.1": "openai",
     # Deprecated — left in for graceful fallback only.
+    "gemini-2.5-flash": "google",
+    "gemini-2.5-pro": "google",
+    "claude-sonnet-4-6": "anthropic",
+    "claude-opus-4-8": "anthropic",
     "claude-opus-4-7": "anthropic",
     "claude-opus-4-6": "anthropic",
     "gpt-4.1-nano": "openai",
@@ -130,7 +142,7 @@ _FALLBACK_PROVIDER: dict[str, str] = {
     "o4-mini": "openai",
 }
 
-_DEFAULT_FREE_MODEL = "gemini-2.5-flash"
+_DEFAULT_FREE_MODEL = "gemini-3.5-flash-lite"
 
 
 # ── Concurrent run limits per tier ───────────────────────────
@@ -178,17 +190,57 @@ def get_concurrent_limit(tier: str) -> int:
     return TIER_CONCURRENT_LIMITS.get(tier, 3)
 
 
+# Default cache pricing as a multiple of the model's input price, used when the
+# ai_models row has no explicit cache_read_price / cache_write_price.
+# (read, write). Anthropic: 5-minute cache write 1.25x, read 0.1x.
+# OpenAI / Gemini caching is automatic with no write surcharge; the read
+# discount varies by model, so these defaults are deliberately conservative
+# (they over- rather than under-estimate cost). Set exact per-model prices on
+# the ai_models row to be precise.
+_DEFAULT_CACHE_MULTIPLIERS: dict[str, tuple[float, float]] = {
+    "anthropic": (0.10, 1.25),
+    "openai": (0.50, 1.00),
+    "google": (0.25, 1.00),
+}
+_NO_CACHE_DISCOUNT = (1.00, 1.00)
+
+
 def estimate_cost(
     model: str, input_tokens: int, output_tokens: int,
     db_models: dict[str, _ModelInfo] | None = None,
+    *,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
 ) -> float:
-    """Approximate cost in USD based on pricing from DB."""
+    """Approximate cost in USD based on pricing from DB.
+
+    *input_tokens* is the TOTAL prompt size (see LLMResponse); the cache
+    counts are subsets of it and are billed at the cache rates instead of
+    the normal input rate.
+    """
     info = (db_models or _cache.models).get(model)
     if info:
         in_price, out_price = info.input_price, info.output_price
+        read_mult, write_mult = _DEFAULT_CACHE_MULTIPLIERS.get(info.provider, _NO_CACHE_DISCOUNT)
+        read_price = info.cache_read_price if info.cache_read_price is not None else in_price * read_mult
+        write_price = info.cache_write_price if info.cache_write_price is not None else in_price * write_mult
     else:
+        # Unknown model: no cache discount, so cost is never under-estimated.
         in_price, out_price = 3.00, 15.00
-    return (input_tokens * in_price + output_tokens * out_price) / 1_000_000
+        read_price = write_price = in_price
+
+    # Defensive clamps — a provider reporting more cached than total tokens
+    # must not produce a negative uncached count.
+    cache_read = max(0, min(cache_read_tokens, input_tokens))
+    cache_write = max(0, min(cache_write_tokens, input_tokens - cache_read))
+    uncached = input_tokens - cache_read - cache_write
+
+    return (
+        uncached * in_price
+        + cache_read * read_price
+        + cache_write * write_price
+        + output_tokens * out_price
+    ) / 1_000_000
 
 
 # ── Heuristic thresholds for auto model selection ────────────
@@ -278,7 +330,7 @@ async def call_llm(
     """Call LLM via the appropriate provider adapter."""
     provider = get_provider(model)
     adapter = get_adapter(provider)
-    return await adapter.call(
+    response = await adapter.call(
         model=model,
         system_prompt=system_prompt,
         messages=messages,
@@ -286,6 +338,8 @@ async def call_llm(
         max_tokens=max_tokens,
         api_key=api_key,
     )
+    _record_prompt_token_metrics(provider, model, response)
+    return response
 
 
 async def stream_llm(
@@ -310,3 +364,18 @@ async def stream_llm(
         response_holder=response_holder,
     ):
         yield event
+    if response_holder:
+        _record_prompt_token_metrics(provider, model, response_holder[-1])
+
+
+def _record_prompt_token_metrics(provider: str, model: str, response: LLMResponse) -> None:
+    """Export prompt / prompt-cache token counts. Never raises."""
+    try:
+        from app.core.metrics import llm_prompt_tokens_total
+        llm_prompt_tokens_total.labels(provider, model, "input").inc(response.input_tokens)
+        if response.cache_read_tokens:
+            llm_prompt_tokens_total.labels(provider, model, "cache_read").inc(response.cache_read_tokens)
+        if response.cache_write_tokens:
+            llm_prompt_tokens_total.labels(provider, model, "cache_write").inc(response.cache_write_tokens)
+    except Exception as exc:  # metrics must never break an LLM call
+        logger.debug("prompt_token_metrics_failed err=%s", type(exc).__name__)

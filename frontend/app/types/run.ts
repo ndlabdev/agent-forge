@@ -15,6 +15,7 @@ export interface MemoryUsed {
 
 export interface DebugTrace {
   system_prompt: string | null
+  past_context?: string | null
   messages_count: number
   last_user_message: string | null
   raw_response_text: string | null
@@ -27,6 +28,8 @@ export interface ExecutionStep {
   tokens: number
   input_tokens?: number
   output_tokens?: number
+  cache_read_tokens?: number
+  cache_write_tokens?: number
   cost?: number
   latency_ms?: number
   output: string

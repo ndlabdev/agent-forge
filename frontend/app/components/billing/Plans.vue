@@ -61,7 +61,7 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'Gemini 2.5 Flash', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'Gemini 3.5 Flash-Lite', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-layers', label: '3 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-gauge', label: '10 runs / minute', iconClass: 'text-blue-500' }
         ]
@@ -110,7 +110,7 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'GPT-5.4, Sonnet 4.6, Gemini 2.5 Pro', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'Claude Sonnet 5.5, Gemini 3.8 Flash, GPT-5.4 Mini', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' },
           { icon: 'i-lucide-layers', label: '10 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-zap', label: 'Priority queue', iconClass: 'text-amber-500' }
@@ -166,7 +166,7 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'All models incl. Opus 4.8', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'All models incl. Claude Opus 5.5', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-infinity', label: '100 concurrent runs', iconClass: 'text-blue-500' },
           { icon: 'i-lucide-server', label: 'Dedicated workers (no queue contention)', iconClass: 'text-indigo-500' }
         ]
@@ -241,9 +241,9 @@ const compareData: CompareCategory[] = [
   {
     title: 'AI Models',
     rows: [
-      { label: 'Gemini 2.5 Flash', free: '✓', pro: '✓', business: '✓' },
-      { label: 'GPT-5.4, Sonnet 4.6, Gemini 2.5 Pro', free: '—', pro: '✓', business: '✓' },
-      { label: 'Claude Opus 4.8 + GPT-5.1 reasoning', free: '—', pro: '—', business: '✓' },
+      { label: 'Gemini 3.5 Flash-Lite', free: '✓', pro: '✓', business: '✓' },
+      { label: 'Claude Sonnet 5.5, Gemini 3.8 Flash, GPT-5.4 Mini', free: '—', pro: '✓', business: '✓' },
+      { label: 'Claude Opus 5.5 + GPT-5.1 reasoning', free: '—', pro: '—', business: '✓' },
       { label: 'Smart auto model routing', free: '—', pro: '✓', business: '✓' },
       { label: 'BYOK (bring your own API key)', free: '✓', pro: '✓', business: '✓' }
     ]
