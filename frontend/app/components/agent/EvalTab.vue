@@ -44,6 +44,24 @@ const estimate = computed(() => estimateData.value?.data ?? null)
 const { data: runDetailData } = useEvalRunDetailQuery(() => props.agentId, () => selectedRunId.value)
 const runDetail = computed(() => runDetailData.value?.data ?? null)
 
+// Knowledge metrics across the run's cases: retrieval hit@k (retrieves_source)
+// and citation accuracy (cites_source). Hidden when the suite has neither.
+const ragMetrics = computed(() => {
+  const tally = { retrieves_source: [0, 0], cites_source: [0, 0] } as Record<string, [number, number]>
+  for (const cr of runDetail.value?.case_results ?? []) {
+    for (const a of cr.assertions ?? []) {
+      const t = tally[a.type]
+      if (!t) continue
+      t[1] += 1
+      if (a.passed) t[0] += 1
+    }
+  }
+  return [
+    { label: 'Retrieval hit@k', value: tally.retrieves_source! },
+    { label: 'Citations', value: tally.cites_source! }
+  ].filter(m => m.value[1] > 0)
+})
+
 const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
   draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning'
 }
@@ -259,6 +277,11 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               v-if="runDetail.avg_score != null"
               class="text-sm text-muted"
             >avg score {{ runDetail.avg_score }}</span>
+            <span
+              v-for="m in ragMetrics"
+              :key="m.label"
+              class="text-sm text-muted"
+            >{{ m.label }} <strong class="text-default">{{ m.value[0] }}/{{ m.value[1] }}</strong></span>
             <span class="text-xs text-muted tabular-nums ml-auto">
               {{ runDetail.completed_cases }}/{{ runDetail.total_cases }} done · {{ runDetail.total_credits_used }} cr
             </span>
@@ -316,6 +339,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
                 :color="a.passed ? 'success' : 'error'"
                 variant="subtle"
                 size="xs"
+                :title="a.detail || undefined"
               >
                 {{ a.type }}{{ a.passed ? ' ✓' : ' ✗' }}
               </UBadge>

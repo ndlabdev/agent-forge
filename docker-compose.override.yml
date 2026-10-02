@@ -9,7 +9,9 @@ services:
 
   worker:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default'
     env_file: .env
     volumes:
       - ./backend:/app

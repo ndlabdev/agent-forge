@@ -6,8 +6,11 @@ from pydantic import BaseModel, Field, model_validator
 MAX_EVAL_CASES = 50
 MAX_ASSERTIONS_PER_CASE = 10
 
-AssertionType = Literal["contains", "not_contains", "equals", "regex", "judge"]
-_VALUE_TYPES = {"contains", "not_contains", "equals", "regex"}
+# retrieves_source / cites_source: value is a document name or "file › section"
+# fragment (case-insensitive) — retrieval hit@k and citation accuracy for
+# agents with knowledge bases.
+AssertionType = Literal["contains", "not_contains", "equals", "regex", "judge", "retrieves_source", "cites_source"]
+_VALUE_TYPES = {"contains", "not_contains", "equals", "regex", "retrieves_source", "cites_source"}
 
 
 class Assertion(BaseModel):

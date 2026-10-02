@@ -142,6 +142,8 @@ async def embed(texts: list[str], kind: Kind, titles: list[str | None] | None = 
                 raise
             except Exception as exc:
                 if attempt == _MAX_ATTEMPTS or not _is_retryable(exc):
+                    from app.core.metrics import rag_embedding_failures_total
+                    rag_embedding_failures_total.labels(kind=kind).inc()
                     raise EmbeddingError(f"Embedding failed: {type(exc).__name__}: {exc}"[:500]) from exc
                 delay = _BASE_BACKOFF_SECONDS * (2 ** (attempt - 1))
                 logger.warning(

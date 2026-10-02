@@ -3259,6 +3259,7 @@ async def _run_ab_test(test_id: str) -> None:
                 run.status = RunStatus.SUCCESS
                 run.result = engine_result.result
                 run.steps = engine_result.steps
+                run.sources = engine_result.sources or None
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = 0 if variant_api_key else credit_cost
@@ -3584,6 +3585,7 @@ async def _run_eval(eval_run_id: str) -> None:
                 run.status = RunStatus.SUCCESS
                 run.result = output
                 run.steps = engine_result.steps
+                run.sources = engine_result.sources or None
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = 0 if case_api_key else credit_cost
@@ -3611,6 +3613,14 @@ async def _run_eval(eval_run_id: str) -> None:
                         case_score_sum += sc
                         if first_judge_reason is None:
                             first_judge_reason = reason
+                    elif atype in eval_scoring.SOURCE_ASSERTIONS:
+                        p, detail = eval_scoring.evaluate_source(
+                            atype, a.get("value", ""),
+                            retrieved=eval_scoring.retrieved_sources(engine_result.steps),
+                            cited=engine_result.sources or [],
+                        )
+                        details.append({"type": atype, "passed": p, "detail": detail})
+                        case_score_sum += 1.0 if p else 0.0
                     else:
                         p, detail = eval_scoring.evaluate_deterministic(atype, a.get("value", ""), output)
                         details.append({"type": atype, "passed": p, "detail": detail})

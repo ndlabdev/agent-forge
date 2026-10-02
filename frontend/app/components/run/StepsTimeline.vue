@@ -22,6 +22,14 @@ function isExpanded(stepNum: number) {
 function toolLabel(name: string): string {
   return toolLabelMap.value[name] ?? name
 }
+
+// Pre-retrieval (first step) plus every search_knowledge call in the step.
+function retrievals(step: ExecutionStep) {
+  return [
+    ...(step.retrieval ?? []),
+    ...step.tool_calls.flatMap(tc => (tc.retrieval ? [tc.retrieval] : []))
+  ]
+}
 </script>
 
 <template>
@@ -202,6 +210,12 @@ function toolLabel(name: string): string {
             </div>
           </div>
         </div>
+
+        <!-- Knowledge retrieval trace -->
+        <RunRetrievalTrace
+          v-if="retrievals(step).length > 0"
+          :traces="retrievals(step)"
+        />
 
         <!-- Debug trace (only for debug runs) -->
         <div

@@ -7,6 +7,8 @@ Exposes:
 - Celery task latency histogram
 - LLM request latency histogram (by provider)
 - LLM prompt tokens counter (total / cache read / cache write)
+- RAG: retrieval latency / outcome, reranker fallbacks, embedding failures,
+  cited answers
 """
 
 from __future__ import annotations
@@ -67,6 +69,43 @@ llm_prompt_tokens_total = Counter(
     "llm_prompt_tokens_total",
     "LLM prompt tokens, split by prompt-cache usage",
     ["provider", "model", "kind"],
+)
+
+# ── RAG metrics ──────────────────────────────────────────────────────────────
+
+# origin: "prefetch" (task-based, before step 1) or "tool" (search_knowledge).
+rag_retrieval_duration_seconds = Histogram(
+    "rag_retrieval_duration_seconds",
+    "Knowledge retrieval latency (hybrid SQL + rerank) in seconds",
+    ["origin"],
+    buckets=(0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0),
+)
+
+# outcome: "hit" (≥ 1 passage kept) or "empty" (nothing relevant enough).
+rag_retrievals_total = Counter(
+    "rag_retrievals_total",
+    "Knowledge retrievals by outcome",
+    ["origin", "outcome"],
+)
+
+# outcome: "ok", "fallback" (reranker failed → distance cutoff), "disabled".
+rag_rerank_total = Counter(
+    "rag_rerank_total",
+    "Reranker calls by outcome",
+    ["outcome"],
+)
+
+rag_embedding_failures_total = Counter(
+    "rag_embedding_failures_total",
+    "Embedding requests that failed after retries",
+    ["kind"],
+)
+
+# For runs that were shown knowledge sources: did the answer cite any?
+rag_answers_total = Counter(
+    "rag_answers_total",
+    "Answers of runs with knowledge sources, by whether they cite them",
+    ["cited"],
 )
 
 # ── Endpoint ──────────────────────────────────────────────────────────────────

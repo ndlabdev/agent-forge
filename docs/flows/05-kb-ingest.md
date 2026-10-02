@@ -197,9 +197,21 @@ time up to two active examples within the distance cutoff are shown in
 
 ## Observability
 
+- **Retrieval trace** (every run, not only debug): `steps[0].retrieval` for
+  pre-retrieval and `tool_calls[].retrieval` for each `search_knowledge` call —
+  query, candidate count, rerank mode (`ok` / `fallback` / `disabled`),
+  latency, and the kept passages with source id, title, relevance, distance and
+  keyword hit. Shown as "Knowledge Retrieval" in the run's step timeline.
 - Run debug trace: `steps[0].debug.past_context` shows exactly what was
   injected; `memories_used` / `examples_used` list what was recalled;
   `runs.sources` lists what the answer cites.
+- **Evals**: `retrieves_source` (hit@k over the trace) and `cites_source`
+  assertions measure retrieval and citation quality per golden case.
+- **Prometheus** (API `/metrics`, worker `:9100/metrics`):
+  `rag_retrieval_duration_seconds{origin}`, `rag_retrievals_total{origin,outcome}`,
+  `rag_rerank_total{outcome}`, `rag_embedding_failures_total{kind}`,
+  `rag_answers_total{cited}`. A rising `fallback` share means the reranker is
+  rate-limited; a rising `empty` share means questions the KBs don't cover.
 - Worker log events: `recall_embed_failed`, `kb_recall_failed`,
   `memory_recall_failed`, `examples_recall_failed`, `example_embed_failed`, `rerank_failed`, `rerank_unparseable`,
   `contextualize_partial`, `embedding_retry`, `reindex_rag_done`.

@@ -1,11 +1,29 @@
 export type RunStatus = 'pending' | 'running' | 'waiting_approval' | 'success' | 'error' | 'timeout'
 
+/** One knowledge retrieval: pre-retrieval for the task, or a search_knowledge call. */
+export interface RetrievalTrace {
+  origin: 'prefetch' | 'tool'
+  query: string
+  candidates?: number
+  /** ok = reranked; fallback = reranker failed, distance cutoff used; skipped = no candidates. */
+  rerank?: 'ok' | 'fallback' | 'disabled' | 'skipped'
+  latency_ms?: number
+  results: {
+    id: string
+    title: string
+    relevance: number | null
+    distance: number
+    keyword_hit: boolean | null
+  }[]
+}
+
 export interface ToolCall {
   id: string
   name: string
   input: Record<string, unknown>
   result: string
   is_error: boolean
+  retrieval?: RetrievalTrace
 }
 
 export interface MemoryUsed {
@@ -35,6 +53,8 @@ export interface ExecutionStep {
   output: string
   tool_calls: ToolCall[]
   memories_used?: MemoryUsed[]
+  examples_used?: { id: string, task: string }[]
+  retrieval?: RetrievalTrace[]
   debug?: DebugTrace
 }
 

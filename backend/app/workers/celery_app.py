@@ -2,7 +2,7 @@ import logging
 
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import worker_process_init, worker_shutting_down
+from celery.signals import worker_init, worker_process_init, worker_process_shutdown, worker_shutting_down
 
 from app.config import get_settings
 
@@ -19,6 +19,34 @@ def _init_worker(**_kwargs: object) -> None:
     """
     from app.core.sentry import init_sentry
     init_sentry("worker")
+
+
+# ── Prometheus ───────────────────────────────────────────────────────────────
+# LLM and RAG metrics are recorded inside the prefork children, so the worker
+# runs prometheus_client in multiprocess mode: each child writes to files in
+# PROMETHEUS_MULTIPROC_DIR (set in the environment before start, cleared by the
+# container command) and the main process serves the aggregate on
+# WORKER_METRICS_PORT. Both unset → no metrics endpoint.
+
+@worker_init.connect
+def _start_metrics_server(**_kwargs: object) -> None:
+    import os
+    port = os.environ.get("WORKER_METRICS_PORT")
+    if not port or not os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        return
+    from prometheus_client import CollectorRegistry, multiprocess, start_http_server
+    registry = CollectorRegistry()
+    multiprocess.MultiProcessCollector(registry)
+    start_http_server(int(port), registry=registry)
+    logger.info("worker_metrics_listening port=%s", port)
+
+
+@worker_process_shutdown.connect
+def _mark_metrics_process_dead(pid: int | None = None, **_kwargs: object) -> None:
+    import os
+    if pid and os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import multiprocess
+        multiprocess.mark_process_dead(pid)
 
 celery_app = Celery(
     "agentforge",

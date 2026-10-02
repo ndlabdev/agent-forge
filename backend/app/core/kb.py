@@ -2,6 +2,7 @@
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -131,17 +132,32 @@ async def recall_kb(
     query: str,
     query_vector: list[float],
     n: int = _MAX_RECALL,
+    *,
+    origin: str = "prefetch",
+    stats: dict[str, Any] | None = None,
 ) -> list[RetrievedChunk]:
     """Hybrid retrieval → dedupe → rerank → relevance cutoff.
 
     Returns at most *n* passages and possibly none: when nothing is relevant
-    enough, injecting nothing beats injecting noise.
+    enough, injecting nothing beats injecting noise. *origin* labels the
+    metrics; *stats*, when given, is filled with candidate count, rerank mode
+    and latency for the run's retrieval trace.
     """
     if not kb_ids or not query_vector:
         return []
     from app.config import get_settings
     from app.core import rerank as reranker
+    from app.core.metrics import rag_rerank_total, rag_retrieval_duration_seconds, rag_retrievals_total
     settings = get_settings()
+    started = time.perf_counter()
+
+    def _done(hits: list[RetrievedChunk], candidates: int, rerank: str) -> list[RetrievedChunk]:
+        elapsed = time.perf_counter() - started
+        rag_retrieval_duration_seconds.labels(origin=origin).observe(elapsed)
+        rag_retrievals_total.labels(origin=origin, outcome="hit" if hits else "empty").inc()
+        if stats is not None:
+            stats.update(candidates=candidates, rerank=rerank, latency_ms=round(elapsed * 1000))
+        return hits
 
     # Filtered HNSW search: keep scanning until enough rows pass the kb_id
     # filter (pgvector 0.8 iterative scans) instead of returning too few.
@@ -170,11 +186,13 @@ async def recall_kb(
         if len(candidates) == _RERANK_CANDIDATES:
             break
     if not candidates:
-        return []
+        return _done([], 0, "skipped")
 
     scores = await reranker.rerank(
         query, [f"{r.context}\n\n{r.content}" if r.context else r.content for r in candidates],
     )
+    rerank_outcome = "ok" if scores is not None else ("fallback" if settings.RAG_RERANK_ENABLED else "disabled")
+    rag_rerank_total.labels(outcome=rerank_outcome).inc()
     if scores is not None:
         ranked = sorted(zip(candidates, scores), key=lambda pair: pair[1], reverse=True)
         kept = [(r, s) for r, s in ranked if s >= settings.RAG_MIN_RELEVANCE]
@@ -182,7 +200,7 @@ async def recall_kb(
         # No reranker: fall back to semantic distance as the relevance gate.
         kept = [(r, None) for r in candidates if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE]
 
-    return [
+    return _done([
         RetrievedChunk(
             content=r.content,
             distance=float(r.dist),
@@ -194,7 +212,29 @@ async def recall_kb(
             },
         )
         for r, score in kept[:n]
-    ]
+    ], len(candidates), rerank_outcome)
+
+
+def trace_entry(
+    origin: str, query: str, stats: dict[str, Any], chunks: list[RetrievedChunk], sources: list,
+) -> dict[str, Any]:
+    """One retrieval for the run's trace: what was searched, how, and which
+    passages (by citation id) came back with their scores."""
+    return {
+        "origin": origin,
+        "query": query[:300],
+        **stats,
+        "results": [
+            {
+                "id": src.id,
+                "title": src.title,
+                "relevance": chunk.metadata.get("relevance"),
+                "distance": round(chunk.distance, 4),
+                "keyword_hit": chunk.metadata.get("keyword_hit"),
+            }
+            for chunk, src in zip(chunks, sources)
+        ],
+    }
 
 
 def format_kb_for_prompt(chunks: list[RetrievedChunk]) -> str:

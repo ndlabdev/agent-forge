@@ -1,4 +1,5 @@
 export type AssertionType = 'contains' | 'not_contains' | 'equals' | 'regex' | 'judge'
+  | 'retrieves_source' | 'cites_source'
 
 export interface Assertion {
   type: AssertionType

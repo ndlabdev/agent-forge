@@ -79,16 +79,21 @@ class SearchKnowledgeTool(_KnowledgeTool):
         except Exception as exc:
             logger.warning("search_knowledge_embed_failed err=%s", type(exc).__name__)
             return ToolResult(content="Knowledge search is temporarily unavailable.", is_error=True)
+        stats: dict[str, Any] = {}
         async with AsyncSessionFactory() as db:
-            chunks = await kb.recall_kb(db, list(self._kb_ids), query, vector, n=n)
+            chunks = await kb.recall_kb(db, list(self._kb_ids), query, vector, n=n, origin="tool", stats=stats)
 
+        sources = [self._registry.add_chunk(c) for c in chunks]
+        trace = kb.trace_entry("tool", query, stats, chunks, sources)
         if not chunks:
             return ToolResult(content=(
                 "No sufficiently relevant passages found for this query. Try different wording or "
                 "more specific terms — or answer without the knowledge base if it doesn't cover this."
-            ))
-        sources = [self._registry.add_chunk(c) for c in chunks]
-        return ToolResult(content=format_sources(sources), metadata={"search_results": _search_results(sources)})
+            ), metadata={"retrieval": trace})
+        return ToolResult(
+            content=format_sources(sources),
+            metadata={"search_results": _search_results(sources), "retrieval": trace},
+        )
 
 
 class ReadDocumentTool(_KnowledgeTool):

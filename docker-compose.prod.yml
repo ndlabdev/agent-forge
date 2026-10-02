@@ -172,7 +172,14 @@ services:
 
   worker:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=warning --concurrency=4 -Q agent_runs,notifications,maintenance,default
+    environment:
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+      WORKER_METRICS_PORT: "9100"
+    # Multiprocess Prometheus: fresh metric files per start, served on :9100
+    # (in-network only — scrape worker:9100/metrics).
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=warning --concurrency=4 -Q agent_runs,notifications,maintenance,default'
     env_file: .env
     read_only: true
     tmpfs:

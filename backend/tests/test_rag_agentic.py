@@ -69,8 +69,9 @@ class TestKnowledgeTools:
 
         seen = {}
 
-        async def fake_recall(db, kb_ids, query, vector, n=5):
-            seen.update(kb_ids=kb_ids, query=query, n=n)
+        async def fake_recall(db, kb_ids, query, vector, n=5, **kw):
+            seen.update(kb_ids=kb_ids, query=query, n=n, origin=kw["origin"])
+            kw["stats"].update(candidates=7, rerank="ok", latency_ms=12)
             return [_chunk("c1", "Run npx sv create."), _chunk("c2", "Use --template.", idx=1)]
 
         class _Session:
@@ -88,10 +89,15 @@ class TestKnowledgeTools:
         tool = SearchKnowledgeTool()
         tool.set_knowledge_context(["kb1"], reg)
         result = await tool.execute(query="create project", max_results=50)
-        assert seen == {"kb_ids": ["kb1"], "query": "create project", "n": 8}  # clamped
+        assert seen == {"kb_ids": ["kb1"], "query": "create project", "n": 8, "origin": "tool"}  # n clamped
         assert not result.is_error and '<source id="S1"' in result.content
         assert [r["id"] for r in result.metadata["search_results"]] == ["S1", "S2"]
         assert len(reg) == 2
+        trace = result.metadata["retrieval"]
+        assert trace["origin"] == "tool" and trace["candidates"] == 7 and trace["rerank"] == "ok"
+        assert [(r["id"], r["title"]) for r in trace["results"]] == [
+            ("S1", "guide.md › Install"), ("S2", "guide.md › Install"),
+        ]
 
     async def test_search_no_results_and_no_kb(self, monkeypatch):
         from app.core import embeddings, kb
@@ -118,6 +124,7 @@ class TestKnowledgeTools:
         result = await tool.execute(query="x")
         assert not result.is_error and "No sufficiently relevant" in result.content
         assert "search_results" not in result.metadata
+        assert result.metadata["retrieval"]["results"] == []  # empty searches are traced too
 
         bare = SearchKnowledgeTool()
         assert (await bare.execute(query="x")).is_error
@@ -230,8 +237,10 @@ def kb_harness(harness, monkeypatch):
 
     calls = {"recall": 0}
 
-    async def fake_recall(db, kb_ids, query, vector, n=5):
+    async def fake_recall(db, kb_ids, query, vector, n=5, **kw):
         calls["recall"] += 1
+        if kw.get("stats") is not None:
+            kw["stats"].update(candidates=3, rerank="ok", latency_ms=5)
         if calls["recall"] == 1:  # pre-retrieval for the task
             return [_chunk("c1", "Run npx sv create.")]
         return [_chunk("c2", "Pass --template minimal.", idx=1)]  # agentic search
@@ -261,10 +270,20 @@ async def _run_kb(agent, **kw):
 
 @pytest.mark.asyncio
 class TestEngineSources:
-    async def test_pre_retrieved_source_cited(self, kb_harness):
+    async def test_pre_retrieved_source_cited(self, kb_harness, monkeypatch):
+        from app.core import engine as engine_mod
         tools, script, sent = kb_harness
+        systems: list[str] = []
+        inner = engine_mod._call_with_streaming
+
+        async def capture(**kwargs):
+            systems.append(kwargs["system_prompt"])
+            return await inner(**kwargs)
+
+        monkeypatch.setattr(engine_mod, "_call_with_streaming", capture)
         script.append(_final("Create it with npx [S1]."))
         result = await _run_kb(_agent(approval_tools=()))
+        assert systems[0].endswith(engine_mod._KB_CITATION_POLICY)
         first_user = str(sent[0][0]["content"])
         assert '<source id="S1"' in first_user
         assert [s["id"] for s in result.sources] == ["S1"]
@@ -281,6 +300,15 @@ class TestEngineSources:
         result = await _run_kb(_agent(approval_tools=()))
         assert [s["id"] for s in result.sources] == ["S2"]  # S1 retrieved but not cited
 
+        # Retrieval trace: prefetch on step 1, the search on its tool call.
+        assert result.steps[0]["retrieval"][0]["origin"] == "prefetch"
+        assert [r["id"] for r in result.steps[0]["retrieval"][0]["results"]] == ["S1"]
+        tool_trace = result.steps[0]["tool_calls"][0]["retrieval"]
+        assert tool_trace["query"] == "template flag" and tool_trace["results"][0]["id"] == "S2"
+
+        from app.core import eval_scoring
+        assert [s["id"] for s in eval_scoring.retrieved_sources(result.steps)] == ["S1", "S2"]
+
     async def test_sources_survive_approval_pause(self, kb_harness):
         from app.core.run_state import EngineSuspended
         tools, script, sent = kb_harness
@@ -290,3 +318,41 @@ class TestEngineSources:
         state = _roundtrip(exc.value.state)
         assert state["kb_ids"] == ["kb1"]
         assert [s["id"] for s in state["sources"]] == ["S1"]
+
+
+class TestSourceAssertions:
+    retrieved = [{"id": "S1", "title": "guide.md › Install"}, {"id": "S2", "title": "faq.md › Refunds"}]
+    cited = [{"id": "S2", "title": "faq.md › Refunds"}]
+
+    def test_retrieves_source_hit_and_miss(self):
+        from app.core.eval_scoring import evaluate_source
+        ok, detail = evaluate_source("retrieves_source", "GUIDE.md", retrieved=self.retrieved, cited=[])
+        assert ok and detail == "S1: guide.md › Install"
+        ok, detail = evaluate_source("retrieves_source", "pricing.md", retrieved=self.retrieved, cited=[])
+        assert not ok and detail.startswith("retrieved: faq.md › Refunds, guide.md › Install")
+
+    def test_cites_source_uses_cited_only(self):
+        from app.core.eval_scoring import evaluate_source
+        assert evaluate_source("cites_source", "refunds", retrieved=self.retrieved, cited=self.cited)[0]
+        ok, detail = evaluate_source("cites_source", "install", retrieved=self.retrieved, cited=self.cited)
+        assert not ok and detail.startswith("cited: faq.md")
+        assert evaluate_source("cites_source", "x", retrieved=[], cited=[]) == (False, "cited: nothing")
+
+    def test_retrieved_sources_dedupes_across_steps(self):
+        from app.core.eval_scoring import retrieved_sources
+        steps = [
+            {"retrieval": [{"results": [{"id": "S1", "title": "a"}]}],
+             "tool_calls": [{"name": "search_knowledge", "retrieval": {"results": [{"id": "S1", "title": "a"},
+                                                                                  {"id": "S2", "title": "b"}]}},
+                            {"name": "calculator"}]},
+            {"tool_calls": []},
+        ]
+        assert retrieved_sources(steps) == [{"id": "S1", "title": "a"}, {"id": "S2", "title": "b"}]
+        assert retrieved_sources(None) == []
+
+    def test_schema_requires_value(self):
+        from pydantic import ValidationError
+        from app.schemas.eval import Assertion
+        assert Assertion(type="cites_source", value="faq.md").type == "cites_source"
+        with pytest.raises(ValidationError):
+            Assertion(type="retrieves_source", value=" ")

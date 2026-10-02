@@ -14,8 +14,12 @@ const ASSERTION_TYPES: { value: AssertionType, label: string }[] = [
   { value: 'not_contains', label: 'Not contains' },
   { value: 'equals', label: 'Equals' },
   { value: 'regex', label: 'Regex' },
-  { value: 'judge', label: 'LLM judge' }
+  { value: 'judge', label: 'LLM judge' },
+  { value: 'retrieves_source', label: 'Retrieves source' },
+  { value: 'cites_source', label: 'Cites source' }
 ]
+
+const SOURCE_TYPES = new Set<AssertionType>(['retrieves_source', 'cites_source'])
 
 function blankCase(): EvalCaseDef {
   return { input: '', assertions: [{ type: 'contains', value: '', criteria: '' }] }
@@ -168,7 +172,7 @@ async function onSubmit() {
               <UInput
                 v-else
                 v-model="a.value"
-                placeholder="Expected value / pattern"
+                :placeholder="SOURCE_TYPES.has(a.type) ? 'Document name or section, e.g. refund-policy.md' : 'Expected value / pattern'"
                 size="sm"
                 class="flex-1"
               />

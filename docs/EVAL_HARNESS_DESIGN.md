@@ -14,7 +14,7 @@ Khác A/B testing: A/B so 2–5 biến thể **một lần**; Eval là **bộ te
 
 ## Mô hình dữ liệu (3 bảng)
 - **EvalSuite**: `id, agent_id, user_id, name, description, cases (JSONB), status, created_at, updated_at`.
-  - `cases`: `[{ input: str, assertions: [Assertion] }]`. **Assertion** = `{type, value?, criteria?}`; type ∈ `contains|not_contains|equals|regex|judge`. `judge` dùng `criteria` (rubric text).
+  - `cases`: `[{ input: str, assertions: [Assertion] }]`. **Assertion** = `{type, value?, criteria?}`; type ∈ `contains|not_contains|equals|regex|judge|retrieves_source|cites_source`. `judge` dùng `criteria` (rubric text).
 - **EvalRun**: `id, suite_id, agent_id, user_id, status, total_cases, passed, failed, avg_score, total_cost, total_credits_used, error_message, baseline_run_id?, started_at, completed_at, created_at`.
 - **EvalCaseResult**: `id, eval_run_id, case_index, input, output, passed, score, judge_reasoning?, assertions (JSONB per-assertion detail), status, total_cost, duration_ms, run_id?, created_at`.
 
@@ -22,6 +22,10 @@ Index: suite by (agent_id,user_id,created_at); eval_run by (suite_id,created_at)
 
 ## Chấm điểm
 - **Tất định**: contains/not_contains/equals (case-insensitive, trim) / regex (ReDoS-guard như workflow) → pass/fail, score 1.0/0.0.
+- **Nguồn tri thức** (agent có KB): `value` là tên tài liệu hoặc đoạn "file › section" (không phân biệt hoa thường).
+  - `retrieves_source` — **hit@k**: có passage của tài liệu đó trong các lần truy hồi của run (pre-retrieval + mọi `search_knowledge`, đọc từ trace `retrieval` trong steps).
+  - `cites_source` — câu trả lời **trích dẫn** đúng nguồn đó (`runs.sources`).
+  - UI eval run hiển thị tổng "Retrieval hit@k x/y" và "Citations x/y".
 - **judge**: gọi LLM rẻ (haiku/gpt-mini) với rubric `criteria` + output → structured `{pass: bool, score: 0..1, reasoning}`. Tái dùng provider adapter.
 - Case **passed** = mọi assertion pass. Case **score** = trung bình score các assertion.
 - Suite: `passed/failed` count, `avg_score`.

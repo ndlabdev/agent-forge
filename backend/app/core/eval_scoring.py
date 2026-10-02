@@ -50,6 +50,37 @@ def evaluate_deterministic(assertion_type: str, value: str, output: str) -> tupl
     return (False, f"unknown assertion type: {assertion_type}")
 
 
+SOURCE_ASSERTIONS = {"retrieves_source", "cites_source"}
+
+
+def retrieved_sources(steps: list[dict] | None) -> list[dict]:
+    """Every passage the run retrieved (pre-retrieval and search_knowledge),
+    first occurrence per source id, from the steps' retrieval traces."""
+    seen: dict[str, dict] = {}
+    for step in steps or []:
+        traces = list(step.get("retrieval") or [])
+        traces += [c["retrieval"] for c in step.get("tool_calls") or [] if c.get("retrieval")]
+        for trace in traces:
+            for hit in trace.get("results") or []:
+                seen.setdefault(hit["id"], {"id": hit["id"], "title": hit.get("title") or ""})
+    return list(seen.values())
+
+
+def evaluate_source(
+    assertion_type: str, value: str, *, retrieved: list[dict], cited: list[dict],
+) -> tuple[bool, str]:
+    """retrieves_source: a passage from the expected document/section was
+    retrieved (hit@k). cites_source: the answer cites it."""
+    pool = retrieved if assertion_type == "retrieves_source" else cited
+    needle = (value or "").strip().lower()
+    for src in pool:
+        if needle and needle in (src.get("title") or "").lower():
+            return (True, f"{src['id']}: {src['title']}")
+    verb = "retrieved" if assertion_type == "retrieves_source" else "cited"
+    titles = ", ".join(sorted({s.get("title") or "" for s in pool})[:5]) or "nothing"
+    return (False, f"{verb}: {titles}"[:500])
+
+
 def _parse_judge(text: str) -> tuple[bool, float, str]:
     """Extract the JSON verdict from the judge's response."""
     raw = (text or "").strip()

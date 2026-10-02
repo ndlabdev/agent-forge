@@ -191,6 +191,20 @@ class TestHybridRetrieval:
         hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)))
         assert [h.content for h in hits] == ["near"]
 
+    async def test_stats_and_metrics_record_rerank_fallback(self, db, monkeypatch):
+        from app.core import kb
+        from app.core.metrics import rag_rerank_total, rag_retrievals_total
+        _no_rerank(monkeypatch)
+        k, _ = await _kb_with_doc(db, [("near", _vec((0, 1.0))), ("far", _vec((3, 1.0)))])
+        fallback_before = rag_rerank_total.labels(outcome="fallback")._value.get()
+        hits_before = rag_retrievals_total.labels(origin="tool", outcome="hit")._value.get()
+        stats: dict = {}
+        hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)), origin="tool", stats=stats)
+        assert stats["candidates"] == 2 and stats["rerank"] == "fallback" and stats["latency_ms"] >= 0
+        assert rag_rerank_total.labels(outcome="fallback")._value.get() == fallback_before + 1
+        assert rag_retrievals_total.labels(origin="tool", outcome="hit")._value.get() == hits_before + 1
+        assert [h.content for h in hits] == ["near"]
+
     async def test_other_embedding_model_ignored(self, db, monkeypatch):
         from app.core import kb, embeddings
         _no_rerank(monkeypatch)
@@ -216,7 +230,6 @@ class TestStorage:
         assert (await db.execute(select(KBChunk).where(KBChunk.kb_id == k.id))).first() is None
 
     async def test_search_tsv_generated_with_context(self, db):
-        from app.models.kb_chunk import KBChunk
         k, doc = await _kb_with_doc(db, [("body text", _vec((0, 1.0)))])
         await db.execute(text("UPDATE kb_chunks SET context = 'Section: Hoàn tiền.' WHERE doc_id = :d"), {"d": doc.id})
         tsv = (await db.execute(text("SELECT search_tsv::text FROM kb_chunks WHERE doc_id = :d"), {"d": doc.id})).scalar()

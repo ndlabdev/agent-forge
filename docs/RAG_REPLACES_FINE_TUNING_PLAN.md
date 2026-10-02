@@ -1,6 +1,6 @@
 # Kế hoạch: Bỏ Fine-tuning, xây RAG thế hệ mới (bản 2)
 
-> Trạng thái: **Đã duyệt — đang triển khai** (branch `feat/rag-v2`) · Cập nhật: 2026-10-02
+> Trạng thái: **Đã triển khai đủ 4 giai đoạn** (branch `feat/rag-v2`) · Cập nhật: 2026-10-02
 > Bối cảnh: sản phẩm **chưa deploy, chưa có người dùng thật** → không cần lộ trình chuyển tiếp hay giữ tương thích ngược; thay thẳng và xoá phần lỗi thời.
 
 ## 1. Tóm tắt quyết định
@@ -105,7 +105,7 @@ Agent:   bước 1: pre-retrieval nhẹ (chỉ chèn nếu vượt ngưỡng)
 | **1. Nền móng** ✅ | Postgres 18 + pgvector; `EmbeddingProvider`; bảng `kb_chunks` / `agent_examples` / vector cho memory; chuyển ingest + recall sang Postgres; re-ingest dữ liệu dev; xoá Chroma; **xoá toàn bộ fine-tuning** | 3–4 ngày |
 | **2. Chất lượng truy hồi** ✅ | Hybrid + RRF; rerank; ngưỡng; chunk theo cấu trúc; contextual retrieval | 4–5 ngày |
 | **3. Agentic + trích dẫn + Examples** ✅ | Tool `search_knowledge` / `read_document`; search result blocks cho Claude, `[S#]` cho provider khác; UI nguồn; Learned Examples (gợi ý từ run 👍 sẵn có) + tab Examples | 5–6 ngày |
-| **4. Đo lường** | Trace truy hồi; hit@k và trích dẫn trong Eval Harness; metrics Prometheus | 2 ngày |
+| **4. Đo lường** ✅ | Trace truy hồi; hit@k và trích dẫn trong Eval Harness; metrics Prometheus | 2 ngày |
 
 ## 9. Đo thành công
 

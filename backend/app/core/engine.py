@@ -147,6 +147,18 @@ _PAST_CONTEXT_POLICY = (
 )
 
 
+# Agents with knowledge bases: a system-level citation rule. The per-passage
+# instruction alone (inside <knowledge_base>, in the user message) is easy for
+# the model to skip because the guard above frames that block as reference
+# data. Static per agent, so it doesn't disturb the prompt cache.
+_KB_CITATION_POLICY = (
+    "This agent has a knowledge base. Passages from it are labelled with source ids "
+    "(S1, S2, …), both in <past_context> and in search_knowledge results. Whenever "
+    "your answer uses information from a passage, cite it inline right after that "
+    "statement as [S1] or [S1, S3]. Cite only passages you used; never invent ids."
+)
+
+
 def _prepend_past_context(past_context: str, content: str | list[dict]) -> str | list[dict]:
     """Put the <past_context> block in front of the user's message content."""
     if isinstance(content, list):
@@ -443,6 +455,7 @@ class AgentEngine:
 
         memories: list = []
         examples_used: list = []
+        retrieval: list[dict] = []
         if resuming:
             effective_system: str = resume_state["effective_system"]
             past_context: str = resume_state.get("past_context") or ""
@@ -459,7 +472,7 @@ class AgentEngine:
                 agent.id, run.id, model, approval_decision,
             )
         else:
-            effective_system, past_context, memories, examples_used, messages = await self._build_initial_context(
+            effective_system, past_context, memories, examples_used, retrieval, messages = await self._build_initial_context(
                 agent=agent, run=run, db=db, user_tier=user_tier, history=history,
                 model=model, tool_count=len(tools), kb_ids=kb_ids, registry=registry,
             )
@@ -616,6 +629,10 @@ class AgentEngine:
                 }
                 if run.debug_mode:
                     tool_record["full_result"] = result_content
+                # Knowledge searches keep their retrieval trace (query, scores,
+                # source ids) — small, and what retrieval evals score against.
+                if run_it and result.metadata.get("retrieval"):
+                    tool_record["retrieval"] = result.metadata["retrieval"]
                 step_record["tool_calls"].append(tool_record)
 
                 result_entry: dict[str, Any] = {
@@ -778,6 +795,8 @@ class AgentEngine:
                         {"content": m.content, "distance": round(m.distance, 4)}
                         for m in memories
                     ]
+                if step_num == 1 and retrieval:
+                    step_record["retrieval"] = retrieval
                 if step_num == 1 and examples_used:
                     step_record["examples_used"] = [
                         {"id": ex.id, "task": ex.task[:200]} for ex in examples_used
@@ -941,6 +960,10 @@ class AgentEngine:
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
         )
+        cited = registry.cited(result_text, last_citations)
+        if len(registry):
+            from app.core.metrics import rag_answers_total
+            rag_answers_total.labels(cited="yes" if cited else "no").inc()
         return EngineResult(
             result=result_text,
             steps=result_steps,
@@ -948,7 +971,7 @@ class AgentEngine:
             total_cost=cost,
             model_used=model,
             attachments=generated_attachments,
-            sources=[public_view(src) for src in registry.cited(result_text, last_citations)],
+            sources=[public_view(src) for src in cited],
         )
 
     async def _build_initial_context(
@@ -963,10 +986,11 @@ class AgentEngine:
         tool_count: int,
         kb_ids: list[str],
         registry: SourceRegistry,
-    ) -> tuple[str, str, list, list, list[dict]]:
+    ) -> tuple[str, str, list, list, list[dict], list[dict]]:
         """Build the system prompt and opening conversation for a new run.
 
-        Returns (effective_system, past_context, memories, examples_used, messages).
+        Returns (effective_system, past_context, memories, examples_used,
+        retrieval, messages); *retrieval* is the pre-retrieval trace.
         """
         # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
         if has_image_attachments(run.attachments):
@@ -986,6 +1010,7 @@ class AgentEngine:
         memories: list = []
         kb_chunks: list = []
         examples_used: list = []
+        kb_stats: dict = {}
         try:
             query_vector = await embeddings.embed_query(run.task)
         except Exception as exc:
@@ -1005,13 +1030,15 @@ class AgentEngine:
             if kb_ids:
                 try:
                     async with db.begin_nested():
-                        kb_chunks = await kb.recall_kb(db, kb_ids, run.task, query_vector)
+                        kb_chunks = await kb.recall_kb(db, kb_ids, run.task, query_vector, stats=kb_stats)
                 except Exception as exc:
                     logger.warning("kb_recall_failed run=%s err=%s", run.id, type(exc).__name__)
 
         memory_context = memory.format_for_prompt(memories)
         # Pre-retrieved passages get citation ids from the run's registry.
-        kb_context = format_sources([registry.add_chunk(c) for c in kb_chunks])
+        kb_sources = [registry.add_chunk(c) for c in kb_chunks]
+        kb_context = format_sources(kb_sources)
+        retrieval = [kb.trace_entry("prefetch", run.task, kb_stats, kb_chunks, kb_sources)] if kb_stats else []
 
         # Resolve the base system prompt: prompt-library template if linked,
         # otherwise the agent's inline `system_prompt`. Render errors are
@@ -1074,6 +1101,8 @@ class AgentEngine:
             past_context = f"<past_context>\n{combined_context}\n</past_context>"
         else:
             effective_system = base_system_prompt
+        if kb_ids:
+            effective_system = f"{effective_system}\n\n{_KB_CITATION_POLICY}"
 
         # Build user message — inject file contents if attachments exist
         user_content = run.task
@@ -1089,7 +1118,7 @@ class AgentEngine:
             messages: list[dict] = [*history, {"role": "user", "content": user_content}]
         else:
             messages = [{"role": "user", "content": user_content}]
-        return effective_system, past_context, memories, examples_used, messages
+        return effective_system, past_context, memories, examples_used, retrieval, messages
 
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
