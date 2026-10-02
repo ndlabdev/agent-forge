@@ -5,20 +5,35 @@ definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
 const runId = route.params.id as string
-const isLive = ref(false)
 
 const { data: runData, isLoading, refetch } = useRunQuery(runId)
 const run = computed(() => runData.value?.data)
-const isActiveRun = computed(() => run.value?.status === 'pending' || run.value?.status === 'running')
+const status = computed(() => run.value?.status)
+const isActiveRun = computed(() =>
+  status.value === 'pending' || status.value === 'running' || status.value === 'waiting_approval'
+)
 const canExport = computed(() => run.value && !isActiveRun.value)
 
-watchEffect(() => {
-  isLive.value = !!isActiveRun.value
-})
+// Set right after an approval decision: the run is still 'waiting_approval'
+// in the cached record until the resume task picks it up, but its events
+// will arrive on the live stream.
+const forceLive = ref(false)
+const isLive = computed(() => forceLive.value || status.value === 'pending' || status.value === 'running')
+const isWaiting = computed(() => status.value === 'waiting_approval' && !forceLive.value)
 
 async function onStreamDone() {
   await refetch()
-  isLive.value = false
+  forceLive.value = false
+}
+
+async function onStreamPaused() {
+  forceLive.value = false
+  await refetch()
+}
+
+function onApprovalDecided() {
+  forceLive.value = true
+  refetch()
 }
 
 const generatedFiles = computed(() =>
@@ -139,10 +154,17 @@ const exportItems = [
           />
         </div>
 
+        <RunPendingApproval
+          v-if="isWaiting"
+          :run-id="runId"
+          @decided="onApprovalDecided"
+        />
+
         <RunLiveStream
           v-if="isLive"
           :run-id="runId"
           @done="onStreamDone"
+          @paused="onStreamPaused"
         />
 
         <RunStepsCard

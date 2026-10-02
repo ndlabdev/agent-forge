@@ -14,8 +14,18 @@ class RunStatus:
     SUCCESS = "success"
     ERROR = "error"
     TIMEOUT = "timeout"
+    # Paused on a human approval: the engine state is snapshotted in
+    # Run.resume_state, no worker is held, and credits stay reserved. A decision
+    # (or expiry) re-enqueues the run, which continues from the snapshot.
+    WAITING_APPROVAL = "waiting_approval"
 
-    ACTIVE = frozenset({PENDING, RUNNING})
+    # Occupying a worker (or queued for one). Stale-run recovery and the
+    # stuck-run reaper act on these only — never on a paused run.
+    IN_PROGRESS = frozenset({PENDING, RUNNING})
+    # Not finished yet. Concurrency limits, schedule overlap and "still in
+    # progress" checks use this, so a paused run counts exactly as it did when
+    # approvals blocked a worker in RUNNING.
+    ACTIVE = frozenset({PENDING, RUNNING, WAITING_APPROVAL})
     TERMINAL = frozenset({SUCCESS, ERROR, TIMEOUT})
     ALL = ACTIVE | TERMINAL
 
@@ -27,11 +37,11 @@ class Run(Base):
         Index("idx_runs_user_created", "user_id", "created_at"),  # analytics aggregation
         Index(
             "idx_runs_status", "status",
-            postgresql_where="status IN ('pending', 'running')",
+            postgresql_where="status IN ('pending', 'running', 'waiting_approval')",
         ),
         Index(
             "idx_runs_user_status", "user_id", "status",
-            postgresql_where="status IN ('pending', 'running')",
+            postgresql_where="status IN ('pending', 'running', 'waiting_approval')",
         ),
         Index("idx_runs_schedule", "schedule_id", postgresql_where="schedule_id IS NOT NULL"),
         Index("idx_runs_workflow_run", "workflow_run_id", postgresql_where="workflow_run_id IS NOT NULL"),
@@ -68,5 +78,8 @@ class Run(Base):
     depth: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0", nullable=False)
     debug_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Engine snapshot while status == WAITING_APPROVAL (see core/run_state.py).
+    # Cleared when the run finishes.
+    resume_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

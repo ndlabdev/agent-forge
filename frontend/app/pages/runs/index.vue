@@ -15,7 +15,7 @@ const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 const counts = computed(() => {
   const c = runsData.value?.pages[0]?.meta?.counts ?? {}
   const total = Object.values(c).reduce((sum, v) => sum + v, 0)
-  return { total, success: 0, error: 0, running: 0, pending: 0, timeout: 0, ...c }
+  return { total, success: 0, error: 0, running: 0, pending: 0, timeout: 0, waiting_approval: 0, ...c }
 })
 
 const statusOptions = computed(() => [
@@ -23,6 +23,7 @@ const statusOptions = computed(() => [
   { label: 'Success', value: 'success', count: counts.value.success },
   { label: 'Error', value: 'error', count: counts.value.error },
   { label: 'Running', value: 'running', count: counts.value.running },
+  { label: 'Awaiting approval', value: 'waiting_approval', count: counts.value.waiting_approval },
   { label: 'Timeout', value: 'timeout', count: counts.value.timeout }
 ])
 

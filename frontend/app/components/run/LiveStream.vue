@@ -3,7 +3,7 @@ import { useDecideApprovalMutation } from '~/queries/useApprovals'
 import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ runId: string }>()
-const emit = defineEmits<{ done: [] }>()
+const emit = defineEmits<{ done: [], paused: [] }>()
 
 const toast = useToast()
 const { events, isDone, isConnected, streamingText } = useRunWebSocket(props.runId)
@@ -31,7 +31,7 @@ watch(pendingApproval, (val) => {
   if (approvalTimer) clearTimeout(approvalTimer)
   approvalExpired.value = false
   if (val) {
-    const timeout = ((val.data.timeout as number) || 300) * 1000
+    const timeout = ((val.data.timeout_seconds as number) || 300) * 1000
     approvalTimer = setTimeout(() => { approvalExpired.value = true }, timeout)
   }
 })
@@ -55,6 +55,15 @@ async function handleDecide(approvalId: string, action: 'approve' | 'reject') {
     decidingId.value = null
   }
 }
+
+// The run paused on an approval: no worker is attached any more, so hand
+// over to the page's waiting view (which survives reloads).
+const isPaused = computed(() => events.value.some(
+  ev => ev.event === 'status_change' && ev.data.status === 'waiting_approval'
+))
+watch(isPaused, (val) => {
+  if (val) emit('paused')
+})
 
 watch(isDone, (val) => {
   if (val) emit('done')

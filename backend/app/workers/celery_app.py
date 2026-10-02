@@ -69,6 +69,11 @@ celery_app.conf.update(
             "task": "reap_stuck_runs",
             "schedule": 300.0,
         },
+        # Expire overdue approvals of paused runs and resume decided ones.
+        "process-paused-runs": {
+            "task": "process_paused_runs",
+            "schedule": 60.0,
+        },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
         # weekly (Mon) / monthly (1st) per each user's preference.
         "send-reports": {

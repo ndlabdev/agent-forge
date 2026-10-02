@@ -3,6 +3,7 @@ import base64
 import json
 import logging
 import time
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,6 +14,15 @@ from sqlalchemy import select
 
 from app.core import kb, llm_router, memory, transcription
 from app.core.providers import LLMResponse, get_adapter
+from app.core.providers.base import ToolCall
+from app.core.run_state import (
+    SNAPSHOT_VERSION,
+    EngineSuspended,
+    SnapshotError,
+    check_size,
+    dump_messages,
+    load_messages,
+)
 from app.models.agent import Agent
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
@@ -31,6 +41,11 @@ TIMEOUT_SECONDS = 120
 # SIGKILLed mid-run, the task is re-queued, and the still-RUNNING run risks being
 # re-executed. See reliability audit.
 MAX_EXTRA_TIMEOUT_SECONDS = 2880  # 48 min
+# Longest a single approval may block a worker when the run can't suspend
+# (nested runs: workflow steps, delegation children, A/B, eval). Equals the
+# approval timeout ceiling from before runs could suspend, so inline behaviour
+# is unchanged even though suspending runs now allow much longer timeouts.
+MAX_INLINE_APPROVAL_WAIT_SECONDS = 3600
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,28 +310,58 @@ class AgentEngine:
         emit: Callable[[str, dict], Awaitable[None]] | None = None,
         user_api_key: str | None = None,
         history: list[dict] | None = None,
+        *,
+        allow_suspend: bool = False,
+        resume_state: dict[str, Any] | None = None,
+        approval_decision: str | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
-        Raises: TimeoutError, RuntimeError
+
+        allow_suspend: when a tool call needs human approval, raise
+            EngineSuspended (carrying a snapshot) instead of blocking the worker
+            until a decision. Only callers that persist the snapshot and finish
+            the run later set this (top-level runs and chat turns). Nested runs
+            — workflow steps, delegation children, A/B tests, evals, sandbox —
+            keep waiting inline because their caller awaits the result.
+        resume_state / approval_decision: continue a run paused by
+            EngineSuspended, applying the decision (approved / rejected /
+            expired) to the tool call that was awaiting it.
+        Raises: TimeoutError, RuntimeError, EngineSuspended
         """
-        has_images = has_image_attachments(run.attachments)
-        model = llm_router.select_model(
-            user_tier, agent.model_preference, run.task, has_images=has_images,
-        )
+        resuming = resume_state is not None
+        if resuming:
+            if resume_state.get("v") != SNAPSHOT_VERSION:
+                raise RuntimeError("Cannot resume run: unsupported snapshot version")
+            if approval_decision not in (
+                ApprovalStatus.APPROVED, ApprovalStatus.REJECTED, ApprovalStatus.EXPIRED,
+            ):
+                raise RuntimeError("Cannot resume run: approval has no decision yet")
+            model = resume_state["model"]
+        else:
+            has_images = has_image_attachments(run.attachments)
+            model = llm_router.select_model(
+                user_tier, agent.model_preference, run.task, has_images=has_images,
+            )
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
-        tools = await get_tools_async(agent.tools or [], user_id=run.user_id)
+
+        # A resumed run presents the model the exact tool set it had before the
+        # pause — a changed tool list would invalidate the prompt cache and, on
+        # Claude 5.x, the thinking blocks replayed from before the pause.
+        tool_names = resume_state["tool_names"] if resuming else (agent.tools or [])
+        tools = await get_tools_async(tool_names, user_id=run.user_id)
         for t in tools:
             t.set_run_context(run.id, run.user_id)
+        snapshot_tool_names = [t.name for t in tools]
 
         # Agent-to-agent collaboration: inject the (hidden) delegation tool only
         # when enabled AND at least one allowed collaborator still exists. It is
         # never in the public registry, so an agent can't add it via tools[].
-        collaboration_enabled = bool(
-            agent.collaboration_config and agent.collaboration_config.get("enabled")
-        )
-        if collaboration_enabled:
+        delegate_info: dict[str, Any] | None = None
+        if resuming:
+            delegate_info = resume_state.get("delegate")
+        elif agent.collaboration_config and agent.collaboration_config.get("enabled"):
             allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
             roster_rows = []
             if allowed_ids:
@@ -331,128 +376,35 @@ class AgentEngine:
                 ).all()
             if roster_rows:
                 from app.tools.delegate import DelegateToAgentTool
-                delegate = DelegateToAgentTool()
-                delegate.set_run_context(run.id, run.user_id)
-                delegate.set_delegation_context(
-                    caller_run_id=run.id,
-                    root_run_id=run.root_run_id,  # NULL when this run is the tree root
-                    caller_depth=run.depth,
-                    allowed_agent_ids=[r.id for r in roster_rows],
-                )
                 # Tell the coordinator which agents it can call and what they do.
                 roster = "\n".join(
                     f"- {r.name} (agent_id: {r.id}): {(r.description or 'no description')[:200]}"
                     for r in roster_rows
                 )
-                delegate.description = (
-                    f"{delegate.description}\n\nAvailable collaborators you may delegate to:\n{roster}"
-                )
-                tools.append(delegate)
-            else:
-                # No valid collaborators left — behave as a normal run.
-                collaboration_enabled = False
+                delegate_info = {
+                    "allowed_agent_ids": [r.id for r in roster_rows],
+                    "description": (
+                        f"{DelegateToAgentTool.description}\n\n"
+                        f"Available collaborators you may delegate to:\n{roster}"
+                    ),
+                }
+            # else: no valid collaborators left — behave as a normal run.
+
+        collaboration_enabled = delegate_info is not None
+        if delegate_info is not None:
+            from app.tools.delegate import DelegateToAgentTool
+            delegate = DelegateToAgentTool()
+            delegate.set_run_context(run.id, run.user_id)
+            delegate.set_delegation_context(
+                caller_run_id=run.id,
+                root_run_id=run.root_run_id,  # NULL when this run is the tree root
+                caller_depth=run.depth,
+                allowed_agent_ids=delegate_info["allowed_agent_ids"],
+            )
+            delegate.description = delegate_info["description"]
+            tools.append(delegate)
 
         tool_map = {t.name: t for t in tools}
-
-        # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
-        if has_images:
-            image_tokens = estimate_image_tokens(run.attachments, tier=user_tier)
-            if image_tokens >= _MAX_HISTORY_TOKENS:
-                raise RuntimeError(
-                    f"Image attachments alone (~{image_tokens} tokens) exceed the "
-                    f"history budget ({_MAX_HISTORY_TOKENS}). Reduce the number of images."
-                )
-        logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, len(tools))
-
-        # Recall memories and KB chunks concurrently
-        kb_result = await db.execute(
-            select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
-        )
-        kb_ids = [row[0] for row in kb_result.all()]
-
-        # Memory and KB recall are best-effort context enrichment — if either
-        # backend (ChromaDB) is unavailable the run should still proceed with
-        # what we have. See PRODUCTION_AUDIT REL-1.
-        if kb_ids:
-            recall_results = await asyncio.gather(
-                memory.recall(agent.id, run.task),
-                kb.recall_kb(kb_ids, run.task),
-                return_exceptions=True,
-            )
-            memories = recall_results[0] if not isinstance(recall_results[0], Exception) else []
-            kb_chunks = recall_results[1] if not isinstance(recall_results[1], Exception) else []
-            for r in recall_results:
-                if isinstance(r, Exception):
-                    logger.warning("recall_partial_failure run=%s err=%s", run.id, type(r).__name__)
-        else:
-            try:
-                memories = await memory.recall(agent.id, run.task)
-            except Exception as exc:
-                logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
-                memories = []
-            kb_chunks = []
-
-        memory_context = memory.format_for_prompt(memories)
-        kb_context = kb.format_kb_for_prompt(kb_chunks) if kb_chunks else ""
-
-        # Resolve the base system prompt: prompt-library template if linked,
-        # otherwise the agent's inline `system_prompt`. Render errors are
-        # surfaced as RuntimeError so the run fails fast with a clear message
-        # instead of feeding malformed prompt text to the LLM.
-        base_system_prompt = agent.system_prompt
-        if getattr(agent, "prompt_template_id", None):
-            from app.services import prompt_render, prompt_resolver
-            try:
-                content, var_schema, resolved_version = await prompt_resolver.resolve(
-                    agent.prompt_template_id,
-                    agent.prompt_version_pinned,
-                    db,
-                )
-                base_system_prompt = prompt_render.render_prompt(
-                    content,
-                    var_schema,
-                    agent.prompt_template_values or {},
-                )
-                logger.info(
-                    "prompt_template_resolved run=%s template=%s version=%s",
-                    run.id, agent.prompt_template_id, resolved_version,
-                )
-            except prompt_render.PromptRenderError as exc:
-                raise RuntimeError(
-                    f"Prompt template render failed: {exc.code}: {exc.message}"
-                ) from exc
-            except prompt_resolver.PromptResolveError as exc:
-                logger.warning(
-                    "prompt_template_resolve_failed run=%s template=%s err=%s — falling back to agent.system_prompt",
-                    run.id, agent.prompt_template_id, exc,
-                )
-                # Fallback keeps the run alive when the template is deleted
-                # or temporarily unreachable; the inline system_prompt is the
-                # snapshot from link time and stays a safe default.
-                base_system_prompt = agent.system_prompt
-
-        # Memory/KB context is recalled per task, so it is delivered in the
-        # current user message — NOT the system prompt. That keeps the system
-        # prompt identical across runs/chat turns of the same agent, so
-        # providers can serve the tools + system prefix from the prompt cache.
-        # The guard instruction is static and stays in the system prompt, so
-        # the context still cannot override the agent's instructions.
-        context_parts = []
-        if memory_context:
-            context_parts.append(memory_context)
-        if kb_context:
-            context_parts.append(kb_context)
-
-        past_context = ""
-        if context_parts:
-            combined_context = "\n\n".join(context_parts)
-            effective_system = (
-                f"<system_instructions>\n{base_system_prompt}\n</system_instructions>\n\n"
-                f"{_PAST_CONTEXT_POLICY}"
-            )
-            past_context = f"<past_context>\n{combined_context}\n</past_context>"
-        else:
-            effective_system = base_system_prompt
 
         async def _emit(event: str, data: dict) -> None:
             if emit:
@@ -461,34 +413,213 @@ class AgentEngine:
                 except Exception as exc:
                     logger.warning("Streaming emit failed (non-blocking): %s", exc)
 
-        # Build user message — inject file contents if attachments exist
-        user_content = run.task
-        if run.attachments:
-            user_content = await _build_message_with_attachments(
-                run.task, run.attachments, tier=user_tier,
+        memories: list = []
+        if resuming:
+            effective_system: str = resume_state["effective_system"]
+            past_context: str = resume_state.get("past_context") or ""
+            messages: list[dict] = load_messages(resume_state["messages"])
+            steps: list[dict[str, Any]] = list(resume_state["steps"])
+            generated_attachments: list[dict[str, Any]] = list(resume_state["generated_attachments"])
+            total_tokens = int(resume_state["total_tokens"])
+            total_cost = float(resume_state["total_cost"])
+            tool_call_count = int(resume_state["tool_call_count"])
+            last_text: str = resume_state.get("last_text") or ""
+            logger.info(
+                "engine_resume agent=%s run=%s model=%s decision=%s",
+                agent.id, run.id, model, approval_decision,
             )
-        if past_context:
-            user_content = _prepend_past_context(past_context, user_content)
-
-        # Multi-turn chat: prepend prior conversation history (already truncated by caller)
-        if history:
-            messages: list[dict] = [*history, {"role": "user", "content": user_content}]
         else:
-            messages = [{"role": "user", "content": user_content}]
-        steps: list[dict[str, Any]] = []
-        generated_attachments: list[dict[str, Any]] = []
-        total_tokens = 0
-        total_cost = 0.0
-        tool_call_count = 0
+            effective_system, past_context, memories, messages = await self._build_initial_context(
+                agent=agent, run=run, db=db, user_tier=user_tier, history=history,
+                model=model, tool_count=len(tools),
+            )
+            steps = []
+            generated_attachments = []
+            total_tokens = 0
+            total_cost = 0.0
+            tool_call_count = 0
+            last_text = ""
         effective_max_steps = min(agent.max_steps, MAX_STEPS)
         effective_max_budget = float(agent.max_budget)
 
+        # Suspension is disabled for the rest of this run if a snapshot can't be
+        # captured — the run then falls back to waiting inline, as before.
+        can_suspend = allow_suspend
+
+        def _approval_settings() -> tuple[set[str], int]:
+            if agent.approval_config and agent.approval_config.get("enabled"):
+                return (
+                    set(agent.approval_config.get("tools", [])),
+                    int(agent.approval_config.get("timeout_seconds", 300)),
+                )
+            return set(), 300
+
+        def _snapshot(
+            step_num: int,
+            step_record: dict[str, Any],
+            calls: list[ToolCall],
+            results: list[dict[str, Any]],
+            index: int,
+            assistant_message: dict,
+            approval_id: str,
+        ) -> dict[str, Any]:
+            state = {
+                "v": SNAPSHOT_VERSION,
+                "model": model,
+                "tool_names": snapshot_tool_names,
+                "delegate": delegate_info,
+                "effective_system": effective_system,
+                "past_context": past_context,
+                "messages": dump_messages(messages),
+                "steps": steps,
+                "generated_attachments": generated_attachments,
+                "total_tokens": total_tokens,
+                "total_cost": total_cost,
+                "tool_call_count": tool_call_count,
+                "last_text": last_text,
+                "pending": {
+                    "step_num": step_num,
+                    "step_record": step_record,
+                    "assistant_message": dump_messages([assistant_message])[0],
+                    "tool_calls": [{"id": c.id, "name": c.name, "input": c.input} for c in calls],
+                    "results": results,
+                    "index": index,
+                    "approval_id": approval_id,
+                },
+            }
+            check_size(state)
+            return state
+
+        async def _execute_calls(
+            step_num: int,
+            step_record: dict[str, Any],
+            calls: list[ToolCall],
+            results: list[dict[str, Any]],
+            start: int,
+            assistant_message: dict,
+            decision_for_start: str | None = None,
+        ) -> None:
+            """Run calls[start:], appending to results / step_record.
+
+            decision_for_start: the approval outcome for calls[start] when
+            resuming. Raises EngineSuspended when a call needs approval and the
+            run may suspend.
+            """
+            nonlocal can_suspend
+            approval_tools, approval_timeout = _approval_settings()
+
+            for idx in range(start, len(calls)):
+                tc = calls[idx]
+                decision = decision_for_start if idx == start else None
+                if decision is None:
+                    # On resume this event was already emitted before the pause.
+                    await _emit("tool_call", {"step": step_num, "tool": tc.name})
+                    logger.debug("tool_call run=%s step=%d tool=%s", run.id, step_num, tc.name)
+
+                tool = tool_map.get(tc.name)
+                run_it = False
+                if tool is None:
+                    result_content = f"Unknown tool: {tc.name}"
+                    is_error = True
+                elif decision is not None or tc.name in approval_tools:
+                    # ── Human-in-the-Loop ──
+                    if decision is None and can_suspend:
+                        approval_id = str(uuid.uuid4())
+                        try:
+                            state = _snapshot(
+                                step_num, step_record, list(calls), results, idx,
+                                assistant_message, approval_id,
+                            )
+                        except SnapshotError as exc:
+                            can_suspend = False
+                            logger.warning(
+                                "suspend_unavailable run=%s err=%s — waiting inline", run.id, exc,
+                            )
+                        else:
+                            raise EngineSuspended(state, {
+                                "id": approval_id,
+                                "step": step_num,
+                                "tool_name": tc.name,
+                                "tool_input": _sanitize_tool_input(tc.input),
+                                "timeout_seconds": approval_timeout,
+                            })
+                    if decision is None:
+                        decision = await self._wait_for_approval(
+                            run=run, agent=agent, db=db,
+                            step=step_num, tool_name=tc.name, tool_input=tc.input,
+                            timeout=min(approval_timeout, MAX_INLINE_APPROVAL_WAIT_SECONDS),
+                            emit_fn=_emit,
+                        )
+                    if decision == ApprovalStatus.APPROVED:
+                        run_it = True
+                    elif decision == ApprovalStatus.EXPIRED:
+                        result_content = f"Tool '{tc.name}' was not run: the approval request expired."
+                        is_error = True
+                    else:
+                        result_content = f"Tool '{tc.name}' was rejected by user."
+                        is_error = True
+                else:
+                    run_it = True
+
+                if run_it:
+                    result = await tool.execute(**tc.input)
+                    result_content = result.content
+                    is_error = result.is_error
+                    # Collect generated file attachments
+                    if not is_error:
+                        att = result.metadata.get("attachment")
+                        if att:
+                            generated_attachments.append(att)
+
+                await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
+
+                tool_record: dict[str, Any] = {
+                    "id": tc.id,
+                    "name": tc.name,
+                    "input": _sanitize_tool_input(tc.input),
+                    "result": result_content,
+                    "is_error": is_error,
+                }
+                if run.debug_mode:
+                    tool_record["full_result"] = result_content
+                step_record["tool_calls"].append(tool_record)
+
+                results.append({
+                    "id": tc.id,
+                    "result": result_content,
+                    "is_error": is_error,
+                })
+
+        def _finish_tool_step(
+            step_record: dict[str, Any], results: list[dict[str, Any]], assistant_message: dict,
+        ) -> None:
+            steps.append(step_record)
+            # Feed results back to LLM — truncate large results for context efficiency
+            truncated_results = [
+                {**r, "result": _truncate_tool_result_in_history(r["result"])} for r in results
+            ]
+            messages.append(assistant_message)
+            messages.extend(adapter.format_tool_results(truncated_results))
+
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
-            nonlocal total_tokens, total_cost, tool_call_count, messages
+            nonlocal total_tokens, total_cost, tool_call_count, messages, last_text
 
-            last_text = ""
+            start_step = 1
+            if resuming:
+                # Finish the step that was paused, then continue the loop.
+                pending = resume_state["pending"]
+                calls = [ToolCall(**c) for c in pending["tool_calls"]]
+                step_record = pending["step_record"]
+                results = list(pending["results"])
+                assistant_message = load_messages([pending["assistant_message"]])[0]
+                await _execute_calls(
+                    pending["step_num"], step_record, calls, results, pending["index"],
+                    assistant_message, decision_for_start=approval_decision,
+                )
+                _finish_tool_step(step_record, results, assistant_message)
+                start_step = pending["step_num"] + 1
 
-            for step_num in range(1, effective_max_steps + 1):
+            for step_num in range(start_step, effective_max_steps + 1):
                 await _emit("step_start", {"step": step_num, "model": model})
 
                 # Compress old tool results if history is getting large
@@ -621,78 +752,13 @@ class AgentEngine:
                         steps.append(step_record)
                         raise RuntimeError(f"Exceeded MAX_TOOL_CALLS ({MAX_TOOL_CALLS})")
 
-                    # Determine which tools need approval
-                    approval_tools = set()
-                    approval_timeout = 300
-                    if agent.approval_config and agent.approval_config.get("enabled"):
-                        approval_tools = set(agent.approval_config.get("tools", []))
-                        approval_timeout = agent.approval_config.get("timeout_seconds", 300)
-
-                    # Execute each tool and collect results
-                    tool_results_data = []
-                    for tc in response.tool_calls:
-                        await _emit("tool_call", {"step": step_num, "tool": tc.name})
-                        logger.debug("tool_call run=%s step=%d tool=%s", run.id, step_num, tc.name)
-                        tool = tool_map.get(tc.name)
-                        if tool is None:
-                            result_content = f"Unknown tool: {tc.name}"
-                            is_error = True
-                        elif tc.name in approval_tools:
-                            # ── Human-in-the-Loop: wait for approval ──
-                            approval_result = await self._wait_for_approval(
-                                run=run, agent=agent, db=db,
-                                step=step_num, tool_name=tc.name, tool_input=tc.input,
-                                timeout=approval_timeout, emit_fn=_emit,
-                            )
-                            if approval_result == ApprovalStatus.APPROVED:
-                                result = await tool.execute(**tc.input)
-                                result_content = result.content
-                                is_error = result.is_error
-                            else:
-                                result_content = f"Tool '{tc.name}' was rejected by user."
-                                is_error = True
-                        else:
-                            result = await tool.execute(**tc.input)
-                            result_content = result.content
-                            is_error = result.is_error
-
-                            # Collect generated file attachments
-                            if not is_error:
-                                att = result.metadata.get("attachment")
-                                if att:
-                                    generated_attachments.append(att)
-
-                        await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
-
-                        tool_record: dict[str, Any] = {
-                            "id": tc.id,
-                            "name": tc.name,
-                            "input": _sanitize_tool_input(tc.input),
-                            "result": result_content,
-                            "is_error": is_error,
-                        }
-                        if run.debug_mode:
-                            tool_record["full_result"] = result_content
-                        step_record["tool_calls"].append(tool_record)
-
-                        tool_results_data.append({
-                            "id": tc.id,
-                            "result": result_content,
-                            "is_error": is_error,
-                        })
-
-                    steps.append(step_record)
-
-                    # Feed results back to LLM — truncate large results for context efficiency
-                    truncated_results = []
-                    for trd in tool_results_data:
-                        truncated_results.append({
-                            **trd,
-                            "result": _truncate_tool_result_in_history(trd["result"]),
-                        })
-
-                    messages.append(adapter.format_assistant_message(response))
-                    messages.extend(adapter.format_tool_results(truncated_results))
+                    # Formatted up front (pure) so a suspension can snapshot it.
+                    assistant_message = adapter.format_assistant_message(response)
+                    results: list[dict[str, Any]] = []
+                    await _execute_calls(
+                        step_num, step_record, response.tool_calls, results, 0, assistant_message,
+                    )
+                    _finish_tool_step(step_record, results, assistant_message)
                     continue
 
                 # ── Normal end ────────────────────────────────────────────
@@ -751,6 +817,7 @@ class AgentEngine:
                 "step": step,
                 "tool": tool_name,
                 "input": _sanitize_tool_input(tool_input),
+                "timeout_seconds": timeout,
             })
             logger.info("approval_requested run=%s tool=%s approval=%s", run.id, tool_name, approval_id)
 
@@ -774,12 +841,17 @@ class AgentEngine:
                 finally:
                     await ps.unsubscribe(channel)
 
-            # Timeout — mark as expired using separate session
+            # Timeout — mark as expired using separate session. Conditional on
+            # still-pending so a decision that landed at the last moment isn't
+            # overwritten.
             async with AsyncSessionFactory() as expire_db:
                 from sqlalchemy import update
                 await expire_db.execute(
                     update(ApprovalRequest)
-                    .where(ApprovalRequest.id == approval_id)
+                    .where(
+                        ApprovalRequest.id == approval_id,
+                        ApprovalRequest.status == ApprovalStatus.PENDING,
+                    )
                     .values(status=ApprovalStatus.EXPIRED)
                 )
                 await expire_db.commit()
@@ -787,10 +859,15 @@ class AgentEngine:
 
         self._wait_for_approval = _wait_approval
 
-        # Extend timeout if approval workflow is enabled (agents may wait for human input)
+        # Extend timeout if approval is enabled: a run that can't suspend (or
+        # falls back to waiting inline) may wait for human input. A suspending
+        # run never waits inside the engine, so this headroom simply goes unused.
         extra_timeout = 0
         if agent.approval_config and agent.approval_config.get("enabled"):
-            extra_timeout = agent.approval_config.get("timeout_seconds", 300) * MAX_TOOL_CALLS
+            extra_timeout = min(
+                int(agent.approval_config.get("timeout_seconds", 300)),
+                MAX_INLINE_APPROVAL_WAIT_SECONDS,
+            ) * MAX_TOOL_CALLS
 
         # Collaboration: the coordinator orchestrates child runs inline, so give it
         # the whole-tree wall-clock budget. Kept under the Celery soft-time-limit
@@ -815,6 +892,137 @@ class AgentEngine:
             model_used=model,
             attachments=generated_attachments,
         )
+
+    async def _build_initial_context(
+        self,
+        *,
+        agent: Agent,
+        run: Run,
+        db: AsyncSession,
+        user_tier: str,
+        history: list[dict] | None,
+        model: str,
+        tool_count: int,
+    ) -> tuple[str, str, list, list[dict]]:
+        """Build the system prompt and opening conversation for a new run.
+
+        Returns (effective_system, past_context, memories, messages).
+        """
+        # Pre-flight: ensure image-token estimate won't blow the history budget on step 1
+        if has_image_attachments(run.attachments):
+            image_tokens = estimate_image_tokens(run.attachments, tier=user_tier)
+            if image_tokens >= _MAX_HISTORY_TOKENS:
+                raise RuntimeError(
+                    f"Image attachments alone (~{image_tokens} tokens) exceed the "
+                    f"history budget ({_MAX_HISTORY_TOKENS}). Reduce the number of images."
+                )
+        logger.info("engine_start agent=%s run=%s model=%s tools=%d", agent.id, run.id, model, tool_count)
+
+        # Recall memories and KB chunks concurrently
+        kb_result = await db.execute(
+            select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
+        )
+        kb_ids = [row[0] for row in kb_result.all()]
+
+        # Memory and KB recall are best-effort context enrichment — if either
+        # backend (ChromaDB) is unavailable the run should still proceed with
+        # what we have. See PRODUCTION_AUDIT REL-1.
+        if kb_ids:
+            recall_results = await asyncio.gather(
+                memory.recall(agent.id, run.task),
+                kb.recall_kb(kb_ids, run.task),
+                return_exceptions=True,
+            )
+            memories = recall_results[0] if not isinstance(recall_results[0], Exception) else []
+            kb_chunks = recall_results[1] if not isinstance(recall_results[1], Exception) else []
+            for r in recall_results:
+                if isinstance(r, Exception):
+                    logger.warning("recall_partial_failure run=%s err=%s", run.id, type(r).__name__)
+        else:
+            try:
+                memories = await memory.recall(agent.id, run.task)
+            except Exception as exc:
+                logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
+                memories = []
+            kb_chunks = []
+
+        memory_context = memory.format_for_prompt(memories)
+        kb_context = kb.format_kb_for_prompt(kb_chunks) if kb_chunks else ""
+
+        # Resolve the base system prompt: prompt-library template if linked,
+        # otherwise the agent's inline `system_prompt`. Render errors are
+        # surfaced as RuntimeError so the run fails fast with a clear message
+        # instead of feeding malformed prompt text to the LLM.
+        base_system_prompt = agent.system_prompt
+        if getattr(agent, "prompt_template_id", None):
+            from app.services import prompt_render, prompt_resolver
+            try:
+                content, var_schema, resolved_version = await prompt_resolver.resolve(
+                    agent.prompt_template_id,
+                    agent.prompt_version_pinned,
+                    db,
+                )
+                base_system_prompt = prompt_render.render_prompt(
+                    content,
+                    var_schema,
+                    agent.prompt_template_values or {},
+                )
+                logger.info(
+                    "prompt_template_resolved run=%s template=%s version=%s",
+                    run.id, agent.prompt_template_id, resolved_version,
+                )
+            except prompt_render.PromptRenderError as exc:
+                raise RuntimeError(
+                    f"Prompt template render failed: {exc.code}: {exc.message}"
+                ) from exc
+            except prompt_resolver.PromptResolveError as exc:
+                logger.warning(
+                    "prompt_template_resolve_failed run=%s template=%s err=%s — falling back to agent.system_prompt",
+                    run.id, agent.prompt_template_id, exc,
+                )
+                # Fallback keeps the run alive when the template is deleted
+                # or temporarily unreachable; the inline system_prompt is the
+                # snapshot from link time and stays a safe default.
+                base_system_prompt = agent.system_prompt
+
+        # Memory/KB context is recalled per task, so it is delivered in the
+        # current user message — NOT the system prompt. That keeps the system
+        # prompt identical across runs/chat turns of the same agent, so
+        # providers can serve the tools + system prefix from the prompt cache.
+        # The guard instruction is static and stays in the system prompt, so
+        # the context still cannot override the agent's instructions.
+        context_parts = []
+        if memory_context:
+            context_parts.append(memory_context)
+        if kb_context:
+            context_parts.append(kb_context)
+
+        past_context = ""
+        if context_parts:
+            combined_context = "\n\n".join(context_parts)
+            effective_system = (
+                f"<system_instructions>\n{base_system_prompt}\n</system_instructions>\n\n"
+                f"{_PAST_CONTEXT_POLICY}"
+            )
+            past_context = f"<past_context>\n{combined_context}\n</past_context>"
+        else:
+            effective_system = base_system_prompt
+
+        # Build user message — inject file contents if attachments exist
+        user_content = run.task
+        if run.attachments:
+            user_content = await _build_message_with_attachments(
+                run.task, run.attachments, tier=user_tier,
+            )
+        if past_context:
+            user_content = _prepend_past_context(past_context, user_content)
+
+        # Multi-turn chat: prepend prior conversation history (already truncated by caller)
+        if history:
+            messages: list[dict] = [*history, {"role": "user", "content": user_content}]
+        else:
+            messages = [{"role": "user", "content": user_content}]
+        return effective_system, past_context, memories, messages
 
 
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}

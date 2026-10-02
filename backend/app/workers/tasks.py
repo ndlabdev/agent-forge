@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from app.config import get_settings
 from app.core import memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
+from app.core.run_state import EngineSuspended
 from app.core.providers.errors import classify_llm_error, sanitize_error
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
@@ -129,16 +130,43 @@ def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Await
 def run_agent_task(self, run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("run_agent").time():
-        asyncio.run(_execute(run_id))
+        asyncio.run(_execute(run_id, allow_suspend=True))
+
+
+@celery_app.task(
+    name="resume_agent_run",
+    bind=True,
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+    # Same limits as run_agent: a resumed run may fall back to waiting inline
+    # or orchestrate a delegation tree.
+    soft_time_limit=3300,
+    time_limit=3540,
+)
+def resume_agent_run_task(self, run_id: str) -> None:
+    """Continue a run paused on an approval once it is decided or expired.
+
+    Safe to enqueue more than once: only the first task claims the run.
+    """
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("resume_agent_run").time():
+        asyncio.run(_execute(run_id, allow_suspend=True, resume=True))
 
 
 async def _execute(
     run_id: str,
     history: list[dict] | None = None,
     chat_message_id: str | None = None,
+    *,
+    allow_suspend: bool = False,
+    resume: bool = False,
 ) -> None:
     redis_conn = await _get_redis()
-    await _execute_inner(run_id, redis_conn, history=history, chat_message_id=chat_message_id)
+    await _execute_inner(
+        run_id, redis_conn, history=history, chat_message_id=chat_message_id,
+        allow_suspend=allow_suspend, resume=resume,
+    )
 
 
 async def _execute_inner(
@@ -146,7 +174,19 @@ async def _execute_inner(
     redis_conn: aioredis.Redis,
     history: list[dict] | None = None,
     chat_message_id: str | None = None,
+    *,
+    allow_suspend: bool = False,
+    resume: bool = False,
 ) -> None:
+    """Execute (or resume) one run end to end.
+
+    allow_suspend: the engine may pause the run on a tool approval
+        (WAITING_APPROVAL + Run.resume_state) instead of blocking this worker.
+        Only top-level runs and chat turns pass True — nested callers
+        (workflow steps, delegation children) await the result inline.
+    resume: continue a WAITING_APPROVAL run whose approval has been decided
+        or has expired. Credits stay reserved across the pause.
+    """
     # FIXME(DB-2): this function holds a single AsyncSession for the entire
     # 30s–10min run (LLM calls, tool HTTP, ChromaDB). Mitigated by the
     # connection-pool reduction in Sprint 1 (5+10 per process) and the
@@ -173,6 +213,16 @@ async def _execute_inner(
             return
         run, agent, user = row
 
+        if resume:
+            decision = await _claim_paused_run(db, run)
+            if decision is None:
+                return
+        elif run.status == RunStatus.WAITING_APPROVAL:
+            # A retry of the task that paused this run — only the resume task
+            # may continue it.
+            logger.info("execute_skipped run=%s status=%s reason=paused", run.id, run.status)
+            return
+
         # Idempotency guard: if a previous attempt of this task already finished
         # the run (success/error/timeout), do NOT re-execute on Celery retry.
         # See PRODUCTION_AUDIT CRIT-REL-2. Without this, an autoretry triggered
@@ -189,7 +239,7 @@ async def _execute_inner(
             return
 
         if not agent or not user:
-            await _fail(db, run, "SETUP_ERROR", "Agent or user not found")
+            await _fail_run(db, run, "SETUP_ERROR", "Agent or user not found", paused=resume)
             await emit("done", {"status": "error", "result": "SETUP_ERROR: Agent or user not found"})
             return
 
@@ -201,12 +251,12 @@ async def _execute_inner(
         # treat is_active=False as unavailable. No credits are reserved yet, so this
         # is a clean failure; in a workflow it surfaces as "Step N failed: ...".
         if not agent.is_active:
-            await _fail(db, run, "AGENT_DELETED", "This agent has been deleted and can no longer run")
+            await _fail_run(db, run, "AGENT_DELETED", "This agent has been deleted and can no longer run", paused=resume)
             await emit("done", {"status": "error", "result": "AGENT_DELETED: This agent has been deleted"})
             return
         # A run queued before the owner was deactivated/banned must not execute.
         if not user.is_active:
-            await _fail(db, run, "USER_INACTIVE", "This account is inactive")
+            await _fail_run(db, run, "USER_INACTIVE", "This account is inactive", paused=resume)
             await emit("done", {"status": "error", "result": "USER_INACTIVE: This account is inactive"})
             return
 
@@ -220,121 +270,16 @@ async def _execute_inner(
 
         effective_tier = org.tier if org else user.tier
 
-        # Load AI models from DB into cache
-        from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
-        db_models = await get_models(db)
-        model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
-        credit_cost = get_credit_cost(model, db_models=db_models)
-        provider = get_provider(model)
-
-        # Check for BYOK (Bring Your Own Key) matching the model's provider
-        user_api_key: str | None = None
-        byok_key_row = await db.execute(
-            select(UserApiKey).where(
-                UserApiKey.user_id == user.id,
-                UserApiKey.provider == provider,
-                UserApiKey.is_active == True,  # noqa: E712
-            ).limit(1)
-        )
-        byok_key = byok_key_row.scalar_one_or_none()
-        if byok_key:
-            try:
-                user_api_key = decrypt_api_key(byok_key.encrypted_key)
-            except Exception:
-                logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
-                await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
-                await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
-                return
-            byok_key.last_used_at = datetime.now(timezone.utc)
-
-        # Monthly budget cap check (personal runs only, not BYOK, not org)
-        usage_alert: UsageAlert | None = None
-        if not user_api_key and not org:
-            alert_result = await db.execute(
-                select(UsageAlert).where(UsageAlert.user_id == user.id)
-            )
-            usage_alert = alert_result.scalar_one_or_none()
-            if usage_alert and usage_alert.monthly_budget_enabled and usage_alert.monthly_budget_limit > 0:
-                from app.api.v1.usage_alerts import _get_monthly_spending
-                monthly = await _get_monthly_spending(db, user.id)
-                if monthly + credit_cost > usage_alert.monthly_budget_limit:
-                    logger.warning("budget_exceeded user=%s monthly=%d limit=%d run=%s",
-                                   user.id, monthly, usage_alert.monthly_budget_limit, run.id)
-                    await _fail(db, run, "BUDGET_EXCEEDED",
-                                f"Monthly budget limit of {usage_alert.monthly_budget_limit} credits exceeded "
-                                f"({monthly} used). Adjust in Settings > Usage Alerts.")
-                    await emit("done", {"status": "error", "result": "BUDGET_EXCEEDED"})
-                    return
-
-        # Credit reservation — reserve credits atomically before execution.
-        # On success: confirm (keep deducted). On failure: release (refund).
-        credit_txn: CreditTransaction | None = None
-        if user_api_key:
-            pass  # BYOK — no credit deduction needed
-        elif org:
-            # Org agent: reserve from org credit pool
-            updated = await db.execute(
-                update(Organization)
-                .where(Organization.id == org.id, Organization.credits >= credit_cost)
-                .values(credits=Organization.credits - credit_cost)
-                .returning(Organization.credits)
-            )
-            row = updated.fetchone()
-            if row is None:
-                logger.warning("insufficient_credits user=%s org=%s needed=%d run=%s", user.id, org.id, credit_cost, run.id)
-                await _fail(db, run, "INSUFFICIENT_CREDITS", f"Org needs {credit_cost} credits for {model}")
-                await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
-                return
-
-            logger.info("credits_reserved user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, row[0], run.id)
-            credit_txn = CreditTransaction(
-                user_id=user.id,
-                org_id=org.id,
-                type="reservation",
-                amount=-credit_cost,
-                balance_after=row[0],
-                description=f"Org agent run: {agent.name} ({model})",
-                run_id=run.id,
-                reference_id=run.id,
-            )
-            db.add(credit_txn)
+        if resume:
+            prepared = await _prepare_resumed_run(db, run, user, org, emit)
         else:
-            # Personal agent: reserve from user credits
-            updated = await db.execute(
-                update(User)
-                .where(User.id == user.id, User.credits >= credit_cost)
-                .values(credits=User.credits - credit_cost)
-                .returning(User.credits)
-            )
-            row = updated.fetchone()
-            if row is None:
-                logger.warning("insufficient_credits user=%s needed=%d run=%s", user.id, credit_cost, run.id)
-                await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
-                await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
-                return
+            prepared = await _prepare_new_run(db, run, agent, user, org, effective_tier, emit)
+        if prepared is None:
+            return
+        model, credit_cost, credit_txn, user_api_key, usage_alert = prepared
 
-            logger.info("credits_reserved user=%s amount=%d balance=%d run=%s", user.id, credit_cost, row[0], run.id)
-            credit_txn = CreditTransaction(
-                user_id=user.id,
-                type="reservation",
-                amount=-credit_cost,
-                balance_after=row[0],
-                description=f"Agent run: {agent.name} ({model})",
-                run_id=run.id,
-                reference_id=run.id,
-            )
-            db.add(credit_txn)
-
-        # Mark run as running — commit credit reservation + status together
-        run.status = RunStatus.RUNNING
-        run.started_at = datetime.now(timezone.utc)
-        run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
-        await db.commit()
-        await emit("status_change", {"status": "running"})
-        logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
-
-        # Check usage alerts (non-blocking)
-        if not user_api_key:
+        # Check usage alerts (non-blocking) — already done before a pause
+        if not user_api_key and not resume:
             try:
                 await _check_usage_alerts(db, user, usage_alert)
             except Exception:
@@ -347,8 +292,18 @@ async def _execute_inner(
             if a.get("storage_path")
         ]
 
-        # Execute engine
-        start_ms = _now_ms()
+        # A resumed run belongs to the chat turn it was started for.
+        if resume and not chat_message_id:
+            from app.models.chat import ChatMessage
+            chat_message_id = (
+                await db.execute(select(ChatMessage.id).where(ChatMessage.run_id == run.id).limit(1))
+            ).scalar_one_or_none()
+
+        # Execute engine. Duration is wall-clock from the first start, so a
+        # resumed run's duration includes the time it spent paused (as it did
+        # when approvals blocked the worker).
+        start_ms = int(run.started_at.timestamp() * 1000) if resume and run.started_at else _now_ms()
+        suspended: EngineSuspended | None = None
         try:
             engine = AgentEngine()
             engine_result = await engine.run(
@@ -359,6 +314,9 @@ async def _execute_inner(
                 emit=emit,
                 user_api_key=user_api_key,
                 history=history,
+                allow_suspend=allow_suspend,
+                resume_state=run.resume_state if resume else None,
+                approval_decision=decision if resume else None,
             )
 
             credits_used = 0 if user_api_key else credit_cost
@@ -369,6 +327,7 @@ async def _execute_inner(
                 run.attachments = existing + engine_result.attachments
 
             run.status = RunStatus.SUCCESS
+            run.resume_state = None
             run.result = engine_result.result
             run.steps = engine_result.steps
             run.total_tokens = engine_result.total_tokens
@@ -399,8 +358,13 @@ async def _execute_inner(
             done_event = {"status": "success", "result": engine_result.result}
             logger.info("run_completed run=%s status=success tokens=%d cost=%.6f duration=%dms", run.id, engine_result.total_tokens, engine_result.total_cost, run.duration_ms)
 
+        except EngineSuspended as exc:
+            suspended = exc
+            _suspend_run(db, run, agent, exc, byok=bool(user_api_key))
+
         except TimeoutError:
             run.status = RunStatus.TIMEOUT
+            run.resume_state = None
             run.error_message = "Task exceeded time limit"
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
@@ -413,12 +377,32 @@ async def _execute_inner(
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             user_message = sanitize_error(exc, is_byok=bool(user_api_key))
             run.status = RunStatus.ERROR
+            run.resume_state = None
             run.error_message = user_message
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             done_event = {"status": "error", "result": user_message}
+
+        if suspended is not None:
+            # Snapshot, approval request and status commit together, so a
+            # decision can never reach a run whose state isn't saved yet.
+            # Credits stay reserved; uploads stay until the run finishes.
+            await db.commit()
+            ap = suspended.approval
+            await emit("status_change", {"status": RunStatus.WAITING_APPROVAL})
+            await emit("approval_needed", {
+                "approval_id": ap["id"],
+                "step": ap["step"],
+                "tool": ap["tool_name"],
+                "input": ap["tool_input"],
+                "timeout_seconds": ap["timeout_seconds"],
+            })
+            logger.info(
+                "run_suspended run=%s approval=%s tool=%s", run.id, ap["id"], ap["tool_name"],
+            )
+            return
 
         # Propagate Run outcome back to the linked ChatMessage + session rollup
         if chat_message_id:
@@ -464,6 +448,331 @@ async def _execute_inner(
 
         # Send webhook callback (decoupled — never fails the run)
         await _send_webhook_callback(db, run, agent)
+
+
+# ── Paused runs (resumable approvals) ─────────────────────────
+
+
+async def _refund_run_reservation(db: AsyncSession, run: Run) -> None:
+    """Release the credit reservation held by *run*, if any (idempotent)."""
+    txn = (
+        await db.execute(
+            select(CreditTransaction).where(
+                CreditTransaction.run_id == run.id,
+                CreditTransaction.type == "reservation",
+            )
+        )
+    ).scalar_one_or_none()
+    if not txn:
+        return  # BYOK run, or already confirmed / refunded
+    user = (await db.execute(select(User).where(User.id == run.user_id))).scalar_one_or_none()
+    if not user:
+        return
+    org = None
+    if txn.org_id:
+        org = (
+            await db.execute(select(Organization).where(Organization.id == txn.org_id))
+        ).scalar_one_or_none()
+    await _release_credits(db, txn, user, org, abs(int(txn.amount)), run.id)
+
+
+async def _abort_paused_run(db: AsyncSession, run: Run, message: str) -> None:
+    """Fail a run that was paused for approval and refund its reservation."""
+    await _refund_run_reservation(db, run)
+    run.status = RunStatus.ERROR
+    run.resume_state = None
+    run.error_message = message
+    run.completed_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.warning("paused_run_aborted run=%s reason=%s", run.id, message)
+
+
+async def _fail_run(
+    db: AsyncSession, run: Run, code: str, message: str, *, paused: bool,
+) -> None:
+    """_fail for a fresh run; for a resumed one also refund its reservation
+    (credits were reserved before the pause)."""
+    if paused:
+        await _abort_paused_run(db, run, f"{code}: {message}")
+    else:
+        await _fail(db, run, code, message)
+
+
+async def _claim_paused_run(db: AsyncSession, run: Run) -> str | None:
+    """Take ownership of a paused run whose approval has been decided.
+
+    Returns the decision (approved / rejected / expired), or None when there is
+    nothing to resume: not paused (already resumed by a duplicate task, or
+    finished), still awaiting a decision, or claimed concurrently.
+    """
+    state = run.resume_state
+    if run.status != RunStatus.WAITING_APPROVAL or not state:
+        logger.info("resume_skipped run=%s status=%s", run.id, run.status)
+        return None
+
+    approval_id = (state.get("pending") or {}).get("approval_id")
+    approval = (
+        await db.execute(select(ApprovalRequest).where(ApprovalRequest.id == approval_id))
+    ).scalar_one_or_none() if approval_id else None
+    if approval is None:
+        # Nothing can ever decide this run.
+        await _abort_paused_run(db, run, "RESUME_ERROR: approval request no longer exists")
+        return None
+    if approval.status == ApprovalStatus.PENDING:
+        logger.info("resume_skipped run=%s reason=approval_pending", run.id)
+        return None
+
+    # Atomic WAITING → RUNNING transition: of two concurrent resume tasks only
+    # one gets the row; the other is a no-op.
+    claimed = await db.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status == RunStatus.WAITING_APPROVAL)
+        .values(
+            status=RunStatus.RUNNING,
+            timeout_at=datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS),
+        )
+        .returning(Run.id)
+    )
+    if claimed.fetchone() is None:
+        await db.rollback()
+        logger.info("resume_skipped run=%s reason=claimed_elsewhere", run.id)
+        return None
+    await db.commit()
+    await db.refresh(run)
+    return approval.status
+
+
+async def _prepare_resumed_run(
+    db: AsyncSession,
+    run: Run,
+    user: User,
+    org: Organization | None,
+    emit: Callable[[str, dict], Awaitable[None]],
+) -> tuple[str, int, CreditTransaction | None, str | None, None] | None:
+    """Restore model, BYOK key and the credit reservation of a resumed run.
+    Returns None if the run was failed (with its reservation refunded)."""
+    from app.core.llm_router import get_models, get_provider
+
+    state = run.resume_state or {}
+    model = state.get("model")
+    await get_models(db)  # warm the catalog cache (provider + pricing)
+    try:
+        provider = get_provider(model)
+    except ValueError:
+        await _abort_paused_run(db, run, f"RESUME_ERROR: model {model} is no longer available")
+        await emit("done", {"status": "error", "result": "RESUME_ERROR: model unavailable"})
+        return None
+
+    # The paused run keeps the billing mode it started with: a BYOK run needs
+    # the key again; a platform run keeps its reserved credits even if the user
+    # has added a key since.
+    user_api_key: str | None = None
+    if state.get("byok"):
+        byok_key = (
+            await db.execute(
+                select(UserApiKey).where(
+                    UserApiKey.user_id == user.id,
+                    UserApiKey.provider == provider,
+                    UserApiKey.is_active == True,  # noqa: E712
+                ).limit(1)
+            )
+        ).scalar_one_or_none()
+        try:
+            user_api_key = decrypt_api_key(byok_key.encrypted_key) if byok_key else None
+        except Exception:
+            logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
+            user_api_key = None
+        if not user_api_key:
+            await _abort_paused_run(
+                db, run, "BYOK_ERROR: Your API key for this provider was removed or can't be read.",
+            )
+            await emit("done", {"status": "error", "result": "BYOK_ERROR: API key unavailable"})
+            return None
+        byok_key.last_used_at = datetime.now(timezone.utc)
+        credit_txn = None
+        credit_cost = 0
+    else:
+        credit_txn = (
+            await db.execute(
+                select(CreditTransaction).where(
+                    CreditTransaction.run_id == run.id,
+                    CreditTransaction.type == "reservation",
+                )
+            )
+        ).scalar_one_or_none()
+        if credit_txn is None:
+            # Platform-billed run without a live reservation — never run it
+            # unpaid.
+            await _abort_paused_run(db, run, "RESUME_ERROR: credit reservation not found")
+            await emit("done", {"status": "error", "result": "RESUME_ERROR: credit reservation not found"})
+            return None
+        credit_cost = abs(int(credit_txn.amount))
+
+    await db.commit()
+    await emit("status_change", {"status": "running"})
+    logger.info("run_resumed run=%s model=%s user=%s", run.id, model, user.id)
+    return model, credit_cost, credit_txn, user_api_key, None
+
+
+def _suspend_run(
+    db: AsyncSession, run: Run, agent: Agent, exc: EngineSuspended, *, byok: bool,
+) -> None:
+    """Stage the pause: snapshot, partial progress and the approval request.
+    The caller commits — all of it lands in one transaction."""
+    state = exc.state
+    state["byok"] = byok
+    ap = exc.approval
+    run.status = RunStatus.WAITING_APPROVAL
+    run.resume_state = state
+    # Show progress so far, including the step awaiting the decision.
+    run.steps = [*state["steps"], state["pending"]["step_record"]]
+    run.total_tokens = int(state["total_tokens"])
+    run.total_cost = float(state["total_cost"])
+    run.model_used = state["model"]
+    db.add(ApprovalRequest(
+        id=ap["id"],
+        run_id=run.id,
+        user_id=run.user_id,
+        agent_id=agent.id,
+        step=ap["step"],
+        tool_name=ap["tool_name"],
+        tool_input=ap["tool_input"],
+        timeout_seconds=ap["timeout_seconds"],
+    ))
+    db.add(Notification(
+        user_id=run.user_id,
+        agent_id=agent.id,
+        run_id=run.id,
+        event="approval_needed",
+        title=f"Approval needed: {ap['tool_name']}",
+        body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
+    ))
+
+
+async def _prepare_new_run(
+    db: AsyncSession,
+    run: Run,
+    agent: Agent,
+    user: User,
+    org: Organization | None,
+    effective_tier: str,
+    emit: Callable[[str, dict], Awaitable[None]],
+) -> tuple[str, int, CreditTransaction | None, str | None, UsageAlert | None] | None:
+    """Select the model, resolve BYOK, enforce the monthly budget, reserve
+    credits and mark the run RUNNING. Returns None if the run was failed."""
+    # Load AI models from DB into cache
+    from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
+    db_models = await get_models(db)
+    model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
+    credit_cost = get_credit_cost(model, db_models=db_models)
+    provider = get_provider(model)
+
+    # Check for BYOK (Bring Your Own Key) matching the model's provider
+    user_api_key: str | None = None
+    byok_key_row = await db.execute(
+        select(UserApiKey).where(
+            UserApiKey.user_id == user.id,
+            UserApiKey.provider == provider,
+            UserApiKey.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    byok_key = byok_key_row.scalar_one_or_none()
+    if byok_key:
+        try:
+            user_api_key = decrypt_api_key(byok_key.encrypted_key)
+        except Exception:
+            logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
+            await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
+            await emit("done", {"status": "error", "result": "BYOK_ERROR: Failed to decrypt API key"})
+            return
+        byok_key.last_used_at = datetime.now(timezone.utc)
+
+    # Monthly budget cap check (personal runs only, not BYOK, not org)
+    usage_alert: UsageAlert | None = None
+    if not user_api_key and not org:
+        alert_result = await db.execute(
+            select(UsageAlert).where(UsageAlert.user_id == user.id)
+        )
+        usage_alert = alert_result.scalar_one_or_none()
+        if usage_alert and usage_alert.monthly_budget_enabled and usage_alert.monthly_budget_limit > 0:
+            from app.api.v1.usage_alerts import _get_monthly_spending
+            monthly = await _get_monthly_spending(db, user.id)
+            if monthly + credit_cost > usage_alert.monthly_budget_limit:
+                logger.warning("budget_exceeded user=%s monthly=%d limit=%d run=%s",
+                               user.id, monthly, usage_alert.monthly_budget_limit, run.id)
+                await _fail(db, run, "BUDGET_EXCEEDED",
+                            f"Monthly budget limit of {usage_alert.monthly_budget_limit} credits exceeded "
+                            f"({monthly} used). Adjust in Settings > Usage Alerts.")
+                await emit("done", {"status": "error", "result": "BUDGET_EXCEEDED"})
+                return
+
+    # Credit reservation — reserve credits atomically before execution.
+    # On success: confirm (keep deducted). On failure: release (refund).
+    credit_txn: CreditTransaction | None = None
+    if user_api_key:
+        pass  # BYOK — no credit deduction needed
+    elif org:
+        # Org agent: reserve from org credit pool
+        updated = await db.execute(
+            update(Organization)
+            .where(Organization.id == org.id, Organization.credits >= credit_cost)
+            .values(credits=Organization.credits - credit_cost)
+            .returning(Organization.credits)
+        )
+        row = updated.fetchone()
+        if row is None:
+            logger.warning("insufficient_credits user=%s org=%s needed=%d run=%s", user.id, org.id, credit_cost, run.id)
+            await _fail(db, run, "INSUFFICIENT_CREDITS", f"Org needs {credit_cost} credits for {model}")
+            await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
+            return
+
+        logger.info("credits_reserved user=%s org=%s amount=%d balance=%d run=%s", user.id, org.id, credit_cost, row[0], run.id)
+        credit_txn = CreditTransaction(
+            user_id=user.id,
+            org_id=org.id,
+            type="reservation",
+            amount=-credit_cost,
+            balance_after=row[0],
+            description=f"Org agent run: {agent.name} ({model})",
+            run_id=run.id,
+            reference_id=run.id,
+        )
+        db.add(credit_txn)
+    else:
+        # Personal agent: reserve from user credits
+        updated = await db.execute(
+            update(User)
+            .where(User.id == user.id, User.credits >= credit_cost)
+            .values(credits=User.credits - credit_cost)
+            .returning(User.credits)
+        )
+        row = updated.fetchone()
+        if row is None:
+            logger.warning("insufficient_credits user=%s needed=%d run=%s", user.id, credit_cost, run.id)
+            await _fail(db, run, "INSUFFICIENT_CREDITS", f"Need {credit_cost} credits for {model}")
+            await emit("done", {"status": "error", "result": "INSUFFICIENT_CREDITS"})
+            return
+
+        logger.info("credits_reserved user=%s amount=%d balance=%d run=%s", user.id, credit_cost, row[0], run.id)
+        credit_txn = CreditTransaction(
+            user_id=user.id,
+            type="reservation",
+            amount=-credit_cost,
+            balance_after=row[0],
+            description=f"Agent run: {agent.name} ({model})",
+            run_id=run.id,
+            reference_id=run.id,
+        )
+        db.add(credit_txn)
+
+    # Mark run as running — commit credit reservation + status together
+    run.status = RunStatus.RUNNING
+    run.started_at = datetime.now(timezone.utc)
+    run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
+    await db.commit()
+    await emit("status_change", {"status": "running"})
+    logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
+    return model, credit_cost, credit_txn, user_api_key, usage_alert
 
 
 async def _release_credits(
@@ -1521,8 +1830,12 @@ async def _reap_stuck_runs() -> None:
             await db.execute(
                 select(Run)
                 .where(
-                    Run.status.in_(RunStatus.ACTIVE),  # pending or running
-                    Run.created_at < cutoff,
+                    # Pending or running only — a paused (waiting_approval) run
+                    # holds no worker; process_paused_runs owns those.
+                    Run.status.in_(RunStatus.IN_PROGRESS),
+                    # A resumed run restarts its clock (timeout_at is reset on
+                    # resume), so an old run that was just resumed isn't reaped.
+                    func.coalesce(Run.timeout_at, Run.created_at) < cutoff,
                 )
                 .limit(200)
             )
@@ -1563,32 +1876,80 @@ async def _reap_stuck_runs() -> None:
 
         for run in orphans:
             # Refund a reservation if one was made (BYOK runs have none).
-            txn = (
-                await db.execute(
-                    select(CreditTransaction).where(
-                        CreditTransaction.run_id == run.id,
-                        CreditTransaction.type == "reservation",
-                    )
-                )
-            ).scalar_one_or_none()
-            if txn:
-                user = (
-                    await db.execute(select(User).where(User.id == run.user_id))
-                ).scalar_one_or_none()
-                org = None
-                if txn.org_id:
-                    org = (
-                        await db.execute(select(Organization).where(Organization.id == txn.org_id))
-                    ).scalar_one_or_none()
-                if user:
-                    await _release_credits(db, txn, user, org, abs(int(txn.amount)), run.id)
+            await _refund_run_reservation(db, run)
 
             run.status = RunStatus.TIMEOUT
+            run.resume_state = None
             run.error_message = "Run orphaned (worker ended); reclaimed by the stuck-run reaper"
             run.completed_at = datetime.now(timezone.utc)
 
         await db.commit()
         logger.warning("reaped_stuck_runs count=%d", len(orphans))
+
+
+@celery_app.task(
+    name="process_paused_runs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def process_paused_runs_task() -> None:
+    """Expire overdue approvals of paused runs and (re-)enqueue the resume of
+    every paused run whose approval is no longer pending. The second part also
+    recovers a decision whose resume task was lost (broker restart etc.)."""
+    asyncio.run(_process_paused_runs())
+
+
+async def _process_paused_runs() -> None:
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:process_paused_runs", "1", nx=True, ex=55):
+        logger.debug("Skipping process_paused_runs — another instance holds the lock")
+        return
+
+    async with _get_session_factory()() as db:
+        paused_run_ids = select(Run.id).where(Run.status == RunStatus.WAITING_APPROVAL)
+
+        # 1. Expire overdue approvals — paused runs only. Inline (non-suspending)
+        #    waits expire their own approvals inside the engine.
+        expired = (
+            await db.execute(
+                update(ApprovalRequest)
+                .where(
+                    ApprovalRequest.status == ApprovalStatus.PENDING,
+                    ApprovalRequest.run_id.in_(paused_run_ids),
+                    ApprovalRequest.created_at
+                    + func.make_interval(0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds)
+                    < func.now(),
+                )
+                .values(status=ApprovalStatus.EXPIRED)
+                .returning(ApprovalRequest.id)
+            )
+        ).scalars().all()
+        await db.commit()
+        if expired:
+            logger.info("paused_approvals_expired count=%d", len(expired))
+
+        # 2. Paused runs with no pending approval left → resume.
+        pending_exists = (
+            select(ApprovalRequest.id)
+            .where(
+                ApprovalRequest.run_id == Run.id,
+                ApprovalRequest.status == ApprovalStatus.PENDING,
+            )
+            .exists()
+        )
+        ready = (
+            await db.execute(
+                select(Run.id)
+                .where(Run.status == RunStatus.WAITING_APPROVAL, ~pending_exists)
+                .limit(200)
+            )
+        ).scalars().all()
+
+    for run_id in ready:
+        resume_agent_run_task.delay(run_id)
+    if ready:
+        logger.info("paused_runs_resume_enqueued count=%d", len(ready))
 
 
 @celery_app.task(
@@ -3713,7 +4074,7 @@ def run_chat_message_task(self, message_id: str) -> None:
             history_raw = await _build_chat_history(db, msg.session_id, msg.sequence - 1)
 
         history = truncate_chat_history(history_raw)
-        await _execute(msg.run_id, history=history, chat_message_id=message_id)
+        await _execute(msg.run_id, history=history, chat_message_id=message_id, allow_suspend=True)
 
     with task_duration_seconds.labels("run_chat_message").time():
         asyncio.run(_run())

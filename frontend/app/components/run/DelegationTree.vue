@@ -15,6 +15,7 @@ const show = computed(() => (tree.value?.node_count ?? 0) > 1)
 const STATUS_COLOR: Record<RunStatus, BadgeColor> = {
   pending: 'neutral',
   running: 'info',
+  waiting_approval: 'warning',
   success: 'success',
   error: 'error',
   timeout: 'warning'

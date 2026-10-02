@@ -1,4 +1,4 @@
-export type RunStatus = 'pending' | 'running' | 'success' | 'error' | 'timeout'
+export type RunStatus = 'pending' | 'running' | 'waiting_approval' | 'success' | 'error' | 'timeout'
 
 export interface ToolCall {
   id: string
