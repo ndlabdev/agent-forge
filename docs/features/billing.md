@@ -28,9 +28,9 @@ onto `runs.credits_used`.
 
 | Tier | Models | Cost / run |
 | --- | --- | --- |
-| Fastest | Claude Haiku 4.5, GPT-5.4-nano, Gemini 2.5 Flash | **1 credit** |
-| Balanced | Claude Sonnet 4.6, GPT-5.4-mini, Gemini 2.5 Pro | **3 credits** |
-| Smartest | Claude Opus 4.7, GPT-5.1 | **5 credits** |
+| Fastest | Claude Haiku 4.5, GPT-5.4-nano, Gemini 3.5 Flash-Lite | **1 credit** |
+| Balanced | Claude Sonnet 5.5, GPT-5.4-mini, Gemini 3.8 Flash | **3 credits** |
+| Smartest | Claude Opus 5.5, GPT-5.1 | **5 credits** |
 
 `ModelPricing.vue` derives the band from `credit_cost` itself — there's no
 hardcoded model list to drift.
@@ -50,7 +50,7 @@ lockstep — both files reference `docs/PRICING.md` for the canonical numbers.
 | Monthly credits | **150** (one-time signup grant) | **1 200** | **4 000** |
 | Concurrent runs | 3 | 10 | 100 |
 | Images / run · max size | 1 · 5 MB | 5 · 10 MB | 10 · 20 MB |
-| Models | Flash / Haiku / nano (1-credit tier only) | + Sonnet 4.6, GPT-5.4, Gemini 2.5 Pro | + Opus 4.7, GPT-5.1 |
+| Models | Flash-Lite / Haiku / nano (1-credit tier only) | + Sonnet 5.5, GPT-5.4 Mini, Gemini 3.8 Flash | + Opus 5.5, GPT-5.1 |
 | Run rate limit | 10/min | 10/min (priority queue) | 10/min (dedicated workers) |
 | Custom HTTP tools, MCP, A/B, batch, widget, monitoring | — | yes | yes |
 | Fine-tuning, audit logs, SLA support | — | — | yes |
