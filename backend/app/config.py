@@ -40,6 +40,19 @@ class Settings(BaseSettings):
     EMBEDDING_PROVIDER: str = "google"  # "google" | "openai"
     EMBEDDING_MODEL: str = "gemini-embedding-2"
     EMBEDDING_DIMENSIONS: int = 1536
+    # Retrieval quality. Helper calls run on the platform key (never billed to
+    # the user) with a cheap model that's in the ai_models catalog.
+    RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"
+    RAG_RERANK_ENABLED: bool = True
+    # Reranker relevance (0–1) a passage needs to be injected. Without a
+    # reranker, a cosine-distance cutoff applies instead.
+    RAG_MIN_RELEVANCE: float = 0.5
+    # Calibrated on gemini-embedding-2 @1536: relevant passages ≲ 0.38,
+    # unrelated ones ≳ 0.48 cosine distance.
+    RAG_MAX_VECTOR_DISTANCE: float = 0.42
+    # Contextual retrieval at ingest: a short situating context per chunk.
+    RAG_CONTEXTUAL_RETRIEVAL: bool = True
+    RAG_CONTEXT_MAX_CHUNKS_PER_DOC: int = 200
     FRONTEND_URL: str = "http://localhost:3000"
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
 

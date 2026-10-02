@@ -52,9 +52,13 @@ async def store(db: AsyncSession, agent_id: str, run_id: str, task: str, result:
 async def recall(
     db: AsyncSession, agent_id: str, query_vector: list[float], n: int = _MAX_RECALL,
 ) -> list[Memory]:
-    """Most similar past memories of this agent (same embedding model only)."""
+    """Most similar past memories of this agent (same embedding model only),
+    limited to ones close enough to be relevant — an unrelated "past
+    experience" is noise in the prompt."""
     if not query_vector:
         return []
+    from app.config import get_settings
+    max_distance = get_settings().RAG_MAX_VECTOR_DISTANCE
     distance = AgentMemory.embedding.cosine_distance(query_vector).label("distance")
     rows = (
         await db.execute(
@@ -63,6 +67,7 @@ async def recall(
                 AgentMemory.agent_id == agent_id,
                 AgentMemory.embedding.is_not(None),
                 AgentMemory.embedding_model == embeddings.model_id(),
+                AgentMemory.embedding.cosine_distance(query_vector) <= max_distance,
             )
             .order_by(distance)
             .limit(n)

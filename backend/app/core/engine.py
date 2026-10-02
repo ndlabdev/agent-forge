@@ -953,7 +953,7 @@ class AgentEngine:
             if kb_ids:
                 try:
                     async with db.begin_nested():
-                        kb_chunks = await kb.recall_kb(db, kb_ids, query_vector)
+                        kb_chunks = await kb.recall_kb(db, kb_ids, run.task, query_vector)
                 except Exception as exc:
                     logger.warning("kb_recall_failed run=%s err=%s", run.id, type(exc).__name__)
 

@@ -16,6 +16,8 @@ from app.config import get_settings
 from app.core import memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
+from app.core.chunking import chunk_document
+from app.core.contextualize import contextualize
 from app.core.embeddings import EmbeddingError
 from app.core.providers.errors import classify_llm_error, sanitize_error
 from app.models.agent import Agent
@@ -2149,7 +2151,7 @@ async def _extract_kb_text(doc) -> str:
 async def _process_kb_document(doc_id: str) -> None:
     from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
-    from app.core.kb import chunk_text, store_chunks
+    from app.core.kb import store_chunks
 
     async with _get_session_factory()() as db:
         result = await db.execute(select(KBDocument).where(KBDocument.id == doc_id))
@@ -2170,16 +2172,20 @@ async def _process_kb_document(doc_id: str) -> None:
                 await db.commit()
                 return
 
-            # Chunk the text
-            chunks = chunk_text(text)
+            # Structure-aware chunks + situating context (contextual retrieval)
+            chunks = chunk_document(text, doc.content_type)
             if not chunks:
                 doc.status = KBDocumentStatus.ERROR
                 doc.error_message = "Text extraction produced no usable chunks"
                 await db.commit()
                 return
 
+            contexts = await contextualize(text, chunks, title=doc.filename)
+
             # Embed + store chunks in Postgres (pgvector)
-            stored = await store_chunks(db, doc.kb_id, doc.id, chunks, title=doc.filename)
+            stored = await store_chunks(
+                db, doc.kb_id, doc.id, [c.text for c in chunks], title=doc.filename, contexts=contexts,
+            )
 
             # Update document status
             doc.chunk_count = stored
@@ -2230,7 +2236,7 @@ def reindex_rag_task() -> dict:
 
 async def _reindex_rag() -> dict:
     from app.core import embeddings
-    from app.core.kb import chunk_text, store_chunks
+    from app.core.kb import store_chunks
     from app.models.agent_memory import AgentMemory
     from app.models.kb_chunk import KBChunk
     from app.models.kb_document import KBDocument, KBDocumentStatus
@@ -2257,10 +2263,13 @@ async def _reindex_rag() -> dict:
             was_ready = doc.status == KBDocumentStatus.READY
             try:
                 text = await _extract_kb_text(doc)
-                chunks = chunk_text(text or "")
+                chunks = chunk_document(text or "", doc.content_type)
                 if not chunks:
                     raise ValueError("no usable text")
-                stored = await store_chunks(db, doc.kb_id, doc.id, chunks, title=doc.filename)
+                contexts = await contextualize(text, chunks, title=doc.filename)
+                stored = await store_chunks(
+                    db, doc.kb_id, doc.id, [c.text for c in chunks], title=doc.filename, contexts=contexts,
+                )
                 doc.chunk_count = stored
                 doc.status = KBDocumentStatus.READY
                 doc.error_message = None

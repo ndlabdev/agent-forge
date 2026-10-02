@@ -110,6 +110,12 @@ async def _embed_batch(texts: list[str]) -> list[list[float]]:
     return vectors
 
 
+def is_retryable(exc: Exception) -> bool:
+    """Transient provider failure (rate limit, overload, network) — worth a retry.
+    Shared by embedding, rerank and contextualization calls."""
+    return _is_retryable(exc)
+
+
 def _is_retryable(exc: Exception) -> bool:
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     if code in (408, 429, 500, 502, 503, 504):
