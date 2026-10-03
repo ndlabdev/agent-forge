@@ -54,6 +54,7 @@ Do these BEFORE starting Phase 1 — most can be done a day in advance.
 - [ ] Resend: create API key, verify a sending domain (or use Resend's default for showcase)
 - [ ] Sentry: create FastAPI project, copy DSN
 - [ ] Cloudflare R2: create bucket `agentforge-prod`, generate R2 API token (Object Read + Write)
+- [ ] R2 CORS: allow `GET` from the app origin (the UI fetches run files — generated images, audio — through the 307 to a presigned URL)
 - [ ] Better Stack: prepare 2 monitors (`https://your-domain` and `https://your-domain/api/health`)
 - [ ] Stripe (if billing): create products, copy `STRIPE_*` keys
 

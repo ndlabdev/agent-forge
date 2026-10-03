@@ -6,20 +6,18 @@ const props = defineProps<{
   files: RunAttachment[]
 }>()
 
-const config = useRuntimeConfig()
-const { ensureToken } = useApi()
+const toast = useToast()
+const { download } = useRunFiles()
+
+const images = computed(() => props.files.filter(isImageAttachment))
+const others = computed(() => props.files.filter(f => !isImageAttachment(f)))
 
 async function downloadFile(att: RunAttachment) {
-  const token = await ensureToken()
-  const url = `${config.public.apiBase}/files/${props.runId}/${att.id}_${att.filename}`
-  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-  const blob = await res.blob()
-  const blobUrl = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = blobUrl
-  a.download = att.filename
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000)
+  try {
+    await download(props.runId, att)
+  } catch (err: unknown) {
+    toast.add({ title: 'Download failed', description: err instanceof Error ? err.message : undefined, color: 'error' })
+  }
 }
 </script>
 
@@ -37,9 +35,24 @@ async function downloadFile(att: RunAttachment) {
         {{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}
       </span>
     </div>
-    <div class="p-4 space-y-2">
+    <div
+      v-if="images.length"
+      class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4"
+      :class="{ 'pb-0': others.length }"
+    >
+      <RunGeneratedImage
+        v-for="att in images"
+        :key="att.id"
+        :run-id="runId"
+        :attachment="att"
+      />
+    </div>
+    <div
+      v-if="others.length"
+      class="p-4 space-y-2"
+    >
       <button
-        v-for="att in files"
+        v-for="att in others"
         :key="att.id"
         class="flex items-center gap-3 w-full rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors cursor-pointer"
         @click="downloadFile(att)"

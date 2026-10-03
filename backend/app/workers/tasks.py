@@ -2018,8 +2018,8 @@ async def _process_paused_runs() -> None:
     retry_kwargs={"max_retries": 3},
 )
 def cleanup_orphan_uploads_task() -> None:
-    """Remove upload directories older than 1 hour. Safety net for files
-    not cleaned up after run completion (e.g. crash, timeout)."""
+    """Remove orphaned upload directories — files stored for a run or A/B
+    test that was never created (failed request). Hourly safety net."""
     asyncio.run(_cleanup_orphan_uploads())
 
 
@@ -2035,32 +2035,52 @@ async def _cleanup_orphan_uploads() -> None:
         logger.debug("Skipping cleanup_orphan_uploads — another instance holds the lock")
         return
 
-    def _do_cleanup() -> int:
+    # Only true orphans: files uploaded for a run (or A/B test) that was never
+    # created — the upload endpoints store files before inserting the row, and
+    # a failed request leaves them behind. Directories of existing runs hold
+    # the run's attachments and generated files (images, audio, documents);
+    # they live as long as the run and are removed with it (delete_run_files).
+    # Long-lived storage (kb, avatar) and unknown names are never touched.
+    def _stale_dirs() -> list[tuple[str, str]]:
         upload_dir = settings.UPLOAD_DIR
         if not os.path.exists(upload_dir):
-            return 0
-
-        cutoff = time.time() - 3600  # 1 hour
-        cleaned = 0
-
+            return []
+        cutoff = time.time() - 3600  # older than 1 hour: the request is long over
+        stale: list[tuple[str, str]] = []
         for user_dir in os.scandir(upload_dir):
             if not user_dir.is_dir():
                 continue
             for run_dir in os.scandir(user_dir.path):
-                if not run_dir.is_dir():
-                    continue
-                # Skip long-lived storage (KB documents, profile avatars) — these
-                # aren't per-run scratch files and must not be reaped.
-                if run_dir.name in ("kb", "avatar"):
-                    continue
-                if run_dir.stat().st_mtime < cutoff:
-                    shutil.rmtree(run_dir.path, ignore_errors=True)
-                    cleaned += 1
-            # Remove empty user dirs
-            try:
-                os.rmdir(user_dir.path)
-            except OSError:
-                pass
+                if run_dir.is_dir() and run_dir.name not in ("kb", "avatar") \
+                        and run_dir.stat().st_mtime < cutoff:
+                    stale.append((run_dir.name, run_dir.path))
+        return stale
+
+    stale = await asyncio.to_thread(_stale_dirs)
+    run_names = [name for name, _ in stale if not name.startswith("ab_")]
+    ab_names = [name.removeprefix("ab_") for name, _ in stale if name.startswith("ab_")]
+    from app.models.ab_test import ABTest
+    async with _get_session_factory()() as db:
+        live_runs = set((await db.execute(select(Run.id).where(Run.id.in_(run_names)))).scalars()) \
+            if run_names else set()
+        live_tests = set((await db.execute(select(ABTest.id).where(ABTest.id.in_(ab_names)))).scalars()) \
+            if ab_names else set()
+
+    def _orphan(name: str) -> bool:
+        if name.startswith("ab_"):
+            return name.removeprefix("ab_") not in live_tests
+        try:
+            uuid.UUID(name)
+        except ValueError:
+            return False  # not a run directory — leave it alone
+        return name not in live_runs
+
+    def _do_cleanup() -> int:
+        cleaned = 0
+        for name, path in stale:
+            if _orphan(name):
+                shutil.rmtree(path, ignore_errors=True)
+                cleaned += 1
         return cleaned
 
     cleaned = await asyncio.to_thread(_do_cleanup)
@@ -3893,6 +3913,10 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
     if run.status == RunStatus.SUCCESS:
         msg.content = run.result or ""
         msg.sources = run.sources
+        # Files the agent produced (images, audio, documents) belong to its
+        # reply; the user's own uploads stay on their message.
+        generated = [a for a in (run.attachments or []) if a.get("source") == "tool"]
+        msg.attachments = generated or None
         msg.error = None
     else:
         msg.content = ""

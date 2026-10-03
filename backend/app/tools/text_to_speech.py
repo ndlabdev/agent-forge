@@ -1,10 +1,5 @@
-import asyncio
 import logging
-import uuid
-from pathlib import Path
 from typing import Any
-
-import aiofiles
 
 from app.config import get_settings
 from app.tools.base import Tool, ToolResult
@@ -128,23 +123,11 @@ class TextToSpeechTool(Tool):
         if not (self._run_id and self._user_id):
             return None
         try:
-            file_id = uuid.uuid4().hex[:12]
-            storage_name = f"{file_id}_tts.{format}"
-            dir_path = Path(settings.UPLOAD_DIR) / self._user_id / self._run_id
-            await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
-            file_path = dir_path / storage_name
-
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(audio_bytes)
-
-            return {
-                "id": file_id,
-                "filename": storage_name,
-                "content_type": _FORMAT_CONTENT_TYPES.get(format, "application/octet-stream"),
-                "size": len(audio_bytes),
-                "storage_path": f"{self._user_id}/{self._run_id}/{storage_name}",
-                "source": "tool",
-            }
+            from app.utils.storage import save_generated_file
+            return await save_generated_file(
+                self._user_id, self._run_id, f"speech.{format}", audio_bytes,
+                _FORMAT_CONTENT_TYPES.get(format, "application/octet-stream"),
+            )
         except Exception:
             logger.warning("tts_save_failed run=%s", self._run_id, exc_info=True)
             return None

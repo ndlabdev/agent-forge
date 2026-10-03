@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     # (embedding APIs aren't in the model catalog). 0.15 is the list price of
     # gemini-embedding-001 — set it to your provider's current price.
     EMBEDDING_PRICE_PER_MTOK: float = 0.15
+
+    # Image generation (image_generate tool) — app/core/image_gen.py.
+    # Providers in fallback order; those without an API key are skipped. The
+    # Gemini free tier has no image quota, so with a free Google key the
+    # second provider is what actually runs.
+    IMAGE_GEN_PROVIDERS: str = "openai,google"
+    IMAGE_GEN_OPENAI_MODEL: str = "gpt-image-2"
+    IMAGE_GEN_GOOGLE_MODEL: str = "gemini-3.1-flash-image"
+    # Estimated USD per image, for run cost and agent budgets (providers return
+    # no price). Placeholders — set them from your providers' current pricing.
+    IMAGE_GEN_OPENAI_COST_PER_IMAGE: float = 0.04
+    IMAGE_GEN_GOOGLE_COST_PER_IMAGE: float = 0.04
+    IMAGE_GEN_MAX_PER_RUN: int = 5
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

@@ -558,7 +558,7 @@ class AgentEngine:
             resuming. Raises EngineSuspended when a call needs approval and the
             run may suspend.
             """
-            nonlocal can_suspend
+            nonlocal can_suspend, total_cost
             approval_tools, approval_timeout = _approval_settings()
 
             for idx in range(start, len(calls)):
@@ -618,11 +618,17 @@ class AgentEngine:
                     result = await tool.execute(**tc.input)
                     result_content = result.content
                     is_error = result.is_error
-                    # Collect generated file attachments
+                    # Collect generated file attachments (one, or several
+                    # for image_generate variations)
                     if not is_error:
                         att = result.metadata.get("attachment")
                         if att:
                             generated_attachments.append(att)
+                        generated_attachments.extend(result.metadata.get("attachments") or [])
+                    # Paid tool calls (image generation) count toward the run's
+                    # cost and the agent's budget, checked after the next LLM call.
+                    tool_cost = float(result.metadata.get("cost") or 0)
+                    total_cost += tool_cost
 
                 await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
@@ -635,6 +641,8 @@ class AgentEngine:
                 }
                 if run.debug_mode:
                     tool_record["full_result"] = result_content
+                if run_it and result.metadata.get("image_generation"):
+                    tool_record["image_generation"] = result.metadata["image_generation"]
                 # Knowledge searches keep their retrieval trace (query, scores,
                 # source ids) — small, and what retrieval evals score against.
                 if run_it and result.metadata.get("retrieval"):

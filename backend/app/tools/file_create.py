@@ -1,14 +1,9 @@
-import asyncio
 import csv
 import io
 import logging
 import os
 import re
-import uuid
-from pathlib import Path
 from typing import Any
-
-import aiofiles
 
 from app.tools.base import Tool, ToolResult
 
@@ -105,33 +100,14 @@ class FileCreateTool(Tool):
         )
 
     async def _save_to_disk(self, filename: str, content: str, format: str) -> dict[str, Any] | None:
-        """Save file to disk and return attachment metadata dict."""
+        """Store the file via the configured backend (local / S3) and return
+        attachment metadata."""
         try:
-            from app.config import get_settings
-            settings = get_settings()
-
-            file_id = uuid.uuid4().hex[:12]
-            storage_name = f"{file_id}_{filename}"
-
-            dir_path = Path(settings.UPLOAD_DIR) / self._user_id / self._run_id
-            await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
-            file_path = dir_path / storage_name
-
-            encoded = content.encode("utf-8")
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(encoded)
-
-            content_type = _FORMAT_CONTENT_TYPES.get(format, "text/plain")
-            relative_path = f"{self._user_id}/{self._run_id}/{storage_name}"
-
-            return {
-                "id": file_id,
-                "filename": filename,
-                "content_type": content_type,
-                "size": len(encoded),
-                "storage_path": relative_path,
-                "source": "tool",
-            }
+            from app.utils.storage import save_generated_file
+            return await save_generated_file(
+                self._user_id, self._run_id, filename, content.encode("utf-8"),
+                _FORMAT_CONTENT_TYPES.get(format, "text/plain"),
+            )
         except Exception:
             logger.warning("file_create_save_failed run=%s", self._run_id, exc_info=True)
             return None

@@ -116,6 +116,23 @@ rag_answers_total = Counter(
     ["cited"],
 )
 
+# ── Image generation ─────────────────────────────────────────────────────────
+
+# outcome: "ok" (counted per image) or an ImageGenError kind
+# ("blocked", "quota", "auth", "unavailable", "invalid").
+image_generations_total = Counter(
+    "image_generations_total",
+    "Image generation results by provider",
+    ["provider", "outcome"],
+)
+
+image_generation_duration_seconds = Histogram(
+    "image_generation_duration_seconds",
+    "Image generation latency in seconds (successful calls)",
+    ["provider"],
+    buckets=(2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 90.0, 150.0),
+)
+
 # ── Endpoint ──────────────────────────────────────────────────────────────────
 
 

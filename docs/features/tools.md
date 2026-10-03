@@ -45,7 +45,7 @@ to avoid shared state (e.g. `EmailSendTool` keeps a per-run send counter).
 | `github` | Browse repos, manage issues/PRs, read files, and search code on GitHub. | `backend/app/tools/github_tool.py:30` |
 | `google_sheets` | Read from or write to a Google Spreadsheet range. | `backend/app/tools/google_sheets.py:22` |
 | `http_request` | Make an arbitrary `GET/POST/PUT/PATCH/DELETE` request to an API endpoint. | `backend/app/tools/http_request.py:21` |
-| `image_generate` | Generate an image from a text prompt (provider-backed). | `backend/app/tools/image_generate.py:12` |
+| `image_generate` | Generate images (GPT Image / Gemini image models, provider fallback), stored as run attachments. See §3a. | `backend/app/tools/image_generate.py` |
 | `json_transform` | Extract value by dot-path, filter arrays, list keys, or pretty-print JSON. | `backend/app/tools/json_transform.py:9` |
 | `pdf_read` | Download a PDF by URL and extract its text content. | `backend/app/tools/pdf_read.py:16` |
 | `regex_tool` | Run `findall`, `search`, `match`, or `sub` with a regex pattern against text. | `backend/app/tools/regex_tool.py:20` |
@@ -54,6 +54,53 @@ to avoid shared state (e.g. `EmailSendTool` keeps a per-run send counter).
 | `text_to_speech` | Convert text to speech audio. | `backend/app/tools/text_to_speech.py:27` |
 | `web_scrape` | Fetch a web page and extract readable text (no JavaScript execution). | `backend/app/tools/web_scrape.py:18` |
 | `web_search` | Search the web (DuckDuckGo) and return titles, URLs, and snippets. | `backend/app/tools/web_search.py:11` |
+
+## 3a. Generated files and image generation
+
+**Where tool output is stored.** Every file a tool produces — images
+(`image_generate`), audio (`text_to_speech`), documents (`file_create`) — goes
+through `save_generated_file()` (`backend/app/utils/storage.py`) into the
+configured storage backend:
+
+| Environment | Backend | Location |
+|---|---|---|
+| Dev (docker) | `STORAGE_BACKEND=local` | volume `uploads_data` → `/data/uploads/{user_id}/{run_id}/{id}_{name}` |
+| Production | `STORAGE_BACKEND=s3` (Cloudflare R2) | bucket key `{user_id}/{run_id}/{id}_{name}` |
+
+- Files are attachments of their run (`runs.attachments`, `source: "tool"`);
+  a chat reply carries the files its run generated (`chat_messages.attachments`).
+- Served by `GET /api/v1/files/{run_id}/{id}_{name}` — owner only; on S3 a
+  307 to a presigned URL. The UI fetches with the bearer token and shows
+  images through blob URLs (run page *Generated Files* grid with a viewer,
+  inline images in chat).
+- Lifetime = the run's: removed with the run (`delete_run_files`). The hourly
+  `cleanup_orphan_uploads` only removes directories of runs / A/B tests that
+  don't exist (failed requests).
+- Not stored: provider URLs (they expire within an hour) or image bytes in the
+  database or in the conversation (thousands of tokens for nothing).
+- R2/S3 in production needs a CORS rule allowing `GET` from the app origin,
+  because the browser follows the 307 to the presigned URL with `fetch`.
+
+**Image generation** (`backend/app/core/image_gen.py`):
+
+- Providers in `IMAGE_GEN_PROVIDERS` order (default `openai,google`); those
+  without an API key are skipped. Quota / auth / outage falls through to the
+  next provider; a safety refusal does not.
+  - `openai`: `IMAGE_GEN_OPENAI_MODEL` (default `gpt-image-2`), WebP output.
+    `gpt-image-2`+ take exact sizes per aspect ratio (e.g. 16:9 → 1536×864);
+    older GPT Image models use the three standard sizes.
+  - `google`: `IMAGE_GEN_GOOGLE_MODEL` (default `gemini-3.1-flash-image`),
+    one generateContent call per image. **The Gemini free tier has no image
+    quota** (429 `limit: 0`), so image generation needs a paid key.
+- Tool input: `prompt`, `aspect_ratio` (1:1, 3:2, 2:3, 4:3, 3:4, 16:9, 9:16),
+  `quality` (auto / low / medium / high — OpenAI; Gemini ignores it), `n` ≤ 4.
+  Max `IMAGE_GEN_MAX_PER_RUN` (5) images per run. Timeout 180 s.
+- Cost: `IMAGE_GEN_*_COST_PER_IMAGE` (estimates — set from current pricing) is
+  added to the run's `total_cost` and counts toward the agent budget; the
+  tool call records provider, model, size, tokens and cost
+  (`tool_calls[].image_generation`). Credits are not charged per image.
+- Metrics: `image_generations_total{provider,outcome}`,
+  `image_generation_duration_seconds{provider}`.
 
 ## 4. Tool lifecycle in a run
 
