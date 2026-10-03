@@ -64,6 +64,30 @@ Aggressive expansion (Pro 2,000 / Business 6,000) was rejected because:
 3. Conversion data after this revision will inform the next bump (or
    add-on packs).
 
+## AI image generation (`image_generate`)
+
+Images cost the platform real money per image (provider list price ≈ $0.01–0.20
+depending on model and quality), far more than a run's model credits — so they
+are billed separately, by the tool itself (`backend/app/core/image_billing.py`):
+
+| | Free | Pro | Business |
+|---|---|---|---|
+| Images / day on platform keys | 0 (not included) | 30 | 200 |
+| Credits / image: low · auto/medium · high | — | 2 · 3 · (high → medium) | 2 · 3 · 6 |
+| Own OpenAI / Google key (BYOK) | unlimited, no credits | unlimited, no credits | unlimited, no credits |
+
+- 1 credit ≈ $0.02 (Pro: $24 / 1,200) — $0.015 (Business), so 3 credits
+  cover a ~$0.04 standard image with margin. Gemini ignores quality and is
+  always billed as standard.
+- Credits are taken before generating (atomic balance check) and the unused
+  part refunded (images not produced, storage failure). They are **not**
+  refunded if the run fails later — the images were made and paid for.
+- Org agents bill the org pool and use the org's plan.
+- `run.credits_used` = model credits + image credits.
+- All numbers are settings: `IMAGE_GEN_CREDITS_*`, `IMAGE_GEN_DAILY_LIMIT_*`,
+  `IMAGE_GEN_HIGH_QUALITY_TIERS`; the estimated USD per image for run cost is
+  `IMAGE_GEN_*_COST_PER_IMAGE`. Keep Plans.vue in sync.
+
 ## Credit refunds and re-runs
 
 - Engine refunds reserved credits on **timeout** or **error** status —
@@ -82,6 +106,7 @@ Aggressive expansion (Pro 2,000 / Business 6,000) was rejected because:
 | Pro/Business monthly | `PLAN_CONFIG` in `billing.py` |
 | UI display | `TIER_ALLOWANCE` in `BalanceCard.vue` + Plans.vue cards + comparison table |
 | Comparison table runs/day | `compareData` in `Plans.vue` |
+| Image credits / daily caps | `IMAGE_GEN_*` settings + Plans.vue (cards + "AI image generation" table) |
 
 All four must move together. The low-balance warning in `BalanceCard.vue`
 is computed at 20% of the per-tier allowance, so it auto-adjusts as long as

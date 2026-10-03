@@ -183,7 +183,11 @@ class TestProviders:
 
     async def test_providers_without_keys_skipped(self, settings, monkeypatch):
         monkeypatch.setattr(settings, "OPENAI_API_KEY", "")
-        assert image_gen.configured_providers() == ["google"]
+        assert image_gen.configured_providers() == [("google", "g-test")]
+        # BYOK keys replace platform keys entirely (no fallback to platform-paid keys)
+        assert image_gen.configured_providers({"openai": "user-key"}) == [("openai", "user-key")]
+        monkeypatch.setattr(settings, "IMAGE_GEN_PROVIDERS", "google")
+        assert image_gen.configured_providers({"openai": "user-key"}) == []
         monkeypatch.setattr(settings, "GOOGLE_API_KEY", "")
         with pytest.raises(ImageGenError) as exc:
             await image_gen.generate("x")
@@ -191,6 +195,21 @@ class TestProviders:
 
 
 # ── Tool ─────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def free_billing(monkeypatch):
+    """Billing is covered in test_image_billing; here every call is BYOK-like
+    (authorized, no credits) so tests focus on generation and storage."""
+    from app.core import image_billing
+
+    async def authorize(run_id, user_id, n, quality):
+        return image_billing.ImageAuthorization(n=n, quality=quality)
+
+    async def settle(auth, produced, provider):
+        return 0
+    monkeypatch.setattr(image_billing, "authorize", authorize)
+    monkeypatch.setattr(image_billing, "settle", settle)
 
 
 def _tool(run_id: str = "run-1", user_id: str = "user-1"):
@@ -201,6 +220,7 @@ def _tool(run_id: str = "run-1", user_id: str = "user-1"):
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("free_billing")
 class TestTool:
     async def test_images_stored_as_downloadable_attachments(self, settings, monkeypatch):
         _fake_openai(monkeypatch)

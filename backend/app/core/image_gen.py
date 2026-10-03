@@ -88,14 +88,14 @@ def _openai_size(model: str, aspect_ratio: str) -> str:
     return (_FREE_SIZES if free else _STANDARD_SIZES)[aspect_ratio]
 
 
-async def _generate_openai(prompt: str, aspect_ratio: str, quality: str, n: int) -> ImageResult:
+async def _generate_openai(prompt: str, aspect_ratio: str, quality: str, n: int, api_key: str) -> ImageResult:
     import openai
 
     settings = get_settings()
     model = settings.IMAGE_GEN_OPENAI_MODEL
     size = _openai_size(model, aspect_ratio)
     client = openai.AsyncOpenAI(
-        api_key=settings.OPENAI_API_KEY, timeout=openai.Timeout(_REQUEST_TIMEOUT_SECONDS), max_retries=1,
+        api_key=api_key, timeout=openai.Timeout(_REQUEST_TIMEOUT_SECONDS), max_retries=1,
     )
     try:
         resp = await client.images.generate(
@@ -163,14 +163,14 @@ async def _generate_google_one(client, model: str, prompt: str, aspect_ratio: st
         raise ImageGenError("unavailable", f"Gemini image service unreachable ({type(exc).__name__}).") from exc
 
 
-async def _generate_google(prompt: str, aspect_ratio: str, quality: str, n: int) -> ImageResult:
+async def _generate_google(prompt: str, aspect_ratio: str, quality: str, n: int, api_key: str) -> ImageResult:
     from google import genai
     from google.genai import types
 
     settings = get_settings()
     model = settings.IMAGE_GEN_GOOGLE_MODEL
     client = genai.Client(
-        api_key=settings.GOOGLE_API_KEY,
+        api_key=api_key,
         http_options=types.HttpOptions(timeout=_REQUEST_TIMEOUT_SECONDS * 1000),
     )
     responses = await asyncio.gather(
@@ -217,16 +217,24 @@ async def _generate_google(prompt: str, aspect_ratio: str, quality: str, n: int)
 _PROVIDERS = {"openai": _generate_openai, "google": _generate_google}
 
 
-def configured_providers() -> list[str]:
-    """IMAGE_GEN_PROVIDERS order, keeping only providers with an API key."""
+def configured_providers(keys: dict[str, str] | None = None) -> list[tuple[str, str]]:
+    """(provider, api_key) in IMAGE_GEN_PROVIDERS order. *keys* — the user's
+    own keys (BYOK) — replace the platform keys entirely: a BYOK user's images
+    never fall back to keys the platform pays for."""
     settings = get_settings()
-    keys = {"openai": settings.OPENAI_API_KEY, "google": settings.GOOGLE_API_KEY}
+    available = keys if keys is not None else {
+        "openai": settings.OPENAI_API_KEY, "google": settings.GOOGLE_API_KEY,
+    }
     order = [p.strip().lower() for p in settings.IMAGE_GEN_PROVIDERS.split(",") if p.strip()]
-    return [p for p in order if p in _PROVIDERS and keys.get(p)]
+    return [(p, available[p]) for p in order if p in _PROVIDERS and available.get(p)]
 
 
-async def generate(prompt: str, *, aspect_ratio: str = "1:1", quality: str = "auto", n: int = 1) -> ImageResult:
-    """Generate *n* images. Raises ImageGenError when no provider can."""
+async def generate(
+    prompt: str, *, aspect_ratio: str = "1:1", quality: str = "auto", n: int = 1,
+    keys: dict[str, str] | None = None,
+) -> ImageResult:
+    """Generate *n* images with the platform keys, or only with *keys* (BYOK).
+    Raises ImageGenError when no provider can."""
     from app.core.metrics import image_generation_duration_seconds, image_generations_total
 
     if aspect_ratio not in ASPECT_RATIOS:
@@ -235,7 +243,7 @@ async def generate(prompt: str, *, aspect_ratio: str = "1:1", quality: str = "au
         quality = "auto"
     n = max(1, min(int(n or 1), MAX_IMAGES_PER_CALL))
 
-    providers = configured_providers()
+    providers = configured_providers(keys)
     if not providers:
         raise ImageGenError(
             "not_configured",
@@ -245,10 +253,10 @@ async def generate(prompt: str, *, aspect_ratio: str = "1:1", quality: str = "au
 
     attempts: list[str] = []
     last: ImageGenError | None = None
-    for provider in providers:
+    for provider, api_key in providers:
         started = time.perf_counter()
         try:
-            result = await _PROVIDERS[provider](prompt, aspect_ratio, quality, n)
+            result = await _PROVIDERS[provider](prompt, aspect_ratio, quality, n, api_key)
         except ImageGenError as exc:
             image_generations_total.labels(provider=provider, outcome=exc.kind).inc()
             logger.warning("image_generation_failed provider=%s kind=%s", provider, exc.kind)

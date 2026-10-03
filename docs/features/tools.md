@@ -95,10 +95,18 @@ configured storage backend:
 - Tool input: `prompt`, `aspect_ratio` (1:1, 3:2, 2:3, 4:3, 3:4, 16:9, 9:16),
   `quality` (auto / low / medium / high — OpenAI; Gemini ignores it), `n` ≤ 4.
   Max `IMAGE_GEN_MAX_PER_RUN` (5) images per run. Timeout 180 s.
+- Who pays (`backend/app/core/image_billing.py`, details in docs/PRICING.md):
+  a user with their own OpenAI/Google key (BYOK) generates with **only** those
+  keys — no credits, no cap, no fallback to platform keys. Otherwise credits
+  per image (low 2 · standard 3 · high 6), a daily cap per plan (Free 0,
+  Pro 30, Business 200, reset 00:00 UTC) and `high` only on Business (others
+  get `medium`). The agent model is irrelevant — a Claude agent's images are
+  made by OpenAI/Gemini through this tool.
 - Cost: `IMAGE_GEN_*_COST_PER_IMAGE` (estimates — set from current pricing) is
   added to the run's `total_cost` and counts toward the agent budget; the
-  tool call records provider, model, size, tokens and cost
-  (`tool_calls[].image_generation`). Credits are not charged per image.
+  tool call records provider, model, size, quality, tokens, cost, billing
+  mode and credits (`tool_calls[].image_generation`); `run.credits_used`
+  includes image credits.
 - Metrics: `image_generations_total{provider,outcome}`,
   `image_generation_duration_seconds{provider}`.
 

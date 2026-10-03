@@ -69,7 +69,8 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Multi-modal',
         items: [
-          { icon: 'i-lucide-image', label: '1 image / run · up to 5MB', iconClass: 'text-pink-500' }
+          { icon: 'i-lucide-image', label: '1 image / run · up to 5MB', iconClass: 'text-pink-500' },
+          { icon: 'i-lucide-wand-sparkles', label: 'AI image generation with your own OpenAI/Google key', iconClass: 'text-pink-500' }
         ]
       },
       {
@@ -120,7 +121,8 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Multi-modal',
         items: [
-          { icon: 'i-lucide-image', label: '5 images / run · up to 10MB each', iconClass: 'text-pink-500' }
+          { icon: 'i-lucide-image', label: '5 images / run · up to 10MB each', iconClass: 'text-pink-500' },
+          { icon: 'i-lucide-wand-sparkles', label: '30 AI-generated images / day (2–3 credits each)', iconClass: 'text-pink-500' }
         ]
       },
       {
@@ -175,7 +177,8 @@ const plans = computed<Plan[]>(() => [
       {
         title: 'Multi-modal',
         items: [
-          { icon: 'i-lucide-image', label: '10 images / run · up to 20MB each', iconClass: 'text-pink-500' }
+          { icon: 'i-lucide-image', label: '10 images / run · up to 20MB each', iconClass: 'text-pink-500' },
+          { icon: 'i-lucide-wand-sparkles', label: '200 AI-generated images / day, incl. high quality', iconClass: 'text-pink-500' }
         ]
       },
       {
@@ -263,6 +266,15 @@ const compareData: CompareCategory[] = [
       { label: 'Images per run', free: '1', pro: '5', business: '10' },
       { label: 'Max size per image', free: '5 MB', pro: '10 MB', business: '20 MB' },
       { label: 'PDF / TXT / CSV / MD attachments', free: '✓', pro: '✓', business: '✓' }
+    ]
+  },
+  {
+    title: 'AI image generation',
+    rows: [
+      { label: 'Generated images / day (platform keys)', free: '—', pro: '30', business: '200' },
+      { label: 'Credits per image (low / standard / high)', free: '—', pro: '2 / 3 / —', business: '2 / 3 / 6' },
+      { label: 'High-quality images', free: '—', pro: '—', business: '✓' },
+      { label: 'Unlimited with your own OpenAI / Google key', free: '✓', pro: '✓', business: '✓' }
     ]
   },
   {

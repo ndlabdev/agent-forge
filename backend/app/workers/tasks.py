@@ -321,7 +321,9 @@ async def _execute_inner(
                 approval_decision=decision if resume else None,
             )
 
-            credits_used = 0 if user_api_key else credit_cost
+            # Model credits for the run (none with BYOK) + credits charged per
+            # generated image (charged by the tool itself, see image_billing).
+            credits_used = (0 if user_api_key else credit_cost) + _tool_credits(engine_result.steps)
 
             # Merge tool-generated file attachments with user-uploaded ones
             if engine_result.attachments:
@@ -777,6 +779,15 @@ async def _prepare_new_run(
     await emit("status_change", {"status": "running"})
     logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)
     return model, credit_cost, credit_txn, user_api_key, usage_alert
+
+
+def _tool_credits(steps: list[dict] | None) -> int:
+    """Credits tools charged during the run (image generation), for display
+    in run.credits_used — already deducted by the tool, not deducted here."""
+    return sum(
+        int((call.get("image_generation") or {}).get("credits") or 0)
+        for step in steps or [] for call in step.get("tool_calls") or []
+    )
 
 
 async def _release_credits(
@@ -3284,7 +3295,7 @@ async def _run_ab_test(test_id: str) -> None:
                 run.retrieval_usage = engine_result.retrieval_usage
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
-                run.credits_used = 0 if variant_api_key else credit_cost
+                run.credits_used = (0 if variant_api_key else credit_cost) + _tool_credits(engine_result.steps)
                 run.model_used = engine_result.model_used
                 run.duration_ms = _now_ms() - start_ms
                 run.completed_at = datetime.now(timezone.utc)
@@ -3611,7 +3622,7 @@ async def _run_eval(eval_run_id: str) -> None:
                 run.retrieval_usage = engine_result.retrieval_usage
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
-                run.credits_used = 0 if case_api_key else credit_cost
+                run.credits_used = (0 if case_api_key else credit_cost) + _tool_credits(engine_result.steps)
                 run.model_used = engine_result.model_used
                 run.duration_ms = _now_ms() - start_ms
                 run.completed_at = datetime.now(timezone.utc)

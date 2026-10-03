@@ -57,6 +57,15 @@ class Settings(BaseSettings):
     IMAGE_GEN_OPENAI_COST_PER_IMAGE: float = 0.04
     IMAGE_GEN_GOOGLE_COST_PER_IMAGE: float = 0.04
     IMAGE_GEN_MAX_PER_RUN: int = 5
+    # Platform-key images are billed in credits (1 credit ≈ $0.015–0.02), with a
+    # daily cap per plan (0 = not included). BYOK images: neither.
+    IMAGE_GEN_CREDITS_LOW: int = 2
+    IMAGE_GEN_CREDITS_STANDARD: int = 3  # auto / medium, and every Gemini image
+    IMAGE_GEN_CREDITS_HIGH: int = 6
+    IMAGE_GEN_DAILY_LIMIT_FREE: int = 0
+    IMAGE_GEN_DAILY_LIMIT_PRO: int = 30
+    IMAGE_GEN_DAILY_LIMIT_BUSINESS: int = 200
+    IMAGE_GEN_HIGH_QUALITY_TIERS: str = "business"
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

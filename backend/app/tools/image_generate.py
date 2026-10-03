@@ -96,15 +96,27 @@ class ImageGenerateTool(Tool):
             return ToolResult(content=f"Error: image limit reached ({limit} per run).", is_error=True)
         n = max(1, min(int(n or 1), image_gen.MAX_IMAGES_PER_CALL, remaining))
 
+        # Who pays: the user's own key (BYOK), or credits + the plan's daily cap.
+        from app.core import image_billing
         try:
-            result = await image_gen.generate(prompt, aspect_ratio=aspect_ratio, quality=quality, n=n)
+            auth = await image_billing.authorize(self._run_id, self._user_id, n, quality)
+        except image_billing.ImageQuotaError as exc:
+            return ToolResult(content=f"{exc} Tell the user; don't retry.", is_error=True)
+
+        try:
+            result = await image_gen.generate(
+                prompt, aspect_ratio=aspect_ratio, quality=auth.quality, n=auth.n,
+                keys=auth.byok_keys or None,
+            )
         except image_gen.ImageGenError as exc:
+            await image_billing.settle(auth, 0, None)
             if exc.kind == "blocked":
                 return ToolResult(
                     content=f"{exc} Rephrase the request or tell the user it can't be generated.",
                     is_error=True,
                 )
             return ToolResult(content=f"Image generation failed: {exc}", is_error=True)
+        credits = await image_billing.settle(auth, len(result.images), result.provider)
         self._generated += len(result.images)
 
         from app.utils.storage import save_generated_file
@@ -128,9 +140,15 @@ class ImageGenerateTool(Tool):
             "input_tokens": result.input_tokens,
             "output_tokens": result.output_tokens,
             "cost": round(result.cost, 6),
+            "quality": auth.quality,
+            "billing": "byok" if auth.byok else "credits",
+            "credits": credits,
         }
         if not attachments:
-            # Generated (and paid for) but not stored — still report the cost.
+            # Generated but not stored — our fault, so the user gets the credits
+            # (and today's quota) back; the provider cost is still reported.
+            auth.n = len(result.images)
+            usage["credits"] = await image_billing.settle(auth, 0, result.provider)
             return ToolResult(
                 content="Images were generated but could not be stored. Tell the user to try again later.",
                 is_error=True,
@@ -142,6 +160,8 @@ class ImageGenerateTool(Tool):
             f"Generated {len(attachments)} image(s) with {result.model} ({result.size}): {names}. "
             "They are displayed to the user with your reply."
         ]
+        if auth.note:
+            lines.append(f"Note: {auth.note}.")
         if result.note:
             lines.append(f"Provider note: {result.note[:300]}")
         if result.attempts:
