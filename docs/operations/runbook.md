@@ -219,7 +219,7 @@ The `cleanup_orphan_uploads` task takes a Redis lock (`backend/app/workers/tasks
 | **Better Stack** | External uptime + status page | "Is the site actually reachable from outside our network?" |
 | **Application logs** | `dcp logs -f backend worker beat` | Anything that didn't make it to Sentry (warnings, log lines) |
 | **Postgres slow queries** | `pg_stat_statements` (enabled) | Missing index candidates, n+1 patterns |
-| **Prometheus** | API `GET /metrics`; worker `worker:9100/metrics` (multiprocess, in-network only) | LLM latency/errors, prompt-cache hit rate, RAG: `rag_retrieval_duration_seconds`, `rag_retrievals_total{outcome="empty"}`, `rag_rerank_total{outcome="fallback"}`, `rag_embedding_failures_total`, `rag_answers_total{cited}`, `rag_helper_tokens_total` |
+| **Prometheus** | API `GET /metrics`; worker `worker:9100/metrics` (multiprocess, in-network only) | LLM latency/errors, prompt-cache hit rate, RAG: `rag_retrieval_duration_seconds`, `rag_retrievals_total{outcome="empty"}`, `rag_rerank_total{outcome="fallback"}`, `rag_embedding_failures_total`, `rag_answers_total{cited}`, `rag_helper_tokens_total`; images: `image_generations_total`; Deep Research: `research_runs_total{depth,outcome}`, `research_duration_seconds`, `research_pages_total{outcome}` |
 | **Redis state** | `INFO memory`, `INFO clients`, `LLEN celery` | Broker saturation, connection leaks |
 
 Logs follow structured JSON to stdout; forward to Loki / CloudWatch in production (see DEPLOY.md §5).

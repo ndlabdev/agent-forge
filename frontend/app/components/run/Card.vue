@@ -71,6 +71,16 @@ function handleClick(e: MouseEvent) {
       </p>
       <div class="flex items-center gap-2 mt-1.5 text-xs text-muted">
         <span
+          v-if="run.mode === 'research'"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 font-medium"
+        >
+          <UIcon
+            name="i-lucide-telescope"
+            class="size-3"
+          />
+          Research
+        </span>
+        <span
           v-if="run.agent_name"
           class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 font-medium"
         >

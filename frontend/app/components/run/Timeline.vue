@@ -12,6 +12,7 @@ function iconFor(event: RunEvent['event']): string {
     case 'tool_call': return 'i-lucide-wrench'
     case 'tool_result': return 'i-lucide-check-circle-2'
     case 'approval_needed': return 'i-lucide-shield-alert'
+    case 'research_progress': return 'i-lucide-telescope'
     case 'done': return 'i-lucide-flag'
     default: return 'i-lucide-dot'
   }
@@ -24,6 +25,7 @@ function colorFor(ev: RunEvent): string {
     case 'tool_call': return 'bg-amber-500'
     case 'tool_result': return ev.data.ok ? 'bg-green-500' : 'bg-red-500'
     case 'approval_needed': return 'bg-orange-500'
+    case 'research_progress': return 'bg-teal-500'
     case 'done': return ev.data.status === 'success' ? 'bg-green-500' : 'bg-red-500'
     default: return 'bg-gray-400'
   }
@@ -36,6 +38,7 @@ function iconColorFor(ev: RunEvent): string {
     case 'tool_call': return 'text-amber-500'
     case 'tool_result': return ev.data.ok ? 'text-green-500' : 'text-red-500'
     case 'approval_needed': return 'text-orange-500'
+    case 'research_progress': return 'text-teal-500'
     case 'done': return ev.data.status === 'success' ? 'text-green-500' : 'text-red-500'
     default: return 'text-muted'
   }
@@ -48,6 +51,7 @@ function labelFor(ev: RunEvent): string {
     case 'tool_call': return `Calling ${ev.data.tool}`
     case 'tool_result': return `${ev.data.tool} → ${ev.data.ok ? 'OK' : 'Failed'}`
     case 'approval_needed': return `Waiting approval: ${ev.data.tool}`
+    case 'research_progress': return String(ev.data.message ?? 'Researching')
     case 'done': return `Done — ${ev.data.status}`
     default: return ev.event
   }
@@ -56,6 +60,9 @@ function labelFor(ev: RunEvent): string {
 function subtitleFor(ev: RunEvent): string | null {
   if (ev.event === 'step_start' && ev.data.model) {
     return modelLabels.value[ev.data.model as string] ?? (ev.data.model as string)
+  }
+  if (ev.event === 'research_progress') {
+    return RESEARCH_PHASE_LABELS[ev.data.phase as string] ?? null
   }
   return null
 }

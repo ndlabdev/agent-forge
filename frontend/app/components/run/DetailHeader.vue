@@ -70,6 +70,16 @@ const metaItems = computed(() => {
             />
             Deleted agent
           </span>
+          <span
+            v-if="run.mode === 'research'"
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 text-xs font-medium"
+          >
+            <UIcon
+              name="i-lucide-telescope"
+              class="w-3 h-3"
+            />
+            Deep research<template v-if="run.research?.depth"> · {{ run.research.depth }}</template>
+          </span>
           <NuxtLink
             v-if="run.workflow_run_id"
             :to="`/workflows/runs/${run.workflow_run_id}`"

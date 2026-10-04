@@ -7,6 +7,14 @@ defineProps<{
 
 const expanded = ref<string | null>(null)
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url
+  }
+}
+
 function toggle(id: string) {
   expanded.value = expanded.value === id ? null : id
 }
@@ -23,7 +31,7 @@ function toggle(id: string) {
         Sources
       </h3>
       <span class="text-[11px] text-muted ml-1">
-        {{ sources.length }} cited from knowledge bases
+        {{ sources.length }} cited
       </span>
     </div>
 
@@ -31,32 +39,61 @@ function toggle(id: string) {
       <li
         v-for="src in sources"
         :key="src.id"
+        class="flex items-start gap-3 px-5 py-3 hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors"
       >
-        <button
-          type="button"
-          class="w-full flex items-start gap-3 px-5 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors"
-          :aria-expanded="expanded === src.id"
-          @click="toggle(src.id)"
-        >
-          <span class="shrink-0 mt-0.5 rounded bg-primary-50 dark:bg-primary-950/50 text-primary px-1.5 py-0.5 text-[11px] font-mono font-semibold">
-            {{ src.id }}
-          </span>
-          <div class="flex-1 min-w-0">
+        <span class="shrink-0 mt-0.5 rounded bg-primary-50 dark:bg-primary-950/50 text-primary px-1.5 py-0.5 text-[11px] font-mono font-semibold">
+          {{ src.id }}
+        </span>
+        <div class="flex-1 min-w-0">
+          <button
+            type="button"
+            class="w-full text-left"
+            :aria-expanded="expanded === src.id"
+            @click="toggle(src.id)"
+          >
             <p class="text-sm font-medium truncate">
               {{ src.title }}
             </p>
+          </button>
+          <a
+            v-if="src.url"
+            :href="src.url"
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            class="inline-flex items-center gap-1 text-xs text-primary hover:underline max-w-full"
+          >
+            <UIcon
+              name="i-lucide-external-link"
+              class="size-3 shrink-0"
+            />
+            <span class="truncate">{{ hostOf(src.url) }}</span>
+            <span
+              v-if="src.section"
+              class="text-muted shrink-0"
+            >· {{ src.section }}</span>
+          </a>
+          <button
+            type="button"
+            class="block w-full text-left"
+            :aria-expanded="expanded === src.id"
+            @click="toggle(src.id)"
+          >
             <p
               class="text-xs text-muted mt-0.5"
               :class="expanded === src.id ? 'whitespace-pre-line' : 'line-clamp-2'"
             >
               {{ src.snippet }}
             </p>
-          </div>
-          <UIcon
-            :name="expanded === src.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
-            class="size-4 text-muted shrink-0 mt-0.5"
-          />
-        </button>
+          </button>
+        </div>
+        <UButton
+          :icon="expanded === src.id ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :aria-label="expanded === src.id ? 'Collapse source' : 'Expand source'"
+          @click="toggle(src.id)"
+        />
       </li>
     </ul>
   </div>

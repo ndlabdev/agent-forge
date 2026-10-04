@@ -23,6 +23,18 @@ function toolLabel(name: string): string {
   return toolLabelMap.value[name] ?? name
 }
 
+// Research steps make dozens of calls — show one badge per tool with a count.
+function toolBadges(step: ExecutionStep) {
+  const groups = new Map<string, { name: string, count: number, failed: number }>()
+  for (const tc of step.tool_calls) {
+    const g = groups.get(tc.name) ?? { name: tc.name, count: 0, failed: 0 }
+    g.count += 1
+    if (tc.is_error) g.failed += 1
+    groups.set(tc.name, g)
+  }
+  return [...groups.values()]
+}
+
 // Pre-retrieval (first step) plus every search_knowledge call in the step.
 function retrievals(step: ExecutionStep) {
   return [
@@ -59,11 +71,12 @@ function retrievals(step: ExecutionStep) {
         <!-- Row 1: Step label + chevron -->
         <div class="flex items-center gap-1.5 sm:gap-2">
           <UIcon
-            name="i-lucide-cpu"
-            class="w-3.5 h-3.5 text-indigo-500 shrink-0"
+            :name="step.phase ? 'i-lucide-telescope' : 'i-lucide-cpu'"
+            class="w-3.5 h-3.5 shrink-0"
+            :class="step.phase ? 'text-teal-500' : 'text-indigo-500'"
           />
           <span class="text-sm font-medium whitespace-nowrap">
-            Step {{ step.step }}
+            {{ step.phase ? `${step.step}. ${RESEARCH_PHASE_LABELS[step.phase] ?? step.phase}` : `Step ${step.step}` }}
           </span>
           <span class="text-xs text-muted truncate hidden sm:inline">
             · {{ modelLabels[step.model] ?? step.model }}
@@ -102,18 +115,19 @@ function retrievals(step: ExecutionStep) {
 
           <!-- Tool badges (all screens) -->
           <span
-            v-for="tc in step.tool_calls"
-            :key="tc.id"
+            v-for="badge in toolBadges(step)"
+            :key="badge.name"
             class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium"
-            :class="tc.is_error
+            :class="badge.failed === badge.count
               ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
               : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
+            :title="badge.failed ? `${badge.failed} of ${badge.count} failed` : undefined"
           >
             <UIcon
               name="i-lucide-wrench"
               class="w-2.5 h-2.5"
             />
-            {{ toolLabel(tc.name) }}
+            {{ toolLabel(badge.name) }}<template v-if="badge.count > 1"> ×{{ badge.count }}</template>
           </span>
         </div>
       </button>

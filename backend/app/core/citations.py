@@ -38,6 +38,8 @@ class Source:
     doc_id: str | None = None
     chunk_id: str | None = None
     chunk_index: int | None = None
+    # Web sources (Deep Research): the page URL; KB sources leave it None.
+    url: str | None = None
 
 
 def _section(context: str | None) -> str | None:
@@ -77,6 +79,26 @@ class SourceRegistry:
         if chunk_id:
             self._by_chunk[chunk_id] = source
         return source
+
+    def add_web(self, url: str, title: str, content: str, key: str | None = None) -> Source:
+        """Register a web page; the same page (by *key*, default the URL)
+        keeps its id."""
+        key = f"url:{key or url}"
+        if key in self._by_chunk:
+            return self._by_chunk[key]
+        source = Source(
+            id=f"S{len(self._sources) + 1}",
+            title=(title or url)[:300],
+            content=content[:_MAX_SOURCE_CHARS],
+            url=url,
+            chunk_id=key,
+        )
+        self._sources.append(source)
+        self._by_chunk[key] = source
+        return source
+
+    def all(self) -> list[Source]:
+        return list(self._sources)
 
     def get(self, source_id: str) -> Source | None:
         try:
@@ -134,5 +156,6 @@ def public_view(source: Source) -> dict:
         "section": source.section,
         "kb_id": source.kb_id,
         "doc_id": source.doc_id,
+        "url": source.url,
         "snippet": " ".join(source.content.split())[:300],
     }

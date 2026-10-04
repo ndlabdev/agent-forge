@@ -246,7 +246,7 @@ returns `429`. Selected values (defined in
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| POST | `/agents/{agent_id}/run` | user `runs:create` | Start a run (JSON task) |
+| POST | `/agents/{agent_id}/run` | user `runs:create` | Start a run (JSON task). Deep Research: `{"task", "mode": "research", "research": {"depth": "quick"\|"standard"\|"deep", "include_kb": true}}` — 403 `RESEARCH_DEPTH_NOT_ALLOWED` (with `allowed`) when the plan doesn't include the depth; 402 when credits < model credits × depth multiplier |
 | POST | `/agents/{agent_id}/run/upload` | user `runs:create` | Start a run with multipart file attachments |
 | POST | `/agents/{agent_id}/sandbox` | user | Start a playground run (no credits, no DB row, cheapest model) |
 | GET  | `/agents/{agent_id}/sandbox/remaining` | user | Remaining sandbox quota in current window |

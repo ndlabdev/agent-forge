@@ -64,6 +64,24 @@ Aggressive expansion (Pro 2,000 / Business 6,000) was rejected because:
 3. Conversion data after this revision will inform the next bump (or
    add-on packs).
 
+## Deep Research (`runs.mode = "research"`)
+
+Research makes 10–60+ LLM calls (planning, reading pages, writing), so it
+reserves the model's run credits × a depth multiplier
+(`backend/app/core/research/profiles.py`):
+
+| Depth | Multiplier | Flash-Lite (1 cr) | Sonnet (3 cr) | Plans |
+|---|---|---|---|---|
+| quick | ×5 | 5 | 15 | Free, Pro, Business |
+| standard | ×12 | 12 | 36 | Pro, Business |
+| deep | ×25 | 25 | 75 | Business |
+
+Measured on Gemini 3.5 Flash-Lite (quick): ~12 calls, ~28k tokens, ≈ $0.02
+provider cost per report — 5 credits (≈ $0.08–0.10) keeps a margin. Refunded
+on error / timeout / no usable sources, like any run; BYOK runs reserve
+nothing (source selection and note extraction still use the platform's
+`RESEARCH_FAST_MODEL`). Plans per depth: `RESEARCH_DEPTHS_*` settings.
+
 ## AI image generation (`image_generate`)
 
 Images cost the platform real money per image (provider list price ≈ $0.01–0.20

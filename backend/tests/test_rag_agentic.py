@@ -54,7 +54,7 @@ class TestSourceRegistry:
     def test_public_view_is_compact(self):
         src = SourceRegistry().add_chunk(_chunk("c1", "x " * 500))
         view = citations.public_view(src)
-        assert set(view) == {"id", "title", "filename", "section", "kb_id", "doc_id", "snippet"}
+        assert set(view) == {"id", "title", "filename", "section", "kb_id", "doc_id", "url", "snippet"}
         assert len(view["snippet"]) <= 300
 
 

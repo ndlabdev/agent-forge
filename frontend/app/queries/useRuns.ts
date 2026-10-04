@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
+import type { ResearchOptions, RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -123,7 +123,13 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   const config = useRuntimeConfig()
 
   return useMutation({
-    mutationFn: async ({ task, files, debug }: { task: string, files?: File[], debug?: boolean }) => {
+    mutationFn: async ({ task, files, debug, research }: {
+      task: string
+      files?: File[]
+      debug?: boolean
+      /** Deep Research run (JSON endpoint only — research doesn't take uploads). */
+      research?: ResearchOptions
+    }) => {
       if (files?.length) {
         const formData = new FormData()
         formData.append('task', task)
@@ -146,7 +152,9 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
 
       return api<ApiResponse<RunOut>>(`/agents/${toValue(agentId)}/run`, {
         method: 'POST',
-        body: { task, debug: debug ?? false }
+        body: research
+          ? { task, debug: debug ?? false, mode: 'research', research }
+          : { task, debug: debug ?? false }
       })
     },
     onSuccess: () => {

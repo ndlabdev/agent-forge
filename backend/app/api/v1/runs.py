@@ -36,7 +36,7 @@ from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunListResponse, RunResponse, SandboxRunResponse
-from app.schemas.run import RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
+from app.schemas.run import ResearchOptions, RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.utils.activity import record_activity
@@ -67,6 +67,8 @@ async def _preflight_and_create_run(
     run_id: str | None = None,
     debug: bool = False,
     auto_dispatch: bool = True,
+    mode: str = "standard",
+    research: dict | None = None,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row.
 
@@ -91,6 +93,23 @@ async def _preflight_and_create_run(
     effective_tier = org.tier if org else current_user.tier
     model = select_model(effective_tier, agent.model_preference, task, db_models=db_models)
     credit_cost = get_credit_cost(model, db_models=db_models)
+    if mode == "research":
+        from app.core import research as deep_research
+        depth = (research or {}).get("depth", "quick")
+        allowed = deep_research.allowed_depths(effective_tier)
+        if depth not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "RESEARCH_DEPTH_NOT_ALLOWED",
+                    "message": (
+                        f"'{depth}' research isn't available on the {effective_tier} plan"
+                        + (f" (available: {', '.join(allowed)})." if allowed else ".")
+                    ),
+                    "allowed": allowed,
+                },
+            )
+        credit_cost = deep_research.credit_cost(credit_cost, depth)
 
     byok_result = await db.execute(
         select(UserApiKey.id).where(
@@ -138,6 +157,8 @@ async def _preflight_and_create_run(
         status=RunStatus.PENDING,
         attachments=attachments,
         debug_mode=debug,
+        mode=mode,
+        research=research if mode == "research" else None,
     )
     if run_id:
         run_kwargs["id"] = run_id
@@ -169,7 +190,12 @@ async def create_run(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
 ) -> dict:
-    run = await _preflight_and_create_run(agent_id, body.task, current_user, db, debug=body.debug)
+    research = None
+    if body.mode == "research":
+        research = (body.research or ResearchOptions()).model_dump()
+    run = await _preflight_and_create_run(
+        agent_id, body.task, current_user, db, debug=body.debug, mode=body.mode, research=research,
+    )
     return _run_response(run)
 
 
@@ -565,6 +591,7 @@ async def rerun(
     run = await _preflight_and_create_run(
         original.agent_id, original.task, current_user, db,
         attachments=upload_attachments or None,
+        mode=original.mode or "standard", research=original.research,
     )
     logger.info("rerun user=%s original=%s new=%s", current_user.id, run_id, run.id)
     return _run_response(run)

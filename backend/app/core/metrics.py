@@ -133,6 +133,29 @@ image_generation_duration_seconds = Histogram(
     buckets=(2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 90.0, 150.0),
 )
 
+# ── Deep Research ─────────────────────────────────────────────────────────────
+
+# outcome: "ok" | "no_sources" | "error" | "timeout"
+research_runs_total = Counter(
+    "research_runs_total",
+    "Deep Research runs by depth and outcome",
+    ["depth", "outcome"],
+)
+
+research_duration_seconds = Histogram(
+    "research_duration_seconds",
+    "Deep Research wall-clock time in seconds (completed runs)",
+    ["depth"],
+    buckets=(30, 60, 120, 240, 480, 900, 1200, 1800),
+)
+
+# outcome: "useful" (notes extracted), "irrelevant", "failed" (fetch error)
+research_pages_total = Counter(
+    "research_pages_total",
+    "Pages read by Deep Research",
+    ["outcome"],
+)
+
 # ── Endpoint ──────────────────────────────────────────────────────────────────
 
 

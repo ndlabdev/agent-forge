@@ -56,6 +56,8 @@ export interface ExecutionStep {
   tool_calls: ToolCall[]
   memories_used?: MemoryUsed[]
   examples_used?: { id: string, task: string }[]
+  /** Deep Research steps: brief | research | reflect | outline | write | verify */
+  phase?: ResearchPhase
   retrieval?: RetrievalTrace[]
   debug?: DebugTrace
 }
@@ -76,7 +78,18 @@ export interface KnowledgeSource {
   section: string | null
   kb_id: string | null
   doc_id: string | null
+  /** Web sources (Deep Research): the page URL. */
+  url?: string | null
   snippet: string
+}
+
+export type RunMode = 'standard' | 'research'
+export type ResearchDepth = 'quick' | 'standard' | 'deep'
+export type ResearchPhase = 'brief' | 'research' | 'reflect' | 'outline' | 'write' | 'verify'
+
+export interface ResearchOptions {
+  depth: ResearchDepth
+  include_kb: boolean
 }
 
 /** Embedding / rerank calls made for a run — platform cost, not billed. */
@@ -107,6 +120,8 @@ export interface RunOut {
   attachments: RunAttachment[] | null
   rating: number | null
   sources?: KnowledgeSource[] | null
+  mode?: RunMode
+  research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
   workflow_run_id: string | null
   is_tree_node?: boolean
@@ -160,7 +175,7 @@ export interface SandboxRemaining {
   resets_in: number
 }
 
-export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'done'
+export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'done'
 
 export interface RunEvent {
   event: RunEventType

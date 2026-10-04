@@ -307,19 +307,25 @@ async def _execute_inner(
         start_ms = int(run.started_at.timestamp() * 1000) if resume and run.started_at else _now_ms()
         suspended: EngineSuspended | None = None
         try:
-            engine = AgentEngine()
-            engine_result = await engine.run(
-                agent=agent,
-                run=run,
-                user_tier=effective_tier,
-                db=db,
-                emit=emit,
-                user_api_key=user_api_key,
-                history=history,
-                allow_suspend=allow_suspend,
-                resume_state=run.resume_state if resume else None,
-                approval_decision=decision if resume else None,
-            )
+            if run.mode == "research":
+                from app.core import research
+                engine_result = await research.execute(
+                    agent=agent, run=run, model=model, user_api_key=user_api_key, db=db, emit=emit,
+                )
+            else:
+                engine = AgentEngine()
+                engine_result = await engine.run(
+                    agent=agent,
+                    run=run,
+                    user_tier=effective_tier,
+                    db=db,
+                    emit=emit,
+                    user_api_key=user_api_key,
+                    history=history,
+                    allow_suspend=allow_suspend,
+                    resume_state=run.resume_state if resume else None,
+                    approval_decision=decision if resume else None,
+                )
 
             # Model credits for the run (none with BYOK) + credits charged per
             # generated image (charged by the tool itself, see image_billing).
@@ -671,6 +677,9 @@ async def _prepare_new_run(
     db_models = await get_models(db)
     model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
     credit_cost = get_credit_cost(model, db_models=db_models)
+    if run.mode == "research":
+        from app.core import research
+        credit_cost = research.credit_cost(credit_cost, (run.research or {}).get("depth"))
     provider = get_provider(model)
 
     # Check for BYOK (Bring Your Own Key) matching the model's provider

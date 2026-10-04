@@ -185,6 +185,7 @@ _SAFE_ERROR_PREFIXES = [
     "Exceeded MAX_TOOL_CALLS",
     "Gemini returned no candidates",
     "Gemini returned empty content",
+    "No usable sources were found",  # Deep Research found nothing to report on
 ]
 
 

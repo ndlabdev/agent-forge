@@ -77,6 +77,10 @@ class Run(Base):
     root_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
     depth: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0", nullable=False)
     debug_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # "standard" (agent loop) or "research" (Deep Research pipeline,
+    # app/core/research). research = {"depth": "quick"|"standard"|"deep", "include_kb": bool}.
+    mode: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")
+    research: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Knowledge sources the answer cites: [{id, title, filename, section,
     # kb_id, doc_id, snippet}] (see core/citations.public_view).

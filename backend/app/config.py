@@ -66,6 +66,22 @@ class Settings(BaseSettings):
     IMAGE_GEN_DAILY_LIMIT_PRO: int = 30
     IMAGE_GEN_DAILY_LIMIT_BUSINESS: int = 200
     IMAGE_GEN_HIGH_QUALITY_TIERS: str = "business"
+
+    # Deep Research (runs.mode = "research") — app/core/research/.
+    # Search: "ddgs" (free, no key) or "tavily" / "brave" with their API key.
+    RESEARCH_SEARCH_PROVIDER: str = "ddgs"
+    TAVILY_API_KEY: str = ""
+    BRAVE_SEARCH_API_KEY: str = ""
+    # Source selection and note extraction (most of the tokens); planning and
+    # writing use the agent's own model.
+    RESEARCH_FAST_MODEL: str = "gemini-3.5-flash-lite"
+    RESEARCH_LLM_CONCURRENCY: int = 3
+    RESEARCH_FETCH_CONCURRENCY: int = 6
+    RESEARCH_MAX_SECONDS: int = 1200
+    # Depths each plan may use (comma-separated: quick, standard, deep).
+    RESEARCH_DEPTHS_FREE: str = "quick"
+    RESEARCH_DEPTHS_PRO: str = "quick,standard"
+    RESEARCH_DEPTHS_BUSINESS: str = "quick,standard,deep"
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

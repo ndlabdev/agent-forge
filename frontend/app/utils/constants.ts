@@ -959,3 +959,20 @@ export const ROLE_BADGE_COLORS: Record<OrgRole, BadgeColor> = {
   editor: 'success',
   viewer: 'neutral'
 }
+
+// ── Deep Research ──────────────────────────────────────────
+// Must match backend app/core/research/profiles.py and RESEARCH_DEPTHS_* settings.
+export const RESEARCH_DEPTHS: { value: 'quick' | 'standard' | 'deep', label: string, description: string, creditMultiplier: number, minTier: 'free' | 'pro' | 'business' }[] = [
+  { value: 'quick', label: 'Quick', description: '≤3 sub-questions · ~9 pages · ~1,000-word report · 2–5 min', creditMultiplier: 5, minTier: 'free' },
+  { value: 'standard', label: 'Standard', description: '≤5 sub-questions · ~20 pages · 1 gap-filling round · ~2,000 words', creditMultiplier: 12, minTier: 'pro' },
+  { value: 'deep', label: 'Deep', description: '≤7 sub-questions · 40+ pages · 2 gap-filling rounds · ~4,000 words', creditMultiplier: 25, minTier: 'business' }
+]
+
+export const RESEARCH_PHASE_LABELS: Record<string, string> = {
+  brief: 'Planning',
+  research: 'Researching',
+  reflect: 'Finding gaps',
+  outline: 'Outlining',
+  write: 'Writing',
+  verify: 'Checking citations'
+}

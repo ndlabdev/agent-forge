@@ -1,12 +1,24 @@
 from datetime import datetime
 from typing import Any
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
+
+
+class ResearchOptions(BaseModel):
+    """Deep Research settings (mode = "research")."""
+
+    depth: Literal["quick", "standard", "deep"] = "quick"
+    # Also search the agent's knowledge bases (web is always searched).
+    include_kb: bool = True
 
 
 class RunCreate(BaseModel):
     task: str = Field(min_length=1, max_length=10000)
     debug: bool = False
+    mode: Literal["standard", "research"] = "standard"
+    research: ResearchOptions | None = None
 
     @field_validator("task")
     @classmethod
@@ -74,6 +86,8 @@ class RunOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     debug_mode: bool = False
+    mode: str = "standard"
+    research: dict[str, Any] | None = None
     attachments: list[RunAttachment] | None = None
     sources: list[dict[str, Any]] | None = None
     retrieval_usage: dict[str, Any] | None = None
@@ -102,6 +116,7 @@ class RunListOut(BaseModel):
     timeout_at: datetime | None
     started_at: datetime | None
     completed_at: datetime | None
+    mode: str = "standard"
     rating: int | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
