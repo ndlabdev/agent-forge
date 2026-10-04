@@ -1158,7 +1158,7 @@ def _render_markdown(run: Run, agent_name: str | None) -> str:
 @runs_router.get("/{run_id}/export", summary="Export run as Markdown or JSON")
 async def export_run(
     run_id: str,
-    format: Literal["markdown", "json"] = Query(default="markdown"),
+    format: Literal["markdown", "json", "pdf"] = Query(default="markdown"),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
@@ -1191,6 +1191,33 @@ async def export_run(
             content=content,
             media_type="application/json",
             headers={"Content-Disposition": f'attachment; filename="run-{short_id}.json"'},
+        )
+
+    if format == "pdf":
+        # The result as a document — for a research run, the report itself.
+        if not run.result:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "NO_RESULT", "message": "This run has no result to export as PDF"},
+            )
+        from app.utils.pdf_export import PdfUnavailable, render_pdf
+        title = (run.result.lstrip().splitlines()[0].lstrip("# ").strip()
+                 if run.result.lstrip().startswith("# ") else run.task)[:200]
+        subtitle = " · ".join(p for p in (
+            f"Deep research · {(run.research or {}).get('depth', 'quick')}" if run.mode == "research" else None,
+            agent_name,
+        ) if p)
+        try:
+            pdf = await asyncio.to_thread(render_pdf, run.result, title=title, subtitle=subtitle)
+        except PdfUnavailable as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "PDF_UNAVAILABLE", "message": str(exc)},
+            )
+        return Response(
+            content=pdf,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="run-{short_id}.pdf"'},
         )
 
     md = _render_markdown(run, agent_name)

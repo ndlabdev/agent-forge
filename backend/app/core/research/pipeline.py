@@ -40,6 +40,8 @@ _MAX_PER_DOMAIN = 2  # pages per domain per sub-question
 _NOTE_CHARS = 500
 _KB_RESULTS = 4
 _SEARCH_CONCURRENCY = 3  # metasearch engines throttle bursts
+_EVIDENCE_NOTES = 8  # per cited source, kept on the run for evals
+_EVIDENCE_NOTE_CHARS = 400
 _REPORT_RESERVE = 0.35  # share of the deadline kept for outline + writing
 _LABELS = {
     "vi": {"summary": "Tóm tắt", "sources": "Nguồn tham khảo"},
@@ -165,6 +167,7 @@ class ResearchPipeline:
         self._search_sem = asyncio.Semaphore(_SEARCH_CONCURRENCY)
         self._consumed: set[str] = set()  # canonical URLs read (or tried) in this run
         self._blocked_domains: set[str] = set()  # sites that refused us (401/403/429)
+        self.evidence: dict[str, list[str]] = {}
 
     # ── helpers ─────────────────────────────────────────────
 
@@ -543,6 +546,13 @@ class ResearchPipeline:
                 if old in new_id:
                     call["source_id"] = new_id[old]
                     call["result"] = new_id[old] + call["result"][len(old):]
+        # What each cited source actually said (the extracted notes), under
+        # the final ids — lets evals check claims against it later without
+        # re-reading the web. Bounded: a few notes per source.
+        self.evidence = {
+            new_id[s.id]: [n.text[:_EVIDENCE_NOTE_CHARS] for n in self.notes if n.source_id == s.id][:_EVIDENCE_NOTES]
+            for s in cited
+        }
         return body, [replace(s, id=new_id[s.id]) for s in cited]
 
     def _assemble(self, bodies: list[str], summary: str) -> tuple[str, list]:
@@ -600,7 +610,8 @@ class ResearchPipeline:
             "seconds": round(time.monotonic() - self.started),
             "usage": {m: vars(u) for m, u in self.llm.usage.items()},
         }
-        self._step("verify", time.monotonic(), f"{len(cited)} of {len(self.registry)} sources cited.", stats=stats)
+        self._step("verify", time.monotonic(), f"{len(cited)} of {len(self.registry)} sources cited.",
+                   stats=stats, evidence=self.evidence)
         return ResearchResult(
             report=report, title=self.brief["title"], steps=self.steps,
             sources=[public_view(s) for s in cited],

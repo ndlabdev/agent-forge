@@ -682,8 +682,18 @@ async def _prepare_new_run(
     model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
     credit_cost = get_credit_cost(model, db_models=db_models)
     if run.mode == "research":
+        # Enforced here — not only at the API — because research runs are also
+        # created by the deep_research tool, workflow steps and evals.
         from app.core import research
-        credit_cost = research.credit_cost(credit_cost, (run.research or {}).get("depth"))
+        depth = (run.research or {}).get("depth") or "quick"
+        allowed = research.allowed_depths(effective_tier)
+        if depth not in allowed:
+            await _fail(db, run, "RESEARCH_DEPTH_NOT_ALLOWED",
+                        f"'{depth}' research isn't available on the {effective_tier} plan "
+                        f"(available: {', '.join(allowed) or 'none'})")
+            await emit("done", {"status": "error", "result": "RESEARCH_DEPTH_NOT_ALLOWED"})
+            return None
+        credit_cost = research.credit_cost(credit_cost, depth)
     provider = get_provider(model)
 
     # Check for BYOK (Bring Your Own Key) matching the model's provider
@@ -1642,12 +1652,17 @@ async def _execute_workflow_body(
                 "task": resolved_task[:200],
             })
 
+            # A research step: the plan's allowed depths are enforced when
+            # the run starts (_prepare_new_run), like every research run.
+            step_research = step_def.get("research")
             child_run = Run(
                 agent_id=agent_id,
                 user_id=wf_run.user_id,
                 task=resolved_task,
                 status=RunStatus.PENDING,
                 workflow_run_id=wf_run.id,
+                mode="research" if step_research else "standard",
+                research={"depth": step_research.get("depth", "quick"), "include_kb": True} if step_research else None,
             )
             db.add(child_run)
             await db.commit()
@@ -3571,8 +3586,13 @@ async def _run_eval(eval_run_id: str) -> None:
             input_text = str(case.get("input", ""))
             assertions = case.get("assertions", []) or []
 
+            case_research = case.get("research") or None
             run_id = str(uuid.uuid4())
-            run = Run(id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING)
+            run = Run(
+                id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING,
+                mode="research" if case_research else "standard",
+                research={"depth": case_research.get("depth", "quick"), "include_kb": True} if case_research else None,
+            )
             db.add(run)
             await db.commit()
 
@@ -3588,6 +3608,14 @@ async def _run_eval(eval_run_id: str) -> None:
                 model = select_model(effective_tier, agent.model_preference, input_text, db_models=db_models)
                 provider = get_provider(model, db_models)
                 credit_cost = get_credit_cost(model, db_models=db_models)
+                if case_research:
+                    from app.core import research as deep_research
+                    research_depth = run.research["depth"]
+                    if research_depth not in deep_research.allowed_depths(effective_tier):
+                        raise RuntimeError(
+                            f"Deep Research '{research_depth}' isn't available on the {effective_tier} plan"
+                        )
+                    credit_cost = deep_research.credit_cost(credit_cost, research_depth)
                 case_api_key = byok_by_provider.get(provider)
 
                 if not case_api_key:
@@ -3623,10 +3651,15 @@ async def _run_eval(eval_run_id: str) -> None:
                 run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=ENGINE_TIMEOUT)
                 await db.commit()
 
-                engine_result = await AgentEngine().run(
-                    agent=agent, run=run, user_tier=effective_tier, db=db,
-                    emit=noop_emit, user_api_key=case_api_key,
-                )
+                if case_research:
+                    engine_result = await deep_research.execute(
+                        agent=agent, run=run, model=model, user_api_key=case_api_key, db=db,
+                    )
+                else:
+                    engine_result = await AgentEngine().run(
+                        agent=agent, run=run, user_tier=effective_tier, db=db,
+                        emit=noop_emit, user_api_key=case_api_key,
+                    )
                 output = engine_result.result or ""
                 run.status = RunStatus.SUCCESS
                 run.result = output
@@ -3660,6 +3693,14 @@ async def _run_eval(eval_run_id: str) -> None:
                         case_score_sum += sc
                         if first_judge_reason is None:
                             first_judge_reason = reason
+                    elif atype == "faithfulness":
+                        evidence = ((engine_result.steps or [{}])[-1] or {}).get("evidence") or {}
+                        min_score = float(a.get("value") or eval_scoring.FAITHFULNESS_DEFAULT_MIN)
+                        p, sc, detail = await eval_scoring.faithfulness(
+                            output, evidence, min_score=min_score, model=judge_model, api_key=judge_api_key,
+                        )
+                        details.append({"type": "faithfulness", "passed": p, "score": sc, "detail": detail})
+                        case_score_sum += sc
                     elif atype in eval_scoring.SOURCE_ASSERTIONS:
                         p, detail = eval_scoring.evaluate_source(
                             atype, a.get("value", ""),

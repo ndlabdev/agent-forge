@@ -81,14 +81,14 @@ export function useExportRun() {
   const config = useRuntimeConfig()
   const { ensureToken } = useApi()
 
-  async function exportRun(runId: string, format: 'markdown' | 'json') {
+  async function exportRun(runId: string, format: 'markdown' | 'json' | 'pdf') {
     const token = await ensureToken()
     const blob = await $fetch<Blob>(`/runs/${runId}/export?format=${format}`, {
       baseURL: config.public.apiBase,
       headers: { Authorization: `Bearer ${token}` },
       responseType: 'blob'
     })
-    const ext = format === 'markdown' ? 'md' : 'json'
+    const ext = format === 'markdown' ? 'md' : format
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url

@@ -1,6 +1,6 @@
 # Deep Research — phân tích & thiết kế
 
-> Trạng thái: **Giai đoạn 1–2 ✅ đã triển khai** · Cập nhật: 2026-10-04 · Thuộc [NEXT_GEN_FEATURES](../NEXT_GEN_FEATURES.md) #1
+> Trạng thái: **Giai đoạn 1–3 ✅ đã triển khai** · Cập nhật: 2026-10-04 · Thuộc [NEXT_GEN_FEATURES](../NEXT_GEN_FEATURES.md) #1
 
 ## 1. Mục tiêu
 
@@ -152,10 +152,46 @@ một research dài trong chat sẽ bị Celery giết giữa chừng.
 **Đã biết, ngoài phạm vi:** lượt chat *thường* (không research) bị 429 khi quota free tier vừa bị research
 dùng hết — engine chat thường không chờ hết rate limit như research (hành vi có từ trước; credit được hoàn).
 
-## 9. Lộ trình
+## 9. Giai đoạn 3 — tool cho agent / workflow, PDF, chấm chất lượng
+
+**`deep_research` thành tool** (`app/tools/deep_research.py`): agent tự gọi giữa chừng một task. Chạy như
+`delegate_to_agent`: một **run con** mode research, inline, có credit riêng (× hệ số độ sâu), hiện trong cây run.
+Agent chỉ nhận **phần tóm tắt + danh sách nguồn** (không cả báo cáo — tránh tràn context), và các nguồn được
+**đăng ký vào citation registry của run cha** với id của run cha → câu trả lời cuối trích `[S#]` được, lưu vào
+`run.sources`. Tối đa 2 research / task; deadline của run cha được nới thêm `RESEARCH_MAX_SECONDS + 240` khi
+agent có tool này.
+
+**Gói được kiểm tra ở một chỗ khi run bắt đầu** (`_prepare_new_run`), không chỉ ở API — research còn được tạo
+bởi tool, bước workflow và eval. Đo thật: user Free nhờ tool chạy `standard` → run con bị từ chối
+(`RESEARCH_DEPTH_NOT_ALLOWED`), agent tự chuyển sang `quick` và vẫn trả lời.
+
+**Bước workflow research:** bước agent có `research: {depth}` → kết quả của bước là báo cáo; bước sau dùng
+`{{step_1.result}}` như mọi bước. UI: "Mode" của bước agent.
+
+**Xuất PDF:** `GET /runs/{id}/export?format=pdf` — markdown-it-py → HTML → fpdf2 (thuần Python), font DejaVu
+(`fonts-dejavu-core` trong image) cho tiếng Việt. Menu Export: "Report (.pdf)".
+
+**Eval: case research + `faithfulness`** — tự động hoá đúng việc review tay ở giai đoạn 1: lấy mẫu đều ≤ 12
+câu có trích dẫn, một lệnh gọi judge so từng câu với **bằng chứng** của nguồn được trích (ghi chú đã trích, lưu ở
+`steps[-1].evidence`, ≤ 8 × 400 ký tự / nguồn — không đọc lại web). Đo thật: 34 câu có trích dẫn → mẫu 12 →
+**12/12 supported**, 2 s, 1 lệnh gọi. Tối đa 10 case research / suite, không có deep.
+
+**Lỗi phát hiện khi chạy thật và đã sửa:**
+- Sau khi research con dùng hết quota free tier, **lệnh gọi LLM kế tiếp của agent cha bị 429 → cả run thất bại**
+  (credit của run con đã trừ mà không có câu trả lời). Lệnh gọi LLM chính của engine giờ thử lại lỗi tạm thời
+  (429 / quá tải / mạng / circuit mở) **trước khi có chữ được stream** (5, 15, 30, 45 s — vượt cửa sổ 60 s của
+  quota theo phút). Lần đầu với 4/10/20 s vẫn thất bại; sau khi nới, cùng kịch bản thành công.
+- Ô "Mode" của bước workflow dùng chung giá trị `standard` cho "Agent run" và độ sâu Standard → menu đánh dấu
+  hai lựa chọn, chọn Standard bị hiểu là Agent run (phát hiện qua ảnh chụp trình duyệt).
+
+**Đã biết, ngoài phạm vi:** model judge của Eval Harness được chọn là model "rẻ nhất" — trên dev đó là Claude
+Haiku, tài khoản Anthropic chưa có credit nên `judge` và `faithfulness` báo lỗi trong eval run; hành vi chọn
+model có từ trước (đã kiểm chứng faithfulness bằng Gemini).
+
+## 10. Lộ trình
 
 | Giai đoạn | Nội dung |
 |---|---|
 | **1** ✅ | Pipeline đầy đủ 6 pha; tìm kiếm cắm được (ddgs / Tavily / Brave); fetch + trafilatura + PDF; Knowledge Base của agent; run mode + credit theo depth + gói; live progress; báo cáo + nguồn có link + file .md; test + E2E. |
 | 2 ✅ | Xem / sửa kế hoạch trước khi chạy (kiểu Gemini); Deep Research trong Chat; hỏi lại để làm rõ phạm vi. |
-| 3 | `deep_research` thành tool cho agent / workflow; xuất PDF; đánh giá chất lượng báo cáo bằng LLM judge trong Eval Harness. |
+| 3 ✅ | `deep_research` thành tool cho agent / workflow; xuất PDF; đánh giá chất lượng báo cáo bằng LLM judge trong Eval Harness. |

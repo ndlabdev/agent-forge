@@ -64,6 +64,8 @@ export interface EvalEstimate {
   cases: number
   model: string
   credit_per_case: number
+  /** Cases run as Deep Research (each reserves the research multiplier). */
+  research_cases?: number
   estimated_credits: number
   byok: boolean
 }

@@ -31,6 +31,8 @@ export interface WorkflowStepDef {
   agent_name?: string
   task_template?: string
   on_error?: 'stop' | 'skip'
+  /** Run the step as Deep Research (the result is the report). */
+  research?: { depth: 'quick' | 'standard' | 'deep' } | null
   // Condition fields
   condition?: ConditionDef
   // Parallel fields

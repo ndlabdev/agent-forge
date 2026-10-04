@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { WorkflowOut } from '~/types/workflow'
+import { useUserTier } from '~/composables/useUserTier'
 import { workflowSchema, type WorkflowForm, type WorkflowStepForm } from '~/validations/workflow'
 import { CONDITION_OPERATORS, VALUE_LESS_OPERATORS } from '~/utils/constants'
 
@@ -49,8 +50,29 @@ function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
     step_type: 'agent' as const,
     agent_id: s.agent_id ?? '',
     task_template: s.task_template ?? '',
-    on_error: s.on_error ?? 'stop'
+    on_error: s.on_error ?? 'stop',
+    research: s.research ?? null
   }
+}
+
+// Agent steps run normally or as Deep Research at a depth the plan allows.
+const { tier: userTier } = useUserTier()
+const stepModeItems = computed(() => [
+  { label: 'Agent run', value: 'agent' },
+  ...RESEARCH_DEPTHS.map(d => ({
+    label: `Deep research · ${d.label} (×${d.creditMultiplier} credits)`,
+    value: d.value,
+    disabled: (TIER_ORDER[userTier.value] ?? 0) < (TIER_ORDER[d.minTier] ?? 0)
+  }))
+])
+
+function stepMode(step: WorkflowStepForm): string {
+  return step.step_type === 'agent' && step.research ? step.research.depth : 'agent'
+}
+
+function setStepMode(step: WorkflowStepForm, mode: string) {
+  if (step.step_type !== 'agent') return
+  step.research = mode === 'agent' ? null : { depth: mode as 'quick' | 'standard' | 'deep' }
 }
 
 const form = reactive<WorkflowForm>({
@@ -365,6 +387,21 @@ const stepNumberOptions = computed(() =>
                   placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
                   :rows="3"
                   class="w-full text-sm"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Mode"
+                :name="`steps.${idx}.research`"
+                :hint="step.research ? 'The step\'s result is a cited report' : undefined"
+              >
+                <USelect
+                  :model-value="stepMode(step)"
+                  :items="stepModeItems"
+                  value-key="value"
+                  label-key="label"
+                  class="w-full"
+                  @update:model-value="setStepMode(step, $event as string)"
                 />
               </UFormField>
 

@@ -42,6 +42,8 @@ TIMEOUT_SECONDS = 120
 # SIGKILLed mid-run, the task is re-queued, and the still-RUNNING run risks being
 # re-executed. See reliability audit.
 MAX_EXTRA_TIMEOUT_SECONDS = 2880  # 48 min
+# Waits before retrying a main LLM call after a transient provider error.
+_LLM_RETRY_DELAYS = (5, 15, 30, 45)  # > the 60 s window of per-minute quotas
 # Longest a single approval may block a worker when the run can't suspend
 # (nested runs: workflow steps, delegation children, A/B, eval). Equals the
 # approval timeout ceiling from before runs could suspend, so inline behaviour
@@ -291,30 +293,53 @@ async def _call_with_streaming(
     step_num: int,
     max_tokens: int = 4096,
 ) -> LLMResponse:
-    """Call LLM with streaming if emit is available, otherwise fallback to regular call."""
-    if emit:
-        holder: list[LLMResponse] = []
-        async for event in llm_router.stream_llm(
-            model=model,
-            system_prompt=system_prompt,
-            messages=messages,
-            tools=tools,
-            max_tokens=max_tokens,
-            api_key=api_key,
-            response_holder=holder,
-        ):
-            if event.type == "text_delta":
-                await emit("text_delta", {"step": step_num, "chunk": event.text})
-        return holder[0]
+    """Call LLM with streaming if emit is available, otherwise fallback to regular call.
 
-    return await llm_router.call_llm(
-        model=model,
-        system_prompt=system_prompt,
-        messages=messages,
-        tools=tools,
-        max_tokens=max_tokens,
-        api_key=api_key,
-    )
+    A transient provider error (rate limit, overload, network, open circuit)
+    that happens before any text was streamed is retried a few times — a run
+    that just spent its quota on a deep_research child would otherwise fail
+    on its next step. Errors after text started streaming are not retried
+    (the user would see the answer twice).
+    """
+    from app.core.circuit_breaker import CircuitOpenError
+    from app.core.embeddings import is_retryable
+
+    for attempt in range(len(_LLM_RETRY_DELAYS) + 1):
+        streamed = False
+        try:
+            if emit:
+                holder: list[LLMResponse] = []
+                async for event in llm_router.stream_llm(
+                    model=model,
+                    system_prompt=system_prompt,
+                    messages=messages,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    api_key=api_key,
+                    response_holder=holder,
+                ):
+                    if event.type == "text_delta":
+                        streamed = True
+                        await emit("text_delta", {"step": step_num, "chunk": event.text})
+                return holder[0]
+
+            return await llm_router.call_llm(
+                model=model,
+                system_prompt=system_prompt,
+                messages=messages,
+                tools=tools,
+                max_tokens=max_tokens,
+                api_key=api_key,
+            )
+        except Exception as exc:
+            transient = isinstance(exc, CircuitOpenError) or is_retryable(exc)
+            if streamed or not transient or attempt == len(_LLM_RETRY_DELAYS):
+                raise
+            delay = max(_LLM_RETRY_DELAYS[attempt], getattr(exc, "retry_after", 0) or 0)
+            logger.info("llm_retry model=%s step=%d attempt=%d delay=%.0fs err=%s",
+                        model, step_num, attempt + 1, delay, type(exc).__name__)
+            await asyncio.sleep(delay)
+    raise RuntimeError("unreachable")  # pragma: no cover
 
 
 class AgentEngine:
@@ -448,6 +473,14 @@ class AgentEngine:
                 kb_tool.set_run_context(run.id, run.user_id)
                 kb_tool.set_knowledge_context(kb_ids, registry)
                 tools.append(kb_tool)
+        # deep_research runs a child research run and hands its sources to
+        # this run's registry, so the final answer can cite them.
+        for tool in tools:
+            if tool.name == "deep_research":
+                tool.set_research_context(
+                    agent_id=agent.id, root_run_id=run.root_run_id, depth=run.depth or 0,
+                    registry=registry, emit=emit,
+                )
 
         tool_map = {t.name: t for t in tools}
 
@@ -965,6 +998,11 @@ class AgentEngine:
         if collaboration_enabled:
             from app.core.collaboration import COLLAB_TREE_BUDGET_SECONDS
             extra_timeout += COLLAB_TREE_BUDGET_SECONDS
+
+        # A deep_research call waits for a whole research run inline.
+        if "deep_research" in tool_map:
+            from app.config import get_settings
+            extra_timeout += get_settings().RESEARCH_MAX_SECONDS + 240
 
         # Clamp so the engine deadline stays under the Celery task time limit; a
         # too-long approval then fails cleanly here (caught → refund) instead of

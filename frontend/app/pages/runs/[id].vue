@@ -85,7 +85,7 @@ async function onUseAsExample() {
   }
 }
 
-async function onExport(format: 'markdown' | 'json') {
+async function onExport(format: 'markdown' | 'json' | 'pdf') {
   exporting.value = true
   try {
     await exportRun(runId, format)
@@ -97,12 +97,16 @@ async function onExport(format: 'markdown' | 'json') {
   }
 }
 
-const exportItems = [
+// PDF = the result as a document (for Deep Research: the report itself).
+const exportItems = computed(() => [
   [
+    ...(run.value?.result
+      ? [{ label: run.value.mode === 'research' ? 'Report (.pdf)' : 'Result (.pdf)', icon: 'i-lucide-file-type', onSelect: () => onExport('pdf') }]
+      : []),
     { label: 'Markdown (.md)', icon: 'i-lucide-file-text', onSelect: () => onExport('markdown') },
     { label: 'JSON (.json)', icon: 'i-lucide-braces', onSelect: () => onExport('json') }
   ]
-]
+])
 </script>
 
 <template>

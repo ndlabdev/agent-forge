@@ -82,6 +82,10 @@ on error / timeout / no usable sources, like any run; BYOK runs reserve
 nothing (source selection and note extraction still use the platform's
 `RESEARCH_FAST_MODEL`). Plans per depth: `RESEARCH_DEPTHS_*` settings.
 
+Research started by the `deep_research` tool, a workflow research step or an
+eval research case is priced the same way (its own child run, plan depths
+enforced at run start); the faithfulness judge in evals is platform-paid.
+
 ## AI image generation (`image_generate`)
 
 Images cost the platform real money per image (provider list price ≈ $0.01–0.20

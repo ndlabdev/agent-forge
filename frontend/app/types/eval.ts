@@ -1,5 +1,5 @@
 export type AssertionType = 'contains' | 'not_contains' | 'equals' | 'regex' | 'judge'
-  | 'retrieves_source' | 'cites_source'
+  | 'retrieves_source' | 'cites_source' | 'faithfulness'
 
 export interface Assertion {
   type: AssertionType
@@ -10,6 +10,8 @@ export interface Assertion {
 export interface EvalCaseDef {
   input: string
   assertions: Assertion[]
+  /** Run the case as Deep Research (the output is the report). */
+  research?: { depth: 'quick' | 'standard' } | null
 }
 
 export interface EvalSuiteOut {

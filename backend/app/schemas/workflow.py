@@ -41,6 +41,12 @@ class ConditionDef(BaseModel):
     else_step: int = Field(ge=1)
 
 
+class WorkflowStepResearch(BaseModel):
+    """Run this agent step as Deep Research: the step's result is the report."""
+
+    depth: Literal["quick", "standard", "deep"] = "quick"
+
+
 class WorkflowStepDef(BaseModel):
     step_number: int = Field(ge=1)
     step_type: Literal["agent", "condition", "parallel"] = "agent"
@@ -48,6 +54,7 @@ class WorkflowStepDef(BaseModel):
     agent_id: str | None = None
     task_template: str | None = Field(default=None, max_length=10000)
     on_error: Literal["stop", "skip"] = "stop"
+    research: WorkflowStepResearch | None = None
     # Condition fields
     condition: ConditionDef | None = None
     # Parallel fields
@@ -58,6 +65,8 @@ class WorkflowStepDef(BaseModel):
         if self.step_type == "agent":
             if not self.agent_id or not self.task_template:
                 raise ValueError("agent_id and task_template are required for agent steps")
+        elif self.research is not None:
+            raise ValueError("research applies to agent steps only")
         elif self.step_type == "condition":
             if not self.condition:
                 raise ValueError("condition is required for condition steps")

@@ -16,10 +16,43 @@ const ASSERTION_TYPES: { value: AssertionType, label: string }[] = [
   { value: 'regex', label: 'Regex' },
   { value: 'judge', label: 'LLM judge' },
   { value: 'retrieves_source', label: 'Retrieves source' },
-  { value: 'cites_source', label: 'Cites source' }
+  { value: 'cites_source', label: 'Cites source' },
+  { value: 'faithfulness', label: 'Faithfulness (research)' }
 ]
 
 const SOURCE_TYPES = new Set<AssertionType>(['retrieves_source', 'cites_source'])
+const MAX_RESEARCH_CASES = 10 // backend: schemas/eval.py MAX_RESEARCH_CASES
+
+// Deep Research cases: the output is a cited report; faithfulness checks its
+// claims against what the cited sources said (a cheap LLM judge, not billed).
+const caseModes = [
+  { label: 'Agent run', value: 'agent' },
+  { label: 'Deep research · Quick', value: 'quick' },
+  { label: 'Deep research · Standard', value: 'standard-research' }
+]
+const researchCount = computed(() => cases.value.filter(c => c.research).length)
+
+function caseMode(c: EvalCaseDef): string {
+  if (!c.research) return 'agent'
+  return c.research.depth === 'standard' ? 'standard-research' : 'quick'
+}
+
+function setCaseMode(c: EvalCaseDef, mode: string) {
+  if (mode === 'agent') {
+    c.research = null
+    c.assertions = c.assertions.filter(a => a.type !== 'faithfulness')
+    if (!c.assertions.length) c.assertions.push({ type: 'contains', value: '', criteria: '' })
+    return
+  }
+  c.research = { depth: mode === 'standard-research' ? 'standard' : 'quick' }
+  if (!c.assertions.some(a => a.type === 'faithfulness')) {
+    c.assertions.push({ type: 'faithfulness', value: '0.8', criteria: '' })
+  }
+}
+
+function assertionTypes(c: EvalCaseDef) {
+  return c.research ? ASSERTION_TYPES : ASSERTION_TYPES.filter(t => t.value !== 'faithfulness')
+}
 
 function blankCase(): EvalCaseDef {
   return { input: '', assertions: [{ type: 'contains', value: '', criteria: '' }] }
@@ -58,6 +91,7 @@ const canSubmit = computed(() =>
     c.input.trim().length > 0
     && c.assertions.every(a => a.type === 'judge' ? !!a.criteria?.trim() : !!a.value?.trim())
   )
+  && researchCount.value <= MAX_RESEARCH_CASES
 )
 
 async function onSubmit() {
@@ -68,6 +102,7 @@ async function onSubmit() {
       description: description.value.trim() || null,
       cases: cases.value.map(c => ({
         input: c.input.trim(),
+        research: c.research ?? null,
         assertions: c.assertions.map(a => ({
           type: a.type,
           ...(a.type === 'judge' ? { criteria: a.criteria } : { value: a.value })
@@ -126,6 +161,13 @@ async function onSubmit() {
               Add case
             </UButton>
           </div>
+          <p
+            v-if="researchCount"
+            class="text-xs"
+            :class="researchCount > MAX_RESEARCH_CASES ? 'text-error' : 'text-muted'"
+          >
+            {{ researchCount }}/{{ MAX_RESEARCH_CASES }} Deep Research cases — each takes minutes and uses research credits.
+          </p>
 
           <div
             v-for="(c, ci) in cases"
@@ -145,9 +187,18 @@ async function onSubmit() {
             </div>
             <UTextarea
               v-model="c.input"
-              placeholder="Input / task for the agent"
+              :placeholder="c.research ? 'Research question' : 'Input / task for the agent'"
               :rows="2"
               class="w-full text-sm"
+            />
+            <USelect
+              :model-value="caseMode(c)"
+              :items="caseModes"
+              value-key="value"
+              size="sm"
+              class="w-60"
+              aria-label="Case mode"
+              @update:model-value="setCaseMode(c, $event as string)"
             />
 
             <div
@@ -157,7 +208,7 @@ async function onSubmit() {
             >
               <USelect
                 v-model="a.type"
-                :items="ASSERTION_TYPES"
+                :items="assertionTypes(c)"
                 value-key="value"
                 size="sm"
                 class="w-36 shrink-0"
@@ -172,7 +223,7 @@ async function onSubmit() {
               <UInput
                 v-else
                 v-model="a.value"
-                :placeholder="SOURCE_TYPES.has(a.type) ? 'Document name or section, e.g. refund-policy.md' : 'Expected value / pattern'"
+                :placeholder="a.type === 'faithfulness' ? 'Minimum score 0–1, e.g. 0.8' : SOURCE_TYPES.has(a.type) ? 'Document name or section, e.g. refund-policy.md' : 'Expected value / pattern'"
                 size="sm"
                 class="flex-1"
               />

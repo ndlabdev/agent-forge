@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     RESEARCH_DEPTHS_FREE: str = "quick"
     RESEARCH_DEPTHS_PRO: str = "quick,standard"
     RESEARCH_DEPTHS_BUSINESS: str = "quick,standard,deep"
+    # PDF export (app/utils/pdf_export.py): a Unicode TrueType font. Empty =
+    # DejaVu Sans from fonts-dejavu-core (installed in the image).
+    PDF_FONT_PATH: str = ""
+    PDF_FONT_BOLD_PATH: str = ""
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

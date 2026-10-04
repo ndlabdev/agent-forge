@@ -24,7 +24,9 @@ const agentStepSchema = v.object({
     v.nonEmpty('Task template is required'),
     v.maxLength(10000, 'Task must be at most 10000 characters')
   ),
-  on_error: v.picklist(['stop', 'skip'])
+  on_error: v.picklist(['stop', 'skip']),
+  // Deep Research step: the step's result is a cited report.
+  research: v.optional(v.nullable(v.object({ depth: v.picklist(['quick', 'standard', 'deep']) })))
 })
 
 const conditionStepSchema = v.object({

@@ -9,8 +9,15 @@ MAX_ASSERTIONS_PER_CASE = 10
 # retrieves_source / cites_source: value is a document name or "file › section"
 # fragment (case-insensitive) — retrieval hit@k and citation accuracy for
 # agents with knowledge bases.
-AssertionType = Literal["contains", "not_contains", "equals", "regex", "judge", "retrieves_source", "cites_source"]
+# faithfulness (Deep Research cases): share of cited claims the cited sources'
+# evidence supports; value = minimum score to pass (0–1, default 0.8).
+AssertionType = Literal[
+    "contains", "not_contains", "equals", "regex", "judge", "retrieves_source", "cites_source", "faithfulness",
+]
 _VALUE_TYPES = {"contains", "not_contains", "equals", "regex", "retrieves_source", "cites_source"}
+# A suite runs sequentially inside one task (run_eval soft limit 3000 s), so
+# research cases — minutes each — are capped, and deep research isn't offered.
+MAX_RESEARCH_CASES = 10
 
 
 class Assertion(BaseModel):
@@ -25,12 +32,38 @@ class Assertion(BaseModel):
             raise ValueError(f"assertion type '{self.type}' requires a non-empty value")
         if self.type == "judge" and not self.criteria.strip():
             raise ValueError("judge assertion requires non-empty criteria")
+        if self.type == "faithfulness" and self.value.strip():
+            try:
+                score = float(self.value)
+            except ValueError:
+                raise ValueError("faithfulness value is the minimum score, a number from 0 to 1")
+            if not 0 <= score <= 1:
+                raise ValueError("faithfulness value is the minimum score, a number from 0 to 1")
         return self
+
+
+class EvalCaseResearch(BaseModel):
+    """Run the case as Deep Research (the output is the report)."""
+
+    depth: Literal["quick", "standard"] = "quick"
 
 
 class EvalCaseDef(BaseModel):
     input: str = Field(min_length=1, max_length=10000)
     assertions: list[Assertion] = Field(min_length=1, max_length=MAX_ASSERTIONS_PER_CASE)
+    research: EvalCaseResearch | None = None
+
+    @model_validator(mode="after")
+    def faithfulness_needs_research(self):
+        if self.research is None and any(a.type == "faithfulness" for a in self.assertions):
+            raise ValueError("faithfulness assertions apply to Deep Research cases only")
+        return self
+
+
+def _cap_research_cases(cases: list[EvalCaseDef] | None) -> list[EvalCaseDef] | None:
+    if cases and sum(1 for c in cases if c.research) > MAX_RESEARCH_CASES:
+        raise ValueError(f"a suite can have at most {MAX_RESEARCH_CASES} Deep Research cases")
+    return cases
 
 
 class EvalSuiteCreate(BaseModel):
@@ -38,11 +71,21 @@ class EvalSuiteCreate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     cases: list[EvalCaseDef] = Field(min_length=1, max_length=MAX_EVAL_CASES)
 
+    @model_validator(mode="after")
+    def research_cap(self):
+        _cap_research_cases(self.cases)
+        return self
+
 
 class EvalSuiteUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     cases: list[EvalCaseDef] | None = Field(default=None, min_length=1, max_length=MAX_EVAL_CASES)
+
+    @model_validator(mode="after")
+    def research_cap(self):
+        _cap_research_cases(self.cases)
+        return self
 
 
 class EvalSuiteOut(BaseModel):

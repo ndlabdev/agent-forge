@@ -45,6 +45,7 @@ to avoid shared state (e.g. `EmailSendTool` keeps a per-run send counter).
 | `github` | Browse repos, manage issues/PRs, read files, and search code on GitHub. | `backend/app/tools/github_tool.py:30` |
 | `google_sheets` | Read from or write to a Google Spreadsheet range. | `backend/app/tools/google_sheets.py:22` |
 | `http_request` | Make an arbitrary `GET/POST/PUT/PATCH/DELETE` request to an API endpoint. | `backend/app/tools/http_request.py:21` |
+| `deep_research` | Commission a Deep Research report mid-task: a child research run (credits × depth multiplier, plan's depths); returns the summary + sources, registered as [S#] in the caller's citations. Max 2 per task. See docs/features/deep-research.md §9. | `backend/app/tools/deep_research.py` |
 | `image_generate` | Generate images (GPT Image / Gemini image models, provider fallback), stored as run attachments. See §3a. | `backend/app/tools/image_generate.py` |
 | `json_transform` | Extract value by dot-path, filter arrays, list keys, or pretty-print JSON. | `backend/app/tools/json_transform.py:9` |
 | `pdf_read` | Download a PDF by URL and extract its text content. | `backend/app/tools/pdf_read.py:16` |

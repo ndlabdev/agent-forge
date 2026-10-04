@@ -164,11 +164,14 @@ class TestLLM:
             return SimpleNamespace(text="ok", input_tokens=100, output_tokens=10,
                                    cache_read_tokens=0, cache_write_tokens=0)
 
-        async def no_sleep(_s):
-            return None
+        clock = {"t": 0.0}
+
+        async def no_sleep(s):
+            clock["t"] += s  # a fake clock, or the cooldown loop would wait in real time
         monkeypatch.setattr(llm_router, "call_llm", fake_call)
         monkeypatch.setattr(llm_router, "estimate_cost", lambda m, i, o, **k: (i + o) / 1e6)
         monkeypatch.setattr(llm_mod.asyncio, "sleep", no_sleep)
+        monkeypatch.setattr(llm_mod.time, "monotonic", lambda: clock["t"])
         llm = ResearchLLM(smart_model="smart-m", fast_model="fast-m", smart_api_key="user-key")
         assert await llm.complete("smart", "s", "u") == "ok"
         assert await llm.complete("fast", "s", "u") == "ok"

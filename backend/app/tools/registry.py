@@ -11,6 +11,7 @@ from app.tools.file_create import FileCreateTool
 from app.tools.github_tool import GitHubTool
 from app.tools.google_sheets import GoogleSheetsTool
 from app.tools.http_request import HttpRequestTool
+from app.tools.deep_research import DeepResearchTool
 from app.tools.image_generate import ImageGenerateTool
 from app.tools.json_transform import JsonTransformTool
 from app.tools.pdf_read import PdfReadTool
@@ -42,6 +43,7 @@ _FACTORIES: dict[str, type[Tool]] = {
     "github": GitHubTool,
     "s3_upload": S3UploadTool,
     "text_to_speech": TextToSpeechTool,
+    "deep_research": DeepResearchTool,
 }
 
 ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())

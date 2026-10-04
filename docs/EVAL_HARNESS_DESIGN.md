@@ -26,6 +26,8 @@ Index: suite by (agent_id,user_id,created_at); eval_run by (suite_id,created_at)
   - `retrieves_source` — **hit@k**: có passage của tài liệu đó trong các lần truy hồi của run (pre-retrieval + mọi `search_knowledge`, đọc từ trace `retrieval` trong steps).
   - `cites_source` — câu trả lời **trích dẫn** đúng nguồn đó (`runs.sources`).
   - UI eval run hiển thị tổng "Retrieval hit@k x/y" và "Citations x/y".
+- **Deep Research case** (`case.research = {depth: quick|standard}`): output là báo cáo; tối đa 10 case research / suite (suite chạy tuần tự trong một task), không có depth deep; ước tính credit tính hệ số research.
+  - `faithfulness` (chỉ cho case research; `value` = ngưỡng 0–1, mặc định 0.8): lấy mẫu đều ≤ 12 câu có trích dẫn trong báo cáo, một lệnh gọi judge kiểm tra từng câu với **bằng chứng** của nguồn được trích (ghi chú đã trích lúc nghiên cứu, lưu ở `steps[-1].evidence` — không đọc lại web): supported = 1, partial = 0.5. Tự động hoá đúng việc kiểm tra tay "con số có thật trong nguồn không, đúng thời điểm / mẫu số không".
 - **judge**: gọi LLM rẻ (haiku/gpt-mini) với rubric `criteria` + output → structured `{pass: bool, score: 0..1, reasoning}`. Tái dùng provider adapter.
 - Case **passed** = mọi assertion pass. Case **score** = trung bình score các assertion.
 - Suite: `passed/failed` count, `avg_score`.

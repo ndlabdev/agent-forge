@@ -123,3 +123,84 @@ async def judge(
         logger.warning("eval_judge_failed model=%s err=%s", model, type(exc).__name__)
         return (False, 0.0, f"judge call failed: {type(exc).__name__}")
     return _parse_judge(resp.text or "")
+
+
+# ── Deep Research faithfulness ────────────────────────────────
+
+FAITHFULNESS_DEFAULT_MIN = 0.8
+_FAITH_MAX_CLAIMS = 12
+_FAITH_CLAIM_CHARS = 500
+_FAITH_MARKER = re.compile(r"\[(S\d{1,4}(?:\s*,\s*S\d{1,4})*)\]")
+
+_FAITH_SYSTEM = (
+    "You check whether claims in a research report are supported by the evidence of the sources they "
+    "cite. For each numbered CLAIM you get the evidence notes of its cited sources. Verdict per claim: "
+    '"supported" (the evidence states it, same figures, period and scope), "partial" (roughly, but a '
+    'figure, date or scope differs or is overstated) or "unsupported" (the evidence doesn\'t say it). '
+    'Judge only against the evidence given, not your own knowledge. Reply with ONLY JSON: '
+    '{"verdicts": ["supported"|"partial"|"unsupported", ...]} — one per claim, in order.'
+)
+
+
+def cited_claims(report: str) -> list[tuple[str, list[str]]]:
+    """(claim, [source ids]) for each sentence or bullet of the report body
+    that cites sources — the source list at the end is not a claim."""
+    body = re.split(r"^## [^\n]*\n(?=(?:\s*- \*\*\[S\d+\]\*\*))", report, flags=re.M)[0]
+    claims: list[tuple[str, list[str]]] = []
+    for block in re.split(r"\n+", body):
+        block = block.strip().lstrip("*-• ").strip()
+        if not block or block.startswith("#"):
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+(?=[A-ZÀ-Ỹ0-9*])", block):
+            ids = [i.strip() for m in _FAITH_MARKER.findall(sentence) for i in m.split(",")]
+            if ids:
+                claims.append((sentence.strip()[:_FAITH_CLAIM_CHARS], list(dict.fromkeys(ids))))
+    return claims
+
+
+def _sample(items: list, k: int) -> list:
+    """Evenly spread across the report, deterministic (re-runs compare)."""
+    if len(items) <= k:
+        return items
+    step = len(items) / k
+    return [items[int(i * step)] for i in range(k)]
+
+
+async def faithfulness(
+    report: str, evidence: dict[str, list[str]], *, min_score: float, model: str, api_key: str | None = None,
+) -> tuple[bool, float, str]:
+    """Share of sampled cited claims the cited sources' evidence supports
+    (partial = half). Never raises."""
+    claims = _sample(cited_claims(report), _FAITH_MAX_CLAIMS)
+    if not claims:
+        return (False, 0.0, "no cited claims in the output")
+    if not evidence:
+        return (False, 0.0, "no source evidence recorded (not a Deep Research run?)")
+    blocks = []
+    for i, (claim, ids) in enumerate(claims, 1):
+        ev = "\n".join(f"  [{sid}] {note}" for sid in ids for note in evidence.get(sid, [])[:6]) or "  (none)"
+        blocks.append(f"CLAIM {i}: {claim}\nEVIDENCE:\n{ev}")
+    try:
+        resp = await llm_router.call_llm(
+            model=model, system_prompt=_FAITH_SYSTEM,
+            messages=[{"role": "user", "content": "\n\n".join(blocks)}],
+            max_tokens=1024 + 16 * len(claims), api_key=api_key,
+        )
+    except Exception as exc:
+        logger.warning("eval_faithfulness_failed model=%s err=%s", model, type(exc).__name__)
+        return (False, 0.0, f"faithfulness check failed: {type(exc).__name__}")
+    raw = (resp.text or "").strip()
+    start, end = raw.find("{"), raw.rfind("}")
+    try:
+        verdicts = json.loads(raw[start:end + 1]).get("verdicts") if start != -1 else None
+    except (ValueError, AttributeError):
+        verdicts = None
+    if not isinstance(verdicts, list) or len(verdicts) != len(claims):
+        return (False, 0.0, "faithfulness judge returned unparseable output")
+    weights = {"supported": 1.0, "partial": 0.5}
+    score = sum(weights.get(str(v).lower(), 0.0) for v in verdicts) / len(claims)
+    weak = [c for (c, _), v in zip(claims, verdicts) if str(v).lower() != "supported"]
+    detail = f"{sum(1 for v in verdicts if str(v).lower() == 'supported')}/{len(claims)} claims supported"
+    if weak:
+        detail += f"; e.g. not fully supported: “{weak[0][:160]}”"
+    return (score >= min_score, round(score, 3), detail[:1000])

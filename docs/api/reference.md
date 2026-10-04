@@ -256,7 +256,7 @@ returns `429`. Selected values (defined in
 | GET  | `/runs/{run_id}/trace` | user | Debug trace (debug-mode runs only; secrets redacted) |
 | POST | `/runs/{run_id}/rerun` | user `runs:create` | Re-run a failed or timed-out run |
 | PATCH| `/runs/{run_id}/rating` | user | Thumbs up/down a completed run |
-| GET  | `/runs/{run_id}/export` | user `runs:read` | Download as Markdown or JSON |
+| GET  | `/runs/{run_id}/export` | user `runs:read` | Download as Markdown or JSON; `?format=pdf` renders the result (a research report) as PDF — 400 `NO_RESULT`, 503 `PDF_UNAVAILABLE` without a Unicode font |
 | WS   | `/runs/{run_id}/ws` | user (subprotocol or `?token`) | Stream engine events for an in-flight run |
 | WS   | `/runs/sandbox/{sandbox_run_id}/ws` | user | Stream sandbox engine events |
 

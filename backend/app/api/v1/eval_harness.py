@@ -143,15 +143,22 @@ async def estimate_eval(
         )
     ).scalar_one_or_none() is not None
 
+    from app.core import research as deep_research
     per_case = 0 if has_byok else get_credit_cost(model, db_models=db_models)
-    cases = len(suite.cases or [])
+    cases = suite.cases or []
+    research_cases = [c for c in cases if c.get("research")]
+    estimated = sum(
+        deep_research.credit_cost(per_case, c["research"].get("depth")) if per_case and c.get("research") else per_case
+        for c in cases
+    )
     return {
         "status": "success",
         "data": {
-            "cases": cases,
+            "cases": len(cases),
+            "research_cases": len(research_cases),
             "model": model,
             "credit_per_case": per_case,
-            "estimated_credits": cases * per_case,
+            "estimated_credits": estimated,
             "byok": has_byok,
         },
     }
