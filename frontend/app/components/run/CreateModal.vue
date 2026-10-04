@@ -2,6 +2,7 @@
 import { runSchema, type RunForm } from '~/validations/run'
 import { useStartRunMutation } from '~/queries/useRuns'
 import { useUserTier } from '~/composables/useUserTier'
+import type { ResearchAnswer, ResearchPlan } from '~/types/run'
 
 const props = defineProps<{
   agentId?: string | null
@@ -23,12 +24,24 @@ const debugMode = ref(false)
 
 const startRun = useStartRunMutation(computed(() => form.agent_id))
 
+// Deep Research — same flow as the agent's Run tab (plan review included).
+const research = useResearchLauncher(() => form.agent_id, () => form.task, {
+  onStarted: () => close()
+})
+const { enabled: researchMode, depth: researchDepth, draft } = research
+const canResearch = computed(() => !!form.agent_id && form.task.trim().length > 0)
+
+function onStartPlan(plan: ResearchPlan, answers: ResearchAnswer[]) {
+  research.start({ plan, answers })
+}
+
 watch(open, (val) => {
   if (val) {
     if (props.agentId) form.agent_id = props.agentId
     form.task = ''
     files.value = []
     debugMode.value = false
+    researchMode.value = false
   }
 })
 
@@ -41,6 +54,11 @@ function close() {
 }
 
 async function onSubmit() {
+  if (researchMode.value) {
+    // Enter in the form: review the plan first (the safer default).
+    if (!draft.value) await research.plan()
+    return
+  }
   try {
     const res = await startRun.mutateAsync({
       task: form.task.trim(),
@@ -64,8 +82,8 @@ async function onSubmit() {
   <UModal
     v-model:open="open"
     title="New Run"
-    :dismissible="!startRun.isPending.value"
-    :ui="{ footer: 'justify-between' }"
+    :dismissible="!startRun.isPending.value && !research.starting.value"
+    :ui="{ content: researchMode ? 'sm:max-w-3xl' : undefined, footer: 'justify-between' }"
     @after:leave="emit('close')"
   >
     <template #body>
@@ -105,15 +123,44 @@ async function onSubmit() {
           </template>
         </UFormField>
 
+        <RunResearchToggle
+          v-model:enabled="researchMode"
+          v-model:depth="researchDepth"
+        />
+
         <CommonFileDropZone
+          v-if="!researchMode"
           v-model:files="files"
           :tier="userTier"
         />
+        <p
+          v-else
+          class="text-xs text-muted"
+        >
+          Uses {{ research.selectedDepth.value.creditMultiplier }}× the agent model's credits · runs in the background.
+          <template v-if="researchDepth === 'quick'">
+            For comparisons or full market data, choose Standard.
+          </template>
+        </p>
       </UForm>
+
+      <RunResearchPlanEditor
+        v-if="researchMode && draft"
+        :draft="draft"
+        :starting="research.starting.value"
+        :replanning="research.planning.value"
+        @start="onStartPlan"
+        @replan="research.plan"
+        @discard="research.discard"
+      />
     </template>
 
     <template #footer>
-      <label class="flex items-center gap-2 cursor-pointer">
+      <span v-if="researchMode" />
+      <label
+        v-else
+        class="flex items-center gap-2 cursor-pointer"
+      >
         <USwitch
           v-model="debugMode"
           size="xs"
@@ -134,7 +181,30 @@ async function onSubmit() {
         >
           Cancel
         </UButton>
+        <template v-if="researchMode">
+          <UButton
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-telescope"
+            :loading="research.starting.value && !draft"
+            :disabled="!canResearch || !!draft"
+            title="Skip the review — the plan is made and run in one go"
+            @click="research.start()"
+          >
+            Start now
+          </UButton>
+          <UButton
+            type="submit"
+            form="run-form"
+            icon="i-lucide-list-checks"
+            :loading="research.planning.value && !draft"
+            :disabled="!canResearch || !!draft"
+          >
+            Review plan
+          </UButton>
+        </template>
         <UButton
+          v-else
           type="submit"
           form="run-form"
           icon="i-lucide-play"
