@@ -311,9 +311,22 @@ class TestPipeline:
         assert 0 < result.stats["sources"] < result.stats["pages_read"]
 
     async def test_no_sources_fails_cleanly(self, web):
+        """Irrelevant pages: say the question is the problem, keep the steps."""
+        from app.core.providers.errors import sanitize_error
         llm = ScriptedLLM(brief=BRIEF, extract=lambda u: {"relevant": False, "notes": []})
-        with pytest.raises(ResearchError, match="No usable sources"):
+        with pytest.raises(ResearchError, match="pages were read but none answer") as exc:
             await _pipeline(llm).run()
+        assert [s["phase"] for s in exc.value.steps] == ["brief", "research"]
+        assert sanitize_error(exc.value) == str(exc.value)  # shown to the user verbatim
+        assert len(str(exc.value)) <= 200
+
+    async def test_no_search_results_blames_the_search_service(self, monkeypatch):
+        async def empty(query, n=8):
+            return []
+        monkeypatch.setattr(pipeline_mod, "search", empty)
+        with pytest.raises(ResearchError, match="web search returned no results") as exc:
+            await _pipeline(ScriptedLLM(brief=BRIEF)).run()
+        assert len(str(exc.value)) <= 200
 
     async def test_unparseable_brief_and_outline_fall_back(self, web):
         llm = ScriptedLLM(brief="not a plan", outline=None)
@@ -391,7 +404,7 @@ async def test_execute_returns_engine_result_with_report_file(web, monkeypatch, 
 
 def test_research_error_message_reaches_user():
     from app.core.providers.errors import sanitize_error
-    msg = str(ResearchError("No usable sources were found for this question. Try rephrasing it."))
+    msg = str(ResearchError("No usable sources were found: 9 pages were read but none answer this question."))
     assert sanitize_error(ResearchError(msg)) == msg
     assert asyncio.iscoroutinefunction(ResearchPipeline.run)
 

@@ -48,7 +48,13 @@ _LABELS = {
 
 
 class ResearchError(Exception):
-    """Research could not produce a report (no usable sources, planner failed)."""
+    """Research could not produce a report (no usable sources, planner failed).
+    Carries the steps taken so far, so a failed run still shows what was
+    searched and read."""
+
+    def __init__(self, message: str, steps: list[dict] | None = None) -> None:
+        super().__init__(message)
+        self.steps = steps or []
 
 
 @dataclass
@@ -148,6 +154,7 @@ class ResearchPipeline:
         self.pages_read = 0
         self.pages_failed = 0
         self.searches = 0
+        self.searches_with_results = 0
         self._fetch_sem = asyncio.Semaphore(max(1, get_settings().RESEARCH_FETCH_CONCURRENCY))
         self._search_sem = asyncio.Semaphore(_SEARCH_CONCURRENCY)
         self._consumed: set[str] = set()  # canonical URLs read (or tried) in this run
@@ -307,6 +314,8 @@ class ResearchPipeline:
         searches = await asyncio.gather(*(bounded(q) for q in queries))
         for query, results in zip(queries, searches):
             self.searches += 1
+            if results:
+                self.searches_with_results += 1
             calls.append({"name": "web_search", "input": {"query": query},
                           "result": f"{len(results)} results", "is_error": not results})
             for r in results:
@@ -544,6 +553,19 @@ class ResearchPipeline:
                 lines.append(f"- **[{s.id}]** {s.title}")
         return "\n".join(lines).strip() + "\n", cited
 
+    def _no_sources_message(self) -> str:
+        """Why there is nothing to report, from what actually happened —
+        a vague question and a search outage need different advice.
+        (Shown to the user as is: keep the prefix, ≤ 200 characters.)"""
+        if self.searches and not self.searches_with_results:
+            return ("No usable sources were found: web search returned no results. The search service may be "
+                    "unavailable or rate-limited — try again in a few minutes.")
+        if not self.pages_read:
+            return ("No usable sources were found: search results were found, but none of the pages could be "
+                    "read (blocked or unavailable). Try again later or rephrase.")
+        return (f"No usable sources were found: {self.pages_read} pages were read but none answer this "
+                "question. It may be unclear or too specific — rephrase it with more detail.")
+
     # ── run ─────────────────────────────────────────────────
 
     async def run(self) -> ResearchResult:
@@ -557,10 +579,7 @@ class ResearchPipeline:
                 break
             await self._research_round(f"Follow-up {round_no}", gaps)
         if not self.notes:
-            raise ResearchError(
-                "No usable sources were found for this question. Try rephrasing it, or try again later "
-                "(the search provider may be rate-limiting)."
-            )
+            raise ResearchError(self._no_sources_message(), steps=self.steps)
         sections = await self._outline()
         bodies, summary = await self._write(sections)
         await self._progress("verify", "Checking citations")

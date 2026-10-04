@@ -384,6 +384,9 @@ async def _execute_inner(
             run.status = RunStatus.ERROR
             run.resume_state = None
             run.error_message = user_message
+            # A failed Deep Research run keeps what it searched and read.
+            if getattr(exc, "steps", None):
+                run.steps = exc.steps
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
