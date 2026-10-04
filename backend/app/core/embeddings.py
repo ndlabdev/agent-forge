@@ -123,6 +123,9 @@ def is_retryable(exc: Exception) -> bool:
 
 
 def _is_retryable(exc: Exception) -> bool:
+    from app.core.providers.errors import quota_exhausted
+    if quota_exhausted(exc):
+        return False  # a used-up quota doesn't come back within a retry
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
     if code in (408, 429, 500, 502, 503, 504):
         return True

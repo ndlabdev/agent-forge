@@ -92,4 +92,7 @@ class Run(Base):
     # Cleared when the run finishes.
     resume_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # Why a run was rated down: {"reason": wrong | incomplete | ignored_instructions
+    # | format | too_long | other, "comment": str}. Auto-Optimize reads it.
+    feedback: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

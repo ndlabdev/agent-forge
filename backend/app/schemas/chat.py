@@ -90,6 +90,9 @@ class ChatMessageOut(BaseModel):
     cost: Decimal
     error: str | None
     created_at: datetime
+    # The answer's rating (via its run): -1 / 0 / 1, and why it was rated down.
+    rating: int | None = None
+    feedback: dict[str, Any] | None = None
 
 
 class ChatSessionDetail(ChatSessionWithAgent):

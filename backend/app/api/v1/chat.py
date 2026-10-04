@@ -67,8 +67,22 @@ async def _get_owned_session(session_id: str, user_id: str, db: AsyncSession) ->
     return session
 
 
-def _message_out(msg: ChatMessage) -> dict:
-    return ChatMessageOut.model_validate(msg).model_dump()
+def _message_out(msg: ChatMessage, ratings: dict[str, tuple] | None = None) -> dict:
+    data = ChatMessageOut.model_validate(msg).model_dump()
+    if ratings and msg.run_id in ratings:
+        data["rating"], data["feedback"] = ratings[msg.run_id]
+    return data
+
+
+async def _ratings(db: AsyncSession, messages: list[ChatMessage]) -> dict[str, tuple]:
+    """{run_id: (rating, feedback)} of assistant turns — a chat answer is rated
+    through its run (what Auto-Optimize learns from)."""
+    from app.models.run import Run
+    ids = [m.run_id for m in messages if m.run_id and m.role == "assistant"]
+    if not ids:
+        return {}
+    rows = (await db.execute(select(Run.id, Run.rating, Run.feedback).where(Run.id.in_(ids)))).all()
+    return {r.id: (r.rating, r.feedback) for r in rows}
 
 
 def _session_out(session: ChatSession, agent_name: str | None = None) -> dict:
@@ -174,7 +188,8 @@ async def get_session(
 
     data = ChatSessionOut.model_validate(session).model_dump()
     data["agent_name"] = agent_name
-    data["messages"] = [_message_out(m) for m in messages]
+    ratings = await _ratings(db, messages)
+    data["messages"] = [_message_out(m, ratings) for m in messages]
     return {"status": "success", "data": data}
 
 
@@ -243,9 +258,10 @@ async def list_messages(
     messages.reverse()
 
     next_before_sequence = messages[0].sequence if (has_more and messages) else None
+    ratings = await _ratings(db, messages)
     return {
         "status": "success",
-        "data": [_message_out(m) for m in messages],
+        "data": [_message_out(m, ratings) for m in messages],
         "next_before_sequence": next_before_sequence,
     }
 

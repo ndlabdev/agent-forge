@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlanResponse, RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
+import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlanResponse, RunFeedback, RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -105,10 +105,10 @@ export function useUpdateRatingMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (params: { runId: string, rating: number | null }) =>
+    mutationFn: (params: { runId: string, rating: number | null, feedback?: RunFeedback | null }) =>
       api<ApiResponse<RunOut>>(`/runs/${params.runId}/rating`, {
         method: 'PATCH',
-        body: { rating: params.rating }
+        body: { rating: params.rating, feedback: params.feedback ?? null }
       }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.detail(variables.runId) })

@@ -1067,6 +1067,7 @@ async def update_run_rating(
         )
 
     run.rating = body.rating
+    run.feedback = body.feedback.model_dump() if body.feedback and body.rating == -1 else None
     await db.commit()
     await db.refresh(run)
     return _run_response(run, agent_name)

@@ -12,8 +12,54 @@ issue — the user can't fix it themselves.
 from __future__ import annotations
 
 import logging
+import re
 
 logger = logging.getLogger(__name__)
+
+# A rate limit that lifts later than this is a used-up quota (daily limit,
+# no credits) — retrying only keeps the run waiting for nothing.
+QUOTA_RETRY_CEILING_SECONDS = 600
+_RETRY_IN = re.compile(r"retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?", re.I)
+_RETRY_DELAY = re.compile(r"retryDelay['\"]?\s*[:=]\s*['\"]?(\d+)s", re.I)
+
+
+class QuotaExhaustedError(RuntimeError):
+    """The provider's quota is used up for a long while — don't retry."""
+
+
+def _retry_seconds(raw: str) -> float | None:
+    m = _RETRY_IN.search(raw)
+    if m and any(m.groups()):
+        h, mi, s = m.groups()
+        return int(h or 0) * 3600 + int(mi or 0) * 60 + float(s or 0)
+    m = _RETRY_DELAY.search(raw)
+    return float(m.group(1)) if m else None
+
+
+def _human(seconds: float) -> str:
+    hours, minutes = int(seconds // 3600), int(seconds % 3600 // 60)
+    return f"{hours}h {minutes}m" if hours else f"{max(1, minutes)} min"
+
+
+def quota_exhausted(exc: Exception) -> str | None:
+    """A user-facing message when *exc* means the provider quota or credit is
+    used up (not a short rate limit), else None."""
+    if isinstance(exc, QuotaExhaustedError):
+        return str(exc)
+    raw = str(exc)
+    low = raw.lower()
+    module = type(exc).__module__ or ""
+    if "credit balance is too low" in low:  # Anthropic (HTTP 400)
+        return "AI provider quota is used up: the Anthropic account has no credits left."
+    if "insufficient_quota" in low or "no credits remaining" in low:  # OpenAI (HTTP 429)
+        return "AI provider quota is used up: the OpenAI account has no credits left."
+    if "google" in module or "resource_exhausted" in low:
+        wait = _retry_seconds(raw)
+        if wait is not None and wait > QUOTA_RETRY_CEILING_SECONDS:
+            return f"AI provider quota is used up: the Google AI quota resets in about {_human(wait)}."
+        if "perday" in low.replace("_", "").replace(" ", ""):
+            return "AI provider quota is used up: the Google AI daily quota is reached."
+    return None
 
 
 def classify_llm_error(exc: Exception, *, is_byok: bool = False) -> str:
@@ -25,6 +71,10 @@ def classify_llm_error(exc: Exception, *, is_byok: bool = False) -> str:
     exc_type = type(exc).__name__
     exc_module = type(exc).__module__ or ""
     status_code = _extract_status_code(exc)
+
+    quota = quota_exhausted(exc)
+    if quota:
+        return quota
 
     # ── Status-code based classification (works across all providers) ──
     if status_code:
@@ -186,6 +236,7 @@ _SAFE_ERROR_PREFIXES = [
     "Gemini returned no candidates",
     "Gemini returned empty content",
     "No usable sources were found",  # Deep Research found nothing to report on
+    "AI provider quota is used up",
 ]
 
 

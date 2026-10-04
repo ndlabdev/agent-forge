@@ -11,7 +11,7 @@
 |---|---|---|---|---|
 | 1 | Deep Research | 🟡 Vừa | 1 | ✅ Giai đoạn 1–3 — [plan chi tiết](features/deep-research.md) |
 | 2 | Browser Agent (computer use) | 🔴 Khó | 4 | Đề xuất |
-| 3 | Agent tự tối ưu (Auto-Optimize) | 🟡 Vừa | 2 | Đề xuất |
+| 3 | Agent tự tối ưu (Auto-Optimize) | 🟡 Vừa | 2 | ✅ Giai đoạn 0–3 — [plan chi tiết](features/auto-optimize.md) |
 | 4 | Agent thành MCP Server / A2A | 🟢 Dễ–vừa | 3 | Đề xuất |
 | 5 | Voice Agent realtime | 🔴 Khó | 5 | Đề xuất |
 | 6 | Artifacts / Generative UI | 🟡 Vừa | 6 | Đề xuất |
@@ -54,6 +54,8 @@ và áp dụng (tạo agent version mới).
 **Vì sao.** Biến feedback thành vòng tự cải thiện — hiếm nền tảng có, và AgentForge đã có đủ nguyên liệu.
 
 **Tận dụng.** Eval Harness, A/B test, đánh giá 👍/👎, Learned Examples, agent versions.
+
+Plan chi tiết: [features/auto-optimize.md](features/auto-optimize.md).
 
 ## 4. Agent thành MCP Server / A2A
 

@@ -3545,8 +3545,10 @@ async def _run_eval(eval_run_id: str) -> None:
             except Exception:
                 logger.warning("eval_decrypt_error run=%s provider=%s", eval_run_id, k.provider)
 
-        # Cheap model for the LLM judge (short prompt → select_model returns cheapest).
-        judge_model = select_model(effective_tier, "auto", "evaluate output", db_models=db_models)
+        # One judge for the whole run, on a provider the agent already reaches.
+        judge_model = eval_scoring.pick_judge_model(
+            select_model(effective_tier, agent.model_preference, suite.name, db_models=db_models), db_models,
+        )
         judge_api_key = byok_by_provider.get(get_provider(judge_model, db_models))
 
         passed = failed = total_errors = total_credits = 0
@@ -3813,6 +3815,28 @@ async def _run_eval(eval_run_id: str) -> None:
         ))
         await db.commit()
         logger.info("eval_done run=%s status=%s passed=%d failed=%d", eval_run_id, eval_run.status, passed, failed)
+
+
+# ── Auto-Optimize ────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="app.workers.tasks.optimize_agent",
+    bind=True,
+    # A pass replays up to ~70 tasks; runner.WALL_BUDGET_SECONDS (45 min)
+    # ends it cleanly before these limits.
+    soft_time_limit=3000,
+    time_limit=3300,
+)
+def optimize_agent_task(self, optimization_id: str) -> None:
+    from app.core.metrics import task_duration_seconds
+    with task_duration_seconds.labels("optimize_agent").time():
+        asyncio.run(_optimize_agent(optimization_id))
+
+
+async def _optimize_agent(optimization_id: str) -> None:
+    from app.core.optimize import runner
+    await runner.execute(optimization_id, _get_session_factory())
 
 
 # ── Batch Run Processing ─────────────────────────────────────

@@ -27,6 +27,7 @@ from app.core.citations import SourceRegistry, public_view
 from app.core.research import prompts
 from app.core.research.fetch import fetch_page
 from app.core.research.llm import ResearchLLM
+from app.core.providers.errors import QuotaExhaustedError
 from app.core.research.profiles import DepthProfile
 from app.core.research.search import SearchResult, canonical_url, domain, search
 
@@ -258,6 +259,8 @@ class ResearchPipeline:
             )
             if isinstance(data, dict):
                 picks = [int(p) - 1 for p in data.get("picks") or [] if str(p).isdigit()]
+        except QuotaExhaustedError:
+            raise
         except Exception as exc:
             logger.warning("research_select_failed err=%s", type(exc).__name__)
         chosen = [results[i] for i in dict.fromkeys(picks) if 0 <= i < len(results)]
@@ -290,6 +293,8 @@ class ResearchPipeline:
                 f"{page.text[:_PAGE_CHARS]}\n</untrusted_source>",
                 max_tokens=1536,
             )
+        except QuotaExhaustedError:
+            raise
         except Exception as exc:
             record.update(result=f"Extraction failed ({type(exc).__name__})", is_error=True)
             return record

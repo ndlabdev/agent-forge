@@ -16,6 +16,12 @@ const generatedImages = computed(() =>
 )
 const fileChips = computed(() => attachments.value.filter(a => !generatedImages.value.includes(a)))
 const sources = computed(() => (isUser.value ? [] : props.message.sources ?? []))
+// A finished answer is rated through its run (what Auto-Optimize learns from).
+const rating = ref<number | null>(props.message.rating ?? null)
+watch(() => props.message.rating, (v) => {
+  rating.value = v ?? null
+})
+const canRate = computed(() => !isUser.value && !hasError.value && !!props.message.run_id && !!props.message.content)
 const timeAgo = computed(() => {
   try {
     return formatTimeAgo(props.message.created_at)
@@ -142,6 +148,13 @@ function isImage(contentType: string): boolean {
         >
           view run
         </NuxtLink>
+        <RunRatingButton
+          v-if="canRate"
+          :run-id="message.run_id!"
+          :current-rating="rating"
+          class="ml-1"
+          @rated="(r) => { rating = r }"
+        />
       </div>
     </div>
   </div>

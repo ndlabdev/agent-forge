@@ -356,6 +356,7 @@ class AgentEngine:
         allow_suspend: bool = False,
         resume_state: dict[str, Any] | None = None,
         approval_decision: str | None = None,
+        dry_run_tools: bool = False,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -369,6 +370,9 @@ class AgentEngine:
         resume_state / approval_decision: continue a run paused by
             EngineSuspended, applying the decision (approved / rejected /
             expired) to the tool call that was awaiting it.
+        dry_run_tools: tools with side effects return a stub instead of
+            running (app/tools/dry_run.py), and nothing waits for approval —
+            for test runs (Auto-Optimize) that replay past tasks.
         Raises: TimeoutError, RuntimeError, EngineSuspended
         """
         resuming = resume_state is not None
@@ -482,6 +486,10 @@ class AgentEngine:
                     registry=registry, emit=emit,
                 )
 
+        if dry_run_tools:
+            from app.tools.dry_run import dry_run
+            tools = dry_run(tools)
+
         tool_map = {t.name: t for t in tools}
 
         async def _emit(event: str, data: dict) -> None:
@@ -513,6 +521,7 @@ class AgentEngine:
             effective_system, past_context, memories, examples_used, retrieval, messages = await self._build_initial_context(
                 agent=agent, run=run, db=db, user_tier=user_tier, history=history,
                 model=model, tool_count=len(tools), kb_ids=kb_ids, registry=registry,
+                replay=dry_run_tools,
             )
             steps = []
             generated_attachments = []
@@ -529,7 +538,7 @@ class AgentEngine:
         can_suspend = allow_suspend
 
         def _approval_settings() -> tuple[set[str], int]:
-            if agent.approval_config and agent.approval_config.get("enabled"):
+            if agent.approval_config and agent.approval_config.get("enabled") and not dry_run_tools:
                 return (
                     set(agent.approval_config.get("tools", [])),
                     int(agent.approval_config.get("timeout_seconds", 300)),
@@ -986,7 +995,7 @@ class AgentEngine:
         # falls back to waiting inline) may wait for human input. A suspending
         # run never waits inside the engine, so this headroom simply goes unused.
         extra_timeout = 0
-        if agent.approval_config and agent.approval_config.get("enabled"):
+        if agent.approval_config and agent.approval_config.get("enabled") and not dry_run_tools:
             extra_timeout = min(
                 int(agent.approval_config.get("timeout_seconds", 300)),
                 MAX_INLINE_APPROVAL_WAIT_SECONDS,
@@ -1000,7 +1009,7 @@ class AgentEngine:
             extra_timeout += COLLAB_TREE_BUDGET_SECONDS
 
         # A deep_research call waits for a whole research run inline.
-        if "deep_research" in tool_map:
+        if "deep_research" in tool_map and not dry_run_tools:
             from app.config import get_settings
             extra_timeout += get_settings().RESEARCH_MAX_SECONDS + 240
 
@@ -1039,6 +1048,7 @@ class AgentEngine:
         tool_count: int,
         kb_ids: list[str],
         registry: SourceRegistry,
+        replay: bool = False,
     ) -> tuple[str, str, list, list, list[dict], list[dict]]:
         """Build the system prompt and opening conversation for a new run.
 
@@ -1077,7 +1087,9 @@ class AgentEngine:
                 logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
             try:
                 async with db.begin_nested():
-                    examples_used = await examples.recall(db, agent.id, query_vector)
+                    examples_used = await examples.recall(
+                        db, agent.id, query_vector, exclude_task=run.task if replay else None,
+                    )
             except Exception as exc:
                 logger.warning("examples_recall_failed run=%s err=%s", run.id, type(exc).__name__)
             if kb_ids:

@@ -217,3 +217,11 @@ export interface RunEvent {
   event: RunEventType
   data: Record<string, unknown>
 }
+
+export type RunFeedbackReason = 'wrong' | 'incomplete' | 'ignored_instructions' | 'format' | 'too_long' | 'other'
+
+/** Why an answer was rated down (kept with a thumbs-down only). */
+export interface RunFeedback {
+  reason: RunFeedbackReason
+  comment?: string | null
+}

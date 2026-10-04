@@ -29,6 +29,24 @@ _JUDGE_SYSTEM = (
 )
 
 
+def pick_judge_model(agent_model: str, db_models: dict | None = None) -> str:
+    """The judge for one eval / optimization: EVAL_JUDGE_MODEL when it's in
+    the catalog, else the cheapest model of the agent's provider — one the
+    agent already reaches (platform key or the user's BYOK key)."""
+    from app.config import get_settings
+
+    models = db_models or {}
+    configured = get_settings().EVAL_JUDGE_MODEL
+    if configured and configured in models:
+        return configured
+    try:
+        provider = llm_router.get_provider(agent_model, models)
+    except ValueError:
+        return agent_model
+    same = [m for m in models.values() if m.provider == provider]
+    return min(same, key=lambda m: (m.credit_cost, m.input_price, m.model_id)).model_id if same else agent_model
+
+
 def evaluate_deterministic(assertion_type: str, value: str, output: str) -> tuple[bool, str]:
     """Return (passed, detail) for a non-judge assertion."""
     out = output or ""

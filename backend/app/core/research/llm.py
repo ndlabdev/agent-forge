@@ -49,6 +49,9 @@ class ResearchLLM:
         # hit by one call pauses all of them: concurrent retries would keep
         # the quota exhausted and trip the provider circuit breaker.
         self._cooldown: dict[str, float] = {}
+        # model → the quota error once its quota is used up: every later call
+        # fails at once instead of waiting out a limit that lifts in hours.
+        self._exhausted: dict[str, Exception] = {}
 
     async def _wait_cooldown(self, model: str) -> None:
         while (wait := self._cooldown.get(model, 0.0) - time.monotonic()) > 0:
@@ -70,9 +73,12 @@ class ResearchLLM:
         model = self.smart_model if role == "smart" else self.fast_model
         api_key = self.smart_api_key if role == "smart" else None
         from app.core.circuit_breaker import CircuitOpenError
+        from app.core.providers.errors import QuotaExhaustedError, quota_exhausted
 
         last_exc: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
+            if model in self._exhausted:
+                raise self._exhausted[model]
             await self._wait_cooldown(model)
             try:
                 async with self._sem:
@@ -85,6 +91,11 @@ class ResearchLLM:
                 break
             except Exception as exc:
                 last_exc = exc
+                quota = quota_exhausted(exc)
+                if quota:
+                    self._exhausted[model] = QuotaExhaustedError(quota)
+                    logger.warning("research_llm_quota_exhausted model=%s", model)
+                    raise self._exhausted[model] from exc
                 if isinstance(exc, CircuitOpenError):
                     delay = exc.retry_after + 1.0  # the provider breaker reopens after this
                 elif is_retryable(exc):

@@ -65,8 +65,11 @@ async def embed_example(example: AgentExample) -> None:
 
 async def recall(
     db: AsyncSession, agent_id: str, query_vector: list[float], n: int = _MAX_RECALL,
+    exclude_task: str | None = None,
 ) -> list[AgentExample]:
-    """Active examples whose task is close to the new one."""
+    """Active examples whose task is close to the new one. *exclude_task*:
+    leave out examples of exactly that task (a replay of a past task must not
+    see that task's own answer)."""
     if not query_vector:
         return []
     from app.config import get_settings
@@ -82,6 +85,7 @@ async def recall(
                     AgentExample.embedding.is_not(None),
                     AgentExample.embedding_model == embeddings.model_id(),
                     distance <= max_distance,
+                    *([AgentExample.task != exclude_task] if exclude_task else []),
                 )
                 .order_by(distance)
                 .limit(n)

@@ -86,6 +86,14 @@ class Settings(BaseSettings):
     # DejaVu Sans from fonts-dejavu-core (installed in the image).
     PDF_FONT_PATH: str = ""
     PDF_FONT_BOLD_PATH: str = ""
+    # LLM judge for eval assertions and Auto-Optimize comparisons. Empty = the
+    # cheapest model from the agent's own provider (a provider the agent
+    # already calls successfully, with the user's BYOK key if any).
+    EVAL_JUDGE_MODEL: str = ""
+    # Auto-Optimize (app/core/optimize/): the model that diagnoses failures and
+    # proposes prompt edits. Empty = the agent's model. A strong model
+    # proposes markedly better edits.
+    OPTIMIZER_MODEL: str = ""
     # Retrieval quality. Helper calls run on the platform key (never billed to
     # the user) with a cheap model that's in the ai_models catalog.
     RAG_HELPER_MODEL: str = "gemini-3.5-flash-lite"

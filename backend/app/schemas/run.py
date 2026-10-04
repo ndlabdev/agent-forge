@@ -122,6 +122,7 @@ class RunOut(BaseModel):
     sources: list[dict[str, Any]] | None = None
     retrieval_usage: dict[str, Any] | None = None
     rating: int | None = None
+    feedback: dict[str, Any] | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
     created_at: datetime
@@ -155,5 +156,14 @@ class RunListOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RunFeedback(BaseModel):
+    """Why an answer was rated down — Auto-Optimize uses it to judge whether
+    a revised prompt fixed the problem."""
+    reason: Literal["wrong", "incomplete", "ignored_instructions", "format", "too_long", "other"]
+    comment: str | None = Field(default=None, max_length=500)
+
+
 class RunRatingUpdate(BaseModel):
     rating: int | None = Field(default=None, ge=-1, le=1, description="Rating: -1 (bad), 0 (neutral), 1 (good), null (clear)")
+    # Only kept with a thumbs-down; any other rating clears it.
+    feedback: RunFeedback | None = None

@@ -29,6 +29,7 @@ from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.kb_chunk import KBChunk
 from app.models.agent_example import AgentExample
 from app.models.agent_knowledge_base import AgentKnowledgeBase
+from app.models.agent_optimization import AgentOptimization
 from app.models.usage_alert import UsageAlert
 from app.models.org_activity import OrgActivity
 from app.models.platform_api_key import PlatformApiKey
@@ -75,6 +76,7 @@ __all__ = [
     "KBChunk",
     "AgentExample",
     "AgentKnowledgeBase",
+    "AgentOptimization",
     "UsageAlert",
     "OrgActivity",
     "PlatformApiKey",

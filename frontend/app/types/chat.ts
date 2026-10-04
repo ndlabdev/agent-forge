@@ -1,4 +1,4 @@
-import type { KnowledgeSource, RunAttachment } from './run'
+import type { KnowledgeSource, RunAttachment, RunFeedback } from './run'
 
 export type ChatMessageRole = 'user' | 'assistant' | 'system'
 
@@ -28,6 +28,9 @@ export interface ChatMessage {
   cost: number
   error: string | null
   sources?: KnowledgeSource[] | null
+  /** The answer's rating, through its run. */
+  rating?: number | null
+  feedback?: RunFeedback | null
   created_at: string
 }
 
