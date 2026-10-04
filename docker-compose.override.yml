@@ -1,7 +1,9 @@
 services:
   backend:
     # Hot reload
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    # --timeout-graceful-shutdown: on reload, uvicorn otherwise waits forever for
+    # open WebSockets (notification streams) to close and the API hangs.
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload --timeout-graceful-shutdown 5
     volumes:
       - ./backend:/app
     ports:

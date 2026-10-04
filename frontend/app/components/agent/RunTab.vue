@@ -159,6 +159,9 @@ function onKeydown(e: KeyboardEvent) {
     class="mt-2 text-xs text-muted"
   >
     Uses {{ selectedDepth.creditMultiplier }}× the agent model's credits · runs in the background — you'll be notified when the report is ready.
+    <template v-if="researchDepth === 'quick'">
+      <br>Quick skips the gap-filling round — for comparisons or full market data (competitors, totals), choose Standard.
+    </template>
   </p>
 
   <div class="flex items-center justify-between mt-4">

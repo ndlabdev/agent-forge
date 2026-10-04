@@ -44,6 +44,19 @@ class Page:
     content_type: str  # "html" | "pdf" | "text"
 
 
+def _charset(declared: str | None) -> str:
+    """A usable codec name — servers send things like "utf-8,gbk"."""
+    import codecs
+    for name in (declared or "").replace(";", ",").split(","):
+        name = name.strip().strip('"')
+        try:
+            if name:
+                return codecs.lookup(name).name
+        except LookupError:
+            continue
+    return "utf-8"
+
+
 async def _download(url: str) -> tuple[bytes, str, str, str]:
     """(body, content_type_header, charset, final_url)."""
     url = normalize_url(url)
@@ -85,7 +98,7 @@ async def _download(url: str) -> tuple[bytes, str, str, str]:
                     chunks.append(chunk)
                 return (
                     b"".join(chunks), resp.headers.get("content-type", "").lower(),
-                    resp.charset_encoding or "utf-8", current_url,
+                    _charset(resp.charset_encoding), current_url,
                 )
     raise FetchError(f"Too many redirects (>{_MAX_REDIRECTS})")
 

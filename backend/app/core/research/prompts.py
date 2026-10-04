@@ -26,8 +26,9 @@ SELECT = """You pick web sources for a research sub-question.
 
 Choose up to {k} results most likely to contain specific, reliable facts for the sub-question. Prefer \
 primary and authoritative sources (official docs, research, reputable publications, original data), recent \
-ones for time-sensitive topics, and different domains. Skip SEO spam, thin listicles, ads, login walls and \
-results already covered by a better source.
+ones for time-sensitive topics, and different domains. Skip SEO spam, thin listicles, ads, login walls, \
+tag / category / news-feed pages that only list headlines, video and social pages, and results already \
+covered by a better source.
 
 Reply with ONLY JSON: {{"picks": [<result numbers>]}}"""
 
@@ -39,6 +40,15 @@ From the source, extract up to 8 notes that help answer the sub-question (and th
 note is one self-contained fact, figure, date, definition or claim, in English or the source's language, \
 with exact numbers and units, and who says it when that matters. Keep a short verbatim quote only for key \
 claims. If the source states its publication date, put it in "published".
+
+Time: every figure belongs to a period. State it in the note exactly as the source gives it — "in 2025", \
+"February 2026", "Q3 2025", "as of March 2026", "forecast for 2030". A share computed from last year's \
+sales is last year's share, even in an article about this year. If the source gives no period, end the \
+note with "(period not stated)". Never move a figure to a different period.
+
+Scope: keep only facts about the subject the objective asks about. Facts about a related but different \
+subject (another product category, country, customer segment or technology than the one asked) are not \
+notes — unless the objective asks for that comparison.
 
 Reply with ONLY JSON:
 {{"relevant": true|false, "published": "<date or empty>", "notes": ["<note>", "..."]}}
@@ -72,6 +82,12 @@ Rules:
 - Use ONLY the notes provided. Do not add facts from memory.
 - Put a citation right after every claim that comes from a note: [S3], or [S1, S4] for several sources.
 - Be specific: keep numbers, dates, names. Where sources disagree, say so and cite both sides.
+- Keep what every figure measures: its period ("in 2025", "February 2026") and its base (share of which \
+market, which segment, which country). Never present an older figure as \
+current or as belonging to the year the question asks about; when the newest data available is older, \
+say that it is the latest the sources give. Notes marked "(period not stated)" are reported as such.
+- Stay within the objective's subject. Leave out notes about a different subject (another product \
+category, country or segment) unless the section is explicitly comparing them.
 - If the notes don't cover something the section should, say briefly that the sources don't establish it.
 - Markdown body only — paragraphs, bullet lists or a table where it helps. Do not repeat the section \
 heading. Aim for about {words} words."""
@@ -79,6 +95,8 @@ heading. Aim for about {words} words."""
 SUMMARY = """You write the executive summary of a research report. Write in {language}.
 
 From the report sections below, write 4-7 bullet points with the most important findings and the direct \
-answer to the objective, keeping the citations [S#] of the claims you summarize. Then one short paragraph \
+answer to the objective, keeping the citations [S#] and the time period of every figure you summarize \
+(never restate a 2025 figure as 2026) and what it measures — a share of the whole car market is not a \
+share of the electric-car market. Then one short paragraph \
 on confidence and limits: how strong the evidence is, what remains uncertain or contradictory. Markdown, \
 no heading."""

@@ -18,7 +18,7 @@ import asyncio
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
@@ -74,6 +74,27 @@ class ResearchResult:
     total_tokens: int
     total_cost: float
     stats: dict[str, Any]
+
+
+_UNREADABLE_DOMAINS = (
+    "youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.com", "instagram.com", "x.com",
+    "twitter.com", "linkedin.com", "pinterest.com", "threads.net", "vimeo.com", "play.google.com",
+    "apps.apple.com", "spotify.com", "soundcloud.com",
+)
+
+
+def _clean_date(value: str) -> str:
+    """Publication date as the extractor gave it, minus impossible parts
+    ("2026-09-00" → "2026-09") and anything that isn't a date at all."""
+    value = re.sub(r"(-00)+$", "", value.strip())[:40]
+    return value if re.search(r"\d{4}", value) else ""
+
+
+def _unreadable(url: str) -> bool:
+    """Video, social and app-store pages: nothing to extract without a
+    browser or a login."""
+    host = domain(url)
+    return any(host == d or host.endswith("." + d) for d in _UNREADABLE_DOMAINS)
 
 
 _HEADING = re.compile(r"^(#{1,6})\s+")
@@ -264,7 +285,7 @@ class ResearchPipeline:
         if not notes:
             record.update(result="Not relevant")
             return record
-        published = str((data or {}).get("published") or "").strip()[:40]
+        published = _clean_date(str((data or {}).get("published") or ""))
         title = page.title or result.title or domain(page.url)
         source = self.registry.add_web(
             page.url, title, " · ".join(notes), key=canonical_url(result.url),
@@ -294,7 +315,9 @@ class ResearchPipeline:
                     continue
                 sub.searched.add(key)
                 found.append(r)
-        # Domain diversity before selection.
+        # Pages with no readable text (video, social, app stores) never get
+        # a slot; then domain diversity before selection.
+        found = [r for r in found if not _unreadable(r.url)]
         per_domain: dict[str, int] = {}
         diverse = []
         for r in found:
@@ -489,9 +512,29 @@ class ResearchPipeline:
             return f"[{', '.join(ids)}]" if ids else ""
         return self._MARKER.sub(fix, text)
 
+    def _renumber(self, body: str) -> tuple[str, list]:
+        """Renumber sources S1, S2, … in the order the report first cites them
+        (ids were handed out in reading order, so the report would otherwise
+        cite S5 before S1). Uncited sources follow. The report, the cited
+        source list and the steps' page records all use the new ids."""
+        cited = self.registry.cited(body)
+        order = cited + [s for s in self.registry.all() if s not in cited]
+        new_id = {s.id: f"S{i + 1}" for i, s in enumerate(order)}
+
+        def fix(match: re.Match) -> str:
+            return "[" + ", ".join(new_id.get(i.strip(), i.strip()) for i in match.group(1).split(",")) + "]"
+        body = self._MARKER.sub(fix, body)
+        for step in self.steps:
+            for call in step.get("tool_calls") or []:
+                old = call.get("source_id")
+                if old in new_id:
+                    call["source_id"] = new_id[old]
+                    call["result"] = new_id[old] + call["result"][len(old):]
+        return body, [replace(s, id=new_id[s.id]) for s in cited]
+
     def _assemble(self, bodies: list[str], summary: str) -> tuple[str, list]:
         body = self._verify("\n\n".join([f"## {self._label('summary')}\n\n{summary}", *bodies]))
-        cited = self.registry.cited(body)
+        body, cited = self._renumber(body)
         lines = [f"# {self.brief['title']}", "", body, "", f"## {self._label('sources')}", ""]
         for s in cited:
             if s.url:

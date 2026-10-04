@@ -466,3 +466,72 @@ async def test_rate_limit_pauses_all_calls_and_circuit_open_is_waited_out(monkey
     script[:] = [Fatal()]
     with pytest.raises(Fatal):
         await llm.complete("fast", "s", "u")
+
+
+def test_unreadable_domains():
+    from app.core.research.pipeline import _unreadable
+    assert _unreadable("https://www.youtube.com/watch?v=x") and _unreadable("https://m.facebook.com/p/1")
+    assert _unreadable("https://youtu.be/x") and not _unreadable("https://notyoutube.com/a")
+    assert not _unreadable("https://vneconomy.vn/a")
+
+
+@pytest.mark.asyncio
+async def test_sources_renumbered_in_reading_order(web):
+    """Writers cite S3 first: in the final report it becomes S1, everywhere."""
+    class Llm(ScriptedLLM):
+        async def complete(self, role, system, user, max_tokens=2048):
+            if system.startswith(prompts.WRITE_SECTION.split("{")[0][:40]):
+                return "First [S3]. Then [S1, S3]."
+            if system.startswith(prompts.SUMMARY.split("{")[0][:40]):
+                return "- Key [S3]"
+            return await super().complete(role, system, user, max_tokens)
+
+    llm = Llm(brief={**BRIEF, "subquestions": BRIEF["subquestions"][:1]},
+              outline={"sections": [{"heading": "A", "covers": "a", "sources": []}]})
+    result = await _pipeline(llm).run()
+    body = result.report.split("## Sources")[0]
+    assert "- Key [S1]" in body and "First [S1]. Then [S2, S1]." in body
+    assert [s["id"] for s in result.sources] == ["S1", "S2"]
+    old_s3_url = result.sources[0]["url"]
+    reads = [c for c in result.steps[1]["tool_calls"] if c.get("source_id")]
+    renamed = {c["source_id"]: c for c in reads}
+    assert renamed["S1"]["input"]["url"] == old_s3_url and renamed["S1"]["result"].startswith("S1:")
+    sources_part = result.report.split("## Sources", 1)[1]
+    assert sources_part.index("**[S1]**") < sources_part.index("**[S2]**")
+
+
+@pytest.mark.asyncio
+async def test_video_and_social_results_never_read(monkeypatch):
+    fetched: list[str] = []
+
+    async def fake_search(query, n=8):
+        return [SearchResult("v", "https://www.youtube.com/watch?v=1", "s"),
+                SearchResult("f", "https://facebook.com/post/2", "s"),
+                SearchResult("a", "https://news.example/a", "s")]
+
+    async def fake_fetch(url):
+        fetched.append(url)
+        return Page(url=url, title="t", text="content " * 50, content_type="html")
+    monkeypatch.setattr(pipeline_mod, "search", fake_search)
+    monkeypatch.setattr(pipeline_mod, "fetch_page", fake_fetch)
+    await _pipeline(ScriptedLLM(brief={**BRIEF, "subquestions": BRIEF["subquestions"][:1]})).run()
+    assert fetched == ["https://news.example/a"]
+
+
+def test_prompts_require_periods_and_scope():
+    assert "period not stated" in prompts.EXTRACT and "Never move a figure" in prompts.EXTRACT
+    assert "Never present an older figure as" in prompts.WRITE_SECTION and "its base" in prompts.WRITE_SECTION
+    assert "not a share of the electric-car market" in prompts.SUMMARY
+    assert "Stay within the objective's subject" in prompts.WRITE_SECTION
+    # literal braces in the JSON examples still format
+    prompts.EXTRACT.format(today="2026-10-04")
+    prompts.WRITE_SECTION.format(language="vi", today="2026-10-04", words=300)
+
+
+def test_charset_and_date_cleanup():
+    from app.core.research.fetch import _charset
+    from app.core.research.pipeline import _clean_date
+    assert _charset("utf-8,gbk") == "utf-8" and _charset("bogus, windows-1258") == "cp1258"
+    assert _charset(None) == "utf-8" and _charset("nonsense") == "utf-8"
+    assert _clean_date("2026-09-00") == "2026-09" and _clean_date("2026-00-00") == "2026"
+    assert _clean_date("unknown") == "" and _clean_date("March 2026") == "March 2026"
