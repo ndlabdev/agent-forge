@@ -78,6 +78,15 @@ const navItems = computed(() => allNavItems.filter((item) => {
 
 const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
 
+// A link to a tab the plan doesn't include (e.g. #optimize on Free) falls back
+// to the first tab — once the plan is known, so a Pro user isn't moved while
+// their profile loads.
+watchEffect(() => {
+  if (userData.value && !navItems.value.some(item => item.value === activeTab.value)) {
+    activeTab.value = navItems.value[0]!.value
+  }
+})
+
 const activeSection = computed(() => navItems.value.find(item => item.value === activeTab.value) ?? navItems.value[0]!)
 
 const agentStats = computed(() =>

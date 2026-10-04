@@ -308,13 +308,19 @@ async function onDiscard() {
 
       <!-- Diagnosis -->
       <div
-        v-if="opt.diagnosis?.causes?.length"
+        v-if="opt.diagnosis?.causes?.length || opt.diagnosis?.suggestions?.length"
         class="space-y-2"
       >
-        <p class="text-xs font-medium text-muted">
+        <p
+          v-if="opt.diagnosis.causes.length"
+          class="text-xs font-medium text-muted"
+        >
           Why it fails ({{ failingCount }} failing case{{ failingCount === 1 ? '' : 's' }} with the current prompt)
         </p>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+        <div
+          v-if="opt.diagnosis.causes.length"
+          class="grid grid-cols-1 md:grid-cols-2 gap-2"
+        >
           <div
             v-for="(c, i) in opt.diagnosis.causes"
             :key="i"

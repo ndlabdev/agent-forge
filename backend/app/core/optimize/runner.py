@@ -242,6 +242,22 @@ async def judge(ctx: Ctx, criteria: str, task: str, output: str) -> tuple[bool |
     return passed, score, reason
 
 
+async def settle_judge(ctx: Ctx) -> None:
+    """Pick the judge once, before anything is scored: free-tier quotas are
+    per model, so the cheap judge model can be used up while the agent's model
+    works. Then the agent's model judges the whole pass — one judge for every
+    comparison (switching midway would compare scores of two judges)."""
+    if ctx.judge_model == ctx.agent_model:
+        return
+    try:
+        await _call(ctx.judge_model, ctx.judge_key, "Reply with OK.", "OK?", 16)
+    except QuotaExhaustedError:
+        logger.info("optimize_judge_fallback opt=%s from=%s to=%s", ctx.opt_id, ctx.judge_model, ctx.agent_model)
+        ctx.judge_model, ctx.judge_key = ctx.agent_model, ctx.agent_key
+    except Exception:
+        pass  # other errors surface on the real calls
+
+
 async def _optimizer_json(ctx: Ctx, system: str, user: str, max_tokens: int) -> Any:
     for _ in range(2):
         resp = await _call(ctx.optimizer_model, ctx.optimizer_key, system, user, max_tokens)
@@ -392,8 +408,8 @@ async def diagnose(ctx: Ctx, prompt: str, failures: list[tuple[dict, dict]], pas
         {"type": str(s.get("type") or "other")[:20], "text": str(s.get("text") or "")[:300]}
         for s in (data.get("suggestions") or [])[:5] if isinstance(s, dict) and s.get("text")
     ]
-    if not causes:
-        raise OptimizeError("The optimizer found no prompt-related cause for these failures.")
+    # No prompt-related cause is a valid finding (e.g. the agent lacks data):
+    # the caller ends the pass with the suggestions instead of failing it.
     return {"causes": causes, "suggestions": suggestions}
 
 
@@ -547,6 +563,8 @@ async def _run(db: AsyncSession, opt: AgentOptimization, agent: Agent, ctx: Ctx)
 
     by_id = {c["id"]: c for c in cases}
     prompt = opt.base_prompt
+    await settle_judge(ctx)
+    opt.judge_model = ctx.judge_model
 
     # 1. the current prompt, fresh: old answers came from older prompts and older web data
     await phase("baseline", len(cases))
@@ -566,6 +584,13 @@ async def _run(db: AsyncSession, opt: AgentOptimization, agent: Agent, ctx: Ctx)
     # 2–3. why it fails, and what to change
     await phase("diagnose")
     opt.diagnosis = await diagnose(ctx, prompt, failures, passes)
+    if not opt.diagnosis["causes"]:
+        await phase("done")
+        opt.candidates, opt.status = [], OptimizationStatus.READY
+        opt.summary = ("These failures don't look fixable by changing the prompt"
+                       + (" — see the suggestions." if opt.diagnosis["suggestions"] else "."))
+        _notify(db, opt)
+        return
     await phase("propose")
     corpus = edits_mod.case_corpus(
         [c["task"] for c in cases] + [c.get("reference") or "" for c in cases]

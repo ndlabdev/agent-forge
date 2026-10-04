@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const sidebarOpen = ref(false)
 
-const activeItem = computed(() => props.items.find(item => item.value === props.activeTab)!)
+const activeItem = computed(() => props.items.find(item => item.value === props.activeTab) ?? props.items[0]!)
 
 function onSelect(value: string) {
   emit('select', value)

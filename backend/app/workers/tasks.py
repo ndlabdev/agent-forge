@@ -3689,7 +3689,7 @@ async def _run_eval(eval_run_id: str) -> None:
                     if atype == "judge":
                         p, sc, reason = await eval_scoring.judge(
                             a.get("criteria", ""), input_text, output,
-                            model=judge_model, api_key=judge_api_key,
+                            model=judge_model, api_key=judge_api_key, fallback=(model, case_api_key),
                         )
                         details.append({"type": "judge", "passed": p, "score": round(sc, 3), "detail": reason})
                         case_score_sum += sc
@@ -3700,6 +3700,7 @@ async def _run_eval(eval_run_id: str) -> None:
                         min_score = float(a.get("value") or eval_scoring.FAITHFULNESS_DEFAULT_MIN)
                         p, sc, detail = await eval_scoring.faithfulness(
                             output, evidence, min_score=min_score, model=judge_model, api_key=judge_api_key,
+                            fallback=(model, case_api_key),
                         )
                         details.append({"type": "faithfulness", "passed": p, "score": sc, "detail": detail})
                         case_score_sum += sc

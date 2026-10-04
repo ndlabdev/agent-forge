@@ -120,8 +120,30 @@ def _parse_judge(text: str) -> tuple[bool, float, str]:
     return (passed, score, reasoning)
 
 
+Fallback = tuple[str, str | None]  # (model, api_key) when the judge's quota is used up
+
+
+async def _judge_llm(system: str, user: str, max_tokens: int, model: str, api_key: str | None,
+                     fallback: Fallback | None):
+    """The judge call. Free-tier quotas are per model: when the cheap judge
+    model's is used up, the agent's own model (which evidently works) judges."""
+    from app.core.providers.errors import quota_exhausted
+    try:
+        return await llm_router.call_llm(model=model, system_prompt=system,
+                                         messages=[{"role": "user", "content": user}],
+                                         max_tokens=max_tokens, api_key=api_key)
+    except Exception as exc:
+        if not (fallback and fallback[0] != model and quota_exhausted(exc)):
+            raise
+        logger.info("eval_judge_fallback from=%s to=%s", model, fallback[0])
+        return await llm_router.call_llm(model=fallback[0], system_prompt=system,
+                                         messages=[{"role": "user", "content": user}],
+                                         max_tokens=max_tokens, api_key=fallback[1])
+
+
 async def judge(
     criteria: str, input_text: str, output: str, *, model: str, api_key: str | None = None,
+    fallback: Fallback | None = None,
 ) -> tuple[bool, float, str]:
     """LLM-as-judge verdict for one criteria. Never raises."""
     user = (
@@ -130,13 +152,7 @@ async def judge(
         f"OUTPUT:\n{(output or '')[:_JUDGE_OUTPUT_CAP]}"
     )
     try:
-        resp = await llm_router.call_llm(
-            model=model,
-            system_prompt=_JUDGE_SYSTEM,
-            messages=[{"role": "user", "content": user}],
-            max_tokens=300,
-            api_key=api_key,
-        )
+        resp = await _judge_llm(_JUDGE_SYSTEM, user, 300, model, api_key, fallback)
     except Exception as exc:
         logger.warning("eval_judge_failed model=%s err=%s", model, type(exc).__name__)
         return (False, 0.0, f"judge call failed: {type(exc).__name__}")
@@ -186,6 +202,7 @@ def _sample(items: list, k: int) -> list:
 
 async def faithfulness(
     report: str, evidence: dict[str, list[str]], *, min_score: float, model: str, api_key: str | None = None,
+    fallback: Fallback | None = None,
 ) -> tuple[bool, float, str]:
     """Share of sampled cited claims the cited sources' evidence supports
     (partial = half). Never raises."""
@@ -199,11 +216,7 @@ async def faithfulness(
         ev = "\n".join(f"  [{sid}] {note}" for sid in ids for note in evidence.get(sid, [])[:6]) or "  (none)"
         blocks.append(f"CLAIM {i}: {claim}\nEVIDENCE:\n{ev}")
     try:
-        resp = await llm_router.call_llm(
-            model=model, system_prompt=_FAITH_SYSTEM,
-            messages=[{"role": "user", "content": "\n\n".join(blocks)}],
-            max_tokens=1024 + 16 * len(claims), api_key=api_key,
-        )
+        resp = await _judge_llm(_FAITH_SYSTEM, "\n\n".join(blocks), 1024 + 16 * len(claims), model, api_key, fallback)
     except Exception as exc:
         logger.warning("eval_faithfulness_failed model=%s err=%s", model, type(exc).__name__)
         return (False, 0.0, f"faithfulness check failed: {type(exc).__name__}")

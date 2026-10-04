@@ -364,6 +364,8 @@ def faked(monkeypatch):
         return (output.startswith("- ") or "\n- " in output, 1.0, "list or not")
 
     async def fake_call(model, key, system, user, max_tokens):
+        if system == "Reply with OK.":  # runner.settle_judge's probe
+            return SimpleNamespace(text="OK", input_tokens=1, output_tokens=1)
         calls["optimizer"].append(system[:30])
         if "root causes" in system.lower() and "edit" not in system[:80].lower():
             data = {"causes": [{"title": "No output format", "explanation": "Answers are prose.",
@@ -680,3 +682,53 @@ async def test_a_used_up_quota_cancels_the_other_replays(faked, monkeypatch):
     opt = await _start_and_run(user, agent)
     await asyncio.sleep(0.4)
     assert opt.status == "failed" and finished == [] and opt.credits_used == 0
+
+
+@pytest.mark.asyncio
+async def test_judge_falls_back_to_the_agent_model_when_its_quota_is_used_up(monkeypatch):
+    """Found live: quotas are per model, so the cheap judge model was used up
+    while the agent's model worked — the whole pass failed."""
+    import time
+    from app.core import llm_router
+    from app.core.optimize import runner
+    called = []
+
+    async def fake_call_llm(**kw):
+        called.append(kw["model"])
+        if kw["model"] == "cheap":
+            raise DAILY
+        return SimpleNamespace(text='{"pass": true, "score": 1, "reasoning": "ok"}', input_tokens=1, output_tokens=1)
+    monkeypatch.setattr(llm_router, "call_llm", fake_call_llm)
+    ctx = runner.Ctx(opt_id="o", agent_id="a", user=None, org=None, tier="pro", agent_model="agent-m", agent_key="k",
+                     judge_model="cheap", judge_key=None, optimizer_model="agent-m", optimizer_key="k",
+                     replay_credits=1, call_credits=1, sessions=None, deadline=time.monotonic() + 60)
+    await runner.settle_judge(ctx)
+    assert (ctx.judge_model, ctx.judge_key) == ("agent-m", "k")
+    assert await runner.judge(ctx, "c", "t", "o") == (True, 1.0, "ok") and called == ["cheap", "agent-m"]
+
+    # Eval Harness: the same fallback per call; other errors are not retried elsewhere
+    from app.core import eval_scoring
+    called.clear()
+    assert (await eval_scoring.judge("c", "i", "o", model="cheap", fallback=("agent-m", "k")))[0] is True
+    assert called == ["cheap", "agent-m"]
+    called.clear()
+    assert (await eval_scoring.judge("c", "i", "o", model="cheap"))[2].startswith("judge call failed")
+
+
+
+@pytest.mark.asyncio
+async def test_no_prompt_cause_ends_ready_with_the_suggestions(faked, monkeypatch):
+    """Found while planning B4: a 'not a prompt problem' diagnosis failed the
+    pass and dropped the suggestions."""
+    from app.core.optimize import runner
+
+    async def call(model, key, system, user, max_tokens):
+        if system == "Reply with OK.":
+            return SimpleNamespace(text="OK", input_tokens=1, output_tokens=1)
+        return SimpleNamespace(text=json.dumps({"causes": [], "suggestions": [
+            {"type": "knowledge", "text": "Attach the internal directory as a knowledge base."}]}), input_tokens=1, output_tokens=1)
+    monkeypatch.setattr(runner, "_call", call)
+    user, agent = await _world()
+    opt = await _start_and_run(user, agent)
+    assert opt.status == "ready" and opt.candidates == [] and "see the suggestions" in opt.summary
+    assert opt.diagnosis["suggestions"][0]["type"] == "knowledge"
