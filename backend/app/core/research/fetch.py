@@ -1,7 +1,8 @@
 """Fetch a web page or PDF and extract its readable text.
 
 Shared by Deep Research and the web_scrape tool. Every request goes through
-the SSRF guard (public IPs only, connection pinned to the validated IP, each
+the SSRF guard (public IPs only — also in DEBUG, where the guard otherwise
+lets local MCP servers through — connection pinned to the validated IP, each
 redirect re-validated), is capped at 5 MB, and only HTML, plain text and PDF
 are accepted.
 
@@ -49,7 +50,7 @@ async def _download(url: str) -> tuple[bytes, str, str, str]:
     if urlparse(url).scheme not in _ALLOWED_SCHEMES:
         raise FetchError("Only http(s) URLs are allowed")
     try:
-        pinned, host, ext = await resolve_pinned(url)
+        pinned, host, ext = await resolve_pinned(url, allow_private=False)
     except ValueError as exc:
         raise FetchError(str(exc)) from exc
 
@@ -65,7 +66,7 @@ async def _download(url: str) -> tuple[bytes, str, str, str]:
                     if urlparse(next_url).scheme not in _ALLOWED_SCHEMES:
                         raise FetchError("Redirect to a non-http(s) URL")
                     try:
-                        pinned, host, ext = await resolve_pinned(next_url)
+                        pinned, host, ext = await resolve_pinned(next_url, allow_private=False)
                     except ValueError as exc:
                         raise FetchError(str(exc)) from exc
                     current_url = next_url

@@ -20,14 +20,15 @@ def _is_private_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     )
 
 
-async def check_ssrf(url: str) -> str:
+async def check_ssrf(url: str, *, allow_private: bool | None = None) -> str:
     """Validate URL against SSRF and return a safe resolved IP address.
 
     Resolves the hostname, checks all returned IPs are public, and returns
     the first safe IP. Must be called before making any HTTP request to
     user-supplied URLs.
 
-    In DEBUG mode, private IPs are allowed to enable local MCP dev servers.
+    In DEBUG mode, private IPs are allowed to enable local MCP dev servers —
+    unless *allow_private* is False (web fetching never needs them).
     """
     from app.config import get_settings
 
@@ -36,7 +37,8 @@ async def check_ssrf(url: str) -> str:
     if not hostname:
         raise ValueError("Invalid URL: no hostname")
 
-    allow_private = get_settings().DEBUG
+    if allow_private is None:
+        allow_private = get_settings().DEBUG
 
     loop = asyncio.get_running_loop()
     try:
@@ -62,7 +64,7 @@ async def check_ssrf(url: str) -> str:
     raise ValueError(f"No valid addresses found for '{hostname}'")
 
 
-async def resolve_pinned(url: str) -> tuple[str, str, dict[str, str]]:
+async def resolve_pinned(url: str, *, allow_private: bool | None = None) -> tuple[str, str, dict[str, str]]:
     """Validate *url* and return httpx connection params that PIN the socket to
     the validated IP while keeping SNI / Host / TLS-cert-verification on the
     original hostname.
@@ -78,7 +80,7 @@ async def resolve_pinned(url: str) -> tuple[str, str, dict[str, str]]:
         pinned_url, host, ext = await resolve_pinned(url)
         await client.get(pinned_url, headers={"Host": host, ...}, extensions=ext)
     """
-    resolved_ip = await check_ssrf(url)
+    resolved_ip = await check_ssrf(url, allow_private=allow_private)
     parsed = urlparse(url)
     hostname = parsed.hostname or ""
     netloc_ip = f"[{resolved_ip}]" if ":" in resolved_ip else resolved_ip

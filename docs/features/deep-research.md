@@ -103,9 +103,15 @@ ghi chú — phần tốn token nhất.
 | Nguồn / được trích | 4 / 4 | 16 / 15 |
 | Vòng phản tư | — | 1 (tìm ra câu hỏi con thiếu số liệu → +4 nguồn) |
 
+**Với Tavily** (gói Free, cùng câu hỏi quick): 32 s · 18 lệnh gọi LLM / 48k token · $0.029 · 6 tìm kiếm ·
+9 trang đọc, 0 lỗi · 7 nguồn được trích · 64 ghi chú — nhanh gấp ~2.6 lần và gần gấp đôi số nguồn so với
+`ddgs`. Từ đây Tavily là cấu hình khuyến nghị (`RESEARCH_SEARCH_PROVIDER=tavily`).
+
 Lỗi đã phát hiện khi chạy thật và đã sửa: tìm kiếm bị chặn khi gọi song song (→ tuần tự + giãn cách);
 trang bị 403 làm thiếu nguồn (→ đọc bù từ ứng viên dự phòng, bỏ qua domain đã chặn bot); model lặp lại
-tiêu đề mục (→ hậu xử lý phần thân).
+tiêu đề mục (→ hậu xử lý phần thân); với Tavily (nhanh hơn) các lệnh gọi Gemini dồn lại, nhiều 429 cùng lúc
+làm circuit breaker mở và run thất bại (→ một 429 tạm dừng mọi lệnh gọi của model đó, circuit đang mở thì
+chờ hết rồi thử lại); ở DEBUG SSRF guard cho phép IP nội bộ (→ fetch web luôn chỉ cho IP công khai).
 
 ## 8. Lộ trình
 

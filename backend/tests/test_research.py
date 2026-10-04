@@ -18,6 +18,16 @@ from app.core.research.pipeline import ResearchError, ResearchPipeline
 from app.core.research.search import SearchResult, canonical_url
 
 
+@pytest.fixture(autouse=True)
+def _no_real_search(monkeypatch):
+    """Tests never reach a real search API, whatever the local .env says."""
+    from app.config import get_settings
+    s = get_settings()
+    monkeypatch.setattr(s, "RESEARCH_SEARCH_PROVIDER", "ddgs")
+    monkeypatch.setattr(s, "TAVILY_API_KEY", "")
+    monkeypatch.setattr(s, "BRAVE_SEARCH_API_KEY", "")
+
+
 # ── profiles / plans ─────────────────────────────────────────
 
 
@@ -118,10 +128,13 @@ class TestFetch:
         with pytest.raises(FetchError, match="No readable"):
             await fetch.fetch_page("https://ex.com/a.txt")
 
-    async def test_private_addresses_blocked(self):
+    async def test_private_addresses_blocked_even_in_debug(self, monkeypatch):
+        from app.config import get_settings
         from app.core.research import fetch
-        with pytest.raises(FetchError):
-            await fetch.fetch_page("http://127.0.0.1:8000/internal")
+        monkeypatch.setattr(get_settings(), "DEBUG", True)  # DEBUG allows private IPs for MCP only
+        for url in ("http://127.0.0.1:8000/internal", "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/"):
+            with pytest.raises(FetchError, match="private"):
+                await fetch.fetch_page(url)
 
 
 # ── LLM wrapper ──────────────────────────────────────────────
@@ -412,3 +425,44 @@ async def test_unreadable_pages_are_replaced_and_blocking_sites_skipped(monkeypa
     await p.run()
     assert p.pages_failed == 2 and sum(1 for n in {n.source_id for n in p.notes}) == 3  # target met
     assert sum("walled" in u for u in fetched) == 2 and "walled.com" in p._blocked_domains
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_pauses_all_calls_and_circuit_open_is_waited_out(monkeypatch):
+    """One 429 puts every concurrent call on hold; an open circuit breaker is
+    waited out instead of failing the report."""
+    from app.core import llm_router
+    from app.core.circuit_breaker import CircuitOpenError
+    from app.core.research import llm as llm_mod
+
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(llm_mod.time, "monotonic", lambda: clock["t"])
+
+    async def fake_sleep(seconds):
+        clock["t"] += seconds
+    monkeypatch.setattr(llm_mod.asyncio, "sleep", fake_sleep)
+
+    class RateLimited(Exception):
+        status_code = 429
+
+    script = [RateLimited(), CircuitOpenError("google", 30.0)]
+    started_at: list[float] = []
+
+    async def fake_call(**kw):
+        started_at.append(clock["t"])
+        if script:
+            raise script.pop(0)
+        return SimpleNamespace(text="ok", input_tokens=1, output_tokens=1, cache_read_tokens=0, cache_write_tokens=0)
+
+    monkeypatch.setattr(llm_router, "call_llm", fake_call)
+    monkeypatch.setattr(llm_router, "estimate_cost", lambda *a, **k: 0.0)
+    llm = ResearchLLM(smart_model="m", fast_model="m", concurrency=3)
+    assert await llm.complete("fast", "s", "u") == "ok"
+    # 429 → 4 s cooldown; then the open circuit → its 30 s + 1 s; then success
+    assert started_at == [1000.0, 1004.0, 1035.0]
+
+    class Fatal(Exception):
+        status_code = 400
+    script[:] = [Fatal()]
+    with pytest.raises(Fatal):
+        await llm.complete("fast", "s", "u")

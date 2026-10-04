@@ -13,6 +13,7 @@ import asyncio
 import json
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,8 +21,10 @@ from app.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-_MAX_ATTEMPTS = 5
-_BACKOFF_SECONDS = (3, 6, 12, 24)  # free-tier rate limits clear within ~a minute
+_MAX_ATTEMPTS = 7
+# Research runs in the background, so a rate limit is waited out rather than
+# failing the report; the pipeline's own deadline still bounds the total.
+_BACKOFF_SECONDS = (4, 8, 15, 30, 30, 30)
 
 
 @dataclass
@@ -42,6 +45,14 @@ class ResearchLLM:
 
     def __post_init__(self) -> None:
         self._sem = asyncio.Semaphore(max(1, self.concurrency))
+        # model → monotonic time before which nobody calls it. A rate limit
+        # hit by one call pauses all of them: concurrent retries would keep
+        # the quota exhausted and trip the provider circuit breaker.
+        self._cooldown: dict[str, float] = {}
+
+    async def _wait_cooldown(self, model: str) -> None:
+        while (wait := self._cooldown.get(model, 0.0) - time.monotonic()) > 0:
+            await asyncio.sleep(wait)
 
     @property
     def total_tokens(self) -> int:
@@ -58,10 +69,14 @@ class ResearchLLM:
 
         model = self.smart_model if role == "smart" else self.fast_model
         api_key = self.smart_api_key if role == "smart" else None
+        from app.core.circuit_breaker import CircuitOpenError
+
         last_exc: Exception | None = None
         for attempt in range(_MAX_ATTEMPTS):
+            await self._wait_cooldown(model)
             try:
                 async with self._sem:
+                    await self._wait_cooldown(model)
                     resp = await llm_router.call_llm(
                         model=model, system_prompt=system,
                         messages=[{"role": "user", "content": user}],
@@ -70,12 +85,17 @@ class ResearchLLM:
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt == _MAX_ATTEMPTS - 1 or not is_retryable(exc):
+                if isinstance(exc, CircuitOpenError):
+                    delay = exc.retry_after + 1.0  # the provider breaker reopens after this
+                elif is_retryable(exc):
+                    delay = _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
+                else:
                     raise
-                delay = _BACKOFF_SECONDS[min(attempt, len(_BACKOFF_SECONDS) - 1)]
-                logger.info("research_llm_retry model=%s attempt=%d delay=%ss err=%s",
+                if attempt == _MAX_ATTEMPTS - 1:
+                    raise
+                self._cooldown[model] = max(self._cooldown.get(model, 0.0), time.monotonic() + delay)
+                logger.info("research_llm_retry model=%s attempt=%d delay=%.0fs err=%s",
                             model, attempt + 1, delay, type(exc).__name__)
-                await asyncio.sleep(delay)
         else:  # pragma: no cover - loop always breaks or raises
             raise last_exc  # type: ignore[misc]
 
