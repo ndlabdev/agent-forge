@@ -149,6 +149,13 @@ research_duration_seconds = Histogram(
     buckets=(30, 60, 120, 240, 480, 900, 1200, 1800),
 )
 
+# Plans drafted for review (POST /agents/{id}/research/plan); outcome: ok | error
+research_plans_total = Counter(
+    "research_plans_total",
+    "Deep Research plans drafted for review",
+    ["outcome"],
+)
+
 # outcome: "useful" (notes extracted), "irrelevant", "failed" (fetch error)
 research_pages_total = Counter(
     "research_pages_total",

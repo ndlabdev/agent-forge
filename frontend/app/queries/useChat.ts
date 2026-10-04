@@ -1,3 +1,4 @@
+import type { ResearchDepth } from '~/types/run'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import type { ApiResponse } from '~/types/api'
 import type { ChatMessage, ChatSendResponse, ChatSession, ChatSessionDetail } from '~/types/chat'
@@ -83,7 +84,13 @@ export function useSendMessageMutation(sessionId: MaybeRefOrGetter<string>) {
   const qc = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ content, files, attachments_run_id }: { content: string, files?: File[], attachments_run_id?: string }) => {
+    mutationFn: ({ content, files, attachments_run_id, research }: {
+      content: string
+      files?: File[]
+      attachments_run_id?: string
+      /** Answer this turn with a Deep Research report (JSON only — no files). */
+      research?: { depth: ResearchDepth, include_kb: boolean }
+    }) => {
       // Multipart when files attached — otherwise JSON
       if (files?.length) {
         const formData = new FormData()
@@ -96,7 +103,7 @@ export function useSendMessageMutation(sessionId: MaybeRefOrGetter<string>) {
       }
       return api<ApiResponse<ChatSendResponse>>(`/chat/sessions/${toValue(sessionId)}/messages`, {
         method: 'POST',
-        body: { content, attachments_run_id }
+        body: research ? { content, research } : { content, attachments_run_id }
       })
     },
     onSuccess: () => {

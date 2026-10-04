@@ -35,8 +35,10 @@ async def execute(
     user_api_key: str | None,
     db: AsyncSession,
     emit: Callable[[str, dict], Awaitable[None]] | None = None,
+    history: list[dict] | None = None,
 ):
-    """Run Deep Research for *run* and return an EngineResult."""
+    """Run Deep Research for *run* and return an EngineResult. *history* is
+    the chat conversation a research turn continues."""
     from app.core.engine import EngineResult
     from app.core.research.llm import build
     from app.models.agent_knowledge_base import AgentKnowledgeBase
@@ -53,9 +55,16 @@ async def execute(
             ).all()
         ]
 
+    from app.core.research import planner
+    plan = None
+    if options.get("plan"):
+        # Validated at run creation; validated again — the stored JSON is
+        # what's run, and the depth's price assumes its limits.
+        plan = planner.validate_plan(options["plan"], depth)
     pipeline = ResearchPipeline(
         question=run.task, depth=depth, llm=build(model, user_api_key), kb_ids=kb_ids, emit=emit,
-        max_seconds=settings.RESEARCH_MAX_SECONDS,
+        max_seconds=settings.RESEARCH_MAX_SECONDS, plan=plan,
+        context=planner.conversation_context(history), answers=planner.clean_answers(options.get("answers")),
     )
     from app.core.metrics import research_duration_seconds, research_pages_total, research_runs_total
     try:

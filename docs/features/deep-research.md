@@ -1,6 +1,6 @@
 # Deep Research — phân tích & thiết kế
 
-> Trạng thái: **Giai đoạn 1 ✅ đã triển khai** · Cập nhật: 2026-10-04 · Thuộc [NEXT_GEN_FEATURES](../NEXT_GEN_FEATURES.md) #1
+> Trạng thái: **Giai đoạn 1–2 ✅ đã triển khai** · Cập nhật: 2026-10-04 · Thuộc [NEXT_GEN_FEATURES](../NEXT_GEN_FEATURES.md) #1
 
 ## 1. Mục tiêu
 
@@ -113,10 +113,49 @@ tiêu đề mục (→ hậu xử lý phần thân); với Tavily (nhanh hơn) c
 làm circuit breaker mở và run thất bại (→ một 429 tạm dừng mọi lệnh gọi của model đó, circuit đang mở thì
 chờ hết rồi thử lại); ở DEBUG SSRF guard cho phép IP nội bộ (→ fetch web luôn chỉ cho IP công khai).
 
-## 8. Lộ trình
+## 8. Giai đoạn 2 — xem / sửa kế hoạch, hỏi lại, Deep Research trong Chat
+
+**Xem và sửa kế hoạch trước khi chạy (kiểu Gemini) + câu hỏi làm rõ (kiểu OpenAI), gộp làm một bước:**
+
+```
+Run tab: [Review plan] ─► POST /agents/{id}/research/plan {task, depth, answers?}
+                          1 lệnh gọi LLM (~3 s) · không tạo run · không giữ credit · có rate limit
+                          ◄─ plan {title, objective, subquestions[{question, queries}],
+                                   clarifications[{question, assumption}]} + limits + credits
+         người dùng: trả lời câu hỏi (tuỳ chọn) → [Update plan] (lập lại, 1 lệnh gọi)
+                     sửa tiêu đề / mục tiêu / câu hỏi con / truy vấn (trong giới hạn của depth)
+         [Start research] ─► POST /agents/{id}/run {mode: research, research: {depth, plan, answers}}
+                          server kiểm tra lại plan theo giới hạn depth (422 RESEARCH_PLAN_INVALID)
+                          pipeline dùng plan nguyên vẹn → KHÔNG lập kế hoạch lại (tiết kiệm 1 lệnh gọi)
+                          câu trả lời đi kèm mục tiêu → bước trích ghi chú và viết đều tôn trọng
+[Start now] vẫn có: lập kế hoạch + chạy trong một lần, giả định được ghi ở bước "Planning".
+```
+
+- **Câu hỏi làm rõ = các lựa chọn diễn giải đã đưa ra**, mỗi câu kèm giả định. Ban đầu prompt chỉ hỏi
+  "khi mơ hồ" và Flash-Lite **không hỏi gì** với câu xe điện (tự gộp ô tô + xe máy); prompt hiện tại yêu cầu
+  nêu các lựa chọn quan trọng với câu hỏi rộng → hỏi đúng "ô tô hay cả xe máy?". Đo lại: trả lời
+  "chỉ ô tô điện" → mọi câu hỏi con / truy vấn đổi sang ô tô; báo cáo 26 lần "ô tô", "xe máy" chỉ còn
+  trong chỗ nguồn tự định nghĩa ("150.000 cổng sạc cho ô tô và xe máy").
+- **Giới hạn**: kế hoạch sửa tay không được vượt số câu hỏi con / truy vấn của depth — giá của depth dựa
+  trên các giới hạn đó; kiểm tra lúc tạo run và lần nữa lúc chạy (JSON đã lưu).
+
+**Deep Research trong Chat:** nút 🔭 trong ô nhập + chọn depth. Lượt research dùng **ngữ cảnh hội thoại**
+(6 lượt gần nhất) để hiểu "nghiên cứu kỹ mẫu xe này" — đo thật: "mẫu xe này" được hiểu là VinFast VF 6 từ
+tin nhắn trước. Báo cáo là tin nhắn trả lời (chip nguồn + file .md); tiến độ từng pha hiện trong khung
+đang trả lời. Không nhận file đính kèm (422 `RESEARCH_NO_ATTACHMENTS`). Không có bước duyệt kế hoạch trong
+chat — hội thoại đóng vai trò làm rõ. Task chat được nâng giới hạn thời gian (600 s → 3300 s) — trước đó
+một research dài trong chat sẽ bị Celery giết giữa chừng.
+
+**Đo thật (Flash-Lite free tier + Tavily):** lập kế hoạch 2.6 s, 0 credit, 0 run; chạy từ kế hoạch đã duyệt
+22–34 s, 5 credit, bước Planning 0 token; lượt research trong chat 39 s, 7 nguồn.
+
+**Đã biết, ngoài phạm vi:** lượt chat *thường* (không research) bị 429 khi quota free tier vừa bị research
+dùng hết — engine chat thường không chờ hết rate limit như research (hành vi có từ trước; credit được hoàn).
+
+## 9. Lộ trình
 
 | Giai đoạn | Nội dung |
 |---|---|
 | **1** ✅ | Pipeline đầy đủ 6 pha; tìm kiếm cắm được (ddgs / Tavily / Brave); fetch + trafilatura + PDF; Knowledge Base của agent; run mode + credit theo depth + gói; live progress; báo cáo + nguồn có link + file .md; test + E2E. |
-| 2 | Xem / sửa kế hoạch trước khi chạy (kiểu Gemini); Deep Research trong Chat; hỏi lại để làm rõ phạm vi. |
+| 2 ✅ | Xem / sửa kế hoạch trước khi chạy (kiểu Gemini); Deep Research trong Chat; hỏi lại để làm rõ phạm vi. |
 | 3 | `deep_research` thành tool cho agent / workflow; xuất PDF; đánh giá chất lượng báo cáo bằng LLM judge trong Eval Harness. |

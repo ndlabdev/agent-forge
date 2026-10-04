@@ -9,7 +9,7 @@
 
 | # | Tính năng | Độ khó | Thứ tự đề xuất | Trạng thái |
 |---|---|---|---|---|
-| 1 | Deep Research | 🟡 Vừa | 1 | ✅ Giai đoạn 1 — [plan chi tiết](features/deep-research.md) |
+| 1 | Deep Research | 🟡 Vừa | 1 | ✅ Giai đoạn 1–2 — [plan chi tiết](features/deep-research.md) |
 | 2 | Browser Agent (computer use) | 🔴 Khó | 4 | Đề xuất |
 | 3 | Agent tự tối ưu (Auto-Optimize) | 🟡 Vừa | 2 | Đề xuất |
 | 4 | Agent thành MCP Server / A2A | 🟢 Dễ–vừa | 3 | Đề xuất |

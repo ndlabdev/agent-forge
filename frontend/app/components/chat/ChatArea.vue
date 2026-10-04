@@ -3,7 +3,7 @@ import { useChatSessionQuery, useSendMessageMutation } from '~/queries/useChat'
 import { useRunPendingApprovalsQuery } from '~/queries/useApprovals'
 import { useChatWebSocket } from '~/composables/useWebSocket'
 import type { ChatMessage } from '~/types/chat'
-import type { RunEvent } from '~/types/run'
+import type { ResearchDepth, RunEvent } from '~/types/run'
 
 const props = defineProps<{
   sessionId: string
@@ -111,7 +111,7 @@ const turnApproval = computed(() =>
   isStreaming.value ? (turnApprovals.value?.data?.[0] ?? null) : null
 )
 
-async function onSend(payload: { content: string, files: File[] }) {
+async function onSend(payload: { content: string, files: File[], research?: { depth: ResearchDepth, include_kb: boolean } }) {
   if (isStreaming.value) {
     toast.add({ title: 'Please wait', description: 'Assistant is still responding.', color: 'warning' })
     return
@@ -124,7 +124,8 @@ async function onSend(payload: { content: string, files: File[] }) {
   try {
     const res = await sendMutation.mutateAsync({
       content: payload.content,
-      files: payload.files.length > 0 ? payload.files : undefined
+      files: payload.files.length > 0 ? payload.files : undefined,
+      research: payload.research
     })
     attachWs(res.data.run_id)
   } catch (err) {
@@ -133,7 +134,7 @@ async function onSend(payload: { content: string, files: File[] }) {
     const msg = getErrorMessage(err, 'Failed to send message.')
     const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
       ? 'Image limit'
-      : 'Error'
+      : code === 'RESEARCH_DEPTH_NOT_ALLOWED' ? 'Upgrade needed' : 'Error'
     toast.add({ title, description: msg, color: 'error' })
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useUserTier } from '~/composables/useUserTier'
+import type { ResearchDepth } from '~/types/run'
 
 const props = defineProps<{
   disabled?: boolean
@@ -7,7 +8,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  send: [payload: { content: string, files: File[] }]
+  send: [payload: { content: string, files: File[], research?: { depth: ResearchDepth, include_kb: boolean } }]
 }>()
 
 const { tier: userTier } = useUserTier()
@@ -16,13 +17,33 @@ const text = ref('')
 const files = ref<File[]>([])
 const showAttachments = ref(false)
 
+// Deep Research turn: the report answers this message, using the
+// conversation as context. Works from the web + KBs, so no attachments.
+const research = ref(false)
+const depth = ref<ResearchDepth>('quick')
+const depthItems = computed(() => RESEARCH_DEPTHS.map(d => ({
+  label: `${d.label} · ×${d.creditMultiplier}`,
+  value: d.value,
+  disabled: (TIER_ORDER[userTier.value] ?? 0) < (TIER_ORDER[d.minTier] ?? 0)
+})))
+
+watch(research, (on) => {
+  if (on) {
+    files.value = []
+    showAttachments.value = false
+  }
+})
+
 function onSend() {
   const trimmed = text.value.trim()
   if (!trimmed || props.disabled) return
-  emit('send', { content: trimmed, files: files.value })
+  emit('send', research.value
+    ? { content: trimmed, files: [], research: { depth: depth.value, include_kb: true } }
+    : { content: trimmed, files: files.value })
   text.value = ''
   files.value = []
   showAttachments.value = false
+  research.value = false
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -37,13 +58,33 @@ function onKeydown(e: KeyboardEvent) {
 <template>
   <div class="border-t border-default p-3 space-y-2">
     <CommonFileDropZone
-      v-if="showAttachments || files.length > 0"
+      v-if="!research && (showAttachments || files.length > 0)"
       v-model:files="files"
       :tier="userTier"
     />
 
+    <div
+      v-if="research"
+      class="flex items-center gap-2 text-xs text-teal-700 dark:text-teal-300"
+    >
+      <UIcon
+        name="i-lucide-telescope"
+        class="size-3.5"
+      />
+      Deep research — the reply will be a cited report built from the web and this agent's knowledge bases.
+      <USelect
+        v-model="depth"
+        :items="depthItems"
+        value-key="value"
+        size="xs"
+        class="w-40 ml-auto"
+        aria-label="Research depth"
+      />
+    </div>
+
     <div class="flex gap-2 items-end">
       <UButton
+        v-if="!research"
         :icon="showAttachments || files.length > 0 ? 'i-lucide-paperclip' : 'i-lucide-plus'"
         variant="ghost"
         color="neutral"
@@ -52,12 +93,23 @@ function onKeydown(e: KeyboardEvent) {
         :aria-label="showAttachments ? 'Hide attachments' : 'Attach files'"
         @click="showAttachments = !showAttachments"
       />
+      <UButton
+        icon="i-lucide-telescope"
+        :variant="research ? 'soft' : 'ghost'"
+        :color="research ? 'primary' : 'neutral'"
+        size="md"
+        :disabled="disabled"
+        :aria-pressed="research"
+        :aria-label="research ? 'Turn off deep research' : 'Deep research for this message'"
+        :title="research ? 'Deep research on' : 'Deep research'"
+        @click="research = !research"
+      />
       <UTextarea
         v-model="text"
         :rows="1"
         :maxrows="8"
         autoresize
-        :placeholder="placeholder ?? 'Message the agent... (Shift+Enter for new line)'"
+        :placeholder="research ? 'What should the agent research? It can build on this conversation.' : (placeholder ?? 'Message the agent... (Shift+Enter for new line)')"
         :disabled="disabled"
         class="flex-1 min-w-0"
         @keydown="onKeydown"

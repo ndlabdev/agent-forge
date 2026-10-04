@@ -36,7 +36,7 @@ from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.responses import RunListResponse, RunResponse, SandboxRunResponse
-from app.schemas.run import ResearchOptions, RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
+from app.schemas.run import ResearchOptions, ResearchPlanRequest, RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.utils.activity import record_activity
@@ -56,6 +56,23 @@ def _run_response(run: Run, agent_name: str | None = None) -> dict:
     data = RunOut.model_validate(run).model_dump()
     data["agent_name"] = agent_name
     return {"status": "success", "data": data}
+
+
+def _check_research_depth(depth: str, tier: str) -> None:
+    from app.core import research as deep_research
+    allowed = deep_research.allowed_depths(tier)
+    if depth not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "RESEARCH_DEPTH_NOT_ALLOWED",
+                "message": (
+                    f"'{depth}' research isn't available on the {tier} plan"
+                    + (f" (available: {', '.join(allowed)})." if allowed else ".")
+                ),
+                "allowed": allowed,
+            },
+        )
 
 
 async def _preflight_and_create_run(
@@ -95,20 +112,17 @@ async def _preflight_and_create_run(
     credit_cost = get_credit_cost(model, db_models=db_models)
     if mode == "research":
         from app.core import research as deep_research
+        from app.core.research import planner
         depth = (research or {}).get("depth", "quick")
-        allowed = deep_research.allowed_depths(effective_tier)
-        if depth not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={
-                    "code": "RESEARCH_DEPTH_NOT_ALLOWED",
-                    "message": (
-                        f"'{depth}' research isn't available on the {effective_tier} plan"
-                        + (f" (available: {', '.join(allowed)})." if allowed else ".")
-                    ),
-                    "allowed": allowed,
-                },
-            )
+        _check_research_depth(depth, effective_tier)
+        if (research or {}).get("plan"):
+            try:
+                research["plan"] = planner.validate_plan(research["plan"], deep_research.profile(depth))
+            except planner.PlanError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail={"code": "RESEARCH_PLAN_INVALID", "message": str(exc)},
+                )
         credit_cost = deep_research.credit_cost(credit_cost, depth)
 
     byok_result = await db.execute(
@@ -197,6 +211,84 @@ async def create_run(
         agent_id, body.task, current_user, db, debug=body.debug, mode=body.mode, research=research,
     )
     return _run_response(run)
+
+
+@agents_router.post("/{agent_id}/research/plan", summary="Draft a Deep Research plan to review before running")
+async def plan_research(
+    agent_id: str,
+    body: ResearchPlanRequest,
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    """One planning call with the agent's model — no run, no credits held.
+    Returns the plan, the planner's clarifying questions (each with the
+    assumption the plan makes) and the credits the run will reserve. Send
+    the (edited) plan back as research.plan to run it without re-planning."""
+    from app.core import research as deep_research
+    from app.core.llm_router import get_credit_cost, get_models, get_provider, select_model
+    from app.core.metrics import research_plans_total
+    from app.core.research import llm as research_llm, planner
+    from app.models.organization import Organization
+    from app.utils.crypto import decrypt_api_key
+
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    org = None
+    if agent.org_id:
+        org = (
+            await db.execute(
+                select(Organization).where(and_(Organization.id == agent.org_id, Organization.is_active == True))  # noqa: E712
+            )
+        ).scalar_one_or_none()
+    tier = org.tier if org else current_user.tier
+    _check_research_depth(body.depth, tier)
+
+    db_models = await get_models(db)
+    model = select_model(tier, agent.model_preference, body.task, db_models=db_models)
+    key_row = (
+        await db.execute(
+            select(UserApiKey.encrypted_key).where(
+                UserApiKey.user_id == current_user.id,
+                UserApiKey.provider == get_provider(model),
+                UserApiKey.is_active == True,  # noqa: E712
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    api_key = None
+    if key_row:
+        try:
+            api_key = decrypt_api_key(key_row)
+        except Exception:
+            api_key = None
+
+    depth = deep_research.profile(body.depth)
+    llm = research_llm.build(model, api_key)
+    try:
+        plan = await planner.make_plan(
+            llm, body.task, depth, answers=planner.clean_answers([a.model_dump() for a in body.answers]),
+        )
+    except Exception as exc:
+        research_plans_total.labels(outcome="error").inc()
+        logger.warning("research_plan_failed agent=%s err=%s", agent_id, type(exc).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"code": "RESEARCH_PLAN_FAILED",
+                    "message": "Couldn't draft a plan right now — try again, or start the research directly."},
+        )
+    research_plans_total.labels(outcome="ok").inc()
+    return {
+        "status": "success",
+        "data": {
+            "plan": plan,
+            "depth": body.depth,
+            "limits": {
+                "max_subquestions": depth.max_subquestions,
+                "queries_per_subquestion": depth.queries_per_subquestion,
+            },
+            "credits": None if key_row else deep_research.credit_cost(get_credit_cost(model, db_models=db_models), body.depth),
+            "model": model,
+        },
+    }
 
 
 @agents_router.post("/{agent_id}/run/upload", status_code=status.HTTP_201_CREATED, summary="Start a run with file attachments", response_model=RunResponse)

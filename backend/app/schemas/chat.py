@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -46,9 +46,18 @@ class ChatSessionWithAgent(ChatSessionOut):
 # ── Messages ──────────────────────────────────────────────────
 
 
+class ChatResearchOptions(BaseModel):
+    """Answer this turn with a Deep Research report (uses the conversation
+    as context). No plan review in chat — the conversation clarifies."""
+
+    depth: Literal["quick", "standard", "deep"] = "quick"
+    include_kb: bool = True
+
+
 class ChatMessageCreate(BaseModel):
     content: str = Field(min_length=1, max_length=10_000)
     attachments_run_id: str | None = Field(default=None, max_length=64)
+    research: ChatResearchOptions | None = None
 
     @field_validator("content")
     @classmethod

@@ -45,12 +45,22 @@ const lastStep = computed(() => {
   return 0
 })
 
+// Deep Research turns report phases instead of tool calls.
+const researchEvents = computed(() => (props.events ?? []).filter(e => e.event === 'research_progress'))
+const researchPhases = computed(() => {
+  const seen = new Map<string, string>()
+  for (const e of researchEvents.value) seen.set(String(e.data.phase ?? ''), String(e.data.message ?? ''))
+  return [...seen.entries()].map(([phase, message]) => ({ phase, message, label: RESEARCH_PHASE_LABELS[phase] ?? phase }))
+})
+
 const hasText = computed(() => props.text.length > 0)
 const renderedHtml = computed(() => renderMarkdown(citationsToHtml(props.text)))
 
 // Status label for the footer
 const statusLabel = computed(() => {
   if (hasText.value) return 'Generating…'
+  const lastResearch = researchEvents.value.at(-1)
+  if (lastResearch) return `${String(lastResearch.data.message ?? 'Researching')}…`
   const running = toolActivities.value.find(t => t.status === 'running')
   if (running) return `Using ${running.name}…`
   return 'Thinking…'
@@ -94,6 +104,32 @@ function toolIconClass(t: ToolActivity): string {
             :class="toolIconClass(t)"
           />
           <span class="font-mono">{{ t.name }}</span>
+        </div>
+      </div>
+
+      <!-- Deep Research progress -->
+      <div
+        v-if="researchPhases.length > 0"
+        class="rounded-lg bg-teal-50/60 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-900/50 px-3 py-2 space-y-1"
+      >
+        <p class="text-xs font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1.5">
+          <UIcon
+            name="i-lucide-telescope"
+            class="size-3.5"
+          />
+          Deep research · usually 1–5 minutes, you can leave this page
+        </p>
+        <div
+          v-for="(p, i) in researchPhases"
+          :key="p.phase"
+          class="flex items-center gap-1.5 text-xs"
+        >
+          <UIcon
+            :name="i === researchPhases.length - 1 ? 'i-lucide-loader-2' : 'i-lucide-circle-check'"
+            :class="i === researchPhases.length - 1 ? 'size-3 animate-spin text-muted' : 'size-3 text-success'"
+          />
+          <span class="font-medium">{{ p.label }}</span>
+          <span class="text-muted truncate">{{ p.message }}</span>
         </div>
       </div>
 

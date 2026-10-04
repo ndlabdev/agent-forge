@@ -311,6 +311,7 @@ async def _execute_inner(
                 from app.core import research
                 engine_result = await research.execute(
                     agent=agent, run=run, model=model, user_api_key=user_api_key, db=db, emit=emit,
+                    history=history,
                 )
             else:
                 engine = AgentEngine()
@@ -4047,6 +4048,10 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
     autoretry_for=(ConnectionError, OSError),
     retry_backoff=True,
     retry_kwargs={"max_retries": 3},
+    # Same headroom as run_agent: a chat turn can be a Deep Research run
+    # (up to RESEARCH_MAX_SECONDS) — the global 600s limit would kill it.
+    soft_time_limit=3300,
+    time_limit=3540,
 )
 def run_chat_message_task(self, message_id: str) -> None:
     """Execute the assistant turn for a ChatMessage placeholder.

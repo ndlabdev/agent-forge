@@ -257,6 +257,7 @@ async def _send_message_core(
     current_user: User,
     db: AsyncSession,
     run_id: str | None = None,
+    research: dict | None = None,
 ) -> dict:
     """Shared logic for both JSON and multipart message-send endpoints.
 
@@ -301,6 +302,7 @@ async def _send_message_core(
     run = await _preflight_and_create_run(
         session.agent_id, content, current_user, db,
         attachments=attachments, run_id=run_id, debug=False, auto_dispatch=False,
+        mode="research" if research else "standard", research=research,
     )
 
     assistant_msg = ChatMessage(
@@ -355,7 +357,14 @@ async def send_message(
         )
         attachments = att_result.scalar_one_or_none()
 
-    return await _send_message_core(session_id, body.content, attachments, current_user, db)
+    research = body.research.model_dump() if body.research else None
+    if research and attachments:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "RESEARCH_NO_ATTACHMENTS",
+                    "message": "Deep Research works from the web and knowledge bases — send it without files."},
+        )
+    return await _send_message_core(session_id, body.content, attachments, current_user, db, research=research)
 
 
 @chat_router.post(

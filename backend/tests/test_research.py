@@ -548,3 +548,111 @@ def test_charset_and_date_cleanup():
     assert _charset(None) == "utf-8" and _charset("nonsense") == "utf-8"
     assert _clean_date("2026-09-00") == "2026-09" and _clean_date("2026-00-00") == "2026"
     assert _clean_date("unknown") == "" and _clean_date("March 2026") == "March 2026"
+
+
+# ── Phase 2: plans, clarifications, chat context ─────────────
+
+
+class TestPlanner:
+    @pytest.mark.asyncio
+    async def test_make_plan_passes_context_and_answers_and_parses_clarifications(self):
+        from app.core.research import planner
+        llm = ScriptedLLM(brief={**BRIEF, "clarifications": [
+            {"question": "Ô tô hay cả xe máy điện?", "assumption": "Chỉ ô tô điện"},
+            {"question": "", "assumption": "dropped"},
+        ]})
+        plan = await planner.make_plan(llm, "Nghiên cứu thị trường này", profiles.profile("quick"),
+                                       context="user: Thị trường xe điện Việt Nam thế nào?")
+        sent = llm.seen["brief"][0]
+        assert sent.startswith("CONVERSATION:\nuser: Thị trường xe điện") and "REQUEST:\nNghiên cứu thị trường này" in sent
+        assert plan["clarifications"] == [{"question": "Ô tô hay cả xe máy điện?", "assumption": "Chỉ ô tô điện"}]
+        assert [s["question"] for s in plan["subquestions"]] == ["What is pgvector?", "What is Qdrant?"]
+
+        answered = await planner.make_plan(llm, "x", profiles.profile("quick"),
+                                           answers=[{"question": "Ô tô hay xe máy?", "answer": "Chỉ ô tô"}])
+        assert "ANSWERS:\n- Ô tô hay xe máy? → Chỉ ô tô" in llm.seen["brief"][1]
+        assert answered["clarifications"] == []  # answered — don't ask again
+
+    @pytest.mark.asyncio
+    async def test_unusable_planner_reply_still_gives_a_plan(self):
+        from app.core.research import planner
+        plan = await planner.make_plan(ScriptedLLM(brief="nope"), "Q?", profiles.profile("deep"))
+        assert plan["subquestions"] == [{"question": "Q?", "queries": ["Q?"]}] and plan["clarifications"] == []
+
+    def test_validate_plan_enforces_depth_limits_and_cleans(self):
+        from app.core.research import planner
+        quick = profiles.profile("quick")
+        plan = planner.validate_plan({
+            "title": "  T  ", "language": "VI", "objective": "O",
+            "subquestions": [{"question": " Q1 ", "queries": ["a", "a", " b "]}, {"question": "Q2", "queries": []}],
+        }, quick)
+        assert plan["title"] == "T" and plan["language"] == "vi"
+        assert plan["subquestions"] == [{"question": "Q1", "queries": ["a", "b"]}, {"question": "Q2", "queries": ["Q2"]}]
+        with pytest.raises(planner.PlanError, match="at most 3 sub-questions"):
+            planner.validate_plan({"objective": "O", "subquestions": [{"question": f"q{i}"} for i in range(4)]}, quick)
+        with pytest.raises(planner.PlanError, match="at most 2 queries"):
+            planner.validate_plan({"objective": "O", "subquestions": [{"question": "q", "queries": ["a", "b", "c"]}]}, quick)
+        with pytest.raises(planner.PlanError, match="at least one"):
+            planner.validate_plan({"objective": "O", "subquestions": [{"question": " "}]}, quick)
+
+    def test_conversation_context_and_answers(self):
+        from app.core.research import planner
+        history = [{"role": "user", "content": f"turn {i}"} for i in range(10)]
+        history.append({"role": "assistant", "content": [{"type": "text", "text": "multimodal " * 200}]})
+        ctx = planner.conversation_context(history)
+        assert ctx.count("\n") == 5 and "turn 0" not in ctx and len(ctx.splitlines()[-1]) <= 820
+        answers = planner.clean_answers([{"question": "Q", "answer": " A "}, {"question": "Empty", "answer": ""}])
+        assert answers == [{"question": "Q", "answer": "A"}]
+        assert planner.objective_with_answers("Obj", answers) == "Obj (User clarifications: Q → A)"
+        assert planner.objective_with_answers("Obj", []) == "Obj"
+
+
+@pytest.mark.asyncio
+async def test_reviewed_plan_is_researched_without_planning_again(web):
+    from app.core.research import planner
+    plan = planner.validate_plan({"title": "Edited", "language": "vi", "objective": "Edited objective",
+                                  "subquestions": [{"question": "Only this", "queries": ["my query"]}]},
+                                 profiles.profile("quick"))
+    llm = ScriptedLLM(brief=BRIEF)
+    p = _pipeline(llm, plan=plan, answers=[{"question": "Ô tô hay xe máy?", "answer": "Ô tô"}])
+    result = await p.run()
+    assert "brief" not in llm.seen  # no planning call: the reviewed plan is used as is
+    assert web.searched == ["my query"]
+    assert result.steps[0]["plan_source"] == "reviewed" and result.steps[0]["tokens"] == 0
+    assert result.report.startswith("# Edited")
+    assert all("User clarifications: Ô tô hay xe máy? → Ô tô" in u for u in llm.seen["extract"])
+
+
+@pytest.mark.asyncio
+async def test_execute_uses_stored_plan_and_chat_history(web, monkeypatch, tmp_path):
+    from app.config import get_settings
+    from app.core import research
+    import app.core.research.llm as llm_mod
+    import app.utils.storage as storage
+    monkeypatch.setattr(get_settings(), "UPLOAD_DIR", str(tmp_path))
+    monkeypatch.setattr(storage, "_backend", None)
+    llm = ScriptedLLM(brief=BRIEF)
+    monkeypatch.setattr(llm_mod, "build", lambda model, key: llm)
+
+    class _DB:
+        async def execute(self, *_a, **_k):
+            return SimpleNamespace(all=lambda: [])
+    agent = SimpleNamespace(id="a1")
+    # Chat turn without a plan: the conversation reaches the planner.
+    run = SimpleNamespace(id="r1", user_id="u1", task="Đào sâu thêm cái này", research={"depth": "quick"})
+    await research.execute(agent=agent, run=run, model="m", user_api_key=None, db=_DB(),
+                           history=[{"role": "user", "content": "So sánh pgvector và Qdrant"}])
+    assert llm.seen["brief"][0].startswith("CONVERSATION:\nuser: So sánh pgvector và Qdrant")
+
+    # A stored plan that exceeds its depth (tampered JSON) is refused at run time too.
+    from app.core.research import planner
+    bad = SimpleNamespace(id="r2", user_id="u1", task="x", research={
+        "depth": "quick", "plan": {"objective": "O", "subquestions": [{"question": f"q{i}"} for i in range(9)]}})
+    with pytest.raises(planner.PlanError):
+        await research.execute(agent=agent, run=bad, model="m", user_api_key=None, db=_DB())
+
+
+def test_chat_task_time_limit_fits_research():
+    from app.config import get_settings
+    from app.workers.tasks import run_chat_message_task
+    assert run_chat_message_task.soft_time_limit > get_settings().RESEARCH_MAX_SECONDS + 180

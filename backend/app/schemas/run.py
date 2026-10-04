@@ -6,12 +6,42 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 
+class ResearchSubQuestionIn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    queries: list[str] = Field(default_factory=list, max_length=5)
+
+
+class ResearchPlanIn(BaseModel):
+    """A research plan as returned by POST /agents/{id}/research/plan, possibly
+    edited by the user. Per-depth limits are enforced on top of these caps."""
+
+    title: str = Field(default="", max_length=200)
+    language: str = Field(default="en", max_length=10)
+    objective: str = Field(min_length=1, max_length=1000)
+    subquestions: list[ResearchSubQuestionIn] = Field(min_length=1, max_length=10)
+
+
+class ClarificationAnswer(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    answer: str = Field(default="", max_length=500)
+
+
 class ResearchOptions(BaseModel):
     """Deep Research settings (mode = "research")."""
 
     depth: Literal["quick", "standard", "deep"] = "quick"
     # Also search the agent's knowledge bases (web is always searched).
     include_kb: bool = True
+    # A reviewed plan — the run researches it as is, without planning again.
+    plan: ResearchPlanIn | None = None
+    # The user's answers to the planner's clarifying questions.
+    answers: list[ClarificationAnswer] = Field(default_factory=list, max_length=3)
+
+
+class ResearchPlanRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=10000)
+    depth: Literal["quick", "standard", "deep"] = "quick"
+    answers: list[ClarificationAnswer] = Field(default_factory=list, max_length=3)
 
 
 class RunCreate(BaseModel):

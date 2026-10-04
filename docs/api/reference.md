@@ -247,6 +247,7 @@ returns `429`. Selected values (defined in
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
 | POST | `/agents/{agent_id}/run` | user `runs:create` | Start a run (JSON task). Deep Research: `{"task", "mode": "research", "research": {"depth": "quick"\|"standard"\|"deep", "include_kb": true}}` — 403 `RESEARCH_DEPTH_NOT_ALLOWED` (with `allowed`) when the plan doesn't include the depth; 402 when credits < model credits × depth multiplier |
+| POST | `/agents/{agent_id}/research/plan` | user `runs:create` | Draft a Deep Research plan to review: `{task, depth, answers?}` → `{plan: {title, language, objective, subquestions[{question, queries}], clarifications[{question, assumption}]}, limits, credits, model}`. One LLM call; creates no run, holds no credits. Send the (edited) plan back as `research.plan` (+ `research.answers`) on `POST /run` — it is run as is (422 `RESEARCH_PLAN_INVALID` beyond the depth's limits) |
 | POST | `/agents/{agent_id}/run/upload` | user `runs:create` | Start a run with multipart file attachments |
 | POST | `/agents/{agent_id}/sandbox` | user | Start a playground run (no credits, no DB row, cheapest model) |
 | GET  | `/agents/{agent_id}/sandbox/remaining` | user | Remaining sandbox quota in current window |
@@ -269,7 +270,7 @@ returns `429`. Selected values (defined in
 | PATCH  | `/chat/sessions/{session_id}` | user `chat:update` | Rename a session |
 | DELETE | `/chat/sessions/{session_id}` | user `chat:delete` | Delete a session |
 | GET    | `/chat/sessions/{session_id}/messages` | user `chat:read` | Paginate messages (cursor: `before_sequence`) |
-| POST   | `/chat/sessions/{session_id}/messages` | user `runs:create` | Send a user message and trigger assistant response |
+| POST   | `/chat/sessions/{session_id}/messages` | user `runs:create` | Send a user message and trigger assistant response. Deep Research turn: `{content, research: {depth}}` (uses the conversation as context; no attachments — 422 `RESEARCH_NO_ATTACHMENTS`) |
 | POST   | `/chat/sessions/{session_id}/messages/upload` | user `runs:create` | Send a message with file attachments |
 | WS     | `/chat/sessions/{session_id}/ws/{run_id}` | user | Stream the assistant run for one message |
 

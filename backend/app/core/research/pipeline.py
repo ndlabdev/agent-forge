@@ -138,8 +138,14 @@ class ResearchPipeline:
         kb_ids: list[str] | None = None,
         emit: Emit | None = None,
         max_seconds: int | None = None,
+        plan: dict | None = None,
+        context: str = "",
+        answers: list[dict] | None = None,
     ) -> None:
         self.question = question.strip()
+        self.plan = plan  # reviewed by the user → used as is, no planning call
+        self.context = context
+        self.answers = answers or []
         self.depth = depth
         self.llm = llm
         self.kb_ids = list(kb_ids or [])
@@ -202,36 +208,34 @@ class ResearchPipeline:
     # ── 1. brief ────────────────────────────────────────────
 
     async def _make_brief(self) -> None:
+        from app.core.research import planner
+
         t0, tok, cost = time.monotonic(), self.llm.total_tokens, self.llm.total_cost
-        await self._progress("brief", "Planning the research")
-        data = await self.llm.json("smart", prompts.BRIEF.format(
-            today=_today(), max_subquestions=self.depth.max_subquestions,
-            queries=self.depth.queries_per_subquestion,
-        ), self.question, max_tokens=2048)
-        subs = []
-        if isinstance(data, dict):
-            for item in (data.get("subquestions") or [])[: self.depth.max_subquestions]:
-                if not isinstance(item, dict) or not str(item.get("question") or "").strip():
-                    continue
-                queries = [str(q).strip() for q in item.get("queries") or [] if str(q).strip()]
-                subs.append(SubQuestion(str(item["question"]).strip(), queries[: self.depth.queries_per_subquestion]
-                                        or [str(item["question"]).strip()]))
-        if not subs:
-            # The planner failed to produce JSON: research the question as-is.
-            logger.warning("research_brief_unparseable")
-            data = {}
-            subs = [SubQuestion(self.question, [self.question])]
+        if self.plan:
+            plan, source = self.plan, "reviewed"
+        else:
+            await self._progress("brief", "Planning the research")
+            plan = await planner.make_plan(self.llm, self.question, self.depth,
+                                           context=self.context, answers=self.answers)
+            source = "generated"
         self.brief = {
-            "title": str((data or {}).get("title") or self.question)[:200],
-            "language": str((data or {}).get("language") or "en"),
-            "objective": str((data or {}).get("objective") or self.question),
+            "title": plan["title"],
+            "language": plan["language"],
+            "objective": planner.objective_with_answers(plan["objective"], self.answers),
         }
-        self.subquestions = subs
-        plan = "\n".join(f"{i + 1}. {s.question}" for i, s in enumerate(subs))
-        self._step("brief", t0, f"{self.brief['objective']}\n\n{plan}", tokens_before=tok, cost_before=cost,
-                   plan=[{"question": s.question, "queries": s.queries} for s in subs])
-        await self._progress("brief", f"Plan ready: {len(subs)} sub-questions",
-                             subquestions=[s.question for s in subs])
+        self.subquestions = [SubQuestion(sq["question"], list(sq["queries"])) for sq in plan["subquestions"]]
+        listing = "\n".join(f"{i + 1}. {s.question}" for i, s in enumerate(self.subquestions))
+        assumed = "".join(
+            f"\n- Assumed: {c['assumption']} ({c['question']})" for c in plan.get("clarifications") or []
+            if c.get("assumption")
+        )
+        note = "Plan reviewed by the user.\n\n" if source == "reviewed" else ""
+        self._step("brief", t0, f"{note}{self.brief['objective']}\n\n{listing}{assumed}",
+                   tokens_before=tok, cost_before=cost, plan_source=source,
+                   plan=[{"question": s.question, "queries": s.queries} for s in self.subquestions],
+                   clarifications=plan.get("clarifications") or [])
+        await self._progress("brief", f"Plan ready: {len(self.subquestions)} sub-questions",
+                             subquestions=[s.question for s in self.subquestions])
 
     # ── 2. research ─────────────────────────────────────────
 

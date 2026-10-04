@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { ResearchOptions, RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
+import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlanResponse, RunOut, RunFilters, SandboxRunOut, SandboxRemaining, RunTree } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -114,6 +114,15 @@ export function useUpdateRatingMutation() {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.detail(variables.runId) })
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
     }
+  })
+}
+
+/** Draft a Deep Research plan to review — no run, no credits held. */
+export function usePlanResearchMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useMutation({
+    mutationFn: (body: { task: string, depth: ResearchDepth, answers?: ResearchAnswer[] }) =>
+      api<ApiResponse<ResearchPlanResponse>>(`/agents/${toValue(agentId)}/research/plan`, { method: 'POST', body })
   })
 }
 

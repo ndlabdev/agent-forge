@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { useStartRunMutation } from '~/queries/useRuns'
+import { usePlanResearchMutation, useStartRunMutation } from '~/queries/useRuns'
 import { useCreditsQuery } from '~/queries/useCredits'
 import { useUserTier } from '~/composables/useUserTier'
-import type { ResearchDepth } from '~/types/run'
+import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlan, ResearchPlanResponse } from '~/types/run'
 
 const props = defineProps<{
   agentId: string
@@ -25,19 +25,58 @@ const depthOptions = computed(() => RESEARCH_DEPTHS.map(d => ({
 })))
 const selectedDepth = computed(() => RESEARCH_DEPTHS.find(d => d.value === researchDepth.value)!)
 
+// Plan review: one planning call, no run and no credits until "Start".
+const planResearch = usePlanResearchMutation(props.agentId)
+const draft = ref<ResearchPlanResponse | null>(null)
+watch([task, researchDepth, researchMode], () => {
+  draft.value = null
+})
+
+async function onPlan(answers?: ResearchAnswer[]) {
+  if (!canRun.value) return
+  try {
+    const res = await planResearch.mutateAsync({ task: task.value.trim(), depth: researchDepth.value, answers })
+    draft.value = res.data
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not draft a plan', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+async function startResearch(options: ResearchOptions) {
+  try {
+    const res = await startRun.mutateAsync({ task: task.value.trim(), research: options })
+    draft.value = null
+    task.value = ''
+    await navigateTo(`/runs/${res.data.id}`)
+  } catch (err: unknown) {
+    const code = getErrorCode(err)
+    toast.add({
+      title: code === 'RESEARCH_DEPTH_NOT_ALLOWED' ? 'Upgrade needed' : code === 'RESEARCH_PLAN_INVALID' ? 'Plan not accepted' : 'Error',
+      description: getErrorMessage(err, 'Failed to start research.'),
+      color: 'error'
+    })
+  }
+}
+
+function onStartPlan(plan: ResearchPlan, answers: ResearchAnswer[]) {
+  startResearch({ depth: researchDepth.value, include_kb: true, plan, answers })
+}
+
 const hasCredits = computed(() => credits.value > 0)
 const canRun = computed(() => task.value.trim().length > 0 && hasCredits.value)
 
 async function onRun() {
   if (!canRun.value) return
+  if (researchMode.value) {
+    await startResearch({ depth: researchDepth.value, include_kb: true })
+    return
+  }
   try {
-    const res = await startRun.mutateAsync(researchMode.value
-      ? { task: task.value.trim(), research: { depth: researchDepth.value, include_kb: true } }
-      : {
-          task: task.value.trim(),
-          files: files.value.length > 0 ? files.value : undefined,
-          debug: debugMode.value
-        })
+    const res = await startRun.mutateAsync({
+      task: task.value.trim(),
+      files: files.value.length > 0 ? files.value : undefined,
+      debug: debugMode.value
+    })
     task.value = ''
     files.value = []
     await navigateTo(`/runs/${res.data.id}`)
@@ -46,7 +85,7 @@ async function onRun() {
     const msg = getErrorMessage(err, 'Failed to start run.')
     const title = code === 'IMAGE_LIMIT_EXCEEDED' || code === 'IMAGE_SIZE_EXCEEDED'
       ? 'Image limit'
-      : code === 'RESEARCH_DEPTH_NOT_ALLOWED' ? 'Upgrade needed' : 'Error'
+      : 'Error'
     toast.add({ title, description: msg, color: 'error' })
   }
 }
@@ -54,7 +93,8 @@ async function onRun() {
 function onKeydown(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault()
-    onRun()
+    if (researchMode.value) onPlan()
+    else onRun()
   }
 }
 </script>
@@ -164,15 +204,47 @@ function onKeydown(e: KeyboardEvent) {
     </template>
   </p>
 
+  <RunResearchPlanEditor
+    v-if="researchMode && draft"
+    :draft="draft"
+    :starting="startRun.isPending.value"
+    :replanning="planResearch.isPending.value"
+    @start="onStartPlan"
+    @replan="onPlan"
+    @discard="draft = null"
+  />
+
   <div class="flex items-center justify-between mt-4">
     <div class="flex items-center gap-4">
+      <template v-if="researchMode">
+        <UButton
+          icon="i-lucide-list-checks"
+          :loading="planResearch.isPending.value && !draft"
+          :disabled="!canRun || !!draft"
+          @click="onPlan()"
+        >
+          Review plan
+        </UButton>
+        <UButton
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-telescope"
+          :loading="startRun.isPending.value && !draft"
+          :disabled="!canRun || !!draft"
+          title="Skip the review — the plan is made and run in one go"
+          @click="onRun"
+        >
+          Start now
+        </UButton>
+      </template>
       <UButton
-        :icon="researchMode ? 'i-lucide-telescope' : 'i-lucide-play'"
+        v-else
+        icon="i-lucide-play"
         :loading="startRun.isPending.value"
         :disabled="!canRun"
         @click="onRun"
       >
-        {{ researchMode ? 'Start research' : 'Run Agent' }}
+        Run Agent
       </UButton>
       <label
         v-if="!researchMode"

@@ -16,11 +16,22 @@ taking a different angle. Write at least one query per sub-question in English (
 plus queries in the user's language when the topic is local to it. Add the current year to queries about \
 fast-moving topics.
 
+The request may come with the CONVERSATION it continues (resolve "this", "it", "that market" from it) and \
+with the user's ANSWERS to clarifying questions — follow them.
+
+Then list the interpretation choices you made that would change what gets researched — what exactly is \
+in scope (e.g. "electric vehicles": cars, motorbikes or both?), region, period, audience, the decision the \
+report should support — as up to 3 short questions to the user, each with the assumption this plan uses. \
+Broad requests almost always involve such choices: list them so the user can correct them before research \
+starts. Skip anything the request, the conversation or the answers already settle; a narrow, fully specified \
+request needs none.
+
 Reply with ONLY JSON:
 {{"title": "<report title, user's language>",
   "language": "<ISO 639-1 code of the user's language>",
   "objective": "<one sentence: what the final report must answer>",
-  "subquestions": [{{"question": "<sub-question>", "queries": ["<query>", "..."]}}]}}"""
+  "subquestions": [{{"question": "<sub-question>", "queries": ["<query>", "..."]}}],
+  "clarifications": [{{"question": "<question, user's language>", "assumption": "<what this plan assumes>"}}]}}"""
 
 SELECT = """You pick web sources for a research sub-question.
 

@@ -87,9 +87,45 @@ export type RunMode = 'standard' | 'research'
 export type ResearchDepth = 'quick' | 'standard' | 'deep'
 export type ResearchPhase = 'brief' | 'research' | 'reflect' | 'outline' | 'write' | 'verify'
 
+export interface ResearchSubQuestion {
+  question: string
+  queries: string[]
+}
+
+export interface ResearchClarification {
+  question: string
+  /** What the plan assumes until the user answers. */
+  assumption: string
+}
+
+export interface ResearchPlan {
+  title: string
+  language: string
+  objective: string
+  subquestions: ResearchSubQuestion[]
+  clarifications?: ResearchClarification[]
+}
+
+export interface ResearchAnswer {
+  question: string
+  answer: string
+}
+
+export interface ResearchPlanResponse {
+  plan: ResearchPlan
+  depth: ResearchDepth
+  limits: { max_subquestions: number, queries_per_subquestion: number }
+  /** Credits the run will reserve; null with the user's own API key. */
+  credits: number | null
+  model: string
+}
+
 export interface ResearchOptions {
   depth: ResearchDepth
   include_kb: boolean
+  /** A reviewed plan — researched as is, without planning again. */
+  plan?: ResearchPlan
+  answers?: ResearchAnswer[]
 }
 
 /** Embedding / rerank calls made for a run — platform cost, not billed. */
