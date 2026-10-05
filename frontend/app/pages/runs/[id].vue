@@ -236,6 +236,11 @@ const exportItems = computed(() => [
           :result="run.result"
         />
 
+        <ArtifactList
+          v-if="!isLive"
+          :run-id="runId"
+        />
+
         <RunSourcesCard
           v-if="run.sources?.length"
           :sources="run.sources"

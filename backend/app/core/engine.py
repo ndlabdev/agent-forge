@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -342,6 +343,33 @@ async def _call_with_streaming(
     raise RuntimeError("unreachable")  # pragma: no cover
 
 
+def _artifact_evidence(
+    system: str, messages: list[dict], steps: list[dict], registry: SourceRegistry,
+) -> tuple[list[str], list[dict]]:
+    """What a run's artifact numbers may come from: the agent's instructions
+    and retrieved context, what the user wrote (task, earlier chat turns),
+    its sources, and its tool calls (see artifacts.evidence_pool) — never the
+    model's own text, which is what the check guards against."""
+    from app.tools.artifacts import tool_calls
+
+    texts = [system or ""]
+    for m in messages:
+        if m.get("role") != "user":
+            continue
+        content = m.get("content")
+        if isinstance(content, str):
+            texts.append(content)
+        elif isinstance(content, list):
+            texts.extend(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
+    texts.extend(s.content for s in registry.all())
+    return texts, tool_calls(steps)
+
+
+# The note chat history adds after an answer that showed artifacts
+# (workers.tasks._artifact_notes) — models sometimes copy it into new answers.
+_ARTIFACT_NOTE = re.compile(r"\s*\[Already shown with this answer:[^\]]*\]")
+
+
 class AgentEngine:
     async def run(
         self,
@@ -484,6 +512,16 @@ class AgentEngine:
                 tool.set_research_context(
                     agent_id=agent.id, root_run_id=run.root_run_id, depth=run.depth or 0,
                     registry=registry, emit=emit,
+                )
+
+        # Artifact tools check every number they show against this run's
+        # evidence — read at call time, so it includes the tool results so far.
+        for tool in tools:
+            if tool.name in ("create_artifact", "update_artifact"):
+                tool.set_artifact_context(
+                    agent_id=agent.id,
+                    evidence=lambda: _artifact_evidence(effective_system, messages, steps, registry),
+                    source_ids=lambda: {s.id for s in registry.all()},
                 )
 
         if dry_run_tools:
@@ -671,6 +709,8 @@ class AgentEngine:
                     # cost and the agent's budget, checked after the next LLM call.
                     tool_cost = float(result.metadata.get("cost") or 0)
                     total_cost += tool_cost
+                    if not is_error and result.metadata.get("artifact"):
+                        await _emit("artifact", result.metadata["artifact"])
 
                 await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
@@ -1021,6 +1061,7 @@ class AgentEngine:
         result_text, result_steps, tokens, cost = await asyncio.wait_for(
             _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
         )
+        result_text = _ARTIFACT_NOTE.sub("", result_text or "")
         cited = registry.cited(result_text, last_citations)
         if len(registry):
             from app.core.metrics import rag_answers_total

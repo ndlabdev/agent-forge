@@ -247,7 +247,8 @@ def progress_message(event: str, data: dict) -> str | None:
     if event == "tool_call":
         tool = data.get("tool") or "a tool"
         return {"web_search": "Searching the web…", "search_knowledge": "Searching the knowledge base…",
-                "deep_research": "Running a research…", "web_scrape": "Reading a web page…"}.get(tool, f"Using {tool}…")
+                "deep_research": "Running a research…", "web_scrape": "Reading a web page…",
+                "create_artifact": "Making a visual…", "update_artifact": "Updating a visual…"}.get(tool, f"Using {tool}…")
     if event == "step_start":
         return "Thinking…"
     return None

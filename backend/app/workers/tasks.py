@@ -4033,6 +4033,26 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
     )
 
 
+async def _artifact_notes(db: AsyncSession, run_ids: list[str]) -> dict[str, str]:
+    """{run_id: note} listing the artifacts each run made (latest version)."""
+    from app.models.artifact import Artifact
+
+    if not run_ids:
+        return {}
+    rows = (await db.execute(
+        select(Artifact.run_id, Artifact.root_id, Artifact.type, Artifact.title, Artifact.version)
+        .where(Artifact.run_id.in_(run_ids))
+        .order_by(Artifact.created_at)
+    )).all()
+    latest: dict[str, dict[str, str]] = {}
+    for run_id, root_id, kind, title, version in rows:
+        latest.setdefault(run_id, {})[root_id] = f"{kind} '{title}' (artifact_id: {root_id}, version {version})"
+    return {
+        run_id: "\n\n[Already shown with this answer: " + "; ".join(items.values()) + "]"
+        for run_id, items in latest.items()
+    }
+
+
 async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence: int) -> list[dict]:
     """Build engine-ready history of PRIOR finalised turns, oldest first.
 
@@ -4081,10 +4101,17 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
     ]
     replay_idx = set(image_turn_idx[-_CHAT_HISTORY_IMAGE_TURNS:])
 
+    # Artifacts an earlier turn made are named in that turn's answer, so a
+    # follow-up ("make it a bar chart") can update the right one.
+    artifact_notes = await _artifact_notes(db, [r.run_id for r in rows if r.run_id])
+
     history: list[dict] = []
     remaining_images = _CHAT_HISTORY_MAX_IMAGES
     for i, r in enumerate(rows):
         if not r.content:
+            continue
+        if r.run_id in artifact_notes:
+            history.append({"role": r.role, "content": r.content + artifact_notes[r.run_id]})
             continue
         names = image_attachment_names(r.attachments) if r.role == ChatMessageRole.USER else []
         if names and i in replay_idx and remaining_images > 0:

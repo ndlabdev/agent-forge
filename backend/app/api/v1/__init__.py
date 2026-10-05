@@ -8,6 +8,7 @@ from app.api.v1 import (
     two_factor, mcp_servers, alert_rules, ab_testing, developer_docs,
     secrets, widgets, batch_runs, approvals, chat,
     prompt_templates, prompt_marketplace, eval_harness, optimizations, interop,
+    artifacts,
 )
 
 router = APIRouter()
@@ -66,3 +67,4 @@ router.include_router(batch_runs.agents_router, prefix="/agents", tags=["batch-r
 router.include_router(batch_runs.batch_router, prefix="/batch-runs", tags=["batch-runs"])
 router.include_router(approvals.router, prefix="/approvals", tags=["approvals"])
 router.include_router(prompt_templates.router, prefix="/prompt-templates", tags=["prompts"])
+router.include_router(artifacts.router, prefix="/artifacts", tags=["artifacts"])

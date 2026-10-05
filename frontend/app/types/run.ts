@@ -213,7 +213,7 @@ export interface SandboxRemaining {
   resets_in: number
 }
 
-export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'done'
+export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'artifact' | 'done'
 
 export interface RunEvent {
   event: RunEventType

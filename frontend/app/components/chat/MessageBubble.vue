@@ -116,6 +116,14 @@ function isImage(contentType: string): boolean {
         </div>
       </div>
 
+      <!-- Charts, tables, diagrams… the agent made in this turn -->
+      <ArtifactList
+        v-if="!isUser && message.run_id"
+        :run-id="message.run_id"
+        :session-id="message.session_id"
+        class="w-[36rem] max-w-full"
+      />
+
       <!-- Knowledge sources cited inline as [S#] -->
       <div
         v-if="sources.length > 0"

@@ -20,21 +20,26 @@ const ALLOWED_TAGS = [
   'code', 'pre',
   'table', 'thead', 'tbody', 'tr', 'th', 'td',
   'hr',
-  'img'
+  'img',
+  'sup', 'sub'
 ]
 
-const ALLOWED_ATTR = ['href', 'title', 'alt', 'src', 'class', 'target', 'rel']
+const ALLOWED_ATTR = ['href', 'title', 'alt', 'src', 'class', 'target', 'rel', 'align']
 
-export function renderMarkdown(source: string): string {
+/** `images: false` drops <img> — for agent-made artifacts, where a remote
+ * image URL could carry conversation data out (a tracking beacon). */
+export function renderMarkdown(source: string, opts: { images?: boolean } = {}): string {
   if (!source) return ''
   const rawHtml = marked.parse(source) as string
   return DOMPurify.sanitize(rawHtml, {
-    ALLOWED_TAGS,
+    ALLOWED_TAGS: opts.images === false ? ALLOWED_TAGS.filter(t => t !== 'img') : ALLOWED_TAGS,
     ALLOWED_ATTR,
     ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|tel:|#)/i,
-    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'form', 'svg', 'math'],
+    FORBID_TAGS: ['script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'form', 'svg', 'math',
+      ...(opts.images === false ? ['img'] : [])],
     FORBID_ATTR: ['style', 'onerror', 'onload', 'onclick', 'onmouseover', 'formaction', 'action'],
-    KEEP_CONTENT: true,
-    USE_PROFILES: { html: true }
+    KEEP_CONTENT: true
+    // No USE_PROFILES: a profile replaces ALLOWED_TAGS / ALLOWED_ATTR with the whole
+    // HTML set (video, audio, input…), which silently disabled the allowlist above.
   })
 }

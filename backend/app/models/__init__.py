@@ -42,8 +42,10 @@ from app.models.batch_run import BatchRun, BatchRunItem
 from app.models.approval_request import ApprovalRequest
 from app.models.chat import ChatSession, ChatMessage
 from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
+from app.models.artifact import Artifact
 
 __all__ = [
+    "Artifact",
     "User",
     "UserApiKey",
     "Agent",

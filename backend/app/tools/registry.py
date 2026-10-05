@@ -2,6 +2,7 @@ import asyncio
 import logging
 import time
 
+from app.tools.artifacts import CreateArtifactTool, UpdateArtifactTool
 from app.tools.base import Tool
 from app.tools.calculator import CalculatorTool
 from app.tools.code_execute import CodeExecuteTool
@@ -44,6 +45,8 @@ _FACTORIES: dict[str, type[Tool]] = {
     "s3_upload": S3UploadTool,
     "text_to_speech": TextToSpeechTool,
     "deep_research": DeepResearchTool,
+    "create_artifact": CreateArtifactTool,
+    "update_artifact": UpdateArtifactTool,
 }
 
 ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())

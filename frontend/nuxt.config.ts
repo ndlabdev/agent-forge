@@ -1,4 +1,17 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
+import { copyFileSync, mkdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// Libraries that run inside artifact sandboxes are served from this origin
+// (/vendor/...), never a CDN. Only the one bundle needed is copied, not the
+// package's 80 MB dist.
+const vendorDir = fileURLToPath(new URL('./node_modules/.cache/af-vendor', import.meta.url))
+mkdirSync(`${vendorDir}/mermaid`, { recursive: true })
+copyFileSync(
+  fileURLToPath(new URL('./node_modules/mermaid/dist/mermaid.min.js', import.meta.url)),
+  `${vendorDir}/mermaid/mermaid.min.js`
+)
+
 export default defineNuxtConfig({
   modules: [
     '@nuxt/ui',
@@ -8,6 +21,12 @@ export default defineNuxtConfig({
     'nuxt-charts',
     '@nuxtjs/mdc'
   ],
+
+  $production: {
+    app: {
+      cdnURL: process.env.NUXT_PUBLIC_CDN_URL || ''
+    }
+  },
 
   ssr: false,
 
@@ -19,6 +38,17 @@ export default defineNuxtConfig({
     enabled: true
   },
 
+  app: {
+    head: {
+      meta: [
+        // Frames may only show this origin's pages: an agent-made page in the
+        // artifact sandbox can't navigate itself to another site (CSP inside
+        // the frame can't stop that — navigation would carry data out in the URL).
+        { 'http-equiv': 'Content-Security-Policy', 'content': 'frame-src \'self\'' }
+      ]
+    }
+  },
+
   css: ['~/assets/css/main.css'],
 
   runtimeConfig: {
@@ -28,13 +58,11 @@ export default defineNuxtConfig({
     }
   },
 
-  $production: {
-    app: {
-      cdnURL: process.env.NUXT_PUBLIC_CDN_URL || ''
-    }
-  },
-
   compatibilityDate: '2025-01-15',
+
+  nitro: {
+    publicAssets: [{ baseURL: '/vendor', dir: vendorDir, maxAge: 60 * 60 * 24 * 7 }]
+  },
 
   eslint: {
     config: {
