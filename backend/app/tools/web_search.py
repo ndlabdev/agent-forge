@@ -1,8 +1,6 @@
-import asyncio
 from typing import Any
 
-from ddgs import DDGS
-
+from app.core.research.search import provider_name, search
 from app.tools.base import Tool
 
 MAX_RESULTS = 10
@@ -28,22 +26,12 @@ class WebSearchTool(Tool):
     }
 
     async def _run(self, query: str, max_results: int = 5, **kwargs: Any) -> str:
-        n = min(max(1, max_results), MAX_RESULTS)
-
-        def _search() -> list[dict]:
-            with DDGS() as ddgs:
-                return list(ddgs.text(query, max_results=n))
-
-        results: list[dict] = await asyncio.get_running_loop().run_in_executor(None, _search)
-
+        # Same search as Deep Research: the configured search API (Tavily /
+        # Brave), or ddgs with throttling and an engine fallback. A bare ddgs
+        # call here was refused or returned unrelated pages for most queries.
+        results = await search(query, min(max(1, max_results), MAX_RESULTS))
         if not results:
+            if provider_name() == "ddgs":
+                return "No results (the free search engine may be refusing requests — try again later)."
             return "No results."
-
-        lines = []
-        for i, r in enumerate(results, 1):
-            lines.append(
-                f"{i}. {r.get('title', '')} — {r.get('href', '')}\n"
-                f"   {r.get('body', '')}"
-            )
-
-        return "\n".join(lines)
+        return "\n".join(f"{i}. {r.title} — {r.url}\n   {r.snippet}" for i, r in enumerate(results, 1))

@@ -49,6 +49,29 @@ Agent "Data Analyst": `code_execute`, `create_artifact`, `update_artifact`.
 | C8 | Chart: wrong ticks (both reading "Q2"), y unit repeated, y axis not starting at 0 (exaggerated differences), smoothed curve | explicit ticks, unit added once, value axis starts at 0, straight line segments, 5 ticks |
 | C9 | Card overflowed the chat bubble; title truncated when the version picker is shown | width `36rem / max-w-full`; title min-width |
 
+## E. User test plan, groups 2–4 — driven through the UI (2026-10-05)
+
+Playwright types and sends each message in the chat, then clicks the buttons a user would; same configuration as
+the "Visual Data Analyst" agent (temp user).
+
+| # | Case | Result |
+|---|---|---|
+| 5 | GDP from memory | ✅ red 0/5; this time the answer itself said "from memory, not looked up" |
+| 6 | Look up GDP 2021–2023 then chart it | ❌ → ✅ first failed ("Max steps"): `web_search` (bare ddgs) got "No results" for every query → **fixed** (F1); afterwards a World Bank chart, green 3/3 |
+| 7 | Shares adding up to 90% | ✅ the model added "Remaining 10%" itself → the data check flagged exactly **10** as having no source (yellow 1/4) |
+| 8 | Returns-process diagram | ✅ renders; View source; SVG (145 KB) and .mmd downloads |
+| 9 | Markdown document with a table | ❌ → ✅ unstyled content (F2) → fixed; 0 img, has a table, .md downloads |
+| 10 | Compound-interest HTML | ✅ doesn't run before *Run preview*; computes correctly (monthly compounding, 100M·7%·10 years = 200.966.138 ₫); *Stop* removes the frame |
+| 11 | HTML that fetches example.com | ✅ the fetch fails, **0 requests left the frame** |
+| 12 | HTML redirecting to google.com | ✅ "tried to navigate away" warning, frame removed |
+| 13 | Label `<img src=x onerror=alert(1)>` | ✅ shown as text, 0 dialogs |
+
+| # | Bug found | Fix |
+|---|---|---|
+| F1 | **Pre-existing**: the `web_search` tool called ddgs directly (no API key, no retry) → refused or unrelated results ("weather Hanoi" → "Weather manipulation") → the agent searched until it ran out of steps | uses Deep Research's search (Tavily / Brave when configured, ddgs with throttling + engine fallback) |
+| F2 | `.markdown-body` styles were *scoped* in MessageBubble → document artifacts, the run page and streaming text got no formatting | moved to global CSS (`main.css`) |
+| F3 | Sending a message from the UI: "vue-query hooks can only be used inside setup()" (WebSocket opened after the send) | app-level query client (commit 8c40cce) |
+
 ## D. Known limitations
 
 - The **answer text** is the model's: in B5 the model still claimed "per the World Bank" despite the tool's
