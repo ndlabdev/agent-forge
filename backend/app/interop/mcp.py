@@ -8,6 +8,10 @@ Dual-era on one Streamable HTTP endpoint:
   protocolVersion / clientCapabilities and the `Mcp-Method` / `Mcp-Name`
   headers; `server/discover`; results carry `resultType`.
 
+Agents that make artifacts link their tools to an MCP Apps view
+(app/interop/mcp_app.py): hosts that support it show the charts and tables
+in the conversation; others get them summarised in the text.
+
 A tools/call waits up to MCP_SYNC_WAIT_SECONDS for the run (streaming
 `notifications/progress` over SSE when the client asked for progress), then
 returns the run_id for `get_run_result` — clients commonly give up at 60 s.
@@ -27,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory
-from app.interop import common
+from app.interop import common, mcp_app
 from app.interop.common import AuthError, CallError, Caller
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,8 @@ GET_RUN_RESULT = "get_run_result"
 
 # Errors defined by the specification only (2026-07-28 basic/index#error-codes).
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
+RESOURCE_NOT_FOUND = -32002
+CAPABILITIES = {"tools": {"listChanged": False}, "resources": {"listChanged": False}}
 HEADER_MISMATCH, UNSUPPORTED_VERSION = -32020, -32022
 
 RESULT_SCHEMA = {
@@ -60,6 +66,8 @@ RESULT_SCHEMA = {
         "credits_used": {"type": "integer"},
         "conversation_id": {"type": "string"},
         "run_url": {"type": "string"},
+        # Summary of the artifacts shown with the answer (content is in _meta, for the view).
+        "artifacts": {"type": "array", "items": {"type": "object"}},
     },
     "required": ["run_id", "status"],
 }
@@ -139,10 +147,12 @@ def _tool(name: str, agent: Any, depths: list[str], era: _Era) -> dict:
             "inputSchema": {"type": "object", "properties": props, "required": ["task"], "additionalProperties": False}}
     if era.structured:
         tool["outputSchema"] = RESULT_SCHEMA
+    if mcp_app.can_make_artifacts(agent):
+        tool["_meta"] = mcp_app.tool_meta()
     return tool
 
 
-def _get_run_result_tool(era: _Era) -> dict:
+def _get_run_result_tool(era: _Era, ui: bool) -> dict:
     tool = {
         "name": GET_RUN_RESULT, "title": "Get an agent run's result",
         "description": ("Get the answer of an agent run that was still working (waits up to ~45 s). "
@@ -152,6 +162,8 @@ def _get_run_result_tool(era: _Era) -> dict:
     }
     if era.structured:
         tool["outputSchema"] = RESULT_SCHEMA
+    if ui:
+        tool["_meta"] = mcp_app.tool_meta()
     return tool
 
 
@@ -161,16 +173,24 @@ async def _tools(db: AsyncSession, caller: Caller, agent_id: str | None, era: _E
     depths = allowed_depths(caller.user.tier)
     # Deterministic order (clients cache the list; prompt caches stay warm): by name.
     tools = [_tool(n, named[n], depths, era) for n in sorted(named)]
-    return named, [*tools, _get_run_result_tool(era)]
+    ui = any(mcp_app.can_make_artifacts(a) for a in named.values())
+    return named, [*tools, _get_run_result_tool(era, ui)]
 
 
-def _tool_result(era: _Era, result: dict | None = None, error: str | None = None) -> dict:
+def _tool_result(era: _Era, result: dict | None = None, error: str | None = None,
+                 artifacts: list[dict] | None = None) -> dict:
     if error is not None:
         return {"content": [{"type": "text", "text": error}], "isError": True}
-    out: dict = {"content": [{"type": "text", "text": common.answer_text(result)}],
-                 "isError": result["status"] == "failed"}
+    text = common.answer_text(result)
+    if artifacts:
+        text += "\n\n" + mcp_app.summary_text(artifacts, result["run_url"])
+    out: dict = {"content": [{"type": "text", "text": text}], "isError": result["status"] == "failed"}
     if era.structured:
         out["structuredContent"] = {k: v for k, v in result.items() if v is not None}
+        if artifacts:
+            out["structuredContent"]["artifacts"] = mcp_app.summary(artifacts)
+    if artifacts:
+        out["_meta"] = {mcp_app.META_KEY: artifacts}
     return out
 
 
@@ -245,13 +265,13 @@ async def handle(request: Request, db: AsyncSession, agent_id: str | None = None
     if method == "initialize" and not era.modern:
         requested = params.get("protocolVersion")
         negotiated = requested if requested in LEGACY else LEGACY[0]
-        return _ok(id_, era, {"protocolVersion": negotiated, "capabilities": {"tools": {"listChanged": False}},
+        return _ok(id_, era, {"protocolVersion": negotiated, "capabilities": CAPABILITIES,
                               "serverInfo": SERVER_INFO, "instructions": INSTRUCTIONS})
     if method == "ping" and not era.modern:
         return _ok(id_, era, {})
     if method == "server/discover" and era.modern:
         return _ok(id_, era, {"supportedVersions": [MODERN, *LEGACY],
-                              "capabilities": {"tools": {"listChanged": False}},
+                              "capabilities": CAPABILITIES,
                               "instructions": INSTRUCTIONS, "ttlMs": 300_000, "cacheScope": "private"})
     if method == "tools/list":
         _, tools = await _tools(db, caller, agent_id, era)
@@ -261,6 +281,16 @@ async def handle(request: Request, db: AsyncSession, agent_id: str | None = None
         return _ok(id_, era, result)
     if method == "tools/call":
         return await _call_tool(request, db, caller, agent_id, era, id_, params)
+    if method == "resources/list":
+        _, tools = await _tools(db, caller, agent_id, era)
+        has_ui = any("_meta" in t for t in tools)
+        return _ok(id_, era, {"resources": [mcp_app.resource()] if has_ui else []})
+    if method == "resources/templates/list":
+        return _ok(id_, era, {"resourceTemplates": []})
+    if method == "resources/read":
+        if params.get("uri") != mcp_app.URI:
+            return _error(id_, RESOURCE_NOT_FOUND, "Resource not found", {"uri": params.get("uri")})
+        return _ok(id_, era, mcp_app.resource_contents())
     return _error(id_, METHOD_NOT_FOUND, f"Method not found: {method}", status=404 if era.modern else 200)
 
 
@@ -313,7 +343,8 @@ async def _call_tool(request: Request, db: AsyncSession, caller: Caller, agent_i
     async def final() -> dict:
         async with AsyncSessionFactory() as s:
             result = await common.run_result(s, run_id, user_id, base)
-        return {"jsonrpc": "2.0", "id": id_, "result": _result(era, _tool_result(era, result))}
+            artifacts = await mcp_app.run_artifacts(s, run_id, user_id)
+        return {"jsonrpc": "2.0", "id": id_, "result": _result(era, _tool_result(era, result, artifacts=artifacts))}
 
     if not wants_sse:
         await common.wait_for_run(run_id, wait)

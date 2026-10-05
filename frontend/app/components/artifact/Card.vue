@@ -92,7 +92,7 @@ const downloads = computed(() => {
   const t = a.value.type === 'chart' ? chartTable.value : table.value
   if (t) {
     items.push({ label: 'CSV', icon: 'i-lucide-file-spreadsheet', onSelect: () =>
-      downloadText(toCsv(t.columns.map(c => c.unit ? `${c.label} (${c.unit})` : c.label), t.rows), `${fileBase.value}.csv`, 'text/csv') })
+      downloadText(toCsv(t.columns.map(c => c.unit && !c.label.includes(c.unit) ? `${c.label} (${c.unit})` : c.label), t.rows), `${fileBase.value}.csv`, 'text/csv') })
   }
   if (a.value.type === 'chart') {
     items.push({ label: 'SVG image', icon: 'i-lucide-image', onSelect: () => {

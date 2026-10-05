@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AgentForge artifacts</title>
+<style>
+  /* Host theme variables (MCP Apps hostContext.styles) win; these are fallbacks. */
+  :root {
+    --bg: var(--color-background-primary, #ffffff);
+    --bg2: var(--color-background-secondary, #f8fafc);
+    --fg: var(--color-text-primary, #0f172a);
+    --muted: var(--color-text-secondary, #64748b);
+    --border: var(--color-border-primary, #e2e8f0);
+    --ok: var(--color-text-success, #15803d);
+    --okbg: var(--color-background-success, #dcfce7);
+    --warn: var(--color-text-warning, #b45309);
+    --warnbg: var(--color-background-warning, #fef3c7);
+    --err: var(--color-text-danger, #b91c1c);
+    --errbg: var(--color-background-danger, #fee2e2);
+    --accent: #6366f1;
+    --radius: var(--border-radius-lg, 10px);
+    --font: var(--font-sans, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: var(--color-background-primary, #0f172a);
+    --bg2: var(--color-background-secondary, #1e293b);
+    --fg: var(--color-text-primary, #e2e8f0);
+    --muted: var(--color-text-secondary, #94a3b8);
+    --border: var(--color-border-primary, #334155);
+    --ok: var(--color-text-success, #4ade80);
+    --okbg: var(--color-background-success, #14532d);
+    --warn: var(--color-text-warning, #fbbf24);
+    --warnbg: var(--color-background-warning, #451a03);
+    --err: var(--color-text-danger, #f87171);
+    --errbg: var(--color-background-danger, #450a0a);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: transparent; color: var(--fg); font: 13px/1.45 var(--font); }
+  #app { padding: 4px; display: grid; gap: 12px; }
+  .muted { color: var(--muted); }
+  .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); overflow: hidden; }
+  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .title { font-weight: 600; flex: 1; min-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kind { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .badge.ok { color: var(--ok); background: var(--okbg); }
+  .badge.warn { color: var(--warn); background: var(--warnbg); }
+  .badge.err { color: var(--err); background: var(--errbg); }
+  .body { padding: 10px 12px; display: grid; gap: 8px; }
+  .alert { border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  .alert.warn { color: var(--warn); background: var(--warnbg); }
+  .alert.err { color: var(--err); background: var(--errbg); }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; font-size: 12px; color: var(--fg); background: var(--bg2); border: 1px solid var(--border);
+    border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; background: var(--bg2); position: sticky; top: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .scroll { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+  pre { margin: 0; padding: 8px; background: var(--bg2); border-radius: 8px; overflow: auto; max-height: 300px;
+    font: 12px/1.5 var(--mono); white-space: pre-wrap; }
+  svg text { fill: var(--muted); font: 11px var(--font); }
+  svg .grid { stroke: var(--border); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px;
+    margin-right: 5px; background: var(--c); }
+  .doc { max-height: 480px; overflow: auto; }
+  .doc h1, .doc h2, .doc h3 { margin: 10px 0 4px; line-height: 1.3; }
+  .doc h1 { font-size: 17px; } .doc h2 { font-size: 15px; } .doc h3 { font-size: 14px; }
+  .doc p { margin: 4px 0; } .doc ul, .doc ol { margin: 4px 0; padding-left: 20px; }
+  .doc a { color: var(--accent); }
+  .doc code { font-family: var(--mono); font-size: 12px; background: var(--bg2); padding: 1px 4px; border-radius: 4px; }
+  .doc pre code { background: none; padding: 0; }
+  .diagram { display: flex; justify-content: center; overflow: auto; }
+  .diagram svg { max-width: 100%; height: auto; }
+  iframe.page { width: 100%; height: 420px; border: 1px dashed var(--border); border-radius: 8px; background: #fff; }
+  .note { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app"><p class="muted">Waiting for the agent's answer…</p></div>
+<script>
+(() => {
+  "use strict";
+  const CONFIG = __AGENTFORGE_CONFIG__;
+  const META_KEY = "io.agentforge/artifacts";
+  const PROTOCOL_VERSION = "2026-01-26";
+  const PALETTE = ["#6366f1", "#14b8a6", "#f59e0b", "#ef4444", "#8b5cf6", "#22c55e", "#ec4899", "#0ea5e9", "#a3a3a3", "#f97316"];
+  const SVG = "http://www.w3.org/2000/svg";
+  const app = document.getElementById("app");
+  let locale;
+
+  // ── JSON-RPC over postMessage with the host (MCP Apps) ──
+  let nextId = 1;
+  const pending = new Map();
+  const send = (msg) => window.parent.postMessage(msg, "*");
+  const request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    pending.set(id, { resolve, reject });
+    send({ jsonrpc: "2.0", id, method, params: params || {} });
+  });
+  const notify = (method, params) => send({ jsonrpc: "2.0", method, params: params || {} });
+
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return; // only the host
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+    if (msg.id !== undefined && msg.method === undefined) {
+      const p = pending.get(msg.id);
+      if (p) { pending.delete(msg.id); msg.error ? p.reject(msg.error) : p.resolve(msg.result); }
+      return;
+    }
+    const params = msg.params || {};
+    switch (msg.method) {
+      case "ui/notifications/tool-input":
+        if (!app.dataset.done) setStatus("The agent is working on it…");
+        break;
+      case "ui/notifications/tool-result": render(params); break;
+      case "ui/notifications/tool-cancelled": setStatus("Cancelled."); break;
+      case "ui/notifications/host-context-changed": applyContext(params); break;
+      case "ui/resource-teardown": case "ping":
+        send({ jsonrpc: "2.0", id: msg.id, result: {} }); break;
+      default:
+        if (msg.id !== undefined) send({ jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found" } });
+    }
+  });
+
+  function applyContext(ctx) {
+    if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+    const vars = ctx.styles && ctx.styles.variables;
+    if (vars) for (const [k, v] of Object.entries(vars)) {
+      if (/^--[a-z0-9-]+$/.test(k) && typeof v === "string") document.documentElement.style.setProperty(k, v);
+    }
+    if (ctx.locale) locale = ctx.locale;
+  }
+
+  let lastSize = "";
+  function reportSize() {
+    // The body's own height, not the document's: documentElement.scrollHeight
+    // never drops below the frame's current height, so the frame could only grow.
+    const r = document.body.getBoundingClientRect();
+    const size = { width: Math.ceil(r.width), height: Math.ceil(r.height) };
+    const key = size.width + "x" + size.height;
+    if (key !== lastSize) { lastSize = key; notify("ui/notifications/size-changed", size); }
+  }
+  new ResizeObserver(reportSize).observe(document.body);
+
+  const openLink = (url) => request("ui/open-link", { url }).catch(() => {});
+
+  // ── DOM helpers: text only goes in through textContent ──
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") node.className = v;
+      else if (k === "style") node.setAttribute("style", v);
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    for (const c of children) if (c != null) node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+    return node;
+  }
+  function svg(tag, attrs, text) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, String(v));
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+  const fmt = (v, unit) => {
+    const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(v);
+    return unit === "%" ? n + "%" : n;
+  };
+  function setStatus(text) { app.replaceChildren(el("p", { class: "muted" }, text)); }
+
+  // ── charts (SVG): value axis from 0, straight segments, one tick per label ──
+  function niceTicks(lo, hi, count) {
+    if (lo === hi) { hi = lo + 1; }
+    const raw = (hi - lo) / count;
+    const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || raw;
+    // From the step at or below lo to the step at or above hi, so every value fits.
+    const ticks = [];
+    const first = Math.floor(lo / step + 1e-9) * step, last = Math.ceil(hi / step - 1e-9) * step;
+    for (let t = first; t <= last + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
+    return ticks;
+  }
+  function chart(spec) {
+    if (spec.kind === "donut") return donut(spec);
+    const W = 600, H = 280, M = { l: 56, r: 12, t: 12, b: spec.x_label ? 50 : 34 };
+    const iw = W - M.l - M.r, ih = H - M.t - M.b;
+    const n = spec.labels.length, series = spec.series;
+    const stacked = spec.stacked && spec.kind !== "line";
+    let lo = 0, hi = 0;
+    for (let i = 0; i < n; i++) {
+      if (stacked) {
+        let pos = 0, neg = 0;
+        for (const s of series) { const v = s.values[i] || 0; v >= 0 ? (pos += v) : (neg += v); }
+        hi = Math.max(hi, pos); lo = Math.min(lo, neg);
+      } else for (const s of series) { hi = Math.max(hi, s.values[i]); lo = Math.min(lo, s.values[i]); }
+    }
+    const ticks = niceTicks(lo, hi, 5);
+    const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+    const y = (v) => M.t + ih - ((v - y0) / (y1 - y0)) * ih;
+    const band = iw / n, cx = (i) => M.l + band * i + band / 2;
+    const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", role: "img" });
+    root.append(svg("title", {}, spec.y_label || spec.unit || "chart"));
+    for (const t of ticks) {
+      root.append(svg("line", { class: "grid", x1: M.l, x2: W - M.r, y1: y(t), y2: y(t) }));
+      root.append(svg("text", { x: M.l - 6, y: y(t) + 4, "text-anchor": "end" }, fmt(t, spec.unit)));
+    }
+    const every = Math.max(1, Math.ceil(n / 12));
+    spec.labels.forEach((label, i) => {
+      if (i % every) return;
+      root.append(svg("text", { x: cx(i), y: H - M.b + 16, "text-anchor": "middle" }, label.length > 16 ? label.slice(0, 15) + "…" : label));
+    });
+    if (spec.x_label) root.append(svg("text", { x: M.l + iw / 2, y: H - 6, "text-anchor": "middle" }, spec.x_label));
+    const yTitle = [spec.y_label, spec.unit && spec.unit !== "%" && !(spec.y_label || "").includes(spec.unit) ? `(${spec.unit})` : ""].filter(Boolean).join(" ");
+    if (yTitle) root.append(svg("text", { x: 12, y: M.t + ih / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${M.t + ih / 2})` }, yTitle));
+
+    if (spec.kind === "bar") {
+      const gw = band * 0.75, bw = stacked ? gw : gw / series.length;
+      for (let i = 0; i < n; i++) {
+        let pos = 0, neg = 0;
+        series.forEach((s, j) => {
+          const v = s.values[i] || 0;
+          let top, bottom;
+          if (stacked) { bottom = v >= 0 ? pos : neg; top = bottom + v; v >= 0 ? (pos = top) : (neg = top); }
+          else { bottom = 0; top = v; }
+          const x = M.l + band * i + (band - gw) / 2 + (stacked ? 0 : bw * j);
+          const r = svg("rect", { x, y: Math.min(y(top), y(bottom)), width: Math.max(1, bw - 2), height: Math.abs(y(top) - y(bottom)), rx: 2, fill: PALETTE[j % PALETTE.length] });
+          r.append(svg("title", {}, `${spec.labels[i]} — ${s.name}: ${fmt(v, spec.unit)}`));
+          root.append(r);
+        });
+      }
+    } else {
+      const base = series.map(() => []);
+      const acc = new Array(n).fill(0);
+      series.forEach((s, j) => {
+        const pts = s.values.map((v, i) => {
+          const b = stacked ? acc[i] : 0; const t = b + v; if (stacked) acc[i] = t;
+          base[j][i] = b; return [cx(i), y(t), v, i];
+        });
+        const color = PALETTE[j % PALETTE.length];
+        if (spec.kind === "area") {
+          const bottom = pts.map((p, i) => `${p[0]},${y(base[j][i])}`).reverse().join(" ");
+          root.append(svg("polygon", { points: pts.map((p) => `${p[0]},${p[1]}`).join(" ") + " " + bottom, fill: color, "fill-opacity": 0.18 }));
+        }
+        root.append(svg("polyline", { points: pts.map((p) => `${p[0]},${p[1]}`).join(" "), fill: "none", stroke: color, "stroke-width": 2 }));
+        for (const [px, py, v, i] of pts) {
+          const c = svg("circle", { cx: px, cy: py, r: 3, fill: color });
+          c.append(svg("title", {}, `${spec.labels[i]} — ${s.name}: ${fmt(v, spec.unit)}`));
+          root.append(c);
+        }
+      });
+    }
+    const wrap = el("div", {}, root);
+    if (series.length > 1) wrap.append(legend(series.map((s) => s.name)));
+    return wrap;
+  }
+  function donut(spec) {
+    const values = spec.series[0].values, total = values.reduce((a, b) => a + Math.max(0, b), 0) || 1;
+    const S = 220, R = 100, r = 62, c = S / 2;
+    const root = svg("svg", { viewBox: `0 0 ${S} ${S}`, width: 220, role: "img" });
+    let a0 = -Math.PI / 2;
+    values.forEach((v, i) => {
+      const frac = Math.max(0, v) / total;
+      if (frac <= 0) return;
+      const a1 = a0 + frac * 2 * Math.PI - (frac >= 1 ? 1e-6 : 0);
+      const large = a1 - a0 > Math.PI ? 1 : 0;
+      const p = (rad, ang) => `${c + rad * Math.cos(ang)},${c + rad * Math.sin(ang)}`;
+      const d = `M${p(R, a0)} A${R},${R} 0 ${large} 1 ${p(R, a1)} L${p(r, a1)} A${r},${r} 0 ${large} 0 ${p(r, a0)} Z`;
+      const path = svg("path", { d, fill: PALETTE[i % PALETTE.length] });
+      path.append(svg("title", {}, `${spec.labels[i]}: ${fmt(v, spec.unit)}`));
+      root.append(path);
+      a0 = a1;
+    });
+    return el("div", { style: "display:grid;justify-items:center;gap:8px" }, root,
+      legend(spec.labels.map((l, i) => `${l} — ${fmt(values[i], spec.unit)}`)));
+  }
+  function legend(names) {
+    const box = el("div", { class: "legend" });
+    names.forEach((name, i) => box.append(el("span", { style: `--c:${PALETTE[i % PALETTE.length]}` }, name)));
+    return box;
+  }
+
+  // "Revenue (USD)" — unless the label already names the unit.
+  const withUnit = (label, unit) => (unit && !label.includes(unit) ? `${label} (${unit})` : label);
+  function table(columns, rows) {
+    const numeric = (t) => t === "number" || t === "percent" || t === "currency";
+    const head = el("tr", {}, ...columns.map((c) => el("th", { class: numeric(c.type) ? "num" : "" }, withUnit(c.label, c.unit))));
+    const body = rows.map((r) => el("tr", {}, ...r.map((cell, i) => el("td", { class: numeric((columns[i] || {}).type) ? "num" : "" }, cell))));
+    return el("div", { class: "scroll" }, el("table", {}, el("thead", {}, head), el("tbody", {}, ...body)));
+  }
+  const chartTable = (spec) => table(
+    [{ label: spec.x_label || "Label", type: "text" }, ...spec.series.map((s) => ({ label: s.name, type: "number", unit: spec.unit }))],
+    spec.labels.map((l, i) => [l, ...spec.series.map((s) => String(s.values[i]))]));
+
+  // ── Mermaid, loaded once from the app's own /vendor/ (declared in the resource CSP) ──
+  let mermaidLoad;
+  function loadMermaid() {
+    if (!mermaidLoad) mermaidLoad = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = CONFIG.mermaidUrl;
+      s.onload = () => (window.mermaid ? resolve(window.mermaid) : reject(new Error("unavailable")));
+      s.onerror = () => reject(new Error("blocked"));
+      document.head.append(s);
+    });
+    return mermaidLoad;
+  }
+  let diagramCount = 0;
+  function diagram(code) {
+    const box = el("div", { class: "diagram" }, el("span", { class: "muted" }, "Rendering diagram…"));
+    loadMermaid().then((mermaid) => {
+      mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: document.documentElement.dataset.theme === "dark" ? "dark" : "default" });
+      return mermaid.render("af-diagram-" + ++diagramCount, code);
+    }).then(({ svg: out }) => {
+      box.innerHTML = out; // Mermaid output, sanitized by Mermaid (securityLevel strict)
+    }).catch(() => {
+      box.replaceChildren(el("div", { style: "width:100%" },
+        el("p", { class: "note" }, "This app can't draw the diagram here — showing its source."), el("pre", {}, code)));
+    });
+    return box;
+  }
+
+  // An HTML artifact runs only on request, in a nested sandbox with no network.
+  const PAGE_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+  function page(html) {
+    const holder = el("div", {}, el("p", { class: "note" }, `Interactive page (${Math.ceil(html.length / 1024)} KB) · runs isolated, without network access`));
+    const run = el("button", { onclick: () => {
+      const frame = el("iframe", { class: "page", sandbox: "allow-scripts", referrerpolicy: "no-referrer", title: "Agent-made page" });
+      frame.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}">` + html.replace(/^\s*<!doctype[^>]*>/i, "");
+      let loads = 0;
+      frame.addEventListener("load", () => { if (++loads > 1) frame.replaceWith(el("p", { class: "alert warn" }, "This page tried to navigate away and was stopped.")); });
+      holder.replaceChildren(frame, el("div", { class: "actions" }, el("button", { onclick: () => holder.replaceWith(page(html)) }, "Stop")));
+    } }, "Run preview");
+    holder.append(el("div", { class: "actions" }, run));
+    return holder;
+  }
+
+  function checkBadge(check) {
+    if (!check || check.status === "no_numbers") return null;
+    if (check.status === "verified") return el("span", { class: "badge ok", title: "Every number was found in the conversation's sources." }, `${check.checked}/${check.checked} values found in sources`);
+    const missing = check.checked - check.grounded;
+    return el("span", { class: `badge ${check.status === "unverified" ? "err" : "warn"}` }, `${missing} of ${check.checked} values not found in sources`);
+  }
+
+  function card(a, runUrl) {
+    const toggle = (label, make) => {
+      let shown = null;
+      const btn = el("button", { onclick: () => {
+        if (shown) { shown.remove(); shown = null; btn.textContent = label; }
+        else { shown = make(); btn.closest(".body").insertBefore(shown, btn.parentElement); btn.textContent = "Hide"; }
+      } }, label);
+      return btn;
+    };
+    const body = el("div", { class: "body" });
+    const check = a.data_check;
+    if (check && (check.status === "partial" || check.status === "unverified")) {
+      body.append(el("div", { class: `alert ${check.status === "unverified" ? "err" : "warn"}` },
+        (check.status === "unverified" ? "None of these values were found in the sources. " : "Some values were not found in the sources. ")
+        + "Check before relying on: " + (check.missing || []).join(", ")));
+    }
+    for (const w of a.warnings || []) body.append(el("div", { class: "alert warn" }, w));
+    const actions = el("div", { class: "actions" });
+    const s = a.spec || {};
+    if (a.type === "chart") { body.append(chart(s)); actions.append(toggle("View data", () => chartTable(s))); }
+    else if (a.type === "table") body.append(table(s.columns || [], s.rows || []));
+    else if (a.type === "document") { const d = el("div", { class: "doc" }); d.innerHTML = s.html || ""; body.append(d); } // server-rendered, raw HTML escaped
+    else if (a.type === "diagram") { body.append(diagram(s.code || "")); actions.append(toggle("View source", () => el("pre", {}, s.code || ""))); }
+    else if (a.type === "html") body.append(page(s.html || ""));
+    if (a.sources && a.sources.length) body.append(el("p", { class: "note" }, "Sources: " + a.sources.join(", ")));
+    if (runUrl) actions.append(el("button", { onclick: () => openLink(runUrl) }, "Open in AgentForge"));
+    body.append(actions);
+    const kinds = { chart: "Chart", table: "Table", diagram: "Diagram", document: "Document", html: "Page" };
+    const head = el("div", { class: "head" }, el("span", { class: "kind" }, kinds[a.type] || a.type), el("span", { class: "title", title: a.title }, a.title));
+    if (a.version > 1) head.append(el("span", { class: "note" }, "v" + a.version));
+    const badge = checkBadge(check); if (badge) head.append(badge);
+    return el("div", { class: "card" }, head, body);
+  }
+
+  // Links inside documents open through the host.
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    if (a) { e.preventDefault(); if (/^https?:/i.test(a.href)) openLink(a.href); }
+  });
+
+  function render(result) {
+    app.dataset.done = "1";
+    const meta = result._meta || {};
+    const sc = result.structuredContent || {};
+    const artifacts = Array.isArray(meta[META_KEY]) ? meta[META_KEY] : [];
+    if (result.isError && !artifacts.length) {
+      const text = (result.content || []).map((c) => c.text || "").join(" ");
+      return app.replaceChildren(el("div", { class: "alert err" }, text || "The agent run failed."));
+    }
+    if (sc.status === "running" || sc.status === "waiting_approval") return setStatus("The agent is still working — its visuals appear when the result is ready.");
+    if (!artifacts.length) {
+      // Text-only answer: stay out of the way.
+      app.replaceChildren();
+      return reportSize();
+    }
+    app.replaceChildren(...artifacts.map((a) => {
+      try { return card(a, sc.run_url); }
+      catch (err) { return el("div", { class: "alert err" }, `Couldn't show "${a.title}".`); }
+    }));
+  }
+
+  request("ui/initialize", {
+    appInfo: { name: "agentforge-artifacts", version: "1.0.0" },
+    appCapabilities: { availableDisplayModes: ["inline"] },
+    protocolVersion: PROTOCOL_VERSION,
+  }).then((res) => {
+    applyContext((res && res.hostContext) || {});
+    notify("ui/notifications/initialized");
+    reportSize();
+  }).catch(() => setStatus("This app couldn't connect to the chat."));
+})();
+</script>
+</body>
+</html>

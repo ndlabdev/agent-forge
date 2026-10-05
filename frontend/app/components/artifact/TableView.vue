@@ -21,7 +21,7 @@ const numeric = (t: string) => t === 'number' || t === 'percent' || t === 'curre
             :class="numeric(c.type) ? 'text-right' : 'text-left'"
           >
             {{ c.label }}<span
-              v-if="c.unit"
+              v-if="c.unit && !c.label.includes(c.unit)"
               class="font-normal"
             > ({{ c.unit }})</span>
           </th>

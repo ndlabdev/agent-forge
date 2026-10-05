@@ -172,3 +172,28 @@ streaming; Caddy `read_timeout` 600 s đủ cho run thường, Deep Research nê
 - SDK: `@modelcontextprotocol/sdk` 1.32.0 (npm), `mcp` / `mcp-types` 2.3.0 (PyPI), `a2a-sdk` 1.2.1 (PyPI)
 - A2A: [specification.md](https://github.com/a2aproject/A2A/blob/main/docs/specification.md) ·
   [a2a.proto](https://github.com/a2aproject/A2A/blob/main/specification/a2a.proto)
+
+## MCP Apps — artifacts in the client's conversation (2026-10-05)
+
+Implements the **MCP Apps** extension (SEP-1865, `io.modelcontextprotocol/ui`, UI protocol `2026-01-26`) so that
+charts, tables, diagrams, documents and HTML pages from [Artifacts](artifacts.md) show up directly in Claude,
+ChatGPT, VS Code…
+
+| Part | How |
+|---|---|
+| UI resource | `ui://agentforge/artifacts`, `text/html;profile=mcp-app` — a self-contained page (`app/interop/mcp_app.html`); `resources/list` / `resources/read`; the `resources` capability |
+| Tool → UI | `_meta.ui.resourceUri` (+ the older `ui/resourceUri` key) only on tools of agents that have `create_artifact` / `update_artifact` (and on `get_run_result`) — text-only agents don't get an empty frame |
+| Result | `content` (text): the answer + an artifact summary with data checks — what the model reads and the fallback for hosts without MCP Apps · `structuredContent.artifacts`: summary (id, type, title, version, data_check) · `_meta["io.agentforge/artifacts"]`: full content, **for the view only** (chart data / HTML don't go into the model's context) |
+| View | JSON-RPC over `postMessage`: `ui/initialize` → `ui/notifications/initialized`; receives `tool-input` / `tool-result` / `host-context-changed` (theme, host CSS variables, locale); sends `size-changed`, `ui/open-link` (to the run page). Charts drawn as SVG (value axis from 0, ticks covering the largest value), tables, documents (Markdown → HTML on the server: raw HTML escaped, no images, links validated), Mermaid diagrams, HTML pages (only on *Run preview*, nested `sandbox="allow-scripts"` with a no-network CSP, navigation guard) |
+| Security | The view only accepts messages from `window.parent`; strings go in via `textContent`; the only external resource is the self-hosted Mermaid bundle, declared in `_meta.ui.csp.resourceDomains` (FRONTEND_URL) — hosts block everything else |
+
+**Testing (real):** the official MCP SDK client (`@modelcontextprotocol/sdk`) calls the server (discovery + one real agent run
+making 4 artifacts); a test host built on the official **`AppBridge`** (`@modelcontextprotocol/ext-apps` 2.0.3) on a
+different origin, with the view served under the CSP that hosts build from `_meta.ui.csp` → the handshake works;
+4 cards, data-check badges, Mermaid loads under the host CSP, the nested HTML computes correctly, `open-link`,
+light / dark theme, text-only answer (the frame collapses), failed run; 0 console errors. Bugs found: the frame height
+only grew (measured `documentElement.scrollHeight`); the top tick sat below the largest value (bar overflowed);
+units repeated in table headers (also fixed in the app).
+
+**Not done yet:** artifacts over A2A (could be `DataPart`); the app calling tools back (`tools/call` from the
+view); fullscreen / pip display modes.

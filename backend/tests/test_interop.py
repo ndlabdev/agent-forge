@@ -177,7 +177,8 @@ class TestMcpLegacy:
                                                  "clientInfo": {"name": "x", "version": "1"}}))
         res = r.json()["result"]
         assert r.status_code == 200 and res["protocolVersion"] == "2025-06-18"
-        assert res["capabilities"] == {"tools": {"listChanged": False}} and res["serverInfo"]["name"] == "agentforge"
+        assert res["capabilities"] == {"tools": {"listChanged": False}, "resources": {"listChanged": False}}
+        assert res["serverInfo"]["name"] == "agentforge"
         assert "mcp-session-id" not in r.headers and "resultType" not in res
         r = await c.post("/api/v1/mcp", headers=legacy_headers(k, version=None),
                          json=rpc("initialize", {"protocolVersion": "1999-01-01", "capabilities": {}}))
@@ -257,7 +258,7 @@ class TestMcpLegacy:
         r = await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("tools/call", {
             "name": "ho_tro_acme", "arguments": {"task": "x", "extra": 1}}))
         assert r.json()["error"]["code"] == -32602
-        r = await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("resources/list"))
+        r = await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("prompts/list"))
         assert r.json()["error"]["code"] == -32601 and r.status_code == 200
         r = await c.post("/api/v1/mcp", headers=legacy_headers(k), content=b"{not json")
         assert r.status_code == 400 and r.json()["error"]["code"] == -32700
@@ -571,3 +572,94 @@ def test_a_key_may_hold_every_scope():
     from app.schemas.platform_key import VALID_SCOPES, PlatformKeyCreate
     key = PlatformKeyCreate(name="k", scopes=sorted(VALID_SCOPES), agent_ids=["a1"])
     assert len(key.scopes) == len(VALID_SCOPES) == 15 and key.agent_ids == ["a1"]
+
+
+# ── MCP Apps: artifacts in the client's conversation ─────────
+
+
+async def _enable_artifacts(world):
+    from app.models.agent import Agent
+    async with Session() as db:
+        agent = await db.get(Agent, world.support.id)
+        agent.tools = ["web_search", "create_artifact", "update_artifact"]
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_mcp_apps_tool_links_ui_only_for_artifact_agents(world):
+    from app.interop import mcp_app
+    c, k = world.client, world.keys["full"]
+    r = await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("resources/list"))
+    assert r.json()["result"]["resources"] == []  # no agent can make artifacts yet
+    await _enable_artifacts(world)
+    tools = (await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("tools/list"))).json()["result"]["tools"]
+    by_title = {t["title"]: t for t in tools}
+    assert by_title["Hỗ trợ Acme"]["_meta"] == {"ui": {"resourceUri": mcp_app.URI}, "ui/resourceUri": mcp_app.URI}
+    assert "_meta" not in by_title["Researcher"]
+    assert by_title["Get an agent run's result"]["_meta"]["ui"]["resourceUri"] == mcp_app.URI
+    assert "artifacts" in by_title["Hỗ trợ Acme"]["outputSchema"]["properties"]
+
+    init = (await c.post("/api/v1/mcp", headers=legacy_headers(k, version=None),
+                         json=rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                                 "clientInfo": {"name": "t", "version": "1"}}))).json()["result"]
+    assert init["capabilities"]["resources"] == {"listChanged": False}
+    res = (await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("resources/list"))).json()["result"]["resources"]
+    assert [x["uri"] for x in res] == [mcp_app.URI] and res[0]["mimeType"] == "text/html;profile=mcp-app"
+    read = (await c.post("/api/v1/mcp", headers=legacy_headers(k),
+                         json=rpc("resources/read", {"uri": mcp_app.URI}))).json()["result"]["contents"][0]
+    assert read["mimeType"] == "text/html;profile=mcp-app" and "ui/initialize" in read["text"]
+    assert "__AGENTFORGE_CONFIG__" not in read["text"] and "/vendor/mermaid/mermaid.min.js" in read["text"]
+    assert read["_meta"]["ui"]["csp"]["resourceDomains"] == ["http://localhost:3000"]
+    bad = (await c.post("/api/v1/mcp", headers=legacy_headers(k),
+                        json=rpc("resources/read", {"uri": "ui://other"}))).json()
+    assert bad["error"]["code"] == -32002
+    # Modern era: Mcp-Name must carry the uri.
+    body, headers = modern("resources/read", {"uri": mcp_app.URI}, name=mcp_app.URI, key=k)
+    assert (await c.post("/api/v1/mcp", headers=headers, json=body)).json()["result"]["contents"][0]["uri"] == mcp_app.URI
+
+
+@pytest.mark.asyncio
+async def test_mcp_apps_result_carries_artifacts(world, monkeypatch):
+    from app.interop import common, mcp_app
+    from app.models.artifact import Artifact
+    await _enable_artifacts(world)
+    inner = common.wait_for_run
+
+    async def wait_and_make_artifacts(run_id, timeout, on_event=None):
+        done = await inner(run_id, timeout, on_event)
+        async with Session() as db:
+            root = str(uuid.uuid4())
+            chart = {"kind": "bar", "labels": ["Q1", "Q2"], "series": [{"name": "Rev", "values": [1, 2]}],
+                     "unit": "USD", "x_label": "", "y_label": "", "stacked": False}
+            db.add_all([
+                Artifact(id=root, root_id=root, version=1, run_id=run_id, user_id=world.user.id, agent_id=world.support.id,
+                         type="chart", title="Revenue", spec=chart, data_check={"status": "verified", "checked": 2, "grounded": 2, "missing": []}),
+                Artifact(id=str(uuid.uuid4()), root_id=root, version=2, run_id=run_id, user_id=world.user.id,
+                         agent_id=world.support.id, type="chart", title="Revenue", spec={**chart, "kind": "line"},
+                         data_check={"status": "partial", "checked": 2, "grounded": 1, "missing": ["2"]}),
+                Artifact(id=str(uuid.uuid4()), root_id=str(uuid.uuid4()), version=1, run_id=run_id, user_id=world.user.id,
+                         agent_id=world.support.id, type="document", title="Notes",
+                         spec={"markdown": "# Hi\n<script>alert(1)</script>\n![x](https://evil.test/p.png)\n[l](javascript:alert(1))"}),
+            ])
+            await db.commit()
+        return done
+    monkeypatch.setattr(common, "wait_for_run", wait_and_make_artifacts)
+
+    c, k = world.client, world.keys["full"]
+    tools = (await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("tools/list"))).json()["result"]["tools"]
+    name = next(t["name"] for t in tools if t["title"] == "Hỗ trợ Acme")
+    out = (await c.post("/api/v1/mcp", headers=legacy_headers(k),
+                        json=rpc("tools/call", {"name": name, "arguments": {"task": "chart it"}}))).json()["result"]
+    full = out["_meta"][mcp_app.META_KEY]
+    assert [(a["type"], a["version"]) for a in full] == [("chart", 2), ("document", 1)]  # newest version per artifact
+    assert full[0]["spec"]["kind"] == "line"
+    doc = full[1]["spec"]["html"]
+    # Raw HTML escaped, no image elements (a remote image would be a beacon), no javascript: links.
+    assert "<script" not in doc and "&lt;script&gt;" in doc
+    assert "<img" not in doc and 'href="javascript' not in doc
+    summary = out["structuredContent"]["artifacts"]
+    assert summary[0] == {"id": full[0]["id"], "type": "chart", "title": "Revenue", "version": 2,
+                          "data_check": {"status": "partial", "checked": 2, "grounded": 1, "missing": ["2"]}}
+    assert "spec" not in summary[0]  # chart data / HTML stay out of the model's context
+    text = out["content"][0]["text"]
+    assert "chart 'Revenue' — data check: 1 of 2 values NOT found" in text and "/runs/" in text
