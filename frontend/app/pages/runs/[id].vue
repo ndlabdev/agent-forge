@@ -10,6 +10,11 @@ const runId = route.params.id as string
 const { data: runData, isLoading, refetch } = useRunQuery(runId)
 const run = computed(() => runData.value?.data)
 const status = computed(() => run.value?.status)
+// Browser Agent actions recorded in the run's steps.
+const browserSteps = computed(() => (run.value?.steps ?? [])
+  .flatMap(s => s.tool_calls ?? [])
+  .map(tc => tc.browser)
+  .filter((b): b is NonNullable<typeof b> => !!b))
 const isActiveRun = computed(() =>
   status.value === 'pending' || status.value === 'running' || status.value === 'waiting_approval'
 )
@@ -217,6 +222,12 @@ const exportItems = computed(() => [
         <RunStepsCard
           v-if="!isLive && run.steps && run.steps.length > 0"
           :steps="run.steps"
+        />
+
+        <RunBrowserTimeline
+          v-if="!isLive && browserSteps.length"
+          :run-id="runId"
+          :steps="browserSteps"
         />
 
         <RunDelegationTree

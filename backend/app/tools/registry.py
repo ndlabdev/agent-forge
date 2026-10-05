@@ -4,6 +4,7 @@ import time
 
 from app.tools.artifacts import CreateArtifactTool, UpdateArtifactTool
 from app.tools.base import Tool
+from app.tools.browser import BrowserTool
 from app.tools.calculator import CalculatorTool
 from app.tools.code_execute import CodeExecuteTool
 from app.tools.database_query import DatabaseQueryTool
@@ -47,6 +48,7 @@ _FACTORIES: dict[str, type[Tool]] = {
     "deep_research": DeepResearchTool,
     "create_artifact": CreateArtifactTool,
     "update_artifact": UpdateArtifactTool,
+    "browser": BrowserTool,
 }
 
 ALL_TOOL_NAMES: list[str] = list(_FACTORIES.keys())

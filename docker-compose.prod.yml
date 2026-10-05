@@ -202,6 +202,9 @@ services:
         condition: service_healthy
       redis-broker:
         condition: service_healthy
+    networks:
+      - default
+      - browser_net
 
   beat:
     build: ./backend
@@ -288,6 +291,32 @@ services:
         max-size: "5m"
         max-file: "5"
 
+  # Browser Agent: Chromium on an internal network; egress-proxy is its only way out.
+  browser:
+    build: ./infra/browser
+    environment:
+      BROWSER_WS_SECRET: ${BROWSER_WS_SECRET:-browser}
+    networks:
+      - browser_net
+    shm_size: "1gb"
+    init: true
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+
+  egress-proxy:
+    build: ./backend
+    command: python app/browser/egress_proxy.py  # stdlib only: no app config / secrets
+    environment:
+      AUTO_MIGRATE: "0"
+    networks:
+      - default
+      - browser_net
+    restart: unless-stopped
+
 volumes:
   caddy_data:
   caddy_config:
@@ -313,3 +342,7 @@ volumes:
 #     - jwt_secret_key
 #
 # And update app/config.py to read *_FILE env vars when set.
+
+networks:
+  browser_net:
+    internal: true

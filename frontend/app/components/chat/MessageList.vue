@@ -6,6 +6,7 @@ const props = defineProps<{
   messages: ChatMessage[]
   streamingText?: string
   streamingEvents?: RunEvent[]
+  streamingRunId?: string | null
   isStreaming?: boolean
 }>()
 
@@ -55,6 +56,7 @@ onMounted(() => scheduleScroll(false))
       v-if="isStreaming"
       :text="streamingText ?? ''"
       :events="streamingEvents ?? []"
+      :run-id="streamingRunId"
     />
   </div>
 </template>

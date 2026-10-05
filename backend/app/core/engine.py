@@ -343,6 +343,14 @@ async def _call_with_streaming(
     raise RuntimeError("unreachable")  # pragma: no cover
 
 
+def _shown_input(tool: Any, tool_input: dict, why: str | None = None) -> dict:
+    """A tool call as stored / shown to people: the tool may hide parts
+    (the browser hides text typed into password fields)."""
+    redact = getattr(tool, "redact_input", None)
+    shown = redact(tool_input) if redact else tool_input
+    return {"why": why, **shown} if why else shown
+
+
 def _artifact_evidence(
     system: str, messages: list[dict], steps: list[dict], registry: SourceRegistry,
 ) -> tuple[list[str], list[dict]]:
@@ -514,6 +522,10 @@ class AgentEngine:
                     registry=registry, emit=emit,
                 )
 
+        for tool in tools:
+            if hasattr(tool, "set_browser_context"):
+                tool.set_browser_context(tier=user_tier)
+
         # Artifact tools check every number they show against this run's
         # evidence — read at call time, so it includes the tool results so far.
         for tool in tools:
@@ -651,12 +663,24 @@ class AgentEngine:
 
                 tool = tool_map.get(tc.name)
                 run_it = False
+                # A tool may ask for approval of one particular call (the browser:
+                # buying, deleting, submitting a password…), whatever the agent's settings.
+                live_reason: str | None = None
+                if tool is not None and decision is None and not dry_run_tools and tc.name not in approval_tools:
+                    check = getattr(tool, "approval_reason", None)
+                    if check is not None:
+                        try:
+                            live_reason = await check(**tc.input)
+                        except Exception:
+                            live_reason = None
                 if tool is None:
                     result_content = f"Unknown tool: {tc.name}"
                     is_error = True
-                elif decision is not None or tc.name in approval_tools:
+                elif decision is not None or tc.name in approval_tools or live_reason:
                     # ── Human-in-the-Loop ──
-                    if decision is None and can_suspend:
+                    # A tool holding a live session (an open browser page) is
+                    # approved inline: suspending would lose the page.
+                    if decision is None and can_suspend and not getattr(tool, "live_session", False):
                         approval_id = str(uuid.uuid4())
                         try:
                             state = _snapshot(
@@ -679,7 +703,8 @@ class AgentEngine:
                     if decision is None:
                         decision = await self._wait_for_approval(
                             run=run, agent=agent, db=db,
-                            step=step_num, tool_name=tc.name, tool_input=tc.input,
+                            step=step_num, tool_name=tc.name,
+                            tool_input=_shown_input(tool, tc.input, live_reason),
                             timeout=min(approval_timeout, MAX_INLINE_APPROVAL_WAIT_SECONDS),
                             emit_fn=_emit,
                         )
@@ -687,6 +712,11 @@ class AgentEngine:
                         run_it = True
                     elif decision == ApprovalStatus.EXPIRED:
                         result_content = f"Tool '{tc.name}' was not run: the approval request expired."
+                        is_error = True
+                    elif live_reason:
+                        # Say what was refused, so the model doesn't ask again.
+                        result_content = (f"The user rejected this action ({live_reason}) It was not done. "
+                                          "Don't try it again — tell the user what you did and what's left for them.")
                         is_error = True
                     else:
                         result_content = f"Tool '{tc.name}' was rejected by user."
@@ -717,12 +747,15 @@ class AgentEngine:
                 tool_record: dict[str, Any] = {
                     "id": tc.id,
                     "name": tc.name,
-                    "input": _sanitize_tool_input(tc.input),
+                    "input": _sanitize_tool_input(_shown_input(tool, tc.input)),
                     "result": result_content,
                     "is_error": is_error,
                 }
                 if run.debug_mode:
                     tool_record["full_result"] = result_content
+                if run_it and result.metadata.get("browser"):
+                    tool_record["browser"] = result.metadata["browser"]
+                    await _emit("browser", result.metadata["browser"])
                 if run_it and result.metadata.get("image_generation"):
                     tool_record["image_generation"] = result.metadata["image_generation"]
                 # Knowledge searches keep their retrieval trace (query, scores,
@@ -1053,14 +1086,29 @@ class AgentEngine:
             from app.config import get_settings
             extra_timeout += get_settings().RESEARCH_MAX_SECONDS + 240
 
+        # A browser session: many slower steps, and inline approvals of risky actions.
+        if "browser" in tool_map and not dry_run_tools:
+            from app.config import get_settings
+            extra_timeout += get_settings().BROWSER_SESSION_SECONDS + 300
+
         # Clamp so the engine deadline stays under the Celery task time limit; a
         # too-long approval then fails cleanly here (caught → refund) instead of
         # the worker being killed and the task re-queued.
         extra_timeout = min(extra_timeout, MAX_EXTRA_TIMEOUT_SECONDS)
 
-        result_text, result_steps, tokens, cost = await asyncio.wait_for(
-            _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
-        )
+        try:
+            result_text, result_steps, tokens, cost = await asyncio.wait_for(
+                _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
+            )
+        finally:
+            # Release sessions tools keep open (the browser) — on success, failure or timeout.
+            for tool in tools:
+                closer = getattr(tool, "aclose", None)
+                if closer is not None:
+                    try:
+                        await closer()
+                    except Exception:
+                        logger.warning("tool_close_failed run=%s tool=%s", run.id, tool.name, exc_info=True)
         result_text = _ARTIFACT_NOTE.sub("", result_text or "")
         cited = registry.cited(result_text, last_citations)
         if len(registry):

@@ -3,10 +3,16 @@ import type { ApprovalRequest } from '~/types/approval'
 import { formatShortDate } from '~/utils/formatters'
 import { APPROVAL_STATUS_COLORS } from '~/utils/constants'
 
-defineProps<{
+const props = defineProps<{
   approval: ApprovalRequest
   loading: boolean
 }>()
+
+// A tool that asks for approval of one particular call (the browser) says why.
+const why = computed(() => {
+  const w = (props.approval.tool_input as Record<string, unknown> | null)?.why
+  return typeof w === 'string' ? w : null
+})
 
 defineEmits<{
   approve: []
@@ -42,6 +48,15 @@ defineEmits<{
         {{ approval.status }}
       </UBadge>
     </div>
+
+    <UAlert
+      v-if="why"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-mouse-pointer-click"
+      :title="why"
+      description="This may not be undoable. Approve only if you want the agent to do it."
+    />
 
     <!-- Tool input preview -->
     <div class="bg-muted/30 rounded-lg p-3">

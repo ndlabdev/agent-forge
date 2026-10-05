@@ -10,7 +10,7 @@
 | # | Tính năng | Độ khó | Thứ tự đề xuất | Trạng thái |
 |---|---|---|---|---|
 | 1 | Deep Research | 🟡 Vừa | 1 | ✅ Giai đoạn 1–3 — [plan chi tiết](features/deep-research.md) |
-| 2 | Browser Agent (computer use) | 🔴 Khó | 4 | Đề xuất |
+| 2 | Browser Agent (computer use) | 🔴 Khó | 4 | ✅ trình duyệt cô lập + egress proxy, duyệt thao tác rủi ro — [plan](features/browser-agent.md) · [test](features/browser-agent-test-cases.md) |
 | 3 | Agent tự tối ưu (Auto-Optimize) | 🟡 Vừa | 2 | ✅ Giai đoạn 0–3 — [plan chi tiết](features/auto-optimize.md) |
 | 4 | Agent thành MCP Server / A2A | 🟢 Dễ–vừa | 3 | ✅ MCP + A2A (OAuth chưa) — [plan](features/agent-interop.md) · [test](features/agent-interop-test-cases.md) |
 | 5 | Voice Agent realtime | 🔴 Khó | 5 | Đề xuất |

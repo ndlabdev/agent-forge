@@ -67,3 +67,10 @@ services:
       - NUXT_PUBLIC_API_BASE=http://localhost:8000/api/v1
     depends_on:
       - backend
+
+  egress-proxy:
+    # Dev: run the working tree; BROWSER_PROXY_LOG_LEVEL=DEBUG logs every tunnel.
+    volumes:
+      - ./backend:/app
+    environment:
+      BROWSER_PROXY_LOG_LEVEL: ${BROWSER_PROXY_LOG_LEVEL:-INFO}

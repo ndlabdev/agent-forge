@@ -19,6 +19,17 @@ export interface RetrievalTrace {
   }[]
 }
 
+/** One action of the Browser Agent (backend app/tools/browser.py). */
+export interface BrowserStep {
+  n: number
+  action: string
+  url: string
+  title: string
+  detail: string
+  /** Stored file name (`{id}_{filename}`) of the screenshot taken after the action. */
+  screenshot?: string
+}
+
 export interface ToolCall {
   id: string
   name: string
@@ -26,6 +37,7 @@ export interface ToolCall {
   result: string
   is_error: boolean
   retrieval?: RetrievalTrace
+  browser?: BrowserStep
 }
 
 export interface MemoryUsed {
@@ -213,7 +225,7 @@ export interface SandboxRemaining {
   resets_in: number
 }
 
-export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'artifact' | 'done'
+export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'artifact' | 'browser' | 'done'
 
 export interface RunEvent {
   event: RunEventType

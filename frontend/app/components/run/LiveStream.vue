@@ -104,6 +104,11 @@ watch([() => events.value.length, streamingText], async () => {
       ref="containerRef"
       class="max-h-60 sm:max-h-80 overflow-y-auto rounded-lg border border-default bg-elevated p-3 sm:p-4"
     >
+      <RunBrowserLive
+        :run-id="runId"
+        :events="events"
+        class="mb-3 max-w-2xl"
+      />
       <RunTimeline :events="events" />
 
       <!-- Streaming text output -->

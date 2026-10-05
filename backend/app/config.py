@@ -115,6 +115,15 @@ class Settings(BaseSettings):
     RAG_CONTEXTUAL_RETRIEVAL: bool = True
     RAG_CONTEXT_MAX_CHUNKS_PER_DOC: int = 200
     FRONTEND_URL: str = "http://localhost:3000"
+
+    # Browser Agent (docs/features/browser-agent.md): Playwright server on the
+    # internal browser network, reached only through the egress proxy.
+    BROWSER_WS_URL: str = "ws://browser:3000"
+    BROWSER_WS_SECRET: str = "browser"
+    BROWSER_PROXY_URL: str = "http://egress-proxy:8888"
+    BROWSER_MAX_ACTIONS: int = 40
+    BROWSER_SESSION_SECONDS: int = 600
+    BROWSER_TIERS: str = "pro,business"
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
 
     # Web Push (VAPID). All optional — feature stays disabled until configured.

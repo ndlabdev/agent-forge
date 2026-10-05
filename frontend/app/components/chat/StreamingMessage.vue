@@ -5,6 +5,7 @@ import type { RunEvent } from '~/types/run'
 const props = defineProps<{
   text: string
   events?: RunEvent[]
+  runId?: string | null
 }>()
 
 interface ToolActivity {
@@ -88,6 +89,13 @@ function toolIconClass(t: ToolActivity): string {
       />
     </div>
     <div class="max-w-[80%] space-y-1.5 flex-1">
+      <!-- Browser Agent: the page it's on right now -->
+      <RunBrowserLive
+        v-if="runId"
+        :run-id="runId"
+        :events="events ?? []"
+        class="max-w-xl"
+      />
       <!-- Tool activity timeline (only when there's any tool action or no text yet) -->
       <div
         v-if="toolActivities.length > 0"

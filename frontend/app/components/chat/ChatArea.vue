@@ -172,6 +172,7 @@ onBeforeUnmount(() => teardownWs())
       :messages="messages.filter(m => m.role !== 'assistant' || m.content || m.error)"
       :streaming-text="streamingText"
       :streaming-events="streamingEvents"
+      :streaming-run-id="activeRunId"
       :is-streaming="isStreaming"
     />
 
