@@ -153,15 +153,15 @@ export function useApi() {
 
   async function api<T>(url: string, options?: Parameters<typeof rawApi>[1]): Promise<T> {
     if (isAuthRoute(url)) {
-      return rawApi<T>(url, options)
+      return rawApi<T>(url, options) as Promise<T>
     }
 
     try {
       const token = await ensureToken()
-      return await rawApi<T>(url, {
+      return await (rawApi<T>(url, {
         ...options,
         headers: { ...options?.headers as Record<string, string>, ...getHeaders(token) }
-      })
+      })) as T
     } catch (err: unknown) {
       const status = (err && typeof err === 'object' && 'status' in err) ? (err as { status: number }).status : undefined
       if (status !== 401) throw err
@@ -169,10 +169,10 @@ export function useApi() {
       // Token was valid but still got 401 (revoked?) → try refresh once more
       try {
         const newToken = await refreshToken()
-        return await rawApi<T>(url, {
+        return await (rawApi<T>(url, {
           ...options,
           headers: { ...options?.headers as Record<string, string>, ...getHeaders(newToken) }
-        })
+        })) as T
       } catch {
         // forceLogout() is `: never` (always throws), but TS doesn't always
         // narrow across nested catch — guarantee Promise<T> with an explicit

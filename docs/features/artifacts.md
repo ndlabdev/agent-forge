@@ -54,7 +54,8 @@ nhắn người gọi MCP/A2A). Coi artifact là **không tin cậy**:
 
 ### 5.2 Sandbox (theo MCP Apps)
 
-- `<iframe sandbox="allow-scripts" srcdoc=…>` — **không** `allow-same-origin` → origin mờ (opaque): không đọc được
+- `<iframe sandbox="allow-scripts" src="/af-sandbox">` (loader có CSP riêng, nhận nội dung qua `postMessage` — không
+  dùng `srcdoc` vì `srcdoc` thừa kế CSP của trang app, xem [frontend-csp.md](frontend-csp.md)) — **không** `allow-same-origin` → origin mờ (opaque): không đọc được
   cookie / `localStorage` / DOM trang cha; request tới API AgentForge bị CORS chặn và không mang cookie. **Không**
   `allow-forms`, `allow-popups`, `allow-top-navigation`, `allow-modals`, `allow-downloads`.
 - **CSP chèn đầu tài liệu** (nhiều chính sách = giao nhau → nội dung chỉ thắt chặt thêm được):

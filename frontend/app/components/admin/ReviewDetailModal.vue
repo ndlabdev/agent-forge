@@ -45,8 +45,8 @@ const infoItems = computed(() => {
           size="xs"
         >
           <UIcon
-            name="i-heroicons-star-solid"
-            class="size-3"
+            name="i-lucide-star"
+            class="size-3 fill-current"
           />
           {{ review.rating }}/5
         </UBadge>

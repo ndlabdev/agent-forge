@@ -73,6 +73,18 @@ export default defineNuxtConfig({
     }
   },
 
+  // Icons ship with the app: bundled into the client and served by this server —
+  // never fetched from the public Iconify API (a third-party request on every
+  // page, and blocked by the CSP). The endpoint is outside /api/*, which the
+  // production proxy sends to the backend.
+  icon: {
+    provider: 'server',
+    localApiEndpoint: '/_nuxt_icon',
+    fallbackToApi: false,
+    serverBundle: { collections: ['lucide', 'simple-icons'] },
+    clientBundle: { scan: true, sizeLimitKb: 1024 }
+  },
+
   nuxtQuery: {
     autoImports: ['useQuery', 'useMutation', 'useQueryClient', 'useInfiniteQuery'],
     queryClientOptions: {
