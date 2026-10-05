@@ -16,7 +16,8 @@ Reply with ONLY JSON:
 {{"causes": [{{"title": "short name", "explanation": "what goes wrong and why, 1-3 sentences", \
 "cases": ["f1", ...], "hint": "the kind of prompt change that would fix it"}}],
  "suggestions": [{{"type": "tool" | "knowledge" | "model" | "other", "text": "one sentence"}}]}}
-At most {max_causes} causes, most impactful first. Write in the language of the system prompt."""
+At most {max_causes} causes, most impactful first. Write in the language of the system prompt, with its \
+characters written directly (no \\u escapes)."""
 
 PROPOSE = """You improve the system prompt of an AI agent by EDITING it. You get the CURRENT SYSTEM PROMPT, \
 the diagnosed ROOT CAUSES of its failures, and the failing cases.
@@ -43,7 +44,8 @@ it has not seen.
 Reply with ONLY JSON:
 {{"candidates": [{{"strategy": "minimal", "summary": "one sentence", "edits": [...]}},
                 {{"strategy": "thorough", "summary": "one sentence", "edits": [...]}}]}}
-Write summaries and new prompt text in the language of the system prompt."""
+Write summaries and new prompt text in the language of the system prompt, with its characters written \
+directly (no \\u escapes)."""
 
 # Judge criteria for cases built from rated runs (scored with eval_scoring's
 # judge system prompt: {"pass", "score", "reasoning"}).

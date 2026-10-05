@@ -732,3 +732,22 @@ async def test_no_prompt_cause_ends_ready_with_the_suggestions(faked, monkeypatc
     opt = await _start_and_run(user, agent)
     assert opt.status == "ready" and opt.candidates == [] and "see the suggestions" in opt.summary
     assert opt.diagnosis["suggestions"][0]["type"] == "knowledge"
+
+
+
+def test_parse_json_repairs_what_gemini_flash_lite_sends():
+    """Found live: 1 in 6 diagnoses came back with \\u escapes cut short and
+    mixed with the Vietnamese character ("Vi ph\\u1eaạm"), and both attempts
+    of the user's pass failed on it."""
+    from app.core.research.llm import parse_json
+    broken = '```json\n{"causes": [{"title": "Vi ph\\u1eaạm gi\\u1edbi h\\u1ea1n", "hint": "gi\\u1ea3i th\\u00ớch"}]}\n```'
+    assert parse_json(broken) == {"causes": [{"title": "Vi phạm giới hạn", "hint": "giải thớch"}]}
+    assert parse_json('{"a": "line one\nline two"}'.replace("\\n", "\n")) == {"a": "line one\nline two"}
+    assert parse_json('{"a": "\\u00e0 ok"}') == {"a": "à ok"}  # valid escapes untouched
+    assert parse_json("not json") is None
+
+
+def test_circuit_open_has_a_clear_message():
+    from app.core.circuit_breaker import CircuitOpenError
+    from app.core.providers.errors import sanitize_error
+    assert "temporarily unavailable or rate-limited" in sanitize_error(CircuitOpenError("google", 30))

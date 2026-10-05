@@ -75,6 +75,8 @@ def classify_llm_error(exc: Exception, *, is_byok: bool = False) -> str:
     quota = quota_exhausted(exc)
     if quota:
         return quota
+    if exc_type == "CircuitOpenError":  # our breaker after repeated provider failures / rate limits
+        return "AI provider is temporarily unavailable or rate-limited. Please try again in a minute."
 
     # ── Status-code based classification (works across all providers) ──
     if status_code:

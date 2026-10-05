@@ -130,6 +130,22 @@ class ResearchLLM:
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)```", re.S)
 
 
+# A \u escape cut short by the model, e.g. "Vi ph\u1eaạm" (Gemini Flash-Lite
+# sometimes mixes escapes with the raw Vietnamese character they stand for).
+_BROKEN_ESCAPE = re.compile(r"\\u[0-9a-fA-F]{0,3}(?![0-9a-fA-F])")
+
+
+def _loads(raw: str) -> Any:
+    try:
+        # strict=False: raw newlines / tabs inside strings are common in replies
+        return json.loads(raw, strict=False)
+    except (ValueError, TypeError):
+        repaired = _BROKEN_ESCAPE.sub("", raw)
+        if repaired == raw:
+            raise
+        return json.loads(repaired, strict=False)
+
+
 def parse_json(text: str) -> Any:
     raw = (text or "").strip()
     fenced = _FENCE.search(raw)
@@ -139,7 +155,7 @@ def parse_json(text: str) -> Any:
         start, end = raw.find(opener), raw.rfind(closer)
         if start != -1 and end > start:
             try:
-                return json.loads(raw[start:end + 1])
+                return _loads(raw[start:end + 1])
             except (ValueError, TypeError):
                 continue
     return None

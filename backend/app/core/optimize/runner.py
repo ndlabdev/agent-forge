@@ -267,6 +267,8 @@ async def _optimizer_json(ctx: Ctx, system: str, user: str, max_tokens: int) -> 
         data = parse_json(resp.text or "")
         if isinstance(data, dict):
             return data
+        logger.warning("optimize_unparseable opt=%s model=%s out_tokens=%s stop=%s text=%r", ctx.opt_id,
+                       ctx.optimizer_model, resp.output_tokens, getattr(resp, "stop_reason", None), (resp.text or "")[:500])
     return None
 
 
@@ -300,6 +302,8 @@ async def replay(ctx: Ctx, prompt: str, case: dict) -> dict:
             if quota:
                 raise QuotaExhaustedError(quota) from exc
             # Not charged: a failed run is refunded everywhere else too.
+            logger.warning("optimize_replay_failed opt=%s case=%s err=%s", ctx.opt_id, case.get("id"),
+                           type(exc).__name__, exc_info=True)
             return {"error": sanitize_error(exc, is_byok=bool(ctx.agent_key))[:300]}
         finally:
             await db.rollback()
@@ -396,7 +400,8 @@ async def diagnose(ctx: Ctx, prompt: str, failures: list[tuple[dict, dict]], pas
     )
     data = await _optimizer_json(ctx, prompts.DIAGNOSE.format(max_causes=_MAX_CAUSES), user, 1_800)
     if not data:
-        raise OptimizeError("The optimizer model returned no usable diagnosis. Try again or set a stronger OPTIMIZER_MODEL.")
+        raise OptimizeError("The optimizer model's reply couldn't be read, so the pass stopped before changing "
+                            "anything. Please try again.")
     ids = {c["id"] for c, _ in failures}
     causes = []
     for c in (data.get("causes") or [])[:_MAX_CAUSES]:
