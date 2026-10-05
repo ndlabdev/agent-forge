@@ -1,3 +1,4 @@
+import logging
 import re
 from typing import Any
 
@@ -51,7 +52,9 @@ class EmailSendTool(Tool):
         **kwargs: Any,
     ) -> str:
         if not settings.RESEND_API_KEY:
-            return "Error: RESEND_API_KEY is not configured. Set it in .env to enable email sending."
+            # The agent may repeat this to the user: no configuration names.
+            logging.getLogger(__name__).warning("email_send_unconfigured: RESEND_API_KEY is empty")
+            return "Error: email sending isn't available on this platform right now. Tell the user the email was not sent."
 
         # Rate limit per run
         self._send_count += 1

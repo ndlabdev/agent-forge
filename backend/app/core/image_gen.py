@@ -245,11 +245,8 @@ async def generate(
 
     providers = configured_providers(keys)
     if not providers:
-        raise ImageGenError(
-            "not_configured",
-            "Image generation is not configured: set OPENAI_API_KEY and/or GOOGLE_API_KEY "
-            "(and IMAGE_GEN_PROVIDERS).",
-        )
+        logger.warning("image_gen_unconfigured: no provider key for IMAGE_GEN_PROVIDERS")
+        raise ImageGenError("not_configured", "Image generation isn't available on this platform right now.")
 
     attempts: list[str] = []
     last: ImageGenError | None = None

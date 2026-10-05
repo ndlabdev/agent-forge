@@ -1211,9 +1211,10 @@ async def export_run(
         try:
             pdf = await asyncio.to_thread(render_pdf, run.result, title=title, subtitle=subtitle)
         except PdfUnavailable as exc:
+            logger.error("pdf_export_unavailable: %s", exc)  # the fix is for the operator
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail={"code": "PDF_UNAVAILABLE", "message": str(exc)},
+                detail={"code": "PDF_UNAVAILABLE", "message": "PDF export isn't available right now. Try Markdown export instead."},
             )
         return Response(
             content=pdf,

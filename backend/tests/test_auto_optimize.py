@@ -751,3 +751,23 @@ def test_circuit_open_has_a_clear_message():
     from app.core.circuit_breaker import CircuitOpenError
     from app.core.providers.errors import sanitize_error
     assert "temporarily unavailable or rate-limited" in sanitize_error(CircuitOpenError("google", 30))
+
+
+def test_user_facing_messages_name_no_server_configuration():
+    """An end user can't act on 'set OPTIMIZER_MODEL' or 'RESEND_API_KEY is
+    not configured' — those details go to the logs. Guards the messages that
+    reach users or the agent (who may repeat them)."""
+    import inspect
+    import re
+    from app.api.v1 import runs
+    from app.core import image_gen
+    from app.core.optimize import runner, service
+    from app.tools import email_send, text_to_speech
+    config_name = re.compile(r'"[^"\n]*\b[A-Z][A-Z0-9]*_[A-Z0-9_]+\b[^"\n]*"')
+    for mod in (runner, service, email_send, text_to_speech, image_gen, runs):
+        for line in inspect.getsource(mod).splitlines():
+            code = line.split("#")[0]
+            if "logger." in code or "getLogger" in code or "settings." in code or "get_settings()." in code:
+                continue
+            for lit in config_name.findall(code):
+                assert not re.search(r"(_KEY|_MODEL|_PATH|_PROVIDERS|\.env)\b", lit), f"{mod.__name__}: {lit}"

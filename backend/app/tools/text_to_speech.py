@@ -59,7 +59,8 @@ class TextToSpeechTool(Tool):
         **kwargs: Any,
     ) -> ToolResult:
         if not settings.OPENAI_API_KEY:
-            return ToolResult(content="Error: OPENAI_API_KEY is not configured.", is_error=True)
+            logger.warning("text_to_speech_unconfigured: OPENAI_API_KEY is empty")
+            return ToolResult(content="Error: text-to-speech isn't available on this platform right now.", is_error=True)
 
         self._gen_count += 1
         if self._gen_count > _MAX_GENERATIONS_PER_RUN:
