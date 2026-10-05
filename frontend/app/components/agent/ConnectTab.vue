@@ -164,15 +164,21 @@ async function copy(text: string) {
       </UFormField>
       <UFormField
         label="What should callers use it for?"
-        description="Callers' models read this to decide when to call the agent — be specific about what it knows and does well."
+        description="Callers' models read this to decide when to call the agent — be specific about what it knows and does well. Leave empty to use the agent's description."
       >
         <UTextarea
           v-model="form.tool_description"
-          :placeholder="agentDescription || `Ask the ${agentName} agent.`"
+          placeholder="e.g. Answers questions about our cloud storage plans, pricing and billing, using the product documentation."
           :rows="3"
           autoresize
           class="w-full"
         />
+        <p
+          v-if="!form.tool_description.trim()"
+          class="mt-1.5 text-xs text-muted"
+        >
+          Currently used: <span class="text-default">{{ agentDescription || `Ask the ${agentName} agent.` }}</span>
+        </p>
       </UFormField>
 
       <UAlert
