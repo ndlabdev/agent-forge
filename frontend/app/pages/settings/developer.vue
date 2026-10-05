@@ -26,7 +26,8 @@ async function handleCreate(form: PlatformKeyForm) {
     const result = await createMutation.mutateAsync({
       name: form.name,
       scopes: form.scopes,
-      expires_in_days: form.expires_in_days
+      expires_in_days: form.expires_in_days,
+      agent_ids: form.agent_ids ?? null
     })
     showCreateModal.value = false
     revealedKey.value = result.data

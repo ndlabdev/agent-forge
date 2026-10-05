@@ -28,6 +28,9 @@ class PlatformApiKey(Base):
     key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     hashed_key: Mapped[str] = mapped_column(String(64), nullable=False)
     scopes: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    # MCP / A2A: the agents this key may call (null = every agent the owner
+    # has opened to MCP / A2A).
+    agent_ids: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     request_count: Mapped[int] = mapped_column(default=0, server_default="0")
     error_count: Mapped[int] = mapped_column(default=0, server_default="0")

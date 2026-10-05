@@ -14,7 +14,23 @@
 }
 
 {$APP_DOMAIN:localhost} {
-	encode zstd gzip
+	# Compress regular responses only: an SSE stream (MCP / A2A / run events)
+	# must reach the client event by event, and compression buffers it.
+	encode {
+		zstd
+		gzip
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type text/plain*
+			header Content-Type text/markdown*
+			header Content-Type text/csv*
+			header Content-Type application/json*
+			header Content-Type application/javascript*
+			header Content-Type application/xml*
+			header Content-Type image/svg+xml*
+		}
+	}
 
 	# Security headers — backend also sets these but layer-in-depth.
 	header {

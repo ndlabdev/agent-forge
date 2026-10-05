@@ -274,7 +274,10 @@ async def _authenticate_api_key(api_key: str, request: Request, db: AsyncSession
     # request-scoped session into a post-response callback.
     now = datetime.now(timezone.utc)
     threshold = now - timedelta(minutes=5)
-    needs_ts = not key_row.last_used_at or key_row.last_used_at < threshold
+    last_used = key_row.last_used_at
+    if last_used and not last_used.tzinfo:  # same normalisation as expires_at above
+        last_used = last_used.replace(tzinfo=timezone.utc)
+    needs_ts = not last_used or last_used < threshold
     key_id = key_row.id
 
     async def _bump_usage() -> None:

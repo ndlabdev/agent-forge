@@ -27,6 +27,9 @@ class ChatSession(Base):
     agent_id: Mapped[str] = mapped_column(String, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="New conversation")
+    # "mcp" | "a2a" for conversations started from outside (app/interop): kept
+    # out of the chat sidebar, continued by the caller's conversation id.
+    origin: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     # Rollups for cheap list rendering (avoid JOIN COUNT/SUM)
     message_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)

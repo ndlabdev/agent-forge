@@ -157,6 +157,8 @@ export interface RunOut {
   rating: number | null
   sources?: KnowledgeSource[] | null
   mode?: RunMode
+  /** Set when the run was started from outside: an MCP client or another agent (A2A). */
+  origin?: 'mcp' | 'a2a' | null
   research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
   workflow_run_id: string | null

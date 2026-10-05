@@ -18,6 +18,12 @@ export const platformKeySchema = v.object({
     v.number(),
     v.minValue(1, 'Must be at least 1 day'),
     v.maxValue(365, 'Must be at most 365 days')
+  ))),
+  // MCP / A2A: null = every agent opened to MCP / A2A
+  agent_ids: v.optional(v.nullable(v.pipe(
+    v.array(v.string()),
+    v.minLength(1, 'Pick at least one agent'),
+    v.maxLength(50, 'At most 50 agents')
   )))
 })
 

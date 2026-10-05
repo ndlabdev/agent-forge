@@ -26,6 +26,8 @@ export interface PlatformKey {
   name: string
   key_prefix: string
   scopes: PlatformKeyScope[]
+  /** MCP / A2A: the agents this key may call (null = every agent opened to them). */
+  agent_ids?: string[] | null
   is_active: boolean
   request_count: number
   error_count: number
@@ -42,6 +44,7 @@ export interface PlatformKeyCreate {
   name: string
   scopes: PlatformKeyScope[]
   expires_in_days?: number | null
+  agent_ids?: string[] | null
 }
 
 export interface PlatformKeyStats {

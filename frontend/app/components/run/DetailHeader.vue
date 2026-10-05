@@ -80,6 +80,17 @@ const metaItems = computed(() => {
             />
             Deep research<template v-if="run.research?.depth"> · {{ run.research.depth }}</template>
           </span>
+          <span
+            v-if="run.origin"
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-medium"
+            :title="run.origin === 'mcp' ? 'Called by an MCP client' : 'Called by another agent over A2A'"
+          >
+            <UIcon
+              name="i-lucide-plug"
+              class="w-3 h-3"
+            />
+            via {{ run.origin === 'mcp' ? 'MCP' : 'A2A' }}
+          </span>
           <NuxtLink
             v-if="run.workflow_run_id"
             :to="`/workflows/runs/${run.workflow_run_id}`"

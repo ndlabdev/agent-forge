@@ -134,7 +134,8 @@ async def list_sessions(
 
     stmt = (
         select(ChatSession)
-        .where(and_(ChatSession.agent_id == agent_id, ChatSession.user_id == current_user.id))
+        .where(and_(ChatSession.agent_id == agent_id, ChatSession.user_id == current_user.id,
+                    ChatSession.origin.is_(None)))  # MCP / A2A conversations stay out of the sidebar
         .order_by(ChatSession.updated_at.desc())
         .limit(limit + 1)
     )
@@ -274,6 +275,7 @@ async def _send_message_core(
     db: AsyncSession,
     run_id: str | None = None,
     research: dict | None = None,
+    origin: str | None = None,
 ) -> dict:
     """Shared logic for both JSON and multipart message-send endpoints.
 
@@ -318,7 +320,7 @@ async def _send_message_core(
     run = await _preflight_and_create_run(
         session.agent_id, content, current_user, db,
         attachments=attachments, run_id=run_id, debug=False, auto_dispatch=False,
-        mode="research" if research else "standard", research=research,
+        mode="research" if research else "standard", research=research, origin=origin,
     )
 
     assistant_msg = ChatMessage(

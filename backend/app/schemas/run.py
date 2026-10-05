@@ -117,6 +117,7 @@ class RunOut(BaseModel):
     completed_at: datetime | None
     debug_mode: bool = False
     mode: str = "standard"
+    origin: str | None = None
     research: dict[str, Any] | None = None
     attachments: list[RunAttachment] | None = None
     sources: list[dict[str, Any]] | None = None
@@ -148,6 +149,7 @@ class RunListOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     mode: str = "standard"
+    origin: str | None = None
     rating: int | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None

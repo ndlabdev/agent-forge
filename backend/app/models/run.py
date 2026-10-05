@@ -95,4 +95,6 @@ class Run(Base):
     # Why a run was rated down: {"reason": wrong | incomplete | ignored_instructions
     # | format | too_long | other, "comment": str}. Auto-Optimize reads it.
     feedback: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Where the run came from when not the web app / REST API: "mcp" | "a2a".
+    origin: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

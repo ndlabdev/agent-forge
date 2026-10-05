@@ -56,6 +56,15 @@ const isExpired = computed(() =>
         >
           {{ scope }}
         </UBadge>
+        <UBadge
+          v-if="platformKey.agent_ids?.length"
+          color="info"
+          variant="subtle"
+          size="xs"
+          icon="i-lucide-plug"
+        >
+          {{ platformKey.agent_ids.length }} agent{{ platformKey.agent_ids.length === 1 ? '' : 's' }} only
+        </UBadge>
       </div>
     </div>
 

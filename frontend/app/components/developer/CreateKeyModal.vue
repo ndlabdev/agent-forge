@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { platformKeySchema, type PlatformKeyForm } from '~/validations/platform-key'
+import { useAgentsQuery } from '~/queries/useAgents'
 
 defineProps<{
   open: boolean
@@ -14,7 +15,18 @@ const emit = defineEmits<{
 const state = reactive<PlatformKeyForm>({
   name: '',
   scopes: [...VALID_SCOPES],
-  expires_in_days: null
+  expires_in_days: null,
+  agent_ids: null
+})
+
+// MCP / A2A: all agents opened to them, or only some
+const { data: agentPages } = useAgentsQuery()
+const agentItems = computed(() =>
+  (agentPages.value?.pages ?? []).flatMap(p => p.data ?? []).map(a => ({ label: a.name, value: a.id }))
+)
+const limitAgents = ref(false)
+watch(limitAgents, (on) => {
+  state.agent_ids = on ? [] : null
 })
 
 const expirationOptions = [
@@ -34,6 +46,8 @@ function resetForm() {
   state.name = ''
   state.scopes = [...VALID_SCOPES]
   state.expires_in_days = null
+  state.agent_ids = null
+  limitAgents.value = false
 }
 </script>
 
@@ -119,6 +133,33 @@ function resetForm() {
             value-key="value"
             class="w-full"
           />
+        </UFormField>
+
+        <UFormField
+          label="Agents (MCP / A2A)"
+          name="agent_ids"
+          description="Which agents this key can call from MCP clients and other agents."
+        >
+          <div class="space-y-2">
+            <URadioGroup
+              :model-value="limitAgents ? 'some' : 'all'"
+              :items="[
+                { label: 'Every agent opened to MCP / A2A', value: 'all' },
+                { label: 'Only these agents', value: 'some' }
+              ]"
+              @update:model-value="v => limitAgents = v === 'some'"
+            />
+            <USelectMenu
+              v-if="limitAgents"
+              :model-value="state.agent_ids ?? []"
+              :items="agentItems"
+              value-key="value"
+              multiple
+              placeholder="Select agents"
+              class="w-full"
+              @update:model-value="(v: string[]) => state.agent_ids = v"
+            />
+          </div>
         </UFormField>
 
         <div class="flex justify-end gap-2 pt-2">

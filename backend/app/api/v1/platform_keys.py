@@ -42,6 +42,22 @@ router = APIRouter()
 MAX_KEYS_PER_USER = 10
 
 
+async def _owned_agent_ids(db: AsyncSession, user: User, agent_ids: list[str] | None) -> list[str] | None:
+    """A key may only be limited to agents the user owns."""
+    if agent_ids is None:
+        return None
+    from app.models.agent import Agent
+    wanted = list(dict.fromkeys(agent_ids))
+    found = set((await db.execute(
+        select(Agent.id).where(Agent.id.in_(wanted), Agent.user_id == user.id, Agent.is_active.is_(True))
+    )).scalars().all())
+    missing = [a for a in wanted if a not in found]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail={"code": "AGENT_NOT_FOUND", "message": f"Agent(s) not found: {', '.join(missing)}"})
+    return wanted
+
+
 @router.get("", summary="List platform API keys", response_model=PlatformKeyListResponse)
 async def list_platform_keys(
     current_user: User = Depends(get_current_user),
@@ -103,6 +119,7 @@ async def create_platform_key(
         hashed_key=hashed,
         scopes=body.scopes,
         expires_at=expires_at,
+        agent_ids=await _owned_agent_ids(db, current_user, body.agent_ids),
     )
     db.add(key)
     await db.commit()
@@ -185,6 +202,7 @@ async def rotate_platform_key(
         hashed_key=hashed,
         scopes=old_key.scopes,
         expires_at=old_key.expires_at,
+        agent_ids=old_key.agent_ids,
     )
     db.add(new_key)
     await db.commit()

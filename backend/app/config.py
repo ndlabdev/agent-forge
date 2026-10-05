@@ -90,6 +90,13 @@ class Settings(BaseSettings):
     # cheapest model from the agent's own provider (a provider the agent
     # already calls successfully, with the user's BYOK key if any).
     EVAL_JUDGE_MODEL: str = ""
+    # MCP / A2A (app/interop). PUBLIC_API_URL: how outside clients reach the
+    # API (agent cards, connection snippets); empty = derived from the request.
+    PUBLIC_API_URL: str = ""
+    # A tools/call waits this long for the run, then returns its run_id for
+    # get_run_result — MCP clients commonly time out at 60 s.
+    MCP_SYNC_WAIT_SECONDS: int = 45
+    INTEROP_MAX_BODY_BYTES: int = 1_000_000
     # Auto-Optimize (app/core/optimize/): the model that diagnoses failures and
     # proposes prompt edits. Empty = the agent's model. A strong model
     # proposes markedly better edits.

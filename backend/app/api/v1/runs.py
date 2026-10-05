@@ -86,6 +86,7 @@ async def _preflight_and_create_run(
     auto_dispatch: bool = True,
     mode: str = "standard",
     research: dict | None = None,
+    origin: str | None = None,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row.
 
@@ -173,6 +174,7 @@ async def _preflight_and_create_run(
         debug_mode=debug,
         mode=mode,
         research=research if mode == "research" else None,
+        origin=origin,
     )
     if run_id:
         run_kwargs["id"] = run_id
