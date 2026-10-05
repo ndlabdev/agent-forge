@@ -6,7 +6,6 @@ function useStreamWebSocket(wsPath: string) {
   const events = ref<RunEvent[]>([])
   const streamingText = ref('')
   const streamingStep = ref(0)
-  const queryClient = useQueryClient()
 
   const { isDone, isConnected, markDone, close } = useWebSocketBase({
     path: wsPath,
@@ -31,7 +30,7 @@ function useStreamWebSocket(wsPath: string) {
 
         // A new artifact (or the end of the turn) — show it without a reload.
         if (event.event === 'artifact' || event.event === 'done') {
-          queryClient.invalidateQueries({ queryKey: ['artifacts'] })
+          appQueryClient()?.invalidateQueries({ queryKey: ['artifacts'] })
         }
 
         if (event.event === 'done') {
