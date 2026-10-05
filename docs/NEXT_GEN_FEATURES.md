@@ -14,7 +14,7 @@
 | 3 | Agent tự tối ưu (Auto-Optimize) | 🟡 Vừa | 2 | ✅ Giai đoạn 0–3 — [plan chi tiết](features/auto-optimize.md) |
 | 4 | Agent thành MCP Server / A2A | 🟢 Dễ–vừa | 3 | ✅ MCP + A2A (OAuth chưa) — [plan](features/agent-interop.md) · [test](features/agent-interop-test-cases.md) |
 | 5 | Voice Agent realtime | 🔴 Khó | 5 | Đề xuất |
-| 6 | Artifacts / Generative UI | 🟡 Vừa | 6 | Đề xuất |
+| 6 | Artifacts / Generative UI | 🟡 Vừa | 6 | ✅ chart, bảng, sơ đồ, tài liệu, HTML sandbox — [plan](features/artifacts.md) · [test](features/artifacts-test-cases.md) |
 
 ---
 
