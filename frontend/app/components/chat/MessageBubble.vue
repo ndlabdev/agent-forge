@@ -30,9 +30,17 @@ const timeAgo = computed(() => {
   }
 })
 
+// Structured output: a JSON answer shows as formatted JSON (long values wrap).
+const jsonAnswer = computed(() => {
+  if (isUser.value || hasError.value) return null
+  const json = asJsonObject(props.message.content)
+  return json ? JSON.stringify(json, null, 2) : null
+})
+
 // User messages render as plain text; assistant uses markdown
 const renderedHtml = computed(() => {
   if (isUser.value || hasError.value || !props.message.content) return ''
+  if (jsonAnswer.value) return ''
   return renderMarkdown(citationsToHtml(props.message.content))
 })
 
@@ -75,6 +83,11 @@ function isImage(contentType: string): boolean {
       >
         {{ message.content || '...' }}
       </div>
+      <pre
+        v-else-if="jsonAnswer"
+        class="rounded-lg px-3 py-2 text-xs font-mono whitespace-pre-wrap wrap-anywhere bg-elevated text-default"
+        data-testid="chat-json"
+      >{{ jsonAnswer }}</pre>
       <!-- v-html: LLM output sanitized in renderMarkdown() (strips scripts, event handlers, javascript: URLs) -->
       <div
         v-else

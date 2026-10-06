@@ -113,6 +113,7 @@ class OpenAIAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        output_schema: dict | None = None,
     ) -> LLMResponse:
         # Build OpenAI-format messages with system prompt first
         # o-series models use "developer" role instead of "system"
@@ -131,6 +132,10 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
+        if output_schema and output_schema.get("openai"):
+            kwargs["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),
+            }}
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -190,6 +195,7 @@ class OpenAIAdapter(ProviderAdapter):
         max_tokens: int = 4096,
         api_key: str | None = None,
         response_holder: list[LLMResponse] | None = None,
+        output_schema: dict | None = None,
     ) -> AsyncIterator[StreamEvent]:
         system_role = "developer" if model.startswith("o") else "system"
         oai_messages = [{"role": system_role, "content": system_prompt}]
@@ -206,6 +212,10 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
+        if output_schema and output_schema.get("openai"):
+            kwargs["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),
+            }}
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]

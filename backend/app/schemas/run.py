@@ -122,6 +122,9 @@ class RunOut(BaseModel):
     attachments: list[RunAttachment] | None = None
     sources: list[dict[str, Any]] | None = None
     retrieval_usage: dict[str, Any] | None = None
+    # Structured output: the parsed answer (agents with an output schema).
+    output: dict[str, Any] | None = None
+    guardrail_events: list[dict[str, Any]] | None = None
     rating: int | None = None
     feedback: dict[str, Any] | None = None
     schedule_id: str | None = None

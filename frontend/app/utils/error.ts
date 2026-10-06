@@ -5,8 +5,15 @@ interface ApiError {
       message?: string
       error?: { message?: string }
     }
+    /** Request validation errors (422): the first field's reason is the useful part. */
+    error?: { message?: string, details?: { loc?: (string | number)[], msg?: string }[] }
   }
   message?: string
+}
+
+function validationMessage(e: ApiError): string | undefined {
+  const msg = e?.data?.error?.details?.[0]?.msg
+  return msg ? msg.replace(/^Value error, /, '') : undefined
 }
 
 export function getErrorMessage(err: unknown, fallback = 'Something went wrong.'): string {
@@ -15,6 +22,8 @@ export function getErrorMessage(err: unknown, fallback = 'Something went wrong.'
   if (typeof detail === 'string') return detail
   return detail?.message
     ?? detail?.error?.message
+    ?? validationMessage(e)
+    ?? e?.data?.error?.message
     ?? e?.message
     ?? fallback
 }

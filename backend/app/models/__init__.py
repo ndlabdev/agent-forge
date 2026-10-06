@@ -43,8 +43,10 @@ from app.models.approval_request import ApprovalRequest
 from app.models.chat import ChatSession, ChatMessage
 from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
 from app.models.artifact import Artifact
+from app.models.trace_export import TraceExport
 
 __all__ = [
+    "TraceExport",
     "Artifact",
     "User",
     "UserApiKey",

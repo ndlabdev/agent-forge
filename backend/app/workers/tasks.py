@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import json
 import logging
 import uuid
@@ -13,7 +14,7 @@ from sqlalchemy import case, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
-from app.core import memory
+from app.core import guardrails, memory
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
 from app.core.chunking import chunk_document
@@ -32,6 +33,7 @@ from app.models.user import User
 from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
 from app.utils.activity import record_activity
+from app.utils.audit import record_audit
 from app.utils.crypto import decrypt_api_key
 from app.utils.email import send_email
 from app.workers.celery_app import celery_app
@@ -309,10 +311,19 @@ async def _execute_inner(
         try:
             if run.mode == "research":
                 from app.core import research
+                # Guardrails on the research report: the task in, the report out.
+                research_guard = guardrails.RunGuard.create(agent.guardrails)
+                if research_guard is not None:
+                    research_guard.check_input([run.task])
                 engine_result = await research.execute(
                     agent=agent, run=run, model=model, user_api_key=user_api_key, db=db, emit=emit,
                     history=history,
                 )
+                if research_guard is not None:
+                    engine_result = dataclasses.replace(
+                        engine_result, result=research_guard.check_output(engine_result.result or ""),
+                        guardrail_events=research_guard.events,
+                    )
             else:
                 engine = AgentEngine()
                 engine_result = await engine.run(
@@ -343,6 +354,8 @@ async def _execute_inner(
             run.steps = engine_result.steps
             run.sources = engine_result.sources or None
             run.retrieval_usage = engine_result.retrieval_usage
+            run.output = engine_result.output
+            run.guardrail_events = engine_result.guardrail_events or None
             run.total_tokens = engine_result.total_tokens
             run.total_cost = engine_result.total_cost
             run.credits_used = credits_used
@@ -391,6 +404,11 @@ async def _execute_inner(
             # searched and read; the browser: the actions and screenshots).
             if getattr(exc, "steps", None):
                 run.steps = exc.steps
+            if getattr(exc, "guardrail_events", None):
+                run.guardrail_events = exc.guardrail_events
+            if isinstance(exc, guardrails.GuardrailBlocked):
+                await record_audit(db, run.user_id, "guardrail_blocked",
+                                   details=f"agent={agent.id} run={run.id} {str(exc)[:150]}")
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
@@ -465,6 +483,9 @@ async def _execute_inner(
 
         # Send webhook callback (decoupled — never fails the run)
         await _send_webhook_callback(db, run, agent)
+
+        # Trace to the platform collector / the owner's destinations (decoupled).
+        await _queue_trace_export(db, run)
 
 
 # ── Paused runs (resumable approvals) ─────────────────────────
@@ -1297,6 +1318,9 @@ async def _send_webhook_callback(
             "duration_ms": run.duration_ms,
             "timestamp": run.completed_at.isoformat() if run.completed_at else None,
         }
+        # Structured output: the typed answer, for automations.
+        if run.output is not None:
+            payload["output"] = run.output
 
         headers: dict[str, str] = {
             "Content-Type": "application/json",
@@ -1353,6 +1377,26 @@ async def _send_webhook_callback(
 
 
 # ── Workflow orchestrator ─────────────────────────────────────
+
+
+async def _queue_trace_export(db: AsyncSession, run: Run) -> None:
+    try:
+        from app.workers.trace_export import user_has_destinations
+        if get_settings().OTEL_EXPORTER_OTLP_ENDPOINT or await user_has_destinations(db, run.user_id):
+            export_run_trace_task.delay(run.id)
+    except Exception:
+        logger.debug("trace_export_queue_failed run=%s", run.id, exc_info=True)
+
+
+@celery_app.task(name="export_run_trace", soft_time_limit=120, time_limit=150)
+def export_run_trace_task(run_id: str) -> None:
+    """Send a finished run's trace (core/tracing.py). Failures are recorded on
+    each destination, never retried in a loop."""
+    async def _go() -> None:
+        from app.workers.trace_export import export_run
+        async with _get_session_factory()() as db:
+            await export_run(db, run_id)
+    asyncio.run(_go())
 
 
 @celery_app.task(
@@ -3324,6 +3368,7 @@ async def _run_ab_test(test_id: str) -> None:
                 run.steps = engine_result.steps
                 run.sources = engine_result.sources or None
                 run.retrieval_usage = engine_result.retrieval_usage
+                run.output = engine_result.output
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = (0 if variant_api_key else credit_cost) + _tool_credits(engine_result.steps)
@@ -3671,6 +3716,7 @@ async def _run_eval(eval_run_id: str) -> None:
                 run.steps = engine_result.steps
                 run.sources = engine_result.sources or None
                 run.retrieval_usage = engine_result.retrieval_usage
+                run.output = engine_result.output
                 run.total_tokens = engine_result.total_tokens
                 run.total_cost = engine_result.total_cost
                 run.credits_used = (0 if case_api_key else credit_cost) + _tool_credits(engine_result.steps)

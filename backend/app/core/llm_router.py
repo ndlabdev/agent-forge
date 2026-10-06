@@ -326,6 +326,7 @@ async def call_llm(
     tools: list[Tool] | None = None,
     max_tokens: int = 4096,
     api_key: str | None = None,
+    output_schema: dict | None = None,
 ) -> LLMResponse:
     """Call LLM via the appropriate provider adapter."""
     provider = get_provider(model)
@@ -337,6 +338,7 @@ async def call_llm(
         tools=tools,
         max_tokens=max_tokens,
         api_key=api_key,
+        output_schema=output_schema,
     )
     _record_prompt_token_metrics(provider, model, response)
     return response
@@ -350,6 +352,7 @@ async def stream_llm(
     max_tokens: int = 4096,
     api_key: str | None = None,
     response_holder: list[LLMResponse] | None = None,
+    output_schema: dict | None = None,
 ) -> AsyncIterator[StreamEvent]:
     """Stream LLM response via the appropriate provider adapter."""
     provider = get_provider(model)
@@ -362,6 +365,7 @@ async def stream_llm(
         max_tokens=max_tokens,
         api_key=api_key,
         response_holder=response_holder,
+        output_schema=output_schema,
     ):
         yield event
     if response_holder:

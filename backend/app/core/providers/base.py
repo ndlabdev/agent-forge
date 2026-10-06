@@ -50,8 +50,12 @@ class ProviderAdapter(ABC):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        output_schema: dict | None = None,
     ) -> LLMResponse:
-        """Call the LLM and return a unified response."""
+        """Call the LLM and return a unified response.
+
+        output_schema: structured.native_param() — ask the provider to make
+        the text answer a JSON object matching the schema."""
 
     @abstractmethod
     def format_tool_results(
@@ -73,6 +77,7 @@ class ProviderAdapter(ABC):
         max_tokens: int = 4096,
         api_key: str | None = None,
         response_holder: list["LLMResponse"] | None = None,
+        output_schema: dict | None = None,
     ) -> AsyncIterator[StreamEvent]:
         """Stream LLM response as text_delta events.
         Default fallback: call() and yield single chunk.
@@ -84,6 +89,7 @@ class ProviderAdapter(ABC):
             tools=tools,
             max_tokens=max_tokens,
             api_key=api_key,
+            output_schema=output_schema,
         )
         if response.text:
             yield StreamEvent(type="text_delta", text=response.text)

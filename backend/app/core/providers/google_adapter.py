@@ -86,6 +86,7 @@ class GoogleAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        output_schema: dict | None = None,
     ) -> LLMResponse:
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -109,6 +110,9 @@ class GoogleAdapter(ProviderAdapter):
                 function_declarations=[self._format_tool_schema(t) for t in tools],
             )
             config_kwargs["tools"] = [gemini_tools]
+        if output_schema and output_schema.get("google"):
+            config_kwargs["response_mime_type"] = "application/json"
+            config_kwargs["response_json_schema"] = output_schema["google"]
 
         config = types.GenerateContentConfig(**config_kwargs)
 
@@ -189,6 +193,7 @@ class GoogleAdapter(ProviderAdapter):
         max_tokens: int = 4096,
         api_key: str | None = None,
         response_holder: list[LLMResponse] | None = None,
+        output_schema: dict | None = None,
     ) -> AsyncIterator[StreamEvent]:
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -209,6 +214,9 @@ class GoogleAdapter(ProviderAdapter):
                 function_declarations=[self._format_tool_schema(t) for t in tools],
             )
             config_kwargs["tools"] = [gemini_tools]
+        if output_schema and output_schema.get("google"):
+            config_kwargs["response_mime_type"] = "application/json"
+            config_kwargs["response_json_schema"] = output_schema["google"]
 
         config = types.GenerateContentConfig(**config_kwargs)
 

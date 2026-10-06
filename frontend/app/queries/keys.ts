@@ -25,6 +25,9 @@ export const queryKeys = {
   secrets: {
     all: ['secrets'] as const
   },
+  traceExports: {
+    all: ['trace-exports'] as const
+  },
   widgets: {
     byAgent: (agentId: string) => ['widgets', agentId] as const
   },

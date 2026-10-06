@@ -60,6 +60,8 @@ RESULT_SCHEMA = {
         # Absent rather than null: one `type` per property keeps the schema
         # portable to single-type dialects (e.g. Gemini function declarations).
         "answer": {"type": "string"},
+        # The typed answer of an agent with an output schema (the agent's tool lists that schema).
+        "output": {"type": "object"},
         "error": {"type": "string"},
         "sources": {"type": "array", "items": {"type": "object"}},
         "files": {"type": "array", "items": {"type": "object"}},
@@ -147,6 +149,9 @@ def _tool(name: str, agent: Any, depths: list[str], era: _Era) -> dict:
             "inputSchema": {"type": "object", "properties": props, "required": ["task"], "additionalProperties": False}}
     if era.structured:
         tool["outputSchema"] = RESULT_SCHEMA
+        if getattr(agent, "output_schema", None):
+            tool["outputSchema"] = {**RESULT_SCHEMA,
+                                    "properties": {**RESULT_SCHEMA["properties"], "output": agent.output_schema}}
     if mcp_app.can_make_artifacts(agent):
         tool["_meta"] = mcp_app.tool_meta()
     return tool

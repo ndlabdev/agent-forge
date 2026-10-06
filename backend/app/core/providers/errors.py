@@ -239,6 +239,9 @@ _SAFE_ERROR_PREFIXES = [
     "Gemini returned empty content",
     "No usable sources were found",  # Deep Research found nothing to report on
     "AI provider quota is used up",
+    "Answer didn't match the output schema",
+    "Invalid output schema",
+    "Blocked by guardrails",
 ]
 
 

@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.05
     SENTRY_PROFILES_SAMPLE_RATE: float = 0.0
+    # Run traces (core/tracing.py) to the operator's OTLP/HTTP endpoint, e.g.
+    # http://otel-collector:4318 ('/v1/traces' is added). Headers: "k=v,k2=v2".
+    OTEL_EXPORTER_OTLP_ENDPOINT: str = ""
+    OTEL_EXPORTER_OTLP_HEADERS: str = ""
+    OTEL_SERVICE_NAME: str = "agentforge"
+    # Include prompts / answers / tool arguments in platform traces.
+    OTEL_TRACE_CONTENT: bool = False
     RELEASE_TAG: str = ""
     ANTHROPIC_API_KEY: str
     OPENAI_API_KEY: str = ""  # optional — OpenAI models

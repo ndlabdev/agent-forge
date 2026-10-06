@@ -1,5 +1,9 @@
 import type { ApprovalConfig } from '~/types/approval'
 import type { CollaborationConfig } from '~/types/collaboration'
+import type { GuardrailsConfig } from '~/types/guardrails'
+
+/** The subset of JSON Schema an output schema may use (checked by the API). */
+export type JsonSchema = Record<string, unknown>
 
 export interface AgentOut {
   id: string
@@ -21,6 +25,9 @@ export interface AgentOut {
   prompt_template_id: string | null
   prompt_version_pinned: number | null
   prompt_template_values: Record<string, string> | null
+  /** Structured output: JSON Schema the final answer must match (null = plain text). */
+  output_schema: JsonSchema | null
+  guardrails: GuardrailsConfig | null
   created_at: string
   updated_at: string
 }
@@ -45,6 +52,8 @@ export interface AgentUpdate {
   prompt_template_id?: string | null
   prompt_version_pinned?: number | null
   prompt_template_values?: Record<string, string> | null
+  output_schema?: JsonSchema | null
+  guardrails?: GuardrailsConfig | null
 }
 
 export interface AgentCreate {

@@ -1,3 +1,5 @@
+import type { GuardrailEvent } from '~/types/guardrails'
+
 export type RunStatus = 'pending' | 'running' | 'waiting_approval' | 'success' | 'error' | 'timeout'
 
 /** One knowledge retrieval: pre-retrieval for the task, or a search_knowledge call. */
@@ -38,6 +40,11 @@ export interface ToolCall {
   is_error: boolean
   retrieval?: RetrievalTrace
   browser?: BrowserStep
+  /** Epoch ms when the call ran, and how long it took (newer runs). */
+  started_at?: number
+  duration_ms?: number
+  /** Set when a guardrail acted on this call's result. */
+  guardrail?: { check: string, action: string }
 }
 
 export interface MemoryUsed {
@@ -64,8 +71,12 @@ export interface ExecutionStep {
   cache_write_tokens?: number
   cost?: number
   latency_ms?: number
+  /** Epoch ms when the model call started (newer runs). */
+  started_at?: number
   output: string
   tool_calls: ToolCall[]
+  /** Structured output: whether this answer matched the agent's schema. */
+  output_check?: { valid: boolean, errors: string[] }
   memories_used?: MemoryUsed[]
   examples_used?: { id: string, task: string }[]
   /** Deep Research steps: brief | research | reflect | outline | write | verify */
@@ -173,9 +184,13 @@ export interface RunOut {
   origin?: 'mcp' | 'a2a' | null
   research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
+  /** Structured output: the parsed answer (agents with an output schema). */
+  output?: Record<string, unknown> | null
+  guardrail_events?: GuardrailEvent[] | null
   workflow_run_id: string | null
   is_tree_node?: boolean
   created_at: string
+  started_at?: string | null
   completed_at: string | null
 }
 

@@ -46,6 +46,10 @@ class Agent(Base):
     # {"mcp": bool, "a2a": bool, "tool_name": str, "tool_description": str}.
     # Off unless the owner turns it on.
     interop: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Structured output: JSON Schema the final answer must match (core/structured.py).
+    output_schema: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Safety checks: {"pii": {...}, "injection": {...}, "blocked_terms": {...}} (core/guardrails.py).
+    guardrails: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     max_steps: Mapped[int] = mapped_column(Integer, default=10)
     max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

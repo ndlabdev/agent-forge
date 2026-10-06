@@ -1,0 +1,151 @@
+# Trust layer — Structured output (F) · Tracing OTel (D) · Guardrails (C)
+
+> Trạng thái: **Đã triển khai & kiểm thử** · 2026-10-06 · branch `feat/trust-layer`
+> Code: `core/structured.py`, `core/tracing.py`, `core/guardrails.py`, `workers/trace_export.py`, `api/v1/trace_exports.py`
+> Bối cảnh & lý do chọn: [NEXT_GEN_FEATURES_2.md](../NEXT_GEN_FEATURES_2.md) §4 — đợt 1 "tin cậy được".
+
+Ba tính năng có chung một điểm chạm: **vòng lặp engine** (`app/core/engine.py`). Thứ tự làm F → D → C vì:
+F cần một bước kiểm tra sau câu trả lời cuối; C dùng lại đúng điểm đó (và cần F để kiểm đầu ra); D cần thời
+gian của từng bước / tool do engine ghi lại, và C cần D để sự kiện guardrail hiện trong trace.
+
+---
+
+## F. Structured output — agent trả JSON theo schema
+
+### Mục tiêu
+
+Chủ agent khai báo một **JSON Schema** cho câu trả lời cuối. Mọi run của agent (Run, Chat, API, lịch, webhook,
+workflow, delegation, MCP, A2A, A/B, eval) kết thúc bằng **một đối tượng JSON hợp lệ theo schema**, hoặc **thất bại
+rõ ràng** (hoàn credit) — không bao giờ "thành công" với JSON sai.
+
+### Thiết kế
+
+| Phần | Quyết định | Lý do |
+|---|---|---|
+| Lưu | `agents.output_schema` (JSONB, null = tắt); `runs.output` (JSONB, đối tượng đã parse & hợp lệ) | `run.result` giữ chuỗi JSON (tương thích mọi chỗ đang đọc `result`) |
+| Tập con schema | `type` (object/array/string/number/integer/boolean/null, hoặc danh sách để cho phép null), `properties`, `required`, `items`, `enum`, `const`, `description`, `title`, `additionalProperties: false`, `anyOf`, `format` (date, date-time, email, uri, uuid), `minimum`/`maximum`, `minLength`/`maxLength`, `minItems`/`maxItems` | Giao của những gì Anthropic / OpenAI / Gemini hỗ trợ native + vài ràng buộc ta tự kiểm |
+| **Bị cấm** | `$ref` / `$defs` / `$id` / `$schema` URL, `pattern`, `patternProperties`, `if/then/else`, `dependentSchemas` | `$ref` → đệ quy & tải schema từ xa (SSRF); `pattern` → regex do người dùng viết chạy trên dữ liệu do model sinh = **ReDoS** làm treo worker |
+| Giới hạn | gốc phải là `object`; sâu ≤ 6; ≤ 200 nút; ≤ 32 KB; enum ≤ 500 giá trị; mỗi chuỗi ≤ 1 000 ký tự | Chặn schema khổng lồ làm phình prompt / làm chậm validate |
+| Ép native | Anthropic `output_config.format` (json_schema); OpenAI `response_format` json_schema (strict khi chuyển được: mọi object `additionalProperties:false`, trường tuỳ chọn → nullable rồi bỏ null lúc trả về); Gemini `response_mime_type=application/json` + `response_json_schema` | Model sinh đúng ngay lần đầu, ít tốn lượt sửa |
+| Khi **không** ép native | Anthropic khi agent có Knowledge base (structured output **không dùng được cùng citations** → API trả 400); Gemini < 3 khi có tool (không hỗ trợ function calling + JSON mode); ràng buộc không native (min/max…) bị lược khỏi bản gửi đi | Vẫn đúng nhờ lớp kiểm tra của ta |
+| Luôn kiểm | Sau `end_turn`: bỏ rào ```json, `json.loads`, validator riêng (không phụ thuộc thư viện, không regex người dùng) | Không tin native 100% (refusal, max_tokens, model không hỗ trợ) |
+| Sửa lỗi | Sai → gửi lại cho model danh sách lỗi (đường dẫn + mô tả, tối đa 10), **tối đa 2 lần**, mỗi lần là 1 bước (tính vào max_steps / ngân sách) | Đa số lỗi là thiếu trường / sai kiểu, sửa được |
+| Vẫn sai | Run **ERROR** `Answer didn't match the output schema: …` → hoàn credit; các bước được giữ để xem | Tự động hoá phía sau không bao giờ nhận dữ liệu sai |
+| Bị cắt (`max_tokens`) | Coi như sai (yêu cầu trả lời ngắn hơn) — không nối "Continue." vào JSON | Ghép hai nửa JSON dễ hỏng |
+| Hướng dẫn | Thêm vào system prompt: "Câu trả lời cuối chỉ là một đối tượng JSON theo schema…" + schema | Cho mọi provider, kể cả khi không ép native |
+| Deep Research (`mode=research`) | Không áp dụng (pipeline riêng, câu trả lời là báo cáo) — ghi rõ trên UI | |
+
+### Nơi dùng kết quả
+
+- `RunOut.output`, webhook callback (`output`), REST/public API.
+- **MCP**: `structuredContent.output` + tool `outputSchema` có thuộc tính `output` = schema của agent.
+- **A2A**: thêm `DataPart` chứa `output`.
+- Workflow: bước sau nhận chuỗi JSON (như trước) — có kiểu rõ ràng.
+- UI: thẻ kết quả hiển thị JSON có định dạng + "Copy JSON"; Chat hiển thị khối JSON.
+
+### Bảo mật
+
+- Schema do chủ agent viết → validate **khi lưu** (422 với lỗi rõ) và **khi chạy** (phòng dữ liệu cũ).
+- Không `$ref`, không regex → không SSRF / ReDoS; validator lặp có giới hạn độ sâu.
+- Thông báo lỗi gửi lại model chỉ chứa đường dẫn & kiểu, **không lặp lại giá trị** (tránh khuếch đại dữ liệu nhạy cảm).
+- Marketplace / clone / export–import mang theo schema (đã validate lại khi nhập).
+
+---
+
+## D. Tracing chuẩn OpenTelemetry (GenAI semantic conventions)
+
+### Mục tiêu
+
+Mỗi run → một **trace OTel**: span gốc `invoke_agent`, mỗi lần gọi model một span `chat`, mỗi tool một span
+`execute_tool`, đúng thuộc tính `gen_ai.*`. Xuất tới **Langfuse, Datadog, Grafana, Honeycomb, Jaeger…** qua
+**OTLP/HTTP**; trong app có **biểu đồ thác nước** (waterfall) cho mỗi run.
+
+### Thiết kế
+
+| Phần | Quyết định | Lý do |
+|---|---|---|
+| Cách tạo span | **Dựng sau khi run kết thúc** từ `run.steps` (engine ghi thêm `started_at` của mỗi bước, `duration_ms` của mỗi tool) | Không đổi đường nóng của engine; run lỗi / timeout cũng có trace (steps đã được giữ) |
+| Giao thức | OTLP/HTTP **JSON** (`POST …/v1/traces`), tự dựng payload bằng `httpx` — không thêm OTel SDK | Chuẩn OTLP bắt buộc server nhận JSON; không thêm phụ thuộc nặng; mỗi đích một cấu hình riêng |
+| ID | `trace_id` = UUID của run gốc (16 byte); `span_id` = 8 byte đầu SHA-256(run_id + vị trí) | Ổn định, xuất lại không trùng lặp; run con (delegation) nằm chung trace với run cha |
+| Thuộc tính | `gen_ai.operation.name`, `gen_ai.provider.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens / output_tokens / cache_read.input_tokens / cache_creation.input_tokens`, `gen_ai.response.finish_reasons`, `gen_ai.agent.id / name`, `gen_ai.conversation.id`, `gen_ai.tool.name / call.id / type`, `error.type`; riêng: `agentforge.run.id`, `agentforge.cost_usd`, `agentforge.guardrail.*` | Theo semconv GenAI (client span ổn định, agent span experimental) |
+| Nội dung (prompt / output / tham số tool) | **Tắt mặc định**; bật theo từng đích ("Include prompts and outputs"), cắt ≤ 4 KB / thuộc tính | Nội dung có thể nhạy cảm; semconv cũng để opt-in |
+| Đích | (1) **Nền tảng**: biến môi trường `OTEL_EXPORTER_OTLP_ENDPOINT` (+ headers) do người vận hành đặt; (2) **Người dùng**: Settings → Observability, tối đa 3 đích | Vận hành nội bộ + khách gửi vào công cụ của họ |
+| Gửi | Celery task sau khi run kết thúc; timeout 10 s; thử lại 3 lần (backoff); ghi `last_status` / `last_error` của đích; nút "Send test trace" | Không làm chậm / làm hỏng run |
+
+### Bảo mật
+
+- Endpoint người dùng: **chỉ https**, phân giải DNS rồi **từ chối IP nội bộ** và **ghim kết nối vào IP đã kiểm**
+  (`resolve_pinned` — chống DNS rebinding), **không theo redirect**, không trả nội dung phản hồi về UI (chỉ mã
+  trạng thái) → không thành công cụ dò mạng nội bộ.
+- Header (API key của Langfuse / Datadog) **mã hoá AES-GCM** như Secrets, không bao giờ trả về API (chỉ tên header).
+- Nội dung xuất **đi qua cùng lớp che** của run: Secrets đã che, PII đã che khi Guardrails bật (C).
+- Mỗi đích chỉ nhận run **của chính người tạo**; run của agent tổ chức không gửi tới đích cá nhân của thành viên
+  khác (chỉ đích của người chạy run).
+- Giới hạn kích thước payload (≤ 1 MB / run; quá thì bỏ nội dung, giữ cấu trúc).
+
+---
+
+## C. Guardrails — chính sách an toàn theo từng agent
+
+### Mục tiêu
+
+Chủ agent bật các kiểm tra, mỗi kiểm tra có chế độ **Off / Log / (Mask|Warn) / Block**. Bắt đầu bằng **Log** để
+xem báo nhầm, rồi mới chặn.
+
+### Các kiểm tra
+
+| Kiểm tra | Áp ở đâu | Chế độ | Chi tiết |
+|---|---|---|---|
+| **PII — đầu vào** | Tin nhắn người dùng, lịch sử chat, kết quả tool, ngữ cảnh truy xuất — mọi thứ gửi tới model | Off · Log · **Hide from model** · Block | *Hide*: thay bằng nhãn `[EMAIL_1]`, `[PHONE_2]`… trước khi gửi model; khi model gọi tool với nhãn → tool nhận giá trị thật; câu trả lời cuối được **khôi phục** cho người dùng. Provider LLM **không bao giờ thấy** PII đó |
+| **PII — đầu ra** | Câu trả lời cuối | Off · Log · **Mask** · Block | *Mask*: `j***@gmail.com`, `•••• 4242` |
+| **Prompt injection** | Kết quả tool lấy nội dung bên ngoài (web, scrape, browser, email, PDF, file, KB, MCP, custom tool) | Off · Log · **Warn** · Block | Heuristic nhiều ngôn ngữ (EN + VI): "ignore previous instructions", giả thẻ hệ thống, yêu cầu gửi dữ liệu ra ngoài… *Warn*: bọc kết quả với cảnh báo cho model; *Block*: thay kết quả bằng thông báo bị chặn |
+| **Khoá hành động sau injection** | Tool có side-effect (gửi mail, HTTP ghi, Slack, browser…) | bật/tắt | Khi run đã chứa nội dung nghi injection, mọi tool có side-effect sau đó **phải được người duyệt** — chặn kịch bản "trang web ra lệnh agent gửi dữ liệu đi" |
+| **Từ / chủ đề cấm** | Đầu vào và/hoặc đầu ra | Off · Log · Block | Danh sách cụm từ (không phải regex — tránh ReDoS), không phân biệt hoa thường, khớp ranh giới từ |
+
+Loại PII: email, số điện thoại (VN + quốc tế), thẻ thanh toán (kiểm **Luhn**), CCCD/CMND VN, SSN (US), IBAN
+(kiểm **mod-97**), địa chỉ IP, **khoá bí mật** (OpenAI/Anthropic/Google/AWS/GitHub/Slack/Stripe, JWT, private key).
+Kiểm tra checksum để giảm báo nhầm (số đơn hàng 16 chữ số không phải thẻ).
+
+### Hành vi khi vi phạm
+
+- **Block đầu vào** → run ERROR `Blocked by guardrails: …` **trước khi gọi model** (không tốn token), hoàn credit.
+- **Block đầu ra** → run ERROR; câu trả lời bị chặn **không được lưu** (cả `result` lẫn `output` của các bước).
+- Mọi sự kiện → `runs.guardrail_events` `[{check, direction, action, types/counts, step}]` — **không bao giờ lưu
+  giá trị khớp**; block ghi thêm audit log; hiện trên trang run, trong trace (D), đếm trên tab Monitoring.
+- Khi có chế độ thay đổi câu trả lời (Hide / Mask / Block đầu ra), **tắt stream từng token** của câu trả lời —
+  nếu không, PII đã lộ ra màn hình trước khi bị che. Câu trả lời hiện ra một lần khi xong.
+
+### Bảo mật & giới hạn đã biết
+
+- Bộ phát hiện chạy cục bộ (regex có giới hạn, không backtracking thảm hoạ, giới hạn độ dài đầu vào 200 KB / lần
+  quét) → không gửi dữ liệu đi đâu, không tốn token.
+- *Hide from model* bảo vệ dữ liệu **khỏi provider LLM**; nó **không** chống model (bị injection) gửi nhãn tới tool
+  độc hại — đó là việc của "khoá hành động sau injection" + approvals.
+- Phát hiện injection bằng heuristic **không đầy đủ** (kẻ tấn công có thể diễn đạt khác) → là lớp bổ sung, không
+  thay thế approvals / egress proxy / Secrets theo site. Bộ phân loại bằng model là bước sau.
+- Ảnh và file nhị phân không được quét (chỉ văn bản trích xuất).
+- Deep Research: áp kiểm tra đầu vào & đầu ra; nội dung web bên trong pipeline đã được bọc "untrusted".
+
+---
+
+## Ghi chú hiện thực (khác / bổ sung so với thiết kế)
+
+- **Hide** cũng che *task* trước khi dựng ngữ cảnh (embedding cho memory / knowledge, câu hỏi truy xuất) — nên cả
+  nhà cung cấp embedding cũng không nhận PII; câu trả lời cũ của assistant trong lịch sử chat cũng được che lại.
+- Nhãn của system prompt được gán **trước** task → cùng nhãn ở mọi run, prompt cache không bị phá.
+- Khi run tạm dừng chờ duyệt, thẻ duyệt hiện **lý do** ("Guardrails: this run read content…") và sự kiện
+  `approval` được ghi.
+- Agent version history **chưa** lưu `output_schema` / `guardrails` (khôi phục một version cũ không đổi 2 cài đặt này).
+- Memory của agent lưu task/answer gốc (trong DB của chính người dùng); khi được nhắc lại vào ngữ cảnh, nó đi qua
+  lớp che như mọi ngữ cảnh khác.
+
+## Triển khai
+
+1. `alembic upgrade head` (migration `t1r2u3s4t5l6`).
+2. Tuỳ chọn — trace của toàn nền tảng: `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`,
+   `OTEL_SERVICE_NAME`, `OTEL_TRACE_CONTENT` trong `.env`.
+3. Khởi động lại backend + worker + frontend. Celery task mới: `export_run_trace`.
+
+## Kế hoạch kiểm thử
+
+Danh sách case + kết quả: [trust-layer-test-cases.md](trust-layer-test-cases.md).

@@ -208,6 +208,8 @@ def _artifact(shape: _Shape, run: Run) -> dict:
     parts = [shape.text(run.result or "")]
     sources = [{k: v for k, v in {"id": s.get("id"), "title": s.get("title") or s.get("filename"),
                                   "url": s.get("url")}.items() if v} for s in run.sources or []]
+    if run.output is not None:
+        parts.append(shape.data({"output": run.output}))
     if sources:
         parts.append(shape.data({"sources": sources}))
     return {"artifactId": f"{run.id}-answer", "name": "answer", "parts": parts}

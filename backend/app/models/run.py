@@ -91,6 +91,10 @@ class Run(Base):
     # Engine snapshot while status == WAITING_APPROVAL (see core/run_state.py).
     # Cleared when the run finishes.
     resume_state: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # The parsed answer of an agent with an output schema (result holds its JSON text).
+    output: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # What the agent's guardrails found: [{check, direction, action, types, step}] — never the matched text.
+    guardrail_events: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # Why a run was rated down: {"reason": wrong | incomplete | ignored_instructions
     # | format | too_long | other, "comment": str}. Auto-Optimize reads it.

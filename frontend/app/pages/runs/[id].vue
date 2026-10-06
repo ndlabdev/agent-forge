@@ -224,6 +224,16 @@ const exportItems = computed(() => [
           :steps="run.steps"
         />
 
+        <RunTraceWaterfall
+          v-if="!isLive && run.steps && run.steps.length > 0"
+          :run="run"
+        />
+
+        <RunGuardrailEvents
+          v-if="run.guardrail_events?.length"
+          :events="run.guardrail_events"
+        />
+
         <RunBrowserTimeline
           v-if="!isLive && browserSteps.length"
           :run-id="runId"
@@ -245,6 +255,7 @@ const exportItems = computed(() => [
         <RunResultCard
           v-if="run.result"
           :result="run.result"
+          :output="run.output"
         />
 
         <ArtifactList

@@ -266,6 +266,8 @@ const agentStats = computed(() =>
                       @submit="onSave"
                     />
                     <AgentPromptLink :agent-id="agentId" />
+                    <AgentOutputSchemaConfig :agent-id="agentId" />
+                    <AgentGuardrailsConfig :agent-id="agentId" />
                     <AgentApprovalConfig :agent-id="agentId" />
                     <AgentCollaborationConfig :agent-id="agentId" />
                   </div>

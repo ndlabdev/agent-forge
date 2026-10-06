@@ -157,6 +157,8 @@ async def create_agent(
         max_steps=body.max_steps,
         max_budget=body.max_budget,
         is_public=body.is_public,
+        output_schema=body.output_schema,
+        guardrails=body.guardrails.model_dump() if body.guardrails else None,
     )
     db.add(agent)
     await db.commit()
@@ -269,6 +271,8 @@ async def update_agent(
             )
 
     updates = body.model_dump(exclude_unset=True)
+    if body.guardrails is not None:
+        updates["guardrails"] = body.guardrails.model_dump()  # whole config, defaults filled in
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
 
     # Snapshot current config before applying changes
@@ -283,6 +287,15 @@ async def update_agent(
 
     for field, value in updates.items():
         setattr(agent, field, value)
+
+    # Safety settings are security events (who turned a guardrail off, and when).
+    if "guardrails" in updates:
+        from app.utils.audit import record_audit
+        g = updates["guardrails"] or {}
+        summary = (f"pii_in={g.get('pii', {}).get('input')} pii_out={g.get('pii', {}).get('output')} "
+                   f"injection={g.get('injection', {}).get('mode')} terms={g.get('blocked_terms', {}).get('mode')}"
+                   if g else "off")
+        await record_audit(db, current_user.id, "agent_guardrails_updated", details=f"agent={agent.id} {summary}")
 
     await db.commit()
     await db.refresh(agent)
@@ -357,6 +370,8 @@ async def export_agent(
         max_steps=agent.max_steps,
         max_budget=agent.max_budget,
         is_public=agent.is_public,
+        output_schema=agent.output_schema,
+        guardrails=agent.guardrails,
     )
     return {"status": "success", "data": export_data.model_dump()}
 

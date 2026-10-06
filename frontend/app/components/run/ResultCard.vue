@@ -1,13 +1,19 @@
 <script setup lang="ts">
 const props = defineProps<{
   result: string
+  /** Structured output: the parsed answer, shown as formatted JSON. */
+  output?: Record<string, unknown> | null
 }>()
+
+const isJson = computed(() => !!props.output)
+const jsonText = computed(() => props.output ? JSON.stringify(props.output, null, 2) : '')
 
 const toast = useToast()
 const viewMode = ref<'rendered' | 'raw'>('rendered')
 const copied = ref(false)
 
 const hasMarkdown = computed(() => {
+  if (isJson.value) return false
   const md = props.result
   return /[#*`\-\[\]|>]/.test(md)
     && (/^#{1,6}\s/m.test(md)
@@ -29,7 +35,7 @@ const charCount = computed(() => props.result.length)
 
 async function onCopy() {
   try {
-    await navigator.clipboard.writeText(props.result)
+    await navigator.clipboard.writeText(isJson.value ? jsonText.value : props.result)
     copied.value = true
     toast.add({ title: 'Result copied to clipboard', color: 'success' })
     setTimeout(() => { copied.value = false }, 2000)
@@ -51,7 +57,18 @@ async function onCopy() {
         Result
       </h3>
 
-      <span class="text-[11px] text-muted ml-1">
+      <UBadge
+        v-if="isJson"
+        label="JSON · matches schema"
+        icon="i-lucide-braces"
+        size="sm"
+        color="success"
+        variant="subtle"
+      />
+      <span
+        v-else
+        class="text-[11px] text-muted ml-1"
+      >
         {{ wordCount.toLocaleString() }} words · {{ charCount.toLocaleString() }} chars
       </span>
 
@@ -92,7 +109,7 @@ async function onCopy() {
         </div>
 
         <!-- Copy button -->
-        <UTooltip text="Copy result">
+        <UTooltip :text="isJson ? 'Copy JSON' : 'Copy result'">
           <UButton
             :icon="copied ? 'i-lucide-check' : 'i-lucide-copy'"
             size="xs"
@@ -106,9 +123,15 @@ async function onCopy() {
 
     <!-- Content -->
     <div class="p-5">
+      <pre
+        v-if="isJson"
+        class="text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere font-mono"
+        data-testid="result-json"
+      >{{ jsonText }}</pre>
+
       <!-- Rendered markdown -->
       <div
-        v-if="viewMode === 'rendered' && hasMarkdown"
+        v-else-if="viewMode === 'rendered' && hasMarkdown"
         class="prose prose-sm dark:prose-invert max-w-none prose-headings:mt-4 prose-headings:mb-2 prose-p:my-2 prose-pre:my-3 prose-ul:my-2 prose-ol:my-2 prose-li:my-0.5 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none"
       >
         <MDC :value="citationsToMdc(result)" />

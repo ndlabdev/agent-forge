@@ -663,3 +663,30 @@ async def test_mcp_apps_result_carries_artifacts(world, monkeypatch):
     assert "spec" not in summary[0]  # chart data / HTML stay out of the model's context
     text = out["content"][0]["text"]
     assert "chart 'Revenue' — data check: 1 of 2 values NOT found" in text and "/runs/" in text
+
+
+@pytest.mark.asyncio
+async def test_structured_output_agent_lists_its_schema_and_returns_output(world):
+    """An agent with an output schema: its MCP tool's outputSchema carries the
+    schema under `output`; results carry the parsed answer (MCP structuredContent,
+    A2A data part)."""
+    from sqlalchemy import update
+    from app.interop import a2a
+    from app.models.agent import Agent
+    from app.models.run import Run, RunStatus
+
+    schema = {"type": "object", "properties": {"category": {"type": "string", "enum": ["billing", "other"]}},
+              "required": ["category"]}
+    async with Session() as db:
+        await db.execute(update(Agent).where(Agent.name == "Researcher").values(output_schema=schema))
+        await db.commit()
+    c, k = world.client, world.keys["full"]
+    tools = (await c.post("/api/v1/mcp", headers=legacy_headers(k), json=rpc("tools/list"))).json()["result"]["tools"]
+    by_title = {t["title"]: t for t in tools}
+    assert by_title["Researcher"]["outputSchema"]["properties"]["output"] == schema
+    assert by_title["Hỗ trợ Acme"]["outputSchema"]["properties"]["output"] == {"type": "object"}
+
+    run = Run(id="r-structured", agent_id="x", user_id="u", task="t", status=RunStatus.SUCCESS,
+              result='{"category": "billing"}', output={"category": "billing"})
+    parts = a2a._artifact(a2a._Shape("1.0"), run)["parts"]
+    assert {"data": {"output": {"category": "billing"}}, "mediaType": "application/json"} in parts

@@ -1,10 +1,13 @@
 from datetime import datetime
 from typing import Literal
 
+from typing import Any
+
 from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.approval import ApprovalConfigUpdate
 from app.schemas.collaboration import CollaborationConfigUpdate
+from app.schemas.guardrails import GuardrailsConfig
 
 
 class AgentCreate(BaseModel):
@@ -33,6 +36,23 @@ class AgentCreate(BaseModel):
     max_budget: float = Field(default=0.50, ge=0.01, le=10.0)
     is_public: bool = False
     org_agent: bool = False
+    output_schema: dict[str, Any] | None = None
+    guardrails: GuardrailsConfig | None = None
+
+    @field_validator("output_schema")
+    @classmethod
+    def valid_output_schema(cls, v: dict | None) -> dict | None:
+        return _check_output_schema(v)
+
+
+def _check_output_schema(v: dict | None) -> dict | None:
+    from app.core.structured import SchemaError, check_schema
+    if v is None:
+        return None
+    try:
+        return check_schema(v)
+    except SchemaError as exc:
+        raise ValueError(str(exc)) from exc
 
 
 class AgentUpdate(BaseModel):
@@ -49,6 +69,14 @@ class AgentUpdate(BaseModel):
     prompt_template_id: str | None = Field(default=None, max_length=64)
     prompt_version_pinned: int | None = Field(default=None, ge=1)
     prompt_template_values: dict[str, str] | None = None
+    # null clears it (structured output off).
+    output_schema: dict[str, Any] | None = None
+    guardrails: GuardrailsConfig | None = None
+
+    @field_validator("output_schema")
+    @classmethod
+    def valid_output_schema(cls, v: dict | None) -> dict | None:
+        return _check_output_schema(v)
 
 
 class AgentOut(BaseModel):
@@ -71,6 +99,8 @@ class AgentOut(BaseModel):
     prompt_template_id: str | None = None
     prompt_version_pinned: int | None = None
     prompt_template_values: dict[str, str] | None = None
+    output_schema: dict[str, Any] | None = None
+    guardrails: GuardrailsConfig | None = None
     created_at: datetime
     updated_at: datetime
 

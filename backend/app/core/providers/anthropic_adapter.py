@@ -167,6 +167,7 @@ class AnthropicAdapter(ProviderAdapter):
         messages: list[dict],
         tools: list[Tool] | None,
         max_tokens: int,
+        output_schema: dict | None = None,
     ) -> dict:
         kwargs: dict = {
             "model": model,
@@ -182,6 +183,8 @@ class AnthropicAdapter(ProviderAdapter):
                 tool_schemas[-1] = {**tool_schemas[-1], "cache_control": _cache_control()}
             kwargs["tools"] = tool_schemas
             kwargs["tool_choice"] = {"type": "auto"}
+        if output_schema and output_schema.get("anthropic"):
+            kwargs["output_config"] = {"format": {"type": "json_schema", "schema": output_schema["anthropic"]}}
         return kwargs
 
     async def call(
@@ -192,8 +195,9 @@ class AnthropicAdapter(ProviderAdapter):
         tools: list[Tool] | None = None,
         max_tokens: int = 4096,
         api_key: str | None = None,
+        output_schema: dict | None = None,
     ) -> LLMResponse:
-        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens)
+        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens, output_schema)
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
@@ -255,8 +259,9 @@ class AnthropicAdapter(ProviderAdapter):
         max_tokens: int = 4096,
         api_key: str | None = None,
         response_holder: list[LLMResponse] | None = None,
+        output_schema: dict | None = None,
     ) -> AsyncIterator[StreamEvent]:
-        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens)
+        kwargs = self._build_request(model, system_prompt, messages, tools, max_tokens, output_schema)
 
         if api_key:
             key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]

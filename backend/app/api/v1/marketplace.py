@@ -15,7 +15,7 @@ from app.utils.query_helpers import escape_like
 
 _CLONE_FIELDS = [
     "name", "description", "system_prompt", "model_preference",
-    "tools", "max_steps", "max_budget",
+    "tools", "max_steps", "max_budget", "output_schema", "guardrails",
 ]
 
 router = APIRouter()

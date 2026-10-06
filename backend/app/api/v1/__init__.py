@@ -6,7 +6,7 @@ from app.api.v1 import (
     agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, ab_testing, developer_docs,
-    secrets, widgets, batch_runs, approvals, chat,
+    secrets, trace_exports, widgets, batch_runs, approvals, chat,
     prompt_templates, prompt_marketplace, eval_harness, optimizations, interop,
     artifacts,
 )
@@ -61,6 +61,7 @@ router.include_router(interop.config_router, prefix="/agents", tags=["interop"])
 router.include_router(files.router, prefix="/files", tags=["files"])
 router.include_router(developer_docs.router, prefix="/developer", tags=["developer"])
 router.include_router(secrets.router, prefix="/secrets", tags=["secrets"])
+router.include_router(trace_exports.router, prefix="/trace-exports", tags=["observability"])
 router.include_router(widgets.management_router, prefix="/agents", tags=["widgets"])
 router.include_router(widgets.public_router, prefix="/widget", tags=["widgets"])
 router.include_router(batch_runs.agents_router, prefix="/agents", tags=["batch-runs"])

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import embeddings, examples, kb, llm_router, memory, rag_usage, transcription
+from app.core import embeddings, examples, guardrails, kb, llm_router, memory, rag_usage, structured, transcription
 from app.core.citations import SourceRegistry, format_sources, public_view
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
@@ -65,6 +65,23 @@ class EngineResult:
     sources: list[dict[str, Any]] = field(default_factory=list)
     # Embedding / rerank calls made for this run (platform cost, not billed).
     retrieval_usage: dict[str, Any] | None = None
+    # The parsed answer when the agent has an output schema (result is its JSON text).
+    output: Any = None
+    # What the agent's guardrails found (kinds and counts, never the text).
+    guardrail_events: list[dict[str, Any]] = field(default_factory=list)
+
+
+class _RunView:
+    """A run seen with another task text (guardrails `hide`: the context
+    builder — embeddings, retrieval, the first message — gets the labelled
+    task). Read-only: the stored run is never changed."""
+
+    def __init__(self, run: Run, task: str) -> None:
+        self._run = run
+        self.task = task
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._run, name)
 
 # ── Token optimization constants ─────────────────────────────
 _CHARS_PER_TOKEN = 4  # conservative estimate for token counting
@@ -293,6 +310,7 @@ async def _call_with_streaming(
     emit: Callable[[str, dict], Awaitable[None]] | None,
     step_num: int,
     max_tokens: int = 4096,
+    output_schema: dict | None = None,
 ) -> LLMResponse:
     """Call LLM with streaming if emit is available, otherwise fallback to regular call.
 
@@ -318,6 +336,7 @@ async def _call_with_streaming(
                     max_tokens=max_tokens,
                     api_key=api_key,
                     response_holder=holder,
+                    output_schema=output_schema,
                 ):
                     if event.type == "text_delta":
                         streamed = True
@@ -331,6 +350,7 @@ async def _call_with_streaming(
                 tools=tools,
                 max_tokens=max_tokens,
                 api_key=api_key,
+                output_schema=output_schema,
             )
         except Exception as exc:
             transient = isinstance(exc, CircuitOpenError) or is_retryable(exc)
@@ -375,6 +395,15 @@ def _artifact_evidence(
             texts.extend(str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text")
     texts.extend(s.content for s in registry.all())
     return texts, tool_calls(steps)
+
+
+def _withhold(steps: list[dict]) -> None:
+    """An answer blocked by guardrails isn't stored anywhere — not even in the steps' texts."""
+    for s in steps:
+        if isinstance(s, dict) and s.get("output"):
+            s["output"] = "[withheld by guardrails]"
+            if isinstance(s.get("debug"), dict):
+                s["debug"]["raw_response_text"] = None
 
 
 # The note chat history adds after an answer that showed artifacts
@@ -552,6 +581,27 @@ class AgentEngine:
 
         tool_map = {t.name: t for t in tools}
 
+        # Structured output: the schema the run started with (an edit to the
+        # agent mid-pause doesn't change what a resumed run must return).
+        output_schema = resume_state.get("output_schema") if resuming else getattr(agent, "output_schema", None)
+        if output_schema:
+            try:
+                structured.check_schema(output_schema)
+            except structured.SchemaError as exc:
+                raise RuntimeError(f"Invalid output schema: {exc}") from exc
+        native_schema = (
+            structured.native_param(provider, output_schema)
+            if output_schema and structured.native_ok(provider, model, has_tools=bool(tools), has_kb=bool(kb_ids))
+            else None
+        )
+        structured_value: Any = None
+
+        # Guardrails: the config the run started with (like the output schema).
+        guard_config = resume_state.get("guardrails_config") if resuming else getattr(agent, "guardrails", None)
+        guard = guardrails.RunGuard.create(guard_config, resume_state.get("guard") if resuming else None)
+        if guard is not None and not resuming:
+            guard.check_input([run.task])  # raises GuardrailBlocked before any model call
+
         async def _emit(event: str, data: dict) -> None:
             if emit:
                 try:
@@ -573,13 +623,20 @@ class AgentEngine:
             tool_call_count = int(resume_state["tool_call_count"])
             last_text: str = resume_state.get("last_text") or ""
             last_citations: list[str] = list(resume_state.get("last_citations") or [])
+            repairs = int(resume_state.get("repairs") or 0)
             logger.info(
                 "engine_resume agent=%s run=%s model=%s decision=%s",
                 agent.id, run.id, model, approval_decision,
             )
         else:
+            context_run = run
+            if guard is not None and guard.pseudo is not None:
+                # Label the agent's own prompt first, so its values get the
+                # same labels on every run (the prompt cache stays warm).
+                guard.pseudo.hide(agent.system_prompt or "")
+                context_run = _RunView(run, guard.hide_text(run.task))
             effective_system, past_context, memories, examples_used, retrieval, messages = await self._build_initial_context(
-                agent=agent, run=run, db=db, user_tier=user_tier, history=history,
+                agent=agent, run=context_run, db=db, user_tier=user_tier, history=history,
                 model=model, tool_count=len(tools), kb_ids=kb_ids, registry=registry,
                 replay=dry_run_tools,
             )
@@ -590,6 +647,13 @@ class AgentEngine:
             tool_call_count = 0
             last_text = ""
             last_citations = []
+            repairs = 0
+            if output_schema:
+                effective_system += structured.instruction(output_schema)
+            if guard is not None and guard.pseudo is not None:
+                # System prompt first: its labels are the same on every run (prompt cache stays warm).
+                effective_system = guard.hide_text(effective_system, "context")
+                messages = guard.hide_messages(messages)
         effective_max_steps = min(agent.max_steps, MAX_STEPS)
         effective_max_budget = float(agent.max_budget)
 
@@ -632,6 +696,10 @@ class AgentEngine:
                 "total_cost": total_cost,
                 "tool_call_count": tool_call_count,
                 "last_text": last_text,
+                "output_schema": output_schema,
+                "repairs": repairs,
+                "guardrails_config": guard_config,
+                "guard": guard.to_state() if guard is not None else None,
                 "pending": {
                     "step_num": step_num,
                     "step_record": step_record,
@@ -676,13 +744,17 @@ class AgentEngine:
                 # A tool may ask for approval of one particular call (the browser:
                 # buying, deleting, submitting a password…), whatever the agent's settings.
                 live_reason: str | None = None
+                real_input = guard.tool_input(tc.input) if guard is not None else tc.input
                 if tool is not None and decision is None and not dry_run_tools and tc.name not in approval_tools:
                     check = getattr(tool, "approval_reason", None)
                     if check is not None:
                         try:
-                            live_reason = await check(**tc.input)
+                            live_reason = await check(**real_input)
                         except Exception:
                             live_reason = None
+                    # Guardrails: after a likely prompt injection, acting tools need a human.
+                    if live_reason is None and guard is not None:
+                        live_reason = guard.lock_reason(tc.name, step_num)
                 if tool is None:
                     result_content = f"Unknown tool: {tc.name}"
                     is_error = True
@@ -707,7 +779,8 @@ class AgentEngine:
                                 "id": approval_id,
                                 "step": step_num,
                                 "tool_name": tc.name,
-                                "tool_input": _sanitize_tool_input(tc.input),
+                                # With the reason a tool or a guardrail asked for it ("why").
+                                "tool_input": _sanitize_tool_input(_shown_input(tool, tc.input, live_reason)),
                                 "timeout_seconds": approval_timeout,
                             })
                     if decision is None:
@@ -734,8 +807,9 @@ class AgentEngine:
                 else:
                     run_it = True
 
+                tool_started = time.time()
                 if run_it:
-                    result = await tool.execute(**tc.input)
+                    result = await tool.execute(**real_input)
                     result_content = result.content
                     is_error = result.is_error
                     # Collect generated file attachments (one, or several
@@ -752,6 +826,9 @@ class AgentEngine:
                     if not is_error and result.metadata.get("artifact"):
                         await _emit("artifact", result.metadata["artifact"])
 
+                guard_action = None
+                if guard is not None and run_it:
+                    result_content, guard_action = guard.tool_result(tc.name, result_content, step_num, is_error)
                 await _emit("tool_result", {"step": step_num, "tool": tc.name, "ok": not is_error})
 
                 tool_record: dict[str, Any] = {
@@ -760,7 +837,12 @@ class AgentEngine:
                     "input": _sanitize_tool_input(_shown_input(tool, tc.input)),
                     "result": result_content,
                     "is_error": is_error,
+                    # Timing for traces (core/tracing.py): when the call ran, how long.
+                    "started_at": round(tool_started * 1000),
+                    "duration_ms": round((time.time() - tool_started) * 1000),
                 }
+                if guard_action:
+                    tool_record["guardrail"] = {"check": "injection", "action": guard_action}
                 if run.debug_mode:
                     tool_record["full_result"] = result_content
                 if run_it and result.metadata.get("browser"):
@@ -782,6 +864,9 @@ class AgentEngine:
                 # Retrieved passages travel with the result so adapters that
                 # support it (Claude search_result blocks) get native citations.
                 search_results = result.metadata.get("search_results") if run_it and not is_error else None
+                if search_results and guard is not None:
+                    # A blocked result is withheld entirely; hidden PII stays hidden in passages too.
+                    search_results = None if guard_action == "blocked" else guard.search_results(search_results)
                 if search_results:
                     result_entry["search_results"] = search_results
                 results.append(result_entry)
@@ -809,6 +894,7 @@ class AgentEngine:
 
         async def _loop() -> tuple[str, list[dict[str, Any]], int, float]:
             nonlocal total_tokens, total_cost, tool_call_count, messages, last_text, last_citations
+            nonlocal repairs, structured_value
 
             start_step = 1
             if resuming:
@@ -855,15 +941,19 @@ class AgentEngine:
                     logger.info("mm_payload run=%s msgs=%s", run.id, "|".join(summary))
 
                 t0 = time.monotonic()
+                step_started = time.time()
                 response = await _call_with_streaming(
                     model=model,
                     system_prompt=effective_system,
                     messages=messages,
                     tools=tools or None,
                     api_key=user_api_key,
-                    emit=_emit if emit else None,
+                    # Guardrails that rewrite the answer: no token streaming
+                    # (PII would be on screen before it's masked).
+                    emit=_emit if emit and not (guard is not None and guard.changes_answer) else None,
                     step_num=step_num,
                     max_tokens=llm_router.get_max_output_tokens(model),
+                    output_schema=native_schema,
                 )
                 latency_ms = round((time.monotonic() - t0) * 1000)
 
@@ -899,6 +989,7 @@ class AgentEngine:
                     "cache_write_tokens": response.cache_write_tokens,
                     "cost": round(step_cost, 6),
                     "latency_ms": latency_ms,
+                    "started_at": round(step_started * 1000),
                     "output": response.text,
                     "tool_calls": [],
                 }
@@ -976,6 +1067,34 @@ class AgentEngine:
 
                 # ── Normal end ────────────────────────────────────────────
                 steps.append(step_record)
+
+                if output_schema:
+                    # The answer must be JSON matching the schema: check it,
+                    # ask the model to fix it (≤ REPAIR_ATTEMPTS), else fail.
+                    errors: list[str]
+                    if response.stop_reason == "max_tokens":
+                        errors = ["the answer was cut off (too long) — return a shorter JSON object"]
+                    else:
+                        try:
+                            value = structured.parse(guard.restore(response.text) if guard is not None else response.text)
+                        except ValueError as exc:
+                            errors = [f"$: {exc}"]
+                        else:
+                            if native_schema and native_schema.get("strict"):
+                                value = structured.strip_optional_nulls(value, output_schema)
+                            errors = structured.validate(value, output_schema)
+                    step_record["output_check"] = {"valid": not errors, "errors": errors}
+                    if not errors:
+                        if guard is not None:
+                            value = guard.check_output_obj(value)
+                        structured_value = value
+                        return structured.dumps(value), steps, total_tokens, total_cost
+                    if repairs >= structured.REPAIR_ATTEMPTS:
+                        raise RuntimeError("Answer didn't match the output schema: " + "; ".join(errors[:3]))
+                    repairs += 1
+                    messages.append(adapter.format_assistant_message(response))
+                    messages.append({"role": "user", "content": structured.repair_message(errors)})
+                    continue
 
                 if response.stop_reason == "end_turn":
                     return last_text, steps, total_tokens, total_cost
@@ -1120,6 +1239,13 @@ class AgentEngine:
         except EngineSuspended:
             raise
         except BaseException as exc:
+            if isinstance(exc, guardrails.GuardrailBlocked):
+                _withhold(steps)
+            elif guard is not None and guard.events and not getattr(exc, "guardrail_events", None):
+                try:
+                    exc.guardrail_events = list(guard.events)
+                except Exception:
+                    pass
             # A failed / timed-out run keeps the steps it finished (the worker
             # stores exc.steps) — e.g. the browser actions that led to the failure.
             if steps and not getattr(exc, "steps", None):
@@ -1137,7 +1263,17 @@ class AgentEngine:
                         await closer()
                     except Exception:
                         logger.warning("tool_close_failed run=%s tool=%s", run.id, tool.name, exc_info=True)
-        result_text = _ARTIFACT_NOTE.sub("", result_text or "")
+        if structured_value is None:
+            result_text = _ARTIFACT_NOTE.sub("", result_text or "")
+        if guard is not None:
+            try:
+                if structured_value is None:
+                    result_text = guard.check_output(guard.restore(result_text))
+                guard.scrub_steps(result_steps)
+            except guardrails.GuardrailBlocked as exc:
+                _withhold(result_steps)
+                exc.steps = result_steps
+                raise
         cited = registry.cited(result_text, last_citations)
         if len(registry):
             from app.core.metrics import rag_answers_total
@@ -1151,6 +1287,8 @@ class AgentEngine:
             attachments=generated_attachments,
             sources=[public_view(src) for src in cited],
             retrieval_usage=None if retrieval_usage.empty else retrieval_usage.to_dict(),
+            output=structured_value,
+            guardrail_events=list(guard.events) if guard is not None else [],
         )
 
     async def _build_initial_context(

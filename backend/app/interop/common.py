@@ -276,6 +276,8 @@ async def run_result(db: AsyncSession, run_id: str, user_id: str, base_url: str)
         "run_id": run.id,
         "status": status,
         "answer": run.result if status == "completed" else None,
+        # Structured output: the typed answer (agents with an output schema).
+        "output": run.output if status == "completed" else None,
         "error": run.error_message if status == "failed" else None,
         "sources": sources,
         "files": files,
