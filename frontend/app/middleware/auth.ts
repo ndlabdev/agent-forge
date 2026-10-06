@@ -1,3 +1,5 @@
+import { isSessionEnded } from '~/composables/useApi'
+
 const publicPaths = ['/login', '/register']
 
 export default defineNuxtRouteMiddleware(async (to) => {
@@ -9,7 +11,19 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   try {
     await ensureToken()
-  } catch {
-    return navigateTo('/login')
+  } catch (err: unknown) {
+    // Only a session that has really ended goes back to /login. A temporary
+    // failure (rate limit, server restart, network) keeps the user on the
+    // page; its queries retry the refresh when they run.
+    if (isSessionEnded(err)) return navigateTo('/login')
+    useToast().add({
+      id: 'auth-connection',
+      title: 'Connection problem',
+      description: 'We couldn’t reach the server. You’re still signed in — try again in a moment.',
+      color: 'warning',
+      icon: 'i-lucide-wifi-off',
+      duration: 30_000,
+      actions: [{ label: 'Retry', icon: 'i-lucide-refresh-cw', onClick: () => reloadNuxtApp() }]
+    })
   }
 })

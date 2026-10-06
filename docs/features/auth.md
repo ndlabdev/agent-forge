@@ -129,7 +129,7 @@ All limits use a Redis sorted-set sliding window (`backend/app/core/rate_limit.p
 |---|---|---|---|---|
 | `POST /auth/register` | 3 | 1 h | per IP | `rate_limit.py:101` |
 | `POST /auth/login` | 5 | 15 min | per IP | `rate_limit.py:106` |
-| `POST /auth/refresh` | 10 | 15 min | per IP | `rate_limit.py:254` |
+| `POST /auth/refresh` | 60 / session · 600 / IP · 30 invalid tokens / IP | 15 min | per login session (+ IP ceilings) | `rate_limit.py` (`refresh_*_rate_limit`) |
 | `POST /auth/verify-email` | 5 | 15 min | per IP | `rate_limit.py:259` |
 | `POST /auth/resend-verification` | 3 | 1 h | per user | `rate_limit.py:145` |
 | `POST /auth/forgot-password` | 3 | 1 h | per IP | `rate_limit.py:151` |
@@ -148,7 +148,9 @@ What we do today:
 
 - **Bcrypt cost 12** for passwords (`security.py:35`).
 - `JWT_SECRET_KEY` validated **≥ 32 chars** at startup (`config.py:92`).
-- **Refresh rotation** on every `/refresh`; reuse triggers a full revocation cascade (`auth.py:197`).
+- **Refresh rotation** on every `/refresh`, atomic (compare-and-rotate in Redis). Within 30 s of a rotation the previous token gets the *same* new token back (other tabs refreshing at once, or a reload that aborted the response); after that, presenting it is a reuse and revokes that session (`auth.py`, `redis_client.rotate_refresh_token`).
+- `TRUSTED_PROXIES` accepts addresses and CIDR ranges (comma-separated or JSON); `docker-compose.prod.yml` trusts its own fixed subnet (`APP_SUBNET`, default `172.28.0.0/24`) so Caddy's `X-Forwarded-For` is honoured. A private address sending XFF without being trusted is logged once (`untrusted_proxy`).
+- The frontend logs out only when refresh returns **401**; 429 waits for `Retry-After`, network errors / 5xx retry with backoff and show a *Connection problem* notice.
 - **JWT key rotation** with a `kid`-header keyring for zero-downtime secret swaps (`security.py:46`).
 - **CSRF guard** on the only cookie-using endpoint via `X-Requested-With` (`auth.py:172`).
 - **Audit log** captures IP + User-Agent on register/login (`auth.py:108`, `:149`).

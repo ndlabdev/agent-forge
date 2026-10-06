@@ -53,6 +53,11 @@ services:
     # Internal only — Caddy fronts traffic
     expose:
       - "8000"
+    environment:
+      # Caddy's X-Forwarded-For is trusted only from this app's own network
+      # (fixed subnet below) — otherwise every user shares Caddy's address in
+      # the per-IP rate limits. Override in .env if you change the subnet.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1,::1,${APP_SUBNET:-172.28.0.0/24}}
     read_only: true
     tmpfs:
       - /tmp
@@ -344,5 +349,11 @@ volumes:
 # And update app/config.py to read *_FILE env vars when set.
 
 networks:
+  # Fixed subnet so TRUSTED_PROXIES can name it (Docker otherwise picks one
+  # at random). Changing it needs a one-time `docker compose down` / `up`.
+  default:
+    ipam:
+      config:
+        - subnet: ${APP_SUBNET:-172.28.0.0/24}
   browser_net:
     internal: true

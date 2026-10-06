@@ -107,6 +107,50 @@ async def store_refresh_token(user_id: str, token: str, sid: str) -> None:
     await pipe.execute()
 
 
+# Compare-and-rotate, idempotent within the grace period. Only the request
+# still holding the current token rotates; the new token is also kept sealed
+# (`next`, 30 s) so every other request presenting the token it replaced —
+# other tabs refreshing at the same moment, or a reload that aborted the
+# response carrying the new cookie — receives that same new token instead
+# of rotating again. Rotating again would turn the other tabs' tokens into
+# "reused" ones and revoke the whole session.
+_ROTATE_SCRIPT = """
+if redis.call('HGET', KEYS[1], 'cur') ~= ARGV[1] then return 0 end
+redis.call('HSET', KEYS[1], 'cur', ARGV[2], 'prev', ARGV[1], 'rot', ARGV[3], 'next', ARGV[6])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+redis.call('SADD', KEYS[2], ARGV[5])
+redis.call('EXPIRE', KEYS[2], ARGV[4])
+return 1
+"""
+
+
+async def rotate_refresh_token(user_id: str, sid: str, presented: str, new_token: str) -> bool:
+    """Make *new_token* current if *presented* still is (atomic). False: another
+    request rotated first — *presented* is now the previous token, in grace."""
+    from app.utils.crypto import seal
+    redis = await get_redis()
+    now = str(int(datetime.now(timezone.utc).timestamp()))
+    done = await redis.eval(_ROTATE_SCRIPT, 2, _rt_key(user_id, sid), _rt_index(user_id),
+                            hash_token(presented), hash_token(new_token), now,
+                            str(settings.JWT_REFRESH_TOKEN_EXPIRES), sid, seal(new_token, sid))
+    return int(done) == 1
+
+
+async def grace_successor(user_id: str, sid: str) -> str | None:
+    """The token that replaced the previous one, while in grace (else None)."""
+    from app.utils.crypto import unseal
+    redis = await get_redis()
+    data = await redis.hgetall(_rt_key(user_id, sid))
+    if not data or not data.get("next"):
+        return None
+    if datetime.now(timezone.utc).timestamp() - int(data.get("rot") or 0) > _RT_GRACE_SECONDS:
+        return None
+    token = unseal(data["next"], sid)
+    if token and hmac.compare_digest(hash_token(token), data.get("cur", "")):
+        return token
+    return None
+
+
 async def check_refresh_token(user_id: str, sid: str | None, token: str) -> str:
     """'current' | 'grace' (the previous token, just rotated) | 'reused' (an
     older token of a live session) | 'unknown' (no such session: expired,

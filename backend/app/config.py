@@ -1,5 +1,8 @@
+import json
+from typing import Annotated
+
 from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, NoDecode
 from functools import lru_cache
 
 
@@ -9,7 +12,7 @@ _MIN_SECRET_LENGTH = 32
 class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = False
-    ALLOWED_ORIGINS: list[str] = ["http://localhost:3000"]
+    ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = ["http://localhost:3000"]
     SECRET_KEY: str
     DATABASE_URL: str
     DATABASE_READ_URL: str = ""  # Read replica — falls back to DATABASE_URL
@@ -143,7 +146,9 @@ class Settings(BaseSettings):
     STRIPE_WEBHOOK_SECRET: str = ""
     STRIPE_PRO_PRICE_ID: str = ""
     STRIPE_BUSINESS_PRICE_ID: str = ""
-    TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
+    # Proxy addresses or CIDR ranges (e.g. the Docker network Caddy is on)
+    # whose X-Forwarded-For is trusted. Comma-separated or a JSON list.
+    TRUSTED_PROXIES: Annotated[list[str], NoDecode] = ["127.0.0.1", "::1"]
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
     GITHUB_CLIENT_ID: str = ""
@@ -155,7 +160,7 @@ class Settings(BaseSettings):
     # Audio is transcribed up front; OpenAI's transcription API caps input at 25MB.
     AUDIO_MAX_FILE_SIZE_MB: int = 25
     UPLOAD_MAX_FILES_PER_RUN: int = 5
-    UPLOAD_ALLOWED_TYPES: list[str] = [
+    UPLOAD_ALLOWED_TYPES: Annotated[list[str], NoDecode] = [
         "application/pdf",
         "text/plain",
         "text/csv",
@@ -186,6 +191,18 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: str = ""
     S3_ENDPOINT_URL: str = ""  # For R2/MinIO
     S3_PRESIGN_EXPIRES: int = 3600
+
+    @field_validator("ALLOWED_ORIGINS", "TRUSTED_PROXIES", "UPLOAD_ALLOWED_TYPES", mode="before")
+    @classmethod
+    def _list_from_env(cls, v):
+        """Lists from the environment: a JSON list or comma-separated values
+        (.env.example uses the latter — JSON-only parsing failed at startup)."""
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("["):
+                return json.loads(v)
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return v
 
     @field_validator("STORAGE_BACKEND")
     @classmethod

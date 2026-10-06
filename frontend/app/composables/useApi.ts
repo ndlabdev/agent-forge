@@ -50,6 +50,36 @@ function combineSignals(...signals: (AbortSignal | undefined | null)[]): AbortSi
   return controller.signal
 }
 
+/** HTTP status of a failed $fetch call (undefined: network error / timeout). */
+export function errorStatus(err: unknown): number | undefined {
+  if (err && typeof err === 'object') {
+    const e = err as { status?: number, statusCode?: number, response?: { status?: number } }
+    return e.status ?? e.statusCode ?? e.response?.status
+  }
+  return undefined
+}
+
+/**
+ * The session is really over (expired, revoked, reused refresh token, no
+ * cookie): only then log the user out. A 429, a 5xx or a network error is
+ * temporary and must not cost them their session.
+ */
+export function isSessionEnded(err: unknown): boolean {
+  return errorStatus(err) === 401
+}
+
+// Waits before retrying a refresh that failed for a temporary reason.
+const REFRESH_RETRY_DELAYS_MS = [1000, 3000]
+const MAX_RETRY_AFTER_MS = 15_000
+
+function retryAfterMs(err: unknown): number | null {
+  const header = (err as { response?: { headers?: Headers } })?.response?.headers?.get?.('retry-after')
+  const seconds = header ? Number(header) : NaN
+  return Number.isFinite(seconds) ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : null
+}
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
 function isTokenExpired(token: string): boolean {
   try {
     const payload = JSON.parse(atob(token.split('.')[1]!))
@@ -89,31 +119,44 @@ export function useApi() {
     return AUTH_ROUTES.some(p => url.startsWith(p))
   }
 
+  function callRefresh() {
+    return $fetch<{ data: { access_token: string } }>('/auth/refresh', {
+      baseURL: config.public.apiBase,
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        ...requestHeaders,
+        // CSRF guard required by the cookie-based refresh path. Cross-site
+        // form submissions cannot set custom headers, so this proves the
+        // request came from same-origin JS. See PRODUCTION_AUDIT SEC-H7.
+        'X-Requested-With': 'fetch'
+      },
+      // Fresh signal each call — never share AbortSignal.timeout() across requests
+      signal: createTimeoutSignal(REFRESH_TIMEOUT_MS)
+    })
+  }
+
+  /** Refresh with retries for temporary failures (429 → Retry-After, network / 5xx → backoff). */
+  async function refreshWithRetry(): Promise<string> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const res = await callRefresh()
+        setToken(res.data.access_token)
+        return res.data.access_token
+      } catch (err: unknown) {
+        if (isSessionEnded(err) || attempt >= REFRESH_RETRY_DELAYS_MS.length) throw err
+        const status = errorStatus(err)
+        if (status !== undefined && status !== 429 && status < 500) throw err
+        await sleep(status === 429 ? (retryAfterMs(err) ?? REFRESH_RETRY_DELAYS_MS[attempt]!) : REFRESH_RETRY_DELAYS_MS[attempt]!)
+      }
+    }
+  }
+
   async function refreshToken(): Promise<string> {
     if (!refreshPromise) {
-      refreshPromise = $fetch<{ data: { access_token: string } }>('/auth/refresh', {
-        baseURL: config.public.apiBase,
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          ...requestHeaders,
-          // CSRF guard required by the cookie-based refresh path. Cross-site
-          // form submissions cannot set custom headers, so this proves the
-          // request came from same-origin JS. See PRODUCTION_AUDIT SEC-H7.
-          'X-Requested-With': 'fetch'
-        },
-        // Fresh signal each call — never share AbortSignal.timeout() across requests
-        signal: createTimeoutSignal(REFRESH_TIMEOUT_MS)
+      refreshPromise = refreshWithRetry().finally(() => {
+        refreshPromise = null
       })
-        .then((res) => {
-          setToken(res.data.access_token)
-          return res.data.access_token
-        })
-        .catch((err: unknown) => {
-          refreshPromise = null
-          throw err
-        })
-        .finally(() => { refreshPromise = null })
     }
     return refreshPromise
   }
@@ -167,19 +210,23 @@ export function useApi() {
       if (status !== 401) throw err
 
       // Token was valid but still got 401 (revoked?) → try refresh once more
+      let newToken: string
       try {
-        const newToken = await refreshToken()
-        return await (rawApi<T>(url, {
-          ...options,
-          headers: { ...options?.headers as Record<string, string>, ...getHeaders(newToken) }
-        })) as T
-      } catch {
+        newToken = await refreshToken()
+      } catch (refreshErr: unknown) {
+        // Only an ended session logs out; a temporary failure (429, 5xx,
+        // network) keeps the user signed in and surfaces as this call's error.
+        if (!isSessionEnded(refreshErr)) throw refreshErr
         // forceLogout() is `: never` (always throws), but TS doesn't always
         // narrow across nested catch — guarantee Promise<T> with an explicit
         // throw. See PRODUCTION_AUDIT FE-3.
         forceLogout()
         throw new Error('unreachable')
       }
+      return await (rawApi<T>(url, {
+        ...options,
+        headers: { ...options?.headers as Record<string, string>, ...getHeaders(newToken) }
+      })) as T
     }
   }
 

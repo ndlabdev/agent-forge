@@ -1,4 +1,7 @@
+import ipaddress
+import logging
 import time
+from functools import lru_cache
 
 from fastapi import Depends, HTTPException, Request, status
 
@@ -8,6 +11,7 @@ from app.core.redis_client import get_redis
 from app.models.user import User
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 # Sliding window rate limit via Redis sorted set (Lua script).
 # All operations are atomic within the script:
@@ -53,20 +57,62 @@ def _get_client_ip(request: Request) -> str:
     See PRODUCTION_AUDIT SEC-H1.
     """
     immediate = request.client.host if request.client else "unknown"
-    if immediate not in settings.TRUSTED_PROXIES:
+    forwarded = request.headers.get("X-Forwarded-For")
+    if not _is_trusted_proxy(immediate):
         # Connection is not from a proxy we trust — ignore XFF entirely
+        if forwarded:
+            _warn_untrusted_proxy(immediate)
         return immediate
 
-    forwarded = request.headers.get("X-Forwarded-For")
     if not forwarded:
         return immediate
 
     # Peel from the right: each hop should be a trusted proxy; the first
     # non-trusted IP is the originator
     hops = [ip.strip() for ip in forwarded.split(",") if ip.strip()]
-    while hops and hops[-1] in settings.TRUSTED_PROXIES:
+    while hops and _is_trusted_proxy(hops[-1]):
         hops.pop()
     return hops[-1] if hops else immediate
+
+
+@lru_cache(maxsize=1)
+def _trusted_networks() -> tuple:
+    nets = []
+    for entry in settings.TRUSTED_PROXIES:
+        try:
+            nets.append(ipaddress.ip_network(entry.strip(), strict=False))
+        except ValueError:
+            logger.error("trusted_proxies_invalid_entry entry=%r", entry)
+    return tuple(nets)
+
+
+def _is_trusted_proxy(addr: str) -> bool:
+    """TRUSTED_PROXIES holds addresses or CIDR ranges (e.g. the Docker
+    network the reverse proxy is on, whose container IP isn't fixed)."""
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    return any(ip in net for net in _trusted_networks() if net.version == ip.version)
+
+
+_warned_proxies: set[str] = set()
+
+
+def _warn_untrusted_proxy(addr: str) -> None:
+    """A private address sending X-Forwarded-For is almost always our own
+    reverse proxy missing from TRUSTED_PROXIES — then every user shares that
+    one address in the per-IP limits. Logged once per address."""
+    try:
+        private = ipaddress.ip_address(addr).is_private
+    except ValueError:
+        return
+    if private and addr not in _warned_proxies:
+        _warned_proxies.add(addr)
+        logger.warning(
+            "untrusted_proxy addr=%s sends X-Forwarded-For but isn't in TRUSTED_PROXIES — "
+            "per-IP rate limits will count all its clients as one", addr,
+        )
 
 
 async def check_rate_limit(key: str, limit: int, window_seconds: int) -> None:
@@ -289,9 +335,35 @@ async def api_key_rate_limit(request: Request) -> None:
     await _check_api_key_rate_limit(request)
 
 
+# /auth/refresh: every page load of the SPA calls it (the access token lives
+# in memory only), so the limits follow the login session, not the address —
+# offices and mobile carriers put many people behind one IP. Refresh tokens
+# are signed and rotated with reuse detection, so they can't be guessed; the
+# per-IP ceiling only guards against floods, and invalid tokens get a tight
+# budget of their own against scanning.
+REFRESH_SESSION_LIMIT = 60
+REFRESH_IP_LIMIT = 600
+REFRESH_BAD_TOKEN_LIMIT = 30
+REFRESH_WINDOW_SECONDS = 900
+
+
 async def refresh_rate_limit(request: Request) -> None:
     ip = _get_client_ip(request)
-    await check_rate_limit(f"rl:refresh:{ip}", limit=10, window_seconds=900)
+    await check_rate_limit(f"rl:refresh:ip:{ip}", limit=REFRESH_IP_LIMIT, window_seconds=REFRESH_WINDOW_SECONDS)
+
+
+async def refresh_session_rate_limit(session_key: str) -> None:
+    """Called once the refresh token is verified (session id, or user id for
+    tokens from before per-session refresh)."""
+    await check_rate_limit(f"rl:refresh:sid:{session_key}", limit=REFRESH_SESSION_LIMIT,
+                           window_seconds=REFRESH_WINDOW_SECONDS)
+
+
+async def refresh_bad_token_rate_limit(request: Request) -> None:
+    """Called for a refresh token that fails verification."""
+    ip = _get_client_ip(request)
+    await check_rate_limit(f"rl:refresh:bad:{ip}", limit=REFRESH_BAD_TOKEN_LIMIT,
+                           window_seconds=REFRESH_WINDOW_SECONDS)
 
 
 async def verify_email_rate_limit(request: Request) -> None:

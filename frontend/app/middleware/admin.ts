@@ -1,4 +1,5 @@
 import { queryKeys } from '~/queries/keys'
+import { isSessionEnded } from '~/composables/useApi'
 
 // Platform-admin gate for /admin/* pages. `is_admin` is the User-level
 // superuser flag (see backend/app/models/user.py:45) — it is intentionally
@@ -18,7 +19,7 @@ export default defineNuxtRouteMiddleware(async () => {
     if (!res.data.is_admin) {
       return navigateTo('/')
     }
-  } catch {
-    return navigateTo('/login')
+  } catch (err: unknown) {
+    return navigateTo(isSessionEnded(err) ? '/login' : '/')
   }
 })

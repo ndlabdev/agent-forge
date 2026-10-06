@@ -6,7 +6,7 @@ import logging
 from fastapi import HTTPException, Request, Response, status
 
 from app.config import get_settings
-from app.core.redis_client import store_2fa_session, store_refresh_token
+from app.core.redis_client import grace_successor, rotate_refresh_token, store_2fa_session, store_refresh_token
 from app.models.user import User
 from app.schemas.auth import TokenData, TwoFactorChallengeData
 from app.utils.security import (
@@ -55,6 +55,25 @@ async def issue_tokens(user: User, response: Response, sid: str | None = None) -
         "status": "success",
         "data": TokenData(access_token=access_token).model_dump(),
     }
+
+
+async def refresh_tokens(user: User, response: Response, sid: str, presented: str, *, rotate: bool) -> dict:
+    """The next tokens of session *sid*. rotate=False: the presented token is
+    the previous one, within its grace period (another tab rotated a moment
+    ago, or this browser never received the new cookie) — it gets the same
+    new refresh token that rotation issued, not another one. A lost rotation
+    race is treated the same way."""
+    access_token = create_access_token(user.id, user.email, sid=sid)
+    refresh_token = None
+    if rotate:
+        candidate = create_refresh_token(user.id, sid=sid)
+        if await rotate_refresh_token(user.id, sid, presented, candidate):
+            refresh_token = candidate
+    if refresh_token is None:
+        refresh_token = await grace_successor(user.id, sid)
+    if refresh_token:
+        set_refresh_cookie(response, refresh_token)
+    return {"status": "success", "data": TokenData(access_token=access_token).model_dump()}
 
 
 async def issue_2fa_challenge(user: User, provider: str | None = None) -> dict:

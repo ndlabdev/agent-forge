@@ -11,14 +11,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.api.v1._auth_helpers import issue_2fa_challenge, issue_tokens, session_of
+from app.api.v1._auth_helpers import issue_2fa_challenge, issue_tokens, refresh_tokens, session_of
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import (
     forgot_password_rate_limit,
     login_rate_limit,
     oauth_callback_rate_limit,
+    refresh_bad_token_rate_limit,
     refresh_rate_limit,
+    refresh_session_rate_limit,
     register_rate_limit,
     resend_verification_rate_limit,
     reset_password_rate_limit,
@@ -196,16 +198,22 @@ async def refresh(
             detail={"code": "MISSING_TOKEN", "message": "Refresh token required"},
         )
 
-    payload = decode_token(token)
-
-    if payload.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "INVALID_TOKEN", "message": "Invalid token type"},
-        )
+    try:
+        payload = decode_token(token)
+        if payload.get("type") != "refresh" or not payload.get("sub"):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"code": "INVALID_TOKEN", "message": "Invalid token type"},
+            )
+    except HTTPException:
+        # Forged / expired / wrong-type token: its own tight per-IP budget
+        # (429 once exceeded), so scanning can't hide in the generous limits.
+        await refresh_bad_token_rate_limit(request)
+        raise
 
     user_id: str = payload["sub"]
     sid: str | None = payload.get("sid")
+    await refresh_session_rate_limit(sid or f"user:{user_id}")
 
     state = await check_refresh_token(user_id, sid, token)
     if state in ("reused", "unknown"):
@@ -232,8 +240,13 @@ async def refresh(
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},
         )
 
+    if sid is None:  # legacy token: moved to a session of its own
+        return await issue_tokens(user, response)
     # Rotate within the session: the presented token becomes the previous one.
-    return await issue_tokens(user, response, sid=sid)
+    # A token still in grace (another tab rotated a moment ago) gets an access
+    # token only — rotating again would turn the other tabs' tokens into
+    # "reused" ones and end the session.
+    return await refresh_tokens(user, response, sid, token, rotate=state == "current")
 
 
 @router.post("/logout", summary="Log out and revoke refresh token", response_model=SuccessResponse)

@@ -46,6 +46,16 @@ class FakeRedis:
     async def srem(self, k, *v): self.sets.get(k, set()).difference_update(v)
     async def smembers(self, k): return set(self.sets.get(k, set()))
 
+    async def eval(self, script, numkeys, *args):
+        """The refresh compare-and-rotate script (redis_client._ROTATE_SCRIPT)."""
+        key, index, presented, new, now, _ttl, sid, sealed = args
+        h = self.h.setdefault(key, {})
+        if h.get("cur") != presented:
+            return 0
+        h.update({"cur": new, "prev": presented, "rot": now, "next": sealed})
+        self.sets.setdefault(index, set()).add(sid)
+        return 1
+
     def pipeline(self):
         redis = self
 
@@ -221,3 +231,209 @@ async def test_token_from_before_sessions_still_refreshes_once(world):
         assert f"rt:{user.id}" not in world["redis"].kv
         assert (await refresh(a)).status_code == 200            # the new session token works
         assert (await refresh(a, legacy, world)).status_code == 401   # the legacy one is spent
+
+
+# ── /auth/refresh rate limits: per session, generous per IP, tight for bad tokens ──
+
+
+@pytest_asyncio.fixture
+async def limited(world, monkeypatch):
+    """world with a working in-memory limiter (the real one needs Redis Lua)."""
+    from fastapi import HTTPException
+    from app.core import rate_limit
+    counts: dict[str, int] = {}
+
+    async def fake_limit(key, limit, window_seconds):
+        counts[key] = counts.get(key, 0) + 1
+        if counts[key] > limit:
+            raise HTTPException(429, headers={"Retry-After": "30"},
+                                detail={"status": "error", "error": {"code": "RATE_LIMIT_EXCEEDED", "message": "x"}})
+    monkeypatch.setattr(rate_limit, "check_rate_limit", fake_limit)
+    world["counts"] = counts
+    return world
+
+
+@pytest.mark.asyncio
+async def test_many_reloads_of_one_session_stay_signed_in(limited):
+    async with limited["device"]() as a:
+        await login(a, limited)
+        for _ in range(30):  # the old limit (10 per IP) logged the user out here
+            assert (await refresh(a)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_session_limit_is_per_session_not_per_address(limited):
+    from app.core.rate_limit import REFRESH_SESSION_LIMIT
+    async with limited["device"]() as a, limited["device"]() as b:
+        await login(a, limited)
+        await login(b, limited)  # same address (testclient), another session
+        for _ in range(REFRESH_SESSION_LIMIT):
+            assert (await refresh(a)).status_code == 200
+        r = await refresh(a)
+        assert r.status_code == 429 and r.headers["Retry-After"] == "30"
+        assert (await refresh(b)).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_invalid_tokens_get_a_tight_budget(limited):
+    from app.core.rate_limit import REFRESH_BAD_TOKEN_LIMIT
+    async with limited["device"]() as c:
+        for _ in range(REFRESH_BAD_TOKEN_LIMIT):
+            r = await c.post("/api/v1/auth/refresh", json={"refresh_token": "not.a.jwt"})
+            assert r.status_code == 401
+        r = await c.post("/api/v1/auth/refresh", json={"refresh_token": "not.a.jwt"})
+        assert r.status_code == 429
+        assert not any(k.startswith("rl:refresh:sid:") for k in limited["counts"])
+
+
+@pytest.mark.asyncio
+async def test_access_token_used_as_refresh_counts_as_bad(limited):
+    async with limited["device"]() as a:
+        access = await login(a, limited)
+        r = await refresh(a, token=access, w=limited)
+        assert r.status_code == 401
+        assert sum(v for k, v in limited["counts"].items() if k.startswith("rl:refresh:bad:")) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_cookie_is_401_and_not_counted_as_scanning(limited):
+    async with limited["device"]() as c:
+        for _ in range(40):  # logged-out visitors opening pages
+            r = await c.post("/api/v1/auth/refresh", headers={"X-Requested-With": "XMLHttpRequest"})
+            assert r.status_code == 401
+        assert not any(k.startswith("rl:refresh:bad:") for k in limited["counts"])
+
+
+@pytest.mark.asyncio
+async def test_per_address_ceiling_still_applies(limited, monkeypatch):
+    from app.core import rate_limit
+    monkeypatch.setattr(rate_limit, "REFRESH_IP_LIMIT", 3)
+    async with limited["device"]() as a:
+        await login(a, limited)
+        assert [(await refresh(a)).status_code for _ in range(4)] == [200, 200, 200, 429]
+
+
+# ── trusted proxies (CIDR) and list settings ──
+
+
+def _req(client_ip, xff=None):
+    from types import SimpleNamespace
+    return SimpleNamespace(client=SimpleNamespace(host=client_ip),
+                           headers={"X-Forwarded-For": xff} if xff else {})
+
+
+def test_trusted_proxies_accept_cidr(monkeypatch):
+    from app.core import rate_limit
+    monkeypatch.setattr(rate_limit.settings, "TRUSTED_PROXIES", ["127.0.0.1", "::1", "172.28.0.0/24"])
+    rate_limit._trusted_networks.cache_clear()
+    try:
+        # Caddy at a random address of the app network → the real client counts.
+        assert rate_limit._get_client_ip(_req("172.28.0.7", "203.0.113.9")) == "203.0.113.9"
+        # A spoofed chain: only trusted hops are peeled off from the right.
+        assert rate_limit._get_client_ip(_req("172.28.0.7", "1.1.1.1, 203.0.113.9")) == "203.0.113.9"
+        # Not from the trusted range → XFF ignored.
+        assert rate_limit._get_client_ip(_req("198.51.100.4", "203.0.113.9")) == "198.51.100.4"
+        assert rate_limit._get_client_ip(_req("172.29.0.7", "203.0.113.9")) == "172.29.0.7"
+    finally:
+        rate_limit._trusted_networks.cache_clear()
+
+
+def test_untrusted_private_proxy_is_warned_once(monkeypatch, caplog):
+    import logging
+    from app.core import rate_limit
+    rate_limit._trusted_networks.cache_clear()
+    rate_limit._warned_proxies.discard("172.31.5.5")
+    with caplog.at_level(logging.WARNING, logger="app.core.rate_limit"):
+        for _ in range(3):
+            rate_limit._get_client_ip(_req("172.31.5.5", "203.0.113.9"))
+        rate_limit._get_client_ip(_req("8.8.8.8", "203.0.113.9"))  # public: someone's own XFF, no warning
+    assert sum("untrusted_proxy addr=172.31.5.5" in r.message for r in caplog.records) == 1
+    assert not any("8.8.8.8" in r.message for r in caplog.records)
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("127.0.0.1,::1,172.28.0.0/24", ["127.0.0.1", "::1", "172.28.0.0/24"]),
+    (" 10.0.0.1 , 10.0.0.2 ", ["10.0.0.1", "10.0.0.2"]),
+    ('["127.0.0.1", "10.0.0.0/8"]', ["127.0.0.1", "10.0.0.0/8"]),
+])
+def test_list_settings_from_env(monkeypatch, raw, expected):
+    from app.config import Settings
+    monkeypatch.setenv("TRUSTED_PROXIES", raw)
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://a.example, https://b.example")
+    s = Settings()
+    assert s.TRUSTED_PROXIES == expected
+    assert s.ALLOWED_ORIGINS == ["https://a.example", "https://b.example"]
+
+
+@pytest.mark.asyncio
+async def test_tabs_refreshing_at_once_keep_the_session(world):
+    """Five tabs reload together with the same cookie: one rotates, the rest
+    (holding the now-previous token) get access tokens without rotating
+    again — nothing reads as reuse, nobody is logged out."""
+    import asyncio
+    async with world["device"]() as a:
+        await login(a, world)
+        token = cookie(a)
+        results = await asyncio.gather(refresh(a), *[refresh(a, token=token, w=world) for _ in range(4)])
+        assert [r.status_code for r in results] == [200] * 5
+        issued = {r.cookies.get("refresh_token") for r in results}
+        assert len(issued) == 1 and None not in issued  # all five got the same new token
+        for _ in range(3):
+            assert (await refresh(a)).status_code == 200  # the session lives on
+
+
+@pytest.mark.asyncio
+async def test_aborted_refresh_response_doesnt_end_the_session(world):
+    """The browser presents the old token again because it never received the
+    response with the new cookie (a reload aborted it): it gets that same new
+    token, so the next refresh is a normal one."""
+    async with world["device"]() as a:
+        await login(a, world)
+        old = cookie(a)
+        lost = (await refresh(a, token=old, w=world)).cookies["refresh_token"]  # response "lost"
+        again = await refresh(a, token=old, w=world)
+        assert again.status_code == 200 and again.cookies["refresh_token"] == lost
+        nxt = await refresh(a, token=lost, w=world)
+        assert nxt.status_code == 200 and nxt.cookies["refresh_token"] != lost
+
+
+@pytest.mark.asyncio
+async def test_old_token_after_grace_is_still_reuse(world, monkeypatch):
+    """Outside the grace window the previous token is a reuse: the session ends (theft protection kept)."""
+    from app.core import redis_client
+    async with world["device"]() as a:
+        await login(a, world)
+        old = cookie(a)
+        new = (await refresh(a, token=old, w=world)).cookies["refresh_token"]
+        monkeypatch.setattr(redis_client, "_RT_GRACE_SECONDS", -1)
+        assert (await refresh(a, token=old, w=world)).status_code == 401
+        assert (await refresh(a, token=new, w=world)).status_code == 401  # whole session revoked
+
+
+def test_seal_is_bound_to_its_session():
+    from app.utils.crypto import seal, unseal
+    box = seal("token-123", "sid-a")
+    assert unseal(box, "sid-a") == "token-123"
+    assert unseal(box, "sid-b") is None
+    assert unseal("garbage", "sid-a") is None
+
+
+@pytest.mark.asyncio
+async def test_lost_rotation_race_doesnt_rotate_twice(world, monkeypatch):
+    """Two requests both read the token as current; only one may rotate."""
+    from app.core import redis_client
+    async with world["device"]() as a:
+        await login(a, world)
+        token = cookie(a)
+        real_check = redis_client.check_refresh_token
+
+        async def stale_check(*args):  # both see "current" before either writes
+            return "current"
+        monkeypatch.setattr("app.api.v1.auth.check_refresh_token", stale_check)
+        r1 = await refresh(a, token=token, w=world)
+        r2 = await refresh(a, token=token, w=world)
+        monkeypatch.setattr("app.api.v1.auth.check_refresh_token", real_check)
+        assert r1.status_code == r2.status_code == 200
+        assert r1.cookies["refresh_token"] == r2.cookies["refresh_token"]  # one rotation, handed to both
+        newest = r1.cookies["refresh_token"]
+        assert (await refresh(a, token=newest, w=world)).status_code == 200

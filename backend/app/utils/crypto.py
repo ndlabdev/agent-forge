@@ -43,3 +43,37 @@ def decrypt_api_key(encrypted: str) -> str:
     ciphertext = raw[_SALT_LEN + 12:]
     key = _derive_key(salt)
     return AESGCM(key).decrypt(nonce, ciphertext, None).decode()
+
+
+# ── Short-lived sealing (seconds-long values in Redis) ──────────────────
+# encrypt_api_key's PBKDF2 (480k rounds) is right for keys at rest but far too
+# slow for a per-request value that lives 30 seconds. A key derived once with
+# HKDF from SECRET_KEY, used only for this purpose, is enough: the sealed
+# value expires on its own and is useless without the server's secret.
+
+_SEAL_KEY: bytes | None = None
+
+
+def _seal_key() -> bytes:
+    global _SEAL_KEY
+    if _SEAL_KEY is None:
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+        _SEAL_KEY = HKDF(algorithm=hashes.SHA256(), length=32, salt=None,
+                         info=b"agentforge:short-lived-seal:v1").derive(settings.SECRET_KEY.encode())
+    return _SEAL_KEY
+
+
+def seal(plaintext: str, context: str) -> str:
+    """AES-GCM; *context* is bound as associated data (a value sealed for one
+    session can't be opened as another's)."""
+    nonce = os.urandom(12)
+    return base64.b64encode(nonce + AESGCM(_seal_key()).encrypt(nonce, plaintext.encode(), context.encode())).decode()
+
+
+def unseal(sealed: str, context: str) -> str | None:
+    try:
+        raw = base64.b64decode(sealed)
+        return AESGCM(_seal_key()).decrypt(raw[:12], raw[12:], context.encode()).decode()
+    except Exception:
+        return None
