@@ -1,0 +1,44 @@
+groups:
+  - name: agentforge
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.job }} ({{ $labels.instance }}) is not responding"}
+
+      - alert: ApiErrorRateHigh
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 1e-9) > 0.02
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "More than 2% of API requests fail with 5xx"}
+
+      - alert: ApiSlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{path!~".*/ws.*|unmatched"}[5m]))) > 1
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "API p95 latency above 1 s"}
+
+      - alert: CeleryQueueBacklog
+        expr: max by (queue_name) (celery_queue_length) > 20
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Celery queue {{ $labels.queue_name }} has {{ $value }} waiting tasks"}
+
+      - alert: CeleryNoWorkers
+        expr: sum(celery_worker_up) == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "No Celery worker is up"}
+
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Postgres uses more than 80% of max_connections"}
+
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / clamp_min(redis_memory_max_bytes, 1) > 0.9
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Redis {{ $labels.instance }} above 90% of maxmemory"}

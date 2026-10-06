@@ -1,5 +1,4 @@
 import logging
-import re
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -21,13 +20,30 @@ logger = logging.getLogger(__name__)
 
 _SKIP_LOG_PATHS = {"/api/health", "/docs", "/redoc", "/openapi.json", "/metrics"}
 
-# UUID pattern for path normalization in metrics labels
-_UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+# Path parameters that are credentials (webhook trigger tokens, public widget
+# keys): never written to logs or metric labels.
+_SECRET_PATH_PARAMS = frozenset({"token", "widget_key"})
 
 
-def _normalize_path(path: str) -> str:
-    """Replace UUIDs and numeric IDs with placeholders to limit metric cardinality."""
-    return _UUID_RE.sub("{id}", path)
+def _metric_path(request: Request) -> str:
+    """The matched route's template (/api/v1/runs/{run_id}) as the metric
+    label — bounded cardinality, and no ids, tokens or file names. Requests
+    that match no route (404 probes) share one label: every distinct raw path
+    would otherwise create a series kept in memory for the process's life."""
+    # FastAPI ≥ 0.140 resolves included routers lazily: scope["route"] holds the
+    # router-relative path, the full template is on the effective context.
+    effective = (request.scope.get("fastapi") or {}).get("effective_route_context")
+    path = getattr(effective, "path", None) or getattr(request.scope.get("route"), "path", None)
+    return path or "unmatched"
+
+
+def _log_path(request: Request) -> str:
+    """The real path for logs, with credential path parameters masked."""
+    path = request.url.path
+    for name, value in (request.scope.get("path_params") or {}).items():
+        if name in _SECRET_PATH_PARAMS and value:
+            path = path.replace(str(value), "***")
+    return path
 
 
 class _RequestLoggingMiddleware(BaseHTTPMiddleware):
@@ -39,9 +55,7 @@ class _RequestLoggingMiddleware(BaseHTTPMiddleware):
         req_id = incoming_id[:64] if incoming_id and len(incoming_id) <= 128 else uuid.uuid4().hex[:12]
         token = request_id_var.set(req_id)
 
-        # Normalize path for metrics (avoid high-cardinality labels)
         path = request.url.path
-        metric_path = _normalize_path(path)
 
         start = time.monotonic()
         try:
@@ -49,18 +63,22 @@ class _RequestLoggingMiddleware(BaseHTTPMiddleware):
             response.headers["X-Request-ID"] = req_id
 
             duration = time.monotonic() - start
+            # Labels after routing: the scope now names the matched route.
+            metric_path = _metric_path(request)
             http_requests_total.labels(request.method, metric_path, response.status_code).inc()
             http_request_duration_seconds.labels(request.method, metric_path).observe(duration)
 
             if path not in _SKIP_LOG_PATHS:
                 duration_ms = round(duration * 1000)
-                logger.info("%s %s %d %dms", request.method, path, response.status_code, duration_ms)
+                logger.info("%s %s %d %dms", request.method, _log_path(request), response.status_code, duration_ms)
             return response
         except Exception:
             duration = time.monotonic() - start
+            metric_path = _metric_path(request)
             http_requests_total.labels(request.method, metric_path, 500).inc()
             http_request_duration_seconds.labels(request.method, metric_path).observe(duration)
-            logger.exception("Unhandled error in %s %s after %dms", request.method, path, round(duration * 1000))
+            logger.exception("Unhandled error in %s %s after %dms", request.method, _log_path(request),
+                             round(duration * 1000))
             return JSONResponse(
                 status_code=500,
                 content={

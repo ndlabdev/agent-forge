@@ -1,0 +1,99 @@
+# Monitoring stack (opt-in): Prometheus + Grafana + exporters.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.override.yml \
+#     -f docker-compose.monitoring.yml up -d
+#
+# Everything runs on the app's internal network; only Grafana (3001) and
+# Prometheus (9090) are published, on 127.0.0.1 — never on a public
+# interface. See docs/features/monitoring.md.
+
+services:
+  # pg_stat_statements (top / slow queries) needs to be preloaded.
+  postgres:
+    command: >-
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c pg_stat_statements.track=top
+      -c track_io_timing=on
+      -c log_min_duration_statement=500
+
+  # One-shot: the extension + a monitoring role that can read statistics
+  # (pg_monitor) but not application tables.
+  monitoring-init:
+    image: pgvector/pgvector:pg18
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:-monitor-dev-only}
+    volumes:
+      - ./infra/monitoring/init-monitor.sh:/init-monitor.sh:ro
+    entrypoint: ["sh", "/init-monitor.sh"]
+    restart: "no"
+
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
+    depends_on:
+      monitoring-init:
+        condition: service_completed_successfully
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB}?sslmode=disable
+      DATA_SOURCE_USER: agentforge_monitor
+      DATA_SOURCE_PASS: ${MONITOR_DB_PASSWORD:-monitor-dev-only}
+    command: ["--collector.stat_statements"]
+    restart: unless-stopped
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.74.0
+    environment:
+      # Multi-target: Prometheus passes ?target=redis://redis-cache:6379 etc.
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    restart: unless-stopped
+
+  celery-exporter:
+    image: danihodovic/celery-exporter:0.11.3
+    environment:
+      CE_BROKER_URL: ${REDIS_BROKER_URL}
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana-oss:12.1.1
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-dev}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3001:3000"
+    restart: unless-stopped
+
+volumes:
+  prometheus_data:
+  grafana_data:
