@@ -11,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
-from app.api.v1._auth_helpers import issue_2fa_challenge, issue_tokens
+from app.api.v1._auth_helpers import issue_2fa_challenge, issue_tokens, session_of
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import (
@@ -34,7 +34,8 @@ from app.core.redis_client import (
     store_password_reset_token,
     store_verification_token,
     verify_password_reset_token,
-    verify_refresh_token,
+    check_refresh_token,
+    revoke_refresh_session,
     verify_verification_token,
 )
 from app.models.oauth_account import OAuthAccount
@@ -204,16 +205,23 @@ async def refresh(
         )
 
     user_id: str = payload["sub"]
+    sid: str | None = payload.get("sid")
 
-    if not await verify_refresh_token(user_id, token):
-        logger.warning("refresh_token_reuse user=%s", user_id)
-        # Possible token theft — revoke everything for this user
-        await revoke_refresh_token(user_id)
-        await blacklist_all_user_tokens(user_id)
+    state = await check_refresh_token(user_id, sid, token)
+    if state in ("reused", "unknown"):
+        if state == "reused":
+            # An older token of a live session: possible theft. End that session
+            # only — the user's other devices are unaffected.
+            logger.warning("refresh_token_reuse user=%s sid=%s", user_id, sid)
+            await revoke_refresh_session(user_id, sid)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "REFRESH_TOKEN_INVALID", "message": "Refresh token is invalid or has been reused"},
         )
+    if state == "legacy":
+        # Issued before per-session tokens: move it to a session of its own.
+        await revoke_refresh_token(user_id)
+        sid = None
 
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
@@ -224,8 +232,8 @@ async def refresh(
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},
         )
 
-    # Rotate: old refresh token invalidated, new pair issued
-    return await issue_tokens(user, response)
+    # Rotate within the session: the presented token becomes the previous one.
+    return await issue_tokens(user, response, sid=sid)
 
 
 @router.post("/logout", summary="Log out and revoke refresh token", response_model=SuccessResponse)
@@ -234,9 +242,14 @@ async def logout(
     response: Response,
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    # Blacklist current access token so it can't be reused
-    await blacklist_all_user_tokens(str(current_user.id))
-    await revoke_refresh_token(str(current_user.id))
+    # End this session only (its refresh token and access tokens); the user's
+    # other devices stay signed in. "Revoke all sessions" ends them all.
+    sid = session_of(request)
+    if sid:
+        await revoke_refresh_session(str(current_user.id), sid)
+    else:  # a token from before per-session tokens
+        await blacklist_all_user_tokens(str(current_user.id))
+        await revoke_refresh_token(str(current_user.id))
     response.delete_cookie(
         key="refresh_token",
         path="/api/v1/auth/refresh",

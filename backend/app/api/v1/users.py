@@ -223,8 +223,9 @@ async def change_password(
 
     await db.commit()
 
-    # Invalidate existing sessions
-    await revoke_refresh_token(str(current_user.id))
+    # Sign out every other device; this session stays signed in.
+    from app.api.v1._auth_helpers import session_of
+    await revoke_refresh_token(str(current_user.id), except_sid=session_of(request))
     logger.info("password_changed user=%s", current_user.id)
 
     return {"status": "success", "message": "Password updated"}

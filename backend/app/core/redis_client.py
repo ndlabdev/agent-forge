@@ -72,22 +72,91 @@ async def close_redis() -> None:
 
 # ── Token helpers (all use default Redis) ────────────────────────────────────
 
-async def store_refresh_token(user_id: str, token: str) -> None:
-    redis = await get_redis()
-    await redis.setex(f"rt:{user_id}", settings.JWT_REFRESH_TOKEN_EXPIRES, hash_token(token))
+# Refresh tokens are kept per login session ("sid" claim): one per device /
+# browser, so signing in elsewhere, or logging out here, leaves the others
+# alone. A session rotates its refresh token on every use; the previous one
+# stays valid for a few seconds (tabs of one browser share the cookie and may
+# refresh at the same time). Presenting an older token is reuse: that session
+# is revoked — not the user's other sessions.
+
+_RT_GRACE_SECONDS = 30
 
 
-async def verify_refresh_token(user_id: str, token: str) -> bool:
+def _rt_key(user_id: str, sid: str) -> str:
+    return f"rt:{user_id}:{sid}"
+
+
+def _rt_index(user_id: str) -> str:
+    return f"rts:{user_id}"
+
+
+async def store_refresh_token(user_id: str, token: str, sid: str) -> None:
+    """Record *token* as the current refresh token of session *sid* (rotating it)."""
     redis = await get_redis()
-    stored = await redis.get(f"rt:{user_id}")
-    if not stored:
+    key = _rt_key(user_id, sid)
+    previous = await redis.hget(key, "cur")
+    mapping = {"cur": hash_token(token), "rot": str(int(datetime.now(timezone.utc).timestamp()))}
+    if previous:
+        mapping["prev"] = previous
+    ttl = settings.JWT_REFRESH_TOKEN_EXPIRES
+    pipe = redis.pipeline()
+    pipe.hset(key, mapping=mapping)
+    pipe.expire(key, ttl)
+    pipe.sadd(_rt_index(user_id), sid)
+    pipe.expire(_rt_index(user_id), ttl)
+    await pipe.execute()
+
+
+async def check_refresh_token(user_id: str, sid: str | None, token: str) -> str:
+    """'current' | 'grace' (the previous token, just rotated) | 'reused' (an
+    older token of a live session) | 'unknown' (no such session: expired,
+    logged out, revoked). Tokens without a sid (issued before sessions) are
+    checked against the old single key and reported 'legacy' when they match."""
+    redis = await get_redis()
+    digest = hash_token(token)
+    if not sid:
+        stored = await redis.get(f"rt:{user_id}")
+        return "legacy" if stored and hmac.compare_digest(stored, digest) else "unknown"
+    data = await redis.hgetall(_rt_key(user_id, sid))
+    if not data:
+        return "unknown"
+    if hmac.compare_digest(data.get("cur", ""), digest):
+        return "current"
+    rotated = int(data.get("rot") or 0)
+    if data.get("prev") and hmac.compare_digest(data["prev"], digest) \
+            and datetime.now(timezone.utc).timestamp() - rotated <= _RT_GRACE_SECONDS:
+        return "grace"
+    return "reused"
+
+
+async def revoke_refresh_session(user_id: str, sid: str) -> None:
+    """End one session: its refresh token, and the access tokens it issued."""
+    redis = await get_redis()
+    now = str(int(datetime.now(timezone.utc).timestamp()))
+    pipe = redis.pipeline()
+    pipe.delete(_rt_key(user_id, sid))
+    pipe.srem(_rt_index(user_id), sid)
+    pipe.setex(f"bl_sid:{sid}", settings.JWT_ACCESS_TOKEN_EXPIRES, now)
+    await pipe.execute()
+
+
+async def revoke_refresh_token(user_id: str, except_sid: str | None = None) -> None:
+    """End every session of the user (password change / reset, "revoke all
+    sessions", account deletion) — or all but *except_sid*."""
+    redis = await get_redis()
+    sids = await redis.smembers(_rt_index(user_id))
+    for sid in sids:
+        if sid != except_sid:
+            await revoke_refresh_session(user_id, sid)
+    await redis.delete(f"rt:{user_id}")  # pre-session single token
+
+
+async def is_session_revoked(sid: str | None, token_iat: int) -> bool:
+    if not sid:
         return False
-    return hmac.compare_digest(stored, hash_token(token))
-
-
-async def revoke_refresh_token(user_id: str) -> None:
     redis = await get_redis()
-    await redis.delete(f"rt:{user_id}")
+    revoked_at = await redis.get(f"bl_sid:{sid}")
+    return bool(revoked_at) and token_iat <= int(revoked_at)
 
 
 async def store_verification_token(user_id: str, token: str) -> None:

@@ -76,7 +76,7 @@ def _encode(payload: dict) -> str:
 # ── Token factories ───────────────────────────────────────────
 
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, sid: str | None = None) -> str:
     now = datetime.now(timezone.utc)
     expire = now + timedelta(seconds=settings.JWT_ACCESS_TOKEN_EXPIRES)
     jti = _secrets.token_hex(16)
@@ -84,13 +84,17 @@ def create_access_token(user_id: str, email: str) -> str:
         "sub": user_id, "email": email, "type": "access",
         "jti": jti, "iat": int(now.timestamp()), "exp": expire,
     }
+    if sid:
+        payload["sid"] = sid  # the login session — logging out ends just this one
     return _encode(payload)
 
 
-def create_refresh_token(user_id: str) -> str:
+def create_refresh_token(user_id: str, sid: str | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(seconds=settings.JWT_REFRESH_TOKEN_EXPIRES)
     jti = _secrets.token_hex(16)
     payload = {"sub": user_id, "type": "refresh", "jti": jti, "exp": expire}
+    if sid:
+        payload["sid"] = sid
     return _encode(payload)
 
 

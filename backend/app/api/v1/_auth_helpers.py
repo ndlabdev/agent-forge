@@ -1,8 +1,9 @@
+import uuid
 """Shared authentication helpers used by auth and two_factor routers."""
 
 import logging
 
-from fastapi import HTTPException, Response, status
+from fastapi import HTTPException, Request, Response, status
 
 from app.config import get_settings
 from app.core.redis_client import store_2fa_session, store_refresh_token
@@ -31,10 +32,24 @@ def set_refresh_cookie(response: Response, token: str) -> None:
     )
 
 
-async def issue_tokens(user: User, response: Response) -> dict:
-    access_token = create_access_token(user.id, user.email)
-    refresh_token = create_refresh_token(user.id)
-    await store_refresh_token(user.id, refresh_token)
+def session_of(request: Request) -> str | None:
+    """The login session (sid) of the request's access token, if any."""
+    from app.utils.security import decode_token
+    auth = request.headers.get("authorization") or ""
+    if not auth.lower().startswith("bearer "):
+        return None
+    try:
+        return decode_token(auth[7:]).get("sid")
+    except HTTPException:
+        return None
+
+
+async def issue_tokens(user: User, response: Response, sid: str | None = None) -> dict:
+    """A new login session (sid=None) or the next tokens of session *sid* (refresh)."""
+    sid = sid or uuid.uuid4().hex
+    access_token = create_access_token(user.id, user.email, sid=sid)
+    refresh_token = create_refresh_token(user.id, sid=sid)
+    await store_refresh_token(user.id, refresh_token, sid)
     set_refresh_cookie(response, refresh_token)
     return {
         "status": "success",

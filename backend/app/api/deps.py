@@ -16,7 +16,7 @@ from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.platform_api_key import PlatformApiKey
 from app.models.user import User
-from app.core.redis_client import is_token_blacklisted, is_user_tokens_revoked
+from app.core.redis_client import is_session_revoked, is_token_blacklisted, is_user_tokens_revoked
 from app.utils.security import decode_token, hash_token
 
 logger = logging.getLogger(__name__)
@@ -51,9 +51,10 @@ async def _authenticate_jwt(credentials: HTTPAuthorizationCredentials, db: Async
             detail={"code": "INVALID_TOKEN", "message": "Token missing subject"},
         )
 
-    # Check user-level revocation (ban/delete invalidates all tokens)
+    # Check user-level revocation (ban/delete invalidates all tokens) and
+    # session-level (that login session was logged out / revoked)
     token_iat = payload.get("iat", 0)
-    if await is_user_tokens_revoked(user_id, token_iat):
+    if await is_user_tokens_revoked(user_id, token_iat) or await is_session_revoked(payload.get("sid"), token_iat):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "TOKEN_REVOKED", "message": "Token has been revoked"},
