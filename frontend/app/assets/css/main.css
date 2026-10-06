@@ -73,6 +73,10 @@
 
 /* Rendered markdown (chat answers, streaming text, document artifacts) — global so
    child components (artifact cards, run page) get the same styles. */
+.markdown-body {
+  /* URLs and other long tokens wrap instead of overflowing their card */
+  overflow-wrap: anywhere;
+}
 .markdown-body p {
   margin: 0;
 }

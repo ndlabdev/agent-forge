@@ -2,7 +2,7 @@
 
 > Part of [browser-agent.md](browser-agent.md) · 2026-10-06 · Dev stack (docker), real model `gemini-3.5-flash-lite`,
 > **main account** (agent "Browser Agent Demo" — runs kept for review). Automated tests: `backend/tests/test_browser.py`
-> (61); full backend suite: 608 passed.
+> (70); full backend suite: 617 passed.
 
 ## A. Network isolation — real attacks (tool driven directly in the worker)
 
@@ -66,6 +66,35 @@
 | F10 | **The approval card and run history showed the text typed into a password field** | the tool hides it (`••••`) in stored / shown inputs; the model still gets the real value |
 | F11 | Timeline said "Typed e3" | shows the element: `textbox "Username" ← 4 characters` |
 | F12 | Approval card showed raw JSON only | the reason is shown first, as a warning |
+
+## Round 2 (2026-10-06) — retest on the main account
+
+| # | Case | Result |
+|---|---|---|
+| R1 | Very long URL in a task / chat message (run header, chat bubble, timeline, steps), desktop 1440 + mobile 390 — automatic overflow scan of 7 pages | ✅ after fixes U1–U5: 0 elements overflow |
+| R2 | quotes.toscrape: Next → first author on page 2 | ⚠️ Flash-Lite looped until the step limit (found the answer, didn't answer) → fixes F13–F15; then the quota ran out before a clean rerun (the last-step behaviour is covered by a unit test) |
+| R3 | Wikipedia: type into the search box + Enter → Hanoi's area | ✅ 3,359.84 km² (correct) after F16; the model also picked wrong refs (typed into a link, clicked "Donate") → F16, F17 |
+| R4 | Domain that doesn't exist | ✅ "the site's name doesn't resolve" (was "internal address") — F18 |
+| R6 | Two turns in one chat (first author, then second author on page 2) | ✅ Marilyn Monroe / J.K. Rowling (checked against the site) |
+| R5 | Reject from the chat UI | ⏸ `gemini-3.8-flash` asked for confirmation in the chat first (sensible); the follow-up hit the daily quota. Reject itself: API (C4) + unit tests; the card is the same component as Approve (UI-tested) |
+| R7 | No Chromium left after all runs | ✅ 0 processes |
+| R8 | Free plan refused, action limit, session expiry | ✅ unit tests |
+| R9 | Read a long Wikipedia article (History section) | ✅ 4 actions (was 14) after F14 |
+
+| # | Bug | Fix |
+|---|---|---|
+| U1 | Run header: a long task (URL with no spaces) ran off the card | wraps anywhere, keeps line breaks, folds to 3 lines with "Show full task" |
+| U2 | Browser timeline overflowed on phones (grid item min-width) | `min-w-0` + truncation with a tooltip |
+| U3 | Step inputs / results and Markdown could overflow on long tokens | `wrap-anywhere` (steps, markdown everywhere) |
+| U4 | **Chat on phones was broken**: the session list took the width, the conversation was squeezed to a sliver | phones show the list or the conversation (with "← Conversations"); md+ unchanged |
+| U5 | User bubbles right-aligned every line; "Retrieval ~$0.0000" on runs without retrieval | left-aligned text in the bubble; the pill only when retrieval ran |
+| F13 | **A failed run lost all its steps** (no timeline for exactly the runs you need to inspect) | the engine attaches finished steps to the error; the worker stores them (failure and timeout) |
+| F14 | The snapshot always showed text from the top of the page — scrolling never showed the model anything new | text and elements from the current scroll position down, with a note |
+| F15 | Page text was one run-on line (no structure: where a quote ends, who wrote it) | line breaks kept (snapshot and extract) |
+| F15b | Runs that hit the step limit failed with nothing | the last tool result tells the model it's the last turn: answer with what it has |
+| F16 | Typing into a wrapper / non-field: the fallback **clicked it** (a link → navigated away) | inner input if there is one, else a clear error naming the element; never clicks; Enter on the focused field |
+| F17 | A "Donate" **link** asked for approval (a link only opens a page) | links: approval only for acting words (delete, unsubscribe, cancel…); buttons / forms unchanged |
+| F18 | "Doesn't exist" reported as "internal address" | the worker resolves the name to tell: doesn't exist / internal / not answering |
 
 ## Pre-existing issue found (not fixed — needs a decision)
 

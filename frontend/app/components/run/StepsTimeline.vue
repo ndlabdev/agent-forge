@@ -215,7 +215,7 @@ function retrievals(step: ExecutionStep) {
               :key="mIdx"
               class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs"
             >
-              <p class="whitespace-pre-wrap leading-relaxed line-clamp-3">
+              <p class="whitespace-pre-wrap wrap-anywhere leading-relaxed line-clamp-3">
                 {{ mem.content }}
               </p>
               <p class="text-[10px] text-muted mt-1">
@@ -305,7 +305,7 @@ function retrievals(step: ExecutionStep) {
           <p class="text-xs font-medium text-muted mb-1">
             Output
           </p>
-          <div class="text-sm leading-relaxed prose prose-sm dark:prose-invert max-w-none prose-headings:mt-3 prose-headings:mb-1 prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none">
+          <div class="text-sm leading-relaxed wrap-anywhere prose prose-sm dark:prose-invert max-w-none prose-headings:mt-3 prose-headings:mb-1 prose-p:my-1.5 prose-pre:my-2 prose-ul:my-1.5 prose-ol:my-1.5 prose-li:my-0 prose-code:text-xs prose-code:before:content-none prose-code:after:content-none">
             <MDC :value="citationsToMdc(step.output)" />
           </div>
         </div>
@@ -345,7 +345,7 @@ function retrievals(step: ExecutionStep) {
             <p class="text-[11px] font-medium text-muted mb-1">
               Input
             </p>
-            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-break-word">{{ JSON.stringify(tc.input, null, 2) }}</pre>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-anywhere">{{ JSON.stringify(tc.input, null, 2) }}</pre>
           </div>
 
           <!-- Result -->
@@ -353,7 +353,7 @@ function retrievals(step: ExecutionStep) {
             <p class="text-[11px] font-medium text-muted mb-1">
               Result
             </p>
-            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-break-word max-h-40">{{ tc.result }}</pre>
+            <pre class="text-xs bg-gray-100 dark:bg-gray-800 rounded p-2 overflow-x-auto max-w-full whitespace-pre-wrap wrap-anywhere max-h-40">{{ tc.result }}</pre>
           </div>
         </div>
       </div>

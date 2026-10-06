@@ -6,6 +6,7 @@ browser itself runs in the E2E plan (docs/features/browser-agent-test-cases.md).
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 
 import pytest
@@ -136,6 +137,10 @@ def test_password_typing_is_hidden_in_stored_input():
     ({"name": "Login", "submits": True, "password": True}, True),
     ({"name": "Continue", "submits": True, "card": True}, True),
     ({"name": "Search", "submits": True}, False),
+    # links only navigate: "Donate" / "Buy" links open a page; acting links still count
+    ({"name": "Donate", "tag": "A"}, False), ({"name": "Buy now", "tag": "A"}, False),
+    ({"name": "Delete account", "tag": "A"}, True), ({"name": "Unsubscribe", "tag": "A"}, True),
+    ({"name": "Donate", "tag": "BUTTON"}, True),
 ])
 def test_risk_of(desc, risky):
     assert (B.risk_of(desc) is not None) is risky
@@ -247,3 +252,75 @@ async def test_browser_session_closed_when_run_fails(harness, monkeypatch):
         await _InlineWaitEngine(lambda **kw: None).run(agent=_browser_agent(), run=_run(), user_tier="pro",
                                                        db=_FakeDB(), allow_suspend=True)
     assert live.closed == 1
+
+
+# ── limits (no browser needed: refused before a session opens) ──
+
+
+@pytest.mark.asyncio
+async def test_free_plan_refused():
+    t = B.BrowserTool()
+    t.set_browser_context(tier="free")
+    r = await t.execute(action="navigate", url="https://example.com")
+    assert r.is_error and "Pro and Business" in r.content and t._page is None
+
+
+@pytest.mark.asyncio
+async def test_action_limit_and_session_expiry():
+    t = B.BrowserTool()
+    t.set_browser_context(tier="pro")
+    t._actions = t._settings.BROWSER_MAX_ACTIONS
+    r = await t.execute(action="snapshot")
+    assert r.is_error and "limit reached" in r.content
+    t._actions = 0
+    import time
+    t._started = time.monotonic() - t._settings.BROWSER_SESSION_SECONDS - 1
+    r = await t.execute(action="snapshot")
+    assert r.is_error and "expired" in r.content
+    assert t._page is None
+
+
+@pytest.mark.asyncio
+async def test_failed_run_keeps_finished_steps(harness, monkeypatch):
+    """A run that fails after some browser actions keeps them (timeline / debugging)."""
+    from app.core import engine as engine_mod
+    _tools, _script, _sent = harness
+    live = _LiveTool()
+
+    async def get_tools(names, user_id=None):
+        return [live]
+    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    calls = iter([_call("c1", "safe")])
+
+    async def first_then_fail(**kw):
+        try:
+            return next(calls)
+        except StopIteration:
+            raise RuntimeError("Max steps reached")
+    monkeypatch.setattr(engine_mod, "_call_with_streaming", first_then_fail)
+    with pytest.raises(RuntimeError) as ei:
+        await _InlineWaitEngine(lambda **kw: None).run(agent=_browser_agent(), run=_run(), user_tier="pro",
+                                                       db=_FakeDB(), allow_suspend=True)
+    assert len(ei.value.steps) == 1 and ei.value.steps[0]["tool_calls"][0]["browser"]["n"] == 1
+    assert live.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_last_step_asks_for_an_answer(harness, monkeypatch):
+    """Before the step limit the model is told to answer with what it has."""
+    from app.core import engine as engine_mod
+    _tools, script, sent = harness
+    live = _LiveTool()
+
+    async def get_tools(names, user_id=None):
+        return [live]
+    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    agent = _browser_agent()
+    agent.max_steps = 3
+    script.extend([_call("c1", "safe"), _call("c2", "safe"), _final("answer from what I found")])
+    result = await _InlineWaitEngine(lambda **kw: None).run(agent=agent, run=_run(), user_tier="pro",
+                                                            db=_FakeDB(), allow_suspend=True)
+    assert result.result == "answer from what I found"
+    last_call_messages = json.dumps(sent[-1], default=str)
+    assert "Step limit: this is your last turn" in last_call_messages
+    assert "Step limit" not in json.dumps(sent[1], default=str)  # not earlier

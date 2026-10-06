@@ -71,7 +71,7 @@ function isImage(contentType: string): boolean {
       </div>
       <div
         v-else-if="isUser"
-        class="rounded-lg px-3 py-2 text-sm whitespace-pre-wrap break-words bg-primary-100 dark:bg-primary-950/40 text-default"
+        class="rounded-lg px-3 py-2 text-sm text-left whitespace-pre-wrap wrap-anywhere bg-primary-100 dark:bg-primary-950/40 text-default"
       >
         {{ message.content || '...' }}
       </div>

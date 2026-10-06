@@ -343,6 +343,10 @@ async def _call_with_streaming(
     raise RuntimeError("unreachable")  # pragma: no cover
 
 
+_LAST_STEP_NOTE = ("[Step limit: this is your last turn. Don't call any more tools — answer the task now with what "
+                   "you have found, and say briefly what you couldn't finish.]")
+
+
 def _shown_input(tool: Any, tool_input: dict, why: str | None = None) -> dict:
     """A tool call as stored / shown to people: the tool may hide parts
     (the browser hides text typed into password fields)."""
@@ -778,6 +782,7 @@ class AgentEngine:
 
         def _finish_tool_step(
             step_record: dict[str, Any], results: list[dict[str, Any]], assistant_message: dict,
+            step_num: int = 0,
         ) -> None:
             steps.append(step_record)
             # Feed results back to LLM — truncate large results for context
@@ -787,6 +792,12 @@ class AgentEngine:
                 r if r.get("search_results") else {**r, "result": _truncate_tool_result_in_history(r["result"])}
                 for r in results
             ]
+            # The next model call is the last one: say so in the results (any
+            # provider accepts it there), so the run ends with an answer built
+            # from what was found instead of failing at the step limit.
+            if step_num and step_num == effective_max_steps - 1 and truncated_results:
+                last = truncated_results[-1]
+                truncated_results[-1] = {**last, "result": f"{last['result']}\n\n{_LAST_STEP_NOTE}"}
             messages.append(assistant_message)
             messages.extend(adapter.format_tool_results(truncated_results))
 
@@ -805,7 +816,7 @@ class AgentEngine:
                     pending["step_num"], step_record, calls, results, pending["index"],
                     assistant_message, decision_for_start=approval_decision,
                 )
-                _finish_tool_step(step_record, results, assistant_message)
+                _finish_tool_step(step_record, results, assistant_message, pending["step_num"])
                 start_step = pending["step_num"] + 1
 
             for step_num in range(start_step, effective_max_steps + 1):
@@ -954,7 +965,7 @@ class AgentEngine:
                     await _execute_calls(
                         step_num, step_record, response.tool_calls, results, 0, assistant_message,
                     )
-                    _finish_tool_step(step_record, results, assistant_message)
+                    _finish_tool_step(step_record, results, assistant_message, step_num)
                     continue
 
                 # ── Normal end ────────────────────────────────────────────
@@ -1100,6 +1111,17 @@ class AgentEngine:
             result_text, result_steps, tokens, cost = await asyncio.wait_for(
                 _loop(), timeout=TIMEOUT_SECONDS + extra_timeout
             )
+        except EngineSuspended:
+            raise
+        except BaseException as exc:
+            # A failed / timed-out run keeps the steps it finished (the worker
+            # stores exc.steps) — e.g. the browser actions that led to the failure.
+            if steps and not getattr(exc, "steps", None):
+                try:
+                    exc.steps = list(steps)
+                except Exception:
+                    pass
+            raise
         finally:
             # Release sessions tools keep open (the browser) — on success, failure or timeout.
             for tool in tools:

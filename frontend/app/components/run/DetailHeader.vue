@@ -7,6 +7,9 @@ const props = defineProps<{
 
 const { modelLabels } = useAIModelMaps()
 
+const showFullTask = ref(false)
+const isLongTask = computed(() => (props.run.task?.length ?? 0) > 240 || (props.run.task?.split('\n').length ?? 0) > 3)
+
 const modelLabel = computed(() => {
   if (!props.run.model_used) return null
   return modelLabels.value[props.run.model_used] ?? props.run.model_used
@@ -30,7 +33,8 @@ const metaItems = computed(() => {
     items.push({ icon: 'i-lucide-coins', label: formatCredits(props.run.credits_used) })
   }
   const usage = props.run.retrieval_usage
-  if (usage) {
+  // Only when retrieval actually ran (embedding / rerank calls), not "~$0.0000" on every run.
+  if (usage && (usage.embedding_calls || usage.rerank_calls)) {
     items.push({
       icon: 'i-lucide-search',
       label: `Retrieval ~${formatCost(usage.cost)}`,
@@ -104,9 +108,24 @@ const metaItems = computed(() => {
           </NuxtLink>
         </div>
 
-        <h1 class="text-lg font-semibold leading-snug">
+        <!-- Long tasks (pasted text, URLs with no spaces) wrap anywhere and fold to 3 lines. -->
+        <h1
+          class="text-lg font-semibold leading-snug whitespace-pre-line wrap-anywhere"
+          :class="{ 'line-clamp-3': isLongTask && !showFullTask }"
+        >
           {{ run.task }}
         </h1>
+        <UButton
+          v-if="isLongTask"
+          size="xs"
+          variant="link"
+          color="neutral"
+          class="px-0"
+          :icon="showFullTask ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          @click="showFullTask = !showFullTask"
+        >
+          {{ showFullTask ? 'Show less' : 'Show full task' }}
+        </UButton>
 
         <p class="text-xs text-muted mt-2">
           {{ formatDateTime(run.created_at) }}

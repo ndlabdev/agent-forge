@@ -49,7 +49,7 @@ const visible = computed(() => props.steps.slice(0, shown.value))
       <li
         v-for="s in visible"
         :key="s.n"
-        class="space-y-1.5"
+        class="min-w-0 space-y-1.5"
       >
         <button
           v-if="s.screenshot"
@@ -63,16 +63,17 @@ const visible = computed(() => props.steps.slice(0, shown.value))
             :alt="s.title"
           />
         </button>
-        <p class="flex items-center gap-1.5 text-xs font-medium">
-          <span class="tabular-nums text-muted">{{ s.n }}.</span>
+        <p class="flex min-w-0 items-center gap-1.5 text-xs font-medium">
+          <span class="shrink-0 tabular-nums text-muted">{{ s.n }}.</span>
           <UIcon
             :name="ACTION[s.action]?.icon || 'i-lucide-dot'"
             class="size-3.5 text-muted shrink-0"
           />
-          {{ ACTION[s.action]?.label || s.action }}
+          <span class="shrink-0">{{ ACTION[s.action]?.label || s.action }}</span>
           <span
             v-if="s.detail"
-            class="truncate font-normal text-muted"
+            class="min-w-0 truncate font-normal text-muted"
+            :title="s.detail"
           >{{ s.detail }}</span>
         </p>
         <p

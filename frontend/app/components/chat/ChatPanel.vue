@@ -12,12 +12,31 @@ function onSelect(sessionId: string) {
 
 <template>
   <div class="flex h-[calc(100vh-200px)] min-h-[480px] rounded-lg border border-default overflow-hidden bg-default">
+    <!-- Phones: the list or the open conversation, one at a time; md+: side by side. -->
     <ChatSessionList
       :agent-id="agentId"
       :active-session-id="activeSessionId"
+      :class="activeSessionId ? 'hidden md:flex' : 'max-md:w-full max-md:border-r-0'"
       @select="onSelect"
     />
-    <div class="flex-1 flex flex-col min-w-0">
+    <div
+      class="flex-1 flex-col min-w-0"
+      :class="activeSessionId ? 'flex' : 'hidden md:flex'"
+    >
+      <div
+        v-if="activeSessionId"
+        class="md:hidden border-b border-default px-2 py-1.5"
+      >
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-arrow-left"
+          @click="activeSessionId = null"
+        >
+          Conversations
+        </UButton>
+      </div>
       <ChatArea
         v-if="activeSessionId"
         :key="activeSessionId"

@@ -368,10 +368,12 @@ async def _execute_inner(
             suspended = exc
             approval_notification = _suspend_run(db, run, agent, exc, byok=bool(user_api_key))
 
-        except TimeoutError:
+        except TimeoutError as exc:
             run.status = RunStatus.TIMEOUT
             run.resume_state = None
             run.error_message = "Task exceeded time limit"
+            if getattr(exc, "steps", None):
+                run.steps = exc.steps
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             await _update_agent_stats(db, agent.id, success=False)
@@ -385,7 +387,8 @@ async def _execute_inner(
             run.status = RunStatus.ERROR
             run.resume_state = None
             run.error_message = user_message
-            # A failed Deep Research run keeps what it searched and read.
+            # A failed run keeps the steps it finished (Deep Research: what it
+            # searched and read; the browser: the actions and screenshots).
             if getattr(exc, "steps", None):
                 run.steps = exc.steps
             run.duration_ms = _now_ms() - start_ms
