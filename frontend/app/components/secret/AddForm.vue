@@ -1,32 +1,35 @@
 <script setup lang="ts">
-import { secretCreateSchema, type SecretCreateForm } from '~/validations/secret'
+import { parseSites, secretCreateSchema, type SecretCreateForm } from '~/validations/secret'
 
 defineProps<{
   loading: boolean
 }>()
 
 const emit = defineEmits<{
-  save: [name: string, value: string, description: string]
+  save: [name: string, value: string, description: string, sites: string[]]
   cancel: []
 }>()
 
 const form = reactive<SecretCreateForm>({
   name: '',
   value: '',
-  description: ''
+  description: '',
+  sites: ''
 })
 
 function onSubmit() {
-  emit('save', form.name.trim(), form.value.trim(), form.description.trim())
+  emit('save', form.name.trim(), form.value.trim(), form.description.trim(), parseSites(form.sites))
   form.name = ''
   form.value = ''
   form.description = ''
+  form.sites = ''
 }
 
 function handleCancel() {
   form.name = ''
   form.value = ''
   form.description = ''
+  form.sites = ''
   emit('cancel')
 }
 </script>
@@ -91,6 +94,19 @@ function handleCancel() {
           v-model="form.description"
           placeholder="What is this secret used for? (optional)"
           icon="i-lucide-text"
+          class="w-full"
+        />
+      </UFormField>
+
+      <UFormField
+        label="Browser sites"
+        name="sites"
+        help="The Browser Agent can type this secret only on these sites (and their subdomains) — it writes {{NAME}} and never sees the value. Leave empty to keep it out of the browser."
+      >
+        <UInput
+          v-model="form.sites"
+          placeholder="e.g. accounts.example.com, shop.example.org"
+          icon="i-lucide-app-window"
           class="w-full"
         />
       </UFormField>

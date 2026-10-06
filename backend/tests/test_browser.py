@@ -324,3 +324,69 @@ async def test_last_step_asks_for_an_answer(harness, monkeypatch):
     last_call_messages = json.dumps(sent[-1], default=str)
     assert "Step limit: this is your last turn" in last_call_messages
     assert "Step limit" not in json.dumps(sent[1], default=str)  # not earlier
+
+
+# ── secrets ─────────────────────────────────────────────────
+
+
+class _Page:
+    def __init__(self, url):
+        self.url = url
+
+
+def _secret_tool(rows):
+    t = B.BrowserTool()
+
+    async def load(names, *, values):
+        return {n: (v if values else None, d) for n, (v, d) in rows.items() if names is None or n in names}
+    t._load_secrets = load
+    return t
+
+
+@pytest.mark.asyncio
+async def test_secret_typed_only_on_its_sites():
+    t = _secret_tool({"QUOTES_PW": ("hunter2-secret", ["quotes.toscrape.com"]), "NO_SITES": ("x123", [])})
+    text, secret = await t._with_secrets(_Page("https://quotes.toscrape.com/login"), "{{QUOTES_PW}}")
+    assert text == "hunter2-secret" and secret is True
+    text, _ = await t._with_secrets(_Page("https://www.quotes.toscrape.com/x"), "pw: {{QUOTES_PW}}!")  # subdomain
+    assert text == "pw: hunter2-secret!"
+    for url in ("https://evil.example/login", "https://quotes.toscrape.com.evil.example/",
+                "https://evilquotes.toscrape.com/", "about:blank"):
+        with pytest.raises(B._ActionError, match="can only be typed on quotes.toscrape.com"):
+            await t._with_secrets(_Page(url), "{{QUOTES_PW}}")
+    with pytest.raises(B._ActionError, match="isn't enabled for the browser"):
+        await t._with_secrets(_Page("https://quotes.toscrape.com/"), "{{NO_SITES}}")
+    with pytest.raises(B._ActionError, match="no active secret"):
+        await t._with_secrets(_Page("https://quotes.toscrape.com/"), "{{MISSING}}")
+    assert await t._with_secrets(_Page("https://x.example/"), "plain text") == ("plain text", False)
+
+
+@pytest.mark.asyncio
+async def test_secret_values_never_reach_the_model():
+    t = _secret_tool({"QUOTES_PW": ("hunter2-secret", ["quotes.toscrape.com"])})
+    await t._with_secrets(_Page("https://quotes.toscrape.com/login"), "{{QUOTES_PW}}")
+    out = t._mask('URL: https://quotes.toscrape.com/?p=hunter2-secret\n[e4] textbox value="hunter2-secret"')
+    assert "hunter2-secret" not in out and out.count("{{QUOTES_PW}}") == 2
+    # stored / shown input keeps the placeholder
+    assert t.redact_input({"action": "type", "ref": "e2", "text": "{{QUOTES_PW}}"})["text"] == "{{QUOTES_PW}}"
+
+
+@pytest.mark.asyncio
+async def test_prepare_lists_secret_names_and_sites_only():
+    t = _secret_tool({"QUOTES_PW": ("hunter2-secret", ["quotes.toscrape.com"]), "API": ("k", [])})
+    await t.prepare_run()
+    assert "{{QUOTES_PW}} on quotes.toscrape.com" in t.description
+    assert "hunter2" not in t.description and "{{API}}" not in t.description  # not enabled for the browser
+
+
+def test_secret_site_rules():
+    from app.schemas.secret import SecretCreate, SecretUpdate
+    s = SecretCreate(name="A", value="v", browser_domains=["https://Accounts.Example.com/login?x=1", "*.example.org",
+                                                            "example.org"])
+    assert s.browser_domains == ["accounts.example.com", "example.org"]
+    for bad in (["127.0.0.1"], ["localhost"], ["intranet"], ["http://[::1]/"]):
+        with pytest.raises(ValueError):
+            SecretCreate(name="A", value="v", browser_domains=bad)
+    assert SecretUpdate(browser_domains=[]).browser_domains is None  # clears it
+    with pytest.raises(ValueError):
+        SecretUpdate()

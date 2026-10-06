@@ -1,32 +1,35 @@
 <script setup lang="ts">
-import { secretUpdateSchema, type SecretUpdateForm } from '~/validations/secret'
+import { parseSites, secretUpdateSchema, type SecretUpdateForm } from '~/validations/secret'
 
 const props = defineProps<{
   open: boolean
   secretName: string | null
+  currentSites?: string[] | null
   loading: boolean
 }>()
 
 const emit = defineEmits<{
   'close': []
-  'save': [value: string, description: string]
+  'save': [value: string, description: string, sites: string[]]
   'after:leave': []
 }>()
 
 const form = reactive<SecretUpdateForm>({
   value: '',
-  description: ''
+  description: '',
+  sites: ''
 })
 
 watch(() => props.open, (isOpen) => {
   if (isOpen) {
     form.value = ''
     form.description = ''
+    form.sites = (props.currentSites ?? []).join(', ')
   }
 })
 
 function onSubmit() {
-  emit('save', form.value.trim(), form.description.trim())
+  emit('save', form.value.trim(), form.description.trim(), parseSites(form.sites))
 }
 </script>
 
@@ -84,6 +87,19 @@ function onSubmit() {
               v-model="form.description"
               placeholder="Update description..."
               icon="i-lucide-text"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            label="Browser sites"
+            name="sites"
+            description="Where the Browser Agent may type it (and subdomains). Empty: not in the browser."
+          >
+            <UInput
+              v-model="form.sites"
+              placeholder="e.g. accounts.example.com"
+              icon="i-lucide-app-window"
               class="w-full"
             />
           </UFormField>

@@ -80,6 +80,16 @@ text chính, rút gọn ~8k ký tự, bọc trong khối `UNTRUSTED PAGE CONTENT
 - Duyệt thao tác rủi ro **chờ trực tiếp** (không suspend run) để giữ trang; bị từ chối → agent được dặn không thử lại.
 - egress-proxy chạy như script độc lập (không nạp cấu hình / secret của app).
 
+## 5c. Secrets cho trình duyệt (2026-10-06)
+
+Mật khẩu không cần ghi trong đề bài: lưu ở **Settings → Secrets** kèm **Browser sites** (các trang được phép gõ,
+gồm subdomain). Agent viết `{{TÊN}}` trong `action=type`; tool thay bằng giá trị **chỉ khi trang hiện tại thuộc
+danh sách** — trang khác (kể cả trang giả `quotes.toscrape.com.evil.example`) bị từ chối, nên prompt injection
+không thể bắt agent gõ mật khẩu vào form của kẻ tấn công. Giá trị không bao giờ tới model: mọi kết quả (snapshot,
+extract, URL, lỗi) thay giá trị bằng `{{TÊN}}`; ô đã gõ secret được che (dấu chấm) trên ảnh chụp; lịch sử và thẻ duyệt
+chỉ lưu `{{TÊN}}`. Mô tả tool liệt kê tên + trang (không có giá trị). Chỉ `type` thay secret — không trong URL hay
+hành động khác. Secret không có trang cho phép thì trình duyệt không dùng được.
+
 ## 6. Giới hạn & chi phí
 
 - Mỗi hành động ≤ 15 s (điều hướng ≤ 25 s); ≤ 40 hành động / run; phiên ≤ 10 phút.

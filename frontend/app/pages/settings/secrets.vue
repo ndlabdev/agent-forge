@@ -22,7 +22,7 @@ const confirmAction = ref<{ type: 'toggle' | 'delete', id: string, name: string,
 const showConfirm = ref(false)
 
 // Edit dialog state
-const editTarget = ref<{ id: string, name: string } | null>(null)
+const editTarget = ref<{ id: string, name: string, browser_domains: string[] | null } | null>(null)
 const showEdit = ref(false)
 
 function openConfirm(type: 'toggle' | 'delete', secret: { id: string, name: string, is_active: boolean }) {
@@ -34,8 +34,8 @@ function closeConfirm() {
   showConfirm.value = false
 }
 
-function openEdit(secret: { id: string, name: string }) {
-  editTarget.value = { id: secret.id, name: secret.name }
+function openEdit(secret: { id: string, name: string, browser_domains?: string[] | null }) {
+  editTarget.value = { id: secret.id, name: secret.name, browser_domains: secret.browser_domains ?? null }
   showEdit.value = true
 }
 
@@ -43,9 +43,9 @@ function closeEdit() {
   showEdit.value = false
 }
 
-async function handleAdd(name: string, value: string, description: string) {
+async function handleAdd(name: string, value: string, description: string, sites: string[]) {
   try {
-    await createMutation.mutateAsync({ name, value, description: description || undefined })
+    await createMutation.mutateAsync({ name, value, description: description || undefined, browser_domains: sites.length ? sites : undefined })
     toast.add({ title: 'Secret created', description: `"${name}" has been securely stored.`, color: 'success' })
     showAddForm.value = false
   } catch (err: unknown) {
@@ -53,14 +53,15 @@ async function handleAdd(name: string, value: string, description: string) {
   }
 }
 
-async function handleEdit(value: string, description: string) {
+async function handleEdit(value: string, description: string, sites: string[]) {
   if (!editTarget.value) return
   try {
     await updateMutation.mutateAsync({
       id: editTarget.value.id,
       data: {
         value: value || undefined,
-        description: description || undefined
+        description: description || undefined,
+        browser_domains: sites
       }
     })
     toast.add({ title: 'Secret updated', color: 'success' })
@@ -314,6 +315,7 @@ const securityFeatures = [
       <SecretEditModal
         :open="showEdit"
         :secret-name="editTarget?.name ?? null"
+        :current-sites="editTarget?.browser_domains ?? null"
         :loading="updateMutation.isPending.value"
         @close="closeEdit"
         @save="handleEdit"

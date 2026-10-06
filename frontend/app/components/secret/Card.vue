@@ -61,6 +61,17 @@ defineEmits<{
           <span class="text-xs text-muted">
             {{ formatShortDate(secret.created_at) }}
           </span>
+          <span
+            v-if="secret.browser_domains?.length"
+            class="inline-flex items-center gap-1 min-w-0 text-xs text-muted"
+            :title="`The Browser Agent may type it on: ${secret.browser_domains.join(', ')}`"
+          >
+            <UIcon
+              name="i-lucide-app-window"
+              class="size-3 shrink-0"
+            />
+            <span class="truncate">{{ secret.browser_domains.join(', ') }}</span>
+          </span>
           <template v-if="secret.last_used_at">
             <span class="text-xs text-muted">&middot;</span>
             <UIcon

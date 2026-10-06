@@ -84,6 +84,7 @@ async def create_secret(
         name=body.name,
         description=body.description,
         encrypted_value=encrypt_api_key(body.value),
+        browser_domains=body.browser_domains,
     )
     db.add(secret)
     await db.commit()
@@ -109,6 +110,8 @@ async def update_secret(
         secret.encrypted_value = encrypt_api_key(body.value)
     if body.description is not None:
         secret.description = body.description
+    if "browser_domains" in body.model_fields_set:
+        secret.browser_domains = body.browser_domains
 
     await db.commit()
     await db.refresh(secret)

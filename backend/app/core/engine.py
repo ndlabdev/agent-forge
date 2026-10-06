@@ -529,6 +529,12 @@ class AgentEngine:
         for tool in tools:
             if hasattr(tool, "set_browser_context"):
                 tool.set_browser_context(tier=user_tier)
+            # Tools that adapt to the user before the first model call (the
+            # browser lists the secrets it may type). Not on resume: the tool
+            # list must stay byte-identical to before the pause.
+            prepare = getattr(tool, "prepare_run", None)
+            if prepare is not None and not resuming:
+                await prepare()
 
         # Artifact tools check every number they show against this run's
         # evidence — read at call time, so it includes the tool results so far.
