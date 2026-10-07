@@ -97,6 +97,17 @@ async def _embed_batch(texts: list[str]) -> list[list[float]]:
         vectors = [list(e.values or []) for e in (result.embeddings or [])]
         # The Gemini API reports no token usage for embeddings — estimate.
         tokens = sum(len(t) for t in texts) // _CHARS_PER_TOKEN + len(texts)
+    elif settings.EMBEDDING_PROVIDER == "fake" and settings.FAKE_LLM_ENABLED:
+        # Load tests only (EMBEDDING_PROVIDER=fake needs FAKE_LLM_ENABLED): no
+        # provider quota in the measurement. Its own model_id keeps these
+        # vectors out of real recalls.
+        await asyncio.sleep(0.05)
+        import hashlib
+        vectors = []
+        for t in texts:
+            seed = hashlib.sha256(t.encode()).digest()
+            vectors.append([(seed[i % 32] - 128) / 128 for i in range(dims)])
+        tokens = sum(len(t) for t in texts) // _CHARS_PER_TOKEN
     elif settings.EMBEDDING_PROVIDER == "openai":
         result = await _openai().embeddings.create(
             model=settings.EMBEDDING_MODEL, input=texts, dimensions=dims,

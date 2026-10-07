@@ -88,17 +88,26 @@ services:
       retries: 5
 
   worker:
+    image: agentforge-worker:latest  # shared with worker-default
     build: ./backend
     # Skip auto-migration on worker — backend handles it (FE-10)
     environment:
       AUTO_MIGRATE: "0"
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
       WORKER_METRICS_PORT: "9100"
+      # DB connections of this process (see core/database.py budget):
+      # app pool 4+4 + task pool 12+4 = at most 24 — sized so the 16 runs of
+      # RUN_WORKER_CONCURRENCY mostly reuse kept connections (overflow ones
+      # are closed after use, and a new one costs an SSL + SCRAM handshake).
+      DB_POOL_SIZE: "4"
+      DB_MAX_OVERFLOW: "4"
+      WORKER_DB_POOL_SIZE: "12"
+      WORKER_DB_MAX_OVERFLOW: "4"
     # Multiprocess Prometheus: fresh metric files per start, served on :9100
     # (in-network only — scrape worker:9100/metrics).
     command: >-
       sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
-      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default'
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info -P threads -c $${RUN_WORKER_CONCURRENCY:-16} -Q agent_runs --hostname=runs@%h'
     env_file: .env
     volumes:
       - uploads_data:/data/uploads
@@ -116,6 +125,42 @@ services:
     networks:
       - default
       - browser_net
+
+  worker-default:
+    # Same image as `worker` (one build); only the queues / pool differ.
+    image: agentforge-worker:latest
+    pull_policy: never  # built by `worker`
+    # Skip auto-migration on worker — backend handles it (FE-10)
+    environment:
+      AUTO_MIGRATE: "0"
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+      WORKER_METRICS_PORT: "9100"
+      # 2 prefork processes × (2+2 + 2+2) = at most 16 connections.
+      DB_POOL_SIZE: "2"
+      DB_MAX_OVERFLOW: "2"
+      WORKER_DB_POOL_SIZE: "2"
+      WORKER_DB_MAX_OVERFLOW: "2"
+    # Multiprocess Prometheus: fresh metric files per start, served on :9100
+    # (in-network only — scrape worker:9100/metrics).
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q default,notifications,maintenance --hostname=default@%h'
+    env_file: .env
+    volumes:
+      - uploads_data:/data/uploads
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app.celery_app inspect ping --timeout 5 2>/dev/null | grep -q OK"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+    networks:
+      - default
 
   beat:
     build: ./backend

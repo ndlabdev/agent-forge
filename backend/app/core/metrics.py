@@ -37,6 +37,7 @@ http_request_duration_seconds = Histogram(
 ws_active_connections = Gauge(
     "ws_active_connections",
     "Number of active WebSocket connections",
+    multiprocess_mode="livesum",  # summed over live uvicorn workers
 )
 
 # ── Celery / task metrics ─────────────────────────────────────────────────────
@@ -167,8 +168,17 @@ research_pages_total = Counter(
 
 
 async def metrics_endpoint(request: Request) -> Response:
-    """Serve Prometheus metrics at /metrics."""
-    return Response(
-        content=generate_latest(),
-        media_type=CONTENT_TYPE_LATEST,
-    )
+    """Serve Prometheus metrics at /metrics.
+
+    With several uvicorn workers (PROMETHEUS_MULTIPROC_DIR set), every
+    process writes its samples to that directory and this aggregates all of
+    them — otherwise a scrape would see one random worker's numbers."""
+    import os
+    if os.environ.get("PROMETHEUS_MULTIPROC_DIR"):
+        from prometheus_client import CollectorRegistry, multiprocess
+        registry = CollectorRegistry()
+        multiprocess.MultiProcessCollector(registry)
+        content = generate_latest(registry)
+    else:
+        content = generate_latest()
+    return Response(content=content, media_type=CONTENT_TYPE_LATEST)

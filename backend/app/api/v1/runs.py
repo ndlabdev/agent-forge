@@ -232,7 +232,7 @@ async def plan_research(
     from app.core.metrics import research_plans_total
     from app.core.research import llm as research_llm, planner
     from app.models.organization import Organization
-    from app.utils.crypto import decrypt_api_key
+    from app.utils.crypto import decrypt_api_key_async
 
     agent = await get_owned_agent(agent_id, current_user.id, db)
     org = None
@@ -259,7 +259,7 @@ async def plan_research(
     api_key = None
     if key_row:
         try:
-            api_key = decrypt_api_key(key_row)
+            api_key = await decrypt_api_key_async(key_row)
         except Exception:
             api_key = None
 
@@ -440,7 +440,7 @@ async def _load_user_secret_values(db: AsyncSession, user_id: str) -> set[str]:
     function scope only. See PRODUCTION_AUDIT SEC-H4."""
     from app.models.secret import Secret
     from app.models.user import User as _User
-    from app.utils.crypto import decrypt_api_key
+    from app.utils.crypto import decrypt_api_key_async
     from sqlalchemy import or_
 
     org_row = await db.execute(select(_User.active_org_id).where(_User.id == user_id))
@@ -459,7 +459,7 @@ async def _load_user_secret_values(db: AsyncSession, user_id: str) -> set[str]:
     values: set[str] = set()
     for (enc,) in result.all():
         try:
-            v = decrypt_api_key(enc)
+            v = await decrypt_api_key_async(enc)
             if v:
                 values.add(v)
         except Exception:

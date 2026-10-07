@@ -90,13 +90,13 @@ class Ctx:
 
 
 async def byok_keys(db: AsyncSession, user_id: str) -> dict[str, str]:
-    from app.utils.crypto import decrypt_api_key
+    from app.utils.crypto import decrypt_api_key_async
     out: dict[str, str] = {}
     for k in (
         await db.execute(select(UserApiKey).where(UserApiKey.user_id == user_id, UserApiKey.is_active.is_(True)))
     ).scalars().all():
         try:
-            out[k.provider] = decrypt_api_key(k.encrypted_key)
+            out[k.provider] = await decrypt_api_key_async(k.encrypted_key)
         except Exception:
             logger.warning("optimize_decrypt_error user=%s provider=%s", user_id, k.provider)
     return out

@@ -34,14 +34,15 @@ from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
 from app.utils.activity import record_activity
 from app.utils.audit import record_audit
-from app.utils.crypto import decrypt_api_key
+from app.utils.crypto import decrypt_api_key_async
 from app.utils.email import send_email
 from app.workers.celery_app import celery_app
+from app.workers.loop import run_async
 
 settings = get_settings()
 
-# Per-loop engine — each asyncio.run() creates a new event loop,
-# so we must recreate the engine when the loop changes to avoid
+# Per-loop engine — tasks run on the process's shared loop (workers/loop.py),
+# so the engine is built once per process — and rebuilt only if the loop changes, to avoid
 # "Future attached to a different loop" errors.
 _engine = None
 _session_factory = None
@@ -74,18 +75,12 @@ async def _get_redis() -> aioredis.Redis:
 def _get_session_factory() -> async_sessionmaker:
     """Return an async_sessionmaker bound to the current event loop.
 
-    Each Celery task runs `asyncio.run(...)` which creates and tears down its
-    own loop. The previous run's engine still holds asyncpg ``Protocol``
-    objects whose ``Future``s belong to that now-dead loop — reusing them on
-    a fresh loop crashes mid-query with ``got Future attached to a different
-    loop`` / ``Event loop is closed``. NullPool prevents pooled-connection
-    reuse, but the engine instance itself (and the Protocol callbacks it has
-    registered) is loop-bound, so we abandon it on every new loop.
-
-    GC handles fd cleanup of the orphaned engine — we deliberately do NOT
-    call ``dispose(close=False)``: the prior implementation triggered the
-    very cross-loop contamination this is meant to avoid. Connection
-    multiplexing in production is handled by PgBouncer.
+    Tasks run on one long-lived loop per process (workers/loop.py), so this
+    builds the engine once per process. It still rebuilds when the loop
+    changes (a loop that died, tests): engines and their asyncpg protocols
+    are loop-bound, and reusing them on another loop fails with "Future
+    attached to a different loop" / "Event loop is closed". The pool keeps
+    connections between tasks (NullPool behind PgBouncer).
     """
     global _engine, _session_factory, _bound_loop_id
     current_loop_id = id(asyncio.get_running_loop())
@@ -99,7 +94,15 @@ def _get_session_factory() -> async_sessionmaker:
         from sqlalchemy.pool import NullPool
         _engine = create_async_engine(
             settings.DATABASE_URL,
-            poolclass=NullPool,
+            **({"poolclass": NullPool} if settings.PGBOUNCER_ENABLED else {
+                # One loop per process now: connections are reused across
+                # tasks instead of a new (SSL + SCRAM) connection per session.
+                "pool_size": settings.WORKER_DB_POOL_SIZE,
+                "max_overflow": settings.WORKER_DB_MAX_OVERFLOW,
+                "pool_pre_ping": True,
+                "pool_recycle": 1800,
+                "pool_timeout": 30,
+            }),
         )
         _session_factory = async_sessionmaker(_engine, class_=AsyncSession, expire_on_commit=False)
         _bound_loop_id = current_loop_id
@@ -134,7 +137,7 @@ def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Await
 def run_agent_task(self, run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("run_agent").time():
-        asyncio.run(_execute(run_id, allow_suspend=True))
+        run_async(_execute(run_id, allow_suspend=True))
 
 
 @celery_app.task(
@@ -155,7 +158,7 @@ def resume_agent_run_task(self, run_id: str) -> None:
     """
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("resume_agent_run").time():
-        asyncio.run(_execute(run_id, allow_suspend=True, resume=True))
+        run_async(_execute(run_id, allow_suspend=True, resume=True))
 
 
 async def _execute(
@@ -308,6 +311,8 @@ async def _execute_inner(
         # when approvals blocked the worker).
         start_ms = int(run.started_at.timestamp() * 1000) if resume and run.started_at else _now_ms()
         suspended: EngineSuspended | None = None
+        # Agent counters are updated after the run's commit (_record_agent_stats).
+        agent_stats_success: bool | None = None
         try:
             if run.mode == "research":
                 from app.core import research
@@ -363,11 +368,13 @@ async def _execute_inner(
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
 
-            await _update_agent_stats(db, agent.id, success=True)
+            agent_stats_success = True
             await _bump_prompt_template_use(getattr(agent, "prompt_template_id", None))
 
-            # Store run as long-term memory (row + vector in Postgres)
-            await memory.store(db, agent.id, run.id, run.task, engine_result.result)
+            # Long-term memory (embedding + row) is written by store_run_memory
+            # after the run is committed and `done` is sent: the embedding
+            # call — and its retries under a provider rate limit — no longer
+            # delays the answer or holds this run's worker slot.
 
             # Confirm credit reservation on success
             if credit_txn:
@@ -389,7 +396,7 @@ async def _execute_inner(
                 run.steps = exc.steps
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            await _update_agent_stats(db, agent.id, success=False)
+            agent_stats_success = False
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             done_event = {"status": "timeout", "result": "Task exceeded time limit"}
             logger.warning("run_failed run=%s status=timeout duration=%dms", run.id, run.duration_ms)
@@ -411,7 +418,7 @@ async def _execute_inner(
                                    details=f"agent={agent.id} run={run.id} {str(exc)[:150]}")
             run.duration_ms = _now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
-            await _update_agent_stats(db, agent.id, success=False)
+            agent_stats_success = False
             await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             done_event = {"status": "error", "result": user_message}
 
@@ -453,6 +460,11 @@ async def _execute_inner(
         # was emitted pre-commit and racing chat refetches saw an empty
         # placeholder — the chat UI then appeared blank until manual refresh.
         await emit("done", done_event)
+
+        if agent_stats_success is not None:
+            await _record_agent_stats(agent.id, agent_stats_success)
+        if run.status == RunStatus.SUCCESS and run.result:
+            await _queue_memory_store(run.id)
 
         # Clean up user-uploaded files (content already injected into prompt).
         # Tool-generated files must persist for user download.
@@ -616,7 +628,7 @@ async def _prepare_resumed_run(
             )
         ).scalar_one_or_none()
         try:
-            user_api_key = decrypt_api_key(byok_key.encrypted_key) if byok_key else None
+            user_api_key = await decrypt_api_key_async(byok_key.encrypted_key) if byok_key else None
         except Exception:
             logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
             user_api_key = None
@@ -732,7 +744,7 @@ async def _prepare_new_run(
     byok_key = byok_key_row.scalar_one_or_none()
     if byok_key:
         try:
-            user_api_key = decrypt_api_key(byok_key.encrypted_key)
+            user_api_key = await decrypt_api_key_async(byok_key.encrypted_key)
         except Exception:
             logger.warning("byok_decrypt_failed user=%s run=%s", user.id, run.id, exc_info=True)
             await _fail(db, run, "BYOK_ERROR", "Failed to decrypt your API key. Please re-add it.")
@@ -910,6 +922,19 @@ async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) ->
             ),
         )
     )
+
+
+async def _record_agent_stats(agent_id: str, success: bool) -> None:
+    """The agent's run counters in a transaction of their own, committed at
+    once. Every run of an agent updates the same row: done inside the run's
+    transaction, the row lock was held until the run's final commit, and
+    concurrent runs of one agent queued behind each other. Best-effort."""
+    try:
+        async with _get_session_factory()() as stats_db:
+            await _update_agent_stats(stats_db, agent_id, success)
+            await stats_db.commit()
+    except Exception:
+        logger.warning("agent_stats_update_failed agent=%s", agent_id, exc_info=True)
 
 
 async def _bump_prompt_template_use(template_id: str | None) -> None:
@@ -1327,7 +1352,7 @@ async def _send_webhook_callback(
             "Host": parsed.hostname or "",
         }
         if webhook.callback_secret:
-            secret = decrypt_api_key(webhook.callback_secret)
+            secret = await decrypt_api_key_async(webhook.callback_secret)
             signature = hmac.HMAC(
                 secret.encode(),
                 json.dumps(payload, sort_keys=True).encode(),
@@ -1379,11 +1404,45 @@ async def _send_webhook_callback(
 # ── Workflow orchestrator ─────────────────────────────────────
 
 
+async def _queue_memory_store(run_id: str) -> None:
+    try:
+        # .delay() is blocking broker I/O — never on the shared event loop.
+        await asyncio.to_thread(store_run_memory_task.delay, run_id)
+    except Exception:  # memory is best-effort; a broker hiccup must not fail the run
+        logger.warning("memory_store_queue_failed run=%s", run_id, exc_info=True)
+
+
+@celery_app.task(
+    name="store_run_memory",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+    soft_time_limit=300,
+    time_limit=330,
+)
+def store_run_memory_task(run_id: str) -> None:
+    """A finished run's long-term memory (row + vector). Idempotent."""
+    run_async(_store_run_memory(run_id))
+
+
+async def _store_run_memory(run_id: str) -> None:
+    from app.models.agent_memory import AgentMemory
+    async with _get_session_factory()() as db:
+        run = await db.get(Run, run_id)
+        if run is None or run.status != RunStatus.SUCCESS or not run.result:
+            return
+        exists = (await db.execute(select(AgentMemory.id).where(AgentMemory.run_id == run_id).limit(1))).scalar_one_or_none()
+        if exists:
+            return
+        await memory.store(db, run.agent_id, run.id, run.task, run.result)
+        await db.commit()
+
+
 async def _queue_trace_export(db: AsyncSession, run: Run) -> None:
     try:
         from app.workers.trace_export import user_has_destinations
         if get_settings().OTEL_EXPORTER_OTLP_ENDPOINT or await user_has_destinations(db, run.user_id):
-            export_run_trace_task.delay(run.id)
+            await asyncio.to_thread(export_run_trace_task.delay, run.id)
     except Exception:
         logger.debug("trace_export_queue_failed run=%s", run.id, exc_info=True)
 
@@ -1396,7 +1455,7 @@ def export_run_trace_task(run_id: str) -> None:
         from app.workers.trace_export import export_run
         async with _get_session_factory()() as db:
             await export_run(db, run_id)
-    asyncio.run(_go())
+    run_async(_go())
 
 
 @celery_app.task(
@@ -1414,7 +1473,7 @@ def export_run_trace_task(run_id: str) -> None:
 def run_workflow_task(self, workflow_run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("run_workflow").time():
-        asyncio.run(_execute_workflow(workflow_run_id))
+        run_async(_execute_workflow(workflow_run_id))
 
 
 def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
@@ -1792,7 +1851,7 @@ async def _execute_workflow_body(
     retry_kwargs={"max_retries": 3},
 )
 def process_due_schedules() -> None:
-    asyncio.run(_process_due_schedules())
+    run_async(_process_due_schedules())
 
 
 async def _can_schedule_run(
@@ -1924,7 +1983,7 @@ async def _process_due_schedules() -> None:
                 await db.refresh(run)
 
                 # Enqueue the agent task
-                run_agent_task.delay(run.id)
+                await asyncio.to_thread(run_agent_task.delay, run.id)
 
                 logger.info(
                     "Scheduled run created: schedule=%s agent=%s run=%s",
@@ -1959,7 +2018,7 @@ def reap_stuck_runs_task() -> None:
     eval / A-B / workflow / delegation child). Marks them TIMEOUT and refunds any
     reserved credits. The threshold exceeds the longest legitimate run, so a live
     run is never touched."""
-    asyncio.run(_reap_stuck_runs())
+    run_async(_reap_stuck_runs())
 
 
 async def _reap_stuck_runs() -> None:
@@ -2042,7 +2101,7 @@ def process_paused_runs_task() -> None:
     """Expire overdue approvals of paused runs and (re-)enqueue the resume of
     every paused run whose approval is no longer pending. The second part also
     recovers a decision whose resume task was lost (broker restart etc.)."""
-    asyncio.run(_process_paused_runs())
+    run_async(_process_paused_runs())
 
 
 async def _process_paused_runs() -> None:
@@ -2092,7 +2151,7 @@ async def _process_paused_runs() -> None:
         ).scalars().all()
 
     for run_id in ready:
-        resume_agent_run_task.delay(run_id)
+        await asyncio.to_thread(resume_agent_run_task.delay, run_id)
     if ready:
         logger.info("paused_runs_resume_enqueued count=%d", len(ready))
 
@@ -2106,7 +2165,7 @@ async def _process_paused_runs() -> None:
 def cleanup_orphan_uploads_task() -> None:
     """Remove orphaned upload directories — files stored for a run or A/B
     test that was never created (failed request). Hourly safety net."""
-    asyncio.run(_cleanup_orphan_uploads())
+    run_async(_cleanup_orphan_uploads())
 
 
 async def _cleanup_orphan_uploads() -> None:
@@ -2189,7 +2248,7 @@ _AUDIT_LOG_RETENTION_DAYS = 180
 def prune_audit_logs_task() -> None:
     """Delete audit-log entries older than the retention window. Audit logs are
     security telemetry — useful recent, pure cost forever — so they're capped by age."""
-    asyncio.run(_prune_audit_logs())
+    run_async(_prune_audit_logs())
 
 
 async def _prune_audit_logs() -> None:
@@ -2244,7 +2303,7 @@ def _kb_error_message(exc: Exception) -> str:
     time_limit=1800,
 )
 def process_kb_document_task(self, doc_id: str) -> None:
-    asyncio.run(_process_kb_document(doc_id))
+    run_async(_process_kb_document(doc_id))
 
 
 async def _extract_kb_text(doc) -> str:
@@ -2339,7 +2398,7 @@ def reindex_rag_task() -> dict:
     """Re-embed RAG data whose vectors are missing or were produced by a
     different embedding model (after a provider/model change or a storage
     migration). Idempotent and resumable: already-current rows are skipped."""
-    return asyncio.run(_reindex_rag())
+    return run_async(_reindex_rag())
 
 
 async def _reindex_rag() -> dict:
@@ -2487,7 +2546,7 @@ def send_email_digests_task() -> None:
     - Daily digest: fires once per day at 9:00 UTC
     - Weekly digest: fires on Monday at 9:00 UTC
     """
-    asyncio.run(_send_email_digests())
+    run_async(_send_email_digests())
 
 
 async def _send_email_digests() -> None:
@@ -2646,7 +2705,7 @@ async def _send_email_digests() -> None:
 )
 def send_reports_task() -> None:
     """Email scheduled analytics reports (weekly/monthly) to opted-in users."""
-    asyncio.run(_send_reports())
+    run_async(_send_reports())
 
 
 async def _send_reports() -> None:
@@ -2798,7 +2857,7 @@ async def _send_reports() -> None:
 )
 def evaluate_alert_rules_task() -> None:
     """Evaluate all active alert rules and fire notifications when thresholds are crossed."""
-    asyncio.run(_evaluate_alert_rules())
+    run_async(_evaluate_alert_rules())
 
 
 async def _evaluate_alert_rules() -> None:
@@ -3073,7 +3132,7 @@ def run_ab_test_task(self, test_id: str) -> None:
     """Execute all variants × tasks for an A/B test sequentially."""
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("run_ab_test").time():
-        asyncio.run(_run_ab_test(test_id))
+        run_async(_run_ab_test(test_id))
 
 
 async def _run_ab_test(test_id: str) -> None:
@@ -3159,7 +3218,7 @@ async def _run_ab_test(test_id: str) -> None:
         )
         for byok_key in byok_key_rows.scalars().all():
             try:
-                byok_keys_by_provider[byok_key.provider] = decrypt_api_key(byok_key.encrypted_key)
+                byok_keys_by_provider[byok_key.provider] = await decrypt_api_key_async(byok_key.encrypted_key)
             except Exception:
                 logger.warning("ab_test_decrypt_error test=%s provider=%s", test_id, byok_key.provider, exc_info=True)
         # Pick a default key (first available from preferred providers)
@@ -3524,7 +3583,7 @@ async def _run_ab_test(test_id: str) -> None:
     time_limit=3300,
 )
 def run_eval_task(self, eval_run_id: str) -> None:
-    asyncio.run(_run_eval(eval_run_id))
+    run_async(_run_eval(eval_run_id))
 
 
 async def _run_eval(eval_run_id: str) -> None:
@@ -3589,7 +3648,7 @@ async def _run_eval(eval_run_id: str) -> None:
             )
         ).scalars().all():
             try:
-                byok_by_provider[k.provider] = decrypt_api_key(k.encrypted_key)
+                byok_by_provider[k.provider] = await decrypt_api_key_async(k.encrypted_key)
             except Exception:
                 logger.warning("eval_decrypt_error run=%s provider=%s", eval_run_id, k.provider)
 
@@ -3881,7 +3940,7 @@ async def _run_eval(eval_run_id: str) -> None:
 def optimize_agent_task(self, optimization_id: str) -> None:
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("optimize_agent").time():
-        asyncio.run(_optimize_agent(optimization_id))
+        run_async(_optimize_agent(optimization_id))
 
 
 async def _optimize_agent(optimization_id: str) -> None:
@@ -3902,7 +3961,7 @@ def process_batch_task(self, batch_id: str) -> None:
     """Process batch items sequentially, checking for cancellation periodically."""
     from app.core.metrics import task_duration_seconds
     with task_duration_seconds.labels("process_batch").time():
-        asyncio.run(_process_batch(batch_id))
+        run_async(_process_batch(batch_id))
 
 
 async def _process_batch(batch_id: str) -> None:
@@ -3950,7 +4009,7 @@ async def _process_batch(batch_id: str) -> None:
                 item.status = "running"
                 await db.commit()
 
-                run_agent_task.delay(run.id)
+                await asyncio.to_thread(run_agent_task.delay, run.id)
 
                 # REL-5: previous code did a busy poll (2s × 90 iterations =
                 # 3min worker hold per item). For a 100-item batch that was
@@ -4224,4 +4283,4 @@ def run_chat_message_task(self, message_id: str) -> None:
         await _execute(msg.run_id, history=history, chat_message_id=message_id, allow_suspend=True)
 
     with task_duration_seconds.labels("run_chat_message").time():
-        asyncio.run(_run())
+        run_async(_run())

@@ -20,6 +20,16 @@ class Settings(BaseSettings):
     REDIS_BROKER_URL: str = ""  # Celery broker — falls back to REDIS_URL
     REDIS_PUBSUB_URL: str = ""  # WebSocket pub/sub — falls back to REDIS_URL
     PGBOUNCER_ENABLED: bool = False  # Use NullPool when behind PgBouncer
+    # Load tests only: model "loadtest-fake" sleeps FAKE_LLM_LATENCY_MS and
+    # answers canned text (core/providers/fake_adapter.py). Refused in production.
+    FAKE_LLM_ENABLED: bool = False
+    FAKE_LLM_LATENCY_MS: int = 2000
+    # SQLAlchemy pool per API process (see core/database.py).
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    # Celery task engine pool per worker process (workers/tasks.py).
+    WORKER_DB_POOL_SIZE: int = 8
+    WORKER_DB_MAX_OVERFLOW: int = 8
     JWT_SECRET_KEY: str
     # Previous key kept valid for verification during rotation grace period.
     # See utils/security.py and PRODUCTION_AUDIT CRIT-SEC-4.
@@ -230,6 +240,13 @@ class Settings(BaseSettings):
                 f"{info.field_name} must be at least {_MIN_SECRET_LENGTH} characters. "
                 f"Generate with: openssl rand -hex 32"
             )
+        return v
+
+    @field_validator("FAKE_LLM_ENABLED")
+    @classmethod
+    def no_fake_llm_in_production(cls, v: bool, info) -> bool:
+        if v and info.data.get("APP_ENV") == "production":
+            raise ValueError("FAKE_LLM_ENABLED must be False in production")
         return v
 
     @field_validator("DEBUG")

@@ -37,7 +37,7 @@ from app.schemas.responses import (
     TwoFactorSetupResponse,
     TokenResponse,
 )
-from app.utils.crypto import decrypt_api_key, encrypt_api_key
+from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
 from app.utils.security import decode_token, hash_token
 
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ async def confirm_2fa(
             detail={"code": "2FA_NOT_INITIATED", "message": "Start 2FA setup first"},
         )
 
-    secret = decrypt_api_key(current_user.totp_secret)
+    secret = await decrypt_api_key_async(current_user.totp_secret)
     totp = pyotp.TOTP(secret)
 
     if not totp.verify(body.code, valid_window=1):
@@ -271,7 +271,7 @@ async def verify_2fa(
     user = await _get_active_2fa_user(db, user_id)
 
     try:
-        secret = decrypt_api_key(user.totp_secret)
+        secret = await decrypt_api_key_async(user.totp_secret)
     except Exception:
         logger.error("2fa_decrypt_failed user=%s", user_id)
         raise HTTPException(

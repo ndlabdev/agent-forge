@@ -363,7 +363,7 @@ class BrowserTool(Tool):
         from app.core.database import AsyncSessionFactory
         from app.models.secret import Secret
         from app.models.user import User
-        from app.utils.crypto import decrypt_api_key
+        from app.utils.crypto import decrypt_api_key_async
 
         if not self._user_id:
             return {}
@@ -378,7 +378,7 @@ class BrowserTool(Tool):
                 value = None
                 if values:
                     try:
-                        value = decrypt_api_key(sec.encrypted_value)
+                        value = await decrypt_api_key_async(sec.encrypted_value)
                     except Exception:
                         continue
                 out[sec.name] = (value, list(sec.browser_domains or []))

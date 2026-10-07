@@ -95,7 +95,7 @@ def _counter_key(user_id: str) -> str:
 
 async def _byok_keys(db, user_id: str) -> dict[str, str]:
     from app.models.user_api_key import UserApiKey
-    from app.utils.crypto import decrypt_api_key
+    from app.utils.crypto import decrypt_api_key_async
 
     rows = (
         await db.execute(
@@ -109,7 +109,7 @@ async def _byok_keys(db, user_id: str) -> dict[str, str]:
     keys: dict[str, str] = {}
     for provider, encrypted in rows:
         try:
-            keys[provider] = decrypt_api_key(encrypted)
+            keys[provider] = await decrypt_api_key_async(encrypted)
         except Exception:
             logger.warning("image_byok_decrypt_failed user=%s provider=%s", user_id, provider)
     return keys

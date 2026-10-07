@@ -22,7 +22,7 @@ thường sau khi tạo lại container).
 | Job | Nguồn | Nội dung |
 |---|---|---|
 | backend | `backend:8000/metrics` | request / độ trễ theo **mẫu route**, LLM, RAG, research |
-| worker | `worker:9100` | metric trong Celery task (LLM, …) |
+| worker | `worker:9100`, `worker-default:9100` | metric trong Celery task (LLM, …) |
 | celery | celery-exporter | độ dài queue, task nhận / thành công / lỗi, thời gian chạy, worker up |
 | postgres | postgres-exporter + `pg_stat_statements` | kết nối, giao dịch, cache hit, câu lệnh tốn thời gian nhất |
 | redis | redis-exporter (3 instance) | bộ nhớ, lệnh/s, hit ratio, client |
@@ -49,3 +49,9 @@ docker run --rm -i --network agentforge_default -e BASE=http://backend:8000/api/
 ```
 
 `api-read.js`: chỉ GET (không ghi dữ liệu, không gọi LLM), tăng 10 → 25 → 50 người dùng ảo.
+
+## Load test cho run (model giả)
+
+`FAKE_LLM_ENABLED=true` + `EMBEDDING_PROVIDER=fake` trên worker (một file compose override riêng — **không** đặt trong
+`.env` production; cấu hình từ chối khi `APP_ENV=production`), agent có `model_preference = loadtest-fake`. Kết quả
+đợt 2: `docs/perf/baseline-2026-10-06.md`.

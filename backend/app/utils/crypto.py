@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import os
@@ -30,6 +31,13 @@ def encrypt_api_key(plaintext: str) -> str:
     nonce = os.urandom(12)
     ciphertext = AESGCM(key).encrypt(nonce, plaintext.encode(), None)
     return base64.b64encode(salt + nonce + ciphertext).decode()
+
+
+async def decrypt_api_key_async(encrypted: str) -> str:
+    """decrypt_api_key off the event loop: PBKDF2 (480k rounds, ~0.1 s of
+    CPU) would otherwise stall every other request on this process. hashlib
+    releases the GIL during the derivation, so the loop really runs on."""
+    return await asyncio.to_thread(decrypt_api_key, encrypted)
 
 
 def decrypt_api_key(encrypted: str) -> str:

@@ -428,7 +428,7 @@ async def set_password(
     # this, a stolen access token could permanently persist by adding a
     # password to an OAuth-only account and ignoring future OAuth revocation.
     if current_user.totp_enabled:
-        from app.utils.crypto import decrypt_api_key
+        from app.utils.crypto import decrypt_api_key_async
         import pyotp
         if not body.totp_code:
             raise HTTPException(
@@ -436,7 +436,7 @@ async def set_password(
                 detail={"code": "TOTP_REQUIRED", "message": "Enter your 2FA code to set a password"},
             )
         try:
-            totp_secret = decrypt_api_key(current_user.totp_secret_encrypted) if current_user.totp_secret_encrypted else None
+            totp_secret = await decrypt_api_key_async(current_user.totp_secret_encrypted) if current_user.totp_secret_encrypted else None
         except Exception:
             totp_secret = None
         if not totp_secret or not pyotp.TOTP(totp_secret).verify(body.totp_code, valid_window=1):

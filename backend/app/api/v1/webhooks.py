@@ -27,7 +27,7 @@ from app.schemas.webhook_delivery import WebhookDeliveryOut
 from app.schemas.run import RunOut
 from app.schemas.webhook import WebhookOut, WebhookTestRequest, WebhookTriggerRequest, WebhookUpdate
 from app.tools._ssrf import check_ssrf
-from app.utils.crypto import decrypt_api_key, encrypt_api_key
+from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
 from app.workers.tasks import run_agent_task
 
 logger = logging.getLogger(__name__)
@@ -250,7 +250,7 @@ async def test_webhook(
     headers = {"Content-Type": "application/json"}
     has_signature = False
     if webhook.callback_secret:
-        secret = decrypt_api_key(webhook.callback_secret)
+        secret = await decrypt_api_key_async(webhook.callback_secret)
         signature = hmac.new(
             secret.encode(), json.dumps(payload, sort_keys=True).encode(), hashlib.sha256
         ).hexdigest()

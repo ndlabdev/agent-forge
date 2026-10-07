@@ -397,6 +397,14 @@ def _artifact_evidence(
     return texts, tool_calls(steps)
 
 
+async def _release_read_transaction(db: Any) -> None:
+    try:
+        if db.in_transaction() and not (db.new or db.dirty or db.deleted):
+            await db.commit()  # no SQL to send; ends the transaction, returns the connection
+    except AttributeError:  # test doubles without a real session
+        pass
+
+
 def _withhold(steps: list[dict]) -> None:
     """An answer blocked by guardrails isn't stored anywhere — not even in the steps' texts."""
     for s in steps:
@@ -654,6 +662,13 @@ class AgentEngine:
                 # System prompt first: its labels are the same on every run (prompt cache stays warm).
                 effective_system = guard.hide_text(effective_system, "context")
                 messages = guard.hide_messages(messages)
+        # The run's reads are done (agent roster, knowledge, memories, prompt
+        # template): end that transaction so the connection goes back now,
+        # not after the whole run — minutes of an idle-in-transaction
+        # connection per run otherwise, which many concurrent runs turn into
+        # an exhausted max_connections. Only a clean session: pending
+        # writes stay the caller's to commit.
+        await _release_read_transaction(db)
         effective_max_steps = min(agent.max_steps, MAX_STEPS)
         effective_max_budget = float(agent.max_budget)
 

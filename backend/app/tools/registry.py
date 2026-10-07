@@ -278,6 +278,7 @@ async def _load_mcp_tools(user_id: str, names: list[str], active_org_id: str | N
 
         tools: list[Tool] = []
         requested = set(names)
+        decrypted_by_server: dict[str, str] = {}  # one PBKDF2 per server, not per tool
 
         for server, tool_row in rows:
             tool_name = f"mcp_{server.name}_{tool_row.name}"
@@ -289,7 +290,10 @@ async def _load_mcp_tools(user_id: str, names: list[str], active_org_id: str | N
             if server.auth_config_encrypted and server.auth_type and server.auth_type != "none":
                 try:
                     # decrypt_api_key uses PBKDF2 key derivation — CPU-bound
-                    decrypted = await asyncio.to_thread(decrypt_api_key, server.auth_config_encrypted)
+                    decrypted = decrypted_by_server.get(server.id)
+                    if decrypted is None:
+                        decrypted = await asyncio.to_thread(decrypt_api_key, server.auth_config_encrypted)
+                        decrypted_by_server[server.id] = decrypted
                     auth_config = _json.loads(decrypted)
                     if server.auth_type == "bearer":
                         token = auth_config.get("token", "")

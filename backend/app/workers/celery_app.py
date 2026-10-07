@@ -131,30 +131,34 @@ celery_app.conf.update(
 # ---------------------------------------------------------------------------
 # Task routing — direct tasks to dedicated queues for resource isolation
 # ---------------------------------------------------------------------------
-celery_app.conf.task_routes = {
-    "app.workers.tasks.run_agent_task": {"queue": "agent_runs"},
-    "app.workers.tasks.run_workflow_task": {"queue": "agent_runs"},
-    "app.workers.tasks.run_eval_task": {"queue": "agent_runs"},
-    "app.workers.tasks.send_email_digests": {"queue": "notifications"},
-    "app.workers.tasks.send_webhook_delivery": {"queue": "notifications"},
-    "app.workers.tasks.cleanup_orphan_uploads": {"queue": "maintenance"},
-    "app.workers.tasks.prune_audit_logs": {"queue": "maintenance"},
-    "app.workers.tasks.reap_stuck_runs": {"queue": "maintenance"},
-    "app.workers.tasks.send_reports": {"queue": "notifications"},
-    "app.workers.tasks.evaluate_alert_rules": {"queue": "maintenance"},
-    "app.workers.tasks.process_due_schedules": {"queue": "maintenance"},
-    "app.workers.model_lifecycle.daily_model_health_check": {"queue": "maintenance"},
-    "app.workers.model_lifecycle.weekly_model_catalog_poll": {"queue": "maintenance"},
+# Routes are matched on the task's registered *name* (name="run_agent"), not
+# its module path — routing by path matched nothing and sent every task to
+# "default". tests/test_celery_routing.py keeps this table complete.
+_QUEUES = {
+    # Agent work: long, mostly waiting on LLMs — served by the threads-pool
+    # worker, many runs per process on one shared event loop (workers/loop.py).
+    "agent_runs": [
+        "run_agent", "resume_agent_run", "run_chat_message", "run_workflow", "run_eval", "run_ab_test",
+        "app.workers.tasks.optimize_agent", "app.workers.tasks.process_batch",
+    ],
+    # Short outbound sends: never stuck behind a long run.
+    "notifications": ["send_email_digests", "send_reports", "export_run_trace"],
+    "maintenance": [
+        "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
+        "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
+        "reindex_rag",
+    ],
+    # Document ingestion (parsing, chunking, embeddings) and anything new.
+    "default": ["process_kb_document", "store_run_memory"],
 }
+celery_app.conf.task_routes = {name: {"queue": queue} for queue, names in _QUEUES.items() for name in names}
 
 # Default queue for tasks not explicitly routed
 celery_app.conf.task_default_queue = "default"
 
-# Run separate workers per queue for isolation:
-#   celery -A app.workers.celery_app worker -Q agent_runs -c 4 --hostname=agent@%h
-#   celery -A app.workers.celery_app worker -Q notifications -c 2 --hostname=notify@%h
-#   celery -A app.workers.celery_app worker -Q maintenance -c 1 --hostname=maint@%h
-#   celery -A app.workers.celery_app worker -Q default -c 2 --hostname=default@%h
+# Workers per queue (docker-compose):
+#   worker          -Q agent_runs -P threads -c $RUN_WORKER_CONCURRENCY   (shared event loop)
+#   worker-default  -Q default,notifications,maintenance -c 2              (prefork)
 
 
 @worker_shutting_down.connect

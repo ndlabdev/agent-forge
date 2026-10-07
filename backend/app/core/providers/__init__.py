@@ -15,6 +15,12 @@ def get_adapter(provider: str) -> ProviderAdapter:
         elif provider == "google":
             from app.core.providers.google_adapter import GoogleAdapter
             _adapters[provider] = GoogleAdapter()
+        elif provider == "fake":
+            from app.config import get_settings
+            if not get_settings().FAKE_LLM_ENABLED:
+                raise ValueError("Unknown provider: fake")
+            from app.core.providers.fake_adapter import FakeAdapter
+            _adapters[provider] = FakeAdapter()
         else:
             raise ValueError(f"Unknown provider: {provider}")
     return _adapters[provider]

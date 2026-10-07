@@ -153,8 +153,16 @@ TIER_CONCURRENT_LIMITS: dict[str, int] = {
 }
 
 
+def _fake_enabled(model: str) -> bool:
+    from app.config import get_settings
+    from app.core.providers.fake_adapter import FAKE_MODEL_ID
+    return model == FAKE_MODEL_ID and get_settings().FAKE_LLM_ENABLED
+
+
 def get_provider(model: str, db_models: dict[str, _ModelInfo] | None = None) -> str:
     """Return provider name for a model ID."""
+    if _fake_enabled(model):
+        return "fake"
     if db_models and model in db_models:
         return db_models[model].provider
     # Fallback to cache
@@ -264,6 +272,8 @@ def select_model(
     When *has_images* is True, only vision-capable models are eligible.
     Fail-closed: unknown models are treated as non-vision when has_images is True.
     """
+    if _fake_enabled(agent_model_preference) and not has_images:
+        return agent_model_preference  # load tests (FAKE_LLM_ENABLED only)
     models = db_models or _cache.models
 
     def _vision_ok(model_id: str) -> bool:

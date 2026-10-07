@@ -20,10 +20,10 @@ logger = logging.getLogger(__name__)
 async def deliver(db: AsyncSession, dest: Any, run: Any, agent: Any, *, provider: str | None,
                   conversation_id: str | None = None) -> tuple[bool, str]:
     """Send to one user destination; records its last status. Never raises."""
-    from app.utils.crypto import decrypt_api_key
+    from app.utils.crypto import decrypt_api_key_async
 
     try:
-        headers = json.loads(decrypt_api_key(dest.headers_encrypted)) if dest.headers_encrypted else {}
+        headers = json.loads(await decrypt_api_key_async(dest.headers_encrypted)) if dest.headers_encrypted else {}
         body = tracing.encode(run, agent, include_content=dest.include_content, provider=provider,
                               conversation_id=conversation_id)
         code = await tracing.send(tracing.traces_url(dest.endpoint), headers, body)

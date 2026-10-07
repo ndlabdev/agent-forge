@@ -169,10 +169,11 @@ class _SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 @asynccontextmanager
 async def _lifespan(app: FastAPI):
-    # Startup: recover stale runs stuck from previous crashes
-    from app.core.lifecycle import recover_stale_runs
+    # Runs execute in Celery workers, not here: an API (re)start — a deploy, a
+    # dev reload, one of several uvicorn workers being replaced — must not
+    # touch them. Runs whose worker really died are reclaimed (and refunded)
+    # by the reap_stuck_runs beat task.
     from app.core.cache_invalidation import start_invalidation_listener, stop_invalidation_listener
-    await recover_stale_runs()
     # Subscribe to cross-process cache invalidations (see CRIT-REL-3).
     # Imports below register their local-clear handlers at module load.
     import app.core.llm_router  # noqa: F401
@@ -188,7 +189,8 @@ async def _lifespan(app: FastAPI):
     await stop_invalidation_listener()
     await close_all_redis()
     await engine.dispose()
-    await read_engine.dispose()
+    if read_engine is not engine:
+        await read_engine.dispose()
     logger.info("AgentForge API shutdown complete")
 
 

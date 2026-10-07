@@ -15,5 +15,11 @@ if [ "${AUTO_MIGRATE:-1}" = "1" ]; then
 	alembic upgrade head
 fi
 
+# Multi-worker metrics (prometheus_client multiprocess mode): start from an
+# empty directory so samples of processes from a previous start don't linger.
+if [ -n "${PROMETHEUS_MULTIPROC_DIR:-}" ]; then
+	rm -rf "$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$PROMETHEUS_MULTIPROC_DIR"
+fi
+
 echo "[entrypoint] starting: $*"
 exec "$@"

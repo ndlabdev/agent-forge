@@ -22,7 +22,6 @@ Retry / resilience:
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import uuid
 
@@ -35,6 +34,7 @@ from app.core.model_catalog import fetch_all_provider_catalogs
 from app.models.ai_model import AIModel
 from app.models.model_lifecycle_event import ModelLifecycleEvent
 from app.workers.celery_app import celery_app
+from app.workers.loop import run_async
 
 logger = logging.getLogger(__name__)
 
@@ -308,10 +308,10 @@ _RETRY_KW = {
 @celery_app.task(name="daily_model_health_check", **_RETRY_KW)
 def daily_model_health_check() -> dict[str, int]:
     """Detect deprecated provider models and deactivate the corresponding rows."""
-    return asyncio.run(_run_health_check())
+    return run_async(_run_health_check())
 
 
 @celery_app.task(name="weekly_model_catalog_poll", **_RETRY_KW)
 def weekly_model_catalog_poll() -> dict[str, int]:
     """Detect new provider models and insert pricing-pending placeholder rows."""
-    return asyncio.run(_run_catalog_poll())
+    return run_async(_run_catalog_poll())

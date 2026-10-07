@@ -1,4 +1,3 @@
-import sys
 from collections.abc import AsyncIterator
 
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
@@ -14,26 +13,27 @@ settings = get_settings()
 # When PgBouncer is enabled we use NullPool because PgBouncer manages its own
 # connection pool; holding connections open in SQLAlchemy would fight it.
 #
-# Celery workers ALSO force NullPool regardless of PgBouncer: prefork workers
-# run each task inside its own `asyncio.run()`, which closes the event loop
-# afterwards. Pooled asyncpg connections cached across tasks then try to
-# schedule cancel/close callbacks on the dead loop on next teardown, raising
-# `RuntimeError: Event loop is closed`. NullPool sidesteps this by opening
-# (and closing) a fresh connection inside the same loop for every session.
+# Celery workers pool too: tasks run on one long-lived event loop per worker
+# process (app/workers/loop.py), so pooled asyncpg connections stay on the
+# loop they were made on. (Workers used NullPool while each task had its own
+# asyncio.run() loop — and paid a new connection, with its SSL context and
+# SCRAM-SHA-256 handshake, for every session: the largest CPU cost of a run.)
 #
-# Without PgBouncer the per-process pool is sized conservatively: with N=4
-# uvicorn workers + N=4 celery workers, max concurrent connections is
-# (5 + 10) * 8 = 120 — still over Postgres default `max_connections=100`, so
-# PgBouncer is strongly recommended for production. See PRODUCTION_AUDIT DB-1.
+# Connection budget without PgBouncer (Postgres max_connections = 100),
+# each pool = DB_POOL_SIZE + DB_MAX_OVERFLOW per process:
+#   API      WEB_CONCURRENCY (3) × (5 + 5)                  = 30
+#   worker   1 process × (app 4+4 + task 12+4)                ≤ 24
+#   worker-default 2 processes × small pools                  ≤ 16
+# PgBouncer remains the recommendation for larger deployments (DB-1).
 # ---------------------------------------------------------------------------
-_IS_CELERY_WORKER = any("celery" in arg for arg in sys.argv)
-
 _pool_kwargs: dict[str, object] = (
     {"poolclass": NullPool}
-    if settings.PGBOUNCER_ENABLED or _IS_CELERY_WORKER
+    if settings.PGBOUNCER_ENABLED
     else {
-        "pool_size": 5,
-        "max_overflow": 10,
+        # Per process: with several uvicorn workers the total is
+        # WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW).
+        "pool_size": settings.DB_POOL_SIZE,
+        "max_overflow": settings.DB_MAX_OVERFLOW,
         "pool_pre_ping": True,
         "pool_recycle": 1800,
         "pool_timeout": 10,
@@ -58,11 +58,12 @@ AsyncSessionFactory = async_sessionmaker(
 # Read-replica engine & session factory
 # Falls back to the primary DATABASE_URL when no dedicated replica is set.
 # ---------------------------------------------------------------------------
-_read_url = settings.DATABASE_READ_URL or settings.DATABASE_URL
-
-read_engine = create_async_engine(
-    _read_url,
-    **_pool_kwargs,
+# Without a replica, reads share the primary engine — a second pool to the
+# same database would double each process's connections for nothing.
+read_engine = (
+    create_async_engine(settings.DATABASE_READ_URL, **_pool_kwargs)
+    if settings.DATABASE_READ_URL and settings.DATABASE_READ_URL != settings.DATABASE_URL
+    else engine
 )
 
 ReadAsyncSessionFactory = async_sessionmaker(

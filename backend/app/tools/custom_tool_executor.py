@@ -73,6 +73,7 @@ class CustomToolExecutor(Tool):
         auth_type: str | None,
         auth_config: dict | None,
         timeout_seconds: int,
+        auth_config_encrypted: str | None = None,
     ) -> None:
         self.name = tool_name
         self.description = tool_description
@@ -84,24 +85,17 @@ class CustomToolExecutor(Tool):
         self._query_params_template = query_params_template
         self._auth_type = auth_type
         self._auth_config = auth_config or {}
+        # Decrypted on first use (a run loads every custom tool of the agent,
+        # most of which are never called).
+        self._auth_config_encrypted = auth_config_encrypted if auth_config is None else None
         self._timeout = min(timeout_seconds, 30)
 
     @classmethod
     def from_model(cls, model: Any) -> CustomToolExecutor:
         """Create executor from a CustomTool ORM model.
 
-        Decrypts auth_config_encrypted if present.
+        auth_config_encrypted is decrypted on first execution, not here.
         """
-        import json as _json
-
-        auth_config: dict | None = None
-        if model.auth_config_encrypted:
-            from app.utils.crypto import decrypt_api_key
-            try:
-                auth_config = _json.loads(decrypt_api_key(model.auth_config_encrypted))
-            except Exception:
-                auth_config = None
-
         return cls(
             tool_name=model.name,
             tool_description=model.description,
@@ -112,7 +106,8 @@ class CustomToolExecutor(Tool):
             body_template=model.body_template,
             query_params_template=model.query_params_template,
             auth_type=model.auth_type,
-            auth_config=auth_config,
+            auth_config=None,
+            auth_config_encrypted=model.auth_config_encrypted,
             timeout_seconds=model.timeout_seconds,
         )
 
@@ -149,7 +144,7 @@ class CustomToolExecutor(Tool):
         from app.core.database import AsyncSessionFactory
         from app.models.secret import Secret
         from app.models.user import User
-        from app.utils.crypto import decrypt_api_key
+        from app.utils.crypto import decrypt_api_key_async
         from sqlalchemy import select, or_
 
         secrets: dict[str, str] = {}
@@ -173,7 +168,7 @@ class CustomToolExecutor(Tool):
             )
             for secret in result.scalars():
                 try:
-                    secrets[secret.name] = decrypt_api_key(secret.encrypted_value)
+                    secrets[secret.name] = await decrypt_api_key_async(secret.encrypted_value)
                 except Exception:
                     pass
 
@@ -189,7 +184,18 @@ class CustomToolExecutor(Tool):
             revoked = {n for (n,) in inactive.all()} - set(secrets.keys())
         return secrets, revoked
 
+    async def _load_auth(self) -> None:
+        if self._auth_config_encrypted:
+            import json as _json
+            from app.utils.crypto import decrypt_api_key_async
+            try:
+                self._auth_config = _json.loads(await decrypt_api_key_async(self._auth_config_encrypted))
+            except Exception:
+                self._auth_config = {}
+            self._auth_config_encrypted = None
+
     async def _run(self, **kwargs: Any) -> str:
+        await self._load_auth()
         # Resolve secrets first — {{SECRET_NAME}} replaced with decrypted values.
         # Secrets win over kwargs so an LLM-supplied value cannot shadow a real
         # secret name (e.g. injecting STRIPE_KEY="evil" via tool input).

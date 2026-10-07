@@ -54,6 +54,14 @@ services:
     expose:
       - "8000"
     environment:
+      # Several uvicorn worker processes (one per CPU core given below); one
+      # process uses one core whatever the machine has. See docs/perf/.
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-3}
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+      # Per worker: total = WEB_CONCURRENCY × (pool + overflow) = 3 × 10 = 30
+      # connections, well under Postgres' max_connections (100) with Celery.
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
       # Caddy's X-Forwarded-For is trusted only from this app's own network
       # (fixed subnet below) — otherwise every user shares Caddy's address in
       # the per-IP rate limits. Override in .env if you change the subnet.
@@ -66,8 +74,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 512M
+          cpus: "${BACKEND_CPUS:-3.0}"
+          memory: ${BACKEND_MEMORY:-1536M}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -176,6 +184,7 @@ services:
         max-file: "3"
 
   worker:
+    image: agentforge-worker:latest  # shared with worker-default
     build: ./backend
     environment:
       PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
@@ -184,7 +193,7 @@ services:
     # (in-network only — scrape worker:9100/metrics).
     command: >-
       sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
-      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=warning --concurrency=4 -Q agent_runs,notifications,maintenance,default'
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=warning -P threads -c $${RUN_WORKER_CONCURRENCY:-16} -Q agent_runs --hostname=runs@%h'
     env_file: .env
     read_only: true
     tmpfs:
@@ -194,8 +203,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.0"
-          memory: 512M
+          cpus: "${RUN_WORKER_CPUS:-2.0}"
+          memory: ${RUN_WORKER_MEMORY:-1536M}
     restart: unless-stopped
     logging:
       driver: json-file
@@ -210,6 +219,43 @@ services:
     networks:
       - default
       - browser_net
+
+  worker-default:
+    # Same image as `worker` (one build); only the queues / pool differ.
+    image: agentforge-worker:latest
+    pull_policy: never  # built by `worker`
+    environment:
+      PROMETHEUS_MULTIPROC_DIR: /tmp/prometheus
+      WORKER_METRICS_PORT: "9100"
+    # Multiprocess Prometheus: fresh metric files per start, served on :9100
+    # (in-network only — scrape worker:9100/metrics).
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=warning --concurrency=2 -Q default,notifications,maintenance --hostname=default@%h'
+    env_file: .env
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+    networks:
+      - default
 
   beat:
     build: ./backend

@@ -28,7 +28,7 @@ from app.schemas.mcp_server import (
 )
 from app.tools._ssrf import check_ssrf
 from app.tools.mcp_client import McpClient
-from app.utils.crypto import decrypt_api_key, encrypt_api_key
+from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
 from app.utils.query_helpers import escape_like
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def _server_detail_out(server: McpServer, tool_count: int = 0) -> dict:
     return out
 
 
-def _decrypt_auth_headers(server: McpServer) -> dict[str, str]:
+async def _decrypt_auth_headers(server: McpServer) -> dict[str, str]:
     """Build auth headers from server config."""
     headers = dict(server.headers or {})
 
@@ -66,7 +66,7 @@ def _decrypt_auth_headers(server: McpServer) -> dict[str, str]:
         return headers
 
     try:
-        auth_config = json.loads(decrypt_api_key(server.auth_config_encrypted))
+        auth_config = json.loads(await decrypt_api_key_async(server.auth_config_encrypted))
     except Exception:
         logger.warning("Failed to decrypt auth_config for mcp_server=%s", server.id, exc_info=True)
         return headers
@@ -349,7 +349,7 @@ async def discover_tools(
     await check_rate_limit(f"rl:mcp_discover:{current_user.id}", limit=5, window_seconds=60)
 
     server = await _get_owned_server(server_id, current_user, db)
-    auth_headers = _decrypt_auth_headers(server)
+    auth_headers = await _decrypt_auth_headers(server)
 
     errors: list[str] = []
     tools_found = 0
@@ -426,7 +426,7 @@ async def test_mcp_server(
     await check_rate_limit(f"rl:mcp_test:{current_user.id}", limit=10, window_seconds=60)
 
     server = await _get_owned_server(server_id, current_user, db)
-    auth_headers = _decrypt_auth_headers(server)
+    auth_headers = await _decrypt_auth_headers(server)
 
     try:
         client = McpClient(url=server.url, transport=server.transport, auth_headers=auth_headers)

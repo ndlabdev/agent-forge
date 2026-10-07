@@ -13,7 +13,22 @@ services:
     build: ./backend
     command: >-
       sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
-      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q agent_runs,notifications,maintenance,default'
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info -P threads -c $${RUN_WORKER_CONCURRENCY:-16} -Q agent_runs --hostname=runs@%h'
+    env_file: .env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis-broker:
+        condition: service_healthy
+
+  worker-default:
+    # Same image as `worker` (one build); only the queues / pool differ.
+    image: agentforge-worker:latest
+    command: >-
+      sh -c 'rm -rf "$$PROMETHEUS_MULTIPROC_DIR" && mkdir -p "$$PROMETHEUS_MULTIPROC_DIR"
+      && exec celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2 -Q default,notifications,maintenance --hostname=default@%h'
     env_file: .env
     volumes:
       - ./backend:/app
