@@ -1,6 +1,13 @@
 """Suite-wide safety nets."""
 
+import os
+
 import pytest
+
+# Tests never report to Sentry: a local .env may hold the real DSN, and the
+# suite raises errors on purpose. Set before any test module imports the app
+# (environment variables take precedence over .env).
+os.environ["SENTRY_DSN"] = ""
 
 
 @pytest.fixture(autouse=True)

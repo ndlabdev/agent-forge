@@ -76,14 +76,37 @@ def init_sentry(component: str) -> None:
         traces_sample_rate=float(getattr(settings, "SENTRY_TRACES_SAMPLE_RATE", 0.05)),
         profiles_sample_rate=float(getattr(settings, "SENTRY_PROFILES_SAMPLE_RATE", 0.0)),
         integrations=[
-            FastApiIntegration(transaction_style="endpoint"),
-            StarletteIntegration(transaction_style="endpoint"),
             SqlalchemyIntegration(),
             CeleryIntegration(),
         ],
+        # The Starlette / FastAPI integrations wrap every middleware and, in each
+        # one, match the request against the whole router again just to name the
+        # transaction — ~20 % of an API request's CPU, sampled or not
+        # (docs/perf/api-cpu.md). The API gets one SentryAsgiMiddleware instead
+        # (asgi_middleware below): request context on events, sampled
+        # transactions named after the route template by HTTPMiddleware.
+        # Errors still arrive: unhandled ones and 5xx HTTPExceptions are logged
+        # with their traceback, and the logging integration sends them.
+        disabled_integrations=[StarletteIntegration, FastApiIntegration],
         before_send=_scrub,
         # Tag every event with the component for cross-service filtering
         default_integrations=True,
     )
     sentry_sdk.set_tag("component", component)
     logger.info("sentry_init component=%s env=%s", component, settings.APP_ENV)
+
+
+def enabled() -> bool:
+    try:
+        import sentry_sdk
+    except ImportError:
+        return False
+    return sentry_sdk.get_client().is_active()
+
+
+def asgi_middleware() -> type | None:
+    """The outermost API middleware when Sentry is on, else None."""
+    if not enabled():
+        return None
+    from sentry_sdk.integrations.asgi import SentryAsgiMiddleware
+    return SentryAsgiMiddleware
