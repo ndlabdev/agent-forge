@@ -131,6 +131,9 @@ class Settings(BaseSettings):
     # Calibrated on gemini-embedding-2 @1536: relevant passages ≲ 0.38,
     # unrelated ones ≳ 0.48 cosine distance.
     RAG_MAX_VECTOR_DISTANCE: float = 0.42
+    # Knowledge prefetch skips the LLM reranker when every candidate is farther
+    # than this from the question (core/kb.py; measured: related ≤ 0.27, unrelated ≥ 0.40).
+    RAG_PREFETCH_GATE_DISTANCE: float = 0.40
     # Contextual retrieval at ingest: a short situating context per chunk.
     RAG_CONTEXTUAL_RETRIEVAL: bool = True
     RAG_CONTEXT_MAX_CHUNKS_PER_DOC: int = 200

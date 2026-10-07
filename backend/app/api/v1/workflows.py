@@ -315,7 +315,7 @@ async def start_workflow_run(
     await db.refresh(workflow_run)
 
     from app.workers.tasks import run_workflow_task
-    run_workflow_task.delay(workflow_run.id)
+    await asyncio.to_thread(run_workflow_task.delay, workflow_run.id)
 
     data = WorkflowRunOut.model_validate(workflow_run).model_dump()
     data["workflow_name"] = workflow.name

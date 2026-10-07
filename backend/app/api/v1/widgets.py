@@ -314,7 +314,7 @@ async def widget_chat(
     await db.commit()
     await db.refresh(run)
 
-    run_agent_task.delay(run.id)
+    await asyncio.to_thread(run_agent_task.delay, run.id)
     logger.info("widget_chat widget=%s agent=%s run=%s ip=%s", widget_key, widget.agent_id, run.id, client_ip)
 
     data = RunOut.model_validate(run).model_dump()

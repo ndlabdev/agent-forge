@@ -7,6 +7,7 @@ reservation, concurrency limits, and streaming all reuse the existing
 runs.py / engine.py / workers.tasks code paths.
 """
 
+import asyncio
 import json
 import logging
 import uuid
@@ -340,7 +341,8 @@ async def _send_message_core(
     await db.refresh(assistant_msg)
     await db.refresh(session)
 
-    run_chat_message_task.delay(assistant_msg.id)
+    # Blocking broker I/O — off the event loop.
+    await asyncio.to_thread(run_chat_message_task.delay, assistant_msg.id)
 
     return {
         "status": "success",

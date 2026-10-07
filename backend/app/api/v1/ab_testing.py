@@ -260,7 +260,7 @@ async def start_ab_test(
 
     # Dispatch Celery task
     from app.workers.tasks import run_ab_test_task
-    run_ab_test_task.delay(test.id)
+    await asyncio.to_thread(run_ab_test_task.delay, test.id)
 
     return {"status": "success", "data": ABTestOut.model_validate(test).model_dump()}
 

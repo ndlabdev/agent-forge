@@ -273,8 +273,25 @@ async def recall_kb(
     if not candidates:
         return _done([], 0, "skipped")
 
-    scores = await reranker.rerank(query, [_rerank_passage(r) for r in candidates])
-    rerank_outcome = "ok" if scores is not None else ("fallback" if settings.RAG_RERANK_ENABLED else "disabled")
+    # Prefetch gate: when no candidate is even close to the question (a
+    # follow-up like "summarize that", a question about something else) and
+    # no document is named, skip the reranker — an LLM call on the path to
+    # the first token — and return nothing. Close candidates are reranked as
+    # before; a search the model asks for itself is never gated.
+    if origin == "prefetch" and not pinned and min(float(r.dist) for r in candidates) > settings.RAG_PREFETCH_GATE_DISTANCE:
+        rag_rerank_total.labels(outcome="gated").inc()
+        return _done([], len(candidates), "gated")
+
+    # Few candidates (a small knowledge base): no more than prefetch returns
+    # anyway, so reranking can't change which passages are chosen — only the
+    # relevance cut, which the distance cutoff below already makes. Saves an
+    # LLM call per message on the path to the first token.
+    if origin == "prefetch" and len(candidates) <= n:
+        scores = None
+        rerank_outcome = "few"
+    else:
+        scores = await reranker.rerank(query, [_rerank_passage(r) for r in candidates])
+        rerank_outcome = "ok" if scores is not None else ("fallback" if settings.RAG_RERANK_ENABLED else "disabled")
     rag_rerank_total.labels(outcome=rerank_outcome).inc()
     if scores is not None:
         ranked = sorted(zip(candidates, scores), key=lambda pair: pair[1], reverse=True)

@@ -6,12 +6,19 @@ function useStreamWebSocket(wsPath: string) {
   const events = ref<RunEvent[]>([])
   const streamingText = ref('')
   const streamingStep = ref(0)
+  // Run events are numbered (seq) and the server replays the run's log on
+  // every (re)connect — skip what this client already has.
+  let lastSeq = 0
 
   const { isDone, isConnected, markDone, close } = useWebSocketBase({
     path: wsPath,
     onMessage: (e: MessageEvent) => {
       try {
         const event: RunEvent = JSON.parse(e.data as string)
+        if (typeof event.seq === 'number') {
+          if (event.seq <= lastSeq) return
+          lastSeq = event.seq
+        }
 
         if (event.event === 'text_delta') {
           streamingText.value += (event.data.chunk as string) ?? ''

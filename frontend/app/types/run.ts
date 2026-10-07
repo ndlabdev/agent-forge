@@ -7,8 +7,10 @@ export interface RetrievalTrace {
   origin: 'prefetch' | 'tool'
   query: string
   candidates?: number
-  /** ok = reranked; fallback = reranker failed, distance cutoff used; skipped = no candidates. */
-  rerank?: 'ok' | 'fallback' | 'disabled' | 'skipped'
+  /** ok = reranked; fallback = reranker failed, distance cutoff used; skipped = no candidates;
+   * gated = nothing close enough to the question, reranker not called; few = no more candidates than are
+   * returned, distance cutoff used (both prefetch only). */
+  rerank?: 'ok' | 'fallback' | 'disabled' | 'skipped' | 'gated' | 'few'
   latency_ms?: number
   results: {
     id: string
@@ -245,6 +247,8 @@ export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_
 export interface RunEvent {
   event: RunEventType
   data: Record<string, unknown>
+  /** Order of the event within its run (replayed on reconnect; duplicates are skipped). */
+  seq?: number
 }
 
 export type RunFeedbackReason = 'wrong' | 'incomplete' | 'ignored_instructions' | 'format' | 'too_long' | 'other'

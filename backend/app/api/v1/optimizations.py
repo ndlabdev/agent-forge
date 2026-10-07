@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -82,7 +84,7 @@ async def start_optimization(
     except service.OptimizeConflict as exc:
         raise _conflict(exc) from exc
     from app.workers.tasks import optimize_agent_task
-    optimize_agent_task.delay(opt.id)
+    await asyncio.to_thread(optimize_agent_task.delay, opt.id)
     return {"status": "success", "data": _out(opt)}
 
 

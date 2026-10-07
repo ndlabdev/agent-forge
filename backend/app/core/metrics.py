@@ -164,6 +164,26 @@ research_pages_total = Counter(
     ["outcome"],
 )
 
+# ── Time to first token (core/run_timing.py) ─────────────────────────────────
+
+_TTFT_BUCKETS = (0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 20, 30, 60)
+
+run_ttft_seconds = Histogram(
+    "run_ttft_seconds",
+    "Time from a run's creation to the first text the user sees",
+    # stream (first token) | stream_after_tools (first token after steps that only called tools)
+    # | response (first answer, no streaming)
+    ["mode"],
+    buckets=_TTFT_BUCKETS,
+)
+
+run_startup_phase_seconds = Histogram(
+    "run_startup_phase_seconds",
+    "Time spent in each phase before a run's first model output",
+    ["phase"],
+    buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30),
+)
+
 # ── Endpoint ──────────────────────────────────────────────────────────────────
 
 

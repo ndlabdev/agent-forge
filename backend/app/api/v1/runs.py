@@ -75,6 +75,22 @@ def _check_research_depth(depth: str, tier: str) -> None:
         )
 
 
+async def _prewarm_query_embedding(db: AsyncSession, agent, task: str, mode: str) -> None:
+    if mode == "research" or not task:
+        return
+    # Guardrails "hide from the model": the engine embeds the labelled text;
+    # the raw message must not be sent to the embedding provider.
+    pii = ((agent.guardrails or {}).get("pii") or {}).get("input")
+    if pii in ("hide", "block"):
+        return
+    try:
+        from app.core import query_embedding
+        if await query_embedding.has_recall_sources(db, agent.id):
+            query_embedding.prewarm(task)
+    except Exception:
+        logger.debug("query_embedding_prewarm_skipped agent=%s", agent.id, exc_info=True)
+
+
 async def _preflight_and_create_run(
     agent_id: str,
     task: str,
@@ -95,6 +111,9 @@ async def _preflight_and_create_run(
     must pass False to avoid the engine being run twice.
     """
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    # Start embedding the question now (core/query_embedding.py): it runs
+    # while the run is saved, dispatched, queued and loaded, instead of after.
+    await _prewarm_query_embedding(db, agent, task, mode)
 
     from app.core.llm_router import select_model, get_credit_cost, get_concurrent_limit, get_provider, get_models
     from app.models.organization import Organization
@@ -194,7 +213,7 @@ async def _preflight_and_create_run(
         await db.commit()
 
     if auto_dispatch:
-        run_agent_task.delay(run.id)
+        await asyncio.to_thread(run_agent_task.delay, run.id)  # blocking broker I/O
     return run
 
 
@@ -725,11 +744,14 @@ async def _execute_sandbox(
 
     Uses its own DB session and Redis connection — safe for fire-and-forget.
     """
+    # The sandbox WebSocket subscribes on the pub/sub Redis — publish there;
+    # the result is cached on the main Redis.
+    pubsub_conn = await get_pubsub_redis()
     redis_conn = await get_redis()
     channel = f"sandbox:{sandbox_run_id}"
 
     async def emit(event: str, data: dict) -> None:
-        await redis_conn.publish(channel, json.dumps({"event": event, "data": data}))
+        await pubsub_conn.publish(channel, json.dumps({"event": event, "data": data}))
 
     try:
         async with AsyncSessionFactory() as db:
@@ -1317,20 +1339,37 @@ async def _ws_subscribe_and_forward(
     """
     ws_active_connections.inc()
     try:
+        from app.core import run_events
         redis = await get_pubsub_redis()
         async with asyncio.timeout(timeout):
             async with redis.pubsub() as ps:
+                # Subscribe first, then replay what was published before (a run
+                # streams from the moment the worker starts; the client connects
+                # a little later) — live events already in the log are skipped
+                # by their seq, so nothing is lost and nothing is sent twice.
                 await ps.subscribe(channel)
+                last_seq = 0
                 try:
+                    for message in await run_events.backlog(redis, channel):
+                        last_seq = run_events.seq_of(message) or last_seq
+                        await websocket.send_text(message)
+                        if close_on_done and '"event": "done"' in message[:80]:
+                            return
                     async for message in ps.listen():
                         if message["type"] != "message":
                             continue
+                        data = message["data"]
+                        seq = run_events.seq_of(data)
+                        if seq is not None:
+                            if seq <= last_seq:
+                                continue
+                            last_seq = seq
                         try:
-                            event_payload = json.loads(message["data"])
+                            event_payload = json.loads(data)
                         except json.JSONDecodeError:
-                            logger.warning("Malformed JSON from Redis pubsub: %s", message["data"][:200])
+                            logger.warning("Malformed JSON from Redis pubsub: %s", data[:200])
                             continue
-                        await websocket.send_text(message["data"])
+                        await websocket.send_text(data)
                         if close_on_done and event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:

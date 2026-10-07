@@ -6,6 +6,8 @@ defineProps<{ traces: RetrievalTrace[] }>()
 const RERANK_LABEL: Record<string, string> = {
   ok: 'reranked',
   fallback: 'rerank failed · distance cutoff',
+  gated: 'nothing close to the question · not reranked',
+  few: 'few candidates · distance cutoff',
   disabled: 'distance cutoff',
   skipped: 'no candidates'
 }

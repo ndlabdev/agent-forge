@@ -359,7 +359,7 @@ async def upload_document(
 
     # Enqueue Celery task for processing
     from app.workers.tasks import process_kb_document_task
-    process_kb_document_task.delay(doc.id)
+    await asyncio.to_thread(process_kb_document_task.delay, doc.id)
 
     return {
         "status": "success",

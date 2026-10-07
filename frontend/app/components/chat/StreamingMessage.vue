@@ -145,6 +145,7 @@ function toolIconClass(t: ToolActivity): string {
       <div
         v-if="hasText"
         class="markdown-body rounded-lg px-3 py-2 text-sm break-words bg-elevated text-default"
+        data-testid="streaming-text"
         v-html="renderedHtml + '<span class=&quot;streaming-cursor&quot;>▋</span>'"
       />
 

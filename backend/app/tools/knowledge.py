@@ -42,9 +42,11 @@ class _KnowledgeTool(Tool):
 class SearchKnowledgeTool(_KnowledgeTool):
     name = "search_knowledge"
     description = (
-        "Search this agent's knowledge base for passages relevant to a query. Use it whenever "
-        "the answer may depend on the user's documents, and again with different wording or for "
-        "each part of a multi-part question. Returns passages with source ids (S1, S2, …) to cite."
+        "Search this agent's knowledge base for passages relevant to a query. Passages already "
+        "found for the user's message are in <past_context>: if they answer the question, answer "
+        "directly without searching. Search when they are missing or don't cover the question, "
+        "and again with different wording or for each part of a multi-part question. Returns "
+        "passages with source ids (S1, S2, …) to cite."
     )
     input_schema = {
         "type": "object",

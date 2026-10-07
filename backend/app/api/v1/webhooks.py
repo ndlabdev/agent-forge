@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import json
@@ -488,7 +489,7 @@ async def trigger_run(
     await db.commit()
     await db.refresh(run)
 
-    run_agent_task.delay(run.id)
+    await asyncio.to_thread(run_agent_task.delay, run.id)
 
     data = RunOut.model_validate(run).model_dump()
     data["agent_name"] = agent.name

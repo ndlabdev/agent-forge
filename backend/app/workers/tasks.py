@@ -2,7 +2,9 @@ import asyncio
 import dataclasses
 import json
 import logging
+import time
 import uuid
+from types import SimpleNamespace
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone, timedelta
 from html import escape as html_escape
@@ -14,7 +16,7 @@ from sqlalchemy import case, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
-from app.core import guardrails, memory
+from app.core import guardrails, memory, run_events, run_timing
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
 from app.core.chunking import chunk_document
@@ -111,7 +113,8 @@ def _get_session_factory() -> async_sessionmaker:
 
 
 async def _publish(conn: aioredis.Redis, channel: str, event: str, data: dict) -> None:
-    await conn.publish(channel, json.dumps({"event": event, "data": data}))
+    # run:* channels are numbered and logged so a late WebSocket replays them (core/run_events.py).
+    await run_events.publish(conn, channel, event, data)
 
 
 def _make_emit(conn: aioredis.Redis, run_id: str) -> Callable[[str, dict], Awaitable[None]]:
@@ -207,6 +210,7 @@ async def _execute_inner(
     request_id_var.set(f"run-{run_id}")
     emit = _make_emit(redis_conn, run_id)
 
+    load_started = time.perf_counter()
     async with _get_session_factory()() as db:
         # Load run + agent + user in a single query to avoid N+1
         result = await db.execute(
@@ -219,6 +223,11 @@ async def _execute_inner(
         if not row:
             return
         run, agent, user = row
+        # Time-to-first-token phases (core/run_timing.py). A chat turn's timer
+        # was started by run_chat_message (it includes loading the history).
+        if not resume:
+            timer = run_timing.current() if run_timing.current() and run_timing.current().run_id == run.id else run_timing.start(run)
+            timer.add("load", time.perf_counter() - load_started)
 
         if resume:
             decision = await _claim_paused_run(db, run)
@@ -280,7 +289,8 @@ async def _execute_inner(
         if resume:
             prepared = await _prepare_resumed_run(db, run, user, org, emit)
         else:
-            prepared = await _prepare_new_run(db, run, agent, user, org, effective_tier, emit)
+            with run_timing.phase("preflight"):
+                prepared = await _prepare_new_run(db, run, agent, user, org, effective_tier, emit)
         if prepared is None:
             return
         model, credit_cost, credit_txn, user_api_key, usage_alert = prepared
@@ -288,7 +298,8 @@ async def _execute_inner(
         # Check usage alerts (non-blocking) — already done before a pause
         if not user_api_key and not resume:
             try:
-                await _check_usage_alerts(db, user, usage_alert)
+                with run_timing.phase("usage_alerts"):
+                    await _check_usage_alerts(db, user, usage_alert)
             except Exception:
                 logger.debug("usage_alert_check_failed user=%s", user.id, exc_info=True)
 
@@ -4274,10 +4285,13 @@ def run_chat_message_task(self, message_id: str) -> None:
             if not msg or not msg.run_id:
                 logger.warning("chat_message_missing_or_no_run message=%s", message_id)
                 return
+            # The placeholder is created with the run: TTFT counts from there.
+            run_timing.start(SimpleNamespace(id=msg.run_id, created_at=msg.created_at))
             # `msg` is the assistant placeholder at sequence N+1; the user
             # message we're answering is at N. Exclude both — the user turn
             # is delivered through run.task / run.attachments by the engine.
-            history_raw = await _build_chat_history(db, msg.session_id, msg.sequence - 1)
+            with run_timing.phase("chat_history"):
+                history_raw = await _build_chat_history(db, msg.session_id, msg.sequence - 1)
 
         history = truncate_chat_history(history_raw)
         await _execute(msg.run_id, history=history, chat_message_id=message_id, allow_suspend=True)

@@ -1,5 +1,6 @@
 """Agent Eval Harness — suite CRUD (L0). Execution + scoring added in L1."""
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -291,7 +292,7 @@ async def start_eval_run(
     await db.refresh(eval_run)
 
     from app.workers.tasks import run_eval_task
-    run_eval_task.delay(eval_run.id)
+    await asyncio.to_thread(run_eval_task.delay, eval_run.id)
 
     return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
 

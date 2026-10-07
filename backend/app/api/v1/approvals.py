@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Literal
@@ -162,7 +163,7 @@ async def decide_approval(
         # within a minute, so the decision itself is never lost.
         try:
             from app.workers.tasks import resume_agent_run_task
-            resume_agent_run_task.delay(approval.run_id)
+            await asyncio.to_thread(resume_agent_run_task.delay, approval.run_id)
         except Exception:
             logger.warning("resume_enqueue_failed run=%s", approval.run_id, exc_info=True)
     else:

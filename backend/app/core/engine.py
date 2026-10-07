@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import embeddings, examples, guardrails, kb, llm_router, memory, rag_usage, structured, transcription
+from app.core import examples, guardrails, kb, llm_router, memory, query_embedding, rag_usage, run_timing, structured, transcription
 from app.core.citations import SourceRegistry, format_sources, public_view
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
@@ -177,7 +177,9 @@ _KB_CITATION_POLICY = (
     "This agent has a knowledge base. Passages from it are labelled with source ids "
     "(S1, S2, …), both in <past_context> and in search_knowledge results. Whenever "
     "your answer uses information from a passage, cite it inline right after that "
-    "statement as [S1] or [S1, S3]. Cite only passages you used; never invent ids."
+    "statement as [S1] or [S1, S3]. Cite only passages you used; never invent ids. "
+    "If the passages in <past_context> already answer the question, answer from them "
+    "directly — call search_knowledge only for what they don't cover."
 )
 
 
@@ -325,6 +327,7 @@ async def _call_with_streaming(
 
     for attempt in range(len(_LLM_RETRY_DELAYS) + 1):
         streamed = False
+        t_call = time.perf_counter()
         try:
             if emit:
                 holder: list[LLMResponse] = []
@@ -339,11 +342,15 @@ async def _call_with_streaming(
                     output_schema=output_schema,
                 ):
                     if event.type == "text_delta":
+                        if not streamed:
+                            _first_output(t_call, "stream")
                         streamed = True
                         await emit("text_delta", {"step": step_num, "chunk": event.text})
+                if not streamed:
+                    _tool_step(t_call)  # a tool call (or an empty answer): no text for the user yet
                 return holder[0]
 
-            return await llm_router.call_llm(
+            response = await llm_router.call_llm(
                 model=model,
                 system_prompt=system_prompt,
                 messages=messages,
@@ -352,6 +359,8 @@ async def _call_with_streaming(
                 api_key=api_key,
                 output_schema=output_schema,
             )
+            _first_output(t_call, "response")
+            return response
         except Exception as exc:
             transient = isinstance(exc, CircuitOpenError) or is_retryable(exc)
             if streamed or not transient or attempt == len(_LLM_RETRY_DELAYS):
@@ -361,6 +370,24 @@ async def _call_with_streaming(
                         model, step_num, attempt + 1, delay, type(exc).__name__)
             await asyncio.sleep(delay)
     raise RuntimeError("unreachable")  # pragma: no cover
+
+
+def _first_output(t_call: float, mode: str) -> None:
+    """The first text the user sees (time to first token). Steps before it
+    that only called tools are reported together as the `tool_steps` phase."""
+    timer = run_timing.current()
+    if timer is not None and not timer.reported:
+        if timer.tool_steps_from is not None:
+            timer.add("tool_steps", t_call - timer.tool_steps_from)
+            mode = f"{mode}_after_tools"
+        timer.add("llm_first_token", time.perf_counter() - t_call)
+        timer.first_token(mode)
+
+
+def _tool_step(t_call: float) -> None:
+    timer = run_timing.current()
+    if timer is not None and not timer.reported and timer.tool_steps_from is None:
+        timer.tool_steps_from = t_call
 
 
 _LAST_STEP_NOTE = ("[Step limit: this is your last turn. Don't call any more tools — answer the task now with what "
@@ -468,6 +495,7 @@ class AgentEngine:
             )
         provider = llm_router.get_provider(model)
         adapter = get_adapter(provider)
+        setup_started = time.perf_counter()
 
         # A resumed run presents the model the exact tool set it had before the
         # pause — a changed tool list would invalidate the prompt cache and, on
@@ -637,6 +665,9 @@ class AgentEngine:
                 agent.id, run.id, model, approval_decision,
             )
         else:
+            timer = run_timing.current()
+            if timer is not None:
+                timer.add("tools", time.perf_counter() - setup_started)
             context_run = run
             if guard is not None and guard.pseudo is not None:
                 # Label the agent's own prompt first, so its values get the
@@ -1344,28 +1375,39 @@ class AgentEngine:
         kb_chunks: list = []
         examples_used: list = []
         kb_stats: dict = {}
+        query_vector: list[float] = []
         try:
-            query_vector = await embeddings.embed_query(run.task)
+            # Nothing to recall (a new agent: no memories, examples or KB) →
+            # no embedding call at all. Otherwise the API usually started it
+            # when the message arrived (core/query_embedding.py).
+            with run_timing.phase("recall_check"):
+                needs_recall = await query_embedding.has_recall_sources(db, agent.id, kb_ids)
+            if needs_recall:
+                with run_timing.phase("embed"):
+                    query_vector = await query_embedding.get(run.task)
         except Exception as exc:
             logger.warning("recall_embed_failed run=%s err=%s", run.id, type(exc).__name__)
             query_vector = []
         if query_vector:
             try:
-                async with db.begin_nested():
-                    memories = await memory.recall(db, agent.id, query_vector)
+                with run_timing.phase("memory_recall"):
+                    async with db.begin_nested():
+                        memories = await memory.recall(db, agent.id, query_vector)
             except Exception as exc:
                 logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
             try:
-                async with db.begin_nested():
-                    examples_used = await examples.recall(
-                        db, agent.id, query_vector, exclude_task=run.task if replay else None,
-                    )
+                with run_timing.phase("examples_recall"):
+                    async with db.begin_nested():
+                        examples_used = await examples.recall(
+                            db, agent.id, query_vector, exclude_task=run.task if replay else None,
+                        )
             except Exception as exc:
                 logger.warning("examples_recall_failed run=%s err=%s", run.id, type(exc).__name__)
             if kb_ids:
                 try:
-                    async with db.begin_nested():
-                        kb_chunks = await kb.recall_kb(db, kb_ids, run.task, query_vector, stats=kb_stats)
+                    with run_timing.phase("kb_recall"):
+                        async with db.begin_nested():
+                            kb_chunks = await kb.recall_kb(db, kb_ids, run.task, query_vector, stats=kb_stats)
                 except Exception as exc:
                     logger.warning("kb_recall_failed run=%s err=%s", run.id, type(exc).__name__)
 
@@ -1383,7 +1425,8 @@ class AgentEngine:
         if getattr(agent, "prompt_template_id", None):
             from app.services import prompt_render, prompt_resolver
             try:
-                content, var_schema, resolved_version = await prompt_resolver.resolve(
+                with run_timing.phase("prompt_template"):
+                    content, var_schema, resolved_version = await prompt_resolver.resolve(
                     agent.prompt_template_id,
                     agent.prompt_version_pinned,
                     db,
@@ -1442,9 +1485,10 @@ class AgentEngine:
         # Build user message — inject file contents if attachments exist
         user_content = run.task
         if run.attachments:
-            user_content = await _build_message_with_attachments(
-                run.task, run.attachments, tier=user_tier,
-            )
+            with run_timing.phase("attachments"):
+                user_content = await _build_message_with_attachments(
+                    run.task, run.attachments, tier=user_tier,
+                )
         if past_context:
             user_content = _prepend_past_context(past_context, user_content)
 
