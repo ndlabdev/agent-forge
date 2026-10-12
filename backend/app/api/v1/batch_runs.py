@@ -1,21 +1,25 @@
 import asyncio
+import json
 import logging
+from typing import Any, AsyncIterator, Literal
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
-from app.core import run_cost
+from app.core import batch_table, run_cost
 from app.core.database import get_db
 from app.core.llm_router import get_models
 from app.core.rate_limit import check_rate_limit
+from app.models.agent import Agent
 from app.models.batch_run import BatchItemStatus, BatchRun, BatchRunItem, BatchRunStatus
 from app.models.organization import Organization
 from app.models.run import Run
 from app.models.user import User
-from app.schemas.batch_run import BatchRunCreate, BatchRunOut, BatchRunItemOut
+from app.schemas.batch_run import BatchEstimateRequest, BatchRunCreate, BatchRunOut, BatchRunItemOut
 from app.schemas.responses import BatchRunResponse, BatchRunDetailResponse, BatchRunListResponse, BatchRunEstimateResponse
 from app.schemas.pipeline import has_approval_step
 from app.workers import batch_runner
@@ -119,12 +123,12 @@ async def _start(batch_id: str) -> None:
 )
 async def estimate_batch(
     agent_id: str,
-    body: BatchRunCreate,
+    body: BatchEstimateRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     ctx = await _get_preflight_context(agent_id, current_user, db)
-    total_tasks = len(body.tasks)
+    total_tasks = body.task_count
     total_credits = ctx["credit_cost"] * total_tasks
 
     return {
@@ -153,7 +157,23 @@ async def create_batch_run(
 ) -> dict:
     await check_rate_limit(f"rl:batch:{current_user.id}", limit=5, window_seconds=60)
 
-    ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=body.tasks[0])
+    # A table: every row's task is made here, from the template — the request
+    # is refused as a whole if one row can't be used.
+    rows: list[dict[str, str] | None]
+    if body.tasks is not None:
+        tasks, rows, columns = body.tasks, [None] * len(body.tasks), None
+    else:
+        try:
+            columns = batch_table.clean_columns(body.columns or [])
+            made = batch_table.tasks_from_rows(body.template or "", columns, body.rows or [])
+        except batch_table.TableError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail={"code": "INVALID_BATCH_TABLE", "message": str(exc)},
+            )
+        rows, tasks = [row for row, _ in made], [task for _, task in made]
+
+    ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=tasks[0])
 
     _require_plan(ctx)
 
@@ -175,7 +195,7 @@ async def create_batch_run(
         )
 
     await _require_room(db, current_user.id)
-    total_tasks = len(body.tasks)
+    total_tasks = len(tasks)
     _require_credits(ctx, total_tasks)
 
     # Create batch
@@ -185,14 +205,16 @@ async def create_batch_run(
         status=BatchRunStatus.PENDING,
         total_count=total_tasks,
         concurrency=body.concurrency,
+        task_template=body.template.strip() if body.template else None,
+        columns=columns,
     )
     db.add(batch)
     await db.flush()
 
     # Create items in bulk
     items = [
-        BatchRunItem(batch_id=batch.id, position=i, task=task, status=BatchItemStatus.PENDING)
-        for i, task in enumerate(body.tasks)
+        BatchRunItem(batch_id=batch.id, position=i, task=task, data=row, status=BatchItemStatus.PENDING)
+        for i, (task, row) in enumerate(zip(tasks, rows))
     ]
     db.add_all(items)
 
@@ -398,43 +420,137 @@ async def retry_batch_run(
     return {"status": "success", "data": BatchRunOut.model_validate(batch).model_dump()}
 
 
-@batch_router.get("/{batch_id}/export", summary="Export batch results as JSON")
-async def export_batch_run(
+# How much of a task's result the list of items carries; the whole of it is
+# on the run's page and in an export.
+_RESULT_PREVIEW = 300
+_EXPORT_PAGE = 200
+
+
+@batch_router.get("/{batch_id}/items", summary="List the tasks of a batch, a page at a time")
+async def list_batch_items(
     batch_id: str,
+    after: int = Query(default=-1, ge=-1, description="Position of the last item already fetched"),
+    limit: int = Query(default=100, ge=1, le=200),
+    item_status: Literal["pending", "running", "success", "error", "timeout", "cancelled"] | None = Query(
+        default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    result = await db.execute(
-        select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == current_user.id))
-    )
-    batch = result.scalar_one_or_none()
-    if not batch:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "BATCH_NOT_FOUND", "message": "Batch run not found"},
-        )
-
-    items_result = await db.execute(
-        select(BatchRunItem.position, BatchRunItem.task, BatchRunItem.status, BatchRunItem.error, Run.result)
+    await _owned_batch(db, batch_id, current_user.id)
+    query = (
+        select(BatchRunItem, func.left(Run.result, _RESULT_PREVIEW).label("result"))
         .outerjoin(Run, Run.id == BatchRunItem.run_id)
-        .where(BatchRunItem.batch_id == batch_id)
-        .order_by(BatchRunItem.position)
+        .where(BatchRunItem.batch_id == batch_id, BatchRunItem.position > after)
     )
-
-    rows = [
-        {"position": pos, "task": task, "status": s, "result": res, "error": err}
-        for pos, task, s, err, res in items_result
-    ]
-
+    if item_status:
+        query = query.where(BatchRunItem.status == item_status)
+    rows = (await db.execute(query.order_by(BatchRunItem.position).limit(limit + 1))).all()
+    page = rows[:limit]
+    items = []
+    for item, result in page:
+        data = BatchRunItemOut.model_validate(item).model_dump()
+        # A task waiting to run again still points at its earlier run: that result is not this attempt's.
+        data["result"] = result if item.status == BatchItemStatus.SUCCESS else None
+        items.append(data)
     return {
         "status": "success",
-        "data": {
-            "batch_id": batch.id,
-            "agent_id": batch.agent_id,
-            "status": batch.status,
-            "total": batch.total_count,
-            "completed": batch.completed_count,
-            "failed": batch.failed_count,
-            "items": rows,
-        },
+        "data": items,
+        "meta": {"next_after": page[-1][0].position if len(rows) > limit else None},
     }
+
+
+def _export_session() -> Any:
+    """A session of its own for a streamed export: the request's session is
+    closed by the time the body is being sent."""
+    from app.core.database import AsyncSessionFactory
+    return AsyncSessionFactory()
+
+
+async def _export_rows(batch_id: str) -> AsyncIterator[tuple[BatchRunItem, str | None, dict | None]]:
+    """Every item with its run's result and structured output, read a page at a time."""
+    after = -1
+    while True:
+        async with _export_session() as db:
+            page = (await db.execute(
+                select(BatchRunItem, Run.result, Run.output)
+                .outerjoin(Run, Run.id == BatchRunItem.run_id)
+                .where(BatchRunItem.batch_id == batch_id, BatchRunItem.position > after)
+                .order_by(BatchRunItem.position).limit(_EXPORT_PAGE)
+            )).all()
+        for item, result, output in page:
+            succeeded = item.status == BatchItemStatus.SUCCESS
+            yield item, (result if succeeded else None), (output if succeeded else None)
+        if len(page) < _EXPORT_PAGE:
+            return
+        after = page[-1][0].position
+
+
+@batch_router.get("/{batch_id}/export", summary="Download the results of a batch (CSV or JSON)")
+async def export_batch_run(
+    batch_id: str,
+    format: Literal["csv", "json"] = Query(default="json"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    batch = await _owned_batch(db, batch_id, current_user.id)
+    # An agent with an output schema: each top-level field gets a column of its own.
+    schema = (await db.execute(select(Agent.output_schema).where(Agent.id == batch.agent_id))).scalar_one_or_none()
+    # (In name order: the stored schema doesn't keep the order its fields were written in.)
+    fields = sorted(((schema or {}).get("properties") or {}).keys())[:50]
+    columns = list(batch.columns or [])
+    summary = {
+        "batch_id": batch.id, "agent_id": batch.agent_id, "status": batch.status,
+        "total": batch.total_count, "completed": batch.completed_count, "failed": batch.failed_count,
+        "cancelled": batch.cancelled_count,
+    }
+
+    async def as_csv() -> AsyncIterator[str]:
+        yield "\ufeff"  # so a spreadsheet reads it as UTF-8
+        head = (columns or ["task"]) + ["status", "result"] + [f"output.{name}" for name in fields] + ["error"]
+        yield batch_table.csv_line(head)
+        async for item, result, output in _export_rows(batch.id):
+            source = [(item.data or {}).get(name, "") for name in columns] if columns else [item.task]
+            yield batch_table.csv_line(
+                source + [item.status, result] + [(output or {}).get(name) for name in fields] + [item.error])
+
+    async def as_json() -> AsyncIterator[str]:
+        yield json.dumps(summary, ensure_ascii=False)[:-1] + ', "items": ['
+        first = True
+        async for item, result, output in _export_rows(batch.id):
+            row = {"position": item.position, "task": item.task, "data": item.data, "status": item.status,
+                   "result": result, "output": output, "error": item.error}
+            yield ("" if first else ", ") + json.dumps(row, ensure_ascii=False)
+            first = False
+        yield "]}"
+
+    # The file's name is ours — never taken from the batch's data.
+    name = f"batch-{batch.id[:8]}.{format}"
+    return StreamingResponse(
+        as_csv() if format == "csv" else as_json(),
+        media_type="text/csv; charset=utf-8" if format == "csv" else "application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"', "X-Content-Type-Options": "nosniff",
+                 "Cache-Control": "no-store"},
+    )
+
+
+@batch_router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a batch and its rows")
+async def delete_batch_run(
+    batch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Removes the batch, its tasks and the rows they were made from. The runs
+    it made stay in the run history."""
+    batch = await _owned_batch(db, batch_id, current_user.id, lock=True)
+    running = (await db.execute(
+        select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id, BatchRunItem.status == BatchItemStatus.RUNNING)
+    )).scalar_one()
+    if batch.status in BatchRunStatus.ACTIVE or running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "BATCH_STILL_RUNNING", "message": "Cancel the batch and let its running tasks finish first"},
+        )
+    await db.delete(batch)
+    await db.commit()
+    logger.info("batch_deleted user=%s batch=%s", current_user.id, batch_id)

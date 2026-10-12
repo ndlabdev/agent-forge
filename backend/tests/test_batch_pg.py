@@ -577,3 +577,125 @@ async def test_retrying_runs_only_the_failed_tasks_as_new_runs(w, api, priced):
     # A late word from a first run changes nothing: its item has moved on.
     await batch_runner.on_run_ended(first[1])
     assert (await w.get(batch_id)).failed_count == 0
+
+
+# ── A batch from a table; reading and exporting results ──────
+
+
+async def test_a_batch_from_a_table_makes_one_task_per_row(w, api, priced):
+    agent_id = await w.agent()
+    base = f"/api/v1/agents/{agent_id}/batch-runs"
+    table = {"template": "Describe {{name}} for {{audience}}.", "columns": ["name", "audience"],
+             "rows": [["Lamp", "students"], ["Desk", "{{name}} fans"]]}
+    r = await api.post(base, json=table)
+    assert r.status_code == 201, r.text
+    batch = r.json()["data"]
+    assert (batch["total_count"], batch["columns"], batch["task_template"]) == (
+        2, ["name", "audience"], "Describe {{name}} for {{audience}}.")
+    items = await w.items(batch["id"])
+    assert [i.task for i in items] == ["Describe Lamp for students.", "Describe Desk for {{name}} fans."]
+    assert items[0].data == {"name": "Lamp", "audience": "students"}
+
+    for broken, says in (
+        ({**table, "template": "Describe {{nam}}"}, "{{nam}}, which is not a column"),
+        ({**table, "rows": [["only one"]]}, "Row 1 has 1 values"),
+        ({**table, "tasks": ["both ways"]}, None),
+        ({"template": "{{a}}", "columns": ["a"]}, None),
+    ):
+        r = await api.post(base, json=broken)
+        assert r.status_code == 422, r.text
+        if says:
+            assert r.json()["detail"]["code"] == "INVALID_BATCH_TABLE" and says in r.json()["detail"]["message"]
+    assert len((await api.get(f"/api/v1/batch-runs?agent_id={agent_id}")).json()["data"]) == 1  # nothing half-made
+
+
+async def test_items_come_a_page_at_a_time_with_a_preview_of_each_result(w, api):
+    from app.models.run import Run
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=5, concurrency=5)
+    await batch_runner.advance(batch_id)
+    for n, run_id in enumerate(w.enqueued):
+        await w.end(run_id, "success" if n != 3 else "error", None if n != 3 else "boom")
+    async with w.factory() as db:
+        await db.execute(update(Run).where(Run.id == w.enqueued[0]).values(result="r" * 2000))
+        await db.commit()
+
+    first = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?limit=2")).json()
+    assert [i["position"] for i in first["data"]] == [0, 1] and first["meta"]["next_after"] == 1
+    assert len(first["data"][0]["result"]) == 300
+    rest = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?limit=10&after=1")).json()
+    assert [i["position"] for i in rest["data"]] == [2, 3, 4] and rest["meta"]["next_after"] is None
+    failed = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?status=error")).json()["data"]
+    assert [(i["position"], i["error"], i["result"]) for i in failed] == [(3, "boom", None)]
+    assert (await api.get(f"/api/v1/batch-runs/{batch_id}/items?status=nonsense")).status_code == 422
+    api.as_user(1)
+    assert (await api.get(f"/api/v1/batch-runs/{batch_id}/items")).status_code == 404
+
+
+async def test_export_writes_rows_results_and_structured_fields_safely(w, api, priced, monkeypatch):
+    import csv
+    import io
+    import json
+
+    from app.api.v1 import batch_runs
+    from app.models.run import Run
+    from app.workers import batch_runner
+    monkeypatch.setattr(batch_runs, "_export_session", lambda: w.factory())
+    monkeypatch.setattr(batch_runs, "_EXPORT_PAGE", 2)  # more than one page
+    agent_id = await w.agent(output_schema={"type": "object", "properties": {
+        "title": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}})
+    r = await api.post(f"/api/v1/agents/{agent_id}/batch-runs", json={
+        "template": "Write about {{product}}", "columns": ["product", "note"],
+        "rows": [["Lamp", "=1+1"], ["Desk, large", "ok"], ["Chair", "ok"]], "concurrency": 3})
+    batch_id = r.json()["data"]["id"]
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0])
+    await w.end(w.enqueued[1], "error", "model down")
+    async with w.factory() as db:
+        await db.execute(update(Run).where(Run.id == w.enqueued[0]).values(
+            result='=cmd|"/C calc"!A0', output={"title": "+Lamp", "tags": ["a", "b"]}))
+        await db.commit()
+
+    r = await api.get(f"/api/v1/batch-runs/{batch_id}/export?format=csv")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv")
+    assert r.headers["content-disposition"] == f'attachment; filename="batch-{batch_id[:8]}.csv"'
+    assert r.text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(r.text.lstrip("\ufeff"))))
+    assert rows[0] == ["product", "note", "status", "result", "output.tags", "output.title", "error"]
+    # Formulas — in the row someone supplied, in what the model wrote, in a structured field — are text.
+    assert rows[1] == ["Lamp", "'=1+1", "success", "'=cmd|\"/C calc\"!A0", '["a", "b"]', "'+Lamp", ""]
+    assert rows[2] == ["Desk, large", "ok", "error", "", "", "", "model down"]
+    assert rows[3][:3] == ["Chair", "ok", "running"] and len(rows) == 4
+
+    r = await api.get(f"/api/v1/batch-runs/{batch_id}/export?format=json")
+    data = json.loads(r.text)
+    assert (data["batch_id"], data["total"], len(data["items"])) == (batch_id, 3, 3)
+    assert data["items"][0]["data"] == {"product": "Lamp", "note": "=1+1"} and data["items"][0]["output"]["tags"] == ["a", "b"]
+
+    api.as_user(1)
+    for fmt in ("csv", "json"):
+        assert (await api.get(f"/api/v1/batch-runs/{batch_id}/export?format={fmt}")).status_code == 404
+    api.as_user(0)
+    assert (await api.get(f"/api/v1/batch-runs/{batch_id}/export?format=xlsx")).status_code == 422
+
+
+async def test_deleting_a_batch_removes_its_rows_and_keeps_its_runs(w, api):
+    from app.models.batch_run import BatchRunItem
+    from app.models.run import Run
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=2, concurrency=1)
+    await batch_runner.advance(batch_id)
+    r = await api.delete(f"/api/v1/batch-runs/{batch_id}")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "BATCH_STILL_RUNNING"
+    await w.run_everything(batch_id)
+
+    api.as_user(1)
+    assert (await api.delete(f"/api/v1/batch-runs/{batch_id}")).status_code == 404
+    api.as_user(0)
+    assert (await api.delete(f"/api/v1/batch-runs/{batch_id}")).status_code == 204
+    async with w.factory() as db:
+        items = (await db.execute(select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id))).scalar_one()
+        runs = (await db.execute(select(Run.batch_id).where(Run.id.in_(w.enqueued)))).scalars().all()
+    assert items == 0 and runs == [None, None]  # the runs stay in the history, no longer tied to a batch
+    assert (await api.get(f"/api/v1/batch-runs/{batch_id}")).status_code == 404

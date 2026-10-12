@@ -1,24 +1,61 @@
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 TaskStr = Annotated[str, Field(min_length=1, max_length=10000)]
 
 
 class BatchRunCreate(BaseModel):
-    tasks: list[TaskStr] = Field(..., min_length=1, max_length=500)
+    """Either a list of tasks, or a table: a template and the rows it is filled
+    in from (core/batch_table.py checks and fills it)."""
+    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=500)
+    template: str | None = Field(default=None, min_length=1, max_length=10000)
+    columns: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, min_length=1, max_length=30)
+    rows: list[list[Annotated[str, Field(max_length=5000)] | None]] | None = Field(default=None, min_length=1, max_length=500)
     # How many of its tasks run at once; the plan sets the ceiling (workers/batch_runner.py).
     concurrency: int = Field(3, ge=1, le=10)
 
     @field_validator("tasks")
     @classmethod
-    def validate_tasks(cls, v: list[str]) -> list[str]:
+    def validate_tasks(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
         cleaned = [t.strip() for t in v if t.strip()]
         if not cleaned:
             raise ValueError("At least one non-blank task is required")
         return cleaned
+
+    @model_validator(mode="after")
+    def one_way_in(self):
+        table = (self.template, self.columns, self.rows)
+        if self.tasks is not None:
+            if any(part is not None for part in table):
+                raise ValueError("Send either tasks, or template + columns + rows")
+        elif any(part is None for part in table):
+            raise ValueError("Send either tasks, or template + columns + rows")
+        return self
+
+    @property
+    def task_count(self) -> int:
+        return len(self.tasks) if self.tasks is not None else len(self.rows or [])
+
+
+class BatchEstimateRequest(BaseModel):
+    """How many tasks the batch would have (the tasks themselves aren't needed to price it)."""
+    count: int | None = Field(default=None, ge=1, le=500)
+    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def some_count(self):
+        if self.count is None and not self.tasks:
+            raise ValueError("count is required")
+        return self
+
+    @property
+    def task_count(self) -> int:
+        return self.count if self.count is not None else len(self.tasks or [])
 
 
 class BatchRunOut(BaseModel):
@@ -31,6 +68,9 @@ class BatchRunOut(BaseModel):
     cancelled_count: int
     concurrency: int
     stop_reason: str | None = None
+    # Table mode: the template its tasks were made from, and the table's columns.
+    task_template: str | None = None
+    columns: list[str] | None = None
     created_at: datetime
     completed_at: datetime | None
 
@@ -44,6 +84,9 @@ class BatchRunItemOut(BaseModel):
     position: int
     task: str
     status: str
+    attempt: int = 0
+    # Table mode: the row the task was made from.
+    data: dict[str, str] | None = None
     error: str | None
     result: str | None = None
     created_at: datetime

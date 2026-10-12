@@ -1,6 +1,6 @@
 # Batch Run — Plan tổ chức lại
 
-> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1, B2 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
+> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1, B2, B3 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
 > Phạm vi: tab Batch của agent — backend (API, worker, hàng đợi, Redis, DB) và frontend.
 > Nguồn: đọc `api/v1/batch_runs.py`, `models/batch_run.py`, `schemas/batch_run.py`, `_process_batch` trong `workers/tasks.py`, `workers/celery_app.py`, `workers/loop.py`, và các component `agent/batch/*`.
 
@@ -229,6 +229,17 @@ Tổng: **khoảng 6,5 ngày**. B1 đứng riêng được và nên làm dù kh�
 - Giới hạn tần suất cho hai endpoint mới: 10 lần/phút/người.
 
 Test (3 ca mới, tổng 19): ước tính agent nhiều bước (2 + 5 + 2 = 9 credit mỗi task) khớp với phép kiểm tra trước khi chạy, và bằng 0 khi có key riêng; resume bị từ chối khi thiếu credit cho phần còn lại và chạy nốt khi đủ; retry chỉ chạy task lỗi, bằng run mới, và một tín hiệu muộn từ run cũ không làm sai bộ đếm. Chưa chạy thật trên trình duyệt — các nút Resume / Retry thuộc B4.
+
+### Kết quả B3 (2026-10-12)
+
+- `core/batch_table.py` (hàm thuần, không DB, không file): kiểm tra cột, ghép `{{cột}}` một lượt, các giới hạn ở mục 2.5, và ghi CSV có vô hiệu hóa công thức.
+- `POST /agents/{id}/batch-runs` nhận **hoặc** `tasks`, **hoặc** `template` + `columns` + `rows`. Một dòng không dùng được → cả request bị từ chối (422 `INVALID_BATCH_TABLE`, nêu số dòng), không tạo gì.
+- `GET /batch-runs/{id}/items?after=&limit=&status=`: phân trang theo vị trí, kết quả cắt 300 ký tự.
+- `GET /batch-runs/{id}/export?format=csv|json`: phát theo luồng, đọc từng trang 200 item bằng session riêng. CSV: các cột gốc (hoặc `task`), `status`, `result`, `output.<trường>` cho agent có output schema (theo thứ tự tên), `error`; có BOM UTF-8; tên file do server đặt.
+- `DELETE /batch-runs/{id}`: chỉ khi batch không còn chạy; xóa batch và các dòng, run ở lại lịch sử.
+- Ước tính nhận `{count}` (không cần gửi cả bảng để hỏi giá).
+
+Test: `tests/test_batch_table.py` (22 ca thuần: ghép, tên cột tiếng Việt, 13 trường hợp bị từ chối kèm lý do, 6 payload công thức, dấu phẩy / nháy / xuống dòng trong ô) và 4 ca API mới trong `test_batch_pg.py` (tạo từ bảng, phân trang và lọc, xuất CSV / JSON với công thức ở cả dữ liệu vào lẫn kết quả của model lẫn trường có cấu trúc, xóa) — mỗi endpoint mới đều có kiểm tra người dùng thứ hai nhận 404. Tổng 938 test backend xanh.
 
 ### Kiểm thử cho từng tầng
 
