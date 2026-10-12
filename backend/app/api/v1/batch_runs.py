@@ -7,15 +7,15 @@ from sqlalchemy import and_, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core import run_cost
 from app.core.database import get_db
-from app.core.llm_router import select_model, get_credit_cost, get_provider, get_concurrent_limit, get_models
+from app.core.llm_router import get_models
 from app.core.rate_limit import check_rate_limit
 from app.models.batch_run import BatchItemStatus, BatchRun, BatchRunItem, BatchRunStatus
 from app.models.organization import Organization
-from app.models.run import Run, RunStatus
+from app.models.run import Run
 from app.models.user import User
-from app.models.user_api_key import UserApiKey
-from app.schemas.batch_run import BatchRunCreate, BatchRunOut, BatchRunDetailOut, BatchRunItemOut, BatchRunEstimate
+from app.schemas.batch_run import BatchRunCreate, BatchRunOut, BatchRunItemOut
 from app.schemas.responses import BatchRunResponse, BatchRunDetailResponse, BatchRunListResponse, BatchRunEstimateResponse
 from app.schemas.pipeline import has_approval_step
 from app.workers import batch_runner
@@ -40,28 +40,76 @@ async def _get_preflight_context(agent_id: str, current_user: User, db: AsyncSes
         org = org_result.scalar_one_or_none()
 
     effective_tier = org.tier if org else current_user.tier
-    model = select_model(effective_tier, agent.model_preference, sample_task, db_models=db_models)
-    credit_cost = get_credit_cost(model, db_models=db_models)
-
-    byok_result = await db.execute(
-        select(UserApiKey.id).where(
-            UserApiKey.user_id == current_user.id,
-            UserApiKey.provider == get_provider(model),
-            UserApiKey.is_active == True,  # noqa: E712
-        ).limit(1)
-    )
-    has_byok = byok_result.scalar_one_or_none() is not None
-
-    available_credits = (org.credits if org else current_user.credits) if not has_byok else float("inf")
+    # What one task costs: the agent's model — or, for an agent with steps, its steps.
+    cost = await run_cost.estimate(
+        db, agent, user_id=current_user.id, tier=effective_tier, sample_task=sample_task, db_models=db_models)
+    available_credits = (org.credits if org else current_user.credits) if not cost.byok else float("inf")
 
     return {
         "agent": agent,
-        "model": model,
-        "credit_cost": credit_cost,
-        "has_byok": has_byok,
+        "model": cost.model,
+        "credit_cost": cost.credits,
+        "has_byok": cost.byok,
         "available_credits": available_credits,
         "effective_tier": effective_tier,
     }
+
+
+def _require_plan(ctx: dict) -> None:
+    # Batch runs are a Pro+ feature (matches the frontend gate). The effective
+    # tier, so a Business/Pro org's agent qualifies and a free one does not.
+    if ctx["effective_tier"] == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "UPGRADE_REQUIRED", "message": "Batch runs require a Pro or Business plan."},
+        )
+
+
+def _require_credits(ctx: dict, tasks: int) -> None:
+    total_cost = ctx["credit_cost"] * tasks
+    if not ctx["has_byok"] and ctx["available_credits"] < total_cost:
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail={
+                "code": "INSUFFICIENT_CREDITS",
+                "message": f"Need {total_cost} credits for {tasks} tasks ({ctx['credit_cost']}/task)",
+            },
+        )
+
+
+async def _require_room(db: AsyncSession, user_id: str) -> None:
+    """A few batches per account at a time: they share the runs queue with
+    everyone. (Serialised per user, so two requests can't both take the last place.)"""
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"batch:{user_id}"))))
+    active_batches = (await db.execute(
+        select(func.count()).select_from(BatchRun).where(
+            BatchRun.user_id == user_id, BatchRun.status.in_(BatchRunStatus.ACTIVE))
+    )).scalar_one()
+    if active_batches >= batch_runner.MAX_ACTIVE_BATCHES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "TOO_MANY_BATCHES",
+                    "message": f"You already have {active_batches} batches running. Wait for one to finish, or cancel it."},
+        )
+
+
+async def _owned_batch(db: AsyncSession, batch_id: str, user_id: str, *, lock: bool = False) -> BatchRun:
+    query = select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == user_id))
+    batch = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
+    if not batch:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "BATCH_NOT_FOUND", "message": "Batch run not found"},
+        )
+    return batch
+
+
+async def _start(batch_id: str) -> None:
+    """Hand out its first items. (If the broker is down the batch sweep does it within a minute.)"""
+    try:
+        await asyncio.to_thread(advance_batch_task.delay, batch_id)
+    except Exception:
+        logger.warning("batch_advance_enqueue_failed batch=%s", batch_id, exc_info=True)
 
 
 @agents_router.post(
@@ -77,7 +125,7 @@ async def estimate_batch(
 ) -> dict:
     ctx = await _get_preflight_context(agent_id, current_user, db)
     total_tasks = len(body.tasks)
-    total_credits = 0 if ctx["has_byok"] else ctx["credit_cost"] * total_tasks
+    total_credits = ctx["credit_cost"] * total_tasks
 
     return {
         "status": "success",
@@ -107,14 +155,7 @@ async def create_batch_run(
 
     ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=body.tasks[0])
 
-    # Batch runs are a Pro+ feature (matches the frontend gate). Use the
-    # effective tier so a Business/Pro org's agent qualifies, but a free
-    # personal user (or free org) does not.
-    if ctx["effective_tier"] == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "UPGRADE_REQUIRED", "message": "Batch runs require a Pro or Business plan."},
-        )
+    _require_plan(ctx)
 
     # A batch runs unattended: nobody is there to approve a tool call or a step.
     agent = ctx["agent"]
@@ -133,33 +174,9 @@ async def create_batch_run(
                     "message": f"Your plan runs up to {allowed} tasks of a batch at a time"},
         )
 
-    # A few batches per account at a time: they share the runs queue with everyone.
-    # (Serialised per user, so two requests can't both take the last place.)
-    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"batch:{current_user.id}"))))
-    active_batches = (await db.execute(
-        select(func.count()).select_from(BatchRun).where(
-            BatchRun.user_id == current_user.id, BatchRun.status.in_(BatchRunStatus.ACTIVE))
-    )).scalar_one()
-    if active_batches >= batch_runner.MAX_ACTIVE_BATCHES:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "TOO_MANY_BATCHES",
-                    "message": f"You already have {active_batches} batches running. Wait for one to finish, or cancel it."},
-        )
-
+    await _require_room(db, current_user.id)
     total_tasks = len(body.tasks)
-
-    # Credit check for entire batch
-    if not ctx["has_byok"]:
-        total_cost = ctx["credit_cost"] * total_tasks
-        if ctx["available_credits"] < total_cost:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail={
-                    "code": "INSUFFICIENT_CREDITS",
-                    "message": f"Need {total_cost} credits for {total_tasks} tasks ({ctx['credit_cost']}/task)",
-                },
-            )
+    _require_credits(ctx, total_tasks)
 
     # Create batch
     batch = BatchRun(
@@ -182,11 +199,7 @@ async def create_batch_run(
     await db.commit()
     await db.refresh(batch)
 
-    # Hand out its first items. (If the broker is down the batch sweep does it within a minute.)
-    try:
-        await asyncio.to_thread(advance_batch_task.delay, batch.id)
-    except Exception:
-        logger.warning("batch_advance_enqueue_failed batch=%s", batch.id, exc_info=True)
+    await _start(batch.id)
     logger.info("batch_created user=%s agent=%s batch=%s tasks=%d", current_user.id, agent_id, batch.id, total_tasks)
 
     return {
@@ -300,6 +313,89 @@ async def cancel_batch_run(
         "status": "success",
         "data": BatchRunOut.model_validate(batch).model_dump(),
     }
+
+
+async def _reopen(
+    db: AsyncSession, batch: BatchRun, current_user: User, *, tasks: int,
+) -> None:
+    """The checks a batch passes before it gets going again, then RUNNING."""
+    ctx = await _get_preflight_context(batch.agent_id, current_user, db)
+    _require_plan(ctx)
+    await _require_room(db, current_user.id)
+    _require_credits(ctx, tasks)
+    batch.status = BatchRunStatus.RUNNING
+    batch.stop_reason = None
+    batch.completed_at = None
+
+
+@batch_router.post("/{batch_id}/resume", summary="Continue a stopped batch", response_model=BatchRunResponse)
+async def resume_batch_run(
+    batch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A batch that stopped (out of credits, …) runs the tasks it still has pending."""
+    await check_rate_limit(f"rl:batch_retry:{current_user.id}", limit=10, window_seconds=60)
+    batch = await _owned_batch(db, batch_id, current_user.id, lock=True)
+    if batch.status != BatchRunStatus.STOPPED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "BATCH_NOT_STOPPED", "message": "Only a stopped batch can be resumed"},
+        )
+    pending = (await db.execute(
+        select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id, BatchRunItem.status == BatchItemStatus.PENDING)
+    )).scalar_one()
+    await _reopen(db, batch, current_user, tasks=pending)
+    await db.commit()
+    await db.refresh(batch)
+    await _start(batch.id)
+    logger.info("batch_resumed user=%s batch=%s pending=%d", current_user.id, batch_id, pending)
+    return {"status": "success", "data": BatchRunOut.model_validate(batch).model_dump()}
+
+
+@batch_router.post("/{batch_id}/retry", summary="Run the failed tasks of a batch again", response_model=BatchRunResponse)
+async def retry_batch_run(
+    batch_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Tasks that ended in an error or a timeout run once more, each as a new
+    run that is paid for like any other. Their earlier runs stay in the history."""
+    await check_rate_limit(f"rl:batch_retry:{current_user.id}", limit=10, window_seconds=60)
+    batch = await _owned_batch(db, batch_id, current_user.id, lock=True)
+    if batch.status not in (BatchRunStatus.COMPLETED, BatchRunStatus.STOPPED):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "BATCH_NOT_FINISHED", "message": "Wait for the batch to finish before retrying its failed tasks"},
+        )
+    failed = [BatchItemStatus.ERROR, BatchItemStatus.TIMEOUT]
+    to_retry = (await db.execute(
+        select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id, BatchRunItem.status.in_(failed))
+    )).scalar_one()
+    if to_retry == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NOTHING_TO_RETRY", "message": "This batch has no failed tasks"},
+        )
+    pending = (await db.execute(
+        select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id, BatchRunItem.status == BatchItemStatus.PENDING)
+    )).scalar_one()
+    await _reopen(db, batch, current_user, tasks=to_retry + pending)
+    # A new attempt is a new run (its id comes from the item and the attempt).
+    await db.execute(
+        update(BatchRunItem)
+        .where(BatchRunItem.batch_id == batch_id, BatchRunItem.status.in_(failed))
+        .values(status=BatchItemStatus.PENDING, attempt=BatchRunItem.attempt + 1, error=None)
+    )
+    batch.failed_count = max(0, batch.failed_count - to_retry)
+    await db.commit()
+    await db.refresh(batch)
+    await _start(batch.id)
+    logger.info("batch_retry user=%s batch=%s tasks=%d", current_user.id, batch_id, to_retry)
+    return {"status": "success", "data": BatchRunOut.model_validate(batch).model_dump()}
 
 
 @batch_router.get("/{batch_id}/export", summary="Export batch results as JSON")

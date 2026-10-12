@@ -8,7 +8,7 @@ from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
-from app.core import agent_bundle
+from app.core import run_cost
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
@@ -167,35 +167,19 @@ async def estimate_eval(
     sample = str(suite.cases[0].get("input", "")) if suite.cases else ""
 
     if agent.pipeline:
-        # A case runs the steps once: one run per agent step, one per branch of a
-        # parallel step, each at its own agent's price. (A condition can skip
-        # steps and a rejected approval can repeat them — hence "estimate".)
-        step_agents = {a.id: a for a in await agent_bundle.load_step_agents(db, agent) or []}
-        byok_providers = set((await db.execute(
-            select(UserApiKey.provider).where(
-                UserApiKey.user_id == current_user.id, UserApiKey.is_active == True)  # noqa: E712
-        )).scalars().all())
-        per_case = 0
-        for step_agent_id in (
-            ref["agent_id"] for step in agent.pipeline for ref in (step, *(step.get("branches") or []))
-            if ref.get("agent_id")
-        ):
-            step_agent = step_agents.get(step_agent_id)
-            if step_agent is None:
-                continue
-            step_model = select_model(tier, step_agent.model_preference, sample, db_models=db_models)
-            if get_provider(step_model, db_models) not in byok_providers:
-                per_case += get_credit_cost(step_model, db_models=db_models)
+        # A case is a run of the steps: what that costs is worked out in one place.
+        cost = await run_cost.estimate(
+            db, agent, user_id=current_user.id, tier=tier, sample_task=sample, db_models=db_models)
         cases = suite.cases or []
         return {
             "status": "success",
             "data": {
                 "cases": len(cases),
                 "research_cases": 0,
-                "model": "steps",
-                "credit_per_case": per_case,
-                "estimated_credits": per_case * len(cases),
-                "byok": per_case == 0,
+                "model": cost.model,
+                "credit_per_case": cost.credits,
+                "estimated_credits": cost.credits * len(cases),
+                "byok": cost.byok,
             },
         }
 

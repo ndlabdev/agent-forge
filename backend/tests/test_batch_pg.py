@@ -455,3 +455,125 @@ async def test_a_large_batch_never_has_more_tasks_under_way_than_its_setting(w):
         done += 1
     batch = await w.get(batch_id)
     assert most == 5 and (batch.status, batch.completed_count) == ("completed", 60) and len(set(w.enqueued)) == 60
+
+
+# ── Credits: estimate, stop, resume, retry ───────────────────
+
+
+@pytest.fixture()
+def priced(monkeypatch):
+    """Model prices without the models table: 'auto' costs 2, 'opus' 5."""
+    from app.api.v1 import batch_runs
+    from app.core import run_cost
+
+    async def no_models(_db: Any) -> dict:
+        return {}
+
+    monkeypatch.setattr(batch_runs, "get_models", no_models)
+    monkeypatch.setattr(run_cost, "select_model", lambda tier, preference, task, db_models=None: preference)
+    monkeypatch.setattr(run_cost, "get_provider", lambda model, db_models=None: "anthropic")
+    monkeypatch.setattr(run_cost, "get_credit_cost", lambda model, db_models=None: 5 if model == "opus" else 2)
+
+
+async def _set_credits(w: World, credits: int) -> None:
+    from app.models.user import User
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.user.id).values(credits=credits))
+        await db.commit()
+    w.user.credits = credits
+
+
+async def test_the_estimate_of_an_agent_with_steps_is_what_its_steps_cost(w, api, priced):
+    from app.models.user_api_key import UserApiKey
+    plain = await w.agent("Plain", model_preference="auto")
+    big = await w.agent("Big", model_preference="opus")
+    stepped = await w.agent("Stepped", pipeline=[
+        {"step_number": 1, "step_type": "agent", "agent_id": plain, "task_template": "{{input}}"},
+        {"step_number": 2, "step_type": "parallel", "branches": [
+            {"agent_id": big, "task_template": "a"}, {"agent_id": plain, "task_template": "b"}]}])
+
+    async def estimate(agent_id: str) -> dict:
+        r = await api.post(f"/api/v1/agents/{agent_id}/batch-runs/estimate", json={"tasks": ["a", "b", "c"]})
+        assert r.status_code == 200, r.text
+        return r.json()["data"]
+
+    assert ((await estimate(plain))["credit_cost_per_task"], (await estimate(plain))["total_credits"]) == (2, 6)
+    steps = await estimate(stepped)
+    assert (steps["credit_cost_per_task"], steps["total_credits"], steps["model"]) == (9, 27, "steps")
+
+    # The check before a batch starts uses the same number.
+    await _set_credits(w, 26)
+    r = await api.post(f"/api/v1/agents/{stepped}/batch-runs", json={"tasks": ["a", "b", "c"]})
+    assert r.status_code == 402 and "27 credits" in r.json()["detail"]["message"]
+    await _set_credits(w, 27)
+    assert (await api.post(f"/api/v1/agents/{stepped}/batch-runs", json={"tasks": ["a", "b", "c"]})).status_code == 201
+
+    # With the owner's own key for that provider, a run costs no credits.
+    async with w.factory() as db:
+        db.add(UserApiKey(user_id=w.user.id, provider="anthropic", encrypted_key="x", is_active=True))
+        await db.commit()
+    assert (await estimate(stepped))["total_credits"] == 0 and (await estimate(stepped))["has_byok"] is True
+
+
+async def test_a_stopped_batch_resumes_with_the_tasks_it_still_has(w, api, priced):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=5, concurrency=1)
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0], "error", "INSUFFICIENT_CREDITS: Need 2 credits")
+    assert (await w.get(batch_id)).status == "stopped"
+
+    api.as_user(1)
+    assert (await api.post(f"/api/v1/batch-runs/{batch_id}/resume")).status_code == 404
+    api.as_user(0)
+    await _set_credits(w, 7)  # four tasks pending at 2 credits each
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/resume")
+    assert r.status_code == 402 and "8 credits for 4 tasks" in r.json()["detail"]["message"]
+    assert (await w.get(batch_id)).status == "stopped"
+    await _set_credits(w, 8)
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/resume")
+    assert r.status_code == 200 and (r.json()["data"]["status"], r.json()["data"]["stop_reason"]) == ("running", None)
+    assert w.advances[-1] == batch_id
+
+    await w.run_everything(batch_id)
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.completed_count, batch.failed_count) == ("completed", 4, 1)
+    assert (await api.post(f"/api/v1/batch-runs/{batch_id}/resume")).status_code == 400  # not stopped
+
+
+async def test_retrying_runs_only_the_failed_tasks_as_new_runs(w, api, priced):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=4, concurrency=4)
+    await batch_runner.advance(batch_id)
+    first = list(w.enqueued)
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/retry")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "BATCH_NOT_FINISHED"
+    await w.end(first[0])
+    await w.end(first[1], "error", "model down")
+    await w.end(first[2], "timeout", "Task exceeded time limit")
+    await w.end(first[3])
+    await batch_runner.advance(batch_id)
+    assert (await w.get(batch_id)).status == "completed"
+
+    await _set_credits(w, 3)  # two tasks at 2 credits
+    assert (await api.post(f"/api/v1/batch-runs/{batch_id}/retry")).status_code == 402
+    await _set_credits(w, 4)
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/retry")
+    assert r.status_code == 200, r.text
+    again = r.json()["data"]
+    assert (again["status"], again["failed_count"], again["completed_count"], again["completed_at"]) == ("running", 0, 2, None)
+    assert await w.statuses(batch_id) == ["success", "pending", "pending", "success"]
+
+    await batch_runner.advance(batch_id)
+    retried = w.enqueued[4:]
+    assert len(retried) == 2 and not set(retried) & set(first)  # new runs; the first ones stay in the history
+    assert await w.runs_of(batch_id) == 6
+    for run_id in retried:
+        await w.end(run_id)
+    await batch_runner.advance(batch_id)
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.completed_count, batch.failed_count) == ("completed", 4, 0)
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/retry")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "NOTHING_TO_RETRY"
+    # A late word from a first run changes nothing: its item has moved on.
+    await batch_runner.on_run_ended(first[1])
+    assert (await w.get(batch_id)).failed_count == 0

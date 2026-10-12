@@ -1,6 +1,6 @@
 # Batch Run — Plan tổ chức lại
 
-> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
+> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1, B2 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
 > Phạm vi: tab Batch của agent — backend (API, worker, hàng đợi, Redis, DB) và frontend.
 > Nguồn: đọc `api/v1/batch_runs.py`, `models/batch_run.py`, `schemas/batch_run.py`, `_process_batch` trong `workers/tasks.py`, `workers/celery_app.py`, `workers/loop.py`, và các component `agent/batch/*`.
 
@@ -220,6 +220,15 @@ Tổng: **khoảng 6,5 ngày**. B1 đứng riêng được và nên làm dù kh�
 **Giới hạn đã biết, có từ trước và áp cho mọi run, không riêng batch:** một run đang chạy dở khi worker bị kill cứng chỉ được dọn bởi reaper sau khoảng 65 phút (`timeout_at` + 3.900 giây), vì `runs.timeout_at` không tính phần thời gian gia hạn của engine nên reaper phải chờ dư ra. Với batch: task đó giữ một chỗ trong ~65 phút, rồi được ghi `timeout`, hoàn credit, và batch đóng. Các task khác của batch không bị ảnh hưởng nếu còn chỗ trống. Sửa tận gốc là ghi đúng hạn chót của run (kèm phần gia hạn) để reaper dọn trong vài phút — một thay đổi ở vòng đời run nói chung, **đề xuất làm riêng**, không nằm trong plan này.
 
 **Chưa làm được như plan ghi:** thử 60 task với model giả trên stack dev — stack dev không bật `FAKE_LLM_ENABLED`, và tôi không đổi `.env` của bạn. Thay bằng test tự động 60 task (ở trên) và các batch thật 12 / 20 / 30 task. Độ sâu hàng đợi `agent_runs` chưa đo được bằng số: run bắt đầu nhanh hơn chu kỳ đo; chặn trên của nó được chứng minh qua số item `running` (không vượt concurrency).
+
+### Kết quả B2 (2026-10-12)
+
+- `core/run_cost.py`: một phép tính "một lần chạy tốn bao nhiêu credit" dùng chung cho Batch và Evals. Agent nhiều bước = tổng giá các bước và các nhánh song song; bước dùng key riêng tính 0. Số hiển thị và phép kiểm tra credit trước khi chạy giờ là một.
+- `POST /batch-runs/{id}/resume`: batch `stopped` chạy tiếp các task còn `pending`, sau khi kiểm tra lại gói, số batch đang chạy và credit cho phần còn lại.
+- `POST /batch-runs/{id}/retry`: các task `error` / `timeout` của một batch đã xong (hoặc đã dừng) chạy lại, mỗi task là một run **mới** (lần thử +1) và trả tiền như thường; run cũ ở lại trong lịch sử. Kiểm tra credit cho đúng số task chạy lại.
+- Giới hạn tần suất cho hai endpoint mới: 10 lần/phút/người.
+
+Test (3 ca mới, tổng 19): ước tính agent nhiều bước (2 + 5 + 2 = 9 credit mỗi task) khớp với phép kiểm tra trước khi chạy, và bằng 0 khi có key riêng; resume bị từ chối khi thiếu credit cho phần còn lại và chạy nốt khi đủ; retry chỉ chạy task lỗi, bằng run mới, và một tín hiệu muộn từ run cũ không làm sai bộ đếm. Chưa chạy thật trên trình duyệt — các nút Resume / Retry thuộc B4.
 
 ### Kiểm thử cho từng tầng
 
