@@ -10,6 +10,7 @@ from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
 from app.core import agent_bundle
+from app.core.rate_limit import check_rate_limit
 from app.schemas.agent import PIPELINE_PROMPT, AgentCreate, AgentExport, AgentOut, AgentUpdate
 from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
@@ -67,11 +68,19 @@ async def _name_step_agents(db: AsyncSession, agents_data: list[dict]) -> list[d
             for ref in (step, *(step.get("branches") or [])) if ref.get("agent_id")]
     if not refs:
         return agents_data
-    names = dict((await db.execute(
-        select(Agent.id, Agent.name).where(Agent.id.in_({ref["agent_id"] for ref in refs}))
-    )).all())
-    for ref in refs:
-        ref["agent_name"] = names.get(ref["agent_id"], "Unknown agent")
+    multi = [data["id"] for data in agents_data if data.get("pipeline")]
+    rows = (await db.execute(
+        select(Agent.id, Agent.name, Agent.user_id).where(Agent.id.in_({ref["agent_id"] for ref in refs} | set(multi)))
+    )).all()
+    owner = {row.id: row.user_id for row in rows}
+    names = {(row.id, row.user_id): row.name for row in rows}
+    # A step can only run an agent of the same owner; steps saved before that
+    # was enforced may name someone else's — whose name is not this owner's to see.
+    for data in agents_data:
+        for step in data.get("pipeline") or []:
+            for ref in (step, *(step.get("branches") or [])):
+                if ref.get("agent_id"):
+                    ref["agent_name"] = names.get((ref["agent_id"], owner.get(data["id"])), "Unknown agent")
     return agents_data
 
 
@@ -494,6 +503,8 @@ async def import_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     if body.pipeline:
+        # One call can create dozens of agents.
+        await check_rate_limit(f"rl:agent_import:{current_user.id}", limit=10, window_seconds=60)
         # The step agents first, then the agent whose steps name them — all or nothing.
         carried = body.step_agents or {}
         for step_agent in carried.values():

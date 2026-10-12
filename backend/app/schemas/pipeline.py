@@ -97,6 +97,9 @@ def validate_steps(steps: list[PipelineStepDef]) -> list[PipelineStepDef]:
     """Validate step references: condition then_step/else_step and approval
     on_reject_step must point to existing steps, and the last step cannot be a condition."""
     step_numbers = {s.step_number for s in steps}
+    if len(step_numbers) != len(steps):
+        # Steps are addressed by number (a condition's targets, {{step_N.result}}, the run's graph).
+        raise ValueError("Each step needs its own step_number")
     for s in steps:
         if s.step_type == "condition" and s.condition:
             if s.condition.then_step not in step_numbers:

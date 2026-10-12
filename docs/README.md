@@ -48,6 +48,7 @@ docs/
 | [tools.md](features/tools.md) | 17 built-in tools, custom HTTP tools, MCP servers, secret resolution |
 | [knowledge-bases.md](features/knowledge-bases.md) | Document ingest (PDF/text/MD), chunking, embeddings, vector search |
 | [multi-step-agents.md](features/multi-step-agents.md) | Agents with steps: agent / parallel / condition / approval steps, crash recovery, how their runs are stored |
+| [multi-step-agents-flows.md](features/multi-step-agents-flows.md) | Review of P1–P6 (fixes, open points, LangGraph / LangSmith / LangChain assessment) and every flow case by case |
 | [billing.md](features/billing.md) | Credit ledger, Stripe checkout & subscriptions, tier limits, BYOK |
 | [widget.md](features/widget.md) | Public embed widget, domain allowlist, public chat endpoint |
 | [organizations.md](features/organizations.md) | Multi-tenant orgs, RBAC, invitations, agent assignment |

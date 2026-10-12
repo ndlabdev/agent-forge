@@ -112,6 +112,37 @@ async def test_create_an_agent_with_steps(api):
     assert (await api.client.get(f"/api/v1/agents/{agent['id']}")).json()["data"]["pipeline"][0]["agent_name"] == "Writer"
 
 
+async def test_steps_need_numbers_of_their_own(api):
+    writer = await api.agent("Writer")
+    r = await api.multi("Twice", [_step(1, writer["id"]), _step(1, writer["id"], "again")])
+    assert r.status_code == 422 and "step_number" in r.text
+
+
+async def test_names_of_someone_elses_agents_are_not_shown(api):
+    """Steps saved before a step could only name its owner's agents (converted
+    workflows) may name another account's agent."""
+    from app.models.agent import Agent
+    from app.models.run import Run
+    mine = await api.agent("Mine")
+    api.as_user(1)
+    theirs = await api.agent("Their secret project")
+    api.as_user(0)
+    multi = (await api.multi("Flow", [_step(1, mine["id"]), _step(2, mine["id"])])).json()["data"]
+    steps = [_step(1, mine["id"]), _step(2, theirs["id"])]
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == multi["id"]).values(pipeline=steps))
+        run = Run(agent_id=multi["id"], user_id=api.users[0].id, task="x", status="error", mode="pipeline",
+                  pipeline={"steps": steps, "current_step": 1, "total_steps": 2, "credits": 0, "cost": 0.0})
+        db.add(run)
+        await db.commit()
+    shown = (await api.client.get(f"/api/v1/agents/{multi['id']}")).json()["data"]["pipeline"]
+    assert [s["agent_name"] for s in shown] == ["Mine", "Unknown agent"]
+    listed = next(a for a in (await api.client.get("/api/v1/agents")).json()["data"] if a["id"] == multi["id"])
+    assert [s["agent_name"] for s in listed["pipeline"]] == ["Mine", "Unknown agent"]
+    view = (await api.client.get(f"/api/v1/runs/{run.id}")).json()["data"]["pipeline_view"]
+    assert [s["agent_name"] for s in view["steps"]] == ["Mine", "Unknown agent"]
+
+
 async def test_an_agent_needs_a_prompt_or_steps(api):
     r = await api.client.post("/api/v1/agents", json={"name": "Nothing"})
     assert r.status_code == 422
@@ -170,6 +201,11 @@ async def test_export_and_import_carry_the_step_agents(api, monkeypatch):
             raise HTTPException(status_code=422, detail={"code": "INVALID_TOOLS", "message": "Unknown tool"})
 
     monkeypatch.setattr(agents_api, "_validate_tools", known_tools_only)
+
+    async def no_limit(*_a: Any, **_kw: Any) -> None:  # needs Redis
+        return None
+
+    monkeypatch.setattr(agents_api, "check_rate_limit", no_limit)
     writer = await api.agent("Writer", system_prompt="write well", description="drafts")
     reviewer = await api.agent("Reviewer", system_prompt="review hard")
     multi = (await api.multi("Flow", [_step(1, writer["id"]), {"step_number": 2, "step_type": "parallel", "branches": [

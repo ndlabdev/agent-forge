@@ -1101,11 +1101,16 @@ async def _pipeline_detail(db: AsyncSession, run: Run) -> dict:
         ).where(Run.parent_run_id == run.id)
         .order_by(Run.created_at, Run.id).limit(300)
     )).all()
-    agent_ids = {ref["agent_id"] for ref in refs} | {c.agent_id for c in children}
-    names = dict((await db.execute(
-        select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) if agent_ids else {}
+    agent_ids = {ref["agent_id"] for ref in refs} | {c.agent_id for c in children} | {run.agent_id}
+    rows = (await db.execute(
+        select(Agent.id, Agent.name, Agent.user_id).where(Agent.id.in_(agent_ids)))).all()
+    names = {row.id: row.name for row in rows}
+    owner = next((row.user_id for row in rows if row.id == run.agent_id), None)
+    theirs = {row.id for row in rows if row.user_id == owner}
     for ref in refs:
-        ref["agent_name"] = names.get(ref["agent_id"], "Unknown agent")
+        # Steps saved before "a step runs only its owner's agents" was enforced
+        # may name someone else's agent: its name is not shown.
+        ref["agent_name"] = names[ref["agent_id"]] if ref["agent_id"] in theirs else "Unknown agent"
     return {
         "pipeline_view": {
             "steps": steps,

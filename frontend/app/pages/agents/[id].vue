@@ -296,15 +296,20 @@ const agentStats = computed(() =>
                   />
                 </KeepAlive>
 
-                <AgentStepsForm
-                  v-if="activeTab === 'steps' && agent.pipeline"
-                  :key="agent.updated_at"
-                  :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline, is_public: agent.is_public }"
-                  name-label="Agent name"
-                  submit-label="Save steps"
-                  :loading="updateAgent.isPending.value"
-                  @submit="onSaveSteps"
-                />
+                <!-- Kept alive like the other tabs, so unsaved edits survive a look at
+                     another tab; rebuilt only when a save (or a restore) makes a new version —
+                     not when a finished run touches the agent. -->
+                <KeepAlive>
+                  <AgentStepsForm
+                    v-if="activeTab === 'steps' && agent.pipeline"
+                    :key="agent.version"
+                    :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline, is_public: agent.is_public }"
+                    name-label="Agent name"
+                    submit-label="Save steps"
+                    :loading="updateAgent.isPending.value"
+                    @submit="onSaveSteps"
+                  />
+                </KeepAlive>
 
                 <KeepAlive>
                   <AgentPlaygroundTab

@@ -1561,6 +1561,9 @@ def _resolve_template(template: str, user_input: str, step_results: dict[int, st
     return re.sub(r"\{\{(?:input|step_\d+\.result)\}\}", _replacer, template)
 
 
+_CONDITION_REGEX_SECONDS = 1.0
+
+
 def _evaluate_condition(source: str, operator: str, value: str) -> bool:
     """Evaluate a condition step."""
     import re
@@ -1574,12 +1577,18 @@ def _evaluate_condition(source: str, operator: str, value: str) -> bool:
     if operator == "not_equals":
         return source.strip().lower() != value.strip().lower()
     if operator == "regex_match":
+        # The pattern is the owner's and the text is a model's: a pattern that
+        # backtracks without end would hold this worker's event loop (and every
+        # run on it), so it is given a second and then counts as "no match".
+        import regex
         try:
-            # Limit pattern length to prevent ReDoS
             if len(value) > 500:
                 return False
-            return bool(re.search(value, source[:10000]))
-        except re.error:
+            return bool(regex.search(value, source[:10000], timeout=_CONDITION_REGEX_SECONDS))
+        except TimeoutError:
+            logger.warning("condition_regex_timeout pattern_len=%d", len(value))
+            return False
+        except (regex.error, re.error):
             return False
     if operator == "is_empty":
         return not source.strip()

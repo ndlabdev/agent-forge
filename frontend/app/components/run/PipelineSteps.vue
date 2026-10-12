@@ -86,6 +86,13 @@ function detailOf(step: PipelineStepDef): string {
   if (step.step_type === 'parallel') return (step.branches ?? []).map(b => b.agent_name || 'Agent').join(' · ')
   return step.task_template ?? ''
 }
+
+// Each step worked out once per change of the run — the page refreshes every
+// couple of seconds while the run is live.
+const rows = computed(() => props.steps.map((step) => {
+  const state = stateOf(step)
+  return { step, state, look: STATE[state], runs: runsOf(step), title: titleOf(step), icon: iconOf(step), detail: detailOf(step) }
+}))
 </script>
 
 <template>
@@ -105,11 +112,11 @@ function detailOf(step: PipelineStepDef): string {
 
     <ol class="p-5 space-y-0">
       <li
-        v-for="(step, idx) in steps"
+        v-for="({ step, state, look, runs, title, icon, detail }, idx) in rows"
         :key="step.step_number"
         class="relative pl-10"
         :class="idx < steps.length - 1 ? 'pb-5' : ''"
-        :data-state="stateOf(step)"
+        :data-state="state"
       >
         <span
           v-if="idx < steps.length - 1"
@@ -117,34 +124,34 @@ function detailOf(step: PipelineStepDef): string {
         />
         <span
           class="absolute left-0 top-0 flex items-center justify-center size-7 rounded-full"
-          :class="STATE[stateOf(step)].dot"
+          :class="look.dot"
         >
           <UIcon
-            :name="STATE[stateOf(step)].icon"
+            :name="look.icon"
             class="size-3.5"
-            :class="stateOf(step) === 'running' ? 'animate-spin' : ''"
+            :class="state === 'running' ? 'animate-spin' : ''"
           />
         </span>
 
         <div class="flex items-center gap-2 flex-wrap min-h-7">
           <UIcon
-            :name="iconOf(step)"
+            :name="icon"
             class="size-4 text-muted shrink-0"
           />
-          <span class="text-sm font-semibold">{{ step.step_number }}. {{ titleOf(step) }}</span>
+          <span class="text-sm font-semibold">{{ step.step_number }}. {{ title }}</span>
           <span
             class="text-xs font-medium"
-            :class="STATE[stateOf(step)].text"
-          >{{ STATE[stateOf(step)].label }}</span>
+            :class="look.text"
+          >{{ look.label }}</span>
         </div>
         <p class="text-xs text-muted mt-0.5 line-clamp-2 break-words">
-          {{ detailOf(step) }}
+          {{ detail }}
         </p>
 
         <!-- The agent runs this step made -->
         <RunStepRunList
-          v-if="runsOf(step).length"
-          :runs="runsOf(step)"
+          v-if="runs.length"
+          :runs="runs"
           class="mt-2"
         />
       </li>
