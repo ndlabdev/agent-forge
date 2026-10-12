@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { useAgentVersionsQuery, useAgentVersionDiffQuery, useRestoreVersionMutation } from '~/queries/useAgentVersions'
+import type { PipelineStepDef } from '~/types/pipeline'
 
-const props = defineProps<{ agentId: string, currentVersion: number }>()
+const props = defineProps<{ agentId: string, currentVersion: number, multiStep?: boolean }>()
 
 const toast = useToast()
 
@@ -46,8 +47,22 @@ async function onConfirmRestore() {
   }
 }
 
-function formatDiffValue(val: unknown): string {
+const FIELD_LABELS: Record<string, string> = { pipeline: 'Steps' }
+
+// One line per step: what kind it is and what it asks for.
+function describeStep(step: PipelineStepDef): string {
+  const clip = (text?: string) => text && text.length > 240 ? `${text.slice(0, 240)}…` : text ?? ''
+  switch (step.step_type) {
+    case 'condition': return `${step.step_number}. Condition on ${step.condition?.source ?? ''}`
+    case 'parallel': return `${step.step_number}. ${step.branches?.length ?? 0} agents in parallel`
+    case 'approval': return `${step.step_number}. Approval: ${clip(step.approval?.message_template)}`
+    default: return `${step.step_number}. ${clip(step.task_template)}`
+  }
+}
+
+function formatDiffValue(val: unknown, field?: string): string {
   if (val === null || val === undefined) return '(empty)'
+  if (field === 'pipeline' && Array.isArray(val)) return (val as PipelineStepDef[]).map(describeStep).join('\n')
   if (Array.isArray(val)) return val.join(', ') || '(none)'
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
   const s = String(val)
@@ -113,8 +128,10 @@ function formatDiffValue(val: unknown): string {
                 {{ v.name }}
               </p>
               <div class="flex items-center gap-2 text-xs text-muted mt-0.5">
-                <span>{{ v.model_preference }}</span>
-                <span>&middot;</span>
+                <template v-if="!multiStep">
+                  <span>{{ v.model_preference }}</span>
+                  <span>&middot;</span>
+                </template>
                 <span>{{ formatTimeAgo(v.created_at) }}</span>
               </div>
             </div>
@@ -164,14 +181,14 @@ function formatDiffValue(val: unknown): string {
               class="text-sm"
             >
               <p class="font-medium text-xs uppercase tracking-wide text-muted mb-1">
-                {{ d.field.replace('_', ' ') }}
+                {{ FIELD_LABELS[d.field] ?? d.field.replace('_', ' ') }}
               </p>
               <div class="grid grid-cols-2 gap-2 text-xs">
-                <div class="rounded-lg bg-red-50 dark:bg-red-950/20 p-2 break-all">
-                  <span class="text-red-600 dark:text-red-400">{{ formatDiffValue(d.old) }}</span>
+                <div class="rounded-lg bg-red-50 dark:bg-red-950/20 p-2 break-all whitespace-pre-line">
+                  <span class="text-red-600 dark:text-red-400">{{ formatDiffValue(d.old, d.field) }}</span>
                 </div>
-                <div class="rounded-lg bg-green-50 dark:bg-green-950/20 p-2 break-all">
-                  <span class="text-green-600 dark:text-green-400">{{ formatDiffValue(d.new) }}</span>
+                <div class="rounded-lg bg-green-50 dark:bg-green-950/20 p-2 break-all whitespace-pre-line">
+                  <span class="text-green-600 dark:text-green-400">{{ formatDiffValue(d.new, d.field) }}</span>
                 </div>
               </div>
             </div>

@@ -134,11 +134,13 @@ export interface AgentVersionOut {
   max_steps: number
   max_budget: number
   is_public: boolean
+  /** A multi-step agent's steps at this version. */
+  pipeline?: import('~/types/pipeline').PipelineStepDef[] | null
   created_at: string
 }
 
 export interface AgentVersionDiff {
   field: string
-  old: string | number | boolean | string[] | null
-  new: string | number | boolean | string[] | null
+  old: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | null
+  new: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | null
 }

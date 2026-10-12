@@ -257,7 +257,6 @@ async def test_run_detail_gives_a_preview_of_long_step_results(api):
 @pytest.mark.parametrize("method, path, body", [
     ("post", "/eval-suites", {"name": "s", "cases": [{"input": "x", "assertions": [{"type": "contains", "value": "y"}]}]}),
     ("get", "/eval-suites", None),
-    ("get", "/versions", None),
     ("get", "/examples", None),
     ("get", "/memories", None),
     ("get", "/knowledge-bases", None),
@@ -275,6 +274,49 @@ async def test_single_agent_features_refuse_an_agent_with_steps(api, method, pat
     r = await (call(f"/api/v1/agents/{writer['id']}{path}", json=body) if body is not None
                else call(f"/api/v1/agents/{writer['id']}{path}"))
     assert "NOT_FOR_MULTI_STEP_AGENT" not in r.text, (path, r.text[:200])
+
+
+async def test_versions_keep_and_restore_the_steps(api):
+    from app.models.agent_version import AgentVersion
+    writer = await api.agent("Writer")
+    reviewer = await api.agent("Reviewer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"], "v1 {{input}}")])).json()["data"]
+    base = f"/api/v1/agents/{multi['id']}"
+    r = await api.client.put(base, json={"pipeline": [_step(1, writer["id"], "v2 {{input}}"), _step(2, reviewer["id"])]})
+    assert r.status_code == 200 and r.json()["data"]["version"] == 2
+
+    assert [v["version"] for v in (await api.client.get(f"{base}/versions")).json()["data"]] == [1]
+    v1 = (await api.client.get(f"{base}/versions/1")).json()["data"]
+    assert [s["task_template"] for s in v1["pipeline"]] == ["v1 {{input}}"]
+    diff = (await api.client.get(f"{base}/versions/1/diff")).json()["data"]
+    assert [d["field"] for d in diff] == ["pipeline"]
+
+    restored = (await api.client.post(f"{base}/versions/1/restore")).json()["data"]
+    assert restored["version"] == 3 and [s["task_template"] for s in restored["pipeline"]] == ["v1 {{input}}"]
+    v2 = (await api.client.get(f"{base}/versions/2")).json()["data"]
+    assert len(v2["pipeline"]) == 2  # what was there before the restore is kept too
+
+    # A version whose steps name an agent that is gone can't come back…
+    assert (await api.client.delete(f"/api/v1/agents/{reviewer['id']}")).status_code == 204
+    r = await api.client.post(f"{base}/versions/2/restore")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_STEP_AGENT"
+    assert len((await api.client.get(base)).json()["data"]["pipeline"]) == 1
+
+    # …and one from before steps were kept restores the rest, leaving the steps.
+    async with api.factory() as db:
+        db.add(AgentVersion(agent_id=multi["id"], version=90, name="Old name", description=None, system_prompt="x",
+                            model_preference="auto", tools=[], max_steps=10, max_budget=0.5, is_public=False))
+        await db.commit()
+    assert (await api.client.get(f"{base}/versions/90/diff")).json()["data"][0]["field"] == "name"
+    old = (await api.client.post(f"{base}/versions/90/restore")).json()["data"]
+    assert old["name"] == "Old name" and [s["task_template"] for s in old["pipeline"]] == ["v1 {{input}}"]
+
+    # A single-step agent's versions never give it steps.
+    await api.client.put(f"/api/v1/agents/{writer['id']}", json={"system_prompt": "s2"})
+    back = (await api.client.post(f"/api/v1/agents/{writer['id']}/versions/1/restore")).json()["data"]
+    assert back["system_prompt"] == "s" and back["pipeline"] is None
+    api.as_user(1)
+    assert (await api.client.get(f"{base}/versions")).status_code == 404
 
 
 async def test_agent_with_steps_has_no_prompt_model_or_tools_to_set(api):

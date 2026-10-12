@@ -3,6 +3,8 @@ from sqlalchemy import and_, or_
 VERSIONED_FIELDS: list[str] = [
     "name", "description", "system_prompt", "model_preference",
     "tools", "max_steps", "max_budget", "is_public",
+    # A multi-step agent's steps (None for a single-step agent).
+    "pipeline",
 ]
 
 

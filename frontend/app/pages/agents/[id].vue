@@ -87,7 +87,7 @@ const allNavItems = [
 // An agent with steps has no prompt, model, tools or memory of its own — its
 // steps' agents do — so the tabs about those don't apply to it.
 const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
-const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'versions', 'ab-tests', 'evals', 'optimize'])
+const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'ab-tests', 'evals', 'optimize'])
 
 const navItems = computed(() => allNavItems.filter((item) => {
   if (item.value === 'steps') return isMultiStep.value
@@ -113,10 +113,10 @@ async function onSaveSteps(data: AgentStepsData) {
 const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
 
 // A link to a tab the plan doesn't include (e.g. #optimize on Free) falls back
-// to the first tab — once the plan is known, so a Pro user isn't moved while
-// their profile loads.
+// to the first tab — once the plan and the agent are known, so a Pro user isn't
+// moved while their profile loads, nor a link to #steps before the agent has.
 watchEffect(() => {
-  if (userData.value && !navItems.value.some(item => item.value === activeTab.value)) {
+  if (userData.value && agent.value && !navItems.value.some(item => item.value === activeTab.value)) {
     activeTab.value = navItems.value[0]!.value
   }
 })
@@ -365,6 +365,7 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'versions'"
                     :agent-id="agentId"
                     :current-version="agent.version"
+                    :multi-step="isMultiStep"
                   />
                 </KeepAlive>
 

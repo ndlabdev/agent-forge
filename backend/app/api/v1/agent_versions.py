@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
-from app.api.deps import get_current_user, get_single_step_agent
+from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_version import AgentVersion
@@ -33,7 +33,7 @@ async def list_versions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_single_step_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     query = (
         select(AgentVersion)
@@ -82,7 +82,7 @@ async def get_version(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_single_step_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentVersion).where(
@@ -113,7 +113,7 @@ async def restore_version(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_single_step_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentVersion).where(
@@ -127,6 +127,20 @@ async def restore_version(
             detail={"code": "VERSION_NOT_FOUND", "message": f"Version {version_number} not found"},
         )
 
+    # A multi-step agent stays one. A version saved before steps were kept has
+    # none: restoring it brings back the rest and leaves the steps as they are.
+    restored = {field: getattr(old_version, field) for field in VERSIONED_FIELDS}
+    if agent.pipeline:
+        if not restored["pipeline"]:
+            restored["pipeline"] = agent.pipeline
+        else:
+            # The agents its steps named may be gone, or have steps of their own now.
+            from app.api.v1.agents import _validate_pipeline
+            await _validate_pipeline(db, restored["pipeline"], owner_id=agent.user_id, org_id=agent.org_id,
+                                     agent_id=agent.id)
+    else:
+        restored["pipeline"] = None
+
     # Snapshot current state before restoring
     snapshot = AgentVersion(
         agent_id=agent.id,
@@ -136,8 +150,8 @@ async def restore_version(
     db.add(snapshot)
 
     # Apply old version fields
-    for field in VERSIONED_FIELDS:
-        setattr(agent, field, getattr(old_version, field))
+    for field, value in restored.items():
+        setattr(agent, field, value)
     agent.version += 1
 
     await db.commit()
@@ -161,7 +175,7 @@ async def diff_version(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_single_step_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(AgentVersion).where(
@@ -195,6 +209,8 @@ async def diff_version(
     for field in VERSIONED_FIELDS:
         old_val = getattr(old_version, field)
         new_val = getattr(new_source, field)
+        if field == "pipeline" and (old_val is None or new_val is None):
+            continue  # a version from before steps were kept says nothing about them
         if old_val != new_val:
             diffs.append(AgentVersionDiff(field=field, old=old_val, new=new_val).model_dump())
 
