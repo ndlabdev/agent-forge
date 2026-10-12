@@ -110,6 +110,11 @@ celery_app.conf.update(
             "task": "resume_stale_workflow_runs",
             "schedule": 60.0,
         },
+        # Runs of multi-step agents left without a worker → continue them.
+        "resume-stale-pipeline-runs": {
+            "task": "resume_stale_pipeline_runs",
+            "schedule": 60.0,
+        },
         # Daily at 03:51 UTC — drop the saved state of long-finished workflow runs.
         "prune-workflow-checkpoints": {
             "task": "prune_workflow_checkpoints",
@@ -157,6 +162,7 @@ _QUEUES = {
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
         "reindex_rag", "resume_stale_workflow_runs", "prune_workflow_checkpoints",
+        "resume_stale_pipeline_runs",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory"],

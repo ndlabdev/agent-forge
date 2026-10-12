@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **ĐANG LÀM** — P0 xong (2026-10-12). P1 chờ chốt quyết định 3 ở mục 10.
+> Trạng thái: **ĐANG LÀM** — P0, P1 xong (2026-10-12). Tiếp theo: P2 (API và giao diện).
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -95,7 +95,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 | Phase | Việc | Ước lượng | Xong khi |
 |---|---|---|---|
 | P0 ✅ | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `_finish_run`, có test | xong | Toàn bộ test hiện có vẫn xanh |
-| P1 | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper, reaper; chuyển bộ test | 6–8 ngày | Bộ test chuyển sang xanh; kill worker ở 4 thời điểm (trong bước, giữa hai bước, lúc tạm dừng, lúc chốt) đều về đúng trạng thái và đúng số credit |
+| P1 ✅ | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper; bộ test mới | xong | 28 ca test xanh; kill worker thật và duyệt trong chat chạy đúng trên stack dev |
 | P2 | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps trên trang agent; trang run cho run pipeline; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | 5–6 ngày | E2E trong trình duyệt: tạo agent nhiều bước, chat, duyệt trong chat |
 | P3 | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn evals, A/B, Optimize, Playground, Knowledge, Memory, Examples, clone, export cho agent nhiều bước | 3–4 ngày | Mỗi lối vào một test; mỗi tính năng bị chặn một test |
 | P4 | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | 2–3 ngày | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
@@ -114,6 +114,35 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 - `_finish_run(...)` trong `workers/tasks.py`: 54 dòng cuối của `_execute_inner` chuyển nguyên vào hàm này, thêm đúng một tham số mới `store_memory` (mặc định giữ hành vi cũ). `_execute_inner` gọi nó ở chỗ cũ.
 - Sau khi tách: 882 test xanh có Postgres, 818 không có. Trên stack dev: gửi một tin nhắn chat thật qua giao diện → run thành công, trừ 1 credit, số run của agent tăng 1, có thông báo, trace lên LangSmith.
 - Phát hiện khi đọc kỹ, cần cho P1: `_finalize_chat_message` cộng `message_count` của phiên mỗi lần gọi → đường pipeline vào lại lần hai phải kiểm tra tin nhắn đã được điền chưa trước khi gọi `_finish_run`.
+
+### Kết quả P1 (2026-10-12)
+
+**Đã làm**
+
+- Migration `w5p6i7p8e9l0`: `agents.pipeline`, `runs.pipeline`, `runs.pipeline_step`.
+- `workers/pipeline_runner.py`: run của agent nhiều bước chạy các bước như một graph có checkpoint, `thread_id` là id của run. Không còn bảng thứ hai.
+- `_execute_inner`: sau các kiểm tra chung (run đã xong, agent bị xóa, người dùng bị khóa), agent có `pipeline` được chuyển sang runner và **trả kết nối DB** trước khi các bước chạy. Không chọn model, không giữ credit.
+- Tạm dừng dùng đúng đường có sẵn: run → `waiting_approval`, `ApprovalRequest(run_id)`, `resume_state.pending.approval_id`; `POST /approvals/{id}/decide` → `resume_agent_run` → `_claim_paused_run` → runner. Không sửa các hàm đó.
+- Run kết thúc qua `_finish_run` (P0): tin nhắn chat, thống kê agent, thông báo, webhook callback, trace. Chi phí của lượt chat lấy từ tổng các bước (`chat_cost`).
+- Sweeper `resume_stale_pipeline_runs` (60 giây): run `running` không có lease, hoặc `pending` quá 5 phút → `run_agent_task`; quá 5 lần thì kết thúc bằng lỗi.
+- Dọn checkpoint giờ xét cả bảng `runs` (trước đó chỉ xét `workflow_runs`, nên checkpoint của run pipeline đang chạy sẽ bị coi là mồ côi và bị xóa).
+- Sửa hai lỗi có sẵn gặp trên đường: `run.status.value` trên một chuỗi (hoạt động tổ chức "run xong" chưa bao giờ được ghi vì lỗi này bị nuốt; lỗi tin nhắn chat khi run không có `error_message`).
+
+**Kiểm chứng**
+
+- `tests/test_pipeline_exec_pg.py`: 28 ca trên Postgres thật, vào qua `_execute_inner` như mọi run. Gồm: các bước và sự kiện; run không mang chi phí, tổng nằm trong `runs.pipeline`; một ca **không giả gì bên dưới** (các bước chạy model `loadtest-fake` thật): trừ đúng 4 credit, tổng `runs.credits_used` = 4, bốn giao dịch `deduction`; agent một bước vẫn chạy vòng lặp model; lồng nhau bị từ chối; task bị hủy rồi giao lại chạy tiếp không lặp bước; bước xong trước khi mất kết nối được dùng lại; run con mồ côi được hoàn credit; executor thứ hai rời đi; sweeper; tạm dừng, duyệt, từ chối, quay lại, hết hạn; nơi không tạm dừng được thì lỗi rõ ràng; sửa agent khi run đang chờ không đổi run; lượt chat được điền đúng một lần dù run kết thúc ở task khác; checkpoint của run đang chờ không bị dọn.
+- Toàn bộ: 910 test xanh có Postgres, 818 không có.
+- **Trên stack dev, tài khoản chính, qua giao diện chat hiện có (chưa sửa frontend):** hai agent "LangStack · Announce (multi-step)" và "LangStack · Draft & approve (multi-step)" (cột `pipeline` đặt bằng SQL vì chưa có API).
+  - Chat thường: 16 giây, 4 run con, trừ 4 credit, tin nhắn có kết quả và chi phí của các bước.
+  - `docker kill` worker giữa bước song song: tự chạy tiếp sau 134 giây, bước 1 không chạy lại, hai run dở được hoàn credit, trừ đúng 4 credit, tin nhắn chat được điền.
+  - Bước chờ duyệt: thẻ duyệt có sẵn của chat hiện ra, bấm Approve → chạy tiếp → xong; trừ 2 credit.
+
+**Chưa làm, chuyển sang phase sau**
+
+- Giao diện còn thô: chat chỉ hiện "Thinking…" trong lúc chạy và thẻ duyệt ghi `pipeline_approval` kèm JSON (P2).
+- Chưa có API tạo/sửa các bước; chưa kiểm tra "bước chỉ trỏ tới agent một bước, cùng phạm vi" lúc lưu — mới có chặn lúc chạy (P2).
+- Run pipeline vẫn tính vào giới hạn đồng thời; run con của nó vẫn tính vào `MAX_CHILD_RUNS` khi được agent khác gọi (P3).
+- Code workflow cũ vẫn còn và vẫn chạy song song (P4).
 
 ### Thứ tự trong P1
 

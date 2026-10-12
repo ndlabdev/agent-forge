@@ -79,8 +79,14 @@ class Run(Base):
     root_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
     depth: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0", nullable=False)
     debug_mode: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # "standard" (agent loop) or "research" (Deep Research pipeline,
-    # app/core/research). research = {"depth": "quick"|"standard"|"deep", "include_kb": bool}.
+    # A run of a multi-step agent (mode "pipeline"): {"steps": the steps it
+    # started with, "current_step", "total_steps", "credits", "cost"} — the
+    # last two total the runs its steps made (this run itself costs nothing).
+    pipeline: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # A run made by a step of such a run (its parent_run_id): the step's number.
+    pipeline_step: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # "standard" (agent loop), "pipeline" (the agent's steps) or "research"
+    # (Deep Research, app/core/research). research = {"depth": "quick"|"standard"|"deep", "include_kb": bool}.
     mode: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")
     research: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     attachments: Mapped[list | None] = mapped_column(JSONB, nullable=True)

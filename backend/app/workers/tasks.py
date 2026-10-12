@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 import dataclasses
 import json
 import logging
@@ -276,6 +277,26 @@ async def _execute_inner(
             await emit("done", {"status": "error", "result": "USER_INACTIVE: This account is inactive"})
             return
 
+        # A multi-step agent: the run goes through the agent's steps instead of
+        # the model loop (workers/pipeline_runner.py). It selects no model and
+        # reserves nothing — each step's run pays for itself — and it must not
+        # hold this session while its steps run.
+        # (run.mode: a run that began as one stays one, even if its agent's
+        # steps were removed while it waited for an approval.)
+        if agent.pipeline or run.mode == "pipeline":
+            if run.pipeline_step is not None:
+                # A step may only name a single-step agent (no pipelines in pipelines).
+                await _fail_run(db, run, "PIPELINE_NESTED",
+                                "A step can't run an agent that has steps of its own", paused=resume)
+                await emit("done", {"status": "error", "result": "PIPELINE_NESTED"})
+                return
+            await db.close()
+            from app.workers import pipeline_runner
+            await pipeline_runner.execute(
+                run.id, redis_conn, chat_message_id=chat_message_id, allow_suspend=allow_suspend,
+            )
+            return
+
         # Resolve org for org agents (determines tier + credit pool)
         org: Organization | None = None
         if agent.org_id:
@@ -477,6 +498,7 @@ async def _finish_run(
     agent_stats_success: bool | None,
     user_upload_paths: list[str],
     store_memory: bool = True,
+    chat_cost: Decimal | None = None,
 ) -> None:
     """Commit a run that has reached its end (its outcome is already set on
     *run*), tell its subscribers, then do what follows a finished run.
@@ -486,11 +508,13 @@ async def _finish_run(
 
     agent_stats_success: None leaves the agent's counters alone.
     store_memory: False for a run with nothing of its own to remember.
+    chat_cost: what the chat turn cost when that isn't the run's own cost (a
+        multi-step agent's run costs nothing itself; its steps' runs do).
     """
     # Propagate Run outcome back to the linked ChatMessage + session rollup
     if chat_message_id:
         try:
-            await _finalize_chat_message(db, chat_message_id, run)
+            await _finalize_chat_message(db, chat_message_id, run, cost=chat_cost)
         except Exception:
             logger.exception("chat_message_finalize_failed run=%s msg=%s", run.id, chat_message_id)
 
@@ -524,7 +548,7 @@ async def _finish_run(
                 db, org_id=agent.org_id, actor_id=user.id,
                 event_type=event_map.get(run.status, "run.completed"),
                 target_type="run", target_id=run.id, target_name=agent.name,
-                summary=f"run of {agent.name} {run.status.value}",
+                summary=f"run of {agent.name} {run.status}",
                 metadata={"duration_ms": run.duration_ms, "model": run.model_used},
             )
             await db.commit()
@@ -1641,6 +1665,29 @@ def resume_stale_workflow_runs_task() -> None:
             return
         from app.workers import workflow_runner
         await workflow_runner.resume_stale(redis_conn)
+    run_async(_go())
+
+
+@celery_app.task(
+    name="resume_stale_pipeline_runs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def resume_stale_pipeline_runs_task() -> None:
+    """Re-enqueue runs of multi-step agents left without a worker."""
+    async def _go() -> None:
+        redis_conn = await _get_redis()
+        if not await redis_conn.set("lock:resume_stale_pipeline_runs", "1", nx=True, ex=55):
+            return
+        # Checked here so a deployment without multi-step agents never loads the engine.
+        async with _get_session_factory()() as db:
+            any_pipeline = (await db.execute(
+                select(Agent.id).where(Agent.pipeline.is_not(None)).limit(1))).first()
+        if any_pipeline is None:
+            return
+        from app.workers import pipeline_runner
+        await pipeline_runner.resume_stale(redis_conn)
     run_async(_go())
 
 
@@ -4289,8 +4336,11 @@ async def _process_batch(batch_id: str) -> None:
 # ── Chat Mode ─────────────────────────────────────────────────
 
 
-async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) -> None:
+async def _finalize_chat_message(
+    db: AsyncSession, message_id: str, run: Run, *, cost: Decimal | None = None,
+) -> None:
     """Copy Run outcome into the linked ChatMessage and bump session rollups.
+    *cost* replaces the run's own cost (see _finish_run).
 
     Called from _execute_inner inside the same transaction as the Run update,
     so either both succeed or both roll back.
@@ -4303,8 +4353,6 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
         logger.warning("chat_message_missing message_id=%s run=%s", message_id, run.id)
         return
 
-    from decimal import Decimal
-
     if run.status == RunStatus.SUCCESS:
         msg.content = run.result or ""
         msg.sources = run.sources
@@ -4315,11 +4363,11 @@ async def _finalize_chat_message(db: AsyncSession, message_id: str, run: Run) ->
         msg.error = None
     else:
         msg.content = ""
-        msg.error = (run.error_message or run.status.value)[:500]
+        msg.error = (run.error_message or str(run.status))[:500]
 
     # Engine returns total_cost as float; DECIMAL column expects Decimal for arithmetic
     msg_tokens = int(run.total_tokens or 0)
-    msg_cost = Decimal(str(run.total_cost or 0))
+    msg_cost = cost if cost is not None else Decimal(str(run.total_cost or 0))
     msg.tokens = msg_tokens
     msg.cost = msg_cost
 

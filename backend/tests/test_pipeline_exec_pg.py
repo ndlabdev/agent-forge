@@ -1,0 +1,896 @@
+"""A run of a multi-step agent, on real Postgres.
+
+The run enters through `tasks._execute_inner` like any run and goes through
+the agent's steps (workers/pipeline_runner.py). Only the steps' own agent runs
+are faked — the child run finishes the way the test scripts it; one test runs
+them for real with the load-test model. Skipped unless TEST_PG_URL is set.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+PG_URL = os.environ.get("TEST_PG_URL")
+pytestmark = [
+    pytest.mark.skipif(not PG_URL, reason="TEST_PG_URL not set (needs Postgres)"),
+    pytest.mark.asyncio,
+]
+
+
+@pytest.fixture(scope="module")
+def migrated():
+    backend = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=backend,
+                   env={**os.environ, "DATABASE_URL": PG_URL}, check=True, capture_output=True)
+    yield
+
+
+def ok(result: str, credits: int = 1, cost: float = 0.01) -> dict:
+    return {"status": "success", "result": result, "credits_used": credits, "total_cost": cost}
+
+
+def failed(message: str = "boom") -> dict:
+    return {"status": "error", "error_message": message}
+
+
+class _Lease:
+    def __init__(self, held: set[str], name: str) -> None:
+        self.held, self.name = held, name
+
+    async def acquire(self) -> bool:
+        if self.name in self.held:
+            return False
+        self.held.add(self.name)
+        return True
+
+    async def reacquire(self) -> bool:
+        return True
+
+    async def release(self) -> None:
+        self.held.discard(self.name)
+
+
+class FakeRedis:
+    """The few commands the runner uses: leases and resume bookkeeping."""
+
+    def __init__(self) -> None:
+        self.held: set[str] = set()
+        self.keys: set[str] = set()
+        self.counters: dict[str, int] = {}
+
+    def lock(self, name: str, **_kw: Any) -> _Lease:
+        return _Lease(self.held, name)
+
+    async def exists(self, name: str) -> int:
+        return int(name in self.held)
+
+    async def set(self, name: str, _value: str, nx: bool = False, ex: int | None = None) -> bool:
+        if nx and name in self.keys:
+            return False
+        self.keys.add(name)
+        return True
+
+    async def delete(self, name: str) -> None:
+        self.keys.discard(name)
+
+    async def incr(self, name: str) -> int:
+        self.counters[name] = self.counters.get(name, 0) + 1
+        return self.counters[name]
+
+    async def expire(self, name: str, seconds: int) -> None:
+        return None
+
+
+class Harness:
+    """One user; single-step agents with scripted answers; multi-step agents built from them."""
+
+    def __init__(self, factory: async_sessionmaker, user: Any) -> None:
+        self.factory, self.user = factory, user
+        self.redis = FakeRedis()
+        self.agents: dict[str, str] = {}  # single-step agents: name → id
+        self.behaviors: dict[str, Any] = {}  # name → outcome | f(task, nth call) → outcome | exception | coroutine
+        self.calls: list[dict] = []  # every step run executed, in order
+        self.events: dict[str, list[tuple[str, dict]]] = {}  # run id → events on its channel
+        self.user_events: list[tuple[str, dict]] = []
+        self.follow_ups: list[tuple[str, str]] = []
+        self.real_execute_inner: Any = None
+
+    async def agent(self, name: str, behavior: Any = None, **fields: Any) -> str:
+        from app.models.agent import Agent
+        async with self.factory() as db:
+            agent = Agent(user_id=self.user.id, name=name, system_prompt="s",
+                          **{"model_preference": "auto", **fields})
+            db.add(agent)
+            await db.commit()
+        self.agents[name] = agent.id
+        self.behaviors[name] = behavior if behavior is not None else (lambda task, n: ok(f"{name}:{task}"))
+        return agent.id
+
+    def step(self, number: int, name: str, template: str = "{{input}}", **extra: Any) -> dict:
+        return {"step_number": number, "step_type": "agent", "agent_id": self.agents[name],
+                "task_template": template, "on_error": "stop", **extra}
+
+    def branch(self, name: str, template: str = "{{input}}") -> dict:
+        return {"agent_id": self.agents[name], "task_template": template}
+
+    async def pipeline_agent(self, steps: list[dict], name: str = "Pipeline") -> str:
+        from app.models.agent import Agent
+        from app.schemas.workflow import WorkflowCreate
+        steps = [s.model_dump(exclude_none=True) for s in WorkflowCreate(name="p", steps=steps).steps]
+        async with self.factory() as db:
+            agent = Agent(user_id=self.user.id, name=name, system_prompt="(steps)", pipeline=steps)
+            db.add(agent)
+            await db.commit()
+            return agent.id
+
+    async def start(self, steps: list[dict], task: str = "in", **run_fields: Any) -> str:
+        """A multi-step agent and a pending run of it."""
+        from app.models.run import Run
+        agent_id = await self.pipeline_agent(steps)
+        async with self.factory() as db:
+            run = Run(agent_id=agent_id, user_id=self.user.id, task=task, **run_fields)
+            db.add(run)
+            await db.commit()
+            return run.id
+
+    async def execute(self, run_id: str, **kw: Any) -> None:
+        """What the run_agent task does."""
+        await self.real_execute_inner(run_id, self.redis, **{"allow_suspend": True, **kw})
+
+    async def resume(self, run_id: str) -> None:
+        """What the resume_agent_run task does after a decision."""
+        await self.real_execute_inner(run_id, self.redis, allow_suspend=True, resume=True)
+
+    async def run(self, steps: list[dict], task: str = "in") -> Any:
+        run_id = await self.start(steps, task)
+        await self.execute(run_id)
+        return await self.get(run_id)
+
+    async def get(self, run_id: str) -> Any:
+        from app.models.run import Run
+        async with self.factory() as db:
+            return (await db.execute(select(Run).where(Run.id == run_id))).scalar_one()
+
+    async def children(self, run_id: str) -> list[Any]:
+        from app.models.run import Run
+        async with self.factory() as db:
+            return list((await db.execute(
+                select(Run).where(Run.parent_run_id == run_id).order_by(Run.created_at, Run.id))).scalars())
+
+    async def approvals(self, run_id: str) -> list[Any]:
+        from app.models.approval_request import ApprovalRequest
+        async with self.factory() as db:
+            return list((await db.execute(
+                select(ApprovalRequest).where(ApprovalRequest.run_id == run_id)
+                .order_by(ApprovalRequest.created_at))).scalars())
+
+    async def decide(self, approval_id: str, status: str) -> None:
+        from app.models.approval_request import ApprovalRequest
+        async with self.factory() as db:
+            row = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.id == approval_id))).scalar_one()
+            row.status = status
+            await db.commit()
+
+    async def credits(self) -> int:
+        from app.models.user import User
+        async with self.factory() as db:
+            return (await db.execute(select(User.credits).where(User.id == self.user.id))).scalar_one()
+
+    def called(self, name: str) -> list[str]:
+        return [c["task"] for c in self.calls if c["agent"] == name]
+
+    def progress(self, run_id: str) -> list[tuple[str, int, str | None]]:
+        """(step event, step, status) of the run's pipeline_progress events."""
+        return [(d["event"], d["step"], d.get("status")) for e, d in self.events.get(run_id, [])
+                if e == "pipeline_progress"]
+
+    def event_names(self, run_id: str) -> list[str]:
+        return [e for e, _ in self.events.get(run_id, [])]
+
+    # A step's own run: finished as scripted. Any other run goes the real way.
+    async def execute_inner(self, run_id: str, redis: Any, *a: Any, **kw: Any) -> None:
+        from app.models.run import Run
+        names = {agent_id: name for name, agent_id in self.agents.items()}
+        async with self.factory() as db:
+            run = (await db.execute(select(Run).where(Run.id == run_id))).scalar_one()
+            if run.pipeline_step is None or run.agent_id not in names:
+                await self.real_execute_inner(run_id, redis, *a, **kw)
+                return
+            name = names[run.agent_id]
+            nth = len(self.called(name))
+            self.calls.append({"agent": name, "task": run.task, "mode": run.mode, "run_id": run.id,
+                               "step": run.pipeline_step})
+            behavior = self.behaviors[name]
+            outcome = behavior(run.task, nth) if callable(behavior) else behavior
+            if asyncio.iscoroutine(outcome):
+                outcome = await outcome
+            if isinstance(outcome, BaseException):
+                raise outcome
+            for key, value in outcome.items():
+                setattr(run, key, value)
+            await db.commit()
+
+
+@pytest_asyncio.fixture()
+async def p(migrated, monkeypatch):
+    from app.config import get_settings
+    from app.core import checkpointer
+    from app.models.user import User
+    from app.workers import tasks
+
+    engine = create_async_engine(PG_URL)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        user = User(email=f"{uuid.uuid4().hex[:10]}@pipe.test", name="u", tier="pro", credits=1000,
+                    is_active=True, is_verified=True)
+        db.add(user)
+        await db.commit()
+    h = Harness(factory, user)
+    h.real_execute_inner = tasks._execute_inner
+
+    async def publish(_conn: Any, channel: str, event: str, data: dict) -> None:
+        if channel.startswith("run:"):
+            h.events.setdefault(channel[4:], []).append((event, data))
+        else:
+            h.user_events.append((event, data))
+
+    async def get_redis() -> FakeRedis:
+        return h.redis
+
+    monkeypatch.setattr(get_settings(), "OTEL_EXPORTER_OTLP_ENDPOINT", "")
+    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks, "_execute_inner", h.execute_inner)
+    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda rid: h.follow_ups.append(("memory", rid)))
+    monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda rid: h.follow_ups.append(("trace", rid)))
+    monkeypatch.setattr(checkpointer, "dsn", lambda: PG_URL.replace("+asyncpg", ""))
+    try:
+        yield h
+    finally:
+        async with factory() as db:
+            await db.execute(delete(User).where(User.id == user.id))  # cascades to everything it owns
+            await db.commit()
+        await engine.dispose()
+
+
+def _condition(number: int, source: str, operator: str, value: str, then_step: int, else_step: int) -> dict:
+    return {"step_number": number, "step_type": "condition",
+            "condition": {"source": source, "operator": operator, "value": value,
+                          "then_step": then_step, "else_step": else_step}}
+
+
+def _approval(number: int, message: str = "Send {{step_1.result}}?", **extra: Any) -> dict:
+    return {"step_number": number, "step_type": "approval", "approval": {"message_template": message, **extra}}
+
+
+# ── The run goes through the steps ───────────────────────────
+
+
+async def test_run_of_a_multi_step_agent_runs_its_steps_and_costs_nothing_itself(p):
+    from app.models.agent import Agent
+    await p.agent("a", lambda task, n: ok("alpha", credits=2, cost=0.02))
+    await p.agent("b", lambda task, n: ok("beta", credits=3, cost=0.05))
+    run = await p.run([p.step(1, "a", "do {{input}}"), p.step(2, "b", "after {{step_1.result}} for {{input}}")],
+                      task="X")
+
+    assert [c["task"] for c in p.calls] == ["do X", "after alpha for X"]
+    assert (run.status, run.result, run.mode) == ("success", "beta", "pipeline")
+    # Its steps' runs carry the cost; the run only reports the total.
+    assert (run.credits_used, float(run.total_cost), run.total_tokens) == (0, 0.0, 0)
+    assert (run.pipeline["credits"], run.pipeline["current_step"], run.pipeline["total_steps"]) == (5, 2, 2)
+    assert run.pipeline["cost"] == pytest.approx(0.07)
+    assert run.started_at and run.completed_at and run.duration_ms is not None and run.resume_state is None
+
+    children = await p.children(run.id)
+    assert [(c.pipeline_step, c.depth, c.root_run_id, c.user_id) for c in children] == [
+        (1, 1, run.id, p.user.id), (2, 1, run.id, p.user.id)]
+    assert p.redis.held == set()
+    async with p.factory() as db:
+        assert (await db.execute(select(Agent.total_runs).where(Agent.id == run.agent_id))).scalar_one() == 1
+
+
+async def test_events_of_the_run(p):
+    await p.agent("a")
+    await p.agent("b")
+    run = await p.run([p.step(1, "a"), p.step(2, "b")])
+    assert p.event_names(run.id) == ["status_change", "pipeline_progress", "pipeline_progress",
+                                     "pipeline_progress", "pipeline_progress", "done"]
+    assert p.progress(run.id) == [("step_start", 1, None), ("step_done", 1, "success"),
+                                  ("step_start", 2, None), ("step_done", 2, "success")]
+    assert p.events[run.id][-1][1] == {"status": "success", "result": "b:in"}
+    # It finishes like any run: a notification, a trace export, but no memory of its own.
+    assert [e for e, _ in p.user_events] == ["notification"]
+    assert ("memory", run.id) not in p.follow_ups
+
+
+async def test_single_step_agents_still_run_the_model_loop(p, monkeypatch):
+    from app.config import get_settings
+    from app.models.run import Run
+    monkeypatch.setattr(get_settings(), "FAKE_LLM_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "FAKE_LLM_LATENCY_MS", 0)
+    agent_id = await p.agent("plain", model_preference="loadtest-fake")
+    async with p.factory() as db:
+        run = Run(agent_id=agent_id, user_id=p.user.id, task="hi")
+        db.add(run)
+        await db.commit()
+    await p.execute(run.id)
+    run = await p.get(run.id)
+    assert (run.status, run.mode, run.pipeline, run.credits_used) == ("success", "standard", None, 1)
+
+
+async def test_steps_run_for_real_and_each_pays_for_itself(p, monkeypatch):
+    """No fakes below the pipeline: the steps' agents run the load-test model."""
+    from app.config import get_settings
+    from app.models.credit_transaction import CreditTransaction
+    from app.models.run import Run
+    monkeypatch.setattr(get_settings(), "FAKE_LLM_ENABLED", True)
+    monkeypatch.setattr(get_settings(), "FAKE_LLM_LATENCY_MS", 0)
+    await p.agent("w", model_preference="loadtest-fake")
+    await p.agent("r", model_preference="loadtest-fake")
+    p.agents.clear()  # nothing is scripted: every run goes the real way
+    steps = [
+        {"step_number": 1, "step_type": "agent", "agent_id": (await _id(p, "w")), "task_template": "write {{input}}"},
+        {"step_number": 2, "step_type": "parallel", "branches": [
+            {"agent_id": await _id(p, "r"), "task_template": "tone of {{step_1.result}}"},
+            {"agent_id": await _id(p, "r"), "task_template": "clarity of {{step_1.result}}"}]},
+        {"step_number": 3, "step_type": "agent", "agent_id": (await _id(p, "w")), "task_template": "final {{step_2.result}}"},
+    ]
+    run = await p.run(steps, task="x")
+
+    assert (run.status, run.result, run.credits_used) == ("success", "Load-test answer: done.", 0)
+    assert run.pipeline["credits"] == 4
+    assert await p.credits() == 996
+    async with p.factory() as db:
+        # What analytics sums over runs equals what was charged.
+        assert (await db.execute(
+            select(func.sum(Run.credits_used)).where(Run.user_id == p.user.id))).scalar_one() == 4
+        assert (await db.execute(
+            select(CreditTransaction.type, func.count()).where(CreditTransaction.user_id == p.user.id)
+            .group_by(CreditTransaction.type))).all() == [("deduction", 4)]
+
+
+async def _id(p: Harness, name: str) -> str:
+    from app.models.agent import Agent
+    async with p.factory() as db:
+        return (await db.execute(
+            select(Agent.id).where(Agent.user_id == p.user.id, Agent.name == name))).scalar_one()
+
+
+# ── Failures, conditions, parallel steps ─────────────────────
+
+
+async def test_failed_step_fails_the_run(p):
+    await p.agent("a", failed("model refused"))
+    await p.agent("b")
+    run = await p.run([p.step(1, "a"), p.step(2, "b")])
+    assert (run.status, run.error_message, run.result) == ("error", "Step 1 failed: model refused", None)
+    assert p.called("b") == []
+    assert p.events[run.id][-1] == ("done", {"status": "error", "result": "Step 1 failed: model refused"})
+
+
+async def test_failed_step_with_skip_continues(p):
+    await p.agent("a", failed())
+    await p.agent("b")
+    run = await p.run([p.step(1, "a", on_error="skip"), p.step(2, "b", "got [{{step_1.result}}]")])
+    assert (run.status, run.result) == ("success", "b:got []")
+
+
+async def test_condition_jumps_and_loops(p):
+    await p.agent("a", lambda task, n: ok("retry" if n < 2 else "good"))
+    await p.agent("b")
+    run = await p.run([
+        p.step(1, "a"),
+        _condition(2, "{{step_1.result}}", "contains", "retry", then_step=1, else_step=3),
+        p.step(3, "b", "{{step_1.result}}"),
+    ])
+    assert len(p.called("a")) == 3 and p.called("b") == ["good"]
+    assert (run.status, run.pipeline["credits"]) == ("success", 4)
+
+
+async def test_endless_loop_is_cut_at_fifty_step_executions(p):
+    await p.agent("a")
+    await p.agent("b")
+    run = await p.run([
+        p.step(1, "a"),
+        _condition(2, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=3),
+        p.step(3, "b"),
+    ])
+    assert run.status == "error" and "maximum of 50 step executions" in run.error_message
+    assert len(p.called("a")) == 25 and run.pipeline["credits"] == 25
+
+
+async def test_parallel_branches_are_joined(p):
+    await p.agent("a", lambda task, n: ok("A", credits=2))
+    await p.agent("b", lambda task, n: ok("B", credits=3))
+    await p.agent("c")
+    run = await p.run([
+        {"step_number": 1, "step_type": "parallel", "branches": [p.branch("a"), p.branch("b")]},
+        p.step(2, "c", "{{step_1.result}}"),
+    ])
+    assert p.called("c") == ["[Branch 1] A\n\n[Branch 2] B"]
+    assert (run.status, run.pipeline["credits"]) == ("success", 6)
+    assert [c.pipeline_step for c in await p.children(run.id)] == [1, 1, 2]
+
+
+async def test_failed_branch_stops_the_run(p):
+    await p.agent("a")
+    await p.agent("b", failed("no quota"))
+    run = await p.run([
+        {"step_number": 1, "step_type": "parallel", "branches": [p.branch("a"), p.branch("b")]},
+        p.step(2, "a"),
+    ])
+    assert (run.status, run.error_message) == ("error", "Step 1 (parallel) had a failed branch")
+    assert run.pipeline["credits"] == 1
+
+
+async def test_run_past_its_time_budget_times_out_between_steps(p, monkeypatch):
+    from app.workers import tasks
+    clock = {"ms": 0}
+    monkeypatch.setattr(tasks, "_now_ms", lambda: clock["ms"])
+
+    def slow(task: str, n: int) -> dict:
+        clock["ms"] += 36 * 60 * 1000
+        return ok("late")
+
+    await p.agent("a", slow)
+    await p.agent("b")
+    run = await p.run([p.step(1, "a"), p.step(2, "b")])
+    assert (run.status, run.error_message) == ("timeout", "Workflow exceeded its time budget")
+    assert p.called("b") == []
+
+
+async def test_bug_inside_a_step_fails_the_run(p):
+    await p.agent("a", RuntimeError("worker bug"))
+    run_id = await p.start([p.step(1, "a")])
+    with pytest.raises(RuntimeError):
+        await p.execute(run_id)
+    run = await p.get(run_id)
+    assert run.status == "error" and "stopped unexpectedly" in run.error_message
+    assert p.event_names(run_id)[-1] == "done" and p.redis.held == set()
+
+
+async def test_step_cannot_run_an_agent_that_has_steps(p):
+    await p.agent("a")
+    inner = await p.pipeline_agent([p.step(1, "a")], name="Inner")
+    nested = [{"step_number": 1, "step_type": "agent", "agent_id": inner, "task_template": "{{input}}"}]
+    run = await p.run(nested)
+    assert run.status == "error" and "isn't available" in run.error_message and p.calls == []
+
+
+async def test_step_run_of_an_agent_that_gained_steps_is_refused(p):
+    """The agent of a step got steps of its own after the run began."""
+    from app.models.agent import Agent
+    await p.agent("a")
+    await p.agent("b")
+    run_id = await p.start([p.step(1, "a"), _approval(2), p.step(3, "b")])
+    await p.execute(run_id)
+    [approval] = await p.approvals(run_id)
+    async with p.factory() as db:
+        (await db.execute(select(Agent).where(Agent.id == p.agents["b"]))).scalar_one().pipeline = [p.step(1, "a")]
+        await db.commit()
+    del p.agents["b"]  # no longer scripted: its run goes the real way
+    await p.decide(approval.id, "approved")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert run.status == "error" and "PIPELINE_NESTED" in run.error_message
+
+
+async def test_finished_run_is_not_run_again(p):
+    await p.agent("a")
+    run = await p.run([p.step(1, "a")])
+    p.events.clear()
+    await p.execute(run.id)
+    assert len(p.calls) == 1 and p.event_names(run.id) == ["done"]
+
+
+# ── A worker that dies, a connection that drops ──────────────
+
+
+async def _killed_during_step_two(p: Harness) -> str:
+    in_step_two = asyncio.Event()
+
+    async def hang() -> dict:
+        in_step_two.set()
+        await asyncio.sleep(60)
+        return ok("never")
+
+    await p.agent("a", lambda task, n: ok("alpha"))
+    await p.agent("b", lambda task, n: hang() if n == 0 else ok("beta"))
+    run_id = await p.start([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
+    execution = asyncio.create_task(p.execute(run_id))
+    await asyncio.wait_for(in_step_two.wait(), timeout=10)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+    return run_id
+
+
+async def test_redelivered_run_continues_without_repeating_finished_steps(p):
+    run_id = await _killed_during_step_two(p)
+    assert (await p.get(run_id)).status == "running" and p.redis.held == set()
+
+    await p.execute(run_id)  # the task again: a redelivery, or the sweep
+    run = await p.get(run_id)
+    assert (run.status, run.result) == ("success", "beta")
+    assert len(p.called("a")) == 1 and p.called("b")[-1] == "alpha"
+    assert run.pipeline["credits"] == 2
+
+
+async def test_step_that_finished_before_the_connection_dropped_is_reused(p):
+    def finish_then_lose_connection(task: str, n: int) -> Any:
+        async def go() -> dict:
+            from app.models.run import Run
+            async with p.factory() as db:
+                run = (await db.execute(select(Run).where(Run.id == p.calls[-1]["run_id"]))).scalar_one()
+                run.status, run.result, run.credits_used, run.total_cost = "success", "beta", 3, 0.03
+                await db.commit()
+            raise ConnectionError("connection lost")
+        return go()
+
+    await p.agent("a", lambda task, n: ok("alpha"))
+    await p.agent("b", finish_then_lose_connection)
+    run_id = await p.start([p.step(1, "a"), p.step(2, "b")])
+    with pytest.raises(ConnectionError):
+        await p.execute(run_id)
+    assert (await p.get(run_id)).status == "running"
+
+    await p.execute(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.result, run.pipeline["credits"]) == ("success", "beta", 4)
+    assert len(p.called("b")) == 1 and len(await p.children(run_id)) == 2
+
+
+async def test_child_left_unfinished_by_a_dead_worker_is_refunded_and_retried(p):
+    from app.models.credit_transaction import CreditTransaction
+    from app.models.run import Run
+    from app.models.user import User
+    started = asyncio.Event()
+
+    def reserve_then_hang(task: str, n: int) -> Any:
+        async def go() -> dict:
+            async with p.factory() as db:
+                run = (await db.execute(select(Run).where(Run.id == p.calls[-1]["run_id"]))).scalar_one()
+                user = (await db.execute(select(User).where(User.id == p.user.id))).scalar_one()
+                user.credits -= 5
+                run.status = "running"
+                db.add(CreditTransaction(user_id=user.id, type="reservation", amount=-5, balance_after=user.credits,
+                                         description="Agent run", run_id=run.id, reference_id=run.id))
+                await db.commit()
+            started.set()
+            await asyncio.sleep(60)
+            return ok("never")
+        return go() if n == 0 else ok("alpha")
+
+    await p.agent("a", reserve_then_hang)
+    run_id = await p.start([p.step(1, "a")])
+    execution = asyncio.create_task(p.execute(run_id))
+    await asyncio.wait_for(started.wait(), timeout=10)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+
+    await p.execute(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.result) == ("success", "alpha")
+    orphan, retry = sorted(await p.children(run_id), key=lambda r: r.status, reverse=True)
+    assert orphan.status == "timeout" and "orphaned" in orphan.error_message and retry.status == "success"
+    assert await p.credits() == 1000
+
+
+async def test_second_executor_for_the_same_run_leaves_at_once(p):
+    from app.workers import pipeline_runner
+    await p.agent("a")
+    run_id = await p.start([p.step(1, "a")])
+    p.redis.held.add(pipeline_runner.lease_key(run_id))
+    await p.execute(run_id)
+    assert p.calls == [] and (await p.get(run_id)).status == "pending"
+
+
+async def test_stale_runs_are_re_enqueued_then_given_up(p, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models.run import Run
+    from app.workers import pipeline_runner, tasks
+    run_id = await _killed_during_step_two(p)
+    lost = await p.start([p.step(1, "a")])  # its task failed before it began
+    enqueued: list[str] = []
+    monkeypatch.setattr(tasks.run_agent_task, "delay", enqueued.append)
+
+    p.redis.held.add(pipeline_runner.lease_key(run_id))  # still being executed
+    await pipeline_runner.resume_stale(p.redis)
+    assert enqueued == []  # one has an executor, the other was only just queued
+
+    p.redis.held.clear()
+    async with p.factory() as db:
+        row = (await db.execute(select(Run).where(Run.id == lost))).scalar_one()
+        row.created_at = datetime.now(timezone.utc) - timedelta(seconds=pipeline_runner.PENDING_STALE_SECONDS + 60)
+        await db.commit()
+    await pipeline_runner.resume_stale(p.redis)
+    await pipeline_runner.resume_stale(p.redis)  # their tasks may still be queued: not again yet
+    assert sorted(enqueued) == sorted([run_id, lost])
+
+    for _ in range(pipeline_runner.MAX_RESUMES):
+        p.redis.keys.clear()
+        await pipeline_runner.resume_stale(p.redis)
+    run = await p.get(run_id)
+    assert run.status == "error" and "could not be continued" in run.error_message
+    assert enqueued.count(run_id) == pipeline_runner.MAX_RESUMES
+    # A step's own run is never the sweep's business.
+    assert all(c.id not in enqueued for c in await p.children(run_id))
+
+
+# ── Approval steps ───────────────────────────────────────────
+
+
+async def test_approval_step_pauses_the_run_and_a_decision_resumes_it(p):
+    await p.agent("a", lambda task, n: ok("draft", credits=2))
+    await p.agent("b")
+    run_id = await p.start([p.step(1, "a"), _approval(2, timeout_seconds=600),
+                            p.step(3, "b", "{{step_1.result}} was {{step_2.result}}")])
+    await p.execute(run_id)
+
+    run = await p.get(run_id)
+    assert (run.status, run.pipeline["current_step"], run.pipeline["credits"]) == ("waiting_approval", 2, 2)
+    assert p.redis.held == set() and p.called("b") == []
+    [approval] = await p.approvals(run_id)
+    assert (approval.status, approval.step, approval.tool_name, approval.timeout_seconds) == (
+        "pending", 2, "pipeline_approval", 600)
+    assert approval.agent_id == run.agent_id and approval.tool_input["message"] == "Send draft?"
+    assert run.resume_state == {"pipeline": True, "pending": {"approval_id": approval.id}}
+    # The same events a tool approval sends, so the same UI can ask.
+    assert p.event_names(run_id)[-2:] == ["status_change", "approval_needed"]
+    assert p.events[run_id][-1][1]["approval_id"] == approval.id
+    assert p.events[run_id][-1][1]["tool"] == "pipeline_approval"
+
+    # The task that paused the run, delivered again, changes nothing.
+    await p.execute(run_id)
+    assert (await p.get(run_id)).status == "waiting_approval" and len(await p.approvals(run_id)) == 1
+
+    await p.decide(approval.id, "approved")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.result, run.pipeline["credits"]) == ("success", "b:draft was approved", 3)
+    assert len(p.called("a")) == 1 and run.resume_state is None
+
+
+async def test_resume_before_any_decision_does_nothing(p):
+    await p.agent("a")
+    run_id = await p.start([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    await p.execute(run_id)
+    await p.resume(run_id)
+    assert (await p.get(run_id)).status == "waiting_approval" and len(p.calls) == 1
+
+
+async def test_rejection_stops_the_run_or_sends_it_back(p):
+    await p.agent("a", lambda task, n: ok(f"draft {n + 1}"))
+    await p.agent("b")
+    stop = await p.start([p.step(1, "a"), _approval(2), p.step(3, "b")])
+    await p.execute(stop)
+    [approval] = await p.approvals(stop)
+    await p.decide(approval.id, "rejected")
+    await p.resume(stop)
+    run = await p.get(stop)
+    assert (run.status, run.error_message) == ("error", "Step 2 was not approved (rejected)")
+
+    back = await p.start([p.step(1, "a"), _approval(2, on_reject_step=1), p.step(3, "b", "{{step_1.result}}")])
+    await p.execute(back)
+    [first] = await p.approvals(back)
+    await p.decide(first.id, "rejected")
+    await p.resume(back)
+    assert (await p.get(back)).status == "waiting_approval"
+    first, second = await p.approvals(back)
+    assert second.id != first.id and second.tool_input["message"] == "Send draft 3?"
+    await p.decide(second.id, "approved")
+    await p.resume(back)
+    run = await p.get(back)
+    assert (run.status, run.result) == ("success", "b:draft 3")
+
+
+async def test_unanswered_approval_ends_the_run(p):
+    await p.agent("a")
+    run_id = await p.start([p.step(1, "a"), _approval(2, on_reject_step=1), p.step(3, "a")])
+    await p.execute(run_id)
+    [approval] = await p.approvals(run_id)
+    await p.decide(approval.id, "expired")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.error_message) == ("error", "Step 2 was not approved (expired)")
+    assert len(p.called("a")) == 1
+
+
+async def test_approval_step_fails_the_run_where_nobody_can_be_asked(p):
+    """Called inline (another agent delegating to it): the run can't pause."""
+    await p.agent("a")
+    run_id = await p.start([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    await p.execute(run_id, allow_suspend=False)
+    run = await p.get(run_id)
+    assert run.status == "error" and "waits for a person's approval" in run.error_message
+    assert await p.approvals(run_id) == [] and len(p.calls) == 1
+
+
+async def test_paused_run_keeps_its_steps_when_the_agent_is_edited(p):
+    from app.models.agent import Agent
+    await p.agent("a", lambda task, n: ok("draft"))
+    await p.agent("b")
+    await p.agent("c")
+    run_id = await p.start([p.step(1, "a"), _approval(2), p.step(3, "b")])
+    await p.execute(run_id)
+    [approval] = await p.approvals(run_id)
+    async with p.factory() as db:
+        agent = (await db.execute(select(Agent).where(Agent.id == (await p.get(run_id)).agent_id))).scalar_one()
+        agent.pipeline = [p.step(1, "c")]
+        await db.commit()
+    await p.decide(approval.id, "approved")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.result) == ("success", "b:in") and p.called("c") == []
+
+
+# ── A chat turn ──────────────────────────────────────────────
+
+
+async def _chat_turn(p: Harness, run_id: str) -> tuple[str, str]:
+    from app.models.chat import ChatMessage, ChatSession
+    async with p.factory() as db:
+        session = ChatSession(user_id=p.user.id, agent_id=(await p.get(run_id)).agent_id, title="t")
+        db.add(session)
+        await db.flush()
+        message = ChatMessage(session_id=session.id, sequence=2, role="assistant", content="", run_id=run_id)
+        db.add(message)
+        await db.commit()
+        return session.id, message.id
+
+
+async def test_chat_turn_gets_the_result_and_the_cost_of_the_steps(p):
+    from app.models.chat import ChatMessage, ChatSession
+    await p.agent("a", lambda task, n: ok("alpha", cost=0.02))
+    await p.agent("b", lambda task, n: ok("beta", cost=0.03))
+    run_id = await p.start([p.step(1, "a"), p.step(2, "b")])
+    session_id, message_id = await _chat_turn(p, run_id)
+    await p.execute(run_id, chat_message_id=message_id)
+
+    async with p.factory() as db:
+        message = (await db.execute(select(ChatMessage).where(ChatMessage.id == message_id))).scalar_one()
+        session = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one()
+    assert (message.content, message.error) == ("beta", None)
+    assert float(message.cost) == pytest.approx(0.05)
+    assert (session.message_count, float(session.total_cost)) == (1, pytest.approx(0.05))
+
+
+async def test_chat_turn_is_filled_once_when_the_run_ends_in_another_task(p):
+    """The worker dies mid-pipeline; the task that continues the run was not
+    started by the chat, and still completes the chat turn — once."""
+    from app.models.chat import ChatMessage, ChatSession
+    in_step_two = asyncio.Event()
+
+    async def hang() -> dict:
+        in_step_two.set()
+        await asyncio.sleep(60)
+        return ok("never")
+
+    await p.agent("a", lambda task, n: ok("alpha"))
+    await p.agent("b", lambda task, n: hang() if n == 0 else ok("beta"))
+    run_id = await p.start([p.step(1, "a"), p.step(2, "b")])
+    session_id, message_id = await _chat_turn(p, run_id)
+    execution = asyncio.create_task(p.execute(run_id, chat_message_id=message_id))
+    await asyncio.wait_for(in_step_two.wait(), timeout=10)
+    execution.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await execution
+
+    await p.execute(run_id)  # the sweep's task: no chat message given
+    await p.execute(run_id)  # and once more
+    async with p.factory() as db:
+        message = (await db.execute(select(ChatMessage).where(ChatMessage.id == message_id))).scalar_one()
+        session = (await db.execute(select(ChatSession).where(ChatSession.id == session_id))).scalar_one()
+    assert message.content == "beta" and session.message_count == 1
+
+
+async def test_checkpoints_of_a_run_in_progress_are_kept(p, monkeypatch):
+    from app.core import checkpointer
+    from app.workers import workflow_runner
+    await p.agent("a")
+    paused = await p.start([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    await p.execute(paused)
+    done = (await p.run([p.step(1, "a")])).id
+
+    monkeypatch.setattr(workflow_runner, "CHECKPOINT_RETENTION_DAYS", 0)
+    await workflow_runner.prune_checkpoints()
+    assert paused not in await checkpointer.finished_threads(0)
+    [approval] = await p.approvals(paused)
+    await p.decide(approval.id, "approved")
+    await p.resume(paused)
+    assert (await p.get(paused)).status == "success" and (await p.get(done)).status == "success"
+
+
+# ── Safety of what a run can reach and reveal ────────────────
+
+
+async def test_step_cannot_run_an_agent_of_someone_else(p):
+    """Steps can arrive without going through the API's checks (a run starts
+    from a schedule, a webhook, a widget): the run itself refuses."""
+    from app.models.agent import Agent
+    from app.models.user import User
+    await p.agent("a")
+    async with p.factory() as db:
+        other = User(email=f"{uuid.uuid4().hex[:10]}@pipe.test", name="o", tier="pro", credits=10,
+                     is_active=True, is_verified=True)
+        db.add(other)
+        await db.flush()
+        theirs = Agent(user_id=other.id, name="theirs", system_prompt="secret prompt")
+        db.add(theirs)
+        await db.commit()
+    try:
+        run = await p.run([p.step(1, "a"),
+                           {"step_number": 2, "step_type": "agent", "agent_id": theirs.id, "task_template": "x"}])
+        assert run.status == "error" and "isn't available" in run.error_message
+        assert p.calls == [] and await p.children(run.id) == []
+    finally:
+        async with p.factory() as db:
+            await db.execute(delete(User).where(User.id == other.id))
+            await db.commit()
+
+
+async def test_step_cannot_run_a_deleted_agent(p):
+    from app.models.agent import Agent
+    await p.agent("a")
+    gone = await p.agent("gone")
+    async with p.factory() as db:
+        (await db.execute(select(Agent).where(Agent.id == gone))).scalar_one().is_active = False
+        await db.commit()
+    run = await p.run([p.step(1, "a"), p.step(2, "gone")])
+    assert run.status == "error" and p.calls == []
+
+
+async def test_step_events_never_carry_the_steps_prompts_or_results(p):
+    """The run's channel also feeds public streams (an embedded widget)."""
+    await p.agent("a", lambda task, n: ok("INTERNAL RESULT"))
+    await p.agent("b")
+    run = await p.run([p.step(1, "a", "INTERNAL PROMPT {{input}}"),
+                       {"step_number": 2, "step_type": "parallel", "branches": [p.branch("a"), p.branch("b")]}])
+    progress = [d for e, d in p.events[run.id] if e == "pipeline_progress"]
+    assert progress and all(set(d) <= {"event", "step", "status", "parallel", "branches"} for d in progress)
+    assert "INTERNAL" not in str(progress)
+
+
+async def test_paused_run_survives_the_agent_losing_its_steps(p):
+    from app.models.agent import Agent
+    await p.agent("a", lambda task, n: ok("draft"))
+    await p.agent("b")
+    run_id = await p.start([p.step(1, "a"), _approval(2), p.step(3, "b")])
+    await p.execute(run_id)
+    [approval] = await p.approvals(run_id)
+    async with p.factory() as db:
+        (await db.execute(select(Agent).where(Agent.id == (await p.get(run_id)).agent_id))).scalar_one().pipeline = None
+        await db.commit()
+    await p.decide(approval.id, "approved")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert (run.status, run.result) == ("success", "b:in")
+
+
+async def test_sweep_leaves_a_run_another_run_is_waiting_on(p, monkeypatch):
+    from app.models.run import Run
+    from app.workers import pipeline_runner, tasks
+    run_id = await _killed_during_step_two(p)
+    async with p.factory() as db:
+        caller = Run(agent_id=p.agents["a"], user_id=p.user.id, task="coordinator")
+        db.add(caller)
+        await db.flush()
+        (await db.execute(select(Run).where(Run.id == run_id))).scalar_one().parent_run_id = caller.id
+        await db.commit()
+    enqueued: list[str] = []
+    monkeypatch.setattr(tasks.run_agent_task, "delay", enqueued.append)
+    await pipeline_runner.resume_stale(p.redis)
+    assert enqueued == []

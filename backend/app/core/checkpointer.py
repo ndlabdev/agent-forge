@@ -78,8 +78,9 @@ async def get_saver() -> AsyncPostgresSaver:
 
 
 async def finished_threads(older_than_days: int, limit: int = 500) -> list[str]:
-    """Checkpoint threads no longer needed: their workflow run ended more than
-    *older_than_days* ago, or no longer exists."""
+    """Checkpoint threads no longer needed: the run they belong to (a run of a
+    multi-step agent, or a workflow run) ended more than *older_than_days*
+    ago, or no longer exists."""
     await get_saver()
     assert _pool is not None
     async with _pool.connection() as conn:
@@ -87,11 +88,14 @@ async def finished_threads(older_than_days: int, limit: int = 500) -> list[str]:
             """
             SELECT t.thread_id FROM (SELECT DISTINCT thread_id FROM checkpoints) t
             LEFT JOIN workflow_runs w ON w.id = t.thread_id
-            WHERE w.id IS NULL
+            LEFT JOIN runs r ON r.id = t.thread_id
+            WHERE (w.id IS NULL AND r.id IS NULL)
                OR (w.status IN ('success', 'error', 'timeout')
                    AND w.completed_at < now() - make_interval(days => %s))
+               OR (r.status IN ('success', 'error', 'timeout')
+                   AND r.completed_at < now() - make_interval(days => %s))
             LIMIT %s
             """,
-            (older_than_days, limit),
+            (older_than_days, older_than_days, limit),
         )).fetchall()
     return [row["thread_id"] for row in rows]

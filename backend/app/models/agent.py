@@ -20,6 +20,7 @@ class Agent(Base):
             postgresql_where="is_public = true AND is_active = true",
         ),
         Index("idx_agents_model_preference", "model_preference"),
+        Index("idx_agents_pipeline", "id", postgresql_where="pipeline IS NOT NULL"),
         Index(
             "ix_agents_prompt_template", "prompt_template_id",
             postgresql_where="prompt_template_id IS NOT NULL",
@@ -50,6 +51,9 @@ class Agent(Base):
     output_schema: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Safety checks: {"pii": {...}, "injection": {...}, "blocked_terms": {...}} (core/guardrails.py).
     guardrails: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # A multi-step agent: its steps, run in order instead of the model loop
+    # (workers/pipeline_runner.py). Each agent step names a single-step agent.
+    pipeline: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     max_steps: Mapped[int] = mapped_column(Integer, default=10)
     max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
