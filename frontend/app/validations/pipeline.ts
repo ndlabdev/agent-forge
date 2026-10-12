@@ -66,14 +66,15 @@ const approvalStepSchema = v.object({
   })
 })
 
-export const workflowStepSchema = v.variant('step_type', [
+export const pipelineStepSchema = v.variant('step_type', [
   agentStepSchema,
   conditionStepSchema,
   parallelStepSchema,
   approvalStepSchema
 ])
 
-export const workflowSchema = v.object({
+/** An agent with steps: its name, description and steps. */
+export const agentStepsSchema = v.object({
   name: v.pipe(
     v.string(),
     v.nonEmpty('Name is required'),
@@ -84,14 +85,14 @@ export const workflowSchema = v.object({
     v.maxLength(5000, 'Description must be at most 5000 characters')
   ),
   steps: v.pipe(
-    v.array(workflowStepSchema),
+    v.array(pipelineStepSchema),
     v.minLength(1, 'At least one step is required'),
     v.maxLength(20, 'Maximum 20 steps allowed')
   )
 })
 
-export type WorkflowForm = v.InferOutput<typeof workflowSchema>
-export type WorkflowStepForm = v.InferOutput<typeof workflowStepSchema>
+export type AgentStepsData = v.InferOutput<typeof agentStepsSchema>
+export type PipelineStepForm = v.InferOutput<typeof pipelineStepSchema>
 export type AgentStepForm = v.InferOutput<typeof agentStepSchema>
 export type ConditionStepForm = v.InferOutput<typeof conditionStepSchema>
 export type ParallelStepForm = v.InferOutput<typeof parallelStepSchema>

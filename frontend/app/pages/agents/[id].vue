@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
-import type { WorkflowForm } from '~/validations/workflow'
+import type { AgentStepsData } from '~/validations/pipeline'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -86,7 +86,7 @@ const navItems = computed(() => allNavItems.filter((item) => {
   return (TIER_ORDER[userTier.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
 }))
 
-async function onSaveSteps(data: WorkflowForm) {
+async function onSaveSteps(data: AgentStepsData) {
   try {
     await updateAgent.mutateAsync({
       name: data.name,
@@ -268,7 +268,7 @@ const agentStats = computed(() =>
                   />
                 </KeepAlive>
 
-                <WorkflowForm
+                <AgentStepsForm
                   v-if="activeTab === 'steps' && agent.pipeline"
                   :key="agent.updated_at"
                   :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline }"

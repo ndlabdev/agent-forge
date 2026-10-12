@@ -2,7 +2,7 @@
 
 An agent with `pipeline` set has steps instead of a model loop. A run of it
 (`Run.mode == "pipeline"`) goes through those steps as a checkpointed graph
-(core/workflow_graph.py), saved in Postgres under the run's id. Each agent step
+(core/pipeline_graph.py), saved in Postgres under the run's id. Each agent step
 makes a child run — an ordinary run of a single-step agent, `parent_run_id`
 this run — which pays for itself; this run costs nothing of its own and keeps
 the total in `Run.pipeline`.
@@ -41,8 +41,8 @@ from langgraph.types import Command
 from redis.exceptions import LockError
 from sqlalchemy import func, or_, select, update
 
-from app.core import checkpointer, workflow_graph
-from app.core.workflow_graph import ChildResult, ChildSpec
+from app.core import checkpointer, pipeline_graph
+from app.core.pipeline_graph import ChildResult, ChildSpec
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.notification import Notification
@@ -63,6 +63,8 @@ RESUME_SPACING_SECONDS = 600
 MAX_RESUMES = 5
 # A PENDING run this old with no executor lost its task: the sweep enqueues it again.
 PENDING_STALE_SECONDS = 300
+# How long the saved step state of a finished run is kept (to look at what happened).
+CHECKPOINT_RETENTION_DAYS = 7
 # A lost database / Redis connection, not a fault of the pipeline: the run
 # stays RUNNING and continues from its last checkpoint — on the task's retry
 # or when the sweep enqueues it again.
@@ -266,7 +268,7 @@ async def _advance(
                 status=RunStatus.RUNNING, mode=MODE, pipeline=run.pipeline,
                 started_at=func.coalesce(Run.started_at, now),
                 # For the stuck-run reaper: this run lives as long as its steps may take.
-                timeout_at=now + timedelta(milliseconds=workflow_graph.WALL_BUDGET_MS),
+                timeout_at=now + timedelta(milliseconds=pipeline_graph.WALL_BUDGET_MS),
             )
         )
         await db.commit()
@@ -283,7 +285,7 @@ async def _advance(
             await db.execute(update(Run).where(Run.id == run.id).values(pipeline=run.pipeline))
             await db.commit()
 
-    deps = workflow_graph.Deps(
+    deps = pipeline_graph.Deps(
         run_child=lambda spec: _run_child(run, redis_conn, spec),
         emit=progress,
         set_current_step=set_current_step,
@@ -291,10 +293,10 @@ async def _advance(
         evaluate=tasks._evaluate_condition,
         now_ms=lambda: tasks._now_ms(),
     )
-    graph = workflow_graph.build(steps, deps).compile(checkpointer=await checkpointer.get_saver())
+    graph = pipeline_graph.build(steps, deps).compile(checkpointer=await checkpointer.get_saver())
     # Every step is one graph step; the graph's own limit only backs up
     # MAX_EXECUTIONS (it restarts with each resume, the state's count doesn't).
-    config = {"configurable": {"thread_id": run.id}, "recursion_limit": workflow_graph.MAX_EXECUTIONS + 10}
+    config = {"configurable": {"thread_id": run.id}, "recursion_limit": pipeline_graph.MAX_EXECUTIONS + 10}
 
     snapshot = await graph.aget_state(config)
     if snapshot.interrupts:
@@ -314,7 +316,7 @@ async def _advance(
         await _finalize(run, agent, user, redis_conn, emit, chat_message_id, snapshot.values)
         return
     else:
-        graph_input = workflow_graph.initial_state(steps, run.task)
+        graph_input = pipeline_graph.initial_state(steps, run.task)
 
     state = await graph.ainvoke(graph_input, config, durability="sync")
     interrupts = state.get("__interrupt__")
@@ -523,3 +525,12 @@ async def _give_up(run_id: str, redis_conn: aioredis.Redis) -> None:
     await _end(run, agent, user, redis_conn, tasks._make_emit(redis_conn, run_id), None,
                status=RunStatus.ERROR, error="The run could not be continued after its worker stopped",
                state={"credits": (run.pipeline or {}).get("credits", 0), "cost": (run.pipeline or {}).get("cost", 0.0)})
+
+
+async def prune_checkpoints() -> int:
+    """Delete the saved step state of runs that ended a while ago."""
+    saver = await checkpointer.get_saver()
+    thread_ids = await checkpointer.finished_threads(CHECKPOINT_RETENTION_DAYS)
+    for thread_id in thread_ids:
+        await saver.adelete_thread(thread_id)
+    return len(thread_ids)

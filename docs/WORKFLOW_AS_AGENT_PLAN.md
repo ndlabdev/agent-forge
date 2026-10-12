@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **ĐANG LÀM** — P0–P3 xong (2026-10-12). Tiếp theo: P4 (bỏ workflow cũ).
+> Trạng thái: **P0–P4 XONG** (2026-10-12) — không còn workflow; chỉ còn agent. Còn lại: P5 (tùy chọn, chờ quyết định) và các tính năng ở mục 6.
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -98,7 +98,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 | P1 ✅ | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper; bộ test mới | xong | 28 ca test xanh; kill worker thật và duyệt trong chat chạy đúng trên stack dev |
 | P2 ✅ | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps; trang run; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | xong | E2E trong trình duyệt trên tài khoản chính đạt |
 | P3 ✅ | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn tính năng không áp dụng | xong | Lịch, webhook, widget, batch chạy thật trên stack dev; mỗi tính năng bị chặn có test |
-| P4 | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | 2–3 ngày | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
+| P4 ✅ | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | xong | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
 | P5 (tùy chọn) | **Đơn giản hóa trang agent và thanh bên** (quyết định 5) | 3–5 ngày | — |
 
 Tổng P0–P4: **3,5–4,5 tuần**.
@@ -210,6 +210,42 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 **Rà soát trước khi commit — đã sửa:** sự kiện `approval_needed` mang nguyên câu hỏi (có trích kết quả bước trước) lên kênh của run, mà kênh đó cấp cho cả widget công khai → sự kiện không còn mang nội dung, người duyệt đọc từ yêu cầu duyệt; hai truy vấn "agent này là bước của ai" giới hạn theo chủ sở hữu.
 
 **Kiểm chứng:** `test_pipeline_api_pg.py` 23 ca; toàn bộ 939 test xanh có Postgres, 818 không có; lint và typecheck 0 lỗi.
+
+### Kết quả P4 (2026-10-12)
+
+**Trước khi xóa:** backup toàn bộ DB dev (`~/agentforge-backups/2026-10-12-before-workflow-removal-final.dump`, đã thử restore), và chạy thử migration trên một bản copy của DB dev trước khi chạy thật.
+
+**Chuyển dữ liệu** — migration `w7n8o9w0f1l2` (không có downgrade: muốn quay lại thì restore backup):
+
+| | Trước | Sau |
+|---|---|---|
+| Agent / trong đó có bước | 130 / 4 | 140 / 14 |
+| Run / trong đó là run nhiều bước | 4523 / 12 | 4581 / 70 |
+| Run có run cha | 32 | 187 |
+| Yêu cầu duyệt / trong đó của bước duyệt | 30 / 7 | 30 / 11 |
+| Tổng credit và tổng chi phí của mọi run | 25 784 · $63.41 | không đổi |
+
+- 10 workflow → 10 agent nhiều bước (cùng chủ, tên, mô tả, các bước). 58 workflow run → 58 run **giữ nguyên id**, kèm kết quả, thời gian, tổng credit và chi phí. 155 run của các bước → run con của run đó. 4 yêu cầu duyệt → yêu cầu của run đó.
+- Run nhiều bước tự nó không tốn credit (các bước đã tính), nên tổng credit không đổi.
+- Migration dừng lại nếu có workflow run nào không chuyển được, trước khi xóa bảng.
+- Migration `w8s9t0e1p2t3`: các bước lưu từ thời chưa có loại bước không có `step_type` (8 agent, 51 run) → thêm `"step_type": "agent"`, để mọi nơi đọc một dạng.
+
+**Đã xóa:** bảng `workflows`, `workflow_runs`; cột `runs.workflow_run_id`, `runs.workflow_step`, `approval_requests.workflow_run_id`; API `/workflows`, `/workflow-runs`, `/admin/workflows`, `/admin/workflow-runs`; executor cũ và các task `run_workflow`, `resume_stale_workflow_runs`, `export_workflow_trace` trong `tasks.py` (4542 → 4079 dòng); cài đặt `WORKFLOW_ENGINE`; scope API key `workflows:*`, sự kiện webhook `workflow_run.*`, quyền `workflows.manage` (không còn gì dùng; DB dev không có key nào mang các scope này); trang `/workflows/**`, hai trang admin, 9 component, mục Workflows trên hai thanh bên. Tổng: −6 350 dòng.
+
+**Giữ và đổi chỗ:** trình soạn bước → `components/agent/StepsForm.vue`; khối các bước của run → `components/run/PipelineSteps.vue`; kiểu và validation → `types/pipeline.ts`, `validations/pipeline.ts`; `core/workflow_graph.py` → `core/pipeline_graph.py`; `WORKFLOW_CHECKPOINT_*` → `STEP_CHECKPOINT_*`. Biểu tượng của sự kiện `workflow.*` trong Activity được giữ để 2 dòng lịch sử cũ vẫn đọc được.
+
+**Sửa thêm khi kiểm tra trên trình duyệt**
+
+- Run chuyển từ workflow cũ: 128/155 run con không ghi bước nào tạo ra chúng → API bỏ sót chúng, và trang run báo mọi bước "Not run". Giờ API trả mọi run con trực tiếp; trang run đánh giá bước theo vị trí run dừng lại và liệt kê các run đó bên dưới các bước.
+- 🐞 **Lỗi có từ trước:** API tính `is_tree_node` nhưng schema trả về bỏ mất trường này → khối cây run (delegation) không bao giờ hiện. Đã sửa; nhờ đó trang run của một bước có đường quay về run cha. Run nhiều bước không hiện cây (các bước đã liệt kê run của chúng).
+- `scripts/seed_fake_data.py` tạo agent nhiều bước và run của chúng thay cho workflow (đã chạy thử trên bản copy).
+
+**Cần biết**
+
+- 3 agent chuyển từ workflow tạo ngày 2026-03-04 ("Code Review & Report", "Data Analysis Pipeline", "Research & Summarize Pipeline" — mỗi tên có một bản khác tạo ngày 03-17 chạy bình thường) có bước trỏ tới agent **của tài khoản khác**. Lịch sử của chúng vẫn xem được, nhưng chạy mới bị từ chối: "A step names an agent that isn't available to this agent", 0 credit. Sửa bằng cách chọn lại agent trong tab Steps, hoặc xóa.
+- Trace: run nhiều bước và run của các bước chung một trace như mọi run cha–con; span gốc "workflow …" không còn.
+
+**Kiểm chứng:** 883 test xanh có Postgres, 815 không có (gồm migration chạy trên DB test); lint không có lỗi mới; typecheck 0 lỗi. Trên trình duyệt, tài khoản chính: thanh bên không còn Workflows, `/workflows` là trang 404; agent chuyển đổi nằm trong danh sách và mở được tab Steps; run cũ (có và không có bước ghi lại) đọc được; trang duyệt cũ đọc được; chạy mới "LangStack · Announce (parallel review)" từ chat → `success`, 4 run con, 4 credit; 0 lỗi console.
 
 ### Thứ tự trong P1
 

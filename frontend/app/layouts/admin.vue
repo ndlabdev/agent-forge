@@ -13,8 +13,6 @@ const mainLinks: NavigationMenuItem[] = [
   { label: 'Agents', icon: 'i-lucide-bot', to: '/admin/agents', onSelect: sel },
   { label: 'Runs', icon: 'i-lucide-play-circle', to: '/admin/runs', onSelect: sel },
   { label: 'Chat Sessions', icon: 'i-lucide-message-square-text', to: '/admin/chat-sessions', onSelect: sel },
-  { label: 'Workflows', icon: 'i-lucide-git-branch', to: '/admin/workflows', onSelect: sel },
-  { label: 'Workflow Runs', icon: 'i-lucide-workflow', to: '/admin/workflow-runs', onSelect: sel },
   { label: 'Organizations', icon: 'i-lucide-building-2', to: '/admin/orgs', onSelect: sel },
   { label: 'Knowledge Bases', icon: 'i-lucide-book-open', to: '/admin/knowledge-bases', onSelect: sel },
   { label: 'AI Models', icon: 'i-lucide-brain', to: '/admin/ai-models', onSelect: sel },

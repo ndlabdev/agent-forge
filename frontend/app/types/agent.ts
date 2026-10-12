@@ -9,7 +9,7 @@ export interface AgentOut {
   id: string
   org_id: string | null
   /** A multi-step agent: its steps (each agent step with its agent's name). */
-  pipeline?: import('~/types/workflow').WorkflowStepDef[] | null
+  pipeline?: import('~/types/pipeline').PipelineStepDef[] | null
   name: string
   description: string | null
   system_prompt: string
@@ -42,7 +42,7 @@ export interface AgentFilters {
 
 export interface AgentUpdate {
   /** Replaces the steps of a multi-step agent. */
-  pipeline?: Omit<import('~/types/workflow').WorkflowStepDef, 'agent_name'>[]
+  pipeline?: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
   name?: string
   description?: string | null
   system_prompt?: string
@@ -64,7 +64,7 @@ export interface AgentUpdate {
 export interface MultiStepAgentCreate {
   name: string
   description?: string
-  pipeline: Omit<import('~/types/workflow').WorkflowStepDef, 'agent_name'>[]
+  pipeline: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
 }
 
 export interface AgentCreate {

@@ -47,7 +47,7 @@ docs/
 | [chat.md](features/chat.md) | Multi-turn sessions, message history, image upload, streaming |
 | [tools.md](features/tools.md) | 17 built-in tools, custom HTTP tools, MCP servers, secret resolution |
 | [knowledge-bases.md](features/knowledge-bases.md) | Document ingest (PDF/text/MD), chunking, embeddings, vector search |
-| [workflows.md](features/workflows.md) | Multi-step DAG, conditional branching, step results, streaming |
+| [multi-step-agents.md](features/multi-step-agents.md) | Agents with steps: agent / parallel / condition / approval steps, crash recovery, how their runs are stored |
 | [billing.md](features/billing.md) | Credit ledger, Stripe checkout & subscriptions, tier limits, BYOK |
 | [widget.md](features/widget.md) | Public embed widget, domain allowlist, public chat endpoint |
 | [organizations.md](features/organizations.md) | Multi-tenant orgs, RBAC, invitations, agent assignment |

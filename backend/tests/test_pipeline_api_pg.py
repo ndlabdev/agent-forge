@@ -181,6 +181,13 @@ async def test_run_detail_shows_the_steps_and_the_runs_they_made(api):
         db.add(Run(agent_id=writer["id"], user_id=api.users[0].id, task="write x", status="success", result="draft",
                    credits_used=1, total_cost=0.01, parent_run_id=run.id, root_run_id=run.id, depth=1,
                    pipeline_step=1, steps=[{"step": 1, "output": "a long model transcript"}]))
+        # A run that was a workflow run: its steps' runs never recorded their step.
+        old = Run(agent_id=multi["id"], user_id=api.users[0].id, task="x", status="success", mode="pipeline",
+                  pipeline={"steps": steps, "current_step": 2, "total_steps": 2, "credits": 1, "cost": 0.01})
+        db.add(old)
+        await db.flush()
+        db.add(Run(agent_id=writer["id"], user_id=api.users[0].id, task="write x", status="success", result="old draft",
+                   parent_run_id=old.id, root_run_id=old.id, depth=1))
         plain = Run(agent_id=writer["id"], user_id=api.users[0].id, task="hi", status="success", result="hello")
         db.add(plain)
         await db.commit()
@@ -192,6 +199,9 @@ async def test_run_detail_shows_the_steps_and_the_runs_they_made(api):
     [child] = detail["child_runs"]
     assert (child["step"], child["status"], child["result"], child["agent_name"]) == (1, "success", "draft", "Writer")
     assert "steps" not in child  # the step run's own transcript stays on its page
+    assert detail["is_tree_node"] is True  # the step run's page links back through the run tree
+    [old_child] = (await api.client.get(f"/api/v1/runs/{old.id}")).json()["data"]["child_runs"]
+    assert (old_child["step"], old_child["result"]) == (None, "old draft")
     # An ordinary run reports none of this — and neither does the list.
     plain_detail = (await api.client.get(f"/api/v1/runs/{plain.id}")).json()["data"]
     assert plain_detail["pipeline_view"] is None and plain_detail["child_runs"] is None

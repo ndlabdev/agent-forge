@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import type { StepRun } from '~/types/run'
-import type { WorkflowStepDef } from '~/types/workflow'
+import type { PipelineStepDef } from '~/types/pipeline'
 import { VALUE_LESS_OPERATORS } from '~/utils/constants'
 
 // A run step by step: what each step is, where the run is, and the agent
 // runs each step made (a step that ran again in a loop lists them all).
-// Used for a multi-step agent's run and for a workflow run.
 const props = defineProps<{
-  steps: WorkflowStepDef[]
+  steps: PipelineStepDef[]
   status: string
   currentStep: number
   childRuns: StepRun[]
@@ -17,14 +16,19 @@ type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped' | 'pendin
 
 const finished = computed(() => ['success', 'error', 'timeout'].includes(props.status))
 
-function runsOf(step: WorkflowStepDef): StepRun[] {
+function runsOf(step: PipelineStepDef): StepRun[] {
   return props.childRuns.filter(r => r.step === step.step_number)
 }
 
-function stateOf(step: WorkflowStepDef): StepState {
+// Runs from before steps were recorded on them: which step made them is unknown.
+const unplaced = computed(() => props.childRuns.filter(r => r.step == null))
+
+function stateOf(step: PipelineStepDef): StepState {
   const n = step.step_number
   const runs = runsOf(step)
-  const makesRuns = step.step_type === 'agent' || step.step_type === 'parallel'
+  // Without its runs, a step is judged by where the run got to.
+  const makesRuns = (step.step_type === 'agent' || step.step_type === 'parallel')
+    && (runs.length > 0 || !unplaced.value.length)
   if (n === props.currentStep && !finished.value) {
     if (props.status === 'waiting_approval') return 'waiting'
     return 'running'
@@ -50,7 +54,7 @@ const STATE: Record<StepState, { label: string, icon: string, dot: string, text:
   pending: { label: 'Up next', icon: 'i-lucide-circle', dot: 'bg-gray-100 dark:bg-gray-800 text-muted', text: 'text-muted' }
 }
 
-function titleOf(step: WorkflowStepDef): string {
+function titleOf(step: PipelineStepDef): string {
   switch (step.step_type) {
     case 'condition': return 'Condition'
     case 'parallel': return `${step.branches?.length ?? 0} agents in parallel`
@@ -59,7 +63,7 @@ function titleOf(step: WorkflowStepDef): string {
   }
 }
 
-function iconOf(step: WorkflowStepDef): string {
+function iconOf(step: PipelineStepDef): string {
   switch (step.step_type) {
     case 'condition': return 'i-lucide-git-branch'
     case 'parallel': return 'i-lucide-split'
@@ -68,7 +72,7 @@ function iconOf(step: WorkflowStepDef): string {
   }
 }
 
-function detailOf(step: WorkflowStepDef): string {
+function detailOf(step: PipelineStepDef): string {
   if (step.step_type === 'condition' && step.condition) {
     const c = step.condition
     const value = VALUE_LESS_OPERATORS.has(c.operator) ? '' : ` "${c.value}"`
@@ -77,7 +81,7 @@ function detailOf(step: WorkflowStepDef): string {
   if (step.step_type === 'approval' && step.approval) {
     return step.approval.on_reject_step
       ? `You approve to continue; a rejection goes back to step ${step.approval.on_reject_step}`
-      : 'You approve to continue; a rejection stops the workflow'
+      : 'You approve to continue; a rejection stops the run'
   }
   if (step.step_type === 'parallel') return (step.branches ?? []).map(b => b.agent_name || 'Agent').join(' · ')
   return step.task_template ?? ''
@@ -138,41 +142,23 @@ function detailOf(step: WorkflowStepDef): string {
         </p>
 
         <!-- The agent runs this step made -->
-        <div
+        <RunStepRunList
           v-if="runsOf(step).length"
-          class="mt-2 rounded-lg border border-gray-100 dark:border-gray-800 divide-y divide-gray-100 dark:divide-gray-800"
-        >
-          <NuxtLink
-            v-for="child in runsOf(step)"
-            :key="child.id"
-            :to="`/runs/${child.id}`"
-            class="flex items-start gap-3 px-3 py-2 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
-          >
-            <RunStatusBadge
-              :status="child.status"
-              class="shrink-0 mt-0.5"
-            />
-            <div class="flex-1 min-w-0">
-              <p class="text-xs text-muted">
-                <span class="font-medium text-default">{{ child.agent_name || 'Agent' }}</span>
-                <span v-if="child.duration_ms"> · {{ formatDuration(child.duration_ms) }}</span>
-                <span v-if="child.credits_used"> · {{ formatCredits(child.credits_used) }}</span>
-              </p>
-              <p
-                v-if="child.result || child.error_message"
-                class="text-sm mt-0.5 line-clamp-3 break-words"
-                :class="child.error_message && !child.result ? 'text-red-600 dark:text-red-400' : ''"
-              >
-                {{ child.result || child.error_message }}
-              </p>
-            </div>
-            <UIcon
-              name="i-lucide-chevron-right"
-              class="size-4 text-muted shrink-0 mt-0.5"
-            />
-          </NuxtLink>
-        </div>
+          :runs="runsOf(step)"
+          class="mt-2"
+        />
       </li>
     </ol>
+
+    <div
+      v-if="unplaced.length"
+      class="px-5 pb-5"
+      data-testid="run-steps-unplaced"
+    >
+      <p class="text-xs text-muted mb-2">
+        This run is from before runs were linked to their step. The runs its steps made, oldest first:
+      </p>
+      <RunStepRunList :runs="unplaced" />
+    </div>
   </div>
 </template>

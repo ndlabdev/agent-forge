@@ -33,13 +33,10 @@ async def list_approvals(
     db: AsyncSession = Depends(get_db),
     status_filter: Literal["pending", "approved", "rejected", "expired", "all"] = "pending",
     run_id: str | None = Query(default=None, max_length=64),
-    workflow_run_id: str | None = Query(default=None, max_length=64),
 ) -> dict:
     query = select(ApprovalRequest).where(ApprovalRequest.user_id == current_user.id)
     if run_id:
         query = query.where(ApprovalRequest.run_id == run_id)
-    if workflow_run_id:
-        query = query.where(ApprovalRequest.workflow_run_id == workflow_run_id)
     if status_filter != "all":
         query = query.where(ApprovalRequest.status == status_filter)
     query = query.order_by(ApprovalRequest.created_at.desc()).limit(50)
@@ -160,15 +157,7 @@ async def decide_approval(
     await db.commit()
     await db.refresh(approval)
 
-    if approval.workflow_run_id:
-        # An approval step of a workflow run: the run continues from its
-        # checkpoint. A lost enqueue is picked up by the paused-run sweeper.
-        try:
-            from app.workers.tasks import run_workflow_task
-            await asyncio.to_thread(run_workflow_task.delay, approval.workflow_run_id)
-        except Exception:
-            logger.warning("resume_enqueue_failed workflow_run=%s", approval.workflow_run_id, exc_info=True)
-    elif run_status == RunStatus.WAITING_APPROVAL:
+    if run_status == RunStatus.WAITING_APPROVAL:
         # The run is paused (no worker attached) — schedule its resumption.
         # If the broker is unreachable the paused-run sweeper picks it up
         # within a minute, so the decision itself is never lost.
@@ -187,7 +176,7 @@ async def decide_approval(
 
     logger.info(
         "approval_decided user=%s approval=%s run=%s tool=%s action=%s",
-        current_user.id, approval_id, approval.run_id or approval.workflow_run_id, approval.tool_name, body.action,
+        current_user.id, approval_id, approval.run_id, approval.tool_name, body.action,
     )
 
     return {

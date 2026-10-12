@@ -26,11 +26,6 @@ const mainLinks: NavigationMenuItem[] = [{
   to: '/runs',
   onSelect: () => { open.value = false }
 }, {
-  label: 'Workflows',
-  icon: 'i-lucide-git-branch',
-  to: '/workflows',
-  onSelect: () => { open.value = false }
-}, {
   label: 'Knowledge Bases',
   icon: 'i-lucide-database',
   to: '/knowledge-bases',

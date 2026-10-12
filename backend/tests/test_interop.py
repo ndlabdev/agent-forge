@@ -567,11 +567,11 @@ async def test_interop_settings_api(world):
 
 
 def test_a_key_may_hold_every_scope():
-    """Found by the UI test: the key dialog selects all 15 scopes by default and
+    """Found by the UI test: the key dialog selects every scope by default and
     the schema capped them at 10, so creating a key with defaults always failed."""
     from app.schemas.platform_key import VALID_SCOPES, PlatformKeyCreate
     key = PlatformKeyCreate(name="k", scopes=sorted(VALID_SCOPES), agent_ids=["a1"])
-    assert len(key.scopes) == len(VALID_SCOPES) == 15 and key.agent_ids == ["a1"]
+    assert len(key.scopes) == len(VALID_SCOPES) == 12 and key.agent_ids == ["a1"]
 
 
 # ── MCP Apps: artifacts in the client's conversation ─────────

@@ -45,7 +45,7 @@ const quickStartSteps = [
               AgentForge REST API
             </h1>
             <p class="text-sm sm:text-base text-muted mt-1 leading-relaxed">
-              Manage agents, trigger runs, and orchestrate workflows programmatically.
+              Manage agents — including multi-step ones — and trigger runs programmatically.
             </p>
           </div>
         </div>

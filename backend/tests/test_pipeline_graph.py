@@ -1,4 +1,4 @@
-"""The workflow graph module (LangGraph): what importing it must guarantee."""
+"""The step graph module (LangGraph): what importing it must guarantee."""
 
 import os
 import subprocess
@@ -8,12 +8,12 @@ from pathlib import Path
 
 def test_langgraph_never_reports_to_langsmith_on_its_own():
     """LANGSMITH_TRACING in the worker's environment must not make LangGraph
-    send workflow state (users' step results) through the LangSmith SDK."""
+    send run state (users' step results) through the LangSmith SDK."""
     backend = Path(__file__).resolve().parents[1]
     code = (
         "from langsmith import utils\n"
         "assert utils.tracing_is_enabled() is True  # what the environment asks for\n"
-        "import app.workers.workflow_runner\n"
+        "import app.workers.pipeline_runner\n"
         "assert utils.tracing_is_enabled() is False, 'LangSmith SDK tracing is on'\n"
     )
     asked = dict.fromkeys(

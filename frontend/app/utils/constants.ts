@@ -466,7 +466,7 @@ export const TIMEZONE_OPTIONS = [
   { label: '(GMT+13:00) Samoa', value: 'Pacific/Apia' }
 ]
 
-// ── Workflow Conditions ────────────────────────────────────
+// ── Step conditions (multi-step agents) ────────────────────
 
 export const CONDITION_OPERATORS = [
   { value: 'contains', label: 'Contains' },
@@ -531,9 +531,6 @@ export const VALID_SCOPES = [
   'agents:write',
   'runs:read',
   'runs:create',
-  'workflows:read',
-  'workflows:write',
-  'workflows:run',
   'kb:read',
   'kb:write',
   'schedules:read',
@@ -549,9 +546,6 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
   'agents:write': 'Write Agents',
   'runs:read': 'Read Runs',
   'runs:create': 'Create Runs',
-  'workflows:read': 'Read Workflows',
-  'workflows:write': 'Write Workflows',
-  'workflows:run': 'Run Workflows',
   'kb:read': 'Read Knowledge Bases',
   'kb:write': 'Write Knowledge Bases',
   'schedules:read': 'Read Schedules',
@@ -564,9 +558,7 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
 
 export const VALID_WEBHOOK_EVENTS = [
   'run.completed',
-  'run.failed',
-  'workflow_run.completed',
-  'workflow_run.failed'
+  'run.failed'
 ] as const
 
 // ── HTTP Method Colors ─────────────────────────────────────
@@ -671,27 +663,6 @@ export const ADMIN_AI_MODEL_COLUMNS = [
   { accessorKey: 'credit_cost', header: 'Credit Cost' },
   { accessorKey: 'features', header: 'Features' },
   { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'actions', header: '' }
-]
-
-// ── Admin: Workflows ────────────────────────────────────────
-
-export const ADMIN_WORKFLOW_COLUMNS = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'steps', header: 'Steps' },
-  { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'created_at', header: 'Created' },
-  { accessorKey: 'actions', header: '' }
-]
-
-export const ADMIN_WORKFLOW_RUN_COLUMNS = [
-  { accessorKey: 'workflow', header: 'Workflow' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'progress', header: 'Progress' },
-  { accessorKey: 'credits', header: 'Credits' },
-  { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' },
   { accessorKey: 'actions', header: '' }
 ]
 

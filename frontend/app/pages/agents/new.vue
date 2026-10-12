@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
-import type { WorkflowForm } from '~/validations/workflow'
+import type { AgentStepsData } from '~/validations/pipeline'
 import type { AgentTemplateOut } from '~/types/agent-template'
 import { useCreateAgentMutation } from '~/queries/useAgents'
 
@@ -21,7 +21,7 @@ function onStartWithSteps() {
   withSteps.value = true
 }
 
-async function onCreateWithSteps(data: WorkflowForm) {
+async function onCreateWithSteps(data: AgentStepsData) {
   try {
     const res = await createAgent.mutateAsync({
       name: data.name,
@@ -91,7 +91,7 @@ async function onCreate(data: AgentForm) {
           <p class="text-sm text-muted mb-4">
             This agent runs your other agents step by step: each step gives one of them a task, and can use the results of the steps before it.
           </p>
-          <WorkflowForm
+          <AgentStepsForm
             name-label="Agent name"
             name-placeholder="Launch announcement"
             submit-label="Create agent"

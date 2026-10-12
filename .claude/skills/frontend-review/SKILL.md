@@ -24,7 +24,7 @@ For full frontend reference details, see [reference.md](reference.md).
 - Components > 150 lines → split into smaller focused components
 - Single responsibility per component (display, form, modal, filter)
 - Shared patterns in `components/common/` (ConfirmModal, PageHeader, EmptyState)
-- Domain components grouped by folder: `agent/`, `run/`, `workflow/`, `admin/`
+- Domain components grouped by folder: `agent/`, `run/`, `admin/`
 
 ### Component Naming
 - NEVER duplicate folder name in filename: `agent/Card.vue` NOT `agent/AgentCard.vue`

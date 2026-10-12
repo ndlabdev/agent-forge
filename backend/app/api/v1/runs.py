@@ -1096,7 +1096,9 @@ async def _pipeline_detail(db: AsyncSession, run: Run) -> dict:
         select(
             Run.id, Run.agent_id, Run.status, Run.result, Run.error_message, Run.duration_ms,
             Run.credits_used, Run.total_cost, Run.pipeline_step, Run.created_at,
-        ).where(Run.parent_run_id == run.id, Run.pipeline_step.is_not(None))
+        # Its direct children are its steps' runs. (pipeline_step is missing on
+        # those made before runs recorded their step.)
+        ).where(Run.parent_run_id == run.id)
         .order_by(Run.created_at, Run.id).limit(300)
     )).all()
     agent_ids = {ref["agent_id"] for ref in refs} | {c.agent_id for c in children}

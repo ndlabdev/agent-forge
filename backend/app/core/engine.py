@@ -46,7 +46,7 @@ MAX_EXTRA_TIMEOUT_SECONDS = 2880  # 48 min
 # Waits before retrying a main LLM call after a transient provider error.
 _LLM_RETRY_DELAYS = (5, 15, 30, 45)  # > the 60 s window of per-minute quotas
 # Longest a single approval may block a worker when the run can't suspend
-# (nested runs: workflow steps, delegation children, A/B, eval). Equals the
+# (nested runs: a multi-step agent's steps, delegation children, A/B, eval). Equals the
 # approval timeout ceiling from before runs could suspend, so inline behaviour
 # is unchanged even though suspending runs now allow much longer timeouts.
 MAX_INLINE_APPROVAL_WAIT_SECONDS = 3600
@@ -469,7 +469,7 @@ class AgentEngine:
             EngineSuspended (carrying a snapshot) instead of blocking the worker
             until a decision. Only callers that persist the snapshot and finish
             the run later set this (top-level runs and chat turns). Nested runs
-            — workflow steps, delegation children, A/B tests, evals, sandbox —
+            — a multi-step agent's steps, delegation children, A/B tests, evals, sandbox —
             keep waiting inline because their caller awaits the result.
         resume_state / approval_decision: continue a run paused by
             EngineSuspended, applying the decision (approved / rejected /

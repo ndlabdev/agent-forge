@@ -105,19 +105,14 @@ celery_app.conf.update(
             "task": "process_paused_runs",
             "schedule": 60.0,
         },
-        # Checkpointed workflow runs left without a worker → continue them.
-        "resume-stale-workflow-runs": {
-            "task": "resume_stale_workflow_runs",
-            "schedule": 60.0,
-        },
         # Runs of multi-step agents left without a worker → continue them.
         "resume-stale-pipeline-runs": {
             "task": "resume_stale_pipeline_runs",
             "schedule": 60.0,
         },
-        # Daily at 03:51 UTC — drop the saved state of long-finished workflow runs.
-        "prune-workflow-checkpoints": {
-            "task": "prune_workflow_checkpoints",
+        # Daily at 03:51 UTC — drop the saved step state of long-finished runs.
+        "prune-run-checkpoints": {
+            "task": "prune_run_checkpoints",
             "schedule": crontab(hour="3", minute="51"),
         },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
@@ -153,16 +148,15 @@ _QUEUES = {
     # Agent work: long, mostly waiting on LLMs — served by the threads-pool
     # worker, many runs per process on one shared event loop (workers/loop.py).
     "agent_runs": [
-        "run_agent", "resume_agent_run", "run_chat_message", "run_workflow", "run_eval", "run_ab_test",
+        "run_agent", "resume_agent_run", "run_chat_message", "run_eval", "run_ab_test",
         "app.workers.tasks.optimize_agent", "app.workers.tasks.process_batch",
     ],
     # Short outbound sends: never stuck behind a long run.
-    "notifications": ["send_email_digests", "send_reports", "export_run_trace", "export_workflow_trace"],
+    "notifications": ["send_email_digests", "send_reports", "export_run_trace"],
     "maintenance": [
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
-        "reindex_rag", "resume_stale_workflow_runs", "prune_workflow_checkpoints",
-        "resume_stale_pipeline_runs",
+        "reindex_rag", "prune_run_checkpoints", "resume_stale_pipeline_runs",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory"],

@@ -18,19 +18,15 @@ const decideMutation = useDecideApprovalMutation()
 const pendingAction = ref<'approve' | 'reject' | null>(null)
 
 const isPending = computed(() => approval.value?.status === 'pending')
-// An approval step — of a multi-step agent's run, or of a workflow run — not a
-// tool call of an agent run.
-const workflowApproval = computed(() => {
+// An approval step of a multi-step agent's run — not a tool call of an agent run.
+const stepApproval = computed(() => {
   const a = approval.value
-  if (a?.tool_name === 'pipeline_approval' && a.run_id) {
-    return { link: `/runs/${a.run_id}`, name: a.agent_name || String(a.tool_input?.agent_name ?? 'Agent'), message: String(a.tool_input?.message ?? '') }
-  }
-  if (!a?.workflow_run_id) return null
-  return { link: `/workflows/runs/${a.workflow_run_id}`, name: String(a.tool_input?.workflow_name ?? 'Workflow'), message: String(a.tool_input?.message ?? '') }
+  if (a?.tool_name !== 'pipeline_approval') return null
+  return { name: a.agent_name || String(a.tool_input?.agent_name ?? 'Agent'), message: String(a.tool_input?.message ?? '') }
 })
 const statusMessage = computed(() => {
   if (!approval.value) return ''
-  if (!workflowApproval.value) return STATUS_MESSAGE[approval.value.status]
+  if (!stepApproval.value) return STATUS_MESSAGE[approval.value.status]
   if (approval.value.status === 'approved') return 'Approved — the run continued.'
   return approval.value.status === 'expired'
     ? 'Expired — nobody decided in time, so the run stopped.'
@@ -118,10 +114,10 @@ async function decide(action: 'approve' | 'reject') {
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <p class="text-xs text-muted">
-                  {{ workflowApproval ? 'Waiting for your approval' : `${approval.agent_name || 'Agent'} wants to run` }}
+                  {{ stepApproval ? 'Waiting for your approval' : `${approval.agent_name || 'Agent'} wants to run` }}
                 </p>
                 <p class="text-lg font-semibold break-all">
-                  {{ workflowApproval ? workflowApproval.name : approval.tool_name }}
+                  {{ stepApproval ? stepApproval.name : approval.tool_name }}
                 </p>
               </div>
               <UBadge
@@ -136,7 +132,7 @@ async function decide(action: 'approve' | 'reject') {
               v-if="isPending"
               class="text-xs text-muted"
             >
-              <template v-if="workflowApproval">
+              <template v-if="stepApproval">
                 The run is paused until you decide. Without a decision by
                 {{ formatDateTime(approval.expires_at) }}, the run stops.
               </template>
@@ -153,13 +149,13 @@ async function decide(action: 'approve' | 'reject') {
             </p>
           </div>
 
-          <!-- What to approve (workflow) -->
+          <!-- What to approve (an approval step) -->
           <div
-            v-if="workflowApproval"
+            v-if="stepApproval"
             class="rounded-xl border border-default p-4"
           >
             <p class="text-sm whitespace-pre-wrap break-words">
-              {{ workflowApproval.message }}
+              {{ stepApproval.message }}
             </p>
           </div>
 
@@ -199,7 +195,7 @@ async function decide(action: 'approve' | 'reject') {
           </div>
 
           <UButton
-            :to="workflowApproval ? workflowApproval.link : `/runs/${approval.run_id}`"
+            :to="`/runs/${approval.run_id}`"
             color="neutral"
             variant="ghost"
             icon="i-lucide-external-link"

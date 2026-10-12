@@ -86,8 +86,8 @@ minimum subset — see `app/core/permissions.py`):
 | Role | Hierarchy | Powers |
 | --- | --- | --- |
 | `owner` | 3 | `ALL_PERMISSIONS` — manage members, billing, settings, plus everything below |
-| `admin` | 2 | Create/edit/delete/run agents, view runs, invite members, manage settings/workflows/knowledge |
-| `editor` | 1 | Create/edit/run agents, view runs, manage workflows/knowledge (no delete/invite/billing) |
+| `admin` | 2 | Create/edit/delete/run agents, view runs, invite members, manage settings/knowledge |
+| `editor` | 1 | Create/edit/run agents, view runs, manage knowledge (no delete/invite/billing) |
 | `viewer` | 0 | View runs only |
 
 RBAC is enforced through dependency factories in `app/api/deps.py`:

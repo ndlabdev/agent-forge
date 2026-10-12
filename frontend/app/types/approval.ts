@@ -2,11 +2,8 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
 
 export interface ApprovalRequest {
   id: string
-  /** An agent run's tool call (run_id, agent_id), or … */
-  run_id: string | null
-  /** … an approval step of a workflow run: tool_input = { message, workflow_id, workflow_name }. */
-  workflow_run_id?: string | null
-  agent_id: string | null
+  run_id: string
+  agent_id: string
   step: number
   tool_name: string
   tool_input: Record<string, unknown>

@@ -104,25 +104,16 @@ class TestSpans:
         assert cs[0]["traceId"] == a[0]["traceId"]
         assert cs[0]["parentSpanId"] == a[0]["spanId"]
 
-    def test_workflow_steps_and_their_delegates_share_the_workflow_trace(self):
-        wf_run = SimpleNamespace(
-            id="99999999-1111-4222-8333-444455556666", workflow_id="w1", input="Plan a launch", result="Done.",
-            status="success", error_message=None, started_at=T0, created_at=T0,
-            completed_at=T0 + timedelta(seconds=9), duration_ms=9000, total_steps=2, total_cost=0.05,
-            total_credits_used=4)
-        [workflow] = tracing.build_workflow_spans(wf_run, "Launch", include_content=True)
-        assert workflow["name"] == "workflow Launch" and "parentSpanId" not in workflow
-        assert workflow["traceId"] == wf_run.id.replace("-", "")
-        w = _attrs(workflow)
-        assert w["langsmith.span.kind"] == "chain" and w["agentforge.credits_used"] == "4"
-        assert json.loads(w["gen_ai.input.messages"])[0]["parts"][0]["content"] == "Plan a launch"
-        assert "Plan a launch" not in json.dumps(tracing.build_workflow_spans(wf_run, "Launch", include_content=False))
-
-        step = tracing.build_spans(_run(), AGENT, include_content=False, workflow_run_id=wf_run.id)
-        assert step[0]["traceId"] == workflow["traceId"] and step[0]["parentSpanId"] == workflow["spanId"]
-        delegate = _run(id="77777777-1111-4222-8333-444455556666", root_run_id=_run().id, parent_run_id=_run().id)
-        child = tracing.build_spans(delegate, AGENT, include_content=False, workflow_run_id=wf_run.id)
-        assert child[0]["traceId"] == workflow["traceId"] and child[0]["parentSpanId"] == step[0]["spanId"]
+    def test_steps_of_a_multi_step_run_and_their_delegates_share_its_trace(self):
+        parent = _run(id="99999999-1111-4222-8333-444455556666")
+        [root] = tracing.build_spans(parent, AGENT, include_content=False)[:1]
+        assert "parentSpanId" not in root
+        step = _run(root_run_id=parent.id, parent_run_id=parent.id)
+        step_span = tracing.build_spans(step, AGENT, include_content=False)[0]
+        assert step_span["traceId"] == root["traceId"] and step_span["parentSpanId"] == root["spanId"]
+        delegate = _run(id="77777777-1111-4222-8333-444455556666", root_run_id=parent.id, parent_run_id=step.id)
+        child = tracing.build_spans(delegate, AGENT, include_content=False)[0]
+        assert child["traceId"] == root["traceId"] and child["parentSpanId"] == step_span["spanId"]
 
     def test_failed_run_and_tool_error(self):
         run = _run(status="error", error_message="Budget limit exceeded for this run")

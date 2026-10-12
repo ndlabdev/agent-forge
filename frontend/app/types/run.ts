@@ -189,12 +189,11 @@ export interface RunOut {
   /** Structured output: the parsed answer (agents with an output schema). */
   output?: Record<string, unknown> | null
   guardrail_events?: GuardrailEvent[] | null
-  workflow_run_id: string | null
   /** A run made by a step of a multi-step agent's run: that step's number. */
   pipeline_step?: number | null
   /** Run detail of a multi-step agent's run: its steps, where it is, what its steps cost. */
   pipeline_view?: {
-    steps: import('~/types/workflow').WorkflowStepDef[]
+    steps: import('~/types/pipeline').PipelineStepDef[]
     current_step: number
     total_steps: number
     credits: number
@@ -256,7 +255,7 @@ export interface SandboxRemaining {
 
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'pipeline_progress' | 'artifact' | 'browser' | 'done'
 
-/** A run made by one step of a multi-step agent's run (or of a workflow run). */
+/** A run made by one step of a multi-step agent's run. */
 export interface StepRun {
   id: string
   agent_name?: string | null
@@ -265,7 +264,7 @@ export interface StepRun {
   error_message?: string | null
   duration_ms?: number | null
   credits_used?: number | null
-  /** The step it was made for. */
+  /** The step it was made for (null: a run from before steps were recorded). */
   step: number | null
 }
 

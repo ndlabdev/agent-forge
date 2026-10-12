@@ -11,7 +11,7 @@ class ApprovalConfigUpdate(BaseModel):
     enabled: bool = False
     tools: list[ToolNameStr] = Field(default_factory=list, max_length=50)
     # Up to 24h: a run paused on an approval holds no worker. Runs that can't
-    # pause (workflow steps, delegation children) still wait at most 1h inline
+    # pause (a multi-step agent's steps, delegation children) still wait at most 1h inline
     # (engine.MAX_INLINE_APPROVAL_WAIT_SECONDS).
     timeout_seconds: int = Field(300, ge=60, le=86400)
 
@@ -22,11 +22,10 @@ class ApprovalDecision(BaseModel):
 
 class ApprovalRequestOut(BaseModel):
     id: str
-    # An agent run's tool call (run_id, agent_id) or a workflow run's approval
-    # step (workflow_run_id; tool_input = {"message", "workflow_id", "workflow_name"}).
-    run_id: str | None
-    workflow_run_id: str | None = None
-    agent_id: str | None
+    # A tool call of the run — or, for a run of a multi-step agent, one of its
+    # approval steps (tool_name "pipeline_approval", tool_input = {"message", "agent_name"}).
+    run_id: str
+    agent_id: str
     step: int
     tool_name: str
     tool_input: dict

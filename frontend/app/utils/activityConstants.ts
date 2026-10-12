@@ -9,6 +9,7 @@ export const ACTIVITY_EVENT_ICONS: Record<string, string> = {
   'member.joined': 'i-lucide-user-plus',
   'member.removed': 'i-lucide-user-minus',
   'member.invited': 'i-lucide-mail-plus',
+  // Workflows are gone (they became agents with steps); these keep old entries readable.
   'workflow.created': 'i-lucide-git-branch',
   'workflow.updated': 'i-lucide-git-branch',
   'workflow.deleted': 'i-lucide-trash-2',
@@ -44,7 +45,6 @@ export const ACTIVITY_TARGET_TYPE_LABELS: Record<string, string> = {
   run: 'Runs',
   agent: 'Agents',
   member: 'Members',
-  workflow: 'Workflows',
   custom_tool: 'Tools',
   knowledge_base: 'Knowledge Bases'
 }

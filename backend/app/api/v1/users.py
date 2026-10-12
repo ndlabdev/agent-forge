@@ -23,8 +23,6 @@ from app.models.notification_setting import NotificationSetting
 from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
-from app.models.workflow import Workflow
-from app.models.workflow_run import WorkflowRun
 from app.schemas.responses import MessageResponse, QuotasResponse, UserResponse
 from app.schemas.user import ChangePasswordRequest, DeleteAccountRequest, UserOut, UserUpdate
 from app.services import user_service
@@ -378,8 +376,6 @@ async def delete_account(
     # Belt-and-suspenders: these FKs to users.id are already ON DELETE CASCADE,
     # so the explicit deletes below are redundant — kept as an explicit ordering
     # safety net. (Do NOT assume a new user-child table is covered by this loop.)
-    await db.execute(delete(WorkflowRun).where(WorkflowRun.user_id == user_id))
-    await db.execute(delete(Workflow).where(Workflow.user_id == user_id))
     await db.execute(delete(Run).where(Run.user_id == user_id))
     await db.execute(delete(Notification).where(Notification.user_id == user_id))
     await db.execute(delete(NotificationSetting).where(NotificationSetting.user_id == user_id))

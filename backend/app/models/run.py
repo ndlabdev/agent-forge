@@ -44,7 +44,6 @@ class Run(Base):
             postgresql_where="status IN ('pending', 'running', 'waiting_approval')",
         ),
         Index("idx_runs_schedule", "schedule_id", postgresql_where="schedule_id IS NOT NULL"),
-        Index("idx_runs_workflow_run", "workflow_run_id", postgresql_where="workflow_run_id IS NOT NULL"),
         Index("idx_runs_model_used", "model_used"),
         Index("idx_runs_completed_at", "user_id", "completed_at", postgresql_where=text("completed_at IS NOT NULL")),
         Index("idx_runs_agent_rated", "agent_id", "user_id", "created_at", postgresql_where="rating IS NOT NULL"),
@@ -70,9 +69,6 @@ class Run(Base):
     started_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
     completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
     schedule_id: Mapped[str | None] = mapped_column(String, ForeignKey("agent_schedules.id", ondelete="SET NULL"), nullable=True)
-    workflow_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("workflow_runs.id", ondelete="SET NULL"), nullable=True)
-    # The step (step_number) of that workflow run this run was made for.
-    workflow_step: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # Agent-to-agent delegation tree. Top-level runs: parent/root NULL, depth 0.
     # A child sets parent_run_id=<caller>, root_run_id=<caller's root or caller>, depth=caller.depth+1.
     parent_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)

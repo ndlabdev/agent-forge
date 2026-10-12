@@ -13,7 +13,7 @@ router = APIRouter()
 
 # Tags that are part of the public Developer API
 _DEVELOPER_TAGS = {
-    "agents", "runs", "chat", "workflows", "workflow-runs",
+    "agents", "runs", "chat",
     "knowledge-bases", "schedules", "platform-keys",
 }
 

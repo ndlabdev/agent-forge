@@ -126,8 +126,8 @@ class Harness:
 
     async def pipeline_agent(self, steps: list[dict], name: str = "Pipeline") -> str:
         from app.models.agent import Agent
-        from app.schemas.workflow import WorkflowCreate
-        steps = [s.model_dump(exclude_none=True) for s in WorkflowCreate(name="p", steps=steps).steps]
+        from app.schemas.agent import AgentCreate
+        steps = [s.model_dump(exclude_none=True) for s in AgentCreate(name="p", pipeline=steps).pipeline]
         async with self.factory() as db:
             agent = Agent(user_id=self.user.id, name=name, system_prompt="(steps)", pipeline=steps)
             db.add(agent)
@@ -407,7 +407,7 @@ async def test_endless_loop_is_cut_at_fifty_step_executions(p):
         _condition(2, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=3),
         p.step(3, "b"),
     ])
-    assert run.status == "error" and "maximum of 50 step executions" in run.error_message
+    assert run.status == "error" and "exceeded 50 step executions" in run.error_message
     assert len(p.called("a")) == 25 and run.pipeline["credits"] == 25
 
 
@@ -447,7 +447,7 @@ async def test_run_past_its_time_budget_times_out_between_steps(p, monkeypatch):
     await p.agent("a", slow)
     await p.agent("b")
     run = await p.run([p.step(1, "a"), p.step(2, "b")])
-    assert (run.status, run.error_message) == ("timeout", "Workflow exceeded its time budget")
+    assert (run.status, run.error_message) == ("timeout", "The run exceeded the time its steps may take")
     assert p.called("b") == []
 
 
@@ -800,14 +800,14 @@ async def test_chat_turn_is_filled_once_when_the_run_ends_in_another_task(p):
 
 async def test_checkpoints_of_a_run_in_progress_are_kept(p, monkeypatch):
     from app.core import checkpointer
-    from app.workers import workflow_runner
+    from app.workers import pipeline_runner
     await p.agent("a")
     paused = await p.start([p.step(1, "a"), _approval(2), p.step(3, "a")])
     await p.execute(paused)
     done = (await p.run([p.step(1, "a")])).id
 
-    monkeypatch.setattr(workflow_runner, "CHECKPOINT_RETENTION_DAYS", 0)
-    await workflow_runner.prune_checkpoints()
+    monkeypatch.setattr(pipeline_runner, "CHECKPOINT_RETENTION_DAYS", 0)
+    await pipeline_runner.prune_checkpoints()
     assert paused not in await checkpointer.finished_threads(0)
     [approval] = await p.approvals(paused)
     await p.decide(approval.id, "approved")

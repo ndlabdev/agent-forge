@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, examples, schedules, notification_settings, notifications, push,
-    agent_templates, agent_versions, webhooks, workflows, marketplace, reviews,
+    agent_templates, agent_versions, webhooks, marketplace, reviews,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, ab_testing, developer_docs,
     secrets, trace_exports, widgets, batch_runs, approvals, chat,
@@ -36,8 +36,6 @@ router.include_router(push.router, prefix="/push", tags=["push"])
 router.include_router(agent_templates.router, prefix="/templates", tags=["templates"])
 router.include_router(webhooks.management_router, prefix="/agents", tags=["webhooks"])
 router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhooks"])
-router.include_router(workflows.workflows_router, prefix="/workflows", tags=["workflows"])
-router.include_router(workflows.workflow_runs_router, prefix="/workflow-runs", tags=["workflow-runs"])
 # Register specific marketplace subpaths BEFORE the generic /marketplace/{id}
 # router so they win the route match.
 router.include_router(prompt_marketplace.router, prefix="/marketplace/prompts", tags=["prompts"])

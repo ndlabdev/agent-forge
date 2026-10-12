@@ -6,8 +6,8 @@
 
 - [x] Agent CRUD, versioning, export/import, cloning, templates
 - [x] Agent execution with WebSocket streaming & sandbox
-- [x] Multi-step workflows with conditional branching
-- [x] Cron-based agent & workflow scheduling (timezone-aware)
+- [x] Multi-step agents (agent, parallel, condition and approval steps)
+- [x] Cron-based agent scheduling (timezone-aware)
 - [x] Knowledge base with document upload & RAG retrieval
 - [x] Built-in tools (17+): web search, code execute, email, HTTP, scrape, etc.
 - [x] Custom Tools — user-defined HTTP API tools with test UI

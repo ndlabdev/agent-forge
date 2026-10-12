@@ -498,65 +498,6 @@ const STREAMING_ENDPOINTS: EndpointDef[] = [
 { "event": "text_delta", "data": { "step": 1, "chunk": "Once upon" } }
 { "event": "text_delta", "data": { "step": 1, "chunk": " a time" } }
 { "event": "done", "data": { "status": "success", "result": "..." } }`
-  },
-  {
-    method: 'WebSocket',
-    path: '/workflow-runs/{id}/ws',
-    scope: '— (JWT only)',
-    description: 'Stream a workflow run, including per-step events.',
-    responseBody: `{ "event": "step_start", "data": { "step": 1, "agent_id": "uuid" } }
-{ "event": "step_done", "data": { "step": 1, "status": "success" } }
-{ "event": "done", "data": { "status": "success" } }`
-  }
-]
-
-const WORKFLOW_ENDPOINTS: EndpointDef[] = [
-  {
-    method: 'GET',
-    path: '/workflows',
-    scope: 'workflows:read',
-    description: 'List all your workflows with cursor pagination',
-    responseBody: `{
-  "status": "success",
-  "data": [{ "id": "uuid", "name": "My Workflow", "steps": [...] }],
-  "meta": { "next_cursor": "...", "total": 5 }
-}`
-  },
-  {
-    method: 'POST',
-    path: '/workflows',
-    scope: 'workflows:write',
-    description: 'Create a new workflow',
-    requestBody: `{
-  "name": "Research Pipeline",
-  "steps": [
-    { "step_type": "agent", "agent_id": "uuid", "label": "Research" },
-    { "step_type": "agent", "agent_id": "uuid", "label": "Summarize" }
-  ]
-}`,
-    responseBody: `{ "status": "success", "data": { "id": "uuid", ... } }`
-  },
-  {
-    method: 'POST',
-    path: '/workflows/{id}/run',
-    scope: 'workflows:run',
-    description: 'Start a workflow run',
-    requestBody: `{ "input": "Research AI trends for 2026" }`,
-    responseBody: `{
-  "status": "success",
-  "data": { "id": "uuid", "status": "running", "total_steps": 2 }
-}`
-  },
-  {
-    method: 'GET',
-    path: '/workflows/{id}/runs',
-    scope: 'workflows:read',
-    description: 'List runs for a workflow',
-    responseBody: `{
-  "status": "success",
-  "data": [{ "id": "uuid", "status": "completed", ... }],
-  "meta": { "next_cursor": "...", "total": 10 }
-}`
   }
 ]
 
@@ -687,7 +628,6 @@ const run = await fetch(\`\${BASE}/agents/\${agentId}/run\`, {
     runEndpoints: RUN_ENDPOINTS,
     chatEndpoints: CHAT_ENDPOINTS,
     batchEndpoints: BATCH_ENDPOINTS,
-    workflowEndpoints: WORKFLOW_ENDPOINTS,
     kbEndpoints: KB_ENDPOINTS,
     scheduleEndpoints: SCHEDULE_ENDPOINTS,
     secretEndpoints: SECRET_ENDPOINTS,

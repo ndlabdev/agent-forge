@@ -18,7 +18,7 @@ useHead({
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     {
       name: 'description',
-      content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, workflows, and a marketplace of templates.'
+      content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, multi-step agents, and a marketplace of templates.'
     },
     { name: 'theme-color', content: '#0f172a' },
     { name: 'mobile-web-app-capable', content: 'yes' },

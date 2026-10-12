@@ -8,7 +8,8 @@ const props = defineProps<{ runId: string, live?: boolean }>()
 const { data } = useRunTreeQuery(() => props.runId, () => props.live ?? false)
 
 const tree = computed(() => data.value?.data)
-// Only meaningful when there's an actual delegation tree (root + ≥1 child).
+// Only meaningful when there's an actual tree (root + ≥1 child): runs an agent
+// delegated to, or the runs made by a multi-step agent's steps.
 const nodes = computed(() => tree.value?.nodes ?? [])
 const show = computed(() => (tree.value?.node_count ?? 0) > 1)
 
@@ -38,7 +39,7 @@ function statusColor(s: RunStatus): BadgeColor {
           class="size-4 text-violet-500"
         />
         <p class="text-sm font-semibold">
-          Delegation tree
+          Run tree
         </p>
       </div>
       <p class="text-xs text-muted tabular-nums">

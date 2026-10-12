@@ -1,4 +1,4 @@
-"""Deep Research phase 3: research workflow steps, research eval cases with
+"""Deep Research phase 3: research steps of multi-step agents, research eval cases with
 the faithfulness check, evidence kept on the run, and PDF export."""
 
 from __future__ import annotations
@@ -10,23 +10,23 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-# ── workflow steps ───────────────────────────────────────────
+# ── steps of a multi-step agent ───────────────────────────────────────────
 
 
-class TestWorkflowResearchStep:
+class TestResearchStep:
     def test_agent_step_can_be_research(self):
-        from app.schemas.workflow import WorkflowStepDef
-        s = WorkflowStepDef(step_number=1, agent_id="a", task_template="{{input}}", research={"depth": "standard"})
+        from app.schemas.pipeline import PipelineStepDef
+        s = PipelineStepDef(step_number=1, agent_id="a", task_template="{{input}}", research={"depth": "standard"})
         assert s.research.depth == "standard"
-        assert WorkflowStepDef(step_number=1, agent_id="a", task_template="x").research is None
+        assert PipelineStepDef(step_number=1, agent_id="a", task_template="x").research is None
 
     def test_research_only_on_agent_steps(self):
-        from app.schemas.workflow import WorkflowStepDef
+        from app.schemas.pipeline import PipelineStepDef
         with pytest.raises(ValidationError, match="agent steps only"):
-            WorkflowStepDef(step_number=1, step_type="parallel", research={"depth": "quick"},
+            PipelineStepDef(step_number=1, step_type="parallel", research={"depth": "quick"},
                             branches=[{"agent_id": "a", "task_template": "x"}, {"agent_id": "b", "task_template": "y"}])
         with pytest.raises(ValidationError):
-            WorkflowStepDef(step_number=1, agent_id="a", task_template="x", research={"depth": "ultra"})
+            PipelineStepDef(step_number=1, agent_id="a", task_template="x", research={"depth": "ultra"})
 
 
 # ── eval schema ──────────────────────────────────────────────

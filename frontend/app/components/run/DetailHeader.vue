@@ -98,17 +98,6 @@ const metaItems = computed(() => {
             />
             via {{ run.origin === 'mcp' ? 'MCP' : 'A2A' }}
           </span>
-          <NuxtLink
-            v-if="run.workflow_run_id"
-            :to="`/workflows/runs/${run.workflow_run_id}`"
-            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950 text-violet-600 dark:text-violet-400 text-xs font-medium hover:bg-violet-100 dark:hover:bg-violet-900 transition-colors"
-          >
-            <UIcon
-              name="i-lucide-git-branch"
-              class="w-3 h-3"
-            />
-            Workflow Run
-          </NuxtLink>
         </div>
 
         <!-- Long tasks (pasted text, URLs with no spaces) wrap anywhere and fold to 3 lines. -->

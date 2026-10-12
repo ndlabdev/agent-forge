@@ -220,7 +220,7 @@ const exportItems = computed(() => [
         />
 
         <!-- A multi-step agent's run: its steps, live, with the runs they made -->
-        <WorkflowRunSteps
+        <RunPipelineSteps
           v-if="run.pipeline_view"
           :steps="run.pipeline_view.steps"
           :status="run.status"
@@ -249,8 +249,9 @@ const exportItems = computed(() => [
           :steps="browserSteps"
         />
 
+        <!-- (A multi-step agent's run shows its runs under its steps, above.) -->
         <RunDelegationTree
-          v-if="run.is_tree_node"
+          v-if="run.is_tree_node && !run.pipeline_view"
           :run-id="runId"
           :live="isActiveRun"
         />

@@ -9,9 +9,8 @@ on the engine's hot path, and failed / timed-out runs get a trace too.
 
 IDs are derived, not random: the trace id is the root run's UUID and span
 ids hash (run id, position) — re-sending a run never duplicates spans, and
-a delegated child run lands in its parent's trace. The runs of a workflow
-share one trace, named by the workflow run, under a `workflow` span that is
-sent when the workflow ends.
+a delegated child run lands in its parent's trace — and so do the runs made
+by the steps of a multi-step agent's run.
 
 Prompts, answers and tool arguments/results are only included when the
 destination opts in (semconv makes content opt-in too), cut to 4 KB each.
@@ -43,8 +42,8 @@ _FINISH = {"end_turn": "stop", "tool_use": "tool_call", "max_tokens": "length", 
 
 # ── ids & attributes ─────────────────────────────────────────────────────
 
-def trace_id_of(run: Any, workflow_run_id: str | None = None) -> str:
-    root = workflow_run_id or getattr(run, "root_run_id", None) or run.id
+def trace_id_of(run: Any) -> str:
+    root = getattr(run, "root_run_id", None) or run.id
     try:
         return uuid.UUID(str(root)).hex
     except ValueError:
@@ -97,13 +96,11 @@ def _ms(ts: Any) -> float | None:
 # ── building ─────────────────────────────────────────────────────────────
 
 def build_spans(run: Any, agent: Any, *, include_content: bool, provider: str | None = None,
-                conversation_id: str | None = None, workflow_run_id: str | None = None) -> list[dict]:
-    """workflow_run_id: the workflow run this run (or the root of its
-    delegation tree) is a step of — its trace is the workflow's."""
+                conversation_id: str | None = None) -> list[dict]:
     steps = [s for s in (run.steps or []) if isinstance(s, dict)]
     start = _ms(run.started_at) or _ms(run.created_at) or 0.0
     end = _ms(run.completed_at) or (start + (run.duration_ms or 0))
-    tid = trace_id_of(run, workflow_run_id)
+    tid = trace_id_of(run)
     root = span_id(run.id, "run")
     failed = str(run.status) in ("error", "timeout")
     provider_name = _PROVIDER.get(provider or "", provider)
@@ -151,10 +148,7 @@ def build_spans(run: Any, agent: Any, *, include_content: bool, provider: str | 
                                for k, v in ev.items()})}
         for ev in (getattr(run, "guardrail_events", None) or []) if isinstance(ev, dict)
     ]
-    if getattr(run, "parent_run_id", None):
-        parent = span_id(run.parent_run_id, "run")
-    else:
-        parent = workflow_span_id(workflow_run_id) if workflow_run_id else None
+    parent = span_id(run.parent_run_id, "run") if getattr(run, "parent_run_id", None) else None
     spans: list[dict] = [{
         "traceId": tid, "spanId": root, **({"parentSpanId": parent} if parent else {}),
         "name": f"invoke_agent {getattr(agent, 'name', None) or 'agent'}", "kind": KIND_INTERNAL,
@@ -224,47 +218,6 @@ def build_spans(run: Any, agent: Any, *, include_content: bool, provider: str | 
             t_cursor = t_end
         cursor = max(t_cursor, s_end)
     return spans
-
-
-def workflow_span_id(workflow_run_id: str) -> str:
-    return span_id(workflow_run_id, "workflow")
-
-
-def build_workflow_spans(wf_run: Any, name: str | None, *, include_content: bool) -> list[dict]:
-    """The root span of a workflow run's trace; its steps' runs hang under it."""
-    start = _ms(wf_run.started_at) or _ms(wf_run.created_at) or 0.0
-    end = _ms(wf_run.completed_at) or (start + (wf_run.duration_ms or 0))
-    failed = str(wf_run.status) in ("error", "timeout")
-    attrs: dict[str, Any] = {
-        "agentforge.workflow.id": wf_run.workflow_id,
-        "agentforge.workflow.name": name,
-        "agentforge.workflow_run.id": wf_run.id,
-        "agentforge.workflow_run.status": str(wf_run.status),
-        "agentforge.workflow_run.steps": wf_run.total_steps,
-        "agentforge.cost_usd": float(wf_run.total_cost or 0),
-        "agentforge.credits_used": int(wf_run.total_credits_used or 0),
-        "error.type": ("timeout" if str(wf_run.status) == "timeout" else "workflow_error") if failed else None,
-        "langsmith.span.kind": "chain",
-        "langsmith.metadata.workflow_run_id": wf_run.id,
-    }
-    if include_content:
-        attrs["gen_ai.input.messages"] = _messages("user", wf_run.input or "")
-        attrs["langfuse.observation.input"] = _cut(wf_run.input or "")
-        if wf_run.result:
-            attrs["gen_ai.output.messages"] = _messages("assistant", wf_run.result)
-            attrs["langfuse.observation.output"] = _cut(wf_run.result)
-    return [{
-        "traceId": trace_id_of(wf_run), "spanId": workflow_span_id(wf_run.id),
-        "name": f"workflow {name or 'workflow'}", "kind": KIND_INTERNAL,
-        "startTimeUnixNano": _ns(start), "endTimeUnixNano": _ns(max(end, start)),
-        "attributes": _attrs(attrs), "events": [],
-        "status": {"code": STATUS_ERROR, "message": (wf_run.error_message or "")[:300]} if failed else {"code": STATUS_OK},
-    }]
-
-
-def encode_workflow(wf_run: Any, name: str | None, *, include_content: bool, service_name: str = "agentforge") -> bytes:
-    return json.dumps(payload(build_workflow_spans(wf_run, name, include_content=include_content), service_name),
-                      ensure_ascii=False).encode()
 
 
 def payload(spans: list[dict], service_name: str = "agentforge") -> dict:

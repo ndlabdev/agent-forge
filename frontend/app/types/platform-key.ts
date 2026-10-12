@@ -3,9 +3,6 @@ export type PlatformKeyScope
     | 'agents:write'
     | 'runs:read'
     | 'runs:create'
-    | 'workflows:read'
-    | 'workflows:write'
-    | 'workflows:run'
     | 'kb:read'
     | 'kb:write'
     | 'schedules:read'
@@ -18,8 +15,6 @@ export type PlatformKeyScope
 export type PlatformKeyWebhookEvent
   = 'run.completed'
     | 'run.failed'
-    | 'workflow_run.completed'
-    | 'workflow_run.failed'
 
 export interface PlatformKey {
   id: string

@@ -1,5 +1,5 @@
 import json
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode
@@ -30,16 +30,12 @@ class Settings(BaseSettings):
     # Celery task engine pool per worker process (workers/tasks.py).
     WORKER_DB_POOL_SIZE: int = 8
     WORKER_DB_MAX_OVERFLOW: int = 8
-    # Executor of new workflow runs: "legacy" keeps step results in memory;
-    # "langgraph" checkpoints every step in Postgres and resumes after a worker
-    # dies (workers/workflow_runner.py). A run keeps the engine it started with.
-    WORKFLOW_ENGINE: Literal["legacy", "langgraph"] = "legacy"
-    # Workflow checkpointer (core/checkpointer.py): its own psycopg pool per
-    # worker process. The URL defaults to DATABASE_URL.
-    WORKFLOW_CHECKPOINT_DATABASE_URL: str = ""
-    WORKFLOW_CHECKPOINT_POOL_SIZE: int = 4
-    # Let LangGraph report workflows to LangSmith through its own SDK
-    # (LANGSMITH_* environment). Development only: it sends the whole workflow
+    # Checkpointer of multi-step runs (core/checkpointer.py): its own psycopg
+    # pool per worker process. The URL defaults to DATABASE_URL.
+    STEP_CHECKPOINT_DATABASE_URL: str = ""
+    STEP_CHECKPOINT_POOL_SIZE: int = 4
+    # Let LangGraph report multi-step runs to LangSmith through its own SDK
+    # (LANGSMITH_* environment). Development only: it sends the whole run
     # state — users' step results — without the content opt-in of trace exports.
     LANGGRAPH_LANGSMITH_TRACING: bool = False
     JWT_SECRET_KEY: str

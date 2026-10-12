@@ -1,5 +1,3 @@
-import type { WorkflowStepDef } from '~/types/workflow'
-
 export interface ConfirmAction {
   title: string
   description: string
@@ -365,20 +363,6 @@ export interface AdminAIModelCreate { model_id: string, display_name: string, pr
 export interface AdminAIModelUpdate { display_name?: string, description?: string, input_price?: number, output_price?: number, cache_read_price?: number, cache_write_price?: number, credit_cost?: number, is_free_tier?: boolean, context_window?: number, max_output_tokens?: number, supports_tools?: boolean, supports_vision?: boolean, supports_streaming?: boolean, icon?: string, color?: string, is_active?: boolean, needs_pricing?: boolean, sort_order?: number }
 export type AIModelSortField = 'model_id' | 'provider' | 'credit_cost' | 'is_active' | 'sort_order' | 'created_at'
 export interface AdminAIModelListParams { search?: string, provider?: string, is_active?: boolean, sort_by?: AIModelSortField, sort_order?: SortOrder, page?: number, limit?: number }
-
-// ── Workflows ─────────────────────────────────────────
-export interface AdminWorkflowOut { id: string, name: string, description: string | null, is_active: boolean, step_count: number, owner_email: string, user_id: string, created_at: string }
-export type WorkflowSortField = 'name' | 'step_count' | 'created_at'
-export interface AdminWorkflowListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: WorkflowSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminWorkflowDetail extends AdminWorkflowOut { total_runs: number, steps: WorkflowStepDef[], updated_at: string | null }
-export interface AdminWorkflowUpdate { is_active?: boolean }
-
-// ── Workflow Runs ─────────────────────────────────────
-export interface AdminWorkflowRunOut { id: string, workflow_id: string, workflow_name: string | null, status: string, current_step: number, total_steps: number, total_credits_used: number, total_cost: number, duration_ms: number | null, owner_email: string | null, created_at: string }
-export interface AdminWorkflowRunChild { id: string, agent_id: string, agent_name: string | null, status: string, credits_used: number, total_cost: number }
-export interface AdminWorkflowRunDetail extends AdminWorkflowRunOut { input: string | null, result: string | null, error_message: string | null, started_at: string | null, completed_at: string | null, child_runs: AdminWorkflowRunChild[] }
-export type WorkflowRunSortField = 'status' | 'total_cost' | 'total_credits_used' | 'duration_ms' | 'created_at'
-export interface AdminWorkflowRunListParams { status?: string, workflow_id?: string, owner_email?: string, sort_by?: WorkflowRunSortField, sort_order?: SortOrder, page?: number, limit?: number }
 
 // ── Knowledge Bases ───────────────────────────────────
 export interface AdminKBOut { id: string, name: string, description: string | null, is_active: boolean, total_documents: number, total_size_bytes: number, owner_email: string, user_id: string, created_at: string }

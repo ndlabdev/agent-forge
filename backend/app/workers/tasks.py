@@ -194,7 +194,7 @@ async def _execute_inner(
     allow_suspend: the engine may pause the run on a tool approval
         (WAITING_APPROVAL + Run.resume_state) instead of blocking this worker.
         Only top-level runs and chat turns pass True — nested callers
-        (workflow steps, delegation children) await the result inline.
+        (the steps of a multi-step agent, delegation children) await the result inline.
     resume: continue a WAITING_APPROVAL run whose approval has been decided
         or has expired. Credits stay reserved across the pause.
     """
@@ -261,12 +261,12 @@ async def _execute_inner(
             return
 
         # Agents are soft-deleted (is_active=False); the row lingers so foreign
-        # keys / JSONB references (workflow steps, schedules) don't dangle. Refuse
+        # keys / JSONB references (another agent's steps, schedules) don't dangle. Refuse
         # to execute a deleted agent here — this is the shared chokepoint for every
-        # path (direct run, workflow step, re-run), so it stays consistent with
+        # path (direct run, a step's run, re-run), so it stays consistent with
         # get_owned_agent, the delegate tool, and the schedule processor, which all
         # treat is_active=False as unavailable. No credits are reserved yet, so this
-        # is a clean failure; in a workflow it surfaces as "Step N failed: ...".
+        # is a clean failure; in a multi-step run it surfaces as "Step N failed: ...".
         if not agent.is_active:
             await _fail_run(db, run, "AGENT_DELETED", "This agent has been deleted and can no longer run", paused=resume)
             await emit("done", {"status": "error", "result": "AGENT_DELETED: This agent has been deleted"})
@@ -784,7 +784,7 @@ async def _prepare_new_run(
     credit_cost = get_credit_cost(model, db_models=db_models)
     if run.mode == "research":
         # Enforced here — not only at the API — because research runs are also
-        # created by the deep_research tool, workflow steps and evals.
+        # created by the deep_research tool, steps of multi-step agents and evals.
         from app.core import research
         depth = (run.research or {}).get("depth") or "quick"
         allowed = research.allowed_depths(effective_tier)
@@ -1205,9 +1205,8 @@ async def _send_run_notification(
                         "body": notif.body,
                         "event": notif.event,
                         "run_id": notif.run_id,
-                        # A step of a multi-step agent's run (or of a workflow run):
-                        # listed in the bell, not popped up.
-                        "workflow_run_id": run.workflow_run_id,
+                        # A step of a multi-step agent's run: listed in the
+                        # bell, not popped up.
                         "pipeline_step": run.pipeline_step,
                         "agent_id": notif.agent_id,
                         "is_read": False,
@@ -1476,7 +1475,7 @@ async def _send_webhook_callback(
         logger.exception("webhook_failed run=%s agent=%s", run.id, agent.id)
 
 
-# ── Workflow orchestrator ─────────────────────────────────────
+# ── Steps of multi-step agents: templates and conditions ─────
 
 
 async def _queue_memory_store(run_id: str) -> None:
@@ -1533,30 +1532,6 @@ def export_run_trace_task(run_id: str) -> None:
     run_async(_go())
 
 
-@celery_app.task(
-    name="run_workflow",
-    bind=True,
-    autoretry_for=(ConnectionError, OSError),
-    retry_backoff=True,
-    retry_kwargs={"max_retries": 3},
-    # A workflow runs its steps' child runs sequentially inline, so a multi-step
-    # workflow needs more than the default 600s/660s. Idempotency guard prevents
-    # re-execution of a terminal run on retry.
-    soft_time_limit=2400,
-    time_limit=2700,
-)
-def run_workflow_task(self, workflow_run_id: str) -> None:
-    from app.core.metrics import task_duration_seconds
-    from concurrent.futures import CancelledError
-    with task_duration_seconds.labels("run_workflow").time():
-        try:
-            run_async(_execute_workflow(workflow_run_id))
-        except CancelledError:
-            # The executor stopped itself: another one holds the run's lease
-            # (workflow_runner._keep_lease). That one finishes the run.
-            logger.warning("workflow_executor_stopped workflow_run=%s", workflow_run_id)
-
-
 def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
     """Replace {{input}} and {{step_N.result}} placeholders in task template.
 
@@ -1578,7 +1553,7 @@ def _resolve_template(template: str, user_input: str, step_results: dict[int, st
 
 
 def _evaluate_condition(source: str, operator: str, value: str) -> bool:
-    """Evaluate a condition expression for workflow branching."""
+    """Evaluate a condition step."""
     import re
 
     if operator == "contains":
@@ -1604,78 +1579,6 @@ def _evaluate_condition(source: str, operator: str, value: str) -> bool:
     return False
 
 
-async def _execute_workflow(workflow_run_id: str) -> None:
-    from app.models.workflow_run import WorkflowRun
-
-    redis_conn = await _get_redis()
-    async with _get_session_factory()() as db:
-        engine = (
-            await db.execute(select(WorkflowRun.engine).where(WorkflowRun.id == workflow_run_id))
-        ).scalar_one_or_none()
-    try:
-        if engine == "langgraph":
-            from app.workers import workflow_runner
-            await workflow_runner.execute(workflow_run_id, redis_conn)
-        else:
-            await _execute_workflow_inner(workflow_run_id, redis_conn)
-    finally:
-        await _queue_workflow_trace(workflow_run_id)
-
-
-async def _queue_workflow_trace(workflow_run_id: str) -> None:
-    """Once a workflow run has ended, send the root span of its trace (its
-    steps' runs were exported as they finished). Best-effort."""
-    from app.models.workflow_run import WorkflowRun
-    from app.workers.trace_export import user_has_destinations
-
-    try:
-        async with _get_session_factory()() as db:
-            row = (await db.execute(
-                select(WorkflowRun.status, WorkflowRun.user_id).where(WorkflowRun.id == workflow_run_id)
-            )).one_or_none()
-            if row is None or row.status not in RunStatus.TERMINAL:
-                return
-            if get_settings().OTEL_EXPORTER_OTLP_ENDPOINT or await user_has_destinations(db, row.user_id):
-                await asyncio.to_thread(export_workflow_trace_task.delay, workflow_run_id)
-    except Exception:
-        logger.debug("workflow_trace_export_queue_failed workflow_run=%s", workflow_run_id, exc_info=True)
-
-
-@celery_app.task(name="export_workflow_trace", soft_time_limit=120, time_limit=150)
-def export_workflow_trace_task(workflow_run_id: str) -> None:
-    async def _go() -> None:
-        from app.workers.trace_export import export_workflow_run
-        async with _get_session_factory()() as db:
-            await export_workflow_run(db, workflow_run_id)
-    run_async(_go())
-
-
-@celery_app.task(
-    name="resume_stale_workflow_runs",
-    autoretry_for=(ConnectionError, OSError),
-    retry_backoff=True,
-    retry_kwargs={"max_retries": 3},
-)
-def resume_stale_workflow_runs_task() -> None:
-    """Re-enqueue checkpointed workflow runs left without a worker."""
-    async def _go() -> None:
-        from app.models.workflow_run import WorkflowRun
-        redis_conn = await _get_redis()
-        if not await redis_conn.set("lock:resume_stale_workflow_runs", "1", nx=True, ex=55):
-            return
-        # Checked here so a deployment that doesn't use the engine never loads it.
-        async with _get_session_factory()() as db:
-            unfinished = (await db.execute(
-                select(WorkflowRun.id)
-                .where(WorkflowRun.engine == "langgraph", WorkflowRun.status.in_(RunStatus.IN_PROGRESS)).limit(1)
-            )).first()
-        if unfinished is None:
-            return
-        from app.workers import workflow_runner
-        await workflow_runner.resume_stale(redis_conn)
-    run_async(_go())
-
-
 @celery_app.task(
     name="resume_stale_pipeline_runs",
     autoretry_for=(ConnectionError, OSError),
@@ -1699,340 +1602,20 @@ def resume_stale_pipeline_runs_task() -> None:
     run_async(_go())
 
 
-@celery_app.task(name="prune_workflow_checkpoints", soft_time_limit=300, time_limit=360)
-def prune_workflow_checkpoints_task() -> None:
-    """Delete the saved graph state of workflow runs that ended a while ago."""
+@celery_app.task(name="prune_run_checkpoints", soft_time_limit=300, time_limit=360)
+def prune_run_checkpoints_task() -> None:
+    """Delete the saved step state of multi-step runs that ended a while ago."""
     async def _go() -> None:
         # No checkpoint tables → the engine was never used: nothing to prune,
         # and opening the checkpointer would create them.
         async with _get_session_factory()() as db:
             if (await db.execute(text("SELECT to_regclass('checkpoints')"))).scalar() is None:
                 return
-        from app.workers import workflow_runner
-        pruned = await workflow_runner.prune_checkpoints()
+        from app.workers import pipeline_runner
+        pruned = await pipeline_runner.prune_checkpoints()
         if pruned:
-            logger.info("workflow_checkpoints_pruned threads=%d", pruned)
+            logger.info("run_checkpoints_pruned threads=%d", pruned)
     run_async(_go())
-
-
-async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Redis) -> None:
-    """Execute a workflow run from start to finish.
-
-    Wrapped in a top-level try/except so an uncaught exception always leaves
-    the WorkflowRun in a TERMINAL state and notifies WS subscribers — without
-    this, a worker crash leaves the run RUNNING forever and credits already
-    deducted from child runs are silently lost from the user's view.
-    See PRODUCTION_AUDIT CRIT-REL-1.
-    """
-    from app.models.workflow import Workflow
-    from app.models.workflow_run import WorkflowRun
-
-    channel = f"workflow_run:{workflow_run_id}"
-
-    try:
-        await _execute_workflow_body(workflow_run_id, redis_conn, channel)
-    except Exception:
-        logger.exception("workflow_uncaught_error workflow_run=%s", workflow_run_id)
-        # Best-effort: mark TERMINAL and emit done. New session to bypass any
-        # broken outer transaction state.
-        try:
-            async with _get_session_factory()() as cleanup_db:
-                wf_row = await cleanup_db.execute(
-                    select(WorkflowRun).where(WorkflowRun.id == workflow_run_id)
-                )
-                wf_run = wf_row.scalar_one_or_none()
-                if wf_run and wf_run.status not in RunStatus.TERMINAL:
-                    wf_run.status = RunStatus.ERROR
-                    wf_run.error_message = "Workflow worker crashed; see server logs"
-                    wf_run.completed_at = datetime.now(timezone.utc)
-                    await cleanup_db.commit()
-            await _publish(redis_conn, channel, "done", {
-                "status": "error",
-                "result": "Workflow worker crashed; see server logs",
-            })
-        except Exception:
-            logger.exception("workflow_cleanup_failed workflow_run=%s", workflow_run_id)
-        raise
-
-
-async def _execute_workflow_body(
-    workflow_run_id: str, redis_conn: aioredis.Redis, channel: str,
-) -> None:
-    from app.models.workflow import Workflow
-    from app.models.workflow_run import WorkflowRun
-
-    async with _get_session_factory()() as db:
-        result = await db.execute(select(WorkflowRun).where(WorkflowRun.id == workflow_run_id))
-        wf_run = result.scalar_one_or_none()
-        if not wf_run:
-            return
-
-        # Idempotency: skip re-execution on Celery retry (see CRIT-REL-2)
-        if wf_run.status in RunStatus.TERMINAL:
-            logger.info("workflow_execute_skipped workflow_run=%s status=%s", workflow_run_id, wf_run.status)
-            payload = {"status": str(wf_run.status), "result": wf_run.error_message or ""}
-            await _publish(redis_conn, channel, "done", payload)
-            return
-
-        wf_result = await db.execute(select(Workflow).where(Workflow.id == wf_run.workflow_id))
-        workflow = wf_result.scalar_one_or_none()
-        if not workflow:
-            wf_run.status = RunStatus.ERROR
-            wf_run.error_message = "Workflow definition not found"
-            wf_run.completed_at = datetime.now(timezone.utc)
-            await db.commit()
-            await _publish(redis_conn, channel, "done", {"status": "error", "result": "Workflow not found"})
-            return
-
-        wf_run.status = RunStatus.RUNNING
-        wf_run.started_at = datetime.now(timezone.utc)
-        await db.commit()
-        await _publish(redis_conn, channel, "status_change", {"status": "running"})
-
-        steps = workflow.steps
-        step_results: dict[int, str] = {}
-        start_ms = _now_ms()
-        total_credits = 0
-        total_cost = 0.0
-
-        # Build lookup: step_number → index for O(1) branching
-        step_lookup = {s["step_number"]: i for i, s in enumerate(steps)}
-        pointer = 0
-        executions = 0
-        MAX_EXECUTIONS = 50
-        # Stop before the Celery hard limit (2700s) so a long workflow finalizes
-        # gracefully instead of being force-killed and left stuck RUNNING.
-        _WORKFLOW_WALL_BUDGET_MS = 2_100_000  # 35 min
-        last_executed_step_num = steps[0]["step_number"] if steps else 0
-
-        while pointer < len(steps) and executions < MAX_EXECUTIONS:
-            if _now_ms() - start_ms > _WORKFLOW_WALL_BUDGET_MS:
-                wf_run.status = RunStatus.TIMEOUT
-                wf_run.error_message = "Workflow exceeded its time budget"
-                wf_run.total_credits_used = total_credits
-                wf_run.total_cost = total_cost
-                wf_run.duration_ms = _now_ms() - start_ms
-                wf_run.completed_at = datetime.now(timezone.utc)
-                await db.commit()
-                await _publish(redis_conn, channel, "done", {"status": "timeout", "result": wf_run.error_message})
-                return
-
-            step_def = steps[pointer]
-            step_num = step_def["step_number"]
-            step_type = step_def.get("step_type", "agent")
-            executions += 1
-
-            wf_run.current_step = step_num
-            await db.commit()
-
-            if step_type == "approval":
-                # Only the checkpointed engine can pause (the API refuses to
-                # start such a workflow on this one).
-                raise RuntimeError("approval steps need WORKFLOW_ENGINE=langgraph")
-
-            # ── Condition step: evaluate and branch ──
-            if step_type == "condition":
-                cond = step_def["condition"]
-                source_resolved = _resolve_template(cond["source"], wf_run.input, step_results)
-                matched = _evaluate_condition(source_resolved, cond["operator"], cond.get("value", ""))
-                next_step_num = cond["then_step"] if matched else cond["else_step"]
-
-                await _publish(redis_conn, channel, "step_done", {
-                    "step": step_num,
-                    "status": "condition",
-                    "result": f"Condition {'matched' if matched else 'not matched'} → Step {next_step_num}",
-                })
-
-                pointer = step_lookup[next_step_num]
-                continue
-
-            # ── Parallel step: run branches concurrently ──
-            if step_type == "parallel":
-                branches = step_def.get("branches") or []
-                on_error = step_def.get("on_error", "stop")
-
-                await _publish(redis_conn, channel, "step_start", {
-                    "step": step_num,
-                    "parallel": True,
-                    "branches": len(branches),
-                })
-
-                # Create one child run per branch (Run.id is assigned at
-                # construction, so a single commit suffices).
-                children: list[Run] = []
-                for b in branches:
-                    resolved = _resolve_template(b["task_template"], wf_run.input, step_results)
-                    child = Run(
-                        agent_id=b["agent_id"],
-                        user_id=wf_run.user_id,
-                        task=resolved,
-                        status=RunStatus.PENDING,
-                        workflow_run_id=wf_run.id,
-                        workflow_step=step_num,
-                    )
-                    db.add(child)
-                    children.append(child)
-                await db.commit()
-                child_ids = [c.id for c in children]
-
-                # Execute all branches concurrently — LLM calls are I/O-bound, so
-                # this is real parallelism and keeps wall-clock ≈ a single branch.
-                # Each _execute_inner opens its own session + handles its own credit
-                # reservation; concurrent per-user deductions serialise on the row.
-                await asyncio.gather(
-                    *[_execute_inner(cid, redis_conn) for cid in child_ids],
-                    return_exceptions=True,
-                )
-
-                branch_results: list[str] = []
-                any_failed = False
-                for idx, cid in enumerate(child_ids):
-                    # Column query (not the entity) so we read each child's freshly
-                    # committed outcome, bypassing this session's identity map — the
-                    # child objects were created here as PENDING and would read stale.
-                    row = (
-                        await db.execute(
-                            select(
-                                Run.status, Run.result, Run.credits_used,
-                                Run.total_cost, Run.error_message,
-                            ).where(Run.id == cid)
-                        )
-                    ).first()
-                    if row is None:
-                        any_failed = True
-                        branch_results.append(f"[Branch {idx + 1}] (run missing)")
-                        continue
-                    total_credits += row.credits_used or 0
-                    total_cost += float(row.total_cost or 0)
-                    if row.status == RunStatus.SUCCESS:
-                        branch_results.append(f"[Branch {idx + 1}] {row.result or ''}")
-                    else:
-                        any_failed = True
-                        branch_results.append(
-                            f"[Branch {idx + 1}] (failed: {row.error_message or row.status})"
-                        )
-
-                step_results[step_num] = "\n\n".join(branch_results)
-                last_executed_step_num = step_num
-
-                await _publish(redis_conn, channel, "step_done", {
-                    "step": step_num,
-                    "status": "error" if any_failed else "success",
-                    "result": step_results[step_num][:500],
-                })
-
-                if any_failed and on_error == "stop":
-                    wf_run.status = RunStatus.ERROR
-                    wf_run.error_message = f"Step {step_num} (parallel) had a failed branch"
-                    wf_run.total_credits_used = total_credits
-                    wf_run.total_cost = total_cost
-                    wf_run.duration_ms = _now_ms() - start_ms
-                    wf_run.completed_at = datetime.now(timezone.utc)
-                    await db.commit()
-                    await _publish(redis_conn, channel, "done", {
-                        "status": "error",
-                        "result": wf_run.error_message,
-                    })
-                    return
-
-                pointer += 1
-                continue
-
-            # ── Agent step: execute agent ──
-            agent_id = step_def["agent_id"]
-            task_template = step_def["task_template"]
-            on_error = step_def.get("on_error", "stop")
-
-            resolved_task = _resolve_template(task_template, wf_run.input, step_results)
-
-            await _publish(redis_conn, channel, "step_start", {
-                "step": step_num,
-                "agent_id": agent_id,
-                "task": resolved_task[:200],
-            })
-
-            # A research step: the plan's allowed depths are enforced when
-            # the run starts (_prepare_new_run), like every research run.
-            step_research = step_def.get("research")
-            child_run = Run(
-                agent_id=agent_id,
-                user_id=wf_run.user_id,
-                task=resolved_task,
-                status=RunStatus.PENDING,
-                workflow_run_id=wf_run.id,
-                workflow_step=step_num,
-                mode="research" if step_research else "standard",
-                research={"depth": step_research.get("depth", "quick"), "include_kb": True} if step_research else None,
-            )
-            db.add(child_run)
-            await db.commit()
-            await db.refresh(child_run)
-
-            # Execute child run inline (reuses existing _execute_inner)
-            await _execute_inner(child_run.id, redis_conn)
-
-            # Reload to get results
-            await db.refresh(child_run)
-
-            await _publish(redis_conn, channel, "step_done", {
-                "step": step_num,
-                "status": child_run.status,
-                "result": (child_run.result or child_run.error_message or "")[:500],
-            })
-
-            total_credits += child_run.credits_used or 0
-            total_cost += float(child_run.total_cost or 0)
-            last_executed_step_num = step_num
-
-            if child_run.status == RunStatus.SUCCESS:
-                step_results[step_num] = child_run.result or ""
-            else:
-                if on_error == "stop":
-                    wf_run.status = RunStatus.ERROR
-                    wf_run.error_message = f"Step {step_num} failed: {child_run.error_message or child_run.status}"
-                    wf_run.total_credits_used = total_credits
-                    wf_run.total_cost = total_cost
-                    wf_run.duration_ms = _now_ms() - start_ms
-                    wf_run.completed_at = datetime.now(timezone.utc)
-                    await db.commit()
-                    await _publish(redis_conn, channel, "done", {
-                        "status": "error",
-                        "result": wf_run.error_message,
-                    })
-                    return
-                step_results[step_num] = ""
-
-            pointer += 1
-
-        # Guard: exceeded max executions (likely infinite loop)
-        if executions >= MAX_EXECUTIONS and pointer < len(steps):
-            wf_run.status = RunStatus.ERROR
-            wf_run.error_message = f"Workflow exceeded maximum of {MAX_EXECUTIONS} step executions (possible infinite loop)"
-            wf_run.total_credits_used = total_credits
-            wf_run.total_cost = total_cost
-            wf_run.duration_ms = _now_ms() - start_ms
-            wf_run.completed_at = datetime.now(timezone.utc)
-            await db.commit()
-            await _publish(redis_conn, channel, "done", {
-                "status": "error",
-                "result": wf_run.error_message,
-            })
-            return
-
-        # All steps completed
-        last_result = step_results.get(last_executed_step_num, "")
-        wf_run.status = RunStatus.SUCCESS
-        wf_run.result = last_result
-        wf_run.total_credits_used = total_credits
-        wf_run.total_cost = total_cost
-        wf_run.duration_ms = _now_ms() - start_ms
-        wf_run.completed_at = datetime.now(timezone.utc)
-        await db.commit()
-
-        await _publish(redis_conn, channel, "done", {
-            "status": "success",
-            "result": last_result[:1000],
-        })
 
 
 # ── Scheduled runs ────────────────────────────────────────────
@@ -2194,7 +1777,7 @@ async def _process_due_schedules() -> None:
 # Past the longest legitimate run: the eval batch (55-min hard limit) is the max;
 # every other task type is killed by Celery far sooner. So any run still active
 # beyond this is orphaned (its worker died) and safe to reclaim — regardless of
-# type (normal, approval, eval/A-B/workflow/delegation child).
+# type (normal, approval, eval/A-B/step/delegation child).
 _STUCK_RUN_REAP_AFTER_SECONDS = 3900  # 65 min
 # Grace after a pending approval's own timeout for the worker to resume and
 # finalize the run before the reaper treats it as orphaned.
@@ -2209,7 +1792,7 @@ _APPROVAL_RESUME_GRACE_SECONDS = 900  # 15 min
 )
 def reap_stuck_runs_task() -> None:
     """Reclaim any run left PENDING/RUNNING by a dead worker (normal / approval /
-    eval / A-B / workflow / delegation child). Marks them TIMEOUT and refunds any
+    eval / A-B / step / delegation child). Marks them TIMEOUT and refunds any
     reserved credits. The threshold exceeds the longest legitimate run, so a live
     run is never touched."""
     run_async(_reap_stuck_runs())
@@ -2348,52 +1931,6 @@ async def _process_paused_runs() -> None:
         await asyncio.to_thread(resume_agent_run_task.delay, run_id)
     if ready:
         logger.info("paused_runs_resume_enqueued count=%d", len(ready))
-    await _process_paused_workflow_runs()
-
-
-async def _process_paused_workflow_runs() -> None:
-    """The same for workflow runs paused at an approval step: expire overdue
-    requests, and enqueue every paused run that has nothing left to wait for."""
-    from app.models.workflow_run import WorkflowRun
-
-    async with _get_session_factory()() as db:
-        expired = (
-            await db.execute(
-                update(ApprovalRequest)
-                .where(
-                    ApprovalRequest.status == ApprovalStatus.PENDING,
-                    ApprovalRequest.workflow_run_id.is_not(None),
-                    ApprovalRequest.created_at
-                    + func.make_interval(0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds)
-                    < func.now(),
-                )
-                .values(status=ApprovalStatus.EXPIRED)
-                .returning(ApprovalRequest.id)
-            )
-        ).scalars().all()
-        await db.commit()
-        if expired:
-            logger.info("workflow_approvals_expired count=%d", len(expired))
-
-        pending_exists = (
-            select(ApprovalRequest.id)
-            .where(
-                ApprovalRequest.workflow_run_id == WorkflowRun.id,
-                ApprovalRequest.status == ApprovalStatus.PENDING,
-            )
-            .exists()
-        )
-        ready = (
-            await db.execute(
-                select(WorkflowRun.id)
-                .where(WorkflowRun.status == RunStatus.WAITING_APPROVAL, ~pending_exists)
-                .limit(200)
-            )
-        ).scalars().all()
-    for workflow_run_id in ready:
-        await asyncio.to_thread(run_workflow_task.delay, workflow_run_id)
-    if ready:
-        logger.info("paused_workflow_runs_resume_enqueued count=%d", len(ready))
 
 
 @celery_app.task(

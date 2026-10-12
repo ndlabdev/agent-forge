@@ -1,6 +1,5 @@
-"""Send a finished run's trace — and a finished workflow run's root span — to
-the platform collector (env) and to the owner's own destinations
-(Settings → Observability)."""
+"""Send a finished run's trace to the platform collector (env) and to the
+run owner's own destinations (Settings → Observability)."""
 
 from __future__ import annotations
 
@@ -39,11 +38,10 @@ async def _post(dest: Any, make_body: Callable[[bool], bytes]) -> tuple[bool, st
 
 
 async def deliver(db: AsyncSession, dest: Any, run: Any, agent: Any, *, provider: str | None,
-                  conversation_id: str | None = None, workflow_run_id: str | None = None) -> tuple[bool, str]:
+                  conversation_id: str | None = None) -> tuple[bool, str]:
     """Send one run's trace to one user destination."""
     return await _post(dest, lambda include_content: tracing.encode(
-        run, agent, include_content=include_content, provider=provider, conversation_id=conversation_id,
-        workflow_run_id=workflow_run_id))
+        run, agent, include_content=include_content, provider=provider, conversation_id=conversation_id))
 
 
 async def _send_everywhere(db: AsyncSession, user_id: str, label: str, make_body: Callable[[bool], bytes]) -> int:
@@ -94,38 +92,11 @@ async def export_run(db: AsyncSession, run_id: str) -> int:
     conversation_id = (await db.execute(
         select(ChatMessage.session_id).where(ChatMessage.run_id == run.id).limit(1)
     )).scalar_one_or_none()
-    # A workflow step — or a run delegated to from one — belongs to the workflow's trace.
-    workflow_run_id = run.workflow_run_id
-    if not workflow_run_id and run.root_run_id:
-        workflow_run_id = (await db.execute(
-            select(Run.workflow_run_id).where(Run.id == run.root_run_id)
-        )).scalar_one_or_none()
-
     return await _send_everywhere(
         db, run.user_id, f"run={run.id}",
         lambda include_content: tracing.encode(
             run, agent, include_content=include_content, service_name=get_settings().OTEL_SERVICE_NAME,
-            provider=provider, conversation_id=conversation_id, workflow_run_id=workflow_run_id),
-    )
-
-
-async def export_workflow_run(db: AsyncSession, workflow_run_id: str) -> int:
-    """Export the root span of a finished workflow run — the parent of its
-    steps' runs, which were exported as each finished."""
-    from app.models.workflow import Workflow
-    from app.models.workflow_run import WorkflowRun
-
-    row = (await db.execute(
-        select(WorkflowRun, Workflow.name).outerjoin(Workflow, WorkflowRun.workflow_id == Workflow.id)
-        .where(WorkflowRun.id == workflow_run_id)
-    )).one_or_none()
-    if row is None:
-        return 0
-    wf_run, name = row
-    return await _send_everywhere(
-        db, wf_run.user_id, f"workflow_run={wf_run.id}",
-        lambda include_content: tracing.encode_workflow(
-            wf_run, name, include_content=include_content, service_name=get_settings().OTEL_SERVICE_NAME),
+            provider=provider, conversation_id=conversation_id),
     )
 
 

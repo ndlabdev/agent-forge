@@ -8,8 +8,7 @@ interface NotificationStreamEvent {
     body: string
     event: string
     run_id: string | null
-    /** Set when the run is a step of a workflow run / of a multi-step agent's run. */
-    workflow_run_id?: string | null
+    /** Set when the run is a step of a multi-step agent's run. */
     pipeline_step?: number | null
     agent_id: string | null
     is_read: boolean
@@ -42,7 +41,7 @@ export function useNotificationStream() {
         // Each step finishes a run of its own: the page of the run they belong
         // to shows them as they go — a pop-up per step would bury it. They
         // stay in the bell.
-        if (n.workflow_run_id || n.pipeline_step != null) return
+        if (n.pipeline_step != null) return
         toast.add({
           title: n.title,
           description: n.body,

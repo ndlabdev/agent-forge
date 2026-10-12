@@ -11,7 +11,7 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | Identity & Auth | `users`, `oauth_accounts`, `user_api_keys` |
 | Multi-tenant | `organizations`, `org_members`, `org_invitations`, `org_activities` |
 | Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_examples` (Learned Examples, pgvector embedding), `agent_schedules`, `agent_webhooks`, `agent_widgets` |
-| Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages`, `workflows`, `workflow_runs`, `ab_tests`, `ab_test_variants`, `ab_test_runs` |
+| Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages`, `ab_tests`, `ab_test_variants`, `ab_test_runs` |
 | Tools | `tools`, `custom_tools`, `mcp_servers`, `mcp_server_tools`, `secrets` |
 | Knowledge (RAG) | `knowledge_bases`, `kb_documents`, `kb_chunks` (text + pgvector embedding + generated full-text `search_tsv`) |
 | AI catalog | `ai_models`, `model_lifecycle_events` |
@@ -149,7 +149,6 @@ Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a
 - **Knowledge base deletion**: CASCADE on `kb_documents`, `kb_chunks`, `agent_knowledge_bases`. KBs are soft-deleted in the app, so the API also deletes the KB's `kb_chunks` explicitly.
 - **KB document deletion**: CASCADE on `kb_chunks` (vectors go with the document).
 - **MCP server deletion**: CASCADE on `mcp_server_tools`.
-- **Workflow deletion**: CASCADE on `workflow_runs`.
 - **A/B test deletion**: CASCADE on `ab_test_variants`, `ab_test_runs`.
 - **Platform API key deletion**: CASCADE on `platform_key_webhooks`.
 - **Agent webhook deletion**: CASCADE on `webhook_deliveries`.
@@ -169,7 +168,7 @@ AgentForge does **not** use a `deleted_at` timestamp anywhere. Soft delete is co
 - `custom_tools.is_active` — `backend/app/models/custom_tool.py:40`
 - `mcp_servers.is_active`, `mcp_server_tools.is_enabled` — `backend/app/models/mcp_server.py`
 - `agent_schedules.is_active`, `agent_webhooks.is_active`, `agent_widgets.is_active`
-- `workflows.is_active`, `alert_rules.is_active`, `usage_alerts` (per-channel toggles)
+- `alert_rules.is_active`, `usage_alerts` (per-channel toggles)
 - `user_api_keys.is_active`, `platform_api_keys.is_active`, `platform_key_webhooks.is_active`, `secrets.is_active`
 
 Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `org_activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents` / `kb_chunks`, all `ab_test_*` / `batch_run_*` / `workflow_runs` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
@@ -183,7 +182,7 @@ All JSON columns use Postgres `JSONB`. Notable shapes:
 - **`agent_versions.tools`** — frozen snapshot of `agents.tools` per version.
 - **`runs.steps`** — chronological array of step records (thoughts, tool calls, tool results, model deltas). The primary debug/replay payload.
 - **`runs.attachments`** — array of file/image descriptors attached to the initiating task.
-- **`workflows.steps`** — array of workflow node definitions; indexed with a GIN `jsonb_path_ops` index (`idx_workflows_steps_gin`) for path lookups.
+- **`agents.pipeline`** — the steps of a multi-step agent (NULL for an ordinary agent); **`runs.pipeline`** — a multi-step run's own copy of the steps, where it is, and what its steps cost. See `docs/features/multi-step-agents.md`.
 - **`chat_messages.attachments`** — same shape as `runs.attachments`, per message.
 - **`agent_webhooks.events`** — array of event names (defaults to `["success","error","timeout"]`).
 - **`agent_widgets.allowed_domains`** — array of allowed origin strings; **`agent_widgets.config`** — UI/behaviour dict.
@@ -224,7 +223,7 @@ Two patterns recur and matter most in prod:
 
 **Specialty indexes**:
 
-- `idx_workflows_steps_gin` is a GIN index on JSONB using `jsonb_path_ops` — supports `@>` containment queries against the workflow graph.
+- `idx_agents_pipeline` is a GIN index on `agents.pipeline` (`jsonb_path_ops`) — answers "is this agent a step of another agent?" with `@>`.
 - Unique constraints double as lookup indexes on natural keys: `users.email`, `organizations.slug`, `ai_models.model_id`, `agent_webhooks.trigger_token`, `agent_widgets.widget_key`, `platform_api_keys.hashed_key`, `(server_id,name)` on MCP tools, `(user_id,name)` on custom tools, `(org_id,user_id)` on org members, `(agent_id,user_id)` on reviews and notification settings.
 
 ## 9. Migrations

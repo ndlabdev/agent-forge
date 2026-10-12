@@ -1,7 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func, null, type_coerce
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import select, and_, or_, func, null
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
@@ -9,7 +8,6 @@ from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
-from app.models.workflow import Workflow
 from app.schemas.pipeline import has_approval_step
 from app.schemas.agent import AgentCreate, AgentExport, AgentOut, AgentUpdate
 from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
@@ -441,25 +439,6 @@ async def delete_agent(
             status_code=status.HTTP_409_CONFLICT,
             detail={"code": "AGENT_IS_A_STEP",
                     "message": f"This agent is a step of: {', '.join(used_by)}. Remove it from their steps first."},
-        )
-
-    # Check if agent is used in any active workflow
-    workflow_result = await db.execute(
-        select(Workflow.name).where(
-            Workflow.user_id == current_user.id,
-            Workflow.is_active == True,  # noqa: E712
-            Workflow.steps.op("@>")(type_coerce([{"agent_id": agent_id}], JSONB)),
-        ).limit(3)
-    )
-    workflow_names = [row[0] for row in workflow_result.all()]
-    if workflow_names:
-        names = ", ".join(workflow_names)
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={
-                "code": "AGENT_IN_USE",
-                "message": f"This agent is used in active workflows: {names}. Remove it from those workflows first.",
-            },
         )
 
     agent_name = agent.name

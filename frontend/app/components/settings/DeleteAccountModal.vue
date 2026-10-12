@@ -65,7 +65,7 @@ watch(open, (val) => {
               <ul class="mt-1.5 space-y-0.5 text-xs list-disc list-inside text-red-600 dark:text-red-400">
                 <li>All your agents and their configurations</li>
                 <li>All run history and analytics data</li>
-                <li>Workflows, schedules, and API keys</li>
+                <li>Schedules and API keys</li>
                 <li>Credits and billing history</li>
               </ul>
             </div>

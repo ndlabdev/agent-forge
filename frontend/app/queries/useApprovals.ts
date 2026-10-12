@@ -41,24 +41,6 @@ export function useRunPendingApprovalsQuery(
   })
 }
 
-/** The pending approval of a workflow run paused at an approval step. */
-export function useWorkflowRunPendingApprovalsQuery(
-  workflowRunId: MaybeRefOrGetter<string>,
-  enabled: MaybeRefOrGetter<boolean> = true
-) {
-  const { api } = useApi()
-  return useQuery({
-    enabled: computed(() => toValue(enabled) && !!toValue(workflowRunId)),
-    queryKey: computed(() => [...queryKeys.approvals.list, 'workflow-run', toValue(workflowRunId)] as const),
-    queryFn: () => api<ApiResponse<ApprovalRequest[]>>(
-      `/approvals?status_filter=pending&workflow_run_id=${encodeURIComponent(toValue(workflowRunId))}`
-    ),
-    refetchInterval: pollWhenVisible(5000),
-    refetchIntervalInBackground: false,
-    staleTime: 4000
-  })
-}
-
 /** One approval with agent/run context — the page a push notification opens.
  * Keyed under approvals.list so a decision invalidates it too. */
 export function useApprovalQuery(id: MaybeRefOrGetter<string>) {

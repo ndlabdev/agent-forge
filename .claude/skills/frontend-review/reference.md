@@ -19,7 +19,6 @@ frontend/app/
 │   ├── common/         # ConfirmModal, PageHeader, EmptyState, FileDropZone, VerificationBanner
 │   ├── agent/          # Card, Form, PlaygroundTab, SandboxStream, SelectMenu, ...
 │   ├── run/            # Card, CreateModal, LiveStream, StepsTimeline, FilterBar, ...
-│   ├── workflow/       # Card, Form, StepList, LiveStream, RunTimeline, ...
 │   ├── admin/          # StatsGrid, *Table, *Filters, *DetailModal (26 files)
 │   ├── billing/        # BalanceCard, CreditPacks, Plans, TransactionHistory, ...
 │   ├── dashboard/      # StatsGrid, RecentRuns, QuickActions, ActivityChart, ...
@@ -56,7 +55,7 @@ frontend/app/
 | `Create` | Create payload | `AgentCreate` |
 | `Filters` | Query filters | `AgentFilters`, `RunFilters` |
 | `Form` | Form state (Valibot) | `AgentForm`, `LoginForm` |
-| `Event` | WebSocket/UI event | `RunEvent`, `WorkflowRunEvent` |
+| `Event` | WebSocket/UI event | `RunEvent` |
 
 ## Page Pattern
 ```vue

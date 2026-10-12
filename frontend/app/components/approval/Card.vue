@@ -14,15 +14,12 @@ const why = computed(() => {
   return typeof w === 'string' ? w : null
 })
 
-// An approval step (of a multi-step agent's run, or a workflow run): what to
-// approve is a message, not a tool call.
-const workflowMessage = computed(() => {
+// An approval step of a multi-step agent's run: what to approve is a
+// message, not a tool call.
+const stepMessage = computed(() => {
+  if (props.approval.tool_name !== 'pipeline_approval') return null
   const input = props.approval.tool_input as Record<string, unknown> | null
-  if (props.approval.tool_name === 'pipeline_approval') {
-    return { name: String(input?.agent_name ?? 'Approval'), message: String(input?.message ?? '') }
-  }
-  if (!props.approval.workflow_run_id) return null
-  return { name: String(input?.workflow_name ?? 'Workflow'), message: String(input?.message ?? '') }
+  return { name: String(input?.agent_name ?? 'Approval'), message: String(input?.message ?? '') }
 })
 
 defineEmits<{
@@ -43,7 +40,7 @@ defineEmits<{
         </div>
         <div>
           <p class="text-sm font-semibold">
-            {{ workflowMessage ? workflowMessage.name : approval.tool_name }}
+            {{ stepMessage ? stepMessage.name : approval.tool_name }}
           </p>
           <p class="text-xs text-muted">
             Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}
@@ -70,10 +67,10 @@ defineEmits<{
     />
 
     <p
-      v-if="workflowMessage"
+      v-if="stepMessage"
       class="text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto"
     >
-      {{ workflowMessage.message }}
+      {{ stepMessage.message }}
     </p>
 
     <!-- Tool input preview -->

@@ -9,8 +9,7 @@ const props = defineProps<{
 
 const targetRoutes: Record<string, (id: string) => string> = {
   run: id => `/runs/${id}`,
-  agent: id => `/agents/${id}`,
-  workflow: id => `/workflows/${id}`
+  agent: id => `/agents/${id}`
 }
 
 const hasLink = computed(() =>

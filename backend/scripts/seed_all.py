@@ -8,7 +8,7 @@ Usage:
 
 Order:
     1. seed_admin       — Admin user
-    2. seed_fake_data   — Agents, runs, workflows, credit transactions
+    2. seed_fake_data   — Agents (single- and multi-step), runs, credit transactions
     3. seed_marketplace — Marketplace agents + reviews
     4. seed_more_reviews — Extra reviews for pagination
     5. seed_org_data    — Organization, members, invitations
@@ -31,8 +31,8 @@ async def run_all(skip_marketplace: bool = False) -> None:
     from scripts.seed_admin import main as seed_admin
     await seed_admin()
 
-    # 2. Agents, runs, workflows
-    print("\n── Step 2/6: Agents, runs, workflows ──")
+    # 2. Agents, runs
+    print("\n── Step 2/6: Agents, runs ──")
     from scripts.seed_fake_data import seed as seed_fake_data
     await seed_fake_data()
 

@@ -1,5 +1,4 @@
-"""The steps of a multi-step agent (Agent.pipeline) — and, until workflows are
-removed, of a workflow."""
+"""The steps of a multi-step agent (Agent.pipeline)."""
 
 from typing import Literal
 

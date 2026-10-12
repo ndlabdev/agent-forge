@@ -120,7 +120,7 @@ const dirty = computed(() => {
           Structured Output
         </p>
         <p class="text-xs text-muted mt-0.5">
-          Make every answer a JSON object that matches a schema — for APIs, webhooks, workflows and integrations.
+          Make every answer a JSON object that matches a schema — for APIs, webhooks, multi-step agents and integrations.
         </p>
       </div>
     </div>

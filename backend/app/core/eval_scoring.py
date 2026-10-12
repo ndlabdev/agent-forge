@@ -16,7 +16,7 @@ from app.core import llm_router
 
 logger = logging.getLogger(__name__)
 
-_REGEX_MAX_PATTERN = 500          # ReDoS guard (same as workflow conditions)
+_REGEX_MAX_PATTERN = 500          # ReDoS guard (same as step conditions)
 _REGEX_MAX_SOURCE = 10_000
 _JUDGE_INPUT_CAP = 2_000
 _JUDGE_OUTPUT_CAP = 4_000

@@ -38,14 +38,6 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
     ]
   },
   {
-    label: 'Workflows',
-    scopes: [
-      { key: 'workflows:read', label: 'Read Workflows' },
-      { key: 'workflows:write', label: 'Write Workflows' },
-      { key: 'workflows:run', label: 'Run Workflows' }
-    ]
-  },
-  {
     label: 'Knowledge Bases',
     scopes: [
       { key: 'kb:read', label: 'Read KB' },

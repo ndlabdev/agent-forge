@@ -135,8 +135,6 @@ export const queryKeys = {
     adminActions: (filters: object) => ['admin', 'admin-actions', filters] as const,
     aiModels: (filters: object) => ['admin', 'ai-models', filters] as const,
     aiModelDetail: (id: string) => ['admin', 'ai-models', id] as const,
-    workflows: (filters: object) => ['admin', 'workflows', filters] as const,
-    workflowDetail: (id: string) => ['admin', 'workflows', id] as const,
     knowledgeBases: (filters: object) => ['admin', 'knowledge-bases', filters] as const,
     kbDetail: (id: string) => ['admin', 'knowledge-bases', id] as const,
     reviews: (filters: object) => ['admin', 'reviews', filters] as const,
@@ -176,13 +174,6 @@ export const queryKeys = {
   orgActivities: {
     all: ['org-activities'] as const,
     filtered: (filters: object) => ['org-activities', filters] as const
-  },
-  workflows: {
-    all: ['workflows'] as const,
-    filtered: (filters: object) => ['workflows', filters] as const,
-    detail: (id: string) => ['workflows', id] as const,
-    runs: (workflowId: string) => ['workflows', workflowId, 'runs'] as const,
-    runDetail: (id: string) => ['workflow-runs', id] as const
   },
   mcpServers: {
     all: ['mcp-servers'] as const,

@@ -114,7 +114,7 @@ returns `429`. Selected values (defined in
 | `POST /auth/2fa/setup`, `/2fa/confirm`, `/2fa/disable`, `/2fa/backup-codes` | 5 | 1 h (per user) |
 | `POST /users/me/change-password` | 5 | 15 min (per user) |
 | `POST /users/me/test-email` | 3 | 1 h (per user) |
-| Run create (`POST /agents/{id}/run`, `/run/upload`, `/runs/{id}/rerun`, `/workflows/{id}/run`, `POST /chat/sessions/{id}/messages`) | 10 | 60 s (per user) |
+| Run create (`POST /agents/{id}/run`, `/run/upload`, `/runs/{id}/rerun`, `POST /chat/sessions/{id}/messages`) | 10 | 60 s (per user) |
 | Sandbox (`POST /agents/{id}/sandbox`) | 3 | 1 h (per user) |
 | Template clone, marketplace clone, review create | 10–20 | 60–3600 s |
 | `POST /billing/checkout`, `/subscribe`, `/org/*` | 5 | 60 s (per user) |
@@ -203,7 +203,7 @@ returns `429`. Selected values (defined in
 | POST   | `` | user `agents:write` | Create an agent (validates tool names) |
 | GET    | `/{agent_id}` | user `agents:read` | Get agent by ID |
 | PUT    | `/{agent_id}` | user `agents:write` | Update agent; snapshots versioned fields |
-| DELETE | `/{agent_id}` | user `agents:write` | Soft-delete agent (blocks if in active workflow) |
+| DELETE | `/{agent_id}` | user `agents:write` | Soft-delete agent (blocked with `409 AGENT_IS_A_STEP` while another agent's step names it) |
 | GET    | `/{agent_id}/export` | user `agents:read` | Export agent config as portable JSON |
 | POST   | `/import` | user `agents:write` | Import an exported agent JSON |
 
@@ -273,20 +273,6 @@ returns `429`. Selected values (defined in
 | POST   | `/chat/sessions/{session_id}/messages` | user `runs:create` | Send a user message and trigger assistant response. Deep Research turn: `{content, research: {depth}}` (uses the conversation as context; no attachments — 422 `RESEARCH_NO_ATTACHMENTS`) |
 | POST   | `/chat/sessions/{session_id}/messages/upload` | user `runs:create` | Send a message with file attachments |
 | WS     | `/chat/sessions/{session_id}/ws/{run_id}` | user | Stream the assistant run for one message |
-
-### workflows (`/api/v1/workflows` + `/api/v1/workflow-runs`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| GET    | `/workflows` | user `workflows:read` | List workflows |
-| POST   | `/workflows` | user `workflows:write` | Create a workflow (validates referenced agents) |
-| GET    | `/workflows/{workflow_id}` | user `workflows:read` | Get workflow |
-| PUT    | `/workflows/{workflow_id}` | user `workflows:write` | Update steps |
-| DELETE | `/workflows/{workflow_id}` | user `workflows:write` | Soft-delete workflow |
-| POST   | `/workflows/{workflow_id}/run` | user `workflows:run` | Start a workflow run (credit + concurrency preflight) |
-| GET    | `/workflows/{workflow_id}/runs` | user `workflows:read` | List runs for a workflow |
-| GET    | `/workflow-runs/{workflow_run_id}` | user `workflows:read` | Detail incl. child agent runs |
-| WS     | `/workflow-runs/{workflow_run_id}/ws` | user (`?token` only) | Stream workflow progress events |
 
 ### schedules (`/api/v1/agents`)
 
@@ -667,14 +653,6 @@ and AI-model catalog management.
 | POST   | `/lifecycle/catalog-poll` | admin (rate-limited) | Run the weekly catalog poll synchronously |
 | GET    | `/lifecycle/events` | admin | Recent model lifecycle events |
 
-### admin/workflows (`/admin/workflows`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| GET   | `` | admin | List workflows |
-| GET   | `/{workflow_id}` | admin | Workflow detail |
-| PATCH | `/{workflow_id}` | admin | Moderate (deactivate) |
-
 ### admin/knowledge_bases (`/admin/knowledge-bases`)
 
 | Method | Path | Auth | Purpose |
@@ -758,7 +736,7 @@ and AI-model catalog management.
 - `docs/architecture/overview.md` — Engine, worker, and storage architecture.
 - `docs/architecture/data-model.md` — Tables that back these endpoints.
 - `docs/features/` — Per-feature deep dives:
-  - `agents.md`, `runs.md`, `chat.md`, `workflows.md`, `widget.md`,
+  - `agents.md`, `multi-step-agents.md`, `runs.md`, `chat.md`, `widget.md`,
     `knowledge-bases.md`, `tools.md`, `billing.md`, `alerts.md`,
     `auth.md`, `organizations.md`, `model-lifecycle.md`.
 - `docs/operations/` — Deployment, scaling, and on-call runbooks.

@@ -9,7 +9,6 @@ EventStr = Annotated[str, Field(min_length=1, max_length=50)]
 VALID_SCOPES = {
     "agents:read", "agents:write",
     "runs:read", "runs:create",
-    "workflows:read", "workflows:write", "workflows:run",
     "kb:read", "kb:write",
     "schedules:read", "schedules:write",
     "chat:create", "chat:read", "chat:update", "chat:delete",
@@ -54,7 +53,7 @@ class PlatformKeyCreated(PlatformKeyOut):
     plain_key: str
 
 
-VALID_WEBHOOK_EVENTS = {"run.completed", "run.failed", "workflow_run.completed", "workflow_run.failed"}
+VALID_WEBHOOK_EVENTS = {"run.completed", "run.failed"}
 
 
 class PlatformKeyWebhookCreate(BaseModel):

@@ -253,7 +253,7 @@ active org and rejects callers not in one.
 `DELETE /agents/{id}` **does not drop the row** — it sets `is_active=false`
 (`backend/app/api/v1/agents.py:260`) so FKs from Runs, Versions, and Reviews
 stay valid and history remains queryable. The endpoint rejects deletes when
-the agent is referenced by an active workflow step (`409 AGENT_IN_USE`,
+the agent is a step of another agent (`409 AGENT_IS_A_STEP`,
 `backend/app/api/v1/agents.py:248`).
 
 Re-activation requires a DB update; there is no UI flow. List endpoints

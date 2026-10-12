@@ -49,7 +49,7 @@ flowchart LR
     end
 
     subgraph API["FastAPI process"]
-      WS[WebSocket endpoints<br/>/runs, /chat, /workflows, /widget]
+      WS[WebSocket endpoints<br/>/runs, /chat, /widget]
       Forwarder["_ws_subscribe_and_forward<br/>runs.py:1013"]
     end
 
@@ -120,7 +120,6 @@ There are six WS endpoints, all of which ultimately call the shared
 | `/api/v1/runs/{run_id}/ws`                            | [runs.py:1046](../../backend/app/api/v1/runs.py#L1046)               | Bearer JWT via `bearer.<jwt>` subprotocol or `?token=` query |
 | `/api/v1/runs/sandbox/{sandbox_run_id}/ws`            | [runs.py:1090](../../backend/app/api/v1/runs.py#L1090)               | Bearer JWT + Redis-stored sandbox owner check |
 | `/api/v1/chat/sessions/{session_id}/ws/{run_id}`      | [chat.py:466](../../backend/app/api/v1/chat.py#L466)                 | Bearer JWT; validates session + run ownership |
-| `/api/v1/workflows/{workflow_run_id}/ws`              | [workflows.py:398](../../backend/app/api/v1/workflows.py#L398)       | Bearer JWT (query only, predates shared helper) |
 | `/api/v1/widget/{widget_key}/ws/{run_id}`             | [widgets.py:320](../../backend/app/api/v1/widgets.py#L320)           | **No JWT.** Public widget key gates access  |
 | `/api/v1/agents/{agent_id}/ab-tests/{test_id}/ws`     | [ab_testing.py:471](../../backend/app/api/v1/ab_testing.py#L471)     | Bearer JWT + ownership check                |
 
@@ -325,10 +324,8 @@ so the browser doesn't reject the handshake. See:
   client used a subprotocol, the server echoes it via
   `websocket.accept(subprotocol=chosen_proto)`.
 
-The legacy `?token=` query path remains for backward compatibility (and is
-still the only auth mechanism the `workflows` endpoint accepts — that one
-hasn't been migrated to the shared helper). New endpoints should use the
-subprotocol form.
+The legacy `?token=` query path remains for backward compatibility. New
+endpoints should use the subprotocol form.
 
 ---
 

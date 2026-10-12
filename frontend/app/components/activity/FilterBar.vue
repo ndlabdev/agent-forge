@@ -7,7 +7,6 @@ const TARGET_TYPE_ICONS: Record<string, string> = {
   run: 'i-lucide-play-circle',
   agent: 'i-lucide-bot',
   member: 'i-lucide-users',
-  workflow: 'i-lucide-git-branch',
   custom_tool: 'i-lucide-wrench',
   knowledge_base: 'i-lucide-database'
 }

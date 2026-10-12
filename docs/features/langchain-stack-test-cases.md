@@ -5,6 +5,8 @@
 > Thao tác của người dùng (thêm đích trace, tạo workflow, chạy, duyệt, upload, chat) làm **trên giao diện bằng Playwright**;
 > kết quả kiểm bằng DB, API và API của LangSmith. Dữ liệu test **được giữ lại** để xem.
 >
+> **Từ 2026-10-12 không còn workflow:** các workflow và run dưới đây đã thành agent nhiều bước và run của chúng (cùng tên, run giữ nguyên id) — xem ở Agents và Runs. Chi tiết: [`multi-step-agents.md`](multi-step-agents.md).
+>
 > Ký hiệu: ✅ đạt · ⚠️ đạt có ghi chú · 🐞 lỗi tìm thấy khi test (đã sửa).
 
 ## Dữ liệu để xem lại

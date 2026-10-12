@@ -1,24 +1,23 @@
 <script setup lang="ts">
-import type { WorkflowOut } from '~/types/workflow'
+import type { PipelineStepDef } from '~/types/pipeline'
 import { useUserTier } from '~/composables/useUserTier'
-import { workflowSchema, type WorkflowForm, type WorkflowStepForm } from '~/validations/workflow'
+import { agentStepsSchema, type AgentStepsData, type PipelineStepForm } from '~/validations/pipeline'
 import { CONDITION_OPERATORS, VALUE_LESS_OPERATORS } from '~/utils/constants'
 
 const props = withDefaults(defineProps<{
-  initial?: Partial<Pick<WorkflowOut, 'name' | 'description' | 'steps'>>
+  initial?: { name?: string, description?: string | null, steps?: PipelineStepDef[] }
   loading?: boolean
-  /** What is being edited: a workflow, or an agent with steps. */
   nameLabel?: string
   namePlaceholder?: string
   submitLabel?: string
 }>(), {
-  nameLabel: 'Workflow Name',
+  nameLabel: 'Agent name',
   namePlaceholder: 'Research & Summarize Pipeline',
-  submitLabel: 'Save Workflow'
+  submitLabel: 'Save steps'
 })
 
 const emit = defineEmits<{
-  submit: [data: WorkflowForm]
+  submit: [data: AgentStepsData]
 }>()
 
 // Track agent names for pipeline preview (seeded from backend response,
@@ -31,7 +30,7 @@ for (const s of props.initial?.steps ?? []) {
   }
 }
 
-function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
+function mapInitialStep(s: PipelineStepDef): PipelineStepForm {
   if (s.step_type === 'condition' && s.condition) {
     return {
       step_type: 'condition' as const,
@@ -84,16 +83,16 @@ const stepModeItems = computed(() => [
   }))
 ])
 
-function stepMode(step: WorkflowStepForm): string {
+function stepMode(step: PipelineStepForm): string {
   return step.step_type === 'agent' && step.research ? step.research.depth : 'agent'
 }
 
-function setStepMode(step: WorkflowStepForm, mode: string) {
+function setStepMode(step: PipelineStepForm, mode: string) {
   if (step.step_type !== 'agent') return
   step.research = mode === 'agent' ? null : { depth: mode as 'quick' | 'standard' | 'deep' }
 }
 
-const form = reactive<WorkflowForm>({
+const form = reactive<AgentStepsData>({
   name: props.initial?.name ?? '',
   description: props.initial?.description ?? '',
   steps: props.initial?.steps?.map(mapInitialStep) ?? [
@@ -137,13 +136,13 @@ const APPROVAL_TIMEOUTS = [
   { label: '24 hours', value: 86400 }
 ]
 
-function addBranch(step: WorkflowStepForm) {
+function addBranch(step: PipelineStepForm) {
   if (step.step_type !== 'parallel') return
   if (step.branches.length >= 5) return
   step.branches.push({ agent_id: '', task_template: '' })
 }
 
-function removeBranch(step: WorkflowStepForm, branchIdx: number) {
+function removeBranch(step: PipelineStepForm, branchIdx: number) {
   if (step.step_type !== 'parallel') return
   if (step.branches.length <= 2) return
   step.branches.splice(branchIdx, 1)
@@ -175,16 +174,16 @@ const stepCount = computed(() => form.steps.length)
 const stepNumberOptions = computed(() =>
   Array.from({ length: stepCount.value }, (_, idx) => ({ label: `Step ${idx + 1}`, value: idx + 1 }))
 )
-// 0 stands for "no step": a rejection ends the workflow.
+// 0 stands for "no step": a rejection ends the run.
 const rejectStepOptions = computed(() => [
-  { label: 'Stop the workflow', value: 0 },
+  { label: 'Stop the run', value: 0 },
   ...stepNumberOptions.value.map(o => ({ label: `Go to ${o.label}`, value: o.value }))
 ])
 </script>
 
 <template>
   <UForm
-    :schema="workflowSchema"
+    :schema="agentStepsSchema"
     :state="form"
     class="space-y-6"
     @submit="emit('submit', { ...form })"
@@ -207,7 +206,7 @@ const rejectStepOptions = computed(() => [
     >
       <UTextarea
         v-model="form.description"
-        placeholder="What does this workflow do?"
+        placeholder="What does this agent do?"
         :rows="2"
         class="w-full"
       />
@@ -443,7 +442,7 @@ const rejectStepOptions = computed(() => [
               >
                 <UTextarea
                   v-model="step.task_template"
-                  placeholder="Use {{input}} for workflow input, {{step_1.result}} for previous step results"
+                  placeholder="Use {{input}} for the task you give the agent, {{step_1.result}} for previous step results"
                   :rows="3"
                   class="w-full text-sm"
                 />
@@ -471,7 +470,7 @@ const rejectStepOptions = computed(() => [
                 <USelect
                   v-model="step.on_error"
                   :items="[
-                    { label: 'Stop workflow', value: 'stop' },
+                    { label: 'Stop the run', value: 'stop' },
                     { label: 'Skip and continue', value: 'skip' }
                   ]"
                   value-key="value"
@@ -571,7 +570,7 @@ const rejectStepOptions = computed(() => [
             <!-- Approval step fields -->
             <template v-if="step.step_type === 'approval'">
               <p class="text-xs text-muted">
-                The workflow pauses here until you approve or reject. Nothing runs, and no credits are used, while it waits.
+                The run pauses here until you approve or reject. Nothing runs, and no credits are used, while it waits.
               </p>
 
               <UFormField
@@ -591,7 +590,7 @@ const rejectStepOptions = computed(() => [
                 <UFormField
                   label="Wait up to"
                   :name="`steps.${idx}.approval.timeout_seconds`"
-                  hint="Then the workflow stops"
+                  hint="Then the run stops"
                 >
                   <USelect
                     v-model="step.approval.timeout_seconds"
@@ -699,7 +698,7 @@ const rejectStepOptions = computed(() => [
           class="px-1 py-0.5 rounded bg-elevated"
           v-text="'{{input}}'"
         />
-        to reference the workflow input, and
+        to reference the task you give the agent, and
         <code
           class="px-1 py-0.5 rounded bg-elevated"
           v-text="'{{step_N.result}}'"
