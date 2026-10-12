@@ -134,6 +134,17 @@ class AgentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# The most step agents one export may carry (20 steps, up to 5 agents in a parallel step).
+MAX_EXPORTED_STEP_AGENTS = 50
+
+
+class StepAgentExport(AgentCreate):
+    """A single-step agent carried inside the export of a multi-step agent."""
+    pipeline: None = None
+    is_public: Literal[False] = False
+    org_agent: Literal[False] = False
+
+
 class AgentExport(AgentCreate):
     """Portable agent configuration for import/export.
 
@@ -141,9 +152,27 @@ class AgentExport(AgentCreate):
     tool count cap, max_steps/max_budget ranges).  Adds export_version for
     forward-compatible schema evolution.  org_agent is forced False so imports
     are always personal agents.
+
+    A multi-step agent travels with the agents its steps run: `step_agents`
+    holds them under made-up keys, and each step's `agent_id` is one of those
+    keys (never an id of the account it was exported from).
     """
     export_version: Literal[1] = 1
     org_agent: bool = False
+    step_agents: dict[str, StepAgentExport] | None = Field(default=None, max_length=MAX_EXPORTED_STEP_AGENTS)
+
+    @model_validator(mode="after")
+    def steps_name_the_agents_carried(self):
+        if not self.pipeline:
+            if self.step_agents:
+                raise ValueError("step_agents is only for an agent with steps")
+            return self
+        carried = self.step_agents or {}
+        for step in self.pipeline:
+            for ref in (step, *(step.branches or [])):
+                if ref.agent_id and ref.agent_id not in carried:
+                    raise ValueError(f"step {step.step_number} names an agent that is not in step_agents")
+        return self
 
 
 class MarketplaceAgentOut(BaseModel):
@@ -159,6 +188,8 @@ class MarketplaceAgentOut(BaseModel):
     review_count: int
     creator_name: str
     creator_id: str
+    # A multi-step agent: how many steps it has (its model and tools are its steps').
+    step_count: int | None = None
     created_at: datetime
     updated_at: datetime
 

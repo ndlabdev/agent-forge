@@ -21,7 +21,7 @@ const { modelLabels } = useAIModelMaps()
             class="w-4 h-4 text-muted"
           />
           <p class="text-sm font-medium">
-            {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
+            {{ agent.step_count ? 'Set by each step\'s agent' : modelLabels[agent.model_preference] ?? agent.model_preference }}
           </p>
         </div>
       </div>
@@ -63,7 +63,7 @@ const { modelLabels } = useAIModelMaps()
             class="w-4 h-4 text-muted"
           />
           <p class="text-sm font-medium">
-            {{ agent.tools.length }} tools configured
+            {{ agent.step_count ? `${agent.step_count} steps — cloning also copies the agents they use` : `${agent.tools.length} tools configured` }}
           </p>
         </div>
       </div>

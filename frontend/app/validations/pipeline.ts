@@ -88,7 +88,8 @@ export const agentStepsSchema = v.object({
     v.array(pipelineStepSchema),
     v.minLength(1, 'At least one step is required'),
     v.maxLength(20, 'Maximum 20 steps allowed')
-  )
+  ),
+  is_public: v.optional(v.boolean(), false)
 })
 
 export type AgentStepsData = v.InferOutput<typeof agentStepsSchema>

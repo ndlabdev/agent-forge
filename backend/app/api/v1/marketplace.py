@@ -3,6 +3,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core import agent_bundle
 from app.core.database import get_db, get_read_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
@@ -35,6 +36,7 @@ def _marketplace_agent(agent: Agent, creator_name: str, creator_id: str) -> dict
         review_count=agent.review_count,
         creator_name=creator_name,
         creator_id=creator_id,
+        step_count=len(agent.pipeline) if agent.pipeline else None,
         created_at=agent.created_at,
         updated_at=agent.updated_at,
     ).model_dump()
@@ -162,16 +164,30 @@ async def clone_marketplace_agent(
             detail={"code": "AGENT_NOT_FOUND", "message": "Public agent not found"},
         )
 
-    if source.pipeline:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "MULTI_STEP_CLONE_UNSUPPORTED", "message": "An agent with steps can't be cloned yet"},
-        )
-
     # Truncate name to fit 200-char limit with " (Clone)" suffix
     clone_suffix = " (Clone)"
     max_name_len = 200 - len(clone_suffix)
     clone_name = f"{source.name[:max_name_len]}{clone_suffix}"
+
+    steps = None
+    if source.pipeline:
+        # Its steps run agents of its owner: the clone gets its own copy of each
+        # (private, like the clone), and its steps name those copies.
+        step_agents = await agent_bundle.load_step_agents(db, source)
+        if step_agents is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "CLONE_UNAVAILABLE",
+                        "message": "This agent can't be cloned right now: one of its steps needs fixing by its owner"},
+            )
+        copies = {
+            a.id: Agent(user_id=current_user.id, is_public=False,
+                        **{f: getattr(a, f) for f in agent_bundle.STEP_AGENT_FIELDS})
+            for a in step_agents
+        }
+        db.add_all(copies.values())
+        await db.flush()
+        steps = agent_bundle.rewire(source.pipeline, {old: copy.id for old, copy in copies.items()})
 
     clone = Agent(
         user_id=current_user.id,
@@ -179,6 +195,8 @@ async def clone_marketplace_agent(
     )
     clone.name = clone_name
     clone.is_public = False
+    if steps:
+        clone.pipeline = steps
 
     # Atomic increment to avoid race conditions
     await db.execute(

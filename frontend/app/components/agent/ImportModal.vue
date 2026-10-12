@@ -42,6 +42,28 @@ function handleFileSelect(event: Event) {
       const json = JSON.parse(e.target?.result as string)
 
       // Basic structural check — full validation happens on the backend
+      // An agent with steps comes with the agents its steps run.
+      if (Array.isArray(json.pipeline) && json.pipeline.length) {
+        if (!json.name || !json.step_agents || typeof json.step_agents !== 'object') {
+          fileError.value = 'Invalid agent file: an agent with steps needs a name and its step agents'
+          return
+        }
+        parsedData.value = {
+          export_version: json.export_version ?? 1,
+          name: json.name,
+          description: json.description ?? null,
+          system_prompt: '',
+          model_preference: 'auto',
+          tools: [],
+          max_steps: 10,
+          max_budget: 0.50,
+          is_public: false,
+          pipeline: json.pipeline,
+          step_agents: json.step_agents
+        }
+        return
+      }
+
       if (!json.name || !json.system_prompt || !json.model_preference) {
         fileError.value = 'Invalid agent file: missing required fields (name, system_prompt, model_preference)'
         return

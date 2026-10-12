@@ -70,6 +70,16 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
     <!-- Model + Rating row -->
     <div class="flex items-center gap-2 px-4 pb-2">
       <UBadge
+        v-if="agent.step_count"
+        size="xs"
+        color="primary"
+        variant="subtle"
+        icon="i-lucide-list-checks"
+      >
+        {{ agent.step_count }} steps
+      </UBadge>
+      <UBadge
+        v-else
         size="xs"
         :color="getModelColor(agent.model_preference)"
         variant="subtle"

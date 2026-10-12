@@ -5,7 +5,7 @@ import { agentStepsSchema, type AgentStepsData, type PipelineStepForm } from '~/
 import { CONDITION_OPERATORS, VALUE_LESS_OPERATORS } from '~/utils/constants'
 
 const props = withDefaults(defineProps<{
-  initial?: { name?: string, description?: string | null, steps?: PipelineStepDef[] }
+  initial?: { name?: string, description?: string | null, steps?: PipelineStepDef[], is_public?: boolean }
   loading?: boolean
   nameLabel?: string
   namePlaceholder?: string
@@ -97,7 +97,8 @@ const form = reactive<AgentStepsData>({
   description: props.initial?.description ?? '',
   steps: props.initial?.steps?.map(mapInitialStep) ?? [
     { step_type: 'agent' as const, agent_id: '', task_template: '', on_error: 'stop' as const }
-  ]
+  ],
+  is_public: props.initial?.is_public ?? false
 })
 
 function addAgentStep() {
@@ -210,6 +211,20 @@ const rejectStepOptions = computed(() => [
         :rows="2"
         class="w-full"
       />
+    </UFormField>
+
+    <UFormField
+      label="Visibility"
+      name="is_public"
+      :help="form.is_public ? 'Listed in the Marketplace. Anyone who clones it also gets a copy of each agent its steps use — their prompts and settings included.' : undefined"
+    >
+      <div class="flex items-center gap-3">
+        <USwitch
+          v-model="form.is_public"
+          data-testid="steps-public-switch"
+        />
+        <span class="text-sm">{{ form.is_public ? 'Public' : 'Private' }}</span>
+      </div>
     </UFormField>
 
     <!-- Steps pipeline -->

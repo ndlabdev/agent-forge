@@ -9,7 +9,8 @@ from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
-from app.schemas.agent import AgentCreate, AgentExport, AgentOut, AgentUpdate
+from app.core import agent_bundle
+from app.schemas.agent import PIPELINE_PROMPT, AgentCreate, AgentExport, AgentOut, AgentUpdate
 from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.tools.registry import get_active_tool_names
@@ -45,11 +46,11 @@ _SINGLE_STEP_SETTINGS = {
 }
 
 
-def _multi_step_cant_be_public() -> HTTPException:
-    # Its steps name agents of its owner: someone else's copy would have nothing to run.
+def _step_agent_gone() -> HTTPException:
     return HTTPException(
-        status_code=status.HTTP_400_BAD_REQUEST,
-        detail={"code": "MULTI_STEP_PUBLIC_UNSUPPORTED", "message": "An agent with steps can't be made public yet"},
+        status_code=status.HTTP_409_CONFLICT,
+        detail={"code": "STEP_AGENT_UNAVAILABLE",
+                "message": "A step names an agent that is no longer available. Fix the steps first."},
     )
 
 
@@ -223,8 +224,6 @@ async def create_agent(
 
     pipeline = [step.model_dump(exclude_none=True) for step in body.pipeline] if body.pipeline else None
     if pipeline:
-        if body.is_public:
-            raise _multi_step_cant_be_public()
         await _validate_pipeline(db, pipeline, owner_id=current_user.id, org_id=org_id)
 
     agent = Agent(
@@ -362,9 +361,6 @@ async def update_agent(
             )
 
     updates = body.model_dump(exclude_unset=True)
-    if agent.pipeline and updates.get("is_public"):
-        raise _multi_step_cant_be_public()
-
     if "pipeline" in updates:
         # An agent keeps the kind it was created as: steps can be replaced, not added or removed.
         if not agent.pipeline or not body.pipeline:
@@ -464,11 +460,18 @@ async def export_agent(
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
     if agent.pipeline:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "MULTI_STEP_EXPORT_UNSUPPORTED",
-                    "message": "An agent with steps can't be exported yet: its steps refer to agents of this account"},
+        # With the agents its steps run, under keys that mean nothing outside the file.
+        step_agents = await agent_bundle.load_step_agents(db, agent)
+        if step_agents is None:
+            raise _step_agent_gone()
+        keys = {a.id: f"agent_{n}" for n, a in enumerate(step_agents, start=1)}
+        export_data = AgentExport(
+            name=agent.name,
+            description=agent.description,
+            pipeline=agent_bundle.rewire(agent.pipeline, keys),
+            step_agents={keys[a.id]: {f: getattr(a, f) for f in agent_bundle.STEP_AGENT_FIELDS} for a in step_agents},
         )
+        return {"status": "success", "data": export_data.model_dump(exclude_none=True)}
     export_data = AgentExport(
         name=agent.name,
         description=agent.description,
@@ -491,10 +494,31 @@ async def import_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     if body.pipeline:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "MULTI_STEP_IMPORT_UNSUPPORTED", "message": "An agent with steps can't be imported yet"},
+        # The step agents first, then the agent whose steps name them — all or nothing.
+        carried = body.step_agents or {}
+        for step_agent in carried.values():
+            if step_agent.tools:
+                await _validate_tools(step_agent.tools, user_id=current_user.id)
+        copies = {
+            key: Agent(
+                user_id=current_user.id, pipeline=null(),
+                **{f: getattr(step_agent, f) for f in agent_bundle.STEP_AGENT_FIELDS if f != "guardrails"},
+                guardrails=step_agent.guardrails.model_dump() if step_agent.guardrails else None,
+            )
+            for key, step_agent in carried.items()
+        }
+        db.add_all(copies.values())
+        await db.flush()
+        steps = [step.model_dump(exclude_none=True) for step in body.pipeline]
+        agent = Agent(
+            user_id=current_user.id, name=body.name, description=body.description,
+            system_prompt=PIPELINE_PROMPT, model_preference="auto", tools=[],
+            pipeline=agent_bundle.rewire(steps, {key: copy.id for key, copy in copies.items()}),
         )
+        db.add(agent)
+        await db.commit()
+        await db.refresh(agent)
+        return await _agent_response_named(db, agent)
     # AgentExport inherits AgentCreate; delegate to create_agent directly.
     return await create_agent(body, current_user, db)
 

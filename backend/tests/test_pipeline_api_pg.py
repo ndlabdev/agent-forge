@@ -4,6 +4,7 @@ Skipped unless TEST_PG_URL is set (see test_kb_hybrid_pg)."""
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 PG_URL = os.environ.get("TEST_PG_URL")
@@ -56,7 +57,7 @@ class Api:
 async def api(migrated):
     from app import create_app
     from app.api.deps import get_current_user, get_current_user_or_api_key
-    from app.core.database import get_db
+    from app.core.database import get_db, get_read_db
     from app.models.user import User
 
     engine = create_async_engine(PG_URL)
@@ -74,6 +75,7 @@ async def api(migrated):
 
     app = create_app()
     app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_read_db] = _get_db
     app.dependency_overrides[get_current_user] = lambda: current["user"]
     app.dependency_overrides[get_current_user_or_api_key] = lambda: current["user"]
     try:
@@ -158,13 +160,59 @@ async def test_steps_can_be_replaced_but_the_kind_of_agent_is_fixed(api):
     assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_STEP_AGENT"
 
 
-async def test_agent_with_steps_is_not_exported_or_imported(api):
-    writer = await api.agent("Writer")
-    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+async def test_export_and_import_carry_the_step_agents(api, monkeypatch):
+    from fastapi import HTTPException
+    from app.api.v1 import agents as agents_api
+    from app.models.agent import Agent
+
+    async def known_tools_only(tools: list[str], user_id: str | None = None) -> None:  # the real one needs Redis
+        if "no_such_tool" in tools:
+            raise HTTPException(status_code=422, detail={"code": "INVALID_TOOLS", "message": "Unknown tool"})
+
+    monkeypatch.setattr(agents_api, "_validate_tools", known_tools_only)
+    writer = await api.agent("Writer", system_prompt="write well", description="drafts")
+    reviewer = await api.agent("Reviewer", system_prompt="review hard")
+    multi = (await api.multi("Flow", [_step(1, writer["id"]), {"step_number": 2, "step_type": "parallel", "branches": [
+        {"agent_id": reviewer["id"], "task_template": "a"}, {"agent_id": writer["id"], "task_template": "b"}]}])).json()["data"]
+
+    exported = (await api.client.get(f"/api/v1/agents/{multi['id']}/export")).json()["data"]
+    assert {a["name"]: a["system_prompt"] for a in exported["step_agents"].values()} == {
+        "Writer": "write well", "Reviewer": "review hard"}
+    # Nothing in the file names an agent of the account it came from.
+    text = json.dumps(exported)
+    assert writer["id"] not in text and reviewer["id"] not in text and multi["id"] not in text
+    assert exported["pipeline"][0]["agent_id"] in exported["step_agents"]
+
+    # Someone else imports it: their own copies, and steps that name those copies.
+    api.as_user(1)
+    r = await api.client.post("/api/v1/agents/import", json=exported)
+    assert r.status_code == 201, r.text
+    imported = r.json()["data"]
+    refs = [imported["pipeline"][0]["agent_id"], *(b["agent_id"] for b in imported["pipeline"][1]["branches"])]
+    assert refs[0] == refs[2] and len(set(refs)) == 2 and not {writer["id"], reviewer["id"]} & set(refs)
+    assert imported["pipeline"][0]["agent_name"] == "Writer" and imported["is_public"] is False
+    async with api.factory() as db:
+        owners = (await db.execute(select(Agent.user_id).where(Agent.id.in_([imported["id"], *refs])))).scalars().all()
+    assert set(owners) == {api.users[1].id}
+
+    # A file whose steps name an agent it doesn't carry is refused, and nothing is created.
+    async with api.factory() as db:
+        before = (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar()
+    for broken in ({**exported, "step_agents": {}}, {**exported, "pipeline": [_step(1, writer["id"])]},
+                   {**exported, "step_agents": {k: {**v, "tools": ["no_such_tool"]} for k, v in exported["step_agents"].items()}}):
+        r = await api.client.post("/api/v1/agents/import", json=broken)
+        assert r.status_code in (400, 422), r.text
+    async with api.factory() as db:
+        after = (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar()
+    assert after == before
+
+    # An export is refused while a step names an agent that is gone.
+    api.as_user(0)
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == reviewer["id"]).values(is_active=False))
+        await db.commit()
     r = await api.client.get(f"/api/v1/agents/{multi['id']}/export")
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_EXPORT_UNSUPPORTED"
-    r = await api.client.post("/api/v1/agents/import", json={"name": "X", "pipeline": [_step(1, writer["id"])]})
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_IMPORT_UNSUPPORTED"
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "STEP_AGENT_UNAVAILABLE"
     assert (await api.client.get(f"/api/v1/agents/{writer['id']}/export")).status_code == 200
 
 
@@ -210,8 +258,7 @@ async def test_run_detail_shows_the_steps_and_the_runs_they_made(api):
     assert (await api.client.get(f"/api/v1/runs/{run.id}")).status_code == 404
 
 
-async def test_agent_with_steps_cannot_be_public_or_cloned(api, monkeypatch):
-    from sqlalchemy import update
+async def test_public_agent_with_steps_is_cloned_with_its_step_agents(api, monkeypatch):
     from app.api.v1 import marketplace
     from app.models.agent import Agent
 
@@ -219,19 +266,39 @@ async def test_agent_with_steps_cannot_be_public_or_cloned(api, monkeypatch):
         return None
 
     monkeypatch.setattr(marketplace, "check_rate_limit", no_limit)  # needs Redis
-    writer = await api.agent("Writer")
-    r = await api.client.post("/api/v1/agents", json={"name": "Open", "is_public": True, "pipeline": [_step(1, writer["id"])]})
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_PUBLIC_UNSUPPORTED"
-    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
-    r = await api.client.put(f"/api/v1/agents/{multi['id']}", json={"is_public": True})
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_PUBLIC_UNSUPPORTED"
-    # Even one that became public some other way is not copied without its steps' agents.
-    async with api.factory() as db:
-        await db.execute(update(Agent).where(Agent.id == multi["id"]).values(is_public=True))
-        await db.commit()
+    writer = await api.agent("Writer", system_prompt="write well")
+    multi = (await api.multi("Flow", [_step(1, writer["id"]), _step(2, writer["id"], "again {{step_1.result}}")])).json()["data"]
     api.as_user(1)
+    assert (await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")).status_code == 404  # private
+    api.as_user(0)
+    assert (await api.client.put(f"/api/v1/agents/{multi['id']}", json={"is_public": True})).status_code == 200
+
+    api.as_user(1)
+    listed = (await api.client.get(f"/api/v1/marketplace/{multi['id']}")).json()["data"]
+    assert listed["step_count"] == 2 and "pipeline" not in listed and "system_prompt" not in listed
     r = await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")
-    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_CLONE_UNSUPPORTED", r.text
+    assert r.status_code == 201, r.text
+    clone = r.json()["data"]
+    refs = {s["agent_id"] for s in clone["pipeline"]}
+    assert clone["name"] == "Flow (Clone)" and clone["is_public"] is False and len(refs) == 1 and writer["id"] not in refs
+    async with api.factory() as db:
+        copy = (await db.execute(select(Agent).where(Agent.id.in_(refs)))).scalar_one()
+        source = (await db.execute(select(Agent).where(Agent.id == multi["id"]))).scalar_one()
+    assert (copy.user_id, copy.system_prompt, copy.is_public, copy.pipeline) == (api.users[1].id, "write well", False, None)
+    assert source.clone_count == 1
+    # The clone is the cloner's own: its steps pass the same checks as any they save.
+    r = await api.client.put(f"/api/v1/agents/{clone['id']}", json={"pipeline": clone["pipeline"][:1]})
+    assert r.status_code == 200, r.text
+
+    # While a step of the original needs fixing, it can't be cloned (and nothing half-made is left).
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == writer["id"]).values(is_active=False))
+        await db.commit()
+        before = (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar()
+    r = await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "CLONE_UNAVAILABLE"
+    async with api.factory() as db:
+        assert (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar() == before
 
 
 async def test_run_detail_gives_a_preview_of_long_step_results(api):

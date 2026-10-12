@@ -26,6 +26,7 @@ async function onCreateWithSteps(data: AgentStepsData) {
     const res = await createAgent.mutateAsync({
       name: data.name,
       description: data.description || undefined,
+      is_public: data.is_public,
       pipeline: data.steps.map((s, idx) => ({ step_number: idx + 1, ...s }))
     })
     toast.add({ title: 'Agent created', color: 'success' })

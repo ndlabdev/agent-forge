@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
 import type { AgentStepsData } from '~/validations/pipeline'
+import type { AgentExport } from '~/types/agent'
+import type { ApiResponse } from '~/types/api'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -13,8 +15,21 @@ const updateAgent = useUpdateAgentMutation(agentId)
 
 const agent = computed(() => agentData.value?.data)
 
-function onExport() {
+const { api } = useApi()
+
+async function onExport() {
   if (!agent.value) return
+  if (agent.value.pipeline?.length) {
+    // Its steps run other agents: the server packs those into the file too.
+    try {
+      const res = await api<ApiResponse<AgentExport>>(`/agents/${agentId}/export`)
+      downloadJson(res.data, `${agent.value.name}.json`)
+      toast.add({ title: 'Agent exported', description: 'The file includes the agents its steps use.', color: 'success' })
+    } catch (err: unknown) {
+      toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to export agent.'), color: 'error' })
+    }
+    return
+  }
   const { name, description, system_prompt, model_preference, tools, max_steps, max_budget, is_public } = agent.value
   const exportData = { export_version: 1, name, description, system_prompt, model_preference, tools, max_steps, max_budget, is_public }
   downloadJson(exportData, `${name}.json`)
@@ -101,6 +116,7 @@ async function onSaveSteps(data: AgentStepsData) {
     await updateAgent.mutateAsync({
       name: data.name,
       description: data.description || null,
+      is_public: data.is_public,
       pipeline: data.steps.map((s, idx) => ({ step_number: idx + 1, ...s }))
     })
     toast.add({ title: 'Steps saved', color: 'success' })
@@ -283,7 +299,7 @@ const agentStats = computed(() =>
                 <AgentStepsForm
                   v-if="activeTab === 'steps' && agent.pipeline"
                   :key="agent.updated_at"
-                  :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline }"
+                  :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline, is_public: agent.is_public }"
                   name-label="Agent name"
                   submit-label="Save steps"
                   :loading="updateAgent.isPending.value"

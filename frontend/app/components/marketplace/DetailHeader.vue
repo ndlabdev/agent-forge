@@ -36,6 +36,15 @@ const successPercent = computed(() => Math.round(props.agent.success_rate))
 
           <div class="flex flex-wrap items-center gap-3 mt-3">
             <UBadge
+              v-if="agent.step_count"
+              color="primary"
+              variant="subtle"
+              icon="i-lucide-list-checks"
+            >
+              {{ agent.step_count }} steps
+            </UBadge>
+            <UBadge
+              v-else
               :color="getModelColor(agent.model_preference)"
               variant="subtle"
             >

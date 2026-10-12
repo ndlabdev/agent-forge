@@ -90,6 +90,10 @@ export interface AgentExport {
   max_steps: number
   max_budget: number
   is_public: boolean
+  /** A multi-step agent: its steps, naming keys of step_agents… */
+  pipeline?: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
+  /** …and the agents those steps run, carried in the file. */
+  step_agents?: Record<string, Record<string, unknown>>
 }
 
 export interface MarketplaceAgentOut {
@@ -105,6 +109,8 @@ export interface MarketplaceAgentOut {
   review_count: number
   creator_name: string
   creator_id: string
+  /** A multi-step agent: how many steps it has. */
+  step_count?: number | null
   created_at: string
   updated_at: string
 }
