@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { batchRunSchema, type BatchRunForm } from '~/validations/batch-run'
+import { BATCH_DEFAULT_CONCURRENCY, BATCH_MAX_CONCURRENCY } from '~/utils/constants'
+import { useUserQuery } from '~/queries/useUser'
 
 defineProps<{
   loading: boolean
@@ -11,8 +13,12 @@ const emit = defineEmits<{
 
 const form = reactive<BatchRunForm>({
   tasks: '',
-  concurrency: 5
+  concurrency: BATCH_DEFAULT_CONCURRENCY
 })
+
+// How many tasks a batch runs at once is capped by the plan (the server decides; this mirrors it).
+const { data: userData } = useUserQuery()
+const maxConcurrency = computed(() => BATCH_MAX_CONCURRENCY[userData.value?.data?.tier ?? ''] ?? BATCH_DEFAULT_CONCURRENCY)
 
 const fileInput = ref<HTMLInputElement>()
 const csvFileName = ref('')
@@ -166,14 +172,15 @@ function clear() {
 
       <div class="flex items-center justify-between gap-4 mt-3">
         <UFormField
-          label="Concurrency"
+          label="Tasks at once"
           name="concurrency"
+          :help="`Up to ${maxConcurrency} on your plan`"
         >
           <UInput
             v-model.number="form.concurrency"
             type="number"
             :min="1"
-            :max="20"
+            :max="maxConcurrency"
             class="w-20"
           />
         </UFormField>

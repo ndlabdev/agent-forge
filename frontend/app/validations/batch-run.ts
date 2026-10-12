@@ -10,7 +10,7 @@ export const batchRunSchema = v.object({
   concurrency: v.pipe(
     v.number(),
     v.minValue(1, 'Must be at least 1'),
-    v.maxValue(20, 'Must be at most 20')
+    v.maxValue(10, 'Must be at most 10')
   )
 })
 

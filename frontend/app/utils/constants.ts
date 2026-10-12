@@ -897,8 +897,20 @@ export const BATCH_STATUS_COLORS: Record<BatchRun['status'], BadgeColor> = {
   pending: 'neutral',
   running: 'info',
   completed: 'success',
-  cancelled: 'neutral'
+  cancelled: 'neutral',
+  stopped: 'warning'
 }
+
+/** Why a batch stopped before its end. */
+export const BATCH_STOP_REASONS: Record<string, string> = {
+  insufficient_credits: 'It ran out of credits. The remaining tasks were not run.',
+  agent_unavailable: 'Its agent is no longer available. The remaining tasks were not run.',
+  account_inactive: 'The account is inactive. The remaining tasks were not run.'
+}
+
+/** Tasks of one batch that run at once: the default, and the most a plan allows. */
+export const BATCH_DEFAULT_CONCURRENCY = 3
+export const BATCH_MAX_CONCURRENCY: Record<string, number> = { pro: 5, business: 10 }
 
 export const BATCH_ITEM_STATUS_COLORS: Record<BatchItemStatus, BadgeColor> = {
   pending: 'neutral',

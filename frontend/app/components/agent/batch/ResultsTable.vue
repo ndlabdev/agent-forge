@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BatchRunDetail } from '~/types/batch-run'
 import { formatShortDate } from '~/utils/formatters'
-import { BATCH_STATUS_COLORS, BATCH_ITEM_STATUS_COLORS } from '~/utils/constants'
+import { BATCH_STOP_REASONS, BATCH_STATUS_COLORS, BATCH_ITEM_STATUS_COLORS } from '~/utils/constants'
 
 defineProps<{
   batch: BatchRunDetail
@@ -74,6 +74,14 @@ const columns = [
           />
         </div>
       </div>
+
+      <p
+        v-if="batch.status === 'stopped' && batch.stop_reason"
+        class="mt-2 text-xs text-warning"
+        data-testid="batch-stop-reason"
+      >
+        {{ BATCH_STOP_REASONS[batch.stop_reason] ?? batch.stop_reason }}
+      </p>
 
       <!-- Progress bar -->
       <div

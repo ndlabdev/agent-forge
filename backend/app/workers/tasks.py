@@ -175,10 +175,23 @@ async def _execute(
     resume: bool = False,
 ) -> None:
     redis_conn = await _get_redis()
-    await _execute_inner(
-        run_id, redis_conn, history=history, chat_message_id=chat_message_id,
-        allow_suspend=allow_suspend, resume=resume,
-    )
+    try:
+        await _execute_inner(
+            run_id, redis_conn, history=history, chat_message_id=chat_message_id,
+            allow_suspend=allow_suspend, resume=resume,
+        )
+    finally:
+        await _after_run(run_id)
+
+
+async def _after_run(run_id: str) -> None:
+    """A run that belongs to a batch tells the batch it has ended (one lookup
+    by id for any other run). Best-effort: the batch sweep covers a miss."""
+    try:
+        from app.workers import batch_runner
+        await batch_runner.on_run_ended(run_id)
+    except Exception:
+        logger.warning("batch_hook_failed run=%s", run_id, exc_info=True)
 
 
 async def _execute_inner(
@@ -564,8 +577,10 @@ async def _finish_run(
             logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
 
     if not measurement:
-        # Send notification (decoupled — never fails the run)
-        await _send_run_notification(db, run, agent, user, redis_conn)
+        # Send notification (decoupled — never fails the run). A batch tells its
+        # owner once, when it ends — not once per task.
+        if not run.batch_id:
+            await _send_run_notification(db, run, agent, user, redis_conn)
 
         # Send webhook callback (decoupled — never fails the run)
         await _send_webhook_callback(db, run, agent)
@@ -1429,6 +1444,8 @@ async def _send_webhook_callback(
         # A multi-step agent's run: how far it got and what its steps cost.
         if run.pipeline:
             payload["steps"] = {k: run.pipeline.get(k) for k in ("current_step", "total_steps", "credits", "cost")}
+        if run.batch_id:
+            payload["batch_id"] = run.batch_id
 
         headers: dict[str, str] = {
             "Content-Type": "application/json",
@@ -3886,145 +3903,34 @@ async def _optimize_agent(optimization_id: str) -> None:
     await runner.execute(optimization_id, _get_session_factory())
 
 
-# ── Batch Run Processing ─────────────────────────────────────
+# ── Batch runs ───────────────────────────────────────────────
+# workers/batch_runner.py: no task watches a batch; these two only nudge it.
 
 
 @celery_app.task(
-    name="app.workers.tasks.process_batch",
-    bind=True,
+    name="advance_batch",
     autoretry_for=(ConnectionError, OSError),
-    retry_kwargs={"max_retries": 1},
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+    soft_time_limit=30,
+    time_limit=45,
 )
-def process_batch_task(self, batch_id: str) -> None:
-    """Process batch items sequentially, checking for cancellation periodically."""
-    from app.core.metrics import task_duration_seconds
-    with task_duration_seconds.labels("process_batch").time():
-        run_async(_process_batch(batch_id))
+def advance_batch_task(batch_id: str) -> None:
+    """Hand out the items of a batch that may run now."""
+    from app.workers import batch_runner
+    run_async(batch_runner.advance(batch_id))
 
 
-async def _process_batch(batch_id: str) -> None:
-    from app.models.batch_run import BatchRun, BatchRunItem, BatchRunStatus
-    from app.models.run import Run, RunStatus as RS
-    async with _get_session_factory()() as db:
-        result = await db.execute(select(BatchRun).where(BatchRun.id == batch_id))
-        batch = result.scalar_one_or_none()
-        if not batch:
+@celery_app.task(name="sweep_batches", soft_time_limit=55, time_limit=70)
+def sweep_batches_task() -> None:
+    """Record batch items whose run ended unnoticed, and advance batches nobody is advancing."""
+    async def _go() -> None:
+        redis_conn = await _get_redis()
+        if not await redis_conn.set("lock:sweep_batches", "1", nx=True, ex=55):
             return
-
-        await db.execute(
-            update(BatchRun).where(BatchRun.id == batch_id)
-            .values(status=BatchRunStatus.RUNNING)
-        )
-        await db.commit()
-
-        items_result = await db.execute(
-            select(BatchRunItem)
-            .where(BatchRunItem.batch_id == batch_id, BatchRunItem.status == "pending")
-            .order_by(BatchRunItem.position)
-        )
-        items = items_result.scalars().all()
-
-        for i, item in enumerate(items):
-            # Check cancellation every 10 items (not every item)
-            if i % 10 == 0:
-                cancel_check = await db.execute(
-                    select(BatchRun.status).where(BatchRun.id == batch_id)
-                )
-                if cancel_check.scalar() == BatchRunStatus.CANCELLED:
-                    break
-
-            try:
-                run = Run(
-                    agent_id=batch.agent_id,
-                    user_id=batch.user_id,
-                    task=item.task,
-                    status=RS.PENDING,
-                )
-                db.add(run)
-                await db.flush()
-
-                item.run_id = run.id
-                item.status = "running"
-                await db.commit()
-
-                await asyncio.to_thread(run_agent_task.delay, run.id)
-
-                # REL-5: previous code did a busy poll (2s × 90 iterations =
-                # 3min worker hold per item). For a 100-item batch that was
-                # 5 hours of worker time wasted on sleep. We now subscribe to
-                # the run's Redis channel and wake on the "done" event; the
-                # 180s timeout still bounds wait if pubsub is missed.
-                ps_redis = await _get_redis()
-                channel_name = f"run:{run.id}"
-                got_done = False
-                try:
-                    async with ps_redis.pubsub() as ps:
-                        await ps.subscribe(channel_name)
-                        try:
-                            async with asyncio.timeout(TIMEOUT_SECONDS + 30):
-                                async for message in ps.listen():
-                                    if message.get("type") != "message":
-                                        continue
-                                    try:
-                                        payload = json.loads(message["data"])
-                                    except Exception:
-                                        continue
-                                    if payload.get("event") == "done":
-                                        got_done = True
-                                        break
-                        except TimeoutError:
-                            pass
-                except Exception:
-                    logger.warning("batch_pubsub_wait_failed run=%s", run.id, exc_info=True)
-
-                await db.refresh(run)
-                if not got_done and run.status not in RS.TERMINAL:
-                    # Fallback brief poll in case pubsub was unreliable
-                    for _ in range(5):
-                        await asyncio.sleep(2)
-                        await db.refresh(run)
-                        if run.status in RS.TERMINAL:
-                            break
-
-                if run.status == RS.SUCCESS:
-                    item.status = "success"
-                    await db.execute(
-                        update(BatchRun).where(BatchRun.id == batch_id)
-                        .values(completed_count=BatchRun.completed_count + 1)
-                    )
-                else:
-                    item.status = "error" if run.status == RS.ERROR else "timeout"
-                    item.error = run.error_message[:500] if run.error_message else "Run did not complete"
-                    await db.execute(
-                        update(BatchRun).where(BatchRun.id == batch_id)
-                        .values(failed_count=BatchRun.failed_count + 1)
-                    )
-
-                await db.commit()
-
-            except Exception as e:
-                item.status = "error"
-                item.error = "Internal processing error"
-                await db.execute(
-                    update(BatchRun).where(BatchRun.id == batch_id)
-                    .values(failed_count=BatchRun.failed_count + 1)
-                )
-                await db.commit()
-                logger.warning("batch_item_error batch=%s item=%s", batch_id, item.id, exc_info=True)
-
-        # Finalize
-        final_check = await db.execute(
-            select(BatchRun.status).where(BatchRun.id == batch_id)
-        )
-        final_status = final_check.scalar()
-        new_status = final_status if final_status == BatchRunStatus.CANCELLED else BatchRunStatus.COMPLETED
-
-        await db.execute(
-            update(BatchRun).where(BatchRun.id == batch_id)
-            .values(status=new_status, completed_at=datetime.now(timezone.utc))
-        )
-        await db.commit()
-        logger.info("batch_done batch=%s status=%s", batch_id, new_status)
+        from app.workers import batch_runner
+        await batch_runner.sweep()
+    run_async(_go())
 
 
 # ── Chat Mode ─────────────────────────────────────────────────

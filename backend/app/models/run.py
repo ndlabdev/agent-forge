@@ -49,6 +49,7 @@ class Run(Base):
         Index("idx_runs_agent_rated", "agent_id", "user_id", "created_at", postgresql_where="rating IS NOT NULL"),
         # Agent-to-agent delegation tree (partial — top-level runs have NULL parent/root)
         Index("idx_runs_parent", "parent_run_id", postgresql_where="parent_run_id IS NOT NULL"),
+        Index("idx_runs_batch", "batch_id", postgresql_where="batch_id IS NOT NULL"),
         Index("idx_runs_root", "root_run_id", "created_at", postgresql_where="root_run_id IS NOT NULL"),
     )
 
@@ -81,6 +82,8 @@ class Run(Base):
     pipeline: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # A run made by a step of such a run (its parent_run_id): the step's number.
     pipeline_step: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # A run made for one item of a batch (workers/batch_runner.py).
+    batch_id: Mapped[str | None] = mapped_column(String, ForeignKey("batch_runs.id", ondelete="SET NULL"), nullable=True)
     # "standard" (agent loop), "pipeline" (the agent's steps) or "research"
     # (Deep Research, app/core/research). research = {"depth": "quick"|"standard"|"deep", "include_kb": bool}.
     mode: Mapped[str] = mapped_column(String(20), default="standard", server_default="standard")

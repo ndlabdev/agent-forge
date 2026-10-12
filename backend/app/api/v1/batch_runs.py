@@ -10,14 +10,16 @@ from app.api.deps import get_current_user, get_owned_agent
 from app.core.database import get_db
 from app.core.llm_router import select_model, get_credit_cost, get_provider, get_concurrent_limit, get_models
 from app.core.rate_limit import check_rate_limit
-from app.models.batch_run import BatchRun, BatchRunItem, BatchRunStatus
+from app.models.batch_run import BatchItemStatus, BatchRun, BatchRunItem, BatchRunStatus
 from app.models.organization import Organization
 from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.schemas.batch_run import BatchRunCreate, BatchRunOut, BatchRunDetailOut, BatchRunItemOut, BatchRunEstimate
 from app.schemas.responses import BatchRunResponse, BatchRunDetailResponse, BatchRunListResponse, BatchRunEstimateResponse
-from app.workers.tasks import run_agent_task
+from app.schemas.pipeline import has_approval_step
+from app.workers import batch_runner
+from app.workers.tasks import advance_batch_task
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +116,37 @@ async def create_batch_run(
             detail={"code": "UPGRADE_REQUIRED", "message": "Batch runs require a Pro or Business plan."},
         )
 
+    # A batch runs unattended: nobody is there to approve a tool call or a step.
+    agent = ctx["agent"]
+    if (agent.approval_config or {}).get("enabled") or has_approval_step(agent.pipeline):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "BATCH_NEEDS_NO_APPROVAL",
+                    "message": "A batch runs unattended, and this agent waits for a person's approval. "
+                               "Turn approval off for it, or run its tasks one at a time."},
+        )
+    allowed = batch_runner.max_concurrency(ctx["effective_tier"])
+    if body.concurrency > allowed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "CONCURRENCY_TOO_HIGH",
+                    "message": f"Your plan runs up to {allowed} tasks of a batch at a time"},
+        )
+
+    # A few batches per account at a time: they share the runs queue with everyone.
+    # (Serialised per user, so two requests can't both take the last place.)
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"batch:{current_user.id}"))))
+    active_batches = (await db.execute(
+        select(func.count()).select_from(BatchRun).where(
+            BatchRun.user_id == current_user.id, BatchRun.status.in_(BatchRunStatus.ACTIVE))
+    )).scalar_one()
+    if active_batches >= batch_runner.MAX_ACTIVE_BATCHES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "TOO_MANY_BATCHES",
+                    "message": f"You already have {active_batches} batches running. Wait for one to finish, or cancel it."},
+        )
+
     total_tasks = len(body.tasks)
 
     # Credit check for entire batch
@@ -141,7 +174,7 @@ async def create_batch_run(
 
     # Create items in bulk
     items = [
-        BatchRunItem(batch_id=batch.id, position=i, task=task, status="pending")
+        BatchRunItem(batch_id=batch.id, position=i, task=task, status=BatchItemStatus.PENDING)
         for i, task in enumerate(body.tasks)
     ]
     db.add_all(items)
@@ -149,9 +182,11 @@ async def create_batch_run(
     await db.commit()
     await db.refresh(batch)
 
-    # Dispatch the batch processing task
-    from app.workers.celery_app import celery_app
-    celery_app.send_task("app.workers.tasks.process_batch", args=[batch.id])
+    # Hand out its first items. (If the broker is down the batch sweep does it within a minute.)
+    try:
+        await asyncio.to_thread(advance_batch_task.delay, batch.id)
+    except Exception:
+        logger.warning("batch_advance_enqueue_failed batch=%s", batch.id, exc_info=True)
     logger.info("batch_created user=%s agent=%s batch=%s tasks=%d", current_user.id, agent_id, batch.id, total_tasks)
 
     return {
@@ -221,8 +256,10 @@ async def cancel_batch_run(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # The batch's row is locked first — as handing out items does — so an item
+    # is either cancelled here or handed out there, never both.
     result = await db.execute(
-        select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == current_user.id))
+        select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == current_user.id)).with_for_update()
     )
     batch = result.scalar_one_or_none()
     if not batch:
@@ -239,13 +276,21 @@ async def cancel_batch_run(
 
     cancel_result = await db.execute(
         update(BatchRunItem)
-        .where(and_(BatchRunItem.batch_id == batch_id, BatchRunItem.status == "pending"))
-        .values(status="cancelled")
+        .where(and_(BatchRunItem.batch_id == batch_id, BatchRunItem.status == BatchItemStatus.PENDING))
+        .values(status=BatchItemStatus.CANCELLED)
     )
     cancelled = cancel_result.rowcount
 
     batch.cancelled_count += cancelled
     batch.status = BatchRunStatus.CANCELLED
+    # Tasks already running finish (and are counted); the batch is closed when
+    # the last of them ends — now, if there are none.
+    still_running = (await db.execute(
+        select(func.count()).select_from(BatchRunItem).where(
+            BatchRunItem.batch_id == batch_id, BatchRunItem.status == BatchItemStatus.RUNNING)
+    )).scalar_one()
+    if still_running == 0:
+        batch.completed_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(batch)
 

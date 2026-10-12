@@ -1,6 +1,6 @@
 # Batch Run — Plan tổ chức lại
 
-> Created: 2026-10-12 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
 > Phạm vi: tab Batch của agent — backend (API, worker, hàng đợi, Redis, DB) và frontend.
 > Nguồn: đọc `api/v1/batch_runs.py`, `models/batch_run.py`, `schemas/batch_run.py`, `_process_batch` trong `workers/tasks.py`, `workers/celery_app.py`, `workers/loop.py`, và các component `agent/batch/*`.
 
@@ -202,6 +202,24 @@ Mỗi phase kết thúc bằng: test tự động xanh, rà soát an toàn / b�
 | **B5 — Hoàn thiện** | Metrics (số item theo trạng thái, batch đang chạy, thời gian chờ), tài liệu `docs/features/`, cập nhật trang Developers. | 0,5 ngày | |
 
 Tổng: **khoảng 6,5 ngày**. B1 đứng riêng được và nên làm dù không làm phần còn lại — nó sửa lỗi 1–6.
+
+### Kết quả B1 (2026-10-12)
+
+**Đã làm:** migration `wa1b2a3t4c5h` (+ `wb2r3u4n5n6g`: chỉ mục riêng phần cho item đang chạy); `workers/batch_runner.py` (`advance`, `on_run_ended`, `sweep`); hai task ngắn `advance_batch`, `sweep_batches` ở hàng đợi `maintenance`, beat 60 giây; xóa `process_batch`; `runs.batch_id`; mỗi run của batch báo cho batch khi kết thúc (`tasks._after_run`); một thông báo cho mỗi batch; webhook callback có thêm `batch_id`; API: concurrency mặc định 3 và trần theo gói, tối đa 2 batch đang chạy mỗi người, từ chối agent cần duyệt, hủy nguyên tử. Giao diện: ô "Tasks at once" theo trần của gói, trạng thái `stopped` kèm lý do.
+
+**Test tự động** (`tests/test_batch_pg.py`, 16 ca trên Postgres thật): phát đúng số task được chạy cùng lúc; mỗi run xong kéo task kế; 8 lần `advance` song song không tạo run trùng; một run kết thúc chỉ được đếm một lần; batch dùng chung giới hạn chạy đồng thời của gói; hết credit hoặc agent mất thì batch dừng; sweeper ghi lại run kết thúc mà không ai báo, chạy batch chưa từng được phát, và đánh lỗi task mất run; broker từ chối thì task quay về `pending` và chạy lại bằng đúng run cũ; batch 60 task không bao giờ có quá 5 task đang chạy; các luật của API (trần concurrency, 500 task, agent cần duyệt, 2 batch, người khác, gói Free); hủy giữa chừng.
+
+**Chạy thật trên stack dev** (tài khoản chính, `gemini-3.5-flash-lite`, thao tác trên trình duyệt):
+
+| Thử | Kết quả |
+|---|---|
+| 12 task, 3 cùng lúc | Xong trong 11 giây; nhiều nhất 3 run chồng nhau; 12 run, 12 credit; **1** thông báo cho cả batch, 0 thông báo từng run. |
+| 20 task, 2 cùng lúc, bấm Cancel sau 4 task | 4 thành công + 16 hủy = 20; chỉ 4 run được tạo; batch đóng ngay. |
+| 30 task, 3 cùng lúc, `docker kill` worker chạy run khi xong 5 task, rồi bật lại | Batch **tự chạy tiếp**: 24 task còn lại xong sau khi worker trở lại. **1 run đang chạy dở lúc bị kill không được giao lại** và nằm `running`. |
+
+**Giới hạn đã biết, có từ trước và áp cho mọi run, không riêng batch:** một run đang chạy dở khi worker bị kill cứng chỉ được dọn bởi reaper sau khoảng 65 phút (`timeout_at` + 3.900 giây), vì `runs.timeout_at` không tính phần thời gian gia hạn của engine nên reaper phải chờ dư ra. Với batch: task đó giữ một chỗ trong ~65 phút, rồi được ghi `timeout`, hoàn credit, và batch đóng. Các task khác của batch không bị ảnh hưởng nếu còn chỗ trống. Sửa tận gốc là ghi đúng hạn chót của run (kèm phần gia hạn) để reaper dọn trong vài phút — một thay đổi ở vòng đời run nói chung, **đề xuất làm riêng**, không nằm trong plan này.
+
+**Chưa làm được như plan ghi:** thử 60 task với model giả trên stack dev — stack dev không bật `FAKE_LLM_ENABLED`, và tôi không đổi `.env` của bạn. Thay bằng test tự động 60 task (ở trên) và các batch thật 12 / 20 / 30 task. Độ sâu hàng đợi `agent_runs` chưa đo được bằng số: run bắt đầu nhanh hơn chu kỳ đo; chặn trên của nó được chứng minh qua số item `running` (không vượt concurrency).
 
 ### Kiểm thử cho từng tầng
 

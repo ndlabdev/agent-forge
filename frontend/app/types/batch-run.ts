@@ -1,7 +1,9 @@
 export interface BatchRun {
   id: string
   agent_id: string
-  status: 'pending' | 'running' | 'completed' | 'cancelled'
+  /** stopped: ended early with tasks still pending (see stop_reason). */
+  status: 'pending' | 'running' | 'completed' | 'cancelled' | 'stopped'
+  stop_reason?: 'insufficient_credits' | 'agent_unavailable' | 'account_inactive' | null
   total_count: number
   completed_count: number
   failed_count: number

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, Integer, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import String, Integer, SmallInteger, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -13,6 +13,20 @@ class BatchRunStatus:
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
+    CANCELLED = "cancelled"
+    # Stopped before its end with items still pending (see stop_reason); it can be resumed.
+    STOPPED = "stopped"
+
+    # Items may still be handed out.
+    ACTIVE = frozenset({PENDING, RUNNING})
+
+
+class BatchItemStatus:
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCESS = "success"
+    ERROR = "error"
+    TIMEOUT = "timeout"
     CANCELLED = "cancelled"
 
 
@@ -32,6 +46,11 @@ class BatchRun(Base):
     failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cancelled_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     concurrency: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
+    # Why it stopped early: "insufficient_credits", "agent_unavailable", "account_inactive".
+    stop_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # Template mode: the task every row is made from ({{column}}), and the columns in order.
+    task_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    columns: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
@@ -41,6 +60,9 @@ class BatchRunItem(Base):
     __table_args__ = (
         Index("idx_batch_items_batch", "batch_id"),
         Index("idx_batch_items_batch_position", "batch_id", "position"),
+        Index("idx_batch_items_batch_status", "batch_id", "status"),
+        # What the batch sweep reads every minute: the items under way.
+        Index("idx_batch_items_running", "run_id", postgresql_where="status = 'running'"),
         Index("idx_batch_items_run", "run_id", postgresql_where="run_id IS NOT NULL"),
     )
 
@@ -50,5 +72,9 @@ class BatchRunItem(Base):
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     task: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    # How often it has been run again ("Retry failed"): each attempt is a run of its own.
+    attempt: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    # Template mode: the row (column → value) its task was made from.
+    data: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

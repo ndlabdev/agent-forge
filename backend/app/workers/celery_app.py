@@ -96,6 +96,10 @@ celery_app.conf.update(
             "task": "prune_audit_logs",
             "schedule": crontab(hour="3", minute="33"),
         },
+        "sweep-batches": {
+            "task": "sweep_batches",
+            "schedule": 60.0,
+        },
         "reap-stuck-runs": {
             "task": "reap_stuck_runs",
             "schedule": 300.0,
@@ -149,7 +153,7 @@ _QUEUES = {
     # worker, many runs per process on one shared event loop (workers/loop.py).
     "agent_runs": [
         "run_agent", "resume_agent_run", "run_chat_message", "run_eval", "run_ab_test",
-        "app.workers.tasks.optimize_agent", "app.workers.tasks.process_batch",
+        "app.workers.tasks.optimize_agent",
     ],
     # Short outbound sends: never stuck behind a long run.
     "notifications": ["send_email_digests", "send_reports", "export_run_trace"],
@@ -157,6 +161,8 @@ _QUEUES = {
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
         "reindex_rag", "prune_run_checkpoints", "resume_stale_pipeline_runs",
+        # Batches: short nudges, never queued behind the long runs they hand out.
+        "advance_batch", "sweep_batches",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory"],

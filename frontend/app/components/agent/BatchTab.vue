@@ -34,7 +34,10 @@ watch(selectedBatchId, (id) => {
   if (refreshInterval.value) clearInterval(refreshInterval.value)
   if (!id) return
   refreshInterval.value = setInterval(() => {
-    if (selectedBatch.value && (selectedBatch.value.status === 'running' || selectedBatch.value.status === 'pending')) {
+    // Also a cancelled batch whose last running tasks are still finishing.
+    const batch = selectedBatch.value
+    if (batch && (batch.status === 'running' || batch.status === 'pending'
+      || (batch.status === 'cancelled' && !batch.completed_at))) {
       refetchDetail()
     } else if (refreshInterval.value) {
       clearInterval(refreshInterval.value)

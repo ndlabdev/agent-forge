@@ -9,7 +9,8 @@ TaskStr = Annotated[str, Field(min_length=1, max_length=10000)]
 
 class BatchRunCreate(BaseModel):
     tasks: list[TaskStr] = Field(..., min_length=1, max_length=500)
-    concurrency: int = Field(5, ge=1, le=20)
+    # How many of its tasks run at once; the plan sets the ceiling (workers/batch_runner.py).
+    concurrency: int = Field(3, ge=1, le=10)
 
     @field_validator("tasks")
     @classmethod
@@ -29,6 +30,7 @@ class BatchRunOut(BaseModel):
     failed_count: int
     cancelled_count: int
     concurrency: int
+    stop_reason: str | None = None
     created_at: datetime
     completed_at: datetime | None
 

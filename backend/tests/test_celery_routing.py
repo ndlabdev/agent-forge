@@ -19,9 +19,11 @@ def test_every_task_is_routed_explicitly():
 
 def test_routes_resolve_by_task_name():
     for name in ("run_agent", "resume_agent_run", "run_chat_message", "run_eval", "run_ab_test",
-                 "app.workers.tasks.optimize_agent", "app.workers.tasks.process_batch"):
+                 "app.workers.tasks.optimize_agent"):
         assert _queue(name) == "agent_runs", name
     assert _queue("send_email_digests") == "notifications"
     assert _queue("export_run_trace") == "notifications"
     assert _queue("reap_stuck_runs") == "maintenance"
+    # A batch is advanced by short tasks that must not wait behind the runs they hand out.
+    assert _queue("advance_batch") == "maintenance" and _queue("sweep_batches") == "maintenance"
     assert _queue("process_kb_document") == "default"

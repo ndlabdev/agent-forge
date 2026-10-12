@@ -1,0 +1,457 @@
+"""Batch runs on real Postgres: handing out items, recording their runs,
+cancelling, stopping, and repairing after a lost task (workers/batch_runner.py),
+plus the rules of the API.
+
+Runs are not executed here: a test ends them by setting their status and
+calling what the worker calls when a run ends.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+PG_URL = os.environ.get("TEST_PG_URL", "")
+
+pytestmark = [
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not PG_URL, reason="needs a real Postgres (TEST_PG_URL)"),
+]
+
+
+@pytest.fixture(scope="module")
+def migrated():
+    backend = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=backend,
+                   env={**os.environ, "DATABASE_URL": PG_URL}, check=True, capture_output=True)
+    yield
+
+
+class World:
+    def __init__(self, factory: async_sessionmaker, users: list[Any]) -> None:
+        self.factory, self.users = factory, users
+        self.user = users[0]
+        self.enqueued: list[str] = []  # run ids given to the runs queue
+        self.advances: list[str] = []  # batch ids asked to advance
+        self.broker_down = False
+
+    def enqueue_run(self, run_id: str) -> None:
+        if self.broker_down:
+            raise ConnectionError("broker unavailable")
+        self.enqueued.append(run_id)
+
+    async def agent(self, name: str = "Agent", user: Any = None, **fields: Any) -> str:
+        from app.models.agent import Agent
+        async with self.factory() as db:
+            agent = Agent(user_id=(user or self.user).id, name=name, system_prompt="s", **fields)
+            db.add(agent)
+            await db.commit()
+            return agent.id
+
+    async def batch(self, tasks: int, concurrency: int = 3, agent_id: str | None = None, user: Any = None) -> str:
+        from app.models.batch_run import BatchRun, BatchRunItem
+        agent_id = agent_id or await self.agent(user=user)
+        async with self.factory() as db:
+            batch = BatchRun(agent_id=agent_id, user_id=(user or self.user).id, total_count=tasks,
+                             concurrency=concurrency)
+            db.add(batch)
+            await db.flush()
+            db.add_all([BatchRunItem(batch_id=batch.id, position=i, task=f"task {i}") for i in range(tasks)])
+            await db.commit()
+            return batch.id
+
+    async def get(self, batch_id: str) -> Any:
+        from app.models.batch_run import BatchRun
+        async with self.factory() as db:
+            return (await db.execute(select(BatchRun).where(BatchRun.id == batch_id))).scalar_one()
+
+    async def items(self, batch_id: str) -> list[Any]:
+        from app.models.batch_run import BatchRunItem
+        async with self.factory() as db:
+            return list((await db.execute(
+                select(BatchRunItem).where(BatchRunItem.batch_id == batch_id)
+                .order_by(BatchRunItem.position))).scalars())
+
+    async def statuses(self, batch_id: str) -> list[str]:
+        return [i.status for i in await self.items(batch_id)]
+
+    async def end(self, run_id: str, status: str = "success", error: str | None = None, *, tell: bool = True) -> None:
+        """The run ends; with tell=False its worker died before telling the batch."""
+        from app.models.run import Run
+        from app.workers import batch_runner
+        async with self.factory() as db:
+            await db.execute(update(Run).where(Run.id == run_id).values(
+                status=status, result="ok" if status == "success" else None, error_message=error))
+            await db.commit()
+        if tell:
+            await batch_runner.on_run_ended(run_id)
+
+    async def run_everything(self, batch_id: str) -> None:
+        """Play the worker: advance, end what was enqueued, until nothing moves."""
+        from app.workers import batch_runner
+        done = 0
+        while True:
+            await batch_runner.advance(batch_id)
+            fresh = self.enqueued[done:]
+            if not fresh:
+                return
+            for run_id in fresh:
+                await self.end(run_id)
+            done += len(fresh)
+
+    async def notifications(self, event: str) -> int:
+        from app.models.notification import Notification
+        async with self.factory() as db:
+            return (await db.execute(select(func.count()).select_from(Notification).where(
+                Notification.user_id == self.user.id, Notification.event == event))).scalar_one()
+
+    async def runs_of(self, batch_id: str) -> int:
+        from app.models.run import Run
+        async with self.factory() as db:
+            return (await db.execute(
+                select(func.count()).select_from(Run).where(Run.batch_id == batch_id))).scalar_one()
+
+
+@pytest_asyncio.fixture()
+async def w(migrated, monkeypatch):
+    from app.models.user import User
+    from app.workers import batch_runner, tasks
+
+    engine = create_async_engine(PG_URL)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        users = [User(email=f"{uuid.uuid4().hex[:10]}@batch.test", name=f"u{i}", tier="pro", credits=1000,
+                      is_active=True, is_verified=True) for i in range(2)]
+        db.add_all(users)
+        await db.commit()
+    world = World(factory, users)
+
+    async def quiet(*_a: Any, **_kw: Any) -> None:
+        return None
+
+    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueue_run)
+    monkeypatch.setattr(tasks.advance_batch_task, "delay", world.advances.append)
+    monkeypatch.setattr(batch_runner, "_announce", quiet)  # the live bell needs Redis
+    try:
+        yield world
+    finally:
+        async with factory() as db:
+            await db.execute(delete(User).where(User.id.in_([u.id for u in users])))  # cascades
+            await db.commit()
+        await engine.dispose()
+
+
+# ── Handing out items ────────────────────────────────────────
+
+
+async def test_a_batch_hands_out_only_as_many_tasks_as_may_run_at_once(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=8, concurrency=3)
+
+    assert await batch_runner.advance(batch_id) == 3
+    assert await w.statuses(batch_id) == ["running"] * 3 + ["pending"] * 5
+    assert (await w.get(batch_id)).status == "running"
+    # The runs queue never holds more of a batch than that, however often it is advanced.
+    assert await batch_runner.advance(batch_id) == 0 and len(w.enqueued) == 3
+
+    items = await w.items(batch_id)
+    assert w.enqueued == [batch_runner.run_id_of(i.id, 0) for i in items[:3]]  # in order, ids fixed by the item
+
+
+async def test_each_finished_task_pulls_the_next_until_the_batch_is_done(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=7, concurrency=2)
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0])
+    assert w.advances == [batch_id]  # the end of a run asks for the next task
+
+    await w.run_everything(batch_id)
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.completed_count, batch.failed_count) == ("completed", 7, 0)
+    assert batch.completed_at is not None and await w.statuses(batch_id) == ["success"] * 7
+    assert len(w.enqueued) == 7 and await w.runs_of(batch_id) == 7
+    assert await w.notifications("batch_complete") == 1  # one notice for the batch
+
+
+async def test_advancing_from_many_places_at_once_never_runs_a_task_twice(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=10, concurrency=4)
+    handed = await asyncio.gather(*[batch_runner.advance(batch_id) for _ in range(8)])
+    assert sum(handed) == 4 and len(set(w.enqueued)) == 4 and await w.runs_of(batch_id) == 4
+    assert (await w.statuses(batch_id)).count("running") == 4
+
+
+async def test_an_ended_run_is_counted_once(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=3, concurrency=3)
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0])
+    await batch_runner.on_run_ended(w.enqueued[0])  # the hook and the sweep both saw it
+    await w.end(w.enqueued[1], "error", "model down")
+    await batch_runner.on_run_ended(w.enqueued[1])
+    batch = await w.get(batch_id)
+    assert (batch.completed_count, batch.failed_count) == (1, 1)
+    [_ok, failed, _running] = await w.items(batch_id)
+    assert (failed.status, failed.error) == ("error", "model down")
+    # A run that isn't part of a batch, or hasn't ended, is nobody's business here.
+    await batch_runner.on_run_ended(w.enqueued[2])
+    await batch_runner.on_run_ended(str(uuid.uuid4()))
+    assert (await w.get(batch_id)).completed_count == 1
+
+
+async def test_a_batch_shares_the_plan_limit_of_concurrent_runs(w):
+    from app.models.run import Run
+    from app.workers import batch_runner
+    agent_id = await w.agent()
+    async with w.factory() as db:  # the owner already has 9 of Pro's 10 concurrent runs going
+        db.add_all([Run(agent_id=agent_id, user_id=w.user.id, task="x", status="running") for _ in range(9)])
+        await db.commit()
+    batch_id = await w.batch(tasks=5, concurrency=5, agent_id=agent_id)
+    assert await batch_runner.advance(batch_id) == 1
+    # Above what the plan lets a batch hold, the batch's own setting is cut down.
+    other = await w.batch(tasks=9, concurrency=9, user=w.users[1])
+    assert await batch_runner.advance(other) == batch_runner.MAX_CONCURRENCY["pro"]
+
+
+# ── Cancelling and stopping ──────────────────────────────────
+
+
+async def test_a_batch_out_of_credits_stops_instead_of_failing_every_task(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=6, concurrency=2)
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0], "error", "INSUFFICIENT_CREDITS: Need 1 credits for gemini")
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.stop_reason, batch.failed_count) == ("stopped", "insufficient_credits", 1)
+    # Nothing more is handed out; what was running finishes and is counted.
+    assert await batch_runner.advance(batch_id) == 0
+    await w.end(w.enqueued[1])
+    assert await w.statuses(batch_id) == ["error", "success", "pending", "pending", "pending", "pending"]
+    assert len(w.enqueued) == 2 and await w.notifications("batch_stopped") == 1
+    assert await w.notifications("batch_complete") == 0
+
+
+async def test_a_batch_whose_agent_is_gone_stops(w):
+    from app.models.agent import Agent
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=3)
+    async with w.factory() as db:
+        await db.execute(update(Agent).where(Agent.user_id == w.user.id).values(is_active=False))
+        await db.commit()
+    assert await batch_runner.advance(batch_id) == 0
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.stop_reason) == ("stopped", "agent_unavailable") and w.enqueued == []
+
+
+# ── After a lost task or a dead worker ───────────────────────
+
+
+async def test_the_sweep_records_runs_that_ended_unnoticed_and_moves_the_batch_on(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=4, concurrency=2)
+    await batch_runner.advance(batch_id)
+    await w.end(w.enqueued[0], tell=False)  # its worker died right after the run ended
+    await w.end(w.enqueued[1], "timeout", "Run orphaned (worker ended)", tell=False)  # the reaper ended this one
+    assert (await w.get(batch_id)).completed_count == 0
+
+    assert await batch_runner.sweep() == 2
+    batch = await w.get(batch_id)
+    assert (batch.completed_count, batch.failed_count) == (1, 1)
+    assert await w.statuses(batch_id) == ["success", "timeout", "running", "running"] and len(w.enqueued) == 4
+
+
+async def test_the_sweep_advances_a_batch_whose_first_task_was_never_sent(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=2)  # created, but the task that hands out its items was lost
+    await batch_runner.sweep()
+    assert await w.statuses(batch_id) == ["running", "running"] and (await w.get(batch_id)).status == "running"
+
+
+async def test_the_sweep_fails_a_task_whose_run_no_longer_exists(w):
+    from app.models.run import Run
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=1)
+    await batch_runner.advance(batch_id)
+    async with w.factory() as db:
+        await db.execute(delete(Run).where(Run.id == w.enqueued[0]))  # item.run_id becomes NULL
+        await db.commit()
+    await batch_runner.sweep()
+    batch = await w.get(batch_id)
+    [item] = await w.items(batch_id)
+    assert (batch.status, batch.failed_count, item.status) == ("completed", 1, "error")
+
+
+async def test_tasks_the_queue_would_not_take_are_handed_out_again_as_the_same_runs(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=2, concurrency=2)
+    w.broker_down = True
+    assert await batch_runner.advance(batch_id) == 0
+    assert await w.statuses(batch_id) == ["pending", "pending"] and await w.runs_of(batch_id) == 2
+    w.broker_down = False
+    assert await batch_runner.advance(batch_id) == 2
+    assert await w.runs_of(batch_id) == 2 and len(set(w.enqueued)) == 2  # no second run for a task
+
+
+async def test_a_run_tells_its_batch_when_it_ends(w, monkeypatch):
+    from app.workers import batch_runner, tasks
+    batch_id = await w.batch(tasks=1)
+    await batch_runner.advance(batch_id)
+    run_id = w.enqueued[0]
+
+    async def get_redis() -> None:
+        return None
+
+    async def the_run(rid: str, *_a: Any, **_kw: Any) -> None:
+        await w.end(rid, tell=False)
+
+    monkeypatch.setattr(tasks, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks, "_execute_inner", the_run)
+    await tasks._execute(run_id)  # what the run_agent task does
+    assert await w.statuses(batch_id) == ["success"] and w.advances == [batch_id]
+
+    # A run that crashes still tells its batch what became of it (here: nothing yet).
+    async def crash(rid: str, *_a: Any, **_kw: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(tasks, "_execute_inner", crash)
+    with pytest.raises(RuntimeError):
+        await tasks._execute(run_id)
+
+
+# ── The API ──────────────────────────────────────────────────
+
+
+@pytest_asyncio.fixture()
+async def api(w, monkeypatch):
+    from app import create_app
+    from app.api.deps import get_current_user
+    from app.api.v1 import batch_runs
+    from app.core.database import get_db
+
+    current = {"user": w.users[0]}
+
+    async def _get_db():
+        async with w.factory() as db:
+            yield db
+
+    async def no_limit(*_a: Any, **_kw: Any) -> None:  # needs Redis
+        return None
+
+    monkeypatch.setattr(batch_runs, "check_rate_limit", no_limit)
+    app = create_app()
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_current_user] = lambda: current["user"]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        client.as_user = lambda i: current.__setitem__("user", w.users[i])  # type: ignore[attr-defined]
+        yield client
+
+
+async def test_creating_a_batch_hands_it_to_the_dispatcher(w, api):
+    agent_id = await w.agent()
+    r = await api.post(f"/api/v1/agents/{agent_id}/batch-runs", json={"tasks": ["a", "b", " "], "concurrency": 2})
+    assert r.status_code == 201, r.text
+    batch = r.json()["data"]
+    assert (batch["status"], batch["total_count"], batch["concurrency"]) == ("pending", 2, 2)
+    assert w.advances == [batch["id"]] and w.enqueued == []  # no run is queued by the request itself
+
+
+async def test_batch_rules(w, api):
+    from app.models.user import User
+    agent_id = await w.agent()
+    base = f"/api/v1/agents/{agent_id}/batch-runs"
+
+    r = await api.post(base, json={"tasks": ["a"], "concurrency": 6})  # Pro: up to 5 at a time
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "CONCURRENCY_TOO_HIGH"
+    assert (await api.post(base, json={"tasks": ["a"], "concurrency": 11})).status_code == 422
+    assert (await api.post(base, json={"tasks": ["a"] * 501})).status_code == 422
+    assert (await api.post(base, json={"tasks": ["x" * 10001]})).status_code == 422
+
+    # A batch runs unattended: not an agent that waits for a person.
+    gated = await w.agent("Gated", approval_config={"enabled": True, "tools": ["email_send"], "timeout_seconds": 300})
+    r = await api.post(f"/api/v1/agents/{gated}/batch-runs", json={"tasks": ["a"]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "BATCH_NEEDS_NO_APPROVAL"
+    writer = await w.agent("Writer")
+    stepped = await w.agent("Stepped", pipeline=[
+        {"step_number": 1, "step_type": "agent", "agent_id": writer, "task_template": "{{input}}"},
+        {"step_number": 2, "step_type": "approval", "approval": {"message_template": "ok?"}}])
+    r = await api.post(f"/api/v1/agents/{stepped}/batch-runs", json={"tasks": ["a"]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "BATCH_NEEDS_NO_APPROVAL"
+
+    # Two batches going per account.
+    assert (await api.post(base, json={"tasks": ["a"]})).status_code == 201
+    assert (await api.post(base, json={"tasks": ["a"]})).status_code == 201
+    r = await api.post(base, json={"tasks": ["a"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "TOO_MANY_BATCHES"
+
+    # Someone else can't start a batch of this agent; the Free plan has no batches.
+    api.as_user(1)
+    assert (await api.post(base, json={"tasks": ["a"]})).status_code == 404
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[1].id).values(tier="free"))
+        await db.commit()
+    w.users[1].tier = "free"
+    own = await w.agent(user=w.users[1])
+    assert (await api.post(f"/api/v1/agents/{own}/batch-runs", json={"tasks": ["a"]})).status_code == 403
+
+
+async def test_cancelling_leaves_running_tasks_to_finish_and_runs_no_cancelled_one(w, api):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=6, concurrency=2)
+    await batch_runner.advance(batch_id)
+
+    api.as_user(1)
+    assert (await api.post(f"/api/v1/batch-runs/{batch_id}/cancel")).status_code == 404  # not theirs
+    api.as_user(0)
+    r = await api.post(f"/api/v1/batch-runs/{batch_id}/cancel")
+    assert r.status_code == 200, r.text
+    cancelled = r.json()["data"]
+    assert (cancelled["status"], cancelled["cancelled_count"], cancelled["completed_at"]) == ("cancelled", 4, None)
+
+    # Nothing cancelled is handed out afterwards — from the hook, an advance, or the sweep.
+    await w.end(w.enqueued[0])
+    await batch_runner.advance(batch_id)
+    await batch_runner.sweep()
+    assert len(w.enqueued) == 2
+    await w.end(w.enqueued[1], "error", "boom")
+    await batch_runner.advance(batch_id)
+
+    batch = await w.get(batch_id)
+    assert (batch.status, batch.completed_count, batch.failed_count, batch.cancelled_count) == ("cancelled", 1, 1, 4)
+    assert batch.completed_count + batch.failed_count + batch.cancelled_count == batch.total_count
+    assert batch.completed_at is not None  # closed once its last running task ended
+    assert await w.statuses(batch_id) == ["success", "error"] + ["cancelled"] * 4
+    assert (await api.post(f"/api/v1/batch-runs/{batch_id}/cancel")).status_code == 400
+
+    # A batch with nothing running is closed at once.
+    idle = await w.batch(tasks=2)
+    r = await api.post(f"/api/v1/batch-runs/{idle}/cancel")
+    assert r.json()["data"]["completed_at"] is not None and await w.statuses(idle) == ["cancelled", "cancelled"]
+
+
+async def test_a_large_batch_never_has_more_tasks_under_way_than_its_setting(w):
+    from app.workers import batch_runner
+    batch_id = await w.batch(tasks=60, concurrency=5)
+    done = 0
+    most = 0
+    while True:
+        await batch_runner.advance(batch_id)
+        most = max(most, (await w.statuses(batch_id)).count("running"))
+        fresh = w.enqueued[done:]
+        if not fresh:
+            break
+        await w.end(fresh[0])  # one finishes; the others are still under way
+        done += 1
+    batch = await w.get(batch_id)
+    assert most == 5 and (batch.status, batch.completed_count) == ("completed", 60) and len(set(w.enqueued)) == 60
