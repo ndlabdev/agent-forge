@@ -58,8 +58,14 @@ hands the run to [`workers/pipeline_runner.py`](../../backend/app/workers/pipeli
   refunded and retried (child run ids are deterministic, so nothing is
   charged twice).
 - **One executor at a time:** a Redis lease (`lock:pipeline_run:<id>`) with a heartbeat.
-- **Limits:** 50 step executions per run (loops), 35 minutes of running time
+- **Limits:** one step runs at most 5 times per run (a condition or a
+  rejected approval sending the run back — every repeat of an agent step is
+  paid for), 50 step executions per run in all, 35 minutes of running time
   (time spent waiting for an approval doesn't count).
+- **Long results:** a step's result is kept whole, but only its first 24,000
+  characters go into a later step's task or an approval message (with a note
+  saying how much was left out) — a later step pays for every character it is
+  given.
 - **Approval:** the run goes to `waiting_approval`; deciding in the run page,
   the chat, `/approvals` or the notification resumes it.
 - **Finishing:** the same code as any run (`_finish_run`): notifications,

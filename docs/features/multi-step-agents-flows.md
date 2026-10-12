@@ -17,7 +17,7 @@ Phạm vi đã đọc lại: `core/pipeline_graph.py`, `workers/pipeline_runner.
 | 5 | Client | Tab Steps không nằm trong `KeepAlive` như các tab khác, và được dựng lại theo `updated_at` của agent. Hệ quả: **đang sửa bước mà bấm sang tab khác là mất nội dung chưa lưu**; một run kết thúc ở nền (làm đổi `updated_at`) cũng có thể xóa nội dung đang sửa. | Bọc `KeepAlive`; dựng lại theo `version` — chỉ đổi khi lưu hoặc khôi phục phiên bản. |
 | 6 | Client (re-render) | Khối bước của run gọi `stateOf(step)` 5 lần và `runsOf(step)` 2 lần cho mỗi bước ở mỗi lần vẽ; trang run tự tải lại mỗi 2 giây khi đang chạy. | Tính một lần mỗi bước trong một `computed`; template chỉ đọc kết quả. |
 
-Kiểm chứng sau khi sửa: 887 test backend xanh có Postgres; lint và typecheck frontend 0 lỗi; trên trình duyệt: nội dung chưa lưu còn nguyên sau khi đổi tab, khối bước của run hiển thị đúng, agent cũ hiện "Unknown agent".
+Kiểm chứng sau khi sửa (cả hai đợt): 892 test backend xanh có Postgres; lint và typecheck frontend 0 lỗi; trên trình duyệt: nội dung chưa lưu còn nguyên sau khi đổi tab, khối bước của run hiển thị đúng, agent cũ hiện "Unknown agent".
 
 ### 1.2 Đã kiểm tra, không thấy vấn đề
 
@@ -31,15 +31,20 @@ Kiểm chứng sau khi sửa: 887 test backend xanh có Postgres; lint và typec
 - **Eval:** run của eval không cập nhật thống kê, không gửi thông báo, không gọi webhook; cờ này nằm trong `ContextVar` nên không lan sang task khác chạy cùng event loop.
 - **Truy vấn:** tên agent trong bước lấy bằng một truy vấn cho cả danh sách; "agent này có đang là bước của agent khác không" dùng chỉ mục GIN `idx_agents_pipeline`; run con lấy theo `idx_runs_parent`.
 
-### 1.3 Điểm còn mở — chưa sửa, cần bạn biết
+### 1.3 Các điểm tốn credit / token — đã sửa (đợt 2, cùng ngày)
+
+| # | Vấn đề | Sửa |
+|---|---|---|
+| 7 | **Vòng lặp tốn tiền.** Bước duyệt bị từ chối quay lại, hoặc điều kiện nhảy ngược, cho một vòng 2 bước chạy tới 25 lần (giới hạn cũ: 50 lượt bước cho cả run). | Mỗi bước chạy tối đa **5 lần** trong một run; lần thứ 6 run dừng với lỗi nêu rõ bước nào. Giới hạn 50 lượt bước vẫn còn cho vòng lặp dài. Ví dụ trên: 5 lần trả tiền thay vì 25. |
+| 8 | **Kết quả dài đẩy sang bước sau không giới hạn** — bước sau trả tiền cho từng ký tự, ở mỗi lần gọi model. | Chỉ 24.000 ký tự đầu của một kết quả được đưa vào task của bước sau (và vào câu hỏi duyệt), kèm ghi chú đã lược bao nhiêu. Kết quả gốc giữ nguyên: run con và câu trả lời cuối không bị cắt. |
+| 9 | **Eval trả tiền hai lần cho một case** khi worker chết giữa case: lần chạy lại tạo run mới, run dở vẫn được chạy tiếp và tính tiền. | Run của mỗi case có id cố định theo (eval, số thứ tự case). Chạy lại thì tiếp tục đúng run đó — bước đã xong không chạy lại — hoặc dùng luôn kết quả nếu nó đã xong. |
+| 10 | Nhánh "case eval bị cắt vì hết giờ" chưa có test. | Đã có test: run kết thúc `timeout`, lease được trả, sweeper không chạy tiếp nó. |
+
+### 1.4 Điểm còn mở — chưa sửa, cần bạn biết
 
 | # | Điểm | Mức | Ghi chú |
 |---|---|---|---|
 | A | **Công khai một agent nhiều bước là chia sẻ prompt của mọi agent trong bước**, kể cả bước thêm sau khi đã công khai. | Cần quyết định | Hiện chỉ có dòng chú thích cạnh công tắc. Có thể thêm hộp xác nhận, hoặc bắt công khai lại sau khi đổi bước. |
-| B | Vòng lặp tốn tiền: bước duyệt bị từ chối quay lại, hoặc điều kiện nhảy ngược, có thể chạy tới 50 lượt bước. Kiểm tra credit lúc đầu chỉ tính một lượt đi thẳng. | Thấp | Mỗi run con vẫn tự kiểm tra credit; hết credit thì bước đó lỗi và run dừng. |
-| C | Kết quả của bước không giới hạn độ dài khi đưa vào bước sau. | Thấp | Tăng chi phí token của bước sau; chưa thấy cần cắt. |
-| D | Eval: nếu worker chết giữa một case của agent nhiều bước, lần chạy lại tạo run mới cho case đó; run dở được sweeper chạy tiếp và tính tiền, nhưng không được tính vào eval. | Thấp, hiếm | Sửa được bằng cách cho case dùng lại run cũ. |
-| E | Eval: nhánh "case bị cắt vì hết giờ" chỉ có trong code, chưa có test. | Thấp | |
 | F | Checkpoint (bảng của LangGraph) giữ kết quả các bước dạng văn bản thường tới 7 ngày sau khi run kết thúc. | Cần biết | Cùng mức với cột `runs.result`. Xóa run hoặc tài khoản thì checkpoint được dọn ở lần prune kế tiếp (hằng ngày). |
 | G | Chưa chạy thử sau PgBouncer, và chưa chạy model nào ngoài `gemini-3.5-flash-lite`. | Cần làm trước production | Pool checkpoint đã tắt prepared statement để hợp với PgBouncer transaction mode, nhưng chưa đo thật. |
 | H | 3 agent chuyển từ workflow ngày 2026-03-04 trỏ tới agent của tài khoản khác: không chạy được, trình soạn bước gọi API tìm agent đó và nhận 404. | Dữ liệu cũ | Chọn lại agent trong tab Steps, hoặc xóa. |
@@ -141,7 +146,7 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 |---|---|
 | Tới bước duyệt, nơi gọi có người (Run, Chat, lịch, webhook…) | Run → `waiting_approval`; tạo yêu cầu duyệt và thông báo trong cùng giao dịch. Worker được trả lại; không tốn credit khi chờ. |
 | Approve (trang run, chat, `/approvals`, link trong thông báo) | Task resume nhận run (`waiting → running` nguyên tử), graph đi tiếp từ checkpoint. |
-| Reject, có "If rejected → bước N" | Quay lại bước N, làm lại, rồi hỏi lại (yêu cầu duyệt mới). |
+| Reject, có "If rejected → bước N" | Quay lại bước N, làm lại, rồi hỏi lại (yêu cầu duyệt mới). Tối đa 5 vòng; từ chối lần thứ 5 thì run dừng. |
 | Reject, không có đường quay lại | Run kết thúc `error`: "Step N was not approved (rejected)". |
 | Hết hạn không ai trả lời (60 giây – 24 giờ, mặc định 1 giờ) | Run kết thúc `error`. **Không** đi theo đường từ chối — tránh việc tự làm lại và hỏi lại vô hạn khi không ai trông. |
 | Bấm duyệt hai lần, hoặc hai task resume cùng lúc | Chỉ một cái nhận được run; cái kia rời đi. |
@@ -159,7 +164,8 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 | Mất kết nối DB hoặc Redis giữa chừng | Run giữ `running`; task thử lại hoặc sweeper giao lại. Không đánh dấu lỗi. |
 | Task mất khi run còn `pending` | Sau 5 phút sweeper giao lại. |
 | Giao lại 5 lần vẫn không xong | Run kết thúc `error`, có ghi lý do. |
-| Vòng lặp không dừng | Cắt ở 50 lượt bước. |
+| Một bước cứ bị quay lại (điều kiện nhảy ngược, duyệt bị từ chối nhiều lần) | Bước đó chạy tối đa 5 lần; lần thứ 6 run dừng với lỗi nêu tên bước. |
+| Vòng lặp dài qua nhiều bước | Cắt ở 50 lượt bước. |
 | Chạy quá lâu | Cắt khi tổng thời gian chạy các bước vượt 35 phút (thời gian chờ duyệt không tính). |
 | Điều kiện regex quay lui vô hạn | Sau 1 giây tính là không khớp; worker không bị treo. |
 | Agent trong bước bị xóa sau khi lưu | Bước đó lỗi "agent has been deleted"; theo `on_error`. |

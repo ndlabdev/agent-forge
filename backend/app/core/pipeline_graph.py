@@ -39,6 +39,14 @@ from langgraph.types import Command, interrupt  # noqa: E402
 from app.models.run import RunStatus  # noqa: E402
 
 MAX_EXECUTIONS = 50
+# How often one step may run in a run. Steps repeat when a condition jumps back
+# or an approval is rejected with "go back to step N" — and every repeat of an
+# agent step is paid for. A few rounds are a retry; more is a loop.
+MAX_STEP_REPEATS = 5
+# How much of a step's result goes into a later step's task. The result itself
+# is kept whole (it may be the run's answer); a later step pays for every
+# character it is given, on every one of its model calls.
+MAX_RESULT_CHARS_IN_TASK = 24_000
 # Running time a multi-step run may use (time spent waiting for an approval excluded).
 WALL_BUDGET_MS = 2_100_000  # 35 min
 
@@ -53,6 +61,7 @@ class PipelineState(TypedDict, total=False):
     credits: Annotated[int, operator.add]
     cost: Annotated[float, operator.add]
     executions: Annotated[int, operator.add]  # steps run so far, conditions included
+    visits: Annotated[dict[str, int], _merge]  # str(step_number) → times it has run
     active_ms: Annotated[int, operator.add]
     last_step: int  # the last agent / parallel step that ran
     failure: dict[str, str] | None  # {"status": "error" | "timeout", "message": …}
@@ -90,7 +99,7 @@ class Deps:
 
 
 def initial_state(steps: list[dict], task: str) -> PipelineState:
-    return {"input": task, "results": {}, "credits": 0, "cost": 0.0, "executions": 0,
+    return {"input": task, "results": {}, "credits": 0, "cost": 0.0, "executions": 0, "visits": {},
             "active_ms": 0, "last_step": steps[0]["step_number"], "failure": None}
 
 
@@ -102,13 +111,24 @@ def _results(state: PipelineState) -> dict[int, str]:
     return {int(k): v for k, v in state.get("results", {}).items()}
 
 
+def _results_for_task(state: PipelineState) -> dict[int, str]:
+    """Earlier results as a later step's task (or approval message) gets them:
+    shortened when very long, and saying so."""
+    def clip(text: str) -> str:
+        if len(text) <= MAX_RESULT_CHARS_IN_TASK:
+            return text
+        return (f"{text[:MAX_RESULT_CHARS_IN_TASK]}\n\n"
+                f"[… shortened: {len(text) - MAX_RESULT_CHARS_IN_TASK} more characters not shown]")
+    return {number: clip(text) for number, text in _results(state).items()}
+
+
 def _failure(status: str, message: str) -> dict[str, str]:
     return {"status": status, "message": message}
 
 
 async def _agent(step: dict, state: PipelineState, deps: Deps, following: str) -> tuple[dict, str]:
     number = step["step_number"]
-    task = deps.resolve(step["task_template"], state["input"], _results(state))
+    task = deps.resolve(step["task_template"], state["input"], _results_for_task(state))
     await deps.emit("step_start", {"step": number, "agent_id": step["agent_id"], "task": task[:200]})
     child = await deps.run_child(ChildSpec(
         step=number, execution=state.get("executions", 0), branch=0,
@@ -146,7 +166,7 @@ async def _parallel(step: dict, state: PipelineState, deps: Deps, following: str
     branches = step.get("branches") or []
     await deps.emit("step_start", {"step": number, "parallel": True, "branches": len(branches)})
 
-    results = _results(state)
+    results = _results_for_task(state)
     # Wait for every branch even when one raises: a branch left running behind
     # a retry would be executed twice.
     outcomes = await asyncio.gather(
@@ -196,7 +216,7 @@ async def _approval(step: dict, state: PipelineState, deps: Deps, following: str
     decision = interrupt({
         "step": number,
         "execution": state.get("executions", 0),
-        "message": deps.resolve(spec["message_template"], state["input"], _results(state)),
+        "message": deps.resolve(spec["message_template"], state["input"], _results_for_task(state)),
         "timeout_seconds": spec.get("timeout_seconds", 3600),
     })
     await deps.emit("step_done", {"step": number, "status": decision, "result": f"Approval {decision}"})
@@ -237,11 +257,20 @@ def _node(steps: list[dict], index: int, deps: Deps) -> Callable[[PipelineState]
         if state.get("active_ms", 0) > WALL_BUDGET_MS:
             return Command(goto=END, update={"failure": _failure(
                 RunStatus.TIMEOUT, "The run exceeded the time its steps may take")})
+        number = step["step_number"]
+        visits = (state.get("visits") or {}).get(str(number), 0)
+        if visits >= MAX_STEP_REPEATS:
+            return Command(goto=END, update={"failure": _failure(
+                RunStatus.ERROR,
+                f"Step {number} already ran {MAX_STEP_REPEATS} times in this run, so the run was stopped "
+                "(its steps keep sending it back)",
+            )})
 
         started = deps.now_ms()
         await deps.set_current_step(step["step_number"])
         update, goto = await run_step(step, state, deps, following)
         update["executions"] = 1
+        update["visits"] = {str(number): visits + 1}
         update["active_ms"] = deps.now_ms() - started
         return Command(goto=goto, update=update)
 

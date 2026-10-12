@@ -719,6 +719,7 @@ const rejectStepOptions = computed(() => [
           v-text="'{{step_N.result}}'"
         />
         to reference a previous step's output.
+        A step runs at most 5 times in one run (when a condition or a rejected approval sends the run back), and a very long result is shortened to 24,000 characters when it is passed to a later step.
       </p>
     </div>
 

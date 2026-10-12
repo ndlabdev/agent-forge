@@ -3407,6 +3407,24 @@ class _CaseEnded(Exception):
         self.status, self.cost = status, cost
 
 
+_EVAL_CASE_NAMESPACE = uuid.UUID("5b0f6c1e-7d43-4f0b-9a55-2e8c1d7a4b10")
+
+
+async def _until_ended(db: AsyncSession, run: Run) -> None:
+    """Run a multi-step agent's run to its end from this task. If something
+    else is executing it (the sweep took it up after this eval's worker died),
+    wait for that instead of starting a second executor."""
+    while True:
+        await db.refresh(run)
+        if run.status in RunStatus.TERMINAL or run.status == RunStatus.WAITING_APPROVAL:
+            return
+        await _execute(run.id)  # leaves at once when another executor holds the run
+        await db.refresh(run)
+        if run.status in RunStatus.TERMINAL or run.status == RunStatus.WAITING_APPROVAL:
+            return
+        await asyncio.sleep(2)
+
+
 async def _run_eval_case_steps(
     db: AsyncSession, run: Run, agent: Agent, case_research: dict | None, *, timeout_s: float,
 ) -> object:
@@ -3429,7 +3447,7 @@ async def _run_eval_case_steps(
     await db.commit()
     quiet = _MEASUREMENT_RUN.set(True)
     try:
-        await asyncio.wait_for(_execute(run.id), timeout=timeout_s)
+        await asyncio.wait_for(_until_ended(db, run), timeout=timeout_s)
     except asyncio.TimeoutError:
         # Cut short: end it here, or the sweep for interrupted runs would continue it later.
         await db.execute(
@@ -3567,13 +3585,23 @@ async def _run_eval(eval_run_id: str) -> None:
             assertions = case.get("assertions", []) or []
 
             case_research = case.get("research") or None
-            run_id = str(uuid.uuid4())
-            run = Run(
-                id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING,
-                mode="pipeline" if agent.pipeline else "research" if case_research else "standard",
-                research={"depth": case_research.get("depth", "quick"), "include_kb": True} if case_research else None,
-            )
-            db.add(run)
+            run = None
+            if agent.pipeline:
+                # A case of a multi-step agent always uses the same run: if this
+                # task is running again after its worker died mid-case, the run
+                # that was under way is taken up where it stopped — its finished
+                # steps are not run (or paid for) a second time.
+                run_id = str(uuid.uuid5(_EVAL_CASE_NAMESPACE, f"{eval_run_id}:{idx}"))
+                run = (await db.execute(select(Run).where(Run.id == run_id))).scalar_one_or_none()
+            else:
+                run_id = str(uuid.uuid4())
+            if run is None:
+                run = Run(
+                    id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING,
+                    mode="pipeline" if agent.pipeline else "research" if case_research else "standard",
+                    research={"depth": case_research.get("depth", "quick"), "include_kb": True} if case_research else None,
+                )
+                db.add(run)
             await db.commit()
 
             cr = EvalCaseResult(eval_run_id=eval_run_id, case_index=idx, input=input_text, run_id=run_id)

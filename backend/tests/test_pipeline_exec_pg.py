@@ -399,7 +399,7 @@ async def test_condition_jumps_and_loops(p):
     assert (run.status, run.pipeline["credits"]) == ("success", 4)
 
 
-async def test_endless_loop_is_cut_at_fifty_step_executions(p):
+async def test_a_step_that_keeps_coming_back_stops_the_run_after_five_rounds(p):
     await p.agent("a")
     await p.agent("b")
     run = await p.run([
@@ -407,8 +407,51 @@ async def test_endless_loop_is_cut_at_fifty_step_executions(p):
         _condition(2, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=3),
         p.step(3, "b"),
     ])
+    assert run.status == "error" and "Step 1 already ran 5 times" in run.error_message
+    # Five rounds were paid for, not twenty-five.
+    assert len(p.called("a")) == 5 and run.pipeline["credits"] == 5 and p.called("b") == []
+
+
+async def test_a_long_loop_is_cut_at_fifty_step_executions(p):
+    await p.agent("a")
+    steps = [p.step(n, "a") for n in range(1, 12)]
+    steps.append(_condition(12, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=13))
+    steps.append(p.step(13, "a"))
+    run = await p.run(steps)
     assert run.status == "error" and "exceeded 50 step executions" in run.error_message
-    assert len(p.called("a")) == 25 and run.pipeline["credits"] == 25
+    assert len(p.called("a")) == 46  # four laps of 11 agent steps, then two more
+
+
+async def test_rejecting_again_and_again_ends_the_run(p):
+    await p.agent("a")
+    run_id = await p.start([p.step(1, "a"), _approval(2, on_reject_step=1), p.step(3, "a")])
+    await p.execute(run_id)
+    for _ in range(5):
+        pending = [a for a in await p.approvals(run_id) if a.status == "pending"]
+        if not pending:
+            break
+        await p.decide(pending[0].id, "rejected")
+        await p.resume(run_id)
+    run = await p.get(run_id)
+    assert run.status == "error" and "Step 1 already ran 5 times" in run.error_message
+    assert len(p.called("a")) == 5 and len(await p.approvals(run_id)) == 5
+
+
+async def test_a_very_long_result_is_shortened_for_the_next_step_but_kept_whole(p):
+    from app.core import pipeline_graph
+    limit = pipeline_graph.MAX_RESULT_CHARS_IN_TASK
+    long_text = "x" * (limit + 5000)
+    await p.agent("a", lambda task, n: ok(long_text))
+    await p.agent("b")
+    run = await p.run([p.step(1, "a"), p.step(2, "b", "Summarise: {{step_1.result}}")])
+    [task] = p.called("b")
+    assert len(task) < limit + 200 and "5000 more characters not shown" in task
+    # What the step produced is untouched: its own run has all of it.
+    [first, _second] = await p.children(run.id)
+    assert first.result == long_text
+    # …and a result that is the run's answer is never shortened.
+    whole = await p.run([p.step(1, "a")])
+    assert whole.result == long_text
 
 
 async def test_parallel_branches_are_joined(p):
@@ -974,3 +1017,67 @@ async def test_eval_case_of_an_agent_with_an_approval_step_fails_instead_of_wait
     run = await p.get(result.run_id)
     assert (done.status, result.status, run.status) == ("failed", "error", "error")
     assert "approval step" in run.error_message and p.calls == [] and await p.approvals(run.id) == []
+
+
+async def test_eval_running_again_takes_up_the_case_run_it_already_has(p):
+    """The eval task runs again after its worker died mid-case: the run of that
+    case is continued (or its outcome used), not started — and paid for — anew."""
+    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
+    from app.models.run import Run
+    from app.workers import tasks
+
+    await p.agent("a", lambda task, n: ok(f"FINAL {task}"))
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    cases = [{"input": "one", "assertions": [{"type": "contains", "value": "by the sweep"}]},
+             {"input": "two", "assertions": [{"type": "contains", "value": "FINAL two"}]}]
+    async with p.factory() as db:
+        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
+        db.add(suite)
+        await db.flush()
+        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=2)
+        db.add(eval_run)
+        await db.flush()
+        ids = [str(uuid.uuid5(tasks._EVAL_CASE_NAMESPACE, f"{eval_run.id}:{i}")) for i in range(2)]
+        # Case 0 was finished meanwhile (the sweep for interrupted runs took it up); case 1 never got going.
+        db.add(Run(id=ids[0], agent_id=agent_id, user_id=p.user.id, task="one", status="success", mode="pipeline",
+                   result="finished by the sweep", pipeline={"steps": [], "credits": 7, "cost": 0.07}))
+        db.add(Run(id=ids[1], agent_id=agent_id, user_id=p.user.id, task="two", status="pending"))
+        await db.commit()
+
+    await tasks._run_eval(eval_run.id)
+
+    async with p.factory() as db:
+        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
+        results = list((await db.execute(
+            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id)
+            .order_by(EvalCaseResult.case_index))).scalars())
+        runs = (await db.execute(select(func.count()).select_from(Run).where(
+            Run.agent_id == agent_id))).scalar()
+    assert [(r.run_id, r.passed) for r in results] == [(ids[0], True), (ids[1], True)]
+    assert p.called("a") == ["two"] and runs == 2  # case 0 was not run again; no extra runs were made
+    assert (done.status, done.passed, done.total_credits_used) == ("completed", 2, 8)
+
+
+async def test_eval_case_that_runs_out_of_time_is_ended_there(p):
+    from app.models.agent import Agent
+    from app.models.run import Run
+    from app.workers import pipeline_runner, tasks
+
+    async def slow() -> dict:
+        await asyncio.sleep(5)
+        return ok("late")
+
+    await p.agent("a", lambda task, n: slow())
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    async with p.factory() as db:
+        agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one()
+        run = Run(agent_id=agent_id, user_id=p.user.id, task="x", status="pending", mode="pipeline")
+        db.add(run)
+        await db.commit()
+        with pytest.raises(tasks._CaseEnded) as ended:
+            await tasks._run_eval_case_steps(db, run, agent, None, timeout_s=0.4)
+    assert ended.value.status == "timeout"
+    after = await p.get(run.id)
+    assert (after.status, after.error_message) == ("timeout", "The eval ran out of time")
+    # Ended, so the sweep for interrupted runs leaves it alone; and its lease was given back.
+    assert await pipeline_runner.resume_stale(p.redis) == 0 and pipeline_runner.lease_key(run.id) not in p.redis.held
