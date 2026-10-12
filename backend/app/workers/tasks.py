@@ -457,58 +457,88 @@ async def _execute_inner(
             )
             return
 
-        # Propagate Run outcome back to the linked ChatMessage + session rollup
-        if chat_message_id:
-            try:
-                await _finalize_chat_message(db, chat_message_id, run)
-            except Exception:
-                logger.exception("chat_message_finalize_failed run=%s msg=%s", run.id, chat_message_id)
+        await _finish_run(
+            db, run, agent, user, redis_conn, emit,
+            done_event=done_event, chat_message_id=chat_message_id,
+            agent_stats_success=agent_stats_success, user_upload_paths=user_upload_paths,
+        )
 
-        await db.commit()
 
-        # Emit `done` AFTER commit so any WS subscriber that refetches on this
-        # event sees the persisted assistant message content. Previously this
-        # was emitted pre-commit and racing chat refetches saw an empty
-        # placeholder — the chat UI then appeared blank until manual refresh.
-        await emit("done", done_event)
+async def _finish_run(
+    db: AsyncSession,
+    run: Run,
+    agent: Agent,
+    user: User,
+    redis_conn: aioredis.Redis,
+    emit: Callable[[str, dict], Awaitable[None]],
+    *,
+    done_event: dict,
+    chat_message_id: str | None,
+    agent_stats_success: bool | None,
+    user_upload_paths: list[str],
+    store_memory: bool = True,
+) -> None:
+    """Commit a run that has reached its end (its outcome is already set on
+    *run*), tell its subscribers, then do what follows a finished run.
 
-        if agent_stats_success is not None:
-            await _record_agent_stats(agent.id, agent_stats_success)
-        if run.status == RunStatus.SUCCESS and run.result:
-            await _queue_memory_store(run.id)
+    The run and its chat message are saved in one transaction. Everything after
+    `done` is best-effort and never changes the run's outcome.
 
-        # Clean up user-uploaded files (content already injected into prompt).
-        # Tool-generated files must persist for user download.
-        if user_upload_paths:
-            await asyncio.to_thread(_cleanup_specific_files, user_upload_paths)
+    agent_stats_success: None leaves the agent's counters alone.
+    store_memory: False for a run with nothing of its own to remember.
+    """
+    # Propagate Run outcome back to the linked ChatMessage + session rollup
+    if chat_message_id:
+        try:
+            await _finalize_chat_message(db, chat_message_id, run)
+        except Exception:
+            logger.exception("chat_message_finalize_failed run=%s msg=%s", run.id, chat_message_id)
 
-        # Record org activity (decoupled — never fails the run)
-        if agent.org_id:
-            try:
-                event_map = {
-                    RunStatus.SUCCESS: "run.completed",
-                    RunStatus.ERROR: "run.failed",
-                    RunStatus.TIMEOUT: "run.timeout",
-                }
-                await record_activity(
-                    db, org_id=agent.org_id, actor_id=user.id,
-                    event_type=event_map.get(run.status, "run.completed"),
-                    target_type="run", target_id=run.id, target_name=agent.name,
-                    summary=f"run of {agent.name} {run.status.value}",
-                    metadata={"duration_ms": run.duration_ms, "model": run.model_used},
-                )
-                await db.commit()
-            except Exception:
-                logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
+    await db.commit()
 
-        # Send notification (decoupled — never fails the run)
-        await _send_run_notification(db, run, agent, user, redis_conn)
+    # Emit `done` AFTER commit so any WS subscriber that refetches on this
+    # event sees the persisted assistant message content. Previously this
+    # was emitted pre-commit and racing chat refetches saw an empty
+    # placeholder — the chat UI then appeared blank until manual refresh.
+    await emit("done", done_event)
 
-        # Send webhook callback (decoupled — never fails the run)
-        await _send_webhook_callback(db, run, agent)
+    if agent_stats_success is not None:
+        await _record_agent_stats(agent.id, agent_stats_success)
+    if store_memory and run.status == RunStatus.SUCCESS and run.result:
+        await _queue_memory_store(run.id)
 
-        # Trace to the platform collector / the owner's destinations (decoupled).
-        await _queue_trace_export(db, run)
+    # Clean up user-uploaded files (content already injected into prompt).
+    # Tool-generated files must persist for user download.
+    if user_upload_paths:
+        await asyncio.to_thread(_cleanup_specific_files, user_upload_paths)
+
+    # Record org activity (decoupled — never fails the run)
+    if agent.org_id:
+        try:
+            event_map = {
+                RunStatus.SUCCESS: "run.completed",
+                RunStatus.ERROR: "run.failed",
+                RunStatus.TIMEOUT: "run.timeout",
+            }
+            await record_activity(
+                db, org_id=agent.org_id, actor_id=user.id,
+                event_type=event_map.get(run.status, "run.completed"),
+                target_type="run", target_id=run.id, target_name=agent.name,
+                summary=f"run of {agent.name} {run.status.value}",
+                metadata={"duration_ms": run.duration_ms, "model": run.model_used},
+            )
+            await db.commit()
+        except Exception:
+            logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
+
+    # Send notification (decoupled — never fails the run)
+    await _send_run_notification(db, run, agent, user, redis_conn)
+
+    # Send webhook callback (decoupled — never fails the run)
+    await _send_webhook_callback(db, run, agent)
+
+    # Trace to the platform collector / the owner's destinations (decoupled).
+    await _queue_trace_export(db, run)
 
 
 # ── Paused runs (resumable approvals) ─────────────────────────

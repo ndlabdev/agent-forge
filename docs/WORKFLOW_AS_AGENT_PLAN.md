@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **ĐỀ XUẤT** — chưa viết code. Chờ chốt 5 quyết định ở mục 10.
+> Trạng thái: **ĐANG LÀM** — P0 xong (2026-10-12). P1 chờ chốt quyết định 3 ở mục 10.
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -94,7 +94,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 
 | Phase | Việc | Ước lượng | Xong khi |
 |---|---|---|---|
-| P0 | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `after_run`, có test | 1,5–2 ngày | Toàn bộ test hiện có vẫn xanh |
+| P0 ✅ | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `_finish_run`, có test | xong | Toàn bộ test hiện có vẫn xanh |
 | P1 | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper, reaper; chuyển bộ test | 6–8 ngày | Bộ test chuyển sang xanh; kill worker ở 4 thời điểm (trong bước, giữa hai bước, lúc tạm dừng, lúc chốt) đều về đúng trạng thái và đúng số credit |
 | P2 | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps trên trang agent; trang run cho run pipeline; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | 5–6 ngày | E2E trong trình duyệt: tạo agent nhiều bước, chat, duyệt trong chat |
 | P3 | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn evals, A/B, Optimize, Playground, Knowledge, Memory, Examples, clone, export cho agent nhiều bước | 3–4 ngày | Mỗi lối vào một test; mỗi tính năng bị chặn một test |
@@ -104,6 +104,16 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 Tổng P0–P4: **3,5–4,5 tuần**.
 
 **Cổng sau 3 ngày đầu của P1:** run pipeline chạy được từ đầu tới cuối, tạm dừng và resume được, kill giữa chừng chạy tiếp được. Nếu tới lúc đó việc vào lại `_execute_inner` (quy tắc 4) vẫn chưa ổn định, dừng lại và báo trước khi làm tiếp.
+
+### Kết quả P0 (2026-10-12)
+
+- Nhánh `feat/langchain-stack` đã commit (`b9c2865` code, `fcd00f8` tài liệu); chưa push.
+- `tests/test_run_finish_pg.py`: 5 ca trên Postgres thật, vòng lặp agent chạy thật với model `loadtest-fake`. Viết **trước** khi sửa, để ghi lại hành vi hiện tại:
+  run thành công được lưu, trừ đúng 1 credit, `done` là sự kiện cuối và được gửi **sau** khi đã commit; tin nhắn chat được điền; run lỗi được hoàn credit và vẫn có thông báo; file upload được dọn; run đã xong không chạy lại.
+  Thứ tự việc sau khi xong được ghi cứng: thống kê agent → memory → thông báo → webhook callback → gửi trace.
+- `_finish_run(...)` trong `workers/tasks.py`: 54 dòng cuối của `_execute_inner` chuyển nguyên vào hàm này, thêm đúng một tham số mới `store_memory` (mặc định giữ hành vi cũ). `_execute_inner` gọi nó ở chỗ cũ.
+- Sau khi tách: 882 test xanh có Postgres, 818 không có. Trên stack dev: gửi một tin nhắn chat thật qua giao diện → run thành công, trừ 1 credit, số run của agent tăng 1, có thông báo, trace lên LangSmith.
+- Phát hiện khi đọc kỹ, cần cho P1: `_finalize_chat_message` cộng `message_count` của phiên mỗi lần gọi → đường pipeline vào lại lần hai phải kiểm tra tin nhắn đã được điền chưa trước khi gọi `_finish_run`.
 
 ### Thứ tự trong P1
 
