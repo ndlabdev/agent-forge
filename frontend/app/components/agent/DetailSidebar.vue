@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import type { SidebarStat } from '~/components/agent/DetailNav.vue'
+import type { NavGroup, SidebarStat } from '~/components/agent/DetailNav.vue'
 
 export interface NavItem {
   label: string
   value: string
   icon: string
+  group: string
   title: string
   description: string
 }
 
 const props = defineProps<{
   items: ReadonlyArray<NavItem>
+  groups: ReadonlyArray<NavGroup>
   activeTab: string
   stats: ReadonlyArray<SidebarStat>
 }>()
@@ -53,6 +55,7 @@ function onSelect(value: string) {
       <AgentDetailNav
         v-if="sidebarOpen"
         :items="props.items"
+        :groups="props.groups"
         :active-tab="props.activeTab"
         :stats="props.stats"
         @select="onSelect"

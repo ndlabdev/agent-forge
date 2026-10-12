@@ -5,12 +5,21 @@ export interface SidebarStat {
   color?: string
 }
 
-defineProps<{
+export interface NavGroup {
+  id: string
+  label: string
+  /** Shown open, without a toggle: what everyone needs. */
+  core?: boolean
+}
+
+const props = defineProps<{
   items: ReadonlyArray<{
     label: string
     value: string
     icon: string
+    group: string
   }>
+  groups: ReadonlyArray<NavGroup>
   activeTab: string
   stats: ReadonlyArray<SidebarStat>
 }>()
@@ -18,22 +27,82 @@ defineProps<{
 const emit = defineEmits<{
   select: [value: string]
 }>()
+
+// Which of the optional groups are open — remembered across agents and visits.
+const STORAGE_KEY = 'agent-nav-open-groups'
+const opened = ref<string[]>([])
+onMounted(() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]')
+    if (Array.isArray(saved)) opened.value = saved.filter(g => typeof g === 'string')
+  } catch { /* unreadable storage: start with the groups closed */ }
+})
+
+const sections = computed(() => props.groups
+  .map(group => ({ ...group, items: props.items.filter(item => item.group === group.id) }))
+  .filter(section => section.items.length))
+
+// The group of the tab on screen is always open, so the tab never hides itself.
+const activeGroup = computed(() => props.items.find(item => item.value === props.activeTab)?.group)
+
+function isOpen(section: NavGroup): boolean {
+  return !!section.core || section.id === activeGroup.value || opened.value.includes(section.id)
+}
+
+function toggle(section: NavGroup) {
+  opened.value = opened.value.includes(section.id)
+    ? opened.value.filter(id => id !== section.id)
+    : [...opened.value, section.id]
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(opened.value))
+  } catch { /* not remembered, still works */ }
+}
 </script>
 
 <template>
-  <nav class="flex-1 pb-4 lg:p-2 px-0 space-y-0.5">
-    <UButton
-      v-for="item in items"
-      :key="item.value"
-      v-memo="[activeTab === item.value]"
-      :icon="item.icon"
-      :label="item.label"
-      :color="activeTab === item.value ? 'primary' : 'neutral'"
-      :variant="activeTab === item.value ? 'soft' : 'ghost'"
-      block
-      class="justify-start"
-      @click="emit('select', item.value)"
-    />
+  <nav class="flex-1 pb-4 lg:p-2 px-0 space-y-3">
+    <div
+      v-for="section in sections"
+      :key="section.id"
+      :data-testid="`agent-nav-group-${section.id}`"
+    >
+      <p
+        v-if="section.core"
+        class="px-2.5 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted"
+      >
+        {{ section.label }}
+      </p>
+      <button
+        v-else
+        type="button"
+        class="w-full flex items-center justify-between px-2.5 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-default transition-colors"
+        :aria-expanded="isOpen(section)"
+        @click="toggle(section)"
+      >
+        <span>{{ section.label }}</span>
+        <UIcon
+          :name="isOpen(section) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="size-3.5"
+        />
+      </button>
+
+      <div
+        v-if="isOpen(section)"
+        class="space-y-0.5"
+      >
+        <UButton
+          v-for="item in section.items"
+          :key="item.value"
+          :icon="item.icon"
+          :label="item.label"
+          :color="activeTab === item.value ? 'primary' : 'neutral'"
+          :variant="activeTab === item.value ? 'soft' : 'ghost'"
+          block
+          class="justify-start"
+          @click="emit('select', item.value)"
+        />
+      </div>
+    </div>
   </nav>
 
   <USeparator />

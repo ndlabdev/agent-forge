@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **P0–P4 XONG** (2026-10-12) — không còn workflow; chỉ còn agent. Còn lại: P5 (tùy chọn, chờ quyết định) và các tính năng ở mục 6.
+> Trạng thái: **P0–P5 XONG** (2026-10-12) — không còn workflow; chỉ còn agent; trang agent và thanh bên đã gom nhóm. Còn lại: các tính năng ở mục 6.
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -99,7 +99,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 | P2 ✅ | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps; trang run; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | xong | E2E trong trình duyệt trên tài khoản chính đạt |
 | P3 ✅ | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn tính năng không áp dụng | xong | Lịch, webhook, widget, batch chạy thật trên stack dev; mỗi tính năng bị chặn có test |
 | P4 ✅ | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | xong | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
-| P5 (tùy chọn) | **Đơn giản hóa trang agent và thanh bên** (quyết định 5) | 3–5 ngày | — |
+| P5 ✅ | **Đơn giản hóa trang agent và thanh bên** — gom nhóm, không bỏ tính năng nào | xong | Trang agent hiện 7 tab thay vì 19; thanh bên 7 mục thay vì 12 |
 
 Tổng P0–P4: **3,5–4,5 tuần**.
 
@@ -246,6 +246,26 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 - Trace: run nhiều bước và run của các bước chung một trace như mọi run cha–con; span gốc "workflow …" không còn.
 
 **Kiểm chứng:** 883 test xanh có Postgres, 815 không có (gồm migration chạy trên DB test); lint không có lỗi mới; typecheck 0 lỗi. Trên trình duyệt, tài khoản chính: thanh bên không còn Workflows, `/workflows` là trang 404; agent chuyển đổi nằm trong danh sách và mở được tab Steps; run cũ (có và không có bước ghi lại) đọc được; trang duyệt cũ đọc được; chạy mới "LangStack · Announce (parallel review)" từ chat → `success`, 4 run con, 4 credit; 0 lỗi console.
+
+### Kết quả P5 (2026-10-12)
+
+Nguyên tắc: **gom nhóm, không xóa** — không trang, đường dẫn hay `#tab` nào đổi; chỉ đổi cái gì hiện sẵn.
+
+**Trang agent** (19 tab phẳng → 5 nhóm; mặc định thấy 7 tab, agent nhiều bước thấy 4):
+
+| Nhóm | Tab | Mặc định |
+|---|---|---|
+| Use | Run, Chat, Batch | luôn mở |
+| Build | Steps *hoặc* Configuration, Knowledge, Playground, Versions | luôn mở |
+| Improve | Examples, Memory, Evals, A/B Tests, Optimize | đóng |
+| Automate & share | Schedules, Webhooks, Widget, Connect, Team | đóng |
+| Monitor | Monitoring, Alerts | đóng |
+
+Nhóm chứa tab đang xem luôn mở (link `#evals` mở thẳng nhóm Improve). Nhóm nào bạn mở thì được nhớ trong trình duyệt, dùng chung cho mọi agent. Nhóm không có tab nào (theo gói, hoặc agent nhiều bước) thì ẩn.
+
+**Thanh bên** (12 mục → 7): Dashboard, Agents, Runs, **Library** (Knowledge Bases, Custom Tools, MCP Servers, Prompt Library), Marketplace, **Insights** (Analytics, Activity, Alerts), Developers. Nhóm tự mở khi bạn đang ở một trang bên trong nó; khi thanh bên thu gọn, rê chuột vào nhóm sẽ hiện danh sách; ô tìm kiếm (⌘K) vẫn tìm thấy mọi trang.
+
+**Kiểm chứng** (trình duyệt, tài khoản chính): mở nhóm và đi tới trang con; tải thẳng `/analytics` mở nhóm Insights; ⌘K tìm "MCP"; tab giữ nguyên sau khi tải lại; link `#evals`; agent nhiều bước không có nhóm Improve; thanh bên thu gọn và bề ngang điện thoại; 0 lỗi console. Lint và typecheck 0 lỗi.
 
 ### Thứ tự trong P1
 

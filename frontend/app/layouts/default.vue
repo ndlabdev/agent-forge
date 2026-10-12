@@ -10,67 +10,44 @@ const isAdmin = computed(() => userData.value?.data?.is_admin ?? false)
 // Real-time notification stream (bell updates instantly when a run finishes).
 useNotificationStream()
 
-const mainLinks: NavigationMenuItem[] = [{
-  label: 'Dashboard',
-  icon: 'i-lucide-house',
-  to: '/',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Agents',
-  icon: 'i-lucide-bot',
-  to: '/agents',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Runs',
-  icon: 'i-lucide-play-circle',
-  to: '/runs',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Knowledge Bases',
-  icon: 'i-lucide-database',
-  to: '/knowledge-bases',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Custom Tools',
-  icon: 'i-lucide-wrench',
-  to: '/custom-tools',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Prompt Library',
-  icon: 'i-lucide-file-text',
-  to: '/prompt-library',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'MCP Servers',
-  icon: 'i-lucide-server',
-  to: '/mcp-servers',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Marketplace',
-  icon: 'i-lucide-store',
-  to: '/marketplace',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Analytics',
-  icon: 'i-lucide-bar-chart-2',
-  to: '/analytics',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Alerts',
-  icon: 'i-lucide-shield-alert',
-  to: '/alerts',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Activity',
-  icon: 'i-lucide-activity',
-  to: '/activity',
-  onSelect: () => { open.value = false }
-}, {
-  label: 'Developers',
-  icon: 'i-lucide-terminal',
-  to: '/developers',
-  onSelect: () => { open.value = false }
-}]
+const route = useRoute()
+function close() {
+  open.value = false
+}
+
+// What people use every day stays at the top level; the things an agent is
+// built from, and the reports, each sit behind one entry.
+const LIBRARY = [
+  { label: 'Knowledge Bases', icon: 'i-lucide-database', to: '/knowledge-bases' },
+  { label: 'Custom Tools', icon: 'i-lucide-wrench', to: '/custom-tools' },
+  { label: 'MCP Servers', icon: 'i-lucide-server', to: '/mcp-servers' },
+  { label: 'Prompt Library', icon: 'i-lucide-file-text', to: '/prompt-library' }
+]
+const INSIGHTS = [
+  { label: 'Analytics', icon: 'i-lucide-bar-chart-2', to: '/analytics' },
+  { label: 'Activity', icon: 'i-lucide-activity', to: '/activity' },
+  { label: 'Alerts', icon: 'i-lucide-shield-alert', to: '/alerts' }
+]
+
+function group(label: string, icon: string, children: { label: string, icon: string, to: string }[]): NavigationMenuItem {
+  return {
+    label,
+    icon,
+    // Open on the section you are in; otherwise closed until asked for.
+    defaultOpen: children.some(child => route.path.startsWith(child.to)),
+    children: children.map(child => ({ ...child, onSelect: close }))
+  }
+}
+
+const mainLinks: NavigationMenuItem[] = [
+  { label: 'Dashboard', icon: 'i-lucide-house', to: '/', onSelect: close },
+  { label: 'Agents', icon: 'i-lucide-bot', to: '/agents', onSelect: close },
+  { label: 'Runs', icon: 'i-lucide-play-circle', to: '/runs', onSelect: close },
+  group('Library', 'i-lucide-library', LIBRARY),
+  { label: 'Marketplace', icon: 'i-lucide-store', to: '/marketplace', onSelect: close },
+  group('Insights', 'i-lucide-chart-line', INSIGHTS),
+  { label: 'Developers', icon: 'i-lucide-terminal', to: '/developers', onSelect: close }
+]
 
 const bottomLinks = computed<NavigationMenuItem[]>(() => {
   const links: NavigationMenuItem[] = [{
@@ -100,7 +77,8 @@ const bottomLinks = computed<NavigationMenuItem[]>(() => {
 const searchGroups = computed(() => [{
   id: 'links',
   label: 'Go to',
-  items: [...mainLinks, ...bottomLinks.value] as { label: string, icon: string, to: string }[]
+  // Every page, including the ones inside a group.
+  items: [...mainLinks.flatMap(link => link.children ?? [link]), ...bottomLinks.value] as { label: string, icon: string, to: string }[]
 }])
 </script>
 
@@ -135,6 +113,7 @@ const searchGroups = computed(() => [{
           :items="mainLinks"
           orientation="vertical"
           tooltip
+          popover
         />
 
         <UNavigationMenu

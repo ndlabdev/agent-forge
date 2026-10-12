@@ -51,27 +51,37 @@ async function confirmDelete() {
 const { data: userData } = useUserQuery()
 const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 
+// The agent's tabs, in a few groups: what everyone uses is always shown, the
+// rest opens on demand (components/agent/DetailNav.vue).
+const NAV_GROUPS = [
+  { id: 'use', label: 'Use', core: true },
+  { id: 'build', label: 'Build', core: true },
+  { id: 'improve', label: 'Improve' },
+  { id: 'automate', label: 'Automate & share' },
+  { id: 'monitor', label: 'Monitor' }
+] as const
+
 const allNavItems = [
-  { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
-  { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
-  { label: 'Steps', value: 'steps', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
-  { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
-  { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
-  { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
-  { label: 'Knowledge', value: 'knowledge', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
-  { label: 'Examples', value: 'examples', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
-  { label: 'Memory', value: 'memory', icon: 'i-lucide-brain', title: 'Memory', description: 'View and manage stored knowledge and context.' },
-  { label: 'Monitoring', value: 'monitoring', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
-  { label: 'Webhooks', value: 'webhooks', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
-  { label: 'Versions', value: 'versions', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
-  { label: 'Alerts', value: 'notifications', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' },
-  { label: 'A/B Tests', value: 'ab-tests', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
-  { label: 'Evals', value: 'evals', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
-  { label: 'Connect', value: 'connect', icon: 'i-lucide-plug', title: 'Connect', description: 'Call this agent from MCP clients (Claude Code, Cursor, VS Code…) and other agents over A2A.', minTier: 'pro' },
-  { label: 'Optimize', value: 'optimize', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Learn a better system prompt from thumbs-down answers and failing evals — tested before you apply it.', minTier: 'pro' },
-  { label: 'Team', value: 'team', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
-  { label: 'Widget', value: 'widget', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
-  { label: 'Batch', value: 'batch', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' }
+  { label: 'Run', value: 'run', group: 'use', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
+  { label: 'Chat', value: 'chat', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
+  { label: 'Batch', value: 'batch', group: 'use', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' },
+  { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
+  { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
+  { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
+  { label: 'Playground', value: 'playground', group: 'build', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
+  { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
+  { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
+  { label: 'Memory', value: 'memory', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'View and manage stored knowledge and context.' },
+  { label: 'Evals', value: 'evals', group: 'improve', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
+  { label: 'A/B Tests', value: 'ab-tests', group: 'improve', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
+  { label: 'Optimize', value: 'optimize', group: 'improve', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Learn a better system prompt from thumbs-down answers and failing evals — tested before you apply it.', minTier: 'pro' },
+  { label: 'Schedules', value: 'schedules', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
+  { label: 'Webhooks', value: 'webhooks', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
+  { label: 'Widget', value: 'widget', group: 'automate', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
+  { label: 'Connect', value: 'connect', group: 'automate', icon: 'i-lucide-plug', title: 'Connect', description: 'Call this agent from MCP clients (Claude Code, Cursor, VS Code…) and other agents over A2A.', minTier: 'pro' },
+  { label: 'Team', value: 'team', group: 'automate', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
+  { label: 'Monitoring', value: 'monitoring', group: 'monitor', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
+  { label: 'Alerts', value: 'notifications', group: 'monitor', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' }
 ] as const
 
 // An agent with steps has no prompt, model, tools or memory of its own — its
@@ -228,6 +238,7 @@ const agentStats = computed(() =>
           <!-- Mobile nav + slideover -->
           <AgentDetailSidebar
             :items="navItems"
+            :groups="NAV_GROUPS"
             :active-tab="activeTab"
             :stats="agentStats"
             @select="activeTab = $event"
@@ -239,6 +250,7 @@ const agentStats = computed(() =>
               <div class="hidden lg:flex w-52 shrink-0 border-r border-default flex-col">
                 <AgentDetailNav
                   :items="navItems"
+                  :groups="NAV_GROUPS"
                   :active-tab="activeTab"
                   :stats="agentStats"
                   @select="activeTab = $event"
