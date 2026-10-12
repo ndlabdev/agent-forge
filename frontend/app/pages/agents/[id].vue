@@ -102,7 +102,7 @@ const allNavItems = [
 // An agent with steps has no prompt, model, tools or memory of its own — its
 // steps' agents do — so the tabs about those don't apply to it.
 const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
-const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'ab-tests', 'evals', 'optimize'])
+const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'ab-tests', 'optimize'])
 
 const navItems = computed(() => allNavItems.filter((item) => {
   if (item.value === 'steps') return isMultiStep.value
@@ -403,6 +403,7 @@ const agentStats = computed(() =>
                   <AgentEvalTab
                     v-if="activeTab === 'evals'"
                     :agent-id="agentId"
+                    :multi-step="isMultiStep"
                   />
                 </KeepAlive>
 

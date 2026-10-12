@@ -7,7 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_single_step_agent
+from app.api.deps import get_current_user, get_owned_agent
+from app.core import agent_bundle
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
@@ -37,6 +38,39 @@ def _require_paid(user: User) -> None:
         )
 
 
+# What an eval reads from one agent's own run: the documents it retrieved and
+# cited. A multi-step agent's answer comes out of several agents' runs.
+_SINGLE_STEP_ASSERTIONS = {"retrieves_source", "cites_source", "faithfulness"}
+
+
+def _check_cases_fit(agent: Agent, cases: list[dict]) -> None:
+    """An agent with steps is judged on its final answer only, and its evals
+    run unattended."""
+    if not agent.pipeline:
+        return
+    for case in cases:
+        if case.get("research"):
+            reason = "Deep Research cases don't apply to an agent with steps"
+        elif any(a.get("type") in _SINGLE_STEP_ASSERTIONS for a in case.get("assertions") or []):
+            reason = "Source and faithfulness checks don't apply to an agent with steps"
+        else:
+            continue
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "EVAL_CASE_NOT_FOR_MULTI_STEP", "message": reason},
+        )
+
+
+def _require_unattended(agent: Agent) -> None:
+    from app.schemas.pipeline import has_approval_step
+    if has_approval_step(agent.pipeline):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "EVAL_HAS_APPROVAL_STEP",
+                    "message": "An eval runs unattended, and this agent has a step that waits for approval"},
+        )
+
+
 async def _get_owned_suite(suite_id: str, user_id: str, db: AsyncSession) -> EvalSuite:
     suite = (
         await db.execute(
@@ -59,7 +93,8 @@ async def create_suite(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
-    await get_single_step_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    _check_cases_fit(agent, [c.model_dump() for c in body.cases])
 
     suite = EvalSuite(
         agent_id=agent_id,
@@ -81,7 +116,7 @@ async def list_suites(
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=100),
 ) -> dict:
-    await get_single_step_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db)
     rows = (
         await db.execute(
             select(EvalSuite)
@@ -130,6 +165,40 @@ async def estimate_eval(
 
     db_models = await get_models(db)
     sample = str(suite.cases[0].get("input", "")) if suite.cases else ""
+
+    if agent.pipeline:
+        # A case runs the steps once: one run per agent step, one per branch of a
+        # parallel step, each at its own agent's price. (A condition can skip
+        # steps and a rejected approval can repeat them — hence "estimate".)
+        step_agents = {a.id: a for a in await agent_bundle.load_step_agents(db, agent) or []}
+        byok_providers = set((await db.execute(
+            select(UserApiKey.provider).where(
+                UserApiKey.user_id == current_user.id, UserApiKey.is_active == True)  # noqa: E712
+        )).scalars().all())
+        per_case = 0
+        for step_agent_id in (
+            ref["agent_id"] for step in agent.pipeline for ref in (step, *(step.get("branches") or []))
+            if ref.get("agent_id")
+        ):
+            step_agent = step_agents.get(step_agent_id)
+            if step_agent is None:
+                continue
+            step_model = select_model(tier, step_agent.model_preference, sample, db_models=db_models)
+            if get_provider(step_model, db_models) not in byok_providers:
+                per_case += get_credit_cost(step_model, db_models=db_models)
+        cases = suite.cases or []
+        return {
+            "status": "success",
+            "data": {
+                "cases": len(cases),
+                "research_cases": 0,
+                "model": "steps",
+                "credit_per_case": per_case,
+                "estimated_credits": per_case * len(cases),
+                "byok": per_case == 0,
+            },
+        }
+
     model = select_model(tier, agent.model_preference, sample, db_models=db_models)
     provider = get_provider(model, db_models)
 
@@ -191,6 +260,9 @@ async def update_suite(
     if "description" in updates:
         suite.description = updates["description"]
     if "cases" in updates and updates["cases"] is not None:
+        agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
+        if agent:
+            _check_cases_fit(agent, updates["cases"])
         suite.cases = updates["cases"]
     await db.commit()
     await db.refresh(suite)
@@ -241,6 +313,10 @@ async def start_eval_run(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "NO_CASES", "message": "Suite has no cases"},
         )
+
+    agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
+    if agent:
+        _require_unattended(agent)
 
     # One active eval run per suite at a time. Serialize concurrent starts on
     # the same suite with a txn-scoped advisory lock so the check+insert below

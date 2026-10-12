@@ -1,4 +1,5 @@
 import asyncio
+import contextvars
 from decimal import Decimal
 import dataclasses
 import json
@@ -485,6 +486,12 @@ async def _execute_inner(
         )
 
 
+# Set while an eval runs its cases: those runs are measurements, not work the
+# owner asked for — they don't count in the agent's statistics, notify, or call
+# webhooks. (Runs started inside the same task, such as a step's run, inherit it.)
+_MEASUREMENT_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("measurement_run", default=False)
+
+
 async def _finish_run(
     db: AsyncSession,
     run: Run,
@@ -526,7 +533,8 @@ async def _finish_run(
     # placeholder — the chat UI then appeared blank until manual refresh.
     await emit("done", done_event)
 
-    if agent_stats_success is not None:
+    measurement = _MEASUREMENT_RUN.get()
+    if agent_stats_success is not None and not measurement:
         await _record_agent_stats(agent.id, agent_stats_success)
     if store_memory and run.status == RunStatus.SUCCESS and run.result:
         await _queue_memory_store(run.id)
@@ -555,11 +563,12 @@ async def _finish_run(
         except Exception:
             logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
 
-    # Send notification (decoupled — never fails the run)
-    await _send_run_notification(db, run, agent, user, redis_conn)
+    if not measurement:
+        # Send notification (decoupled — never fails the run)
+        await _send_run_notification(db, run, agent, user, redis_conn)
 
-    # Send webhook callback (decoupled — never fails the run)
-    await _send_webhook_callback(db, run, agent)
+        # Send webhook callback (decoupled — never fails the run)
+        await _send_webhook_callback(db, run, agent)
 
     # Trace to the platform collector / the owner's destinations (decoupled).
     await _queue_trace_export(db, run)
@@ -3375,6 +3384,68 @@ def run_eval_task(self, eval_run_id: str) -> None:
     run_async(_run_eval(eval_run_id))
 
 
+class _CaseRan(Exception):
+    """An eval case has its answer; carries what the scoring reads."""
+
+    def __init__(self, result: object) -> None:
+        self.result = result
+
+
+class _CaseEnded(Exception):
+    """An eval case that ran the agent's steps ended without an answer."""
+
+    def __init__(self, status: str, cost: float) -> None:
+        self.status, self.cost = status, cost
+
+
+async def _run_eval_case_steps(
+    db: AsyncSession, run: Run, agent: Agent, case_research: dict | None, *, timeout_s: float,
+) -> object:
+    """Run one eval case of a multi-step agent: an ordinary run of its steps,
+    in this task. Returns what the scoring reads, or raises _CaseEnded."""
+    from types import SimpleNamespace
+
+    from app.schemas.pipeline import has_approval_step
+
+    reason = None
+    if case_research:
+        reason = "Deep Research cases don't apply to an agent with steps"
+    elif has_approval_step(agent.pipeline):
+        reason = "An eval can't wait for a person: this agent has an approval step"
+    if reason:
+        run.status, run.error_message = RunStatus.ERROR, reason
+        run.completed_at = datetime.now(timezone.utc)
+        raise _CaseEnded(RunStatus.ERROR, 0.0)
+
+    await db.commit()
+    quiet = _MEASUREMENT_RUN.set(True)
+    try:
+        await asyncio.wait_for(_execute(run.id), timeout=timeout_s)
+    except asyncio.TimeoutError:
+        # Cut short: end it here, or the sweep for interrupted runs would continue it later.
+        await db.execute(
+            update(Run).where(Run.id == run.id, Run.status.not_in(RunStatus.TERMINAL)).values(
+                status=RunStatus.TIMEOUT, error_message="The eval ran out of time",
+                completed_at=datetime.now(timezone.utc), resume_state=None,
+            )
+        )
+        await db.commit()
+    finally:
+        _MEASUREMENT_RUN.reset(quiet)
+    await db.refresh(run)
+
+    progress = run.pipeline or {}
+    cost = float(progress.get("cost") or 0)
+    if run.status != RunStatus.SUCCESS:
+        if run.status not in RunStatus.TERMINAL:
+            # Paused or still marked running: nothing will come back for it here.
+            run.status, run.error_message = RunStatus.ERROR, "The run did not finish"
+            run.completed_at = datetime.now(timezone.utc)
+            run.resume_state = None
+        raise _CaseEnded(run.status, cost)
+    return SimpleNamespace(result=run.result or "", steps=[], sources=None, total_cost=cost)
+
+
 async def _run_eval(eval_run_id: str) -> None:
     from app.core.engine import AgentEngine, TIMEOUT_SECONDS as ENGINE_TIMEOUT
     from app.core import eval_scoring
@@ -3457,6 +3528,8 @@ async def _run_eval(eval_run_id: str) -> None:
         # RUNNING after a hard kill. Remaining cases are simply left unrun.
         loop_start_ms = _now_ms()
         _EVAL_WALL_BUDGET_MS = 2_700_000  # 45 min
+        # A case that is a multi-step run can take long: it is cut here, short of the hard limit.
+        _EVAL_HARD_STOP_MS = 3_120_000  # 52 min
 
         for idx, case in enumerate(cases):
             if idx % 5 == 0:
@@ -3488,7 +3561,7 @@ async def _run_eval(eval_run_id: str) -> None:
             run_id = str(uuid.uuid4())
             run = Run(
                 id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING,
-                mode="research" if case_research else "standard",
+                mode="pipeline" if agent.pipeline else "research" if case_research else "standard",
                 research={"depth": case_research.get("depth", "quick"), "include_kb": True} if case_research else None,
             )
             db.add(run)
@@ -3505,6 +3578,17 @@ async def _run_eval(eval_run_id: str) -> None:
             try:
                 model = select_model(effective_tier, agent.model_preference, input_text, db_models=db_models)
                 provider = get_provider(model, db_models)
+                if agent.pipeline:
+                    # The case is a run of the agent's steps, like any other run of
+                    # it: each step's run reserves and pays for itself, and the run
+                    # records its own outcome. (model: only the judge's fallback.)
+                    case_api_key = byok_by_provider.get(provider)
+                    engine_result = await _run_eval_case_steps(
+                        db, run, agent, case_research,
+                        # Leave time to finalize before the task's hard limit.
+                        timeout_s=max(60.0, (_EVAL_HARD_STOP_MS - (_now_ms() - loop_start_ms)) / 1000),
+                    )
+                    raise _CaseRan(engine_result)
                 credit_cost = get_credit_cost(model, db_models=db_models)
                 if case_research:
                     from app.core import research as deep_research
@@ -3576,59 +3660,85 @@ async def _run_eval(eval_run_id: str) -> None:
                 total_cost += float(engine_result.total_cost or 0)
                 total_credits += 0 if case_api_key else credit_cost
 
-                # ── Score assertions ──
-                details: list[dict] = []
-                all_pass = True
-                case_score_sum = 0.0
-                first_judge_reason = None
-                for a in assertions:
-                    atype = a.get("type")
-                    if atype == "judge":
-                        p, sc, reason = await eval_scoring.judge(
-                            a.get("criteria", ""), input_text, output,
-                            model=judge_model, api_key=judge_api_key, fallback=(model, case_api_key),
-                        )
-                        details.append({"type": "judge", "passed": p, "score": round(sc, 3), "detail": reason})
-                        case_score_sum += sc
-                        if first_judge_reason is None:
-                            first_judge_reason = reason
-                    elif atype == "faithfulness":
-                        evidence = ((engine_result.steps or [{}])[-1] or {}).get("evidence") or {}
-                        min_score = float(a.get("value") or eval_scoring.FAITHFULNESS_DEFAULT_MIN)
-                        p, sc, detail = await eval_scoring.faithfulness(
-                            output, evidence, min_score=min_score, model=judge_model, api_key=judge_api_key,
-                            fallback=(model, case_api_key),
-                        )
-                        details.append({"type": "faithfulness", "passed": p, "score": sc, "detail": detail})
-                        case_score_sum += sc
-                    elif atype in eval_scoring.SOURCE_ASSERTIONS:
-                        p, detail = eval_scoring.evaluate_source(
-                            atype, a.get("value", ""),
-                            retrieved=eval_scoring.retrieved_sources(engine_result.steps),
-                            cited=engine_result.sources or [],
-                        )
-                        details.append({"type": atype, "passed": p, "detail": detail})
-                        case_score_sum += 1.0 if p else 0.0
-                    else:
-                        p, detail = eval_scoring.evaluate_deterministic(atype, a.get("value", ""), output)
-                        details.append({"type": atype, "passed": p, "detail": detail})
-                        case_score_sum += 1.0 if p else 0.0
-                    if not p:
-                        all_pass = False
+                raise _CaseRan(engine_result)
 
-                case_score = case_score_sum / len(assertions) if assertions else 0.0
-                cr.output = output[:20000]
-                cr.passed = all_pass
-                cr.score = round(case_score, 3)
-                cr.judge_reasoning = first_judge_reason
-                cr.assertions = details
-                cr.status = "success"
-                cr.total_cost = float(engine_result.total_cost or 0)
-                cr.duration_ms = run.duration_ms
-                passed += 1 if all_pass else 0
-                failed += 0 if all_pass else 1
-                score_sum += case_score
-                scored += 1
+            except _CaseRan as ran:
+                # The case produced an answer (the agent's own loop above, or its
+                # steps): score it. A failure here is the eval's, not the run's.
+                engine_result = ran.result
+                output = engine_result.result or ""
+                try:
+                    # ── Score assertions ──
+                    details: list[dict] = []
+                    all_pass = True
+                    case_score_sum = 0.0
+                    first_judge_reason = None
+                    for a in assertions:
+                        atype = a.get("type")
+                        if atype == "judge":
+                            p, sc, reason = await eval_scoring.judge(
+                                a.get("criteria", ""), input_text, output,
+                                model=judge_model, api_key=judge_api_key, fallback=(model, case_api_key),
+                            )
+                            details.append({"type": "judge", "passed": p, "score": round(sc, 3), "detail": reason})
+                            case_score_sum += sc
+                            if first_judge_reason is None:
+                                first_judge_reason = reason
+                        elif atype == "faithfulness":
+                            evidence = ((engine_result.steps or [{}])[-1] or {}).get("evidence") or {}
+                            min_score = float(a.get("value") or eval_scoring.FAITHFULNESS_DEFAULT_MIN)
+                            p, sc, detail = await eval_scoring.faithfulness(
+                                output, evidence, min_score=min_score, model=judge_model, api_key=judge_api_key,
+                                fallback=(model, case_api_key),
+                            )
+                            details.append({"type": "faithfulness", "passed": p, "score": sc, "detail": detail})
+                            case_score_sum += sc
+                        elif atype in eval_scoring.SOURCE_ASSERTIONS:
+                            p, detail = eval_scoring.evaluate_source(
+                                atype, a.get("value", ""),
+                                retrieved=eval_scoring.retrieved_sources(engine_result.steps),
+                                cited=engine_result.sources or [],
+                            )
+                            details.append({"type": atype, "passed": p, "detail": detail})
+                            case_score_sum += 1.0 if p else 0.0
+                        else:
+                            p, detail = eval_scoring.evaluate_deterministic(atype, a.get("value", ""), output)
+                            details.append({"type": atype, "passed": p, "detail": detail})
+                            case_score_sum += 1.0 if p else 0.0
+                        if not p:
+                            all_pass = False
+
+                    case_score = case_score_sum / len(assertions) if assertions else 0.0
+                    cr.output = output[:20000]
+                    cr.passed = all_pass
+                    cr.score = round(case_score, 3)
+                    cr.judge_reasoning = first_judge_reason
+                    cr.assertions = details
+                    cr.status = "success"
+                    cr.total_cost = float(engine_result.total_cost or 0)
+                    cr.duration_ms = run.duration_ms
+                    passed += 1 if all_pass else 0
+                    failed += 0 if all_pass else 1
+                    score_sum += case_score
+                    scored += 1
+                except Exception:
+                    logger.error("eval_scoring_error run=%s case=%d", eval_run_id, idx, exc_info=True)
+                    cr.status = "error"
+                    cr.passed = False
+                    cr.score = 0.0
+                    cr.output = output[:20000]
+                    failed += 1
+                    total_errors += 1
+
+            except _CaseEnded as ended:
+                # A run of the agent's steps that didn't succeed: it has already
+                # recorded how it ended, and its steps settled their own credits.
+                cr.status = "timeout" if ended.status == RunStatus.TIMEOUT else "error"
+                cr.passed = False
+                cr.score = 0.0
+                cr.total_cost = ended.cost
+                failed += 1
+                total_errors += 1
 
             except TimeoutError:
                 run.status = RunStatus.TIMEOUT
@@ -3677,15 +3787,17 @@ async def _run_eval(eval_run_id: str) -> None:
         scores = [r.score for r in result_rows if r.score is not None]
         agg_cost = sum(float(r.total_cost or 0) for r in result_rows)
         any_success = any(r.status == "success" for r in result_rows)
-        # Credits actually charged to the child runs of this eval (resume-safe).
-        agg_credits = (
+        # Credits actually charged to the runs of this eval (resume-safe). A
+        # multi-step agent's run costs nothing itself: what its steps cost is in Run.pipeline.
+        case_runs = (
             await db.execute(
-                select(func.coalesce(func.sum(Run.credits_used), 0))
+                select(Run.credits_used, Run.pipeline)
                 .select_from(EvalCaseResult)
                 .join(Run, EvalCaseResult.run_id == Run.id)
                 .where(EvalCaseResult.eval_run_id == eval_run_id)
             )
-        ).scalar() or 0
+        ).all()
+        agg_credits = sum((r.credits_used or 0) + int((r.pipeline or {}).get("credits") or 0) for r in case_runs)
 
         eval_run.passed = agg_passed
         eval_run.failed = agg_failed

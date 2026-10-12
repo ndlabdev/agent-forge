@@ -322,8 +322,6 @@ async def test_run_detail_gives_a_preview_of_long_step_results(api):
 
 
 @pytest.mark.parametrize("method, path, body", [
-    ("post", "/eval-suites", {"name": "s", "cases": [{"input": "x", "assertions": [{"type": "contains", "value": "y"}]}]}),
-    ("get", "/eval-suites", None),
     ("get", "/examples", None),
     ("get", "/memories", None),
     ("get", "/knowledge-bases", None),
@@ -384,6 +382,45 @@ async def test_versions_keep_and_restore_the_steps(api):
     assert back["system_prompt"] == "s" and back["pipeline"] is None
     api.as_user(1)
     assert (await api.client.get(f"{base}/versions")).status_code == 404
+
+
+async def test_eval_suites_of_an_agent_with_steps(api, monkeypatch):
+    from app.api.v1 import eval_harness
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    base = f"/api/v1/agents/{multi['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "y"}]}
+
+    r = await api.client.post(base, json={"name": "s", "cases": [case]})
+    assert r.status_code == 201, r.text
+    suite = r.json()["data"]
+    assert [s["id"] for s in (await api.client.get(base)).json()["data"]] == [suite["id"]]
+
+    # It is judged on its final answer: what reads one agent's own run doesn't apply.
+    for bad in ({"input": "x", "assertions": [{"type": "cites_source", "value": "doc"}]},
+                {"input": "x", "research": {"depth": "quick"}, "assertions": [{"type": "contains", "value": "y"}]}):
+        for r in (await api.client.post(base, json={"name": "s2", "cases": [bad]}),
+                  await api.client.patch(f"{base}/{suite['id']}", json={"cases": [bad]})):
+            assert r.status_code == 400 and r.json()["detail"]["code"] == "EVAL_CASE_NOT_FOR_MULTI_STEP", r.text
+    assert (await api.client.post(f"/api/v1/agents/{writer['id']}/eval-suites", json={
+        "name": "s", "cases": [{"input": "x", "assertions": [{"type": "cites_source", "value": "doc"}]}]})).status_code == 201
+
+    # An eval runs unattended: not while a step waits for approval.
+    started: list[str] = []
+    monkeypatch.setattr(eval_harness, "asyncio", type("A", (), {"to_thread": staticmethod(
+        lambda fn, *a: _record(started, a))}))
+    r = await api.client.post(f"{base}/{suite['id']}/run", json={})
+    assert r.status_code == 201 and started == [r.json()["data"]["id"]], r.text
+    gated = (await api.multi("Gated", [_step(1, writer["id"]), {
+        "step_number": 2, "step_type": "approval", "approval": {"message_template": "ok?"}}, _step(3, writer["id"])])).json()["data"]
+    gated_suite = (await api.client.post(f"/api/v1/agents/{gated['id']}/eval-suites", json={"name": "g", "cases": [case]})).json()["data"]
+    r = await api.client.post(f"/api/v1/agents/{gated['id']}/eval-suites/{gated_suite['id']}/run", json={})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "EVAL_HAS_APPROVAL_STEP"
+    assert len(started) == 1
+
+
+async def _record(started: list[str], args: tuple) -> None:
+    started.append(args[0])
 
 
 async def test_agent_with_steps_has_no_prompt_model_or_tools_to_set(api):

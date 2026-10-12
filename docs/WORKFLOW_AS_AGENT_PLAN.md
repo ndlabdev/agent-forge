@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **P0–P5 XONG** (2026-10-12) — không còn workflow; chỉ còn agent; trang agent và thanh bên đã gom nhóm. Còn lại: các tính năng ở mục 6.
+> Trạng thái: **P0–P6 XONG** (2026-10-12) — không còn workflow; chỉ còn agent; trang agent và thanh bên đã gom nhóm; Versions, Export/Import, Marketplace/Clone, Evals dùng được cho agent nhiều bước.
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -267,6 +267,27 @@ Nhóm chứa tab đang xem luôn mở (link `#evals` mở thẳng nhóm Improve)
 
 **Kiểm chứng** (trình duyệt, tài khoản chính): mở nhóm và đi tới trang con; tải thẳng `/analytics` mở nhóm Insights; ⌘K tìm "MCP"; tab giữ nguyên sau khi tải lại; link `#evals`; agent nhiều bước không có nhóm Improve; thanh bên thu gọn và bề ngang điện thoại; 0 lỗi console. Lint và typecheck 0 lỗi.
 
+### Kết quả P6 (2026-10-12)
+
+Ba commit: `09bab7d` (Versions), `95edc33` (Export/Import, công khai, Clone), và commit Evals.
+
+| Tính năng | Cách làm |
+|---|---|
+| **Versions** | Cột `agent_versions.pipeline` (migration `w9v0e1r2s3n4`). Sửa bước → lưu một phiên bản. Khôi phục kiểm tra lại các agent trong bước còn dùng được không. Phiên bản lưu trước khi có cột này: khôi phục phần còn lại, giữ nguyên các bước. |
+| **Export / Import** | File mang theo các agent trong bước (`step_agents`), bước trỏ tới khóa trong file — không có id nào của tài khoản gốc. Import tạo các agent đó và agent nhiều bước trong một giao dịch; file thiếu agent bị từ chối và không tạo gì. |
+| **Marketplace / Clone** | Agent nhiều bước công khai được. Clone tạo bản sao riêng tư của từng agent trong bước cho người clone. **Công khai nghĩa là chia sẻ cả prompt và cài đặt của các agent trong bước** — trình soạn bước ghi rõ điều này cạnh công tắc. |
+| **Evals** | Mỗi case là một run nhiều bước bình thường (run cha + run của từng bước), chấm trên câu trả lời cuối. Ước tính = tổng giá các bước × số case. Run của eval không tính vào thống kê agent, không gửi thông báo, không gọi webhook. |
+
+Code dùng chung cho việc "mang agent đi cùng các agent trong bước": `core/agent_bundle.py`.
+
+**Vẫn chặn, có chủ đích:** A/B test, Auto-Optimize, Playground, Knowledge, Memory, Examples — chúng tác động lên prompt và run của *một* agent; dùng chúng trên từng agent trong bước.
+
+**Sửa thêm:** link thẳng tới `#steps` bị đẩy về tab đầu khi agent chưa tải xong.
+
+**Kiểm chứng:** 884 test xanh có Postgres, 815 không có; lint không có lỗi mới; typecheck 0 lỗi. Trên trình duyệt, tài khoản chính: sửa bước → có phiên bản, xem diff, khôi phục; export "LangStack · Announce (parallel review)" → import thành agent mới (2 agent bước được tạo theo) → chạy từ chat `success`, 4 credit; bật công khai → trang Marketplace ghi "3 steps" → clone; tạo eval suite cho "LangStack · Two-step (entry points)" và chạy thật: ước tính 4 credit, tốn đúng 4, thống kê agent và thông báo không đổi.
+
+**Dữ liệu để lại trên tài khoản chính** (để xem): agent "LangStack · Announce (imported, P6)" và bản "(Clone)" của nó, kèm 4 bản sao của Writer/Reviewer; eval suite "P6 · final answer checks". Agent import đã được tắt công khai lại sau khi test.
+
 ### Thứ tự trong P1
 
 1. Migration: `agents.pipeline`, `runs.pipeline`, đổi `workflow_step` → `pipeline_step`. (Xóa bảng cũ để P4.)
@@ -287,8 +308,9 @@ Nhóm chứa tab đang xem luôn mở (link `#evals` mở thẳng nhóm Improve)
 | Được agent khác gọi (Collaboration) | Có, với giới hạn: không có bước chờ duyệt, tối đa 450 giây |
 | Configuration | Chỉ tên, mô tả; model, prompt, tool thuộc về từng bước |
 | Playground, Knowledge, Memory, Examples | Ẩn — thuộc về agent trong từng bước |
-| A/B test, Auto-Optimize, Evals | Ẩn và chặn ở API (quyết định 4) |
-| Versions, Clone, Export/Import, Marketplace | Chặn ở bản đầu; làm sau nếu cần |
+| A/B test, Auto-Optimize | Ẩn và chặn ở API — chúng sửa prompt của một agent |
+| Evals | Có (P6): chấm câu trả lời cuối; không có case Deep Research, không kiểm tra nguồn; không chạy được khi agent có bước chờ duyệt |
+| Versions, Clone, Export/Import, Marketplace | Có (P6) — agent đi cùng các agent trong bước của nó |
 
 ## 7. Giao diện và cách dùng sau khi xong
 

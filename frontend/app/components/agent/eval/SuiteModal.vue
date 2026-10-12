@@ -3,7 +3,9 @@ import { useCreateEvalSuiteMutation } from '~/queries/useEvals'
 import type { AssertionType, EvalCaseDef } from '~/types/eval'
 import { getErrorMessage } from '~/utils/error'
 
-const props = defineProps<{ open: boolean, agentId: string }>()
+// multiStep: an agent with steps is judged on its final answer only — no
+// Deep Research cases, no checks of what one agent's run retrieved or cited.
+const props = defineProps<{ open: boolean, agentId: string, multiStep?: boolean }>()
 const emit = defineEmits<{ close: [], saved: [] }>()
 
 const toast = useToast()
@@ -51,6 +53,7 @@ function setCaseMode(c: EvalCaseDef, mode: string) {
 }
 
 function assertionTypes(c: EvalCaseDef) {
+  if (props.multiStep) return ASSERTION_TYPES.filter(t => t.value !== 'faithfulness' && !SOURCE_TYPES.has(t.value))
   return c.research ? ASSERTION_TYPES : ASSERTION_TYPES.filter(t => t.value !== 'faithfulness')
 }
 
@@ -192,6 +195,7 @@ async function onSubmit() {
               class="w-full text-sm"
             />
             <USelect
+              v-if="!multiStep"
               :model-value="caseMode(c)"
               :items="caseModes"
               value-key="value"

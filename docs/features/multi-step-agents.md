@@ -65,14 +65,42 @@ hands the run to [`workers/pipeline_runner.py`](../../backend/app/workers/pipeli
 - **Finishing:** the same code as any run (`_finish_run`): notifications,
   webhooks, chat message, trace export.
 
-## 4. What a multi-step agent doesn't have
+## 4. What applies to a multi-step agent, and what doesn't
 
 It has no prompt, model, tools, knowledge or memory of its own — its steps'
-agents do. Features that act on one agent's prompt are refused for now with a
-clear error: evals, A/B tests, versions, clone, export/import, publishing to
-the marketplace, file attachments and Deep Research on the run itself, being
-a collaborator when it has an approval step. Chat history is not passed to
-the steps: every message is a new run of the steps.
+agents do. So Playground, Knowledge, Memory, Examples, A/B tests and
+Auto-Optimize (which all act on one agent's own prompt and run) are refused
+with `400 NOT_FOR_MULTI_STEP_AGENT`, as are file attachments and Deep Research
+on the run itself. Chat history is not passed to the steps: every message is a
+new run of the steps.
+
+What does apply:
+
+- **Versions** — editing the steps saves a version (`agent_versions.pipeline`).
+  Restoring one checks that the agents its steps name are still usable. A
+  version saved before steps were versioned restores the rest and leaves the
+  steps as they are.
+- **Export / import** — the file carries the step agents under made-up keys
+  (`step_agents`), and the steps name those keys; nothing in it names an agent
+  of the account it came from. Import creates the step agents and the agent
+  in one transaction. Refused (`409 STEP_AGENT_UNAVAILABLE`) while a step
+  names an agent that is gone.
+- **Marketplace / clone** — a multi-step agent can be public. Cloning it gives
+  the cloner a private copy of each step agent, with the clone's steps naming
+  those copies: **publishing shares the step agents' prompts and settings**,
+  which the step editor says next to the switch. `409 CLONE_UNAVAILABLE` while
+  one of its steps needs fixing.
+- **Evals** — each case is an ordinary run of the steps (a parent run with its
+  steps' runs under it), scored on the final answer. Cases can't be Deep
+  Research or use the source / faithfulness checks
+  (`400 EVAL_CASE_NOT_FOR_MULTI_STEP`), and an agent with an approval step
+  can't be evaluated (`400 EVAL_HAS_APPROVAL_STEP`). The estimate is the sum of
+  its steps' prices per case. Eval runs don't count in the agent's
+  statistics, notify, or call webhooks.
+- **Being a collaborator** of another agent — unless it has an approval step.
+
+The shared code for moving an agent with its step agents is
+[`core/agent_bundle.py`](../../backend/app/core/agent_bundle.py).
 
 ## 5. API and UI
 
@@ -98,5 +126,5 @@ only through the app's OTLP export.
 ## 7. Tests
 
 `tests/test_pipeline_exec_pg.py` (running, crash recovery, approvals, credits),
-`tests/test_pipeline_api_pg.py` (API rules), `tests/test_pipeline_schema.py`,
+`tests/test_pipeline_api_pg.py` (API rules, versions, export/import, clone, eval suites), `tests/test_pipeline_schema.py`,
 `tests/test_pipeline_graph.py`, `tests/test_run_finish_pg.py`.

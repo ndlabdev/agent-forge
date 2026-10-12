@@ -13,7 +13,7 @@ import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
 import { useUserQuery } from '~/queries/useUser'
 
-const props = defineProps<{ agentId: string }>()
+const props = defineProps<{ agentId: string, multiStep?: boolean }>()
 const toast = useToast()
 
 // ── Tier gate (Pro+) — defense-in-depth alongside the nav-level filter ──
@@ -363,6 +363,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
     <AgentEvalSuiteModal
       :open="modalOpen"
       :agent-id="agentId"
+      :multi-step="multiStep"
       @close="modalOpen = false"
       @saved="modalOpen = false"
     />

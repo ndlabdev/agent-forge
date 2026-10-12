@@ -895,3 +895,82 @@ async def test_sweep_leaves_a_run_another_run_is_waiting_on(p, monkeypatch):
     monkeypatch.setattr(tasks.run_agent_task, "delay", enqueued.append)
     await pipeline_runner.resume_stale(p.redis)
     assert enqueued == []
+
+
+# ── Evals ────────────────────────────────────────────────────
+
+
+async def test_eval_of_a_multi_step_agent_runs_its_steps_and_scores_the_final_answer(p):
+    from app.models.agent import Agent
+    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
+    from app.models.notification import Notification
+    from app.workers import tasks
+
+    await p.agent("a", lambda task, n: ok(f"draft of {task}", credits=2, cost=0.02))
+    await p.agent("b", lambda task, n: failed("model down") if "bad" in task else ok(f"FINAL {task}", credits=1, cost=0.01))
+    agent_id = await p.pipeline_agent([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
+    cases = [
+        {"input": "good", "assertions": [{"type": "contains", "value": "FINAL draft of good"}]},
+        {"input": "other", "assertions": [{"type": "contains", "value": "not in the answer"}]},
+        {"input": "bad", "assertions": [{"type": "contains", "value": "FINAL"}]},
+    ]
+    async with p.factory() as db:
+        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
+        db.add(suite)
+        await db.flush()
+        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=3)
+        db.add(eval_run)
+        await db.commit()
+    before = await p.credits()
+
+    await tasks._run_eval(eval_run.id)
+
+    async with p.factory() as db:
+        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
+        results = list((await db.execute(
+            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id)
+            .order_by(EvalCaseResult.case_index))).scalars())
+        agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one()
+        run_notes = (await db.execute(
+            select(func.count()).select_from(Notification).where(
+                Notification.user_id == p.user.id, Notification.run_id.is_not(None)))).scalar()
+    assert (done.status, done.passed, done.failed) == ("completed", 1, 2)
+    assert [(r.status, r.passed) for r in results] == [("success", True), ("success", False), ("error", False)]
+    assert results[0].output == "FINAL draft of good" and results[0].total_cost == pytest.approx(0.03)
+    # Each case is an ordinary run of the steps: a parent run with its steps' runs under it.
+    case_run = await p.get(results[0].run_id)
+    assert (case_run.mode, case_run.status, case_run.credits_used) == ("pipeline", "success", 0)
+    assert [c.pipeline_step for c in await p.children(case_run.id)] == [1, 2]
+    assert (await p.get(results[2].run_id)).status == "error"
+    # What the steps cost is what the eval reports (3 + 3 + the 2 of the case that failed at step 2).
+    assert done.total_credits_used == 8
+    # Measurements: the agent's statistics and the owner's notifications are left alone
+    # (the eval's own "finished" notice has no run).
+    assert agent.total_runs == 0 and run_notes == 0
+    assert before == await p.credits()  # the scripted step runs settle nothing; the eval adds no charge of its own
+
+
+async def test_eval_case_of_an_agent_with_an_approval_step_fails_instead_of_waiting(p):
+    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
+    from app.workers import tasks
+
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    async with p.factory() as db:
+        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s",
+                          cases=[{"input": "x", "assertions": [{"type": "contains", "value": "x"}]}])
+        db.add(suite)
+        await db.flush()
+        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=1)
+        db.add(eval_run)
+        await db.commit()
+
+    await tasks._run_eval(eval_run.id)
+
+    async with p.factory() as db:
+        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
+        [result] = (await db.execute(
+            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id))).scalars().all()
+    run = await p.get(result.run_id)
+    assert (done.status, result.status, run.status) == ("failed", "error", "error")
+    assert "approval step" in run.error_message and p.calls == [] and await p.approvals(run.id) == []
