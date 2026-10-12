@@ -524,6 +524,22 @@ export const ALERT_METRIC_ICONS: Record<string, string> = {
   run_count: 'i-lucide-activity'
 }
 
+// ── Agent tools ────────────────────────────────────────────
+
+/** The most tools one agent may have (the API refuses more). */
+export const MAX_AGENT_TOOLS = 20
+/** From this many, say what each further tool costs. */
+export const MANY_TOOLS_HINT_FROM = 8
+
+/** Tools that change or send something outside the app. */
+export const TOOLS_ACTING_OUTSIDE = new Set([
+  'email_send', 'slack_notify', 'http_request', 'github', 'google_sheets', 's3_upload',
+  'database_query', 'code_execute', 'browser'
+])
+
+/** Tools whose every use is charged on top of the run. */
+export const TOOLS_WITH_EXTRA_CREDITS = new Set(['image_generate', 'deep_research'])
+
 // ── Platform Keys ──────────────────────────────────────────
 
 export const VALID_SCOPES = [

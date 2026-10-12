@@ -28,10 +28,6 @@ const form = reactive<AgentForm>({
   org_agent: false
 })
 
-// Load tools from API
-const { toolFormItems } = useToolMaps()
-const toolItems = toolFormItems
-
 // Load AI models from API
 const { modelOptions } = useAIModelMaps()
 </script>
@@ -92,11 +88,7 @@ const { modelOptions } = useAIModelMaps()
       label="Tools"
       name="tools"
     >
-      <UCheckboxGroup
-        v-model="form.tools"
-        :items="toolItems"
-        variant="card"
-      />
+      <AgentToolPicker v-model="form.tools" />
     </UFormField>
 
     <div class="grid grid-cols-2 gap-4">

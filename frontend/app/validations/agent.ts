@@ -20,7 +20,7 @@ export const agentSchema = v.object({
     v.maxLength(50000, 'System prompt must be at most 50000 characters')
   ),
   model_preference: v.string(),
-  tools: v.array(v.string()),
+  tools: v.pipe(v.array(v.string()), v.maxLength(20, 'An agent can have up to 20 tools')),
   max_steps: v.pipe(
     v.number(),
     v.minValue(1, 'Must be at least 1'),

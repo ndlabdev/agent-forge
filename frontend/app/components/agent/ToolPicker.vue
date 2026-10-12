@@ -1,0 +1,209 @@
+<script setup lang="ts">
+import type { ToolOut } from '~/types/tool'
+import { MAX_AGENT_TOOLS, MANY_TOOLS_HINT_FROM, TOOL_CATEGORY_LABELS, TOOLS_ACTING_OUTSIDE, TOOLS_WITH_EXTRA_CREDITS } from '~/utils/constants'
+
+// The agent's tools: the ones it has, as chips — and, on demand, everything
+// it could have, searchable and grouped. (The whole catalogue as one list of
+// cards pushed the rest of the form off the screen.)
+const selected = defineModel<string[]>({ required: true })
+
+const { tools } = useToolMaps()
+
+const browsing = ref(false)
+const search = ref('')
+
+const byName = computed(() => new Map(tools.value.map(tool => [tool.name, tool])))
+const chosen = computed(() => new Set(selected.value))
+const atLimit = computed(() => selected.value.length >= MAX_AGENT_TOOLS)
+
+function groupOf(tool: ToolOut): string {
+  if (tool.is_mcp) return tool.mcp_server_name ? `MCP · ${tool.mcp_server_name}` : 'MCP servers'
+  if (tool.is_custom) return 'Your custom tools'
+  return TOOL_CATEGORY_LABELS[tool.category] ?? tool.category
+}
+
+// Built-in groups in the order of TOOL_CATEGORY_LABELS, then the owner's own tools.
+function rankOf(tool: ToolOut): number {
+  if (tool.is_mcp) return 101
+  if (tool.is_custom) return 100
+  const index = Object.keys(TOOL_CATEGORY_LABELS).indexOf(tool.category)
+  return index === -1 ? 99 : index
+}
+
+const groups = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  const matching = query
+    ? tools.value.filter(tool => `${tool.display_name} ${tool.name} ${tool.description}`.toLowerCase().includes(query))
+    : tools.value
+  const found = new Map<string, { label: string, rank: number, tools: ToolOut[] }>()
+  for (const tool of matching) {
+    const label = groupOf(tool)
+    const group = found.get(label) ?? { label, rank: rankOf(tool), tools: [] }
+    group.tools.push(tool)
+    found.set(label, group)
+  }
+  return [...found.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
+})
+
+// What the agent has, in the order it was chosen. A tool that no longer
+// exists stays visible so it can be removed.
+const chips = computed(() => selected.value.map((name) => {
+  const tool = byName.value.get(name)
+  return { name, label: tool?.display_name ?? name, missing: !tool && tools.value.length > 0 }
+}))
+
+function toggle(name: string) {
+  if (chosen.value.has(name)) {
+    selected.value = selected.value.filter(n => n !== name)
+  } else if (!atLimit.value) {
+    selected.value = [...selected.value, name]
+  }
+}
+</script>
+
+<template>
+  <div
+    class="space-y-3"
+    data-testid="tool-picker"
+  >
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span
+        v-if="!chips.length"
+        class="text-sm text-muted"
+      >
+        No tools — the agent answers from the model alone.
+      </span>
+      <span
+        v-for="chip in chips"
+        :key="chip.name"
+        class="inline-flex items-center gap-1 rounded-md border pl-2 pr-1 py-0.5 text-xs font-medium"
+        :class="chip.missing ? 'border-error/40 text-error' : 'border-default bg-elevated/50'"
+        :title="chip.missing ? 'This tool no longer exists' : undefined"
+        data-testid="tool-chip"
+      >
+        {{ chip.label }}
+        <button
+          type="button"
+          class="rounded p-0.5 text-muted hover:text-default hover:bg-accented transition-colors"
+          :aria-label="`Remove ${chip.label}`"
+          @click="toggle(chip.name)"
+        >
+          <UIcon
+            name="i-lucide-x"
+            class="size-3 block"
+          />
+        </button>
+      </span>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <UButton
+        type="button"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        :icon="browsing ? 'i-lucide-chevron-up' : 'i-lucide-plus'"
+        :aria-expanded="browsing"
+        @click="browsing = !browsing"
+      >
+        {{ browsing ? 'Done' : 'Add tools' }}
+      </UButton>
+      <span
+        class="text-xs tabular-nums"
+        :class="atLimit ? 'text-warning font-medium' : 'text-muted'"
+        data-testid="tool-count"
+      >
+        {{ selected.length }}/{{ MAX_AGENT_TOOLS }} selected
+      </span>
+    </div>
+
+    <p
+      v-if="selected.length >= MANY_TOOLS_HINT_FROM"
+      class="text-xs text-muted"
+      data-testid="tool-many-hint"
+    >
+      Every tool is described to the model on each call, so more tools cost more tokens per run and make a wrong pick more likely. Keep the ones this agent needs.
+    </p>
+
+    <div
+      v-if="browsing"
+      class="rounded-lg border border-default"
+    >
+      <div class="p-2 border-b border-default">
+        <UInput
+          v-model="search"
+          icon="i-lucide-search"
+          placeholder="Search tools…"
+          size="sm"
+          class="w-full"
+          aria-label="Search tools"
+        />
+      </div>
+
+      <div class="max-h-80 overflow-y-auto p-2 space-y-3">
+        <p
+          v-if="!groups.length"
+          class="text-sm text-muted text-center py-4"
+        >
+          No tool matches “{{ search }}”.
+        </p>
+        <div
+          v-for="group in groups"
+          :key="group.label"
+        >
+          <p class="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+            {{ group.label }}
+          </p>
+          <label
+            v-for="tool in group.tools"
+            :key="tool.name"
+            class="flex items-start gap-2.5 rounded-md px-2 py-1.5"
+            :class="!chosen.has(tool.name) && atLimit ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-elevated/60'"
+          >
+            <UCheckbox
+              :model-value="chosen.has(tool.name)"
+              :disabled="!chosen.has(tool.name) && atLimit"
+              class="mt-0.5"
+              :aria-label="tool.display_name"
+              @update:model-value="toggle(tool.name)"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="flex flex-wrap items-center gap-1.5">
+                <span class="text-sm font-medium">{{ tool.display_name }}</span>
+                <UBadge
+                  v-if="TOOLS_ACTING_OUTSIDE.has(tool.name)"
+                  size="xs"
+                  color="warning"
+                  variant="subtle"
+                  title="It changes or sends something outside this app: an email, a request, a file, a commit…"
+                >
+                  Acts outside
+                </UBadge>
+                <UBadge
+                  v-if="TOOLS_WITH_EXTRA_CREDITS.has(tool.name)"
+                  size="xs"
+                  color="info"
+                  variant="subtle"
+                  title="Each use is charged on top of the run"
+                >
+                  Extra credits
+                </UBadge>
+              </span>
+              <span
+                class="text-xs text-muted line-clamp-1"
+                :title="tool.description"
+              >{{ tool.description }}</span>
+            </span>
+          </label>
+        </div>
+      </div>
+
+      <p
+        v-if="atLimit"
+        class="px-3 py-2 border-t border-default text-xs text-warning"
+      >
+        An agent can have up to {{ MAX_AGENT_TOOLS }} tools. Remove one to add another.
+      </p>
+    </div>
+  </div>
+</template>
