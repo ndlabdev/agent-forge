@@ -447,6 +447,7 @@ const agentStats = computed(() =>
                   <AgentBatchTab
                     v-if="activeTab === 'batch'"
                     :agent-id="agentId"
+                    :agent-tools="agent.tools"
                   />
                 </KeepAlive>
               </div>

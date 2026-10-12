@@ -908,6 +908,16 @@ export const BATCH_STOP_REASONS: Record<string, string> = {
   account_inactive: 'The account is inactive. The remaining tasks were not run.'
 }
 
+/** What a batch takes (mirrors backend/app/core/batch_table.py; the server enforces them). */
+export const BATCH_LIMITS = {
+  rows: 500,
+  columns: 30,
+  columnName: 64,
+  cell: 5000,
+  task: 10000,
+  fileBytes: 2 * 1024 * 1024
+} as const
+
 /** Tasks of one batch that run at once: the default, and the most a plan allows. */
 export const BATCH_DEFAULT_CONCURRENCY = 3
 export const BATCH_MAX_CONCURRENCY: Record<string, number> = { pro: 5, business: 10 }

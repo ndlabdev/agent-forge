@@ -1,76 +1,166 @@
 <script setup lang="ts">
-import type { BatchRunDetail } from '~/types/batch-run'
-import { formatShortDate } from '~/utils/formatters'
+import type { BatchItemStatus, BatchRun } from '~/types/batch-run'
 import { BATCH_STOP_REASONS, BATCH_STATUS_COLORS, BATCH_ITEM_STATUS_COLORS } from '~/utils/constants'
+import { useBatchItemsQuery } from '~/queries/useBatchRuns'
+import { NuxtLink } from '#components'
 
-defineProps<{
-  batch: BatchRunDetail
+// One batch: where it stands, what can be done with it, and its tasks a page
+// at a time (each links to its run, which has the whole result).
+const props = defineProps<{
+  batch: BatchRun
+  /** An action is under way: its buttons wait. */
+  busy?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   cancel: []
-  export: []
+  resume: []
+  retry: []
+  remove: []
+  export: [format: 'csv' | 'json']
 }>()
 
-const columns = [
-  { accessorKey: 'position', header: '#' },
-  { accessorKey: 'task', header: 'Task' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'result', header: 'Result' }
+const active = computed(() => props.batch.status === 'pending' || props.batch.status === 'running')
+// A cancelled batch stays open until its last running tasks end.
+const settling = computed(() => props.batch.status === 'cancelled' && !props.batch.completed_at)
+const done = computed(() => props.batch.completed_count + props.batch.failed_count + props.batch.cancelled_count)
+const progress = computed(() => props.batch.total_count ? Math.round(done.value / props.batch.total_count * 100) : 0)
+const canRetry = computed(() => props.batch.failed_count > 0
+  && (props.batch.status === 'completed' || props.batch.status === 'stopped'))
+
+// ('all', not an empty value: the select reads an empty value as "cleared".)
+const filter = ref<BatchItemStatus | 'all'>('all')
+const filters = [
+  { label: 'All tasks', value: 'all' },
+  { label: 'Succeeded', value: 'success' },
+  { label: 'Failed', value: 'error' },
+  { label: 'Timed out', value: 'timeout' },
+  { label: 'Running', value: 'running' },
+  { label: 'Pending', value: 'pending' },
+  { label: 'Cancelled', value: 'cancelled' }
 ]
+
+const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage, refetch } = useBatchItemsQuery(
+  () => props.batch.id, () => filter.value === 'all' ? '' : filter.value)
+const items = computed(() => data.value?.pages.flatMap(page => page.data) ?? [])
+
+// The tasks change as long as the batch does: whenever its counters move, look again.
+watch(() => [props.batch.completed_count, props.batch.failed_count, props.batch.cancelled_count, props.batch.status],
+  () => { refetch() })
+
+const confirming = ref<'retry' | 'remove' | null>(null)
+const CONFIRM = {
+  retry: {
+    title: 'Run the failed tasks again?',
+    subtitle: 'Their earlier runs stay in your history',
+    label: 'Run again',
+    color: 'primary' as const
+  },
+  remove: {
+    title: 'Delete this batch?',
+    subtitle: 'This action cannot be undone',
+    label: 'Delete',
+    color: 'error' as const
+  }
+}
+const confirmText = computed(() => confirming.value === 'retry'
+  ? `${props.batch.failed_count} task${props.batch.failed_count === 1 ? '' : 's'} will run again, each as a new run that is charged like any other.`
+  : 'The batch, its tasks and the rows they were made from are removed. The runs it made stay in your run history.')
+
+function onConfirmed() {
+  const what = confirming.value
+  confirming.value = null
+  if (what === 'retry') emit('retry')
+  else if (what === 'remove') emit('remove')
+}
+
+const exportItems = [[
+  { label: 'CSV — opens in a spreadsheet', icon: 'i-lucide-file-spreadsheet', onSelect: () => emit('export', 'csv') },
+  { label: 'JSON', icon: 'i-lucide-braces', onSelect: () => emit('export', 'json') }
+]]
 </script>
 
 <template>
-  <div class="space-y-4">
-    <!-- Summary card -->
-    <div class="rounded-xl border border-default bg-default p-4">
-      <div class="flex items-center justify-between gap-4">
-        <div class="flex items-center gap-3">
-          <div class="flex items-center justify-center size-10 rounded-xl bg-amber-100 dark:bg-amber-900/30">
-            <UIcon
-              name="i-lucide-layers"
-              class="size-5 text-amber-600 dark:text-amber-400"
-            />
+  <div
+    class="space-y-4"
+    data-testid="batch-results"
+  >
+    <div class="rounded-xl border border-default bg-default p-4 sm:p-5">
+      <div class="flex items-start justify-between gap-3 flex-wrap">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-semibold tabular-nums">{{ batch.total_count }} tasks</span>
+            <UBadge
+              :color="BATCH_STATUS_COLORS[batch.status]"
+              variant="subtle"
+              size="xs"
+              data-testid="batch-status"
+            >
+              {{ batch.status }}
+            </UBadge>
           </div>
-          <div>
-            <div class="flex items-center gap-2">
-              <p class="text-sm font-semibold">
-                Batch Run
-              </p>
-              <UBadge
-                :color="BATCH_STATUS_COLORS[batch.status]"
-                variant="subtle"
-                size="xs"
-              >
-                {{ batch.status }}
-              </UBadge>
-            </div>
-            <p class="text-xs text-muted mt-0.5">
-              {{ batch.completed_count + batch.failed_count }}/{{ batch.total_count }} completed
-              <span v-if="batch.failed_count"> &middot; {{ batch.failed_count }} failed</span>
-              <span v-if="batch.cancelled_count"> &middot; {{ batch.cancelled_count }} cancelled</span>
-              &middot; {{ formatShortDate(batch.created_at) }}
-            </p>
-          </div>
+          <p
+            class="text-xs text-muted mt-1 tabular-nums"
+            data-testid="batch-counts"
+          >
+            {{ batch.completed_count }} succeeded · {{ batch.failed_count }} failed
+            <span v-if="batch.cancelled_count"> · {{ batch.cancelled_count }} cancelled</span>
+            · {{ batch.concurrency }} at once
+          </p>
         </div>
 
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-2 flex-wrap">
           <UButton
-            v-if="batch.status === 'running' || batch.status === 'pending'"
-            label="Cancel"
+            v-if="active"
+            size="xs"
+            color="error"
+            variant="soft"
             icon="i-lucide-square"
+            :loading="busy"
+            @click="emit('cancel')"
+          >
+            Cancel
+          </UButton>
+          <UButton
+            v-if="batch.status === 'stopped'"
+            size="xs"
+            icon="i-lucide-play"
+            :loading="busy"
+            @click="emit('resume')"
+          >
+            Resume
+          </UButton>
+          <UButton
+            v-if="canRetry"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            icon="i-lucide-rotate-ccw"
+            :loading="busy"
+            @click="confirming = 'retry'"
+          >
+            Retry failed ({{ batch.failed_count }})
+          </UButton>
+          <UDropdownMenu :items="exportItems">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              icon="i-lucide-download"
+              trailing-icon="i-lucide-chevron-down"
+            >
+              Export
+            </UButton>
+          </UDropdownMenu>
+          <UButton
+            v-if="!active && !settling"
             size="xs"
             color="error"
             variant="ghost"
-            @click="$emit('cancel')"
-          />
-          <UButton
-            label="Export"
-            icon="i-lucide-download"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="$emit('export')"
+            icon="i-lucide-trash-2"
+            aria-label="Delete batch"
+            :disabled="busy"
+            @click="confirming = 'remove'"
           />
         </div>
       </div>
@@ -82,62 +172,121 @@ const columns = [
       >
         {{ BATCH_STOP_REASONS[batch.stop_reason] ?? batch.stop_reason }}
       </p>
+      <p
+        v-if="settling"
+        class="mt-2 text-xs text-muted"
+      >
+        Cancelled — the tasks that were already running are finishing.
+      </p>
 
-      <!-- Progress bar -->
       <div
-        v-if="batch.status === 'running'"
+        v-if="active || settling"
         class="mt-3 h-1.5 rounded-full bg-muted/30 overflow-hidden"
       >
         <div
           class="h-full bg-primary rounded-full transition-all duration-500"
-          :style="{ width: `${((batch.completed_count + batch.failed_count) / batch.total_count) * 100}%` }"
+          :style="{ width: `${progress}%` }"
         />
+      </div>
+
+      <p
+        v-if="batch.task_template"
+        class="mt-3 text-xs text-muted break-words"
+      >
+        <span class="font-medium">Template:</span> {{ batch.task_template }}
+      </p>
+    </div>
+
+    <div class="rounded-xl border border-default bg-default overflow-hidden">
+      <div class="flex items-center justify-between gap-3 px-4 py-2 border-b border-default">
+        <span class="text-xs font-medium text-muted">Tasks</span>
+        <USelect
+          v-model="filter"
+          :items="filters"
+          value-key="value"
+          size="xs"
+          class="w-36"
+          aria-label="Show tasks"
+        />
+      </div>
+
+      <div
+        v-if="isLoading"
+        class="p-4"
+      >
+        <USkeleton class="h-24 w-full" />
+      </div>
+      <p
+        v-else-if="!items.length"
+        class="text-sm text-muted text-center py-8"
+      >
+        No tasks {{ filter === 'all' ? 'yet' : 'in this state' }}.
+      </p>
+      <ul
+        v-else
+        class="divide-y divide-default"
+      >
+        <li
+          v-for="item in items"
+          :key="item.id"
+          :data-status="item.status"
+        >
+          <component
+            :is="item.run_id ? NuxtLink : 'div'"
+            :to="item.run_id ? `/runs/${item.run_id}` : undefined"
+            class="flex items-start gap-3 px-4 py-2.5"
+            :class="item.run_id ? 'hover:bg-elevated/50 transition-colors' : ''"
+          >
+            <span class="text-xs text-muted tabular-nums w-8 shrink-0 pt-0.5">{{ item.position + 1 }}</span>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm line-clamp-2 break-words">
+                {{ item.task }}
+              </p>
+              <p
+                v-if="item.result || item.error"
+                class="text-xs mt-1 line-clamp-2 break-words"
+                :class="item.error && !item.result ? 'text-error' : 'text-muted'"
+              >
+                {{ item.result || item.error }}
+              </p>
+            </div>
+            <UBadge
+              :color="BATCH_ITEM_STATUS_COLORS[item.status]"
+              variant="subtle"
+              size="xs"
+              class="shrink-0"
+            >
+              {{ item.status }}
+            </UBadge>
+          </component>
+        </li>
+      </ul>
+
+      <div
+        v-if="hasNextPage"
+        class="flex justify-center p-3 border-t border-default"
+      >
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          :loading="isFetchingNextPage"
+          @click="() => { fetchNextPage() }"
+        >
+          Load more
+        </UButton>
       </div>
     </div>
 
-    <!-- Items table -->
-    <div class="rounded-xl border border-default bg-default overflow-hidden">
-      <UTable
-        :data="batch.items"
-        :columns="columns"
-        class="w-full"
-      >
-        <template #position-cell="{ row }">
-          <span class="text-xs text-muted tabular-nums">{{ row.original.position + 1 }}</span>
-        </template>
-
-        <template #task-cell="{ row }">
-          <span class="text-xs truncate max-w-50 block">{{ row.original.task }}</span>
-        </template>
-
-        <template #status-cell="{ row }">
-          <UBadge
-            :color="BATCH_ITEM_STATUS_COLORS[row.original.status]"
-            variant="subtle"
-            size="xs"
-          >
-            {{ row.original.status }}
-          </UBadge>
-        </template>
-
-        <template #result-cell="{ row }">
-          <span class="text-xs text-muted truncate max-w-75 block">
-            {{ row.original.error || row.original.result || '—' }}
-          </span>
-        </template>
-
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-8">
-            <UIcon
-              name="i-lucide-inbox"
-              class="size-6 text-muted mb-2"
-            />
-            <p class="text-xs text-muted">
-              No items yet
-            </p>
-          </div>
-        </template>
-      </UTable>
-    </div>
+    <CommonConfirmModal
+      :open="!!confirming"
+      :title="confirming ? CONFIRM[confirming].title : ''"
+      :subtitle="confirming ? CONFIRM[confirming].subtitle : ''"
+      :description="confirmText"
+      :confirm-label="confirming ? CONFIRM[confirming].label : ''"
+      :confirm-color="confirming ? CONFIRM[confirming].color : 'primary'"
+      @close="confirming = null"
+      @confirm="onConfirmed"
+    />
   </div>
 </template>

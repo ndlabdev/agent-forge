@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { useBatchRunsQuery, useBatchRunDetailQuery, useCreateBatchRunMutation, useCancelBatchRunMutation } from '~/queries/useBatchRuns'
+import { useBatchActionMutation, useBatchRunsQuery, useBatchRunDetailQuery, useCancelBatchRunMutation, useCreateBatchRunMutation, useExportBatch } from '~/queries/useBatchRuns'
+import type { BatchRunCreate } from '~/types/batch-run'
 import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
-import { downloadJson } from '~/utils/download'
 
-const props = defineProps<{ agentId: string }>()
+const props = defineProps<{ agentId: string, agentTools?: string[] }>()
 
 const toast = useToast()
-const { api } = useApi()
 
 // Tier gate
 const { data: userData } = useUserQuery()
@@ -18,6 +17,9 @@ const agentIdGetter = () => props.agentId
 const { data: batchesData, isLoading } = useBatchRunsQuery(agentIdGetter)
 const createMutation = useCreateBatchRunMutation(agentIdGetter)
 const cancelMutation = useCancelBatchRunMutation(agentIdGetter)
+const actionMutation = useBatchActionMutation(agentIdGetter)
+const { exportBatch } = useExportBatch()
+const busy = computed(() => cancelMutation.isPending.value || actionMutation.isPending.value)
 
 const batches = computed(() => batchesData.value?.data ?? [])
 
@@ -27,33 +29,29 @@ const batchIdGetter = () => selectedBatchId.value ?? ''
 const { data: detailData, refetch: refetchDetail } = useBatchRunDetailQuery(batchIdGetter)
 const selectedBatch = computed(() => selectedBatchId.value ? (detailData.value?.data ?? null) : null)
 
-// Auto-refresh running batches
+// While the batch can still change — running, or cancelled with tasks finishing —
+// look at it every few seconds (it is small; its tasks are fetched separately).
+const changing = computed(() => {
+  const batch = selectedBatch.value
+  return !!batch && (batch.status === 'running' || batch.status === 'pending'
+    || (batch.status === 'cancelled' && !batch.completed_at))
+})
 const refreshInterval = ref<ReturnType<typeof setInterval>>()
 
-watch(selectedBatchId, (id) => {
+watch(changing, (now) => {
   if (refreshInterval.value) clearInterval(refreshInterval.value)
-  if (!id) return
-  refreshInterval.value = setInterval(() => {
-    // Also a cancelled batch whose last running tasks are still finishing.
-    const batch = selectedBatch.value
-    if (batch && (batch.status === 'running' || batch.status === 'pending'
-      || (batch.status === 'cancelled' && !batch.completed_at))) {
-      refetchDetail()
-    } else if (refreshInterval.value) {
-      clearInterval(refreshInterval.value)
-    }
-  }, 3000)
-})
+  refreshInterval.value = now ? setInterval(() => refetchDetail(), 3000) : undefined
+}, { immediate: true })
 
 onUnmounted(() => {
   if (refreshInterval.value) clearInterval(refreshInterval.value)
 })
 
-async function handleCreate(tasks: string[], concurrency: number) {
+async function handleCreate(payload: BatchRunCreate, count: number) {
   try {
-    const result = await createMutation.mutateAsync({ tasks, concurrency })
+    const result = await createMutation.mutateAsync(payload)
     selectedBatchId.value = result.data.id
-    toast.add({ title: 'Batch started', description: `${tasks.length} tasks queued.`, color: 'success' })
+    toast.add({ title: 'Batch started', description: `${count} tasks queued.`, color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Failed to create batch', description: getErrorMessage(err), color: 'error' })
   }
@@ -70,12 +68,26 @@ async function handleCancel() {
   }
 }
 
-async function handleExport() {
+const DONE = { resume: 'Batch resumed', retry: 'Failed tasks queued again', delete: 'Batch deleted' }
+
+async function handleAction(action: 'resume' | 'retry' | 'delete') {
+  const batchId = selectedBatchId.value
+  if (!batchId) return
+  try {
+    // Leave the batch's page before it is deleted, so nothing asks for it afterwards.
+    if (action === 'delete') selectedBatchId.value = null
+    await actionMutation.mutateAsync({ batchId, action })
+    toast.add({ title: DONE[action], color: 'success' })
+    if (action !== 'delete') refetchDetail()
+  } catch (err: unknown) {
+    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+async function handleExport(format: 'csv' | 'json') {
   if (!selectedBatch.value) return
   try {
-    const res = await api<{ data: Record<string, unknown> }>(`/batch-runs/${selectedBatch.value.id}/export`)
-    downloadJson(res.data, `batch-${selectedBatch.value.id.slice(0, 8)}.json`)
-    toast.add({ title: 'Exported', color: 'success' })
+    await exportBatch(selectedBatch.value.id, format)
   } catch (err: unknown) {
     toast.add({ title: 'Export failed', description: getErrorMessage(err), color: 'error' })
   }
@@ -136,7 +148,11 @@ async function handleExport() {
         </div>
         <AgentBatchResultsTable
           :batch="selectedBatch"
+          :busy="busy"
           @cancel="handleCancel"
+          @resume="handleAction('resume')"
+          @retry="handleAction('retry')"
+          @remove="handleAction('delete')"
           @export="handleExport"
         />
       </template>
@@ -144,6 +160,8 @@ async function handleExport() {
       <!-- Input + history -->
       <template v-else>
         <AgentBatchInputForm
+          :agent-id="agentId"
+          :agent-tools="agentTools"
           :loading="createMutation.isPending.value"
           @submit="handleCreate"
         />

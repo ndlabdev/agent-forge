@@ -9,6 +9,9 @@ export interface BatchRun {
   failed_count: number
   cancelled_count: number
   concurrency: number
+  /** Table mode: the template its tasks were made from, and the table's columns. */
+  task_template?: string | null
+  columns?: string[] | null
   created_at: string
   completed_at: string | null
 }
@@ -22,19 +25,19 @@ export interface BatchRunItem {
   position: number
   task: string
   status: BatchItemStatus
+  attempt?: number
+  /** Table mode: the row the task was made from. */
+  data?: Record<string, string> | null
   error: string | null
+  /** The first few hundred characters; the whole result is on the run's page and in an export. */
   result: string | null
   created_at: string
 }
 
-export interface BatchRunDetail extends BatchRun {
-  items: BatchRunItem[]
-}
-
-export interface BatchRunCreate {
-  tasks: string[]
-  concurrency?: number
-}
+/** Either a list of tasks, or a table: a template and the rows it is filled in from. */
+export type BatchRunCreate
+  = | { tasks: string[], concurrency?: number }
+    | { template: string, columns: string[], rows: (string | null)[][], concurrency?: number }
 
 export interface BatchRunEstimate {
   total_tasks: number

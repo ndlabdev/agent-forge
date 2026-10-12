@@ -266,21 +266,8 @@ async def get_batch_run(
             detail={"code": "BATCH_NOT_FOUND", "message": "Batch run not found"},
         )
 
-    items_result = await db.execute(
-        select(BatchRunItem, Run.result)
-        .outerjoin(Run, Run.id == BatchRunItem.run_id)
-        .where(BatchRunItem.batch_id == batch_id)
-        .order_by(BatchRunItem.position)
-    )
-
-    items = []
-    for item, run_result in items_result:
-        item_data = BatchRunItemOut.model_validate(item).model_dump()
-        item_data["result"] = run_result
-        items.append(item_data)
-
+    # Its tasks are read a page at a time from /items: this stays small enough to poll.
     data = BatchRunOut.model_validate(batch).model_dump()
-    data["items"] = items
 
     return {"status": "success", "data": data}
 
