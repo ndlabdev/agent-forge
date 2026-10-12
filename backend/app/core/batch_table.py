@@ -95,6 +95,10 @@ def tasks_from_rows(template: str, columns: list[str], rows: list[list[Any]]) ->
 # results are written by a model and the rows may come from anyone, so such a
 # cell is written as text.
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+# …except a plain number or a phone number (a sign, then only digits, spaces,
+# dots and brackets): nothing in it can be a function or a reference, and
+# "-5" or "+84 90 123 4567" should arrive as they are.
+_PLAIN_NUMBER = re.compile(r"[+-]\d[\d .()]*%?")
 
 
 def safe_cell(value: Any) -> str:
@@ -103,7 +107,9 @@ def safe_cell(value: Any) -> str:
     if isinstance(value, (dict, list)):
         value = json.dumps(value, ensure_ascii=False)
     text = str(value)
-    return f"'{text}" if text.startswith(_FORMULA_START) else text
+    if text.startswith(_FORMULA_START) and not _PLAIN_NUMBER.fullmatch(text):
+        return f"'{text}"
+    return text
 
 
 def csv_line(cells: list[Any]) -> str:

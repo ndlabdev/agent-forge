@@ -60,6 +60,16 @@ def test_a_cell_that_a_spreadsheet_would_run_is_written_as_text(cell):
     assert first == "ok" and second == "'" + cell  # read back whole, and no longer a formula
 
 
+@pytest.mark.parametrize("cell", ["-5", "+3.2", "-12.5%", "+84 90 123 4567", "+1 (555) 010.9999", "-0"])
+def test_a_plain_number_or_phone_number_arrives_as_it_is(cell):
+    assert bt.safe_cell(cell) == cell
+
+
+@pytest.mark.parametrize("cell", ["-2+3", "+1-1", "-A1", "+SUM(1)", "-5*2", "+84/2", "-1,cmd", "+", "-", "- 5"])
+def test_what_only_looks_like_a_number_is_still_text(cell):
+    assert bt.safe_cell(cell) == "'" + cell
+
+
 def test_csv_cells_keep_commas_quotes_and_line_breaks():
     line = bt.csv_line(['He said "hi", twice', "two\nlines", None, 3, {"a": 1}])
     assert list(csv.reader(io.StringIO(line))) == [['He said "hi", twice', "two\nlines", "", "3", '{"a": 1}']]

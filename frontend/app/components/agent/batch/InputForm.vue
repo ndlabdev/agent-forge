@@ -42,6 +42,7 @@ const fileError = ref('')
 const columns = ref<string[]>([])
 const rows = shallowRef<string[][]>([])
 const template = ref('')
+const seeded = ref('')
 const templateBox = ref<{ textareaRef?: HTMLTextAreaElement }>()
 
 const COLUMN_NAME = /^[\p{L}\p{N}_ ]+$/u
@@ -78,7 +79,12 @@ function onFile(event: Event) {
       columns.value = names
       // Short rows are padded: a trailing empty cell is often left out of a file.
       rows.value = body.map(row => names.map((_, i) => String(row[i] ?? '')))
-      if (!template.value.trim()) template.value = tag(names[0]!)
+      // Start the template off with the first column — also when what is there
+      // is only the start-off of the file chosen before, never the user's own text.
+      if (!template.value.trim() || template.value === seeded.value) {
+        seeded.value = tag(names[0]!)
+        template.value = seeded.value
+      }
     },
     error: () => {
       fileError.value = 'That file could not be read as a table.'
