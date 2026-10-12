@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_single_step_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
@@ -21,7 +21,7 @@ router = APIRouter()
 async def _verify_agent_ownership(
     agent_id: str, user: User, db: AsyncSession
 ) -> Agent:
-    return await get_owned_agent(agent_id, user.id, db, user=user)
+    return await get_single_step_agent(agent_id, user.id, db, user=user)
 
 
 @router.get("/{agent_id}/memories", summary="List agent memories", response_model=MemoryListResponse)

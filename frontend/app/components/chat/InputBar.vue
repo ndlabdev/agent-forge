@@ -5,6 +5,8 @@ import type { ResearchDepth } from '~/types/run'
 const props = defineProps<{
   disabled?: boolean
   placeholder?: string
+  /** An agent with steps takes a text message only: no files, no Deep Research. */
+  textOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -84,7 +86,7 @@ function onKeydown(e: KeyboardEvent) {
 
     <div class="flex gap-2 items-end">
       <UButton
-        v-if="!research"
+        v-if="!research && !textOnly"
         :icon="showAttachments || files.length > 0 ? 'i-lucide-paperclip' : 'i-lucide-plus'"
         variant="ghost"
         color="neutral"
@@ -94,6 +96,7 @@ function onKeydown(e: KeyboardEvent) {
         @click="showAttachments = !showAttachments"
       />
       <UButton
+        v-if="!textOnly"
         icon="i-lucide-telescope"
         :variant="research ? 'soft' : 'ghost'"
         :color="research ? 'primary' : 'neutral'"

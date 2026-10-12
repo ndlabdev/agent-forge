@@ -110,3 +110,8 @@ def validate_steps(steps: list[PipelineStepDef]) -> list[PipelineStepDef]:
     if steps and steps[-1].step_type == "condition":
         raise ValueError("Last step cannot be a condition")
     return steps
+
+
+def has_approval_step(steps: list[dict] | None) -> bool:
+    """Whether a run of these steps can stop to wait for a person."""
+    return any(step.get("step_type") == "approval" for step in steps or [])

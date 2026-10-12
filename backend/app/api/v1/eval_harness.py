@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_single_step_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
@@ -59,7 +59,7 @@ async def create_suite(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
 
     suite = EvalSuite(
         agent_id=agent_id,
@@ -81,7 +81,7 @@ async def list_suites(
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=100),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     rows = (
         await db.execute(
             select(EvalSuite)

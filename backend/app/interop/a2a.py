@@ -23,6 +23,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.pipeline import has_approval_step
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory
 from app.interop import common
@@ -322,7 +323,7 @@ async def _send(request: Request, db: AsyncSession, caller: Caller, agent: Agent
         if not session or session.user_id != caller.user.id or session.agent_id != agent.id:
             # spec §3.4.1: reject, never mint a different contextId
             return _err(id_, INVALID_PARAMS, "Unknown contextId — omit it to start a new conversation")
-    if (agent.approval_config or {}).get("enabled"):
+    if (agent.approval_config or {}).get("enabled") or has_approval_step(agent.pipeline):
         return _err(id_, UNSUPPORTED_OPERATION, "This agent needs human approvals, which A2A callers can't give yet")
 
     try:

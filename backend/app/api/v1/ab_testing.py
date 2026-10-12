@@ -7,7 +7,7 @@ from sqlalchemy import and_, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_single_step_agent
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.rate_limit import (
@@ -67,7 +67,7 @@ async def create_ab_test(
             detail="This feature requires a Pro or Business plan.",
         )
 
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
 
     # Serialize concurrent creates on the same agent with a txn-scoped advisory
     # lock so the active-count check + insert below is atomic (two parallel
@@ -146,7 +146,7 @@ async def list_ab_tests(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
         select(ABTest)
@@ -172,7 +172,7 @@ async def get_ab_test(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
 
     test = await _get_user_test(db, test_id, current_user.id)
 
@@ -217,7 +217,7 @@ async def list_ab_test_runs(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     await _get_user_test(db, test_id, current_user.id)
 
     result = await db.execute(
@@ -245,7 +245,7 @@ async def start_ab_test(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_start_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     test = await _get_user_test(db, test_id, current_user.id)
 
     if test.status != ABTestStatus.DRAFT:
@@ -276,7 +276,7 @@ async def cancel_ab_test(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_cancel_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     test = await _get_user_test(db, test_id, current_user.id)
 
     if test.status not in ABTestStatus.ACTIVE:
@@ -306,7 +306,7 @@ async def upload_task_files(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_upload_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     test = await _get_user_test(db, test_id, current_user.id)
 
     if test.status != ABTestStatus.DRAFT:
@@ -372,7 +372,7 @@ async def delete_task_file(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_delete_rate_limit),
 ) -> None:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     test = await _get_user_test(db, test_id, current_user.id)
 
     if test.status != ABTestStatus.DRAFT:
@@ -432,7 +432,7 @@ async def delete_ab_test(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(ab_test_delete_rate_limit),
 ) -> None:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
     test = await _get_user_test(db, test_id, current_user.id)
 
     if test.status == ABTestStatus.RUNNING:

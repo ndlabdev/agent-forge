@@ -13,6 +13,10 @@ const toast = useToast()
 
 const { data: sessionData, isLoading, refetch } = useChatSessionQuery(() => props.sessionId)
 const sendMutation = useSendMessageMutation(() => props.sessionId)
+// The agent of this conversation (cached by its page): one with steps takes text only.
+const sessionAgentId = computed(() => sessionData.value?.data?.agent_id ?? '')
+const { data: sessionAgent } = useAgentQuery(sessionAgentId, () => !!sessionAgentId.value)
+const isMultiStep = computed(() => !!sessionAgent.value?.data?.pipeline?.length)
 
 const session = computed(() => sessionData.value?.data)
 const messages = computed<ChatMessage[]>(() => session.value?.messages ?? [])
@@ -183,6 +187,7 @@ onBeforeUnmount(() => teardownWs())
     />
 
     <ChatInputBar
+      :text-only="isMultiStep"
       :disabled="isStreaming || sendMutation.isPending.value"
       @send="onSend"
     />

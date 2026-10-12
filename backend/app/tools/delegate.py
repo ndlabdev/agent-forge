@@ -125,7 +125,9 @@ class DelegateToAgentTool(Tool):
             agg = (
                 await db.execute(
                     select(
-                        func.count(),
+                        # The runs made by the steps of a multi-step collaborator
+                        # aren't sub-agent runs of their own (their cost still counts).
+                        func.count().filter(Run.pipeline_step.is_(None)),
                         func.coalesce(func.sum(Run.total_cost), 0),
                     )
                     .select_from(Run)

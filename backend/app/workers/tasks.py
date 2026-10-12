@@ -1418,6 +1418,9 @@ async def _send_webhook_callback(
         # Structured output: the typed answer, for automations.
         if run.output is not None:
             payload["output"] = run.output
+        # A multi-step agent's run: how far it got and what its steps cost.
+        if run.pipeline:
+            payload["steps"] = {k: run.pipeline.get(k) for k in ("current_step", "total_steps", "credits", "cost")}
 
         headers: dict[str, str] = {
             "Content-Type": "application/json",

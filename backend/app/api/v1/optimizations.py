@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent, require_scope
+from app.api.deps import get_current_user, get_single_step_agent, require_scope
 from app.core.database import get_db
 from app.core.optimize import service
 from app.models.agent_optimization import AgentOptimization
@@ -68,7 +68,7 @@ async def _owned(db: AsyncSession, agent_id: str, opt_id: str, user: User) -> Ag
 async def preview_optimization(
     agent_id: str, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     return {"status": "success", "data": await service.preview(db, agent, current_user)}
 
 
@@ -78,7 +78,7 @@ async def start_optimization(
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     try:
         opt = await service.start(db, agent, current_user)
     except service.OptimizeConflict as exc:
@@ -92,7 +92,7 @@ async def start_optimization(
 async def list_optimizations(
     agent_id: str, current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     rows = (
         await db.execute(
             select(AgentOptimization).where(
@@ -116,7 +116,7 @@ async def apply_optimization(
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     opt = await _owned(db, agent_id, opt_id, current_user)
     try:
         agent = await service.apply(db, opt, agent, body.candidate, body.prompt)

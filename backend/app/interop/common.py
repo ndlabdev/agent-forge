@@ -251,6 +251,8 @@ def progress_message(event: str, data: dict) -> str | None:
                 "create_artifact": "Making a visual…", "update_artifact": "Updating a visual…"}.get(tool, f"Using {tool}…")
     if event == "step_start":
         return "Thinking…"
+    if event == "pipeline_progress" and data.get("event") == "step_start":
+        return f"Working on step {data.get('step')}…"
     return None
 
 

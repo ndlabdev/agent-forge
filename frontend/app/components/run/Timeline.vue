@@ -50,7 +50,9 @@ function labelFor(ev: RunEvent): string {
     case 'step_start': return `Step ${ev.data.step}`
     case 'tool_call': return `Calling ${ev.data.tool}`
     case 'tool_result': return `${ev.data.tool} → ${ev.data.ok ? 'OK' : 'Failed'}`
-    case 'approval_needed': return `Waiting approval: ${ev.data.tool}`
+    case 'approval_needed': return ev.data.tool === 'pipeline_approval'
+      ? `Step ${ev.data.step} is waiting for your approval`
+      : `Waiting approval: ${ev.data.tool}`
     case 'research_progress': return String(ev.data.message ?? 'Researching')
     case 'done': return `Done — ${ev.data.status}`
     default: return ev.event

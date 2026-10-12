@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **ĐANG LÀM** — P0, P1, P2 xong (2026-10-12). Tiếp theo: P3 (các lối vào còn lại).
+> Trạng thái: **ĐANG LÀM** — P0–P3 xong (2026-10-12). Tiếp theo: P4 (bỏ workflow cũ).
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -97,7 +97,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 | P0 ✅ | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `_finish_run`, có test | xong | Toàn bộ test hiện có vẫn xanh |
 | P1 ✅ | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper; bộ test mới | xong | 28 ca test xanh; kill worker thật và duyệt trong chat chạy đúng trên stack dev |
 | P2 ✅ | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps; trang run; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | xong | E2E trong trình duyệt trên tài khoản chính đạt |
-| P3 | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn evals, A/B, Optimize, Playground, Knowledge, Memory, Examples, clone, export cho agent nhiều bước | 3–4 ngày | Mỗi lối vào một test; mỗi tính năng bị chặn một test |
+| P3 ✅ | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn tính năng không áp dụng | xong | Lịch, webhook, widget, batch chạy thật trên stack dev; mỗi tính năng bị chặn có test |
 | P4 | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | 2–3 ngày | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
 | P5 (tùy chọn) | **Đơn giản hóa trang agent và thanh bên** (quyết định 5) | 3–5 ngày | — |
 
@@ -179,6 +179,37 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 
 - Tên bước trong chat mới là "Step N", chưa có tên agent.
 - Mục Workflows trên thanh bên vẫn còn (P4).
+
+### Kết quả P3 (2026-10-12)
+
+**Các lối vào** — không cần sửa đường chạy: tất cả tạo run rồi vào `_execute_inner`. Đã chạy thật trên stack dev với agent hai bước **LangStack · Two-step (entry points)**:
+
+| Lối vào | Kết quả |
+|---|---|
+| Lịch chạy | Beat tạo run khi tới hạn → `success`, 2 credit, run mang `schedule_id` |
+| Webhook (token, không đăng nhập) | `201` → run `success`, 2 credit |
+| Widget công khai (không đăng nhập) | `201` → run `success`, 2 credit |
+| Batch (2 input) | 2 run `success`, mỗi run 2 credit |
+| Chat, Run | Đã kiểm ở P1, P2 |
+| MCP / A2A, agent gọi agent | Có luật và test đơn vị (dưới đây); **chưa chạy thật** |
+
+**Luật thêm**
+
+- `get_single_step_agent` (deps): Playground, Evals, A/B test, Auto-Optimize, Examples, Memory, Versions, Knowledge của agent, và bản nháp Deep Research trả `400 NOT_FOR_MULTI_STEP_AGENT` cho agent nhiều bước.
+- Sửa agent nhiều bước: không nhận prompt, model, tool, approval, collaboration, output schema, guardrails.
+- Run của agent nhiều bước: chỉ nhận text (không file, không chế độ Deep Research); kiểm tra trước đủ credit cho số bước agent.
+- Không xóa được agent đang là bước của agent khác (`409 AGENT_IS_A_STEP`, nêu tên).
+- Agent có bước chờ duyệt không được làm collaborator, và bị từ chối qua MCP/A2A (không ai ở đầu kia duyệt được).
+- Agent-gọi-agent: run con của các bước không tính vào giới hạn 3 run con (chi phí vẫn tính).
+- Webhook callback có thêm `steps` (bước hiện tại, tổng bước, credit, chi phí).
+
+**Giao diện:** agent nhiều bước có ô nhập chỉ-text ở Chat và tab Run (ẩn đính kèm, Deep Research, debug).
+
+**Quyết định khác với plan:** run nhiều bước **vẫn tính** vào giới hạn chạy đồng thời. Các run đang chờ duyệt vốn đã được tính có chủ đích, và phép đếm này bị chép ở sáu nơi; đổi luật ở đây mang rủi ro lớn hơn lợi ích.
+
+**Rà soát trước khi commit — đã sửa:** sự kiện `approval_needed` mang nguyên câu hỏi (có trích kết quả bước trước) lên kênh của run, mà kênh đó cấp cho cả widget công khai → sự kiện không còn mang nội dung, người duyệt đọc từ yêu cầu duyệt; hai truy vấn "agent này là bước của ai" giới hạn theo chủ sở hữu.
+
+**Kiểm chứng:** `test_pipeline_api_pg.py` 23 ca; toàn bộ 939 test xanh có Postgres, 818 không có; lint và typecheck 0 lỗi.
 
 ### Thứ tự trong P1
 

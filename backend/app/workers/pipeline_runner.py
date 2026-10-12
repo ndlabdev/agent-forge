@@ -450,9 +450,12 @@ async def _pause(
 
         logger.info("pipeline_paused run=%s step=%s approval=%s", run.id, request["step"], request_id)
         await emit("status_change", {"status": RunStatus.WAITING_APPROVAL})
+        # Without the message: this channel also feeds public streams (a
+        # widget), and the message quotes earlier steps. Who may decide reads
+        # it from the approval request itself.
         await emit("approval_needed", {
             "approval_id": request_id, "step": request["step"], "tool": APPROVAL_TOOL,
-            "input": tool_input, "timeout_seconds": request["timeout_seconds"],
+            "input": {}, "timeout_seconds": request["timeout_seconds"],
         })
         await tasks._notify_approval_needed(
             db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,

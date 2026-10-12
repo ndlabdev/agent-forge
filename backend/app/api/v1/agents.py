@@ -10,6 +10,7 @@ from app.models.agent_assignment import AgentAssignment
 from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.models.workflow import Workflow
+from app.schemas.pipeline import has_approval_step
 from app.schemas.agent import AgentCreate, AgentExport, AgentOut, AgentUpdate
 from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
@@ -36,6 +37,14 @@ def _agent_response(agent: Agent) -> dict:
         "status": "success",
         "data": AgentOut.model_validate(agent).model_dump(),
     }
+
+
+# Settings of one agent's own model loop: an agent with steps has none.
+_SINGLE_STEP_SETTINGS = {
+    "system_prompt", "model_preference", "tools", "max_steps", "max_budget", "approval_config",
+    "collaboration_config", "prompt_template_id", "prompt_version_pinned", "prompt_template_values",
+    "output_schema", "guardrails",
+}
 
 
 def _multi_step_cant_be_public() -> HTTPException:
@@ -93,7 +102,7 @@ async def _validate_pipeline(
     if agent_id:
         used_by = (await db.execute(
             select(Agent.name).where(
-                Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+                Agent.user_id == owner_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
                 or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
                     Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),
             ).limit(1)
@@ -271,6 +280,13 @@ async def update_agent(
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
+    if agent.pipeline and _SINGLE_STEP_SETTINGS & body.model_fields_set:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NOT_FOR_MULTI_STEP_AGENT",
+                    "message": "An agent with steps has no prompt, model or tools of its own — set them on the agents its steps run"},
+        )
+
     # Validate tools against active DB tools
     if body.tools is not None:
         await _validate_tools(body.tools, user_id=current_user.id)
@@ -316,14 +332,15 @@ async def update_agent(
         # collaboration is deferred to L2 (needs run-time org/assignment context).
         rows = (
             await db.execute(
-                select(Agent.id, Agent.approval_config).where(
+                select(Agent.id, Agent.approval_config, Agent.pipeline).where(
                     Agent.id.in_(cfg.allowed_agent_ids),
                     Agent.is_active.is_(True),
                     Agent.user_id == current_user.id,
                 )
             )
         ).all()
-        found = {r.id: r.approval_config for r in rows}
+        # An agent with an approval step waits for a person just the same.
+        found = {r.id: {"enabled": True} if has_approval_step(r.pipeline) else r.approval_config for r in rows}
         missing = [aid for aid in cfg.allowed_agent_ids if aid not in found]
         if missing:
             raise HTTPException(
@@ -349,6 +366,7 @@ async def update_agent(
     updates = body.model_dump(exclude_unset=True)
     if agent.pipeline and updates.get("is_public"):
         raise _multi_step_cant_be_public()
+
     if "pipeline" in updates:
         # An agent keeps the kind it was created as: steps can be replaced, not added or removed.
         if not agent.pipeline or not body.pipeline:
@@ -408,6 +426,22 @@ async def delete_agent(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     agent = await get_owned_agent(agent_id, current_user.id, db)
+
+    # A step of an agent with steps: that agent's runs would stop working.
+    used_by = (await db.execute(
+        select(Agent.name).where(
+            Agent.user_id == agent.user_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+            Agent.id != agent_id,
+            or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
+                Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),
+        ).limit(3)
+    )).scalars().all()
+    if used_by:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "AGENT_IS_A_STEP",
+                    "message": f"This agent is a step of: {', '.join(used_by)}. Remove it from their steps first."},
+        )
 
     # Check if agent is used in any active workflow
     workflow_result = await db.execute(

@@ -652,6 +652,7 @@ async def test_approval_step_pauses_the_run_and_a_decision_resumes_it(p):
     assert p.event_names(run_id)[-2:] == ["status_change", "approval_needed"]
     assert p.events[run_id][-1][1]["approval_id"] == approval.id
     assert p.events[run_id][-1][1]["tool"] == "pipeline_approval"
+    assert "draft" not in str(p.events[run_id])  # what is asked stays off the run's channel
 
     # The task that paused the run, delivered again, changes nothing.
     await p.execute(run_id)

@@ -8,7 +8,7 @@ from sqlalchemy import select, func, and_, or_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.api.deps import get_active_org, get_owned_agent, require_scope
+from app.api.deps import get_active_org, get_owned_agent, require_scope, get_single_step_agent
 from app.core.database import get_db
 from app.core.rate_limit import kb_create_rate_limit, kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
@@ -472,7 +472,7 @@ async def assign_kbs(
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
 
     # Validate all KB IDs exist and belong to user
     if body.kb_ids:
@@ -522,7 +522,7 @@ async def list_agent_kbs(
     current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
 
     result = await db.execute(
         select(KnowledgeBase)

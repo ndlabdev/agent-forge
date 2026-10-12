@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_single_step_agent
 from app.core import examples
 from app.core.database import get_db
 from app.models.agent_example import AgentExample, AgentExampleSource
@@ -47,7 +47,7 @@ async def list_examples(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     rows = (
         await db.execute(
             select(AgentExample)
@@ -64,7 +64,7 @@ async def list_suggestions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     already = select(AgentExample.run_id).where(
         AgentExample.agent_id == agent_id, AgentExample.run_id.is_not(None),
     )
@@ -101,7 +101,7 @@ async def create_example(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     run = (
         await db.execute(
             select(Run).where(Run.id == body.run_id, Run.agent_id == agent_id, Run.user_id == current_user.id)
@@ -159,7 +159,7 @@ async def update_example(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     example = await _get_example(agent_id, example_id, db)
     example.is_active = body.is_active
     await db.commit()
@@ -174,7 +174,7 @@ async def delete_example(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     example = await _get_example(agent_id, example_id, db)
     await db.delete(example)
     await db.commit()

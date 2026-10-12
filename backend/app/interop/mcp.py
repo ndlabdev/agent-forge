@@ -29,6 +29,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.schemas.pipeline import has_approval_step
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory
 from app.interop import common, mcp_app
@@ -326,7 +327,7 @@ async def _call_tool(request: Request, db: AsyncSession, caller: Caller, agent_i
         if unknown or not isinstance(args.get("task"), str):
             return _error(id_, INVALID_PARAMS, "Arguments: 'task' (string) is required; allowed: task, "
                                                "conversation_id, deep_research")
-        if (agent.approval_config or {}).get("enabled"):
+        if (agent.approval_config or {}).get("enabled") or has_approval_step(agent.pipeline):
             return _ok(id_, era, _tool_result(era, error=(
                 "This agent needs human approvals, which can't be given over MCP yet.")))
         depth = args.get("deep_research")

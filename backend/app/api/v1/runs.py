@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_, exists as sa_exists
 from sqlalchemy.orm import defer
 
-from app.api.deps import get_current_user, get_owned_agent, require_scope
+from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit, sandbox_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import (
@@ -111,6 +111,14 @@ async def _preflight_and_create_run(
     must pass False to avoid the engine being run twice.
     """
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    if agent.pipeline:
+        # Its input is the task text: steps get it as {{input}}.
+        if mode == "research" or attachments:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "NOT_FOR_MULTI_STEP_AGENT",
+                        "message": "An agent with steps takes a text task only (no files, no Deep Research mode)"},
+            )
     # Start embedding the question now (core/query_embedding.py): it runs
     # while the run is saved, dispatched, queued and loaded, instead of after.
     await _prewarm_query_embedding(db, agent, task, mode)
@@ -130,6 +138,14 @@ async def _preflight_and_create_run(
     effective_tier = org.tier if org else current_user.tier
     model = select_model(effective_tier, agent.model_preference, task, db_models=db_models)
     credit_cost = get_credit_cost(model, db_models=db_models)
+    if agent.pipeline:
+        # The run itself costs nothing; each step's run reserves its own
+        # credits when it starts. Ask up front for at least one of the
+        # cheapest per agent step, so a run doesn't begin already doomed.
+        credit_cost = get_credit_cost("claude-haiku-4-5-20251001", db_models=db_models) * sum(
+            1 if step.get("step_type", "agent") == "agent" else len(step.get("branches") or [])
+            for step in agent.pipeline
+        )
     if mode == "research":
         from app.core import research as deep_research
         from app.core.research import planner
@@ -253,7 +269,7 @@ async def plan_research(
     from app.models.organization import Organization
     from app.utils.crypto import decrypt_api_key_async
 
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_single_step_agent(agent_id, current_user.id, db)
     org = None
     if agent.org_id:
         org = (
@@ -855,7 +871,7 @@ async def create_sandbox_run(
     _: None = Depends(sandbox_rate_limit),
 ) -> dict:
     # Validate ownership (but don't pass ORM objects to background task)
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_single_step_agent(agent_id, current_user.id, db)
 
     sandbox_run_id = f"sbx_{uuid.uuid4().hex[:16]}"
 

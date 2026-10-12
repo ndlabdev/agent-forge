@@ -239,3 +239,106 @@ async def test_run_detail_gives_a_preview_of_long_step_results(api):
         await db.commit()
     [child] = (await api.client.get(f"/api/v1/runs/{run.id}")).json()["data"]["child_runs"]
     assert len(child["result"]) == 600
+
+
+# ── What doesn't apply to an agent with steps ────────────────
+
+
+@pytest.mark.parametrize("method, path, body", [
+    ("post", "/eval-suites", {"name": "s", "cases": [{"input": "x", "assertions": [{"type": "contains", "value": "y"}]}]}),
+    ("get", "/eval-suites", None),
+    ("get", "/versions", None),
+    ("get", "/examples", None),
+    ("get", "/memories", None),
+    ("get", "/knowledge-bases", None),
+    ("put", "/knowledge-bases", {"kb_ids": []}),
+    ("get", "/optimizations", None),
+])
+async def test_single_agent_features_refuse_an_agent_with_steps(api, method, path, body):
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    call = getattr(api.client, method)
+    r = await (call(f"/api/v1/agents/{multi['id']}{path}", json=body) if body is not None
+               else call(f"/api/v1/agents/{multi['id']}{path}"))
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "NOT_FOR_MULTI_STEP_AGENT", (path, r.status_code, r.text[:200])
+    # …and still work for an ordinary agent (anything but that refusal).
+    r = await (call(f"/api/v1/agents/{writer['id']}{path}", json=body) if body is not None
+               else call(f"/api/v1/agents/{writer['id']}{path}"))
+    assert "NOT_FOR_MULTI_STEP_AGENT" not in r.text, (path, r.text[:200])
+
+
+async def test_agent_with_steps_has_no_prompt_model_or_tools_to_set(api):
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    for body in ({"system_prompt": "be nice"}, {"model_preference": "auto"}, {"tools": []},
+                 {"approval_config": {"enabled": True, "tools": [], "timeout_seconds": 300}},
+                 {"output_schema": {"type": "object", "properties": {}}}):
+        r = await api.client.put(f"/api/v1/agents/{multi['id']}", json=body)
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "NOT_FOR_MULTI_STEP_AGENT", body
+    assert (await api.client.put(f"/api/v1/agents/{multi['id']}", json={"description": "d"})).status_code == 200
+
+
+async def test_agent_that_is_a_step_cannot_be_deleted(api):
+    writer = await api.agent("Writer")
+    reviewer = await api.agent("Reviewer")
+    spare = await api.agent("Spare")
+    multi = (await api.multi("Flow", [_step(1, writer["id"]), {"step_number": 2, "step_type": "parallel", "branches": [
+        {"agent_id": reviewer["id"], "task_template": "a"}, {"agent_id": reviewer["id"], "task_template": "b"}]}])).json()["data"]
+    for agent in (writer, reviewer):
+        r = await api.client.delete(f"/api/v1/agents/{agent['id']}")
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "AGENT_IS_A_STEP" and "Flow" in r.json()["detail"]["message"]
+    assert (await api.client.delete(f"/api/v1/agents/{spare['id']}")).status_code == 204
+    # Once the agent with steps is gone, its steps' agents are free again.
+    assert (await api.client.delete(f"/api/v1/agents/{multi['id']}")).status_code == 204
+    assert (await api.client.delete(f"/api/v1/agents/{writer['id']}")).status_code == 204
+
+
+async def test_agent_with_an_approval_step_cannot_be_a_collaborator(api):
+    writer = await api.agent("Writer")
+    lead = await api.agent("Lead")
+    gated = (await api.multi("Gated", [_step(1, writer["id"]), {"step_number": 2, "step_type": "approval",
+                                                               "approval": {"message_template": "ok?"}},
+                                        _step(3, writer["id"])])).json()["data"]
+    free = (await api.multi("Free", [_step(1, writer["id"])])).json()["data"]
+    config = lambda ids: {"collaboration_config": {"enabled": True, "allowed_agent_ids": ids, "pattern": "sequential"}}  # noqa: E731
+    r = await api.client.put(f"/api/v1/agents/{lead['id']}", json=config([gated["id"]]))
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "COLLAB_APPROVAL_UNSUPPORTED", r.text
+    r = await api.client.put(f"/api/v1/agents/{lead['id']}", json=config([free["id"]]))
+    assert r.status_code == 200, r.text
+
+
+async def test_run_of_an_agent_with_steps_takes_text_only_and_needs_credits_for_its_steps(api, monkeypatch):
+    from sqlalchemy import update
+    from app.api.v1 import runs as runs_api
+    from app.core.rate_limit import run_rate_limit
+    from app.models.user import User
+    from app.workers import tasks
+    started: list[str] = []
+    monkeypatch.setattr(tasks.run_agent_task, "delay", started.append)
+
+    async def no_prewarm(*_a: Any, **_kw: Any) -> None:
+        return None
+
+    async def no_limit() -> None:
+        return None
+
+    monkeypatch.setattr(runs_api, "_prewarm_query_embedding", no_prewarm)
+    api.client._transport.app.dependency_overrides[run_rate_limit] = no_limit
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"]), {"step_number": 2, "step_type": "parallel", "branches": [
+        {"agent_id": writer["id"], "task_template": "a"}, {"agent_id": writer["id"], "task_template": "b"}]}])).json()["data"]
+
+    r = await api.client.post(f"/api/v1/agents/{multi['id']}/run", json={"task": "x", "mode": "research"})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "NOT_FOR_MULTI_STEP_AGENT", r.text
+    async with api.factory() as db:  # three agent runs ahead, two credits left
+        await db.execute(update(User).where(User.id == api.users[0].id).values(credits=2))
+        await db.commit()
+    api.users[0].credits = 2
+    r = await api.client.post(f"/api/v1/agents/{multi['id']}/run", json={"task": "x"})
+    assert r.status_code == 402, r.text
+    async with api.factory() as db:
+        await db.execute(update(User).where(User.id == api.users[0].id).values(credits=3))
+        await db.commit()
+    api.users[0].credits = 3
+    r = await api.client.post(f"/api/v1/agents/{multi['id']}/run", json={"task": "x"})
+    assert r.status_code == 201 and started == [r.json()["data"]["id"]], r.text

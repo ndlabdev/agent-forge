@@ -10,6 +10,9 @@ const props = defineProps<{
 
 const toast = useToast()
 const startRun = useStartRunMutation(props.agentId)
+// An agent with steps takes a text task only: no files, no Deep Research, no debug mode.
+const { data: agentData } = useAgentQuery(() => props.agentId)
+const isMultiStep = computed(() => !!agentData.value?.data?.pipeline?.length)
 const { data: credits } = useCreditsQuery()
 const { tier: userTier } = useUserTier()
 const task = ref('')
@@ -88,6 +91,7 @@ function onKeydown(e: KeyboardEvent) {
   </div>
 
   <RunResearchToggle
+    v-if="!isMultiStep"
     v-model:enabled="researchMode"
     v-model:depth="researchDepth"
     class="mb-3"
@@ -104,7 +108,7 @@ function onKeydown(e: KeyboardEvent) {
   />
 
   <CommonFileDropZone
-    v-if="!researchMode"
+    v-if="!researchMode && !isMultiStep"
     v-model:files="files"
     :tier="userTier"
     class="mt-3"
@@ -162,7 +166,7 @@ function onKeydown(e: KeyboardEvent) {
         Run Agent
       </UButton>
       <label
-        v-if="!researchMode"
+        v-if="!researchMode && !isMultiStep"
         class="flex items-center gap-2 cursor-pointer"
       >
         <USwitch
