@@ -41,6 +41,16 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
         </NuxtLink>
         <div class="flex items-center gap-1.5 mt-1">
           <UBadge
+            v-if="agent.pipeline?.length"
+            size="xs"
+            color="primary"
+            variant="subtle"
+            icon="i-lucide-list-checks"
+          >
+            {{ agent.pipeline.length }} steps
+          </UBadge>
+          <UBadge
+            v-else
             size="xs"
             :color="modelColor"
             variant="subtle"

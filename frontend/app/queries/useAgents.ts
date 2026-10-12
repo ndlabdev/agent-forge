@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentUpdate } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentUpdate, MultiStepAgentCreate } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -38,7 +38,7 @@ export function useCreateAgentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: AgentCreate) =>
+    mutationFn: (data: AgentCreate | MultiStepAgentCreate) =>
       api<ApiResponse<AgentOut>>('/agents', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })

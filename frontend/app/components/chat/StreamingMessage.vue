@@ -54,6 +54,32 @@ const researchPhases = computed(() => {
   return [...seen.entries()].map(([phase, message]) => ({ phase, message, label: RESEARCH_PHASE_LABELS[phase] ?? phase }))
 })
 
+// A multi-step agent reports its steps as they start and finish.
+interface StepProgress { step: number, label: string, status: 'running' | 'done' | 'failed' }
+const pipelineSteps = computed<StepProgress[]>(() => {
+  const rows: StepProgress[] = []
+  for (const e of props.events ?? []) {
+    if (e.event !== 'pipeline_progress') continue
+    const step = Number(e.data.step ?? 0)
+    if (e.data.event === 'step_start') {
+      const label = e.data.parallel ? `Step ${step} · ${e.data.branches} agents in parallel` : `Step ${step}`
+      rows.push({ step, label, status: 'running' })
+    } else if (e.data.event === 'step_done') {
+      const status = String(e.data.status ?? '')
+      const open = rows.findLast(r => r.step === step && r.status === 'running')
+      const outcome = ['success', 'condition', 'approved'].includes(status) ? 'done' : 'failed'
+      if (open) {
+        open.status = outcome
+      } else {
+        // A condition or an approval: it only reports once it is decided.
+        const what = status === 'condition' ? 'condition checked' : `approval ${status}`
+        rows.push({ step, label: `Step ${step} · ${what}`, status: outcome })
+      }
+    }
+  }
+  return rows
+})
+
 const hasText = computed(() => props.text.length > 0)
 const renderedHtml = computed(() => renderMarkdown(citationsToHtml(props.text)))
 
@@ -64,6 +90,8 @@ const statusLabel = computed(() => {
   if (lastResearch) return `${String(lastResearch.data.message ?? 'Researching')}…`
   const running = toolActivities.value.find(t => t.status === 'running')
   if (running) return `Using ${running.name}…`
+  const step = pipelineSteps.value.findLast(s => s.status === 'running')
+  if (step) return `Working on ${step.label.toLowerCase()}…`
   return 'Thinking…'
 })
 
@@ -112,6 +140,26 @@ function toolIconClass(t: ToolActivity): string {
             :class="toolIconClass(t)"
           />
           <span class="font-mono">{{ t.name }}</span>
+        </div>
+      </div>
+
+      <!-- A multi-step agent: its steps so far -->
+      <div
+        v-if="pipelineSteps.length > 0"
+        class="rounded-lg bg-elevated/60 border border-default px-3 py-2 space-y-1"
+        data-testid="chat-pipeline-steps"
+      >
+        <div
+          v-for="(s, i) in pipelineSteps"
+          :key="i"
+          class="flex items-center gap-1.5 text-xs"
+          :class="s.status === 'failed' ? 'text-error' : 'text-default'"
+        >
+          <UIcon
+            :name="s.status === 'running' ? 'i-lucide-loader-2' : s.status === 'failed' ? 'i-lucide-circle-x' : 'i-lucide-circle-check'"
+            :class="s.status === 'running' ? 'size-3 animate-spin text-muted' : s.status === 'failed' ? 'size-3 text-error' : 'size-3 text-success'"
+          />
+          <span>{{ s.label }}</span>
         </div>
       </div>
 

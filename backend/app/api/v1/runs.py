@@ -1060,7 +1060,53 @@ async def get_run(
         )
     resp = _run_response(run, agent_name)
     resp["data"]["is_tree_node"] = is_tree_node
+    if run.mode == "pipeline" and run.pipeline:
+        resp["data"].update(await _pipeline_detail(db, run))
     return resp
+
+
+# How much of a step run's result the parent run's page gets (the page shows
+# a few lines; the step run's own page has all of it).
+_STEP_RESULT_PREVIEW = 600
+
+
+async def _pipeline_detail(db: AsyncSession, run: Run) -> dict:
+    """Of a multi-step agent's run: its steps with agent names, where it is,
+    what its steps cost, and the runs they made (oldest first, without their
+    own step-by-step records — each has its own page)."""
+    steps = [dict(step) for step in run.pipeline.get("steps") or []]
+    refs = [ref for step in steps for ref in (step, *(step.get("branches") or [])) if ref.get("agent_id")]
+    children = (await db.execute(
+        select(
+            Run.id, Run.agent_id, Run.status, Run.result, Run.error_message, Run.duration_ms,
+            Run.credits_used, Run.total_cost, Run.pipeline_step, Run.created_at,
+        ).where(Run.parent_run_id == run.id, Run.pipeline_step.is_not(None))
+        .order_by(Run.created_at, Run.id).limit(300)
+    )).all()
+    agent_ids = {ref["agent_id"] for ref in refs} | {c.agent_id for c in children}
+    names = dict((await db.execute(
+        select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all()) if agent_ids else {}
+    for ref in refs:
+        ref["agent_name"] = names.get(ref["agent_id"], "Unknown agent")
+    return {
+        "pipeline_view": {
+            "steps": steps,
+            "current_step": run.pipeline.get("current_step", 0),
+            "total_steps": run.pipeline.get("total_steps", len(steps)),
+            "credits": run.pipeline.get("credits", 0),
+            "cost": run.pipeline.get("cost", 0.0),
+        },
+        "child_runs": [
+            {
+                "id": c.id, "agent_id": c.agent_id, "agent_name": names.get(c.agent_id), "status": c.status,
+                "result": (c.result or "")[:_STEP_RESULT_PREVIEW] or None,
+                "error_message": c.error_message, "duration_ms": c.duration_ms,
+                "credits_used": c.credits_used, "total_cost": float(c.total_cost or 0),
+                "step": c.pipeline_step, "created_at": c.created_at,
+            }
+            for c in children
+        ],
+    }
 
 
 @runs_router.patch("/{run_id}/rating", summary="Rate a run (thumbs up/down)", response_model=RunResponse)

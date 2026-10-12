@@ -190,6 +190,18 @@ export interface RunOut {
   output?: Record<string, unknown> | null
   guardrail_events?: GuardrailEvent[] | null
   workflow_run_id: string | null
+  /** A run made by a step of a multi-step agent's run: that step's number. */
+  pipeline_step?: number | null
+  /** Run detail of a multi-step agent's run: its steps, where it is, what its steps cost. */
+  pipeline_view?: {
+    steps: import('~/types/workflow').WorkflowStepDef[]
+    current_step: number
+    total_steps: number
+    credits: number
+    cost: number
+  } | null
+  /** …and the runs its steps made, oldest first. */
+  child_runs?: StepRun[] | null
   is_tree_node?: boolean
   created_at: string
   started_at?: string | null
@@ -242,7 +254,20 @@ export interface SandboxRemaining {
   resets_in: number
 }
 
-export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'artifact' | 'browser' | 'done'
+export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'pipeline_progress' | 'artifact' | 'browser' | 'done'
+
+/** A run made by one step of a multi-step agent's run (or of a workflow run). */
+export interface StepRun {
+  id: string
+  agent_name?: string | null
+  status: RunStatus
+  result?: string | null
+  error_message?: string | null
+  duration_ms?: number | null
+  credits_used?: number | null
+  /** The step it was made for. */
+  step: number | null
+}
 
 export interface RunEvent {
   event: RunEventType

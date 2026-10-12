@@ -457,6 +457,7 @@ async def _pause(
         await tasks._notify_approval_needed(
             db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
             approval_id=request_id, tool_name=APPROVAL_TOOL, notification_id=notification.id,
+            title=notification.title, body=message[:200],
         )
 
 

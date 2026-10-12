@@ -53,7 +53,9 @@ class Agent(Base):
     guardrails: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # A multi-step agent: its steps, run in order instead of the model loop
     # (workers/pipeline_runner.py). Each agent step names a single-step agent.
-    pipeline: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # (none_as_null: "no steps" must be SQL NULL — queries and the partial index
+    # test `pipeline IS NULL` — not a JSON null.)
+    pipeline: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     max_steps: Mapped[int] = mapped_column(Integer, default=10)
     max_budget: Mapped[float] = mapped_column(DECIMAL(10, 4), default=0.50)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

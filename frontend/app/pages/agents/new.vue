@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
+import type { WorkflowForm } from '~/validations/workflow'
 import type { AgentTemplateOut } from '~/types/agent-template'
 import { useCreateAgentMutation } from '~/queries/useAgents'
 
@@ -12,6 +13,28 @@ const route = useRoute()
 
 const selectedTemplate = ref<AgentTemplateOut | null>(null)
 const showForm = ref(route.query.scratch === '1')
+// An agent with steps: other agents run one after another instead of one prompt.
+const withSteps = ref(route.query.steps === '1')
+
+function onStartWithSteps() {
+  selectedTemplate.value = null
+  withSteps.value = true
+}
+
+async function onCreateWithSteps(data: WorkflowForm) {
+  try {
+    const res = await createAgent.mutateAsync({
+      name: data.name,
+      description: data.description || undefined,
+      pipeline: data.steps.map((s, idx) => ({ step_number: idx + 1, ...s }))
+    })
+    toast.add({ title: 'Agent created', color: 'success' })
+    await navigateTo(`/agents/${res.data.id}`)
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to create agent.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  }
+}
 
 function onSelectTemplate(template: AgentTemplateOut) {
   selectedTemplate.value = template
@@ -26,6 +49,7 @@ function onStartFromScratch() {
 function onBackToTemplates() {
   selectedTemplate.value = null
   showForm.value = false
+  withSteps.value = false
 }
 
 async function onCreate(data: AgentForm) {
@@ -52,8 +76,32 @@ async function onCreate(data: AgentForm) {
 
     <template #body>
       <div class="max-w-2xl">
+        <!-- An agent with steps -->
+        <template v-if="withSteps">
+          <UButton
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            class="mb-4"
+            @click="onBackToTemplates"
+          >
+            Back
+          </UButton>
+          <p class="text-sm text-muted mb-4">
+            This agent runs your other agents step by step: each step gives one of them a task, and can use the results of the steps before it.
+          </p>
+          <WorkflowForm
+            name-label="Agent name"
+            name-placeholder="Launch announcement"
+            submit-label="Create agent"
+            :loading="createAgent.isPending.value"
+            @submit="onCreateWithSteps"
+          />
+        </template>
+
         <!-- Template Gallery -->
-        <template v-if="!showForm">
+        <template v-else-if="!showForm">
           <AgentTemplateGallery @select="onSelectTemplate" />
 
           <div class="mt-6 pt-6 border-t border-default">
@@ -64,6 +112,16 @@ async function onCreate(data: AgentForm) {
               @click="onStartFromScratch"
             >
               Start from scratch
+            </UButton>
+            <UButton
+              icon="i-lucide-list-checks"
+              color="neutral"
+              variant="outline"
+              class="ml-2"
+              data-testid="new-agent-with-steps"
+              @click="onStartWithSteps"
+            >
+              Agent with steps
             </UButton>
           </div>
         </template>

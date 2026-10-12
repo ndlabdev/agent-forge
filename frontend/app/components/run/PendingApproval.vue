@@ -8,6 +8,8 @@ const emit = defineEmits<{ decided: [] }>()
 const toast = useToast()
 const { data, isLoading } = useRunPendingApprovalsQuery(() => props.runId)
 const approval = computed(() => data.value?.data?.[0] ?? null)
+// A step of a multi-step agent waiting for approval (not a tool call).
+const isStep = computed(() => approval.value?.tool_name === 'pipeline_approval')
 const decideMutation = useDecideApprovalMutation()
 
 const expiresAt = computed(() => {
@@ -26,7 +28,12 @@ async function decide(action: 'approve' | 'reject') {
   if (!approval.value) return
   try {
     await decideMutation.mutateAsync({ id: approval.value.id, action })
-    toast.add({ title: action === 'approve' ? 'Tool approved — resuming run' : 'Tool rejected — resuming run', color: 'success' })
+    toast.add({
+      title: isStep.value
+        ? (action === 'approve' ? 'Approved — the run continues' : 'Rejected')
+        : (action === 'approve' ? 'Tool approved — resuming run' : 'Tool rejected — resuming run'),
+      color: 'success'
+    })
     emit('decided')
   } catch (err: unknown) {
     const msg = getErrorMessage(err)
@@ -52,9 +59,17 @@ async function decide(action: 'approve' | 'reject') {
           Paused — waiting for your approval
         </p>
         <p class="text-xs text-muted">
-          The agent stopped before running a tool that needs approval. Nothing runs until you decide.
-          <template v-if="expiresAt">
-            If there's no decision by {{ expiresAt }}, the tool is skipped and the run continues.
+          <template v-if="isStep">
+            The run stopped at an approval step. Nothing runs until you decide.
+            <template v-if="expiresAt">
+              Without a decision by {{ expiresAt }}, the run stops.
+            </template>
+          </template>
+          <template v-else>
+            The agent stopped before running a tool that needs approval. Nothing runs until you decide.
+            <template v-if="expiresAt">
+              If there's no decision by {{ expiresAt }}, the tool is skipped and the run continues.
+            </template>
           </template>
         </p>
       </div>

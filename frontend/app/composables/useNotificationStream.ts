@@ -8,8 +8,9 @@ interface NotificationStreamEvent {
     body: string
     event: string
     run_id: string | null
-    /** Set when the run is a step of a workflow run. */
+    /** Set when the run is a step of a workflow run / of a multi-step agent's run. */
     workflow_run_id?: string | null
+    pipeline_step?: number | null
     agent_id: string | null
     is_read: boolean
     created_at: string | null
@@ -38,9 +39,10 @@ export function useNotificationStream() {
         queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all })
 
         const n = msg.data
-        // A workflow's steps each finish a run: its page shows them as they
-        // go — a pop-up per step would bury it. They stay in the bell.
-        if (n.workflow_run_id) return
+        // Each step finishes a run of its own: the page of the run they belong
+        // to shows them as they go — a pop-up per step would bury it. They
+        // stay in the bell.
+        if (n.workflow_run_id || n.pipeline_step != null) return
         toast.add({
           title: n.title,
           description: n.body,

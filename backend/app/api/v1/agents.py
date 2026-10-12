@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func, type_coerce
+from sqlalchemy import select, and_, or_, func, null, type_coerce
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
@@ -36,6 +36,74 @@ def _agent_response(agent: Agent) -> dict:
         "status": "success",
         "data": AgentOut.model_validate(agent).model_dump(),
     }
+
+
+def _multi_step_cant_be_public() -> HTTPException:
+    # Its steps name agents of its owner: someone else's copy would have nothing to run.
+    return HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail={"code": "MULTI_STEP_PUBLIC_UNSUPPORTED", "message": "An agent with steps can't be made public yet"},
+    )
+
+
+async def _agent_response_named(db: AsyncSession, agent: Agent) -> dict:
+    response = _agent_response(agent)
+    await _name_step_agents(db, [response["data"]])
+    return response
+
+
+async def _name_step_agents(db: AsyncSession, agents_data: list[dict]) -> list[dict]:
+    """Add agent_name to the agent steps (and parallel branches) of multi-step
+    agents — one query for the whole list."""
+    refs = [ref for data in agents_data for step in data.get("pipeline") or []
+            for ref in (step, *(step.get("branches") or [])) if ref.get("agent_id")]
+    if not refs:
+        return agents_data
+    names = dict((await db.execute(
+        select(Agent.id, Agent.name).where(Agent.id.in_({ref["agent_id"] for ref in refs}))
+    )).all())
+    for ref in refs:
+        ref["agent_name"] = names.get(ref["agent_id"], "Unknown agent")
+    return agents_data
+
+
+async def _validate_pipeline(
+    db: AsyncSession, steps: list[dict], *, owner_id: str, org_id: str | None, agent_id: str | None = None,
+) -> None:
+    """A step may name only a single-step agent that belongs with this one:
+    same owner, same organisation (or none), active. (The run checks again —
+    workers/pipeline_runner._steps_allowed — as steps can be reached without
+    passing here.) And an agent some other agent's step runs can't get steps."""
+    wanted = {ref["agent_id"] for step in steps for ref in (step, *(step.get("branches") or []))
+              if ref.get("agent_id")}
+    if wanted:
+        org_matches = Agent.org_id.is_(None) if org_id is None else Agent.org_id == org_id
+        found = (await db.execute(
+            select(func.count()).select_from(Agent).where(
+                Agent.id.in_(wanted), Agent.user_id == owner_id, org_matches,
+                Agent.is_active.is_(True), Agent.pipeline.is_(None),
+            )
+        )).scalar_one()
+        if found != len(wanted) or agent_id in wanted:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "INVALID_STEP_AGENT",
+                        "message": "Each step must use one of your own single-step agents"},
+            )
+    if agent_id:
+        used_by = (await db.execute(
+            select(Agent.name).where(
+                Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+                or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
+                    Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),
+            ).limit(1)
+        )).scalar_one_or_none()
+        if used_by:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "AGENT_IS_A_STEP",
+                        "message": f"This agent is a step of “{used_by}”, so it can't have steps of its own"},
+            )
 
 
 @router.get("", summary="List agents with cursor pagination", response_model=AgentListResponse)
@@ -120,7 +188,7 @@ async def list_agents(
 
     return {
         "status": "success",
-        "data": [AgentOut.model_validate(a).model_dump() for a in items],
+        "data": await _name_step_agents(db, [AgentOut.model_validate(a).model_dump() for a in items]),
         "meta": {"next_cursor": next_cursor, "total": total},
     }
 
@@ -146,9 +214,17 @@ async def create_agent(
         _, org = org_data
         org_id = org.id
 
+    pipeline = [step.model_dump(exclude_none=True) for step in body.pipeline] if body.pipeline else None
+    if pipeline:
+        if body.is_public:
+            raise _multi_step_cant_be_public()
+        await _validate_pipeline(db, pipeline, owner_id=current_user.id, org_id=org_id)
+
     agent = Agent(
         user_id=current_user.id,
         org_id=org_id,
+        # SQL NULL, not a JSON null: "has no steps" is tested with IS NULL.
+        pipeline=pipeline or null(),
         name=body.name,
         description=body.description,
         system_prompt=body.system_prompt,
@@ -173,7 +249,7 @@ async def create_agent(
         )
         await db.commit()
 
-    return _agent_response(agent)
+    return await _agent_response_named(db, agent)
 
 
 @router.get("/{agent_id}", summary="Get agent by ID", response_model=AgentResponse)
@@ -183,7 +259,7 @@ async def get_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
-    return _agent_response(agent)
+    return await _agent_response_named(db, agent)
 
 
 @router.put("/{agent_id}", summary="Update an agent", response_model=AgentResponse)
@@ -271,6 +347,19 @@ async def update_agent(
             )
 
     updates = body.model_dump(exclude_unset=True)
+    if agent.pipeline and updates.get("is_public"):
+        raise _multi_step_cant_be_public()
+    if "pipeline" in updates:
+        # An agent keeps the kind it was created as: steps can be replaced, not added or removed.
+        if not agent.pipeline or not body.pipeline:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "AGENT_KIND_FIXED",
+                        "message": "Steps can only be edited on an agent that was created with steps"},
+            )
+        updates["pipeline"] = [step.model_dump(exclude_none=True) for step in body.pipeline]
+        await _validate_pipeline(db, updates["pipeline"], owner_id=agent.user_id, org_id=agent.org_id,
+                                 agent_id=agent.id)
     if body.guardrails is not None:
         updates["guardrails"] = body.guardrails.model_dump()  # whole config, defaults filled in
     versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
@@ -309,7 +398,7 @@ async def update_agent(
         )
         await db.commit()
 
-    return _agent_response(agent)
+    return await _agent_response_named(db, agent)
 
 
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an agent (soft delete)")
@@ -361,6 +450,12 @@ async def export_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    if agent.pipeline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "MULTI_STEP_EXPORT_UNSUPPORTED",
+                    "message": "An agent with steps can't be exported yet: its steps refer to agents of this account"},
+        )
     export_data = AgentExport(
         name=agent.name,
         description=agent.description,
@@ -382,6 +477,11 @@ async def import_agent(
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    if body.pipeline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "MULTI_STEP_IMPORT_UNSUPPORTED", "message": "An agent with steps can't be imported yet"},
+        )
     # AgentExport inherits AgentCreate; delegate to create_agent directly.
     return await create_agent(body, current_user, db)
 

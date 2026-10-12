@@ -82,7 +82,7 @@ class Run(Base):
     # A run of a multi-step agent (mode "pipeline"): {"steps": the steps it
     # started with, "current_step", "total_steps", "credits", "cost"} — the
     # last two total the runs its steps made (this run itself costs nothing).
-    pipeline: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    pipeline: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # A run made by a step of such a run (its parent_run_id): the step's number.
     pipeline_step: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # "standard" (agent loop), "pipeline" (the agent's steps) or "research"

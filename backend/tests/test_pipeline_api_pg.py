@@ -1,0 +1,241 @@
+"""Agents with steps through the API, on real Postgres: creating and editing
+the steps, what a step may name, and what the agent and its run report.
+Skipped unless TEST_PG_URL is set (see test_kb_hybrid_pg)."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+PG_URL = os.environ.get("TEST_PG_URL")
+pytestmark = [
+    pytest.mark.skipif(not PG_URL, reason="TEST_PG_URL not set (needs Postgres)"),
+    pytest.mark.asyncio,
+]
+
+
+@pytest.fixture(scope="module")
+def migrated():
+    backend = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=backend,
+                   env={**os.environ, "DATABASE_URL": PG_URL}, check=True, capture_output=True)
+    yield
+
+
+def _step(number: int, agent_id: str, template: str = "{{input}}") -> dict:
+    return {"step_number": number, "step_type": "agent", "agent_id": agent_id, "task_template": template}
+
+
+class Api:
+    def __init__(self, client: AsyncClient, factory: async_sessionmaker, users: list[Any], current: dict) -> None:
+        self.client, self.factory, self.users, self.current = client, factory, users, current
+
+    def as_user(self, index: int) -> None:
+        self.current["user"] = self.users[index]
+
+    async def agent(self, name: str, **body: Any) -> dict:
+        r = await self.client.post("/api/v1/agents", json={"name": name, "system_prompt": "s", **body})
+        assert r.status_code == 201, r.text
+        return r.json()["data"]
+
+    async def multi(self, name: str, steps: list[dict]) -> Any:
+        return await self.client.post("/api/v1/agents", json={"name": name, "pipeline": steps})
+
+
+@pytest_asyncio.fixture()
+async def api(migrated):
+    from app import create_app
+    from app.api.deps import get_current_user, get_current_user_or_api_key
+    from app.core.database import get_db
+    from app.models.user import User
+
+    engine = create_async_engine(PG_URL)
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        users = [User(email=f"{uuid.uuid4().hex[:10]}@papi.test", name=f"u{i}", tier="pro", credits=100,
+                      is_active=True, is_verified=True) for i in range(2)]
+        db.add_all(users)
+        await db.commit()
+    current = {"user": users[0]}
+
+    async def _get_db():
+        async with factory() as db:
+            yield db
+
+    app = create_app()
+    app.dependency_overrides[get_db] = _get_db
+    app.dependency_overrides[get_current_user] = lambda: current["user"]
+    app.dependency_overrides[get_current_user_or_api_key] = lambda: current["user"]
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            yield Api(client, factory, users, current)
+    finally:
+        async with factory() as db:
+            await db.execute(delete(User).where(User.id.in_([u.id for u in users])))
+            await db.commit()
+        await engine.dispose()
+
+
+async def test_create_an_agent_with_steps(api):
+    writer = await api.agent("Writer")
+    reviewer = await api.agent("Reviewer")
+    r = await api.multi("Launch note", [
+        _step(1, writer["id"], "write {{input}}"),
+        {"step_number": 2, "step_type": "parallel",
+         "branches": [{"agent_id": reviewer["id"], "task_template": "tone"},
+                      {"agent_id": reviewer["id"], "task_template": "clarity"}]},
+        {"step_number": 3, "step_type": "approval", "approval": {"message_template": "ok?", "on_reject_step": 1}},
+        _step(4, writer["id"], "final {{step_2.result}}"),
+    ])
+    assert r.status_code == 201, r.text
+    agent = r.json()["data"]
+    assert [s["step_type"] for s in agent["pipeline"]] == ["agent", "parallel", "approval", "agent"]
+    # Steps come back with the names of their agents, here and in the list.
+    assert agent["pipeline"][0]["agent_name"] == "Writer"
+    assert [b["agent_name"] for b in agent["pipeline"][1]["branches"]] == ["Reviewer", "Reviewer"]
+    listed = (await api.client.get("/api/v1/agents")).json()["data"]
+    by_name = {a["name"]: a for a in listed}
+    assert by_name["Launch note"]["pipeline"][3]["agent_name"] == "Writer"
+    assert by_name["Writer"]["pipeline"] is None
+    assert (await api.client.get(f"/api/v1/agents/{agent['id']}")).json()["data"]["pipeline"][0]["agent_name"] == "Writer"
+
+
+async def test_an_agent_needs_a_prompt_or_steps(api):
+    r = await api.client.post("/api/v1/agents", json={"name": "Nothing"})
+    assert r.status_code == 422
+
+
+@pytest.mark.parametrize("case", ["someone else's", "deleted", "multi-step", "unknown"])
+async def test_a_step_may_only_name_your_own_single_step_agent(api, case):
+    mine = await api.agent("Mine")
+    if case == "someone else's":
+        api.as_user(1)
+        target = (await api.agent("Theirs"))["id"]
+        api.as_user(0)
+    elif case == "deleted":
+        target = (await api.agent("Gone"))["id"]
+        assert (await api.client.delete(f"/api/v1/agents/{target}")).status_code == 204
+    elif case == "multi-step":
+        target = (await api.multi("Inner", [_step(1, mine["id"])])).json()["data"]["id"]
+    else:
+        target = str(uuid.uuid4())
+    r = await api.multi("Outer", [_step(1, mine["id"]), _step(2, target)])
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_STEP_AGENT"
+    r = await api.multi("Outer", [{"step_number": 1, "step_type": "parallel", "branches": [
+        {"agent_id": mine["id"], "task_template": "a"}, {"agent_id": target, "task_template": "b"}]}])
+    assert r.status_code == 400
+
+
+async def test_steps_can_be_replaced_but_the_kind_of_agent_is_fixed(api):
+    writer = await api.agent("Writer")
+    reviewer = await api.agent("Reviewer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+
+    r = await api.client.put(f"/api/v1/agents/{multi['id']}",
+                             json={"pipeline": [_step(1, writer["id"]), _step(2, reviewer["id"], "{{step_1.result}}")]})
+    assert r.status_code == 200, r.text
+    assert [s["agent_name"] for s in r.json()["data"]["pipeline"]] == ["Writer", "Reviewer"]
+    # Other fields still update without touching the steps.
+    r = await api.client.put(f"/api/v1/agents/{multi['id']}", json={"name": "Flow 2"})
+    assert r.status_code == 200 and len(r.json()["data"]["pipeline"]) == 2
+
+    r = await api.client.put(f"/api/v1/agents/{writer['id']}", json={"pipeline": [_step(1, reviewer["id"])]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "AGENT_KIND_FIXED"
+    r = await api.client.put(f"/api/v1/agents/{multi['id']}", json={"pipeline": None})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "AGENT_KIND_FIXED"
+    # A step can't name the agent itself.
+    r = await api.client.put(f"/api/v1/agents/{multi['id']}", json={"pipeline": [_step(1, multi["id"])]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_STEP_AGENT"
+
+
+async def test_agent_with_steps_is_not_exported_or_imported(api):
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    r = await api.client.get(f"/api/v1/agents/{multi['id']}/export")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_EXPORT_UNSUPPORTED"
+    r = await api.client.post("/api/v1/agents/import", json={"name": "X", "pipeline": [_step(1, writer["id"])]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_IMPORT_UNSUPPORTED"
+    assert (await api.client.get(f"/api/v1/agents/{writer['id']}/export")).status_code == 200
+
+
+async def test_run_detail_shows_the_steps_and_the_runs_they_made(api):
+    from app.models.run import Run
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"], "write {{input}}"), _step(2, writer["id"])])).json()["data"]
+    steps = [{k: v for k, v in s.items() if k != "agent_name"} for s in multi["pipeline"]]
+    async with api.factory() as db:
+        run = Run(agent_id=multi["id"], user_id=api.users[0].id, task="x", status="running", mode="pipeline",
+                  pipeline={"steps": steps, "current_step": 2, "total_steps": 2, "credits": 1, "cost": 0.01})
+        db.add(run)
+        await db.flush()
+        db.add(Run(agent_id=writer["id"], user_id=api.users[0].id, task="write x", status="success", result="draft",
+                   credits_used=1, total_cost=0.01, parent_run_id=run.id, root_run_id=run.id, depth=1,
+                   pipeline_step=1, steps=[{"step": 1, "output": "a long model transcript"}]))
+        plain = Run(agent_id=writer["id"], user_id=api.users[0].id, task="hi", status="success", result="hello")
+        db.add(plain)
+        await db.commit()
+
+    detail = (await api.client.get(f"/api/v1/runs/{run.id}")).json()["data"]
+    view = detail["pipeline_view"]
+    assert (view["current_step"], view["total_steps"], view["credits"]) == (2, 2, 1)
+    assert [s["agent_name"] for s in view["steps"]] == ["Writer", "Writer"]
+    [child] = detail["child_runs"]
+    assert (child["step"], child["status"], child["result"], child["agent_name"]) == (1, "success", "draft", "Writer")
+    assert "steps" not in child  # the step run's own transcript stays on its page
+    # An ordinary run reports none of this — and neither does the list.
+    plain_detail = (await api.client.get(f"/api/v1/runs/{plain.id}")).json()["data"]
+    assert plain_detail["pipeline_view"] is None and plain_detail["child_runs"] is None
+    # Someone else can't read it.
+    api.as_user(1)
+    assert (await api.client.get(f"/api/v1/runs/{run.id}")).status_code == 404
+
+
+async def test_agent_with_steps_cannot_be_public_or_cloned(api, monkeypatch):
+    from sqlalchemy import update
+    from app.api.v1 import marketplace
+    from app.models.agent import Agent
+
+    async def no_limit(*_a: Any, **_kw: Any) -> None:
+        return None
+
+    monkeypatch.setattr(marketplace, "check_rate_limit", no_limit)  # needs Redis
+    writer = await api.agent("Writer")
+    r = await api.client.post("/api/v1/agents", json={"name": "Open", "is_public": True, "pipeline": [_step(1, writer["id"])]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_PUBLIC_UNSUPPORTED"
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    r = await api.client.put(f"/api/v1/agents/{multi['id']}", json={"is_public": True})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_PUBLIC_UNSUPPORTED"
+    # Even one that became public some other way is not copied without its steps' agents.
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == multi["id"]).values(is_public=True))
+        await db.commit()
+    api.as_user(1)
+    r = await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "MULTI_STEP_CLONE_UNSUPPORTED", r.text
+
+
+async def test_run_detail_gives_a_preview_of_long_step_results(api):
+    from app.models.run import Run
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
+    steps = [{k: v for k, v in s.items() if k != "agent_name"} for s in multi["pipeline"]]
+    async with api.factory() as db:
+        run = Run(agent_id=multi["id"], user_id=api.users[0].id, task="x", status="success", mode="pipeline",
+                  pipeline={"steps": steps, "current_step": 1, "total_steps": 1, "credits": 1, "cost": 0.01})
+        db.add(run)
+        await db.flush()
+        db.add(Run(agent_id=writer["id"], user_id=api.users[0].id, task="t", status="success", result="x" * 5000,
+                   parent_run_id=run.id, root_run_id=run.id, depth=1, pipeline_step=1))
+        await db.commit()
+    [child] = (await api.client.get(f"/api/v1/runs/{run.id}")).json()["data"]["child_runs"]
+    assert len(child["result"]) == 600

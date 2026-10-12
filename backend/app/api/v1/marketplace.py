@@ -162,6 +162,12 @@ async def clone_marketplace_agent(
             detail={"code": "AGENT_NOT_FOUND", "message": "Public agent not found"},
         )
 
+    if source.pipeline:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "MULTI_STEP_CLONE_UNSUPPORTED", "message": "An agent with steps can't be cloned yet"},
+        )
+
     # Truncate name to fit 200-char limit with " (Clone)" suffix
     clone_suffix = " (Clone)"
     max_name_len = 200 - len(clone_suffix)

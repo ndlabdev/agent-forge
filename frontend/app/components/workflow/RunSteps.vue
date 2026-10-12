@@ -1,38 +1,43 @@
 <script setup lang="ts">
-import type { WorkflowRunOut, WorkflowStepDef } from '~/types/workflow'
+import type { StepRun } from '~/types/run'
+import type { WorkflowStepDef } from '~/types/workflow'
 import { VALUE_LESS_OPERATORS } from '~/utils/constants'
 
-// A workflow run step by step: what each step is, where the run is, and the
-// agent runs each step made (a step that ran again in a loop lists them all).
-const props = defineProps<{ run: WorkflowRunOut }>()
+// A run step by step: what each step is, where the run is, and the agent
+// runs each step made (a step that ran again in a loop lists them all).
+// Used for a multi-step agent's run and for a workflow run.
+const props = defineProps<{
+  steps: WorkflowStepDef[]
+  status: string
+  currentStep: number
+  childRuns: StepRun[]
+}>()
 
-type ChildRun = NonNullable<WorkflowRunOut['child_runs']>[number]
 type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped' | 'pending'
 
-const steps = computed<WorkflowStepDef[]>(() => props.run.step_defs ?? [])
-const finished = computed(() => ['success', 'error', 'timeout'].includes(props.run.status))
+const finished = computed(() => ['success', 'error', 'timeout'].includes(props.status))
 
-function runsOf(step: WorkflowStepDef): ChildRun[] {
-  return (props.run.child_runs ?? []).filter(r => r.workflow_step === step.step_number)
+function runsOf(step: WorkflowStepDef): StepRun[] {
+  return props.childRuns.filter(r => r.step === step.step_number)
 }
 
 function stateOf(step: WorkflowStepDef): StepState {
   const n = step.step_number
   const runs = runsOf(step)
   const makesRuns = step.step_type === 'agent' || step.step_type === 'parallel'
-  if (n === props.run.current_step && !finished.value) {
-    if (props.run.status === 'waiting_approval') return 'waiting'
+  if (n === props.currentStep && !finished.value) {
+    if (props.status === 'waiting_approval') return 'waiting'
     return 'running'
   }
   if (makesRuns) {
-    if (!runs.length) return n < props.run.current_step || finished.value ? 'skipped' : 'pending'
+    if (!runs.length) return n < props.currentStep || finished.value ? 'skipped' : 'pending'
     if (runs.some(r => r.status === 'pending' || r.status === 'running')) return 'running'
     // Its latest runs decide: an earlier failed attempt may have been retried.
     const latest = runs.slice(-(step.branches?.length ?? 1))
     return latest.every(r => r.status === 'success') ? 'done' : 'failed'
   }
-  if (n < props.run.current_step) return 'done'
-  if (n === props.run.current_step) return props.run.status === 'success' ? 'done' : 'failed'
+  if (n < props.currentStep) return 'done'
+  if (n === props.currentStep) return props.status === 'success' ? 'done' : 'failed'
   return finished.value ? 'skipped' : 'pending'
 }
 
@@ -82,7 +87,7 @@ function detailOf(step: WorkflowStepDef): string {
 <template>
   <div
     class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden"
-    data-testid="workflow-run-steps"
+    data-testid="run-steps"
   >
     <div class="flex items-center gap-2 px-5 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">
       <UIcon

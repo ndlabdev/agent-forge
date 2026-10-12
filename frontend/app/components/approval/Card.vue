@@ -14,10 +14,14 @@ const why = computed(() => {
   return typeof w === 'string' ? w : null
 })
 
-// An approval step of a workflow run: what to approve is a message.
+// An approval step (of a multi-step agent's run, or a workflow run): what to
+// approve is a message, not a tool call.
 const workflowMessage = computed(() => {
-  if (!props.approval.workflow_run_id) return null
   const input = props.approval.tool_input as Record<string, unknown> | null
+  if (props.approval.tool_name === 'pipeline_approval') {
+    return { name: String(input?.agent_name ?? 'Approval'), message: String(input?.message ?? '') }
+  }
+  if (!props.approval.workflow_run_id) return null
   return { name: String(input?.workflow_name ?? 'Workflow'), message: String(input?.message ?? '') }
 })
 

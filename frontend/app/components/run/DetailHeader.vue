@@ -26,11 +26,14 @@ const metaItems = computed(() => {
   if (props.run.total_tokens) {
     items.push({ icon: 'i-lucide-hash', label: `${props.run.total_tokens.toLocaleString()} tokens` })
   }
-  if (props.run.total_cost) {
-    items.push({ icon: 'i-lucide-dollar-sign', label: formatCost(props.run.total_cost) })
+  // A multi-step agent's run costs what its steps' runs cost.
+  const cost = props.run.pipeline_view?.cost ?? props.run.total_cost
+  const credits = props.run.pipeline_view?.credits ?? props.run.credits_used
+  if (cost) {
+    items.push({ icon: 'i-lucide-dollar-sign', label: formatCost(cost) })
   }
-  if (props.run.credits_used != null) {
-    items.push({ icon: 'i-lucide-coins', label: formatCredits(props.run.credits_used) })
+  if (credits != null) {
+    items.push({ icon: 'i-lucide-coins', label: formatCredits(credits) })
   }
   const usage = props.run.retrieval_usage
   // Only when retrieval actually ran (embedding / rerank calls), not "~$0.0000" on every run.

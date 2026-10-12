@@ -2,7 +2,7 @@
 
 > Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
 > Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
-> Trạng thái: **ĐANG LÀM** — P0, P1 xong (2026-10-12). Tiếp theo: P2 (API và giao diện).
+> Trạng thái: **ĐANG LÀM** — P0, P1, P2 xong (2026-10-12). Tiếp theo: P3 (các lối vào còn lại).
 > Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
 
 ## 1. Quyết định
@@ -96,7 +96,7 @@ Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, 
 |---|---|---|---|
 | P0 ✅ | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `_finish_run`, có test | xong | Toàn bộ test hiện có vẫn xanh |
 | P1 ✅ | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper; bộ test mới | xong | 28 ca test xanh; kill worker thật và duyệt trong chat chạy đúng trên stack dev |
-| P2 | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps trên trang agent; trang run cho run pipeline; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | 5–6 ngày | E2E trong trình duyệt: tạo agent nhiều bước, chat, duyệt trong chat |
+| P2 ✅ | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps; trang run; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | xong | E2E trong trình duyệt trên tài khoản chính đạt |
 | P3 | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn evals, A/B, Optimize, Playground, Knowledge, Memory, Examples, clone, export cho agent nhiều bước | 3–4 ngày | Mỗi lối vào một test; mỗi tính năng bị chặn một test |
 | P4 | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | 2–3 ngày | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
 | P5 (tùy chọn) | **Đơn giản hóa trang agent và thanh bên** (quyết định 5) | 3–5 ngày | — |
@@ -143,6 +143,42 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 - Chưa có API tạo/sửa các bước; chưa kiểm tra "bước chỉ trỏ tới agent một bước, cùng phạm vi" lúc lưu — mới có chặn lúc chạy (P2).
 - Run pipeline vẫn tính vào giới hạn đồng thời; run con của nó vẫn tính vào `MAX_CHILD_RUNS` khi được agent khác gọi (P3).
 - Code workflow cũ vẫn còn và vẫn chạy song song (P4).
+
+### Kết quả P2 (2026-10-12)
+
+**Backend**
+
+- `schemas/pipeline.py`: định nghĩa bước chuyển về đây (workflow tạm thời import lại).
+- `POST /agents` nhận `pipeline` (khi đó không cần `system_prompt`); `PUT /agents/{id}` thay được các bước. Loại agent cố định từ lúc tạo: không thêm bước cho agent thường, không xóa hết bước của agent nhiều bước.
+- Kiểm tra khi lưu: mỗi bước chỉ trỏ tới agent một bước, đang hoạt động, cùng chủ và cùng tổ chức; không trỏ tới chính nó; agent đang là bước của agent khác thì không được có bước.
+- Agent và danh sách agent trả các bước kèm tên agent (một truy vấn cho cả danh sách). Trang run trả `pipeline_view` (các bước, bước hiện tại, tổng credit và chi phí) và `child_runs` (bản rút gọn, kết quả cắt 600 ký tự).
+- Chặn: export, import, đặt public và clone agent nhiều bước (các bước trỏ tới agent của chủ nó).
+
+**Frontend**
+
+- New agent → "Agent with steps": đặt tên, thêm bước, tạo.
+- Trang agent nhiều bước: tab **Steps** (editor bước); ẩn Playground, Configuration, Knowledge, Examples, Memory, Versions, A/B Tests, Evals, Optimize.
+- Ô chọn agent trong editor không liệt kê agent nhiều bước.
+- Thẻ agent có nhãn "N steps".
+- Chat: danh sách bước đang chạy/xong trong câu trả lời; thẻ duyệt hiện câu hỏi (không còn JSON); kết quả cuối và chi phí của các bước.
+- Trang run: khối Steps với trạng thái và run con của từng bước; tổng credit và chi phí lấy từ các bước.
+- Run con của một bước không còn bật pop-up; thông báo duyệt ghi tên agent và câu hỏi.
+
+**Rà soát trước khi commit — đã sửa**
+
+- "Không có bước" phải là SQL `NULL`: các test dùng SQLite thay kiểu cột JSONB trên toàn tiến trình, làm cấu hình `none_as_null` mất tác dụng và `pipeline IS NULL` sai. API giờ ghi `null()` tường minh.
+- Clone một agent nhiều bước đang public sẽ ra một bản sao hỏng (không có bước) → chặn public và clone.
+- Trang run trả nguyên kết quả của tới 300 run con → chỉ trả bản xem trước.
+
+**Kiểm chứng**
+
+- `tests/test_pipeline_api_pg.py`: 11 ca. Toàn bộ: 927 test xanh có Postgres, 818 không có. ESLint các file đã sửa: 0 lỗi; `nuxt typecheck`: 0 lỗi.
+- E2E trong trình duyệt trên tài khoản chính (agent **LangStack · Release note (steps)**, tạo bằng giao diện): tạo agent có bước; trang agent chỉ còn 11 tab áp dụng; sửa bước ở tab Steps; ô chọn agent không có agent nhiều bước; thẻ ở danh sách có "3 steps"; chat hiện bước → thẻ duyệt có câu hỏi → Reject quay lại bước 1 → Approve → câu trả lời; trang run có khối Steps và "3 credits". Không lỗi console.
+
+**Chưa làm**
+
+- Tên bước trong chat mới là "Step N", chưa có tên agent.
+- Mục Workflows trên thanh bên vẫn còn (P4).
 
 ### Thứ tự trong P1
 

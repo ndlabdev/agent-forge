@@ -4,10 +4,18 @@ import { useUserTier } from '~/composables/useUserTier'
 import { workflowSchema, type WorkflowForm, type WorkflowStepForm } from '~/validations/workflow'
 import { CONDITION_OPERATORS, VALUE_LESS_OPERATORS } from '~/utils/constants'
 
-const props = defineProps<{
-  initial?: Partial<WorkflowOut>
+const props = withDefaults(defineProps<{
+  initial?: Partial<Pick<WorkflowOut, 'name' | 'description' | 'steps'>>
   loading?: boolean
-}>()
+  /** What is being edited: a workflow, or an agent with steps. */
+  nameLabel?: string
+  namePlaceholder?: string
+  submitLabel?: string
+}>(), {
+  nameLabel: 'Workflow Name',
+  namePlaceholder: 'Research & Summarize Pipeline',
+  submitLabel: 'Save Workflow'
+})
 
 const emit = defineEmits<{
   submit: [data: WorkflowForm]
@@ -182,13 +190,13 @@ const rejectStepOptions = computed(() => [
     @submit="emit('submit', { ...form })"
   >
     <UFormField
-      label="Workflow Name"
+      :label="nameLabel"
       name="name"
       required
     >
       <UInput
         v-model="form.name"
-        placeholder="Research & Summarize Pipeline"
+        :placeholder="namePlaceholder"
         class="w-full"
       />
     </UFormField>
@@ -422,6 +430,7 @@ const rejectStepOptions = computed(() => [
                   v-model="step.agent_id"
                   :default-label="agentNameMap[step.agent_id ?? '']"
                   placeholder="Select an agent"
+                  single-step-only
                   class="w-full"
                   @select="onAgentSelect"
                 />
@@ -639,6 +648,7 @@ const rejectStepOptions = computed(() => [
                     v-model="branch.agent_id"
                     :default-label="agentNameMap[branch.agent_id ?? '']"
                     placeholder="Select an agent"
+                    single-step-only
                     class="w-full"
                     @select="onAgentSelect"
                   />
@@ -710,7 +720,7 @@ const rejectStepOptions = computed(() => [
         type="submit"
         :loading="loading"
       >
-        Save Workflow
+        {{ submitLabel }}
       </UButton>
     </div>
   </UForm>

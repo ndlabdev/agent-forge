@@ -1205,8 +1205,10 @@ async def _send_run_notification(
                         "body": notif.body,
                         "event": notif.event,
                         "run_id": notif.run_id,
-                        # A step of a workflow run: listed in the bell, not popped up.
+                        # A step of a multi-step agent's run (or of a workflow run):
+                        # listed in the bell, not popped up.
                         "workflow_run_id": run.workflow_run_id,
+                        "pipeline_step": run.pipeline_step,
                         "agent_id": notif.agent_id,
                         "is_read": False,
                         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1330,6 +1332,8 @@ async def _notify_approval_needed(
     approval_id: str,
     tool_name: str,
     notification_id: str | None,
+    title: str | None = None,
+    body: str | None = None,
 ) -> None:
     """Real-time bell update + Web Push for a new approval request.
 
@@ -1338,8 +1342,9 @@ async def _notify_approval_needed(
     per-agent push settings (those cover run-finished events): an approval
     blocks the run until this user acts. Best-effort — never raises.
     """
-    title = f"Approval needed: {tool_name}"
-    body = f"Agent '{agent_name}' wants to call '{tool_name}'. Review and approve or reject."
+    # (title / body given: the request isn't a tool call — an approval step.)
+    title = title or f"Approval needed: {tool_name}"
+    body = body or f"Agent '{agent_name}' wants to call '{tool_name}'. Review and approve or reject."
     try:
         if notification_id:
             conn = await _get_redis()

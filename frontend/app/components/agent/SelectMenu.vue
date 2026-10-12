@@ -8,6 +8,8 @@ const props = defineProps<{
   class?: string
   /** Pass known label to avoid flash of raw ID while query loads */
   defaultLabel?: string
+  /** Leave out agents that have steps of their own (a step can't run one). */
+  singleStepOnly?: boolean
 }>()
 
 const modelValue = defineModel<string>({ default: '' })
@@ -35,7 +37,8 @@ const { data: selectedAgentData } = useAgentQuery(
 )
 
 const items = computed(() => {
-  const agents = agentsData.value?.pages.flatMap(p => p.data) ?? []
+  const agents = (agentsData.value?.pages.flatMap(p => p.data) ?? [])
+    .filter(a => !props.singleStepOnly || !a.pipeline?.length)
   const agentItems = agents.map(a => ({ label: a.name, value: a.id }))
 
   // Ensure the selected agent is always in the list

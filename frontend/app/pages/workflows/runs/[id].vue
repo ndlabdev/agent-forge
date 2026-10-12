@@ -168,7 +168,10 @@ const metaItems = computed(() => {
         <!-- Step by step, live -->
         <WorkflowRunSteps
           v-if="hasStepView"
-          :run="run"
+          :steps="run.step_defs ?? []"
+          :status="run.status"
+          :current-step="run.current_step"
+          :child-runs="(run.child_runs ?? []).map(r => ({ ...r, step: r.workflow_step ?? null }))"
         />
 
         <!-- Live activity (also tells the page when the run ends) -->

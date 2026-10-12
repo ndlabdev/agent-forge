@@ -3,17 +3,33 @@ from typing import Literal
 
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.approval import ApprovalConfigUpdate
 from app.schemas.collaboration import CollaborationConfigUpdate
 from app.schemas.guardrails import GuardrailsConfig
+from app.schemas.pipeline import MAX_STEPS, PipelineStepDef, validate_steps
+
+# What a multi-step agent stores as its prompt: its steps' agents have the real ones.
+PIPELINE_PROMPT = "(This agent runs its steps.)"
 
 
 class AgentCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
-    system_prompt: str = Field(min_length=1, max_length=50000)
+    # Required unless the agent has steps.
+    system_prompt: str = Field(default="", max_length=50000)
+    # A multi-step agent: its steps, each naming one of the owner's single-step agents.
+    pipeline: list[PipelineStepDef] | None = Field(default=None, min_length=1, max_length=MAX_STEPS)
+
+    @model_validator(mode="after")
+    def prompt_or_steps(self):
+        if self.pipeline:
+            validate_steps(self.pipeline)
+            self.system_prompt = self.system_prompt or PIPELINE_PROMPT
+        elif not self.system_prompt.strip():
+            raise ValueError("system_prompt is required")
+        return self
 
     @field_validator("name")
     @classmethod
@@ -56,6 +72,15 @@ def _check_output_schema(v: dict | None) -> dict | None:
 
 
 class AgentUpdate(BaseModel):
+    # Replaces the agent's steps. (An agent keeps the kind it was created as.)
+    pipeline: list[PipelineStepDef] | None = Field(default=None, min_length=1, max_length=MAX_STEPS)
+
+    @model_validator(mode="after")
+    def steps_refer_to_steps(self):
+        if self.pipeline:
+            validate_steps(self.pipeline)
+        return self
+
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     system_prompt: str | None = Field(default=None, min_length=1, max_length=50000)
@@ -101,6 +126,8 @@ class AgentOut(BaseModel):
     prompt_template_values: dict[str, str] | None = None
     output_schema: dict[str, Any] | None = None
     guardrails: GuardrailsConfig | None = None
+    # A multi-step agent's steps, each agent step with its agent's name.
+    pipeline: list[dict[str, Any]] | None = None
     created_at: datetime
     updated_at: datetime
 

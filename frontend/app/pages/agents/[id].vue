@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
+import type { WorkflowForm } from '~/validations/workflow'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -53,6 +54,7 @@ const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 const allNavItems = [
   { label: 'Run', value: 'run', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
   { label: 'Chat', value: 'chat', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
+  { label: 'Steps', value: 'steps', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
   { label: 'Playground', value: 'playground', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
   { label: 'Configuration', value: 'config', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Schedules', value: 'schedules', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
@@ -72,10 +74,31 @@ const allNavItems = [
   { label: 'Batch', value: 'batch', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' }
 ] as const
 
+// An agent with steps has no prompt, model, tools or memory of its own — its
+// steps' agents do — so the tabs about those don't apply to it.
+const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
+const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'versions', 'ab-tests', 'evals', 'optimize'])
+
 const navItems = computed(() => allNavItems.filter((item) => {
+  if (item.value === 'steps') return isMultiStep.value
+  if (isMultiStep.value && SINGLE_STEP_ONLY.has(item.value)) return false
   if (!('minTier' in item)) return true
   return (TIER_ORDER[userTier.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
 }))
+
+async function onSaveSteps(data: WorkflowForm) {
+  try {
+    await updateAgent.mutateAsync({
+      name: data.name,
+      description: data.description || null,
+      pipeline: data.steps.map((s, idx) => ({ step_number: idx + 1, ...s }))
+    })
+    toast.add({ title: 'Steps saved', color: 'success' })
+  } catch (err: unknown) {
+    const msg = getErrorMessage(err, 'Failed to save the steps.')
+    toast.add({ title: 'Error', description: msg, color: 'error' })
+  }
+}
 
 const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
 
@@ -244,6 +267,16 @@ const agentStats = computed(() =>
                     :agent-id="agentId"
                   />
                 </KeepAlive>
+
+                <WorkflowForm
+                  v-if="activeTab === 'steps' && agent.pipeline"
+                  :key="agent.updated_at"
+                  :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline }"
+                  name-label="Agent name"
+                  submit-label="Save steps"
+                  :loading="updateAgent.isPending.value"
+                  @submit="onSaveSteps"
+                />
 
                 <KeepAlive>
                   <AgentPlaygroundTab

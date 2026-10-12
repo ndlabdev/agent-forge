@@ -188,7 +188,7 @@ const exportItems = computed(() => [
             :agent-id="run.agent_id"
           />
           <UTooltip
-            v-if="run.status === 'success'"
+            v-if="run.status === 'success' && !run.pipeline_view"
             text="The agent follows this run's approach on similar tasks"
           >
             <UButton
@@ -217,6 +217,15 @@ const exportItems = computed(() => [
           :run-id="runId"
           @done="onStreamDone"
           @paused="onStreamPaused"
+        />
+
+        <!-- A multi-step agent's run: its steps, live, with the runs they made -->
+        <WorkflowRunSteps
+          v-if="run.pipeline_view"
+          :steps="run.pipeline_view.steps"
+          :status="run.status"
+          :current-step="run.pipeline_view.current_step"
+          :child-runs="(run.child_runs ?? [])"
         />
 
         <RunStepsCard

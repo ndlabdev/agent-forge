@@ -8,6 +8,8 @@ export type JsonSchema = Record<string, unknown>
 export interface AgentOut {
   id: string
   org_id: string | null
+  /** A multi-step agent: its steps (each agent step with its agent's name). */
+  pipeline?: import('~/types/workflow').WorkflowStepDef[] | null
   name: string
   description: string | null
   system_prompt: string
@@ -39,6 +41,8 @@ export interface AgentFilters {
 }
 
 export interface AgentUpdate {
+  /** Replaces the steps of a multi-step agent. */
+  pipeline?: Omit<import('~/types/workflow').WorkflowStepDef, 'agent_name'>[]
   name?: string
   description?: string | null
   system_prompt?: string
@@ -54,6 +58,13 @@ export interface AgentUpdate {
   prompt_template_values?: Record<string, string> | null
   output_schema?: JsonSchema | null
   guardrails?: GuardrailsConfig | null
+}
+
+/** Creating a multi-step agent: a name and its steps (it has no prompt of its own). */
+export interface MultiStepAgentCreate {
+  name: string
+  description?: string
+  pipeline: Omit<import('~/types/workflow').WorkflowStepDef, 'agent_name'>[]
 }
 
 export interface AgentCreate {

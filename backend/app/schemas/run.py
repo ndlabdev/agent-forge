@@ -129,6 +129,12 @@ class RunOut(BaseModel):
     feedback: dict[str, Any] | None = None
     schedule_id: str | None = None
     workflow_run_id: str | None = None
+    # A run made by a step of a multi-step agent's run: that step's number.
+    pipeline_step: int | None = None
+    # Run detail of a multi-step agent's run only: its steps (with agent
+    # names), where it is, the total its steps cost — and the runs they made.
+    pipeline_view: dict[str, Any] | None = None
+    child_runs: list[dict[str, Any]] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
