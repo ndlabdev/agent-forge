@@ -1,6 +1,6 @@
 # Batch Run — Plan tổ chức lại
 
-> Created: 2026-10-12 · Trạng thái: **ĐANG LÀM** — B1, B2, B3 xong (2026-10-12). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
+> Created: 2026-10-12 · Trạng thái: **XONG** — B1–B5 (2026-10-12). Tài liệu tính năng: [`features/batch-runs.md`](features/batch-runs.md). Quyết định ở mục 7 đã chốt theo đề xuất (concurrency 3 / 5 / 10; từ chối agent cần duyệt; `papaparse`; giữ webhook từng run; làm cả B1–B5).
 > Phạm vi: tab Batch của agent — backend (API, worker, hàng đợi, Redis, DB) và frontend.
 > Nguồn: đọc `api/v1/batch_runs.py`, `models/batch_run.py`, `schemas/batch_run.py`, `_process_batch` trong `workers/tasks.py`, `workers/celery_app.py`, `workers/loop.py`, và các component `agent/batch/*`.
 
@@ -240,6 +240,34 @@ Test (3 ca mới, tổng 19): ước tính agent nhiều bước (2 + 5 + 2 = 9 
 - Ước tính nhận `{count}` (không cần gửi cả bảng để hỏi giá).
 
 Test: `tests/test_batch_table.py` (22 ca thuần: ghép, tên cột tiếng Việt, 13 trường hợp bị từ chối kèm lý do, 6 payload công thức, dấu phẩy / nháy / xuống dòng trong ô) và 4 ca API mới trong `test_batch_pg.py` (tạo từ bảng, phân trang và lọc, xuất CSV / JSON với công thức ở cả dữ liệu vào lẫn kết quả của model lẫn trường có cấu trúc, xóa) — mỗi endpoint mới đều có kiểm tra người dùng thứ hai nhận 404. Tổng 938 test backend xanh.
+
+### Kết quả B4 (2026-10-12)
+
+Giao diện tab Batch viết lại: form hai chế độ (`agent/batch/InputForm.vue`), bảng kết quả có hành động (`ResultsTable.vue`), `papaparse 5.5.3` đọc CSV trong trình duyệt. `GET /batch-runs/{id}` không còn trả mọi task kèm kết quả đầy đủ.
+
+Chạy trên trình duyệt, tài khoản chính, model thật:
+
+| Thử | Kết quả |
+|---|---|
+| Tải CSV 4 dòng × 3 cột (tên tiếng Việt, ô có dấu phẩy, ô có nháy kép, ô `=1+1`) | Đọc đúng 4 dòng, 3 cột; bấm thẻ cột chèn `{{cột}}` vào mẫu; xem trước 3 task đầu; ước tính "≈ 4 credits (4 × 1)". |
+| Mẫu dùng cột không tồn tại | Báo "{{colour}} is not a column of the file", nút Start bị khóa. |
+| Chạy | 4 task, 4 thành công; trang hiện trạng thái, bộ đếm, danh sách task. |
+| Export CSV | File `batch-<id>.csv`, có BOM, đủ cột gốc + `status`, `result`, `error`; ô `=1+1` thành `'=1+1`; ô có dấu phẩy còn nguyên. |
+| Retry failed | Một task được đánh dấu lỗi **bằng tay trong DB** để có cái mà chạy lại → nút "Retry failed (1)" → xác nhận → chạy lại bằng run mới (5 run cho 4 task), bộ đếm về 4 / 0. |
+| Resume | Batch 6 task bị chuyển `stopped` **bằng tay trong DB** sau task đầu → trang hiện lý do → Resume → chạy nốt 5 task, 6 / 0. |
+| Delete | Xóa batch và các dòng; 5 run ở lại lịch sử. |
+| Agent có tool hành động ra ngoài | Hộp xác nhận hiện trước khi chạy; không batch nào được tạo khi chưa xác nhận. |
+| Agent cần duyệt; concurrency 6 trên gói Pro | Server từ chối 400 với thông báo rõ. |
+
+Ba lỗi tìm thấy khi chạy trên trình duyệt và đã sửa: bộ lọc dùng giá trị rỗng làm component chọn báo lỗi; dòng task không thành link (component không được nhận); sau khi xóa, trang còn gọi lại batch đã xóa (404).
+
+Hai đường "dừng vì hết credit" và "task lỗi thật" chưa xảy ra tự nhiên trên stack dev (tài khoản còn hơn 2.000 credit, model không lỗi) — chúng được kích bằng cách sửa trạng thái trong DB như ghi ở trên, và được kiểm bằng test tự động ở B1 / B2.
+
+### Kết quả B5 (2026-10-12)
+
+- Metrics: `batch_items_total{status}`, `batches_ended_total{outcome}`, `batch_sweep_repairs_total`.
+- Tài liệu: `docs/features/batch-runs.md`; `docs/api/reference.md`; trang Developers liệt kê đủ 9 endpoint với đúng hành vi mới (trước đó trang này ghi scope API key `runs:create` cho batch trong khi các endpoint chỉ nhận JWT — đã sửa thành "JWT only").
+- **Chưa làm:** dòng nhắc "agent này có webhook, sẽ được gọi N lần" trong form (quyết định 4 có nêu) — cần thêm một truy vấn webhook của agent vào tab; để lại.
 
 ### Kiểm thử cho từng tầng
 

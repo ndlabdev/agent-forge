@@ -29,6 +29,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.metrics import batch_items_total, batch_sweep_repairs_total, batches_ended_total
 from app.models.agent import Agent
 from app.models.batch_run import BatchItemStatus, BatchRun, BatchRunItem, BatchRunStatus
 from app.models.notification import Notification
@@ -202,6 +203,7 @@ async def advance(batch_id: str) -> int:
 async def _complete(db: AsyncSession, batch: BatchRun) -> tuple[str, str]:
     batch.status = BatchRunStatus.COMPLETED
     batch.completed_at = datetime.now(timezone.utc)
+    batches_ended_total.labels("completed").inc()
     agent_name = (await db.execute(select(Agent.name).where(Agent.id == batch.agent_id))).scalar_one_or_none()
     note = Notification(
         user_id=batch.user_id, agent_id=batch.agent_id, event="batch_complete",
@@ -218,6 +220,7 @@ async def _stop(db: AsyncSession, batch: BatchRun, reason: str) -> None:
     pending, for a resume."""
     batch.status = BatchRunStatus.STOPPED
     batch.stop_reason = reason
+    batches_ended_total.labels("stopped").inc()
     agent_name = (await db.execute(select(Agent.name).where(Agent.id == batch.agent_id))).scalar_one_or_none()
     db.add(Notification(
         user_id=batch.user_id, agent_id=batch.agent_id, event="batch_stopped",
@@ -279,6 +282,7 @@ async def on_run_ended(run_id: str) -> None:
         if recorded is None:
             await db.rollback()
             return
+        batch_items_total.labels(item_status).inc()
         counter = BatchRun.completed_count if succeeded else BatchRun.failed_count
         await db.execute(update(BatchRun).where(BatchRun.id == batch_id).values({counter.key: counter + 1}))
 
@@ -343,5 +347,6 @@ async def sweep() -> int:
             logger.warning("batch_sweep_advance_failed batch=%s", batch_id, exc_info=True)
     recorded = len(ended) + len(lost)
     if recorded:
+        batch_sweep_repairs_total.inc(recorded)
         logger.warning("batch_sweep_recorded items=%d", recorded)
     return recorded

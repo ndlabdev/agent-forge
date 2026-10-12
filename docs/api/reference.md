@@ -450,12 +450,16 @@ Learned Examples — successful runs the agent follows on similar tasks.
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| POST | `/agents/{agent_id}/batch-runs/estimate` | user | Estimate credits for a batch |
-| POST | `/agents/{agent_id}/batch-runs` | user | Create + dispatch a batch (Celery) |
+| POST | `/agents/{agent_id}/batch-runs/estimate` | user | Credits a batch of `count` tasks would cost (an agent with steps: what its steps cost) |
+| POST | `/agents/{agent_id}/batch-runs` | user | Start a batch: `tasks`, or `template` + `columns` + `rows`. Plan ceiling on `concurrency`, two open batches per account, refused for agents that need approval |
 | GET  | `/batch-runs` | user | List batches (optional `agent_id` filter) |
-| GET  | `/batch-runs/{batch_id}` | user | Detail incl. per-item results |
-| POST | `/batch-runs/{batch_id}/cancel` | user | Cancel remaining items |
-| GET  | `/batch-runs/{batch_id}/export` | user | Export full results as JSON |
+| GET  | `/batch-runs/{batch_id}` | user | The batch and its counters |
+| GET  | `/batch-runs/{batch_id}/items` | user | Its tasks, a page at a time (`after`, `limit`, `status`); results are previews |
+| POST | `/batch-runs/{batch_id}/cancel` | user | Cancel tasks not yet started |
+| POST | `/batch-runs/{batch_id}/resume` | user | Continue a stopped batch |
+| POST | `/batch-runs/{batch_id}/retry` | user | Run failed / timed-out tasks again as new runs |
+| GET  | `/batch-runs/{batch_id}/export` | user | Download results, `format=csv\|json` (streamed) |
+| DELETE | `/batch-runs/{batch_id}` | user | Delete a batch that is no longer running |
 
 ### widgets (`/api/v1/agents` + `/api/v1/widget`)
 

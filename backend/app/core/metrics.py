@@ -9,6 +9,8 @@ Exposes:
 - LLM prompt tokens counter (total / cache read / cache write)
 - RAG: retrieval latency / outcome, reranker fallbacks, embedding failures,
   cited answers
+- Batches: tasks recorded by outcome, batches ended by outcome, tasks the
+  sweep had to record
 """
 
 from __future__ import annotations
@@ -202,3 +204,25 @@ async def metrics_endpoint(request: Request) -> Response:
     else:
         content = generate_latest()
     return Response(content=content, media_type=CONTENT_TYPE_LATEST)
+
+
+# ── Batch runs (workers/batch_runner.py) ──────────────────────────────────────
+
+batch_items_total = Counter(
+    "batch_items_total",
+    "Batch tasks whose run ended, by outcome",
+    ["status"],  # success | error | timeout
+)
+
+batches_ended_total = Counter(
+    "batches_ended_total",
+    "Batches that stopped handing out tasks, by how",
+    ["outcome"],  # completed | stopped
+)
+
+# Should stay near zero: every count is a run whose worker never told its
+# batch (it died, or the call failed) — or a run that was lost.
+batch_sweep_repairs_total = Counter(
+    "batch_sweep_repairs_total",
+    "Batch tasks the sweep recorded because nothing else had",
+)

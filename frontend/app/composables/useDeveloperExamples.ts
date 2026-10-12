@@ -328,54 +328,86 @@ const BATCH_ENDPOINTS: EndpointDef[] = [
   {
     method: 'POST',
     path: '/agents/{id}/batch-runs',
-    scope: 'runs:create',
-    description: 'Submit a batch of tasks to an agent (max 500 tasks, max concurrency 20). Pro+ only.',
+    scope: '— (JWT only)',
+    description: 'Start a batch: one run per task. Send either a list of tasks, or a table (template + columns + rows — {{column}} is filled in per row). Up to 500 tasks; "concurrency" tasks run at once (default 3; at most 5 on Pro, 10 on Business). Two open batches per account. Refused for an agent that waits for a person\'s approval. Pro+ only.',
     requestBody: `{
-  "tasks": ["Task 1", "Task 2", "Task 3"],
-  "concurrency": 4
+  "template": "Write a description of {{name}}, priced at {{price}}.",
+  "columns": ["name", "price"],
+  "rows": [["Lamp", "12"], ["Desk", "140"]],
+  "concurrency": 3
 }`,
     responseBody: `{
   "status": "success",
-  "data": { "id": "uuid", "status": "pending", "total": 3, "completed": 0, "failed": 0 }
+  "data": { "id": "uuid", "status": "pending", "total_count": 2, "completed_count": 0, "failed_count": 0,
+            "cancelled_count": 0, "concurrency": 3, "columns": ["name", "price"] }
 }`
   },
   {
     method: 'POST',
     path: '/agents/{id}/batch-runs/estimate',
-    scope: 'runs:create',
-    description: 'Estimate credit cost before starting a batch.',
-    requestBody: `{ "tasks": ["...", "..."] }`,
-    responseBody: `{ "status": "success", "data": { "credits_required": 12, "model": "gemini-3.5-flash-lite" } }`
+    scope: '— (JWT only)',
+    description: 'What a batch of this many tasks would cost. For an agent with steps, a task costs what its steps cost.',
+    requestBody: `{ "count": 120 }`,
+    responseBody: `{ "status": "success", "data": { "total_tasks": 120, "credit_cost_per_task": 1, "total_credits": 120, "model": "gemini-3.5-flash-lite", "has_byok": false } }`
   },
   {
     method: 'GET',
     path: '/batch-runs/{id}',
-    scope: 'runs:read',
-    description: 'Batch detail with per-item results.',
+    scope: '— (JWT only)',
+    description: 'The batch and its counters (small — poll this while it runs). Status: pending, running, completed, cancelled, or stopped (ended early with tasks left; see stop_reason).',
     responseBody: `{
   "status": "success",
-  "data": {
-    "id": "uuid",
-    "status": "running",
-    "total": 3,
-    "completed": 2,
-    "items": [{ "position": 0, "task": "...", "run_id": "uuid", "status": "success" }]
-  }
+  "data": { "id": "uuid", "status": "running", "total_count": 120, "completed_count": 40, "failed_count": 1,
+            "cancelled_count": 0, "stop_reason": null }
+}`
+  },
+  {
+    method: 'GET',
+    path: '/batch-runs/{id}/items',
+    scope: '— (JWT only)',
+    description: 'Its tasks, a page at a time: ?after=<position>&limit=100&status=success|error|timeout|running|pending|cancelled. Each result is a 300-character preview; the run has the whole of it.',
+    responseBody: `{
+  "status": "success",
+  "data": [{ "position": 0, "task": "...", "data": { "name": "Lamp", "price": "12" }, "run_id": "uuid",
+             "status": "success", "result": "...", "error": null, "attempt": 0 }],
+  "meta": { "next_after": 99 }
 }`
   },
   {
     method: 'POST',
     path: '/batch-runs/{id}/cancel',
-    scope: 'runs:create',
-    description: 'Cancel pending items in a batch (already-running items finish).',
-    responseBody: `{ "status": "success", "data": { "cancelled_count": 5 } }`
+    scope: '— (JWT only)',
+    description: 'Cancel the tasks that have not started. Tasks already running finish and are counted.',
+    responseBody: `{ "status": "success", "data": { "status": "cancelled", "cancelled_count": 5 } }`
+  },
+  {
+    method: 'POST',
+    path: '/batch-runs/{id}/resume',
+    scope: '— (JWT only)',
+    description: 'Continue a stopped batch (for example after adding credits): it runs the tasks it still has pending.',
+    responseBody: `{ "status": "success", "data": { "status": "running", "stop_reason": null } }`
+  },
+  {
+    method: 'POST',
+    path: '/batch-runs/{id}/retry',
+    scope: '— (JWT only)',
+    description: 'Run the failed and timed-out tasks of a finished batch again. Each is a new run, charged like any other.',
+    responseBody: `{ "status": "success", "data": { "status": "running", "failed_count": 0 } }`
   },
   {
     method: 'GET',
     path: '/batch-runs/{id}/export',
-    scope: 'runs:read',
-    description: 'Export batch results as JSON (one object per item).',
-    responseBody: `[{ "task": "...", "status": "success", "result": "...", "tokens": 120 }, ...]`
+    scope: '— (JWT only)',
+    description: 'Download the results: ?format=csv (the table\'s columns, then status, result, one column per field of the agent\'s output schema, error) or ?format=json. Cells a spreadsheet would run as a formula are written as text.',
+    responseBody: `product,audience,status,result,error
+Lamp,students,success,"A bright idea for late nights.",`
+  },
+  {
+    method: 'DELETE',
+    path: '/batch-runs/{id}',
+    scope: '— (JWT only)',
+    description: 'Delete a batch that is no longer running, with its tasks and rows. The runs it made stay in the run history.',
+    responseBody: `204 No Content`
   }
 ]
 
