@@ -1,0 +1,163 @@
+# Agent nhiều bước — Plan (bản 3)
+
+> Created: 2026-10-12 · Bản 3 thay bản 2 cùng ngày.
+> Điều kiện mới: **sản phẩm chưa deploy, chưa có người dùng thật** → không cần giữ tương thích, không cần chuyển đổi từng bước.
+> Trạng thái: **ĐỀ XUẤT** — chưa viết code. Chờ chốt 5 quyết định ở mục 10.
+> Nền: nhánh `feat/langchain-stack` (executor LangGraph, step approval), chưa commit.
+
+## 1. Quyết định
+
+**Bỏ hẳn khái niệm workflow. Chỉ còn agent; một agent có thể có nhiều bước.**
+
+Bản 2 đề xuất "bọc" workflow bằng một run cha và giữ hai bảng song song, vì phải bảo vệ dữ liệu và hành vi đang chạy. Khi không có gì phải bảo vệ, cách đó là chọn sai: nó giữ lại đúng vấn đề lớn nhất đã phân tích (hai bảng cùng mô tả một lần chạy) chỉ để tiết kiệm công viết lại code mới viết hai ngày trước.
+
+Bản 3 đi thẳng tới thiết kế đích:
+
+- Các bước nằm **trên agent** (`agents.pipeline`). Không còn bảng `workflows`.
+- Một lần chạy agent nhiều bước **là một run** (`Run.mode = "pipeline"`). Không còn bảng `workflow_runs`.
+- Mọi lối vào của agent (chat, lịch, webhook, widget, MCP/A2A, batch, agent gọi agent) dùng được cho agent nhiều bước, vì chúng vốn làm việc với run.
+
+Ước lượng: **3,5–4,5 tuần** cho một người. Con số này ngang bản 2 nhưng kết quả gọn hơn: một bảng trạng thái, và xóa được khoảng 4.500 dòng code workflow (2.900 backend, 3.250 frontend trừ phần dùng lại).
+
+## 2. Mô hình sau khi sửa
+
+### 2.1 Dữ liệu
+
+| Thay đổi | Ý nghĩa |
+|---|---|
+| `agents.pipeline` (JSONB, nullable) | Danh sách bước. Có giá trị = agent nhiều bước |
+| `Run.mode = "pipeline"` | Run này chạy các bước của agent, không chạy vòng lặp model |
+| `runs.pipeline` (JSONB, nullable) | Của run pipeline: bản chụp các bước lúc bắt đầu, bước hiện tại, tổng credit và chi phí của các run con |
+| `runs.pipeline_step` (thay `workflow_step`) | Của run con: nó thuộc bước nào |
+| Run con | `parent_run_id` = run pipeline, `root_run_id`, `depth + 1` (các trường agent-gọi-agent đang dùng) |
+| `approval_requests` | Quay về chỉ có `run_id`: yêu cầu duyệt của một bước gắn vào run pipeline |
+| Xóa | Bảng `workflows`, `workflow_runs`; cột `runs.workflow_run_id`, `approval_requests.workflow_run_id` |
+
+Checkpoint của LangGraph dùng id của run pipeline làm `thread_id`.
+
+### 2.2 Luồng chạy
+
+```
+lối vào bất kỳ → Run(agent)
+  └─ _execute_inner: tải run + agent
+       ├─ agent.pipeline rỗng  → đường hiện tại (vòng lặp model), không đổi
+       └─ agent.pipeline có    → pipeline_runner.execute(run)        ← phiên DB ngắn
+             ├─ mỗi bước agent → Run con → _execute_inner (đường hiện tại)
+             ├─ hết bước       → run: success/error, result = kết quả bước cuối → after_run(run)
+             └─ bước chờ duyệt → run: waiting_approval + ApprovalRequest(run_id)
+                                 quyết định → resume_agent_run (đường có sẵn) → chạy tiếp từ checkpoint
+```
+
+### 2.3 Sáu quy tắc
+
+1. **Một nguồn sự thật:** trạng thái của lần chạy nằm trên `Run`. Checkpoint chỉ giữ dữ liệu giữa các bước.
+2. **Run pipeline không mang chi phí.** `credits_used = 0`, `total_cost = 0`, không giữ credit. Run con tự trả. Tổng để hiển thị nằm trong `runs.pipeline`.
+3. **Run pipeline không tính vào giới hạn đồng thời**; run con tính như hiện nay.
+4. **Vào lại được ở mọi trạng thái.** Task được giao lại, sweeper, hay resume sau duyệt đều gọi cùng một hàm; hàm tự đối chiếu rồi chạy tiếp. Việc sau-khi-xong (thông báo, webhook callback, chốt tin nhắn chat) chịu được chạy hai lần.
+5. **Không lồng nhau:** bước chỉ trỏ tới agent một bước, cùng phạm vi (cùng tổ chức, hoặc cùng chủ nếu là cá nhân).
+6. **Nơi không tạm dừng được** (được agent khác gọi, tool deep research) thì bước chờ duyệt là lỗi rõ ràng.
+
+## 3. Các vấn đề cốt lõi của bản 2 được xử lý thế nào
+
+| # | Vấn đề | Trong bản 3 |
+|---|---|---|
+| C1 | Hai bảng cùng mô tả một lần chạy | **Biến mất**: chỉ còn `Run` |
+| C2 | `_execute_inner` giữ một kết nối DB suốt run, trộn logic riêng của agent | Vẫn phải làm: tách phần sau-khi-xong thành hàm dùng chung; đường pipeline dùng phiên ngắn. Không còn rủi ro production |
+| C3 | Chạy lại run đang dở chưa được hỗ trợ | Vẫn phải làm cho run pipeline (quy tắc 4). Run thường giữ nguyên |
+| C4 | Nơi không tạm dừng được | Quy tắc 6 |
+| C5 | Tiền, hiển thị chi phí | Quy tắc 2; API của run trả thêm tổng từ `runs.pipeline`; phiên chat cộng theo tổng đó |
+| C6 | Giới hạn va nhau | Quy tắc 3; run con của pipeline không tính vào `MAX_CHILD_RUNS` của agent-gọi-agent; reaper bỏ qua run pipeline còn run con sống và dùng `timeout_at` theo ngân sách pipeline |
+| C7 | Workflow không có tổ chức | **Biến mất**: bước nằm trên agent, agent đã có tổ chức. Quy tắc 5 giữ cho việc trả tiền nhất quán |
+| C8 | Agent "hai mặt" | Vẫn còn, là chi phí chính của thiết kế: chặn và ẩn tính năng không áp dụng (mục 6) |
+| C9 | Đầu vào, đầu ra | Từ chối file đính kèm; chat không mang lịch sử (quyết định 2); bong bóng chat hiện tiến độ theo bước |
+| C10 | Trace, thống kê | Trace đi theo cây run cha–con có sẵn (bỏ span `workflow` riêng); thống kê trung bình loại run pipeline |
+| — | Evals, A/B test, Auto-Optimize gọi thẳng engine | Chặn cho agent nhiều bước (quyết định 4) |
+
+## 4. Giữ, viết lại, xóa
+
+| Phần | Số phận |
+|---|---|
+| `core/workflow_graph.py` (graph, các loại bước, step approval) | **Giữ**, đổi tên thành `pipeline_graph.py`; gần như không sửa |
+| `core/checkpointer.py` | **Giữ nguyên** |
+| `workers/workflow_runner.py` | **Viết lại** thành `pipeline_runner.py` làm việc trên `Run`: bỏ `_finish`/`_pause` trên `WorkflowRun`; giữ lease, id run con tất định, xử lý run mồ côi, sweeper |
+| `tests/test_workflow_exec_pg.py` (61 ca) | **Chuyển** sang chạy qua `_execute_inner` với agent nhiều bước; bỏ tham số `legacy` |
+| Frontend `workflow/RunSteps.vue`, `PendingApproval.vue`, `Form.vue` (editor bước) | **Giữ**, chuyển vào trang agent và trang run |
+| Trace gom theo workflow (span `workflow`, `export_workflow_run`) | **Xóa**: cây cha–con của run đã cho đúng kết quả |
+| Executor cũ trong `tasks.py` (~370 dòng), `WORKFLOW_ENGINE` | **Xóa** |
+| `api/v1/workflows.py`, `api/admin/workflows.py`, `api/admin/workflow_runs.py`, model và schema workflow | **Xóa** (schema bước chuyển sang `schemas/pipeline.py`) |
+| Frontend: trang `/workflows/**`, admin workflows, mục thanh bên | **Xóa** |
+| Migration của nhánh hiện tại | Không sửa cái đã chạy trên DB dev; thêm migration mới để đổi và xóa |
+
+Khoảng một phần ba việc làm hai ngày qua (runner trên `WorkflowRun`, approval gắn `workflow_run_id`, trace theo workflow, trang workflow run) sẽ được viết lại hoặc bỏ. Phần lõi (graph, checkpoint, cơ chế resume, step approval, khối Steps) dùng lại.
+
+## 5. Các phase
+
+| Phase | Việc | Ước lượng | Xong khi |
+|---|---|---|---|
+| P0 | Commit nhánh hiện tại. Tách phần sau-khi-xong của `_execute_inner` thành `after_run`, có test | 1,5–2 ngày | Toàn bộ test hiện có vẫn xanh |
+| P1 | **Lõi backend:** schema mới; `pipeline_runner` trên `Run`; đường pipeline trong `_execute_inner`; tạm dừng và resume; sweeper, reaper; chuyển bộ test | 6–8 ngày | Bộ test chuyển sang xanh; kill worker ở 4 thời điểm (trong bước, giữa hai bước, lúc tạm dừng, lúc chốt) đều về đúng trạng thái và đúng số credit |
+| P2 | **API và giao diện chính:** `POST/PUT /agents` nhận `pipeline`; tab Steps trên trang agent; trang run cho run pipeline; chat có tiến độ theo bước, thẻ duyệt, tổng chi phí | 5–6 ngày | E2E trong trình duyệt: tạo agent nhiều bước, chat, duyệt trong chat |
+| P3 | **Các lối vào còn lại:** lịch, webhook, widget, MCP/A2A, batch, agent gọi agent; chặn evals, A/B, Optimize, Playground, Knowledge, Memory, Examples, clone, export cho agent nhiều bước | 3–4 ngày | Mỗi lối vào một test; mỗi tính năng bị chặn một test |
+| P4 | **Dọn:** chuyển 10 workflow trong DB dev thành agent nhiều bước; xóa code, bảng, trang workflow; tài liệu | 2–3 ngày | Không còn chữ "workflow" ở giao diện người dùng; `grep` code chỉ còn trong migration cũ |
+| P5 (tùy chọn) | **Đơn giản hóa trang agent và thanh bên** (quyết định 5) | 3–5 ngày | — |
+
+Tổng P0–P4: **3,5–4,5 tuần**.
+
+**Cổng sau 3 ngày đầu của P1:** run pipeline chạy được từ đầu tới cuối, tạm dừng và resume được, kill giữa chừng chạy tiếp được. Nếu tới lúc đó việc vào lại `_execute_inner` (quy tắc 4) vẫn chưa ổn định, dừng lại và báo trước khi làm tiếp.
+
+### Thứ tự trong P1
+
+1. Migration: `agents.pipeline`, `runs.pipeline`, đổi `workflow_step` → `pipeline_step`. (Xóa bảng cũ để P4.)
+2. `pipeline_graph.py`: đổi tên, giữ test.
+3. `pipeline_runner.py`: `execute(run)` — lease, dựng graph từ `runs.pipeline["steps"]`, ainvoke, ghi tiến độ vào `runs.pipeline`.
+4. `_execute_inner`: nhận diện agent nhiều bước ngay sau khi tải run; chụp các bước vào run lần đầu; gọi runner; ánh xạ kết quả.
+5. Tạm dừng: run → `waiting_approval`, `resume_state = {"pipeline": true, "pending": {"approval_id": …}}`, `ApprovalRequest(run_id)`. Nhánh pipeline trong `_prepare_resumed_run` (không đòi model, không đòi giao dịch giữ credit).
+6. Sweeper: run pipeline `running` hoặc `pending` lâu mà không có lease → `run_agent_task`. Reaper: bỏ qua run pipeline có run con còn sống.
+7. Chuyển 61 ca test; thêm: chạy lại run đang dở có gắn tin nhắn chat; việc sau-khi-xong chạy hai lần; analytics không đổi khi thêm run pipeline.
+
+## 6. Agent nhiều bước dùng được gì
+
+| Tính năng | Agent nhiều bước |
+|---|---|
+| Chat, Run, Steps (editor bước) | Có |
+| Lịch chạy, Webhook, Widget, Connect (MCP/A2A), Batch | Có |
+| Monitoring, Alerts, Team | Có |
+| Được agent khác gọi (Collaboration) | Có, với giới hạn: không có bước chờ duyệt, tối đa 450 giây |
+| Configuration | Chỉ tên, mô tả; model, prompt, tool thuộc về từng bước |
+| Playground, Knowledge, Memory, Examples | Ẩn — thuộc về agent trong từng bước |
+| A/B test, Auto-Optimize, Evals | Ẩn và chặn ở API (quyết định 4) |
+| Versions, Clone, Export/Import, Marketplace | Chặn ở bản đầu; làm sau nếu cần |
+
+## 7. Giao diện và cách dùng sau khi xong
+
+- **Thanh bên:** không còn Workflows.
+- **Danh sách agent:** agent nhiều bước có nhãn và dãy bước thu gọn (như thẻ workflow hiện nay).
+- **Tạo:** New agent → đặt tên → hoặc viết hướng dẫn (agent thường), hoặc mở tab Steps và thêm bước.
+- **Bước:** chọn một agent thường và viết việc cần làm; bước sau dùng `{{step_N.result}}`; có bước rẽ nhánh, song song, chờ duyệt.
+- **Chạy:** Chat hoặc Run. Câu trả lời hiện từng bước đang làm; tới bước chờ duyệt thì thẻ duyệt hiện tại chỗ; xong thì kết quả cuối kèm tổng chi phí.
+- **Tự động:** đặt lịch, gắn webhook, nhúng widget, gọi qua MCP như agent thường.
+
+## 8. Kiểm thử
+
+- Test tự động trên Postgres cho P1 và P3 (harness hiện có).
+- E2E trên tài khoản chính, thao tác trong trình duyệt, giữ dữ liệu, ghi kết quả vào `features/pipeline-agent-test-cases.md`: tạo, chat, duyệt và từ chối trong chat, kill worker, đặt lịch, webhook, widget, batch nhỏ, agent gọi agent nhiều bước.
+- Model `gemini-3.5-flash-lite` như đợt trước.
+
+## 9. Rủi ro
+
+| Rủi ro | Mức | Giảm thiểu |
+|---|---|---|
+| Vào lại `_execute_inner` cho run pipeline sinh lỗi tinh vi (chốt hai lần, mất liên kết chat) | Cao | Cổng sau 3 ngày đầu P1; test kill ở 4 thời điểm |
+| Sót một chỗ cộng chi phí hoặc đếm run | Trung bình | Run pipeline chi phí 0 theo thiết kế; test so sánh analytics |
+| Sót một tính năng chưa chặn cho agent nhiều bước | Trung bình | Bảng mục 6 thành danh sách test |
+| Tách `after_run` làm hỏng run thường | Trung bình | P0 làm riêng, không kèm thay đổi hành vi; 800+ test hiện có |
+| Stack dev hot-reload code đang sửa | Thấp | Migration trước, code sau; không sửa migration đã chạy |
+| Phạm vi phình ra ở P5 | Trung bình | P5 tách riêng, chỉ làm khi chốt |
+
+## 10. Cần bạn quyết định
+
+1. **Tên gọi trong giao diện:** tab "Steps" và nhãn "Multi-step" (đề xuất), hay tên khác ("Pipeline", "Quy trình")?
+2. **Chat với agent nhiều bước:** mỗi tin nhắn là một lần chạy độc lập với đúng tin nhắn đó (đề xuất), hay đưa lịch sử hội thoại vào bước đầu?
+3. **Bước trỏ tới agent thường có sẵn** (đề xuất: giữ như hiện nay, agent dùng lại được ở nhiều nơi), hay cho định nghĩa prompt và model ngay trong bước, không cần tạo agent riêng?
+4. **Evals cho agent nhiều bước:** chặn ở bản đầu (đề xuất), hay sửa evals để chạy qua đường chung (cộng khoảng 3 ngày)?
+5. **P5 — đơn giản hóa trang agent (19 tab) và thanh bên (13 mục):** làm ngay sau P4, hay để thành một đợt riêng sau khi dùng thử?
