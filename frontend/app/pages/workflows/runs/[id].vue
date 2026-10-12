@@ -10,6 +10,18 @@ const isLive = ref(false)
 const { data: runData, isLoading, refetch } = useWorkflowRunQuery(runId)
 const run = computed(() => runData.value?.data)
 const isActiveRun = computed(() => run.value?.status === 'pending' || run.value?.status === 'running')
+const isWaitingApproval = computed(() => run.value?.status === 'waiting_approval')
+// Runs made before steps were recorded on a run can't be grouped by step.
+const hasStepView = computed(() => !!run.value?.step_defs?.length
+  && (run.value.child_runs ?? []).every(r => r.workflow_step != null))
+// Steps before the current one are done; the current one counts once the run ends.
+const progress = computed(() => {
+  if (!run.value || !run.value.total_steps) return 0
+  if (run.value.status === 'success') return 100
+  const done = Math.max(0, run.value.current_step - 1)
+  return Math.round((Math.min(done, run.value.total_steps) / run.value.total_steps) * 100)
+})
+const showLog = ref(false)
 
 watchEffect(() => {
   isLive.value = !!isActiveRun.value
@@ -115,14 +127,14 @@ const metaItems = computed(() => {
                 Step {{ run.current_step }} of {{ run.total_steps }}
               </span>
               <span class="text-xs font-medium">
-                {{ Math.round((run.current_step / run.total_steps) * 100) }}%
+                {{ progress }}%
               </span>
             </div>
             <div class="h-1.5 rounded-full bg-gray-100 dark:bg-gray-800 overflow-hidden">
               <div
                 class="h-full rounded-full transition-all duration-500"
-                :class="run.status === 'error' ? 'bg-red-500' : 'bg-violet-500'"
-                :style="{ width: `${(run.current_step / run.total_steps) * 100}%` }"
+                :class="run.status === 'error' || run.status === 'timeout' ? 'bg-red-500' : run.status === 'waiting_approval' ? 'bg-orange-500' : 'bg-violet-500'"
+                :style="{ width: `${progress}%` }"
               />
             </div>
           </div>
@@ -146,17 +158,43 @@ const metaItems = computed(() => {
           </div>
         </div>
 
-        <!-- Live stream -->
+        <!-- Paused at an approval step -->
+        <WorkflowPendingApproval
+          v-if="isWaitingApproval"
+          :workflow-run-id="runId"
+          @decided="refetch()"
+        />
+
+        <!-- Step by step, live -->
+        <WorkflowRunSteps
+          v-if="hasStepView"
+          :run="run"
+        />
+
+        <!-- Live activity (also tells the page when the run ends) -->
         <div v-if="isLive">
+          <button
+            v-if="hasStepView"
+            type="button"
+            class="flex items-center gap-1.5 text-xs text-muted hover:text-default mb-2"
+            @click="showLog = !showLog"
+          >
+            <UIcon
+              :name="showLog ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              class="size-3.5"
+            />
+            Activity log
+          </button>
           <WorkflowLiveStream
+            v-show="showLog || !hasStepView"
             :workflow-run-id="runId"
             @done="onStreamDone"
           />
         </div>
 
-        <!-- Child runs (completed) -->
+        <!-- Step runs as a plain list (runs from before steps were recorded) -->
         <div
-          v-if="!isLive && run.child_runs && run.child_runs.length > 0"
+          v-if="!hasStepView && !isLive && run.child_runs && run.child_runs.length > 0"
           class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 overflow-hidden"
         >
           <div class="flex items-center gap-2 px-5 py-3 border-b border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50">

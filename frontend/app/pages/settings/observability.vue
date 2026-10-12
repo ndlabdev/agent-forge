@@ -19,11 +19,13 @@ const testMutation = useTestTraceExportMutation()
 const destinations = computed(() => data.value?.data ?? [])
 const MAX = 3
 
-type PresetId = 'langfuse-eu' | 'langfuse-us' | 'honeycomb' | 'grafana' | 'custom'
+type PresetId = 'langfuse-eu' | 'langfuse-us' | 'langsmith-us' | 'langsmith-eu' | 'honeycomb' | 'grafana' | 'custom'
 interface Preset { id: PresetId, label: string, endpoint: string, help: string }
 const PRESETS: Preset[] = [
   { id: 'langfuse-eu', label: 'Langfuse Cloud (EU)', endpoint: 'https://cloud.langfuse.com/api/public/otel', help: 'Project settings → API keys.' },
   { id: 'langfuse-us', label: 'Langfuse Cloud (US)', endpoint: 'https://us.cloud.langfuse.com/api/public/otel', help: 'Project settings → API keys.' },
+  { id: 'langsmith-us', label: 'LangSmith (US)', endpoint: 'https://api.smith.langchain.com/otel', help: 'Settings → API keys. LangSmith accepts a trace before it processes it: open the project to confirm it arrived.' },
+  { id: 'langsmith-eu', label: 'LangSmith (EU)', endpoint: 'https://eu.api.smith.langchain.com/otel', help: 'Settings → API keys. LangSmith accepts a trace before it processes it: open the project to confirm it arrived.' },
   { id: 'honeycomb', label: 'Honeycomb', endpoint: 'https://api.honeycomb.io', help: 'Environment settings → API keys (ingest key).' },
   { id: 'grafana', label: 'Grafana Cloud', endpoint: '', help: 'Stack → OpenTelemetry → Configure: the OTLP endpoint, instance ID and a token.' },
   { id: 'custom', label: 'Other (OTLP/HTTP)', endpoint: '', help: 'Any OpenTelemetry Collector or backend that accepts OTLP/HTTP JSON (Datadog via the Agent or a Collector).' }
@@ -35,7 +37,8 @@ const form = reactive({
   name: 'Langfuse',
   endpoint: PRESETS[0]!.endpoint,
   user: '', // Langfuse public key / Grafana instance ID
-  secret: '', // Langfuse secret key / Grafana token / Honeycomb key
+  secret: '', // Langfuse secret key / Grafana token / Honeycomb or LangSmith key
+  project: '', // LangSmith project (optional)
   headers: [{ name: '', value: '' }] as { name: string, value: string }[],
   include_content: false
 })
@@ -45,9 +48,10 @@ const presetItems = PRESETS.map(p => ({ label: p.label, value: p.id }))
 watch(() => form.preset, (id) => {
   const p = PRESETS.find(x => x.id === id)!
   form.endpoint = p.endpoint
-  form.name = id.startsWith('langfuse') ? 'Langfuse' : id === 'custom' ? '' : p.label
+  form.name = id.startsWith('langfuse') ? 'Langfuse' : id.startsWith('langsmith') ? 'LangSmith' : id === 'custom' ? '' : p.label
   form.user = ''
   form.secret = ''
+  form.project = ''
 })
 
 function basic(user: string, secret: string): string {
@@ -60,6 +64,10 @@ const builtHeaders = computed<Record<string, string>>(() => {
     case 'langfuse-us':
     case 'grafana':
       return form.user && form.secret ? { Authorization: basic(form.user.trim(), form.secret.trim()) } : {}
+    case 'langsmith-us':
+    case 'langsmith-eu':
+      if (!form.secret) return {}
+      return { 'x-api-key': form.secret.trim(), ...(form.project.trim() ? { 'Langsmith-Project': form.project.trim() } : {}) }
     case 'honeycomb':
       return form.secret ? { 'x-honeycomb-team': form.secret.trim() } : {}
     default:
@@ -70,7 +78,7 @@ const builtHeaders = computed<Record<string, string>>(() => {
 const canSave = computed(() => {
   if (!form.name.trim() || !/^https?:\/\//.test(form.endpoint.trim())) return false
   if (form.preset === 'custom') return true
-  return form.preset === 'honeycomb' ? !!form.secret : !!form.user && !!form.secret
+  return form.preset === 'honeycomb' || form.preset.startsWith('langsmith') ? !!form.secret : !!form.user && !!form.secret
 })
 
 function resetForm() {
@@ -79,6 +87,7 @@ function resetForm() {
   form.endpoint = PRESETS[0]!.endpoint
   form.user = ''
   form.secret = ''
+  form.project = ''
   form.headers = [{ name: '', value: '' }]
   form.include_content = false
 }
@@ -276,6 +285,32 @@ const features = [
               />
             </UFormField>
           </div>
+          <div
+            v-else-if="form.preset.startsWith('langsmith')"
+            class="grid sm:grid-cols-2 gap-3"
+          >
+            <UFormField label="API key">
+              <UInput
+                v-model="form.secret"
+                type="password"
+                class="w-full"
+                autocomplete="new-password"
+                data-testid="trace-secret"
+              />
+            </UFormField>
+            <UFormField
+              label="Project"
+              help="Optional. Traces go to the default project when empty."
+            >
+              <UInput
+                v-model="form.project"
+                maxlength="100"
+                class="w-full"
+                autocomplete="off"
+                data-testid="trace-project"
+              />
+            </UFormField>
+          </div>
           <UFormField
             v-else-if="form.preset === 'honeycomb'"
             label="API key"
@@ -380,7 +415,7 @@ const features = [
           v-else-if="!destinations.length && !showForm"
           class="rounded-xl border border-dashed border-default p-8 text-center text-sm text-muted"
         >
-          No destinations yet. Add Langfuse, Grafana, Honeycomb or your own OpenTelemetry Collector.
+          No destinations yet. Add Langfuse, LangSmith, Grafana, Honeycomb or your own OpenTelemetry Collector.
         </div>
 
         <div

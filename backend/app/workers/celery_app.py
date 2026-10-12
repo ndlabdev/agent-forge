@@ -105,6 +105,16 @@ celery_app.conf.update(
             "task": "process_paused_runs",
             "schedule": 60.0,
         },
+        # Checkpointed workflow runs left without a worker → continue them.
+        "resume-stale-workflow-runs": {
+            "task": "resume_stale_workflow_runs",
+            "schedule": 60.0,
+        },
+        # Daily at 03:51 UTC — drop the saved state of long-finished workflow runs.
+        "prune-workflow-checkpoints": {
+            "task": "prune_workflow_checkpoints",
+            "schedule": crontab(hour="3", minute="51"),
+        },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
         # weekly (Mon) / monthly (1st) per each user's preference.
         "send-reports": {
@@ -142,11 +152,11 @@ _QUEUES = {
         "app.workers.tasks.optimize_agent", "app.workers.tasks.process_batch",
     ],
     # Short outbound sends: never stuck behind a long run.
-    "notifications": ["send_email_digests", "send_reports", "export_run_trace"],
+    "notifications": ["send_email_digests", "send_reports", "export_run_trace", "export_workflow_trace"],
     "maintenance": [
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
-        "reindex_rag",
+        "reindex_rag", "resume_stale_workflow_runs", "prune_workflow_checkpoints",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory"],

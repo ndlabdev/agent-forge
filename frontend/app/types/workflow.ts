@@ -23,9 +23,17 @@ export interface ParallelBranch {
   task_template: string
 }
 
+/** Pause the workflow until a person approves or rejects. */
+export interface ApprovalStepDef {
+  message_template: string
+  timeout_seconds: number
+  /** Where a rejection continues; null → the workflow stops. An unanswered request always stops it. */
+  on_reject_step?: number | null
+}
+
 export interface WorkflowStepDef {
   step_number: number
-  step_type: 'agent' | 'condition' | 'parallel'
+  step_type: 'agent' | 'condition' | 'parallel' | 'approval'
   // Agent fields
   agent_id?: string
   agent_name?: string
@@ -37,6 +45,8 @@ export interface WorkflowStepDef {
   condition?: ConditionDef
   // Parallel fields
   branches?: ParallelBranch[]
+  // Approval fields
+  approval?: ApprovalStepDef
 }
 
 export interface WorkflowOut {
@@ -66,10 +76,13 @@ export interface WorkflowRunOut {
   started_at: string | null
   completed_at: string | null
   created_at: string
-  child_runs?: import('~/types/run').RunOut[]
+  /** Run detail only: the runs its steps made, oldest first. */
+  child_runs?: (import('~/types/run').RunOut & { agent_name?: string | null, workflow_step?: number | null })[]
+  /** Run detail only: the steps this run follows (its own copy of the workflow's steps). */
+  step_defs?: WorkflowStepDef[]
 }
 
 export interface WorkflowRunEvent {
-  event: 'status_change' | 'step_start' | 'step_done' | 'done'
+  event: 'status_change' | 'step_start' | 'step_done' | 'approval_needed' | 'done'
   data: Record<string, unknown>
 }

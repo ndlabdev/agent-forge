@@ -23,6 +23,7 @@ settings = get_settings()
 # each pool = DB_POOL_SIZE + DB_MAX_OVERFLOW per process:
 #   API      WEB_CONCURRENCY (3) × (5 + 5)                  = 30
 #   worker   1 process × (app 4+4 + task 12+4)                ≤ 24
+#            + workflow checkpointer (core/checkpointer.py)    ≤ 4
 #   worker-default 2 processes × small pools                  ≤ 16
 # PgBouncer remains the recommendation for larger deployments (DB-1).
 # ---------------------------------------------------------------------------

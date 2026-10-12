@@ -71,6 +71,8 @@ class Run(Base):
     completed_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True))
     schedule_id: Mapped[str | None] = mapped_column(String, ForeignKey("agent_schedules.id", ondelete="SET NULL"), nullable=True)
     workflow_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("workflow_runs.id", ondelete="SET NULL"), nullable=True)
+    # The step (step_number) of that workflow run this run was made for.
+    workflow_step: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # Agent-to-agent delegation tree. Top-level runs: parent/root NULL, depth 0.
     # A child sets parent_run_id=<caller>, root_run_id=<caller's root or caller>, depth=caller.depth+1.
     parent_run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)

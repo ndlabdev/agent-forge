@@ -10,8 +10,11 @@ const emit = defineEmits<{
 const dragOver = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 
-const ALLOWED_TYPES = ['application/pdf', 'text/plain', 'text/csv', 'text/markdown']
-const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.csv', '.md']
+const ALLOWED_TYPES = [
+  'application/pdf', 'text/plain', 'text/csv', 'text/markdown', 'text/html',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+]
+const ALLOWED_EXTENSIONS = ['.pdf', '.txt', '.csv', '.md', '.docx', '.html', '.htm']
 const MAX_SIZE_MB = 10
 
 function validateAndUpload(file: File) {
@@ -91,7 +94,7 @@ function onFileSelect(e: Event) {
         Drop a file here or click to browse
       </p>
       <p class="text-xs text-muted">
-        PDF, TXT, CSV, MD — up to {{ MAX_SIZE_MB }}MB
+        PDF, DOCX, HTML, TXT, CSV, MD — up to {{ MAX_SIZE_MB }}MB
       </p>
     </div>
   </div>

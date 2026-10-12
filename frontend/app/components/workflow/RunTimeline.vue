@@ -8,6 +8,7 @@ function eventIcon(event: string): string {
     case 'status_change': return 'i-lucide-activity'
     case 'step_start': return 'i-lucide-play'
     case 'step_done': return 'i-lucide-check-circle'
+    case 'approval_needed': return 'i-lucide-user-check'
     case 'done': return 'i-lucide-flag'
     default: return 'i-lucide-circle'
   }
@@ -20,10 +21,12 @@ function eventColor(event: WorkflowRunEvent): string {
       : 'text-red-500'
   }
   if (event.event === 'step_done') {
-    return event.data.status === 'success'
+    if (event.data.status === 'condition') return 'text-amber-500'
+    return event.data.status === 'success' || event.data.status === 'approved'
       ? 'text-green-500'
       : 'text-red-500'
   }
+  if (event.event === 'approval_needed') return 'text-orange-500'
   if (event.event === 'step_start') return 'text-blue-500'
   return 'text-muted'
 }
@@ -33,6 +36,7 @@ function eventLabel(event: WorkflowRunEvent): string {
     case 'status_change': return `Status: ${event.data.status}`
     case 'step_start': return `Step ${event.data.step} started`
     case 'step_done': return `Step ${event.data.step} ${event.data.status}`
+    case 'approval_needed': return `Step ${event.data.step} is waiting for your approval`
     case 'done': return `Workflow ${event.data.status}`
     default: return event.event
   }

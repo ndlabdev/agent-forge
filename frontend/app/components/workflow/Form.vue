@@ -36,6 +36,16 @@ function mapInitialStep(s: WorkflowOut['steps'][number]): WorkflowStepForm {
       }
     }
   }
+  if (s.step_type === 'approval' && s.approval) {
+    return {
+      step_type: 'approval' as const,
+      approval: {
+        message_template: s.approval.message_template,
+        timeout_seconds: s.approval.timeout_seconds,
+        on_reject_step: s.approval.on_reject_step ?? null
+      }
+    }
+  }
   if (s.step_type === 'parallel') {
     return {
       step_type: 'parallel' as const,
@@ -105,6 +115,20 @@ function addParallelStep() {
   })
 }
 
+function addApprovalStep() {
+  form.steps.push({
+    step_type: 'approval',
+    approval: { message_template: '', timeout_seconds: 3600, on_reject_step: null }
+  })
+}
+
+const APPROVAL_TIMEOUTS = [
+  { label: '10 minutes', value: 600 },
+  { label: '1 hour', value: 3600 },
+  { label: '4 hours', value: 14400 },
+  { label: '24 hours', value: 86400 }
+]
+
 function addBranch(step: WorkflowStepForm) {
   if (step.step_type !== 'parallel') return
   if (step.branches.length >= 5) return
@@ -143,6 +167,11 @@ const stepCount = computed(() => form.steps.length)
 const stepNumberOptions = computed(() =>
   Array.from({ length: stepCount.value }, (_, idx) => ({ label: `Step ${idx + 1}`, value: idx + 1 }))
 )
+// 0 stands for "no step": a rejection ends the workflow.
+const rejectStepOptions = computed(() => [
+  { label: 'Stop the workflow', value: 0 },
+  ...stepNumberOptions.value.map(o => ({ label: `Go to ${o.label}`, value: o.value }))
+])
 </script>
 
 <template>
@@ -211,6 +240,16 @@ const stepNumberOptions = computed(() =>
           >
             Parallel
           </UButton>
+          <UButton
+            icon="i-lucide-user-check"
+            size="xs"
+            variant="outline"
+            color="success"
+            :disabled="form.steps.length >= 20"
+            @click="addApprovalStep"
+          >
+            Approval
+          </UButton>
         </div>
       </div>
 
@@ -250,6 +289,17 @@ const stepNumberOptions = computed(() =>
               class="w-3 h-3 shrink-0"
             />
             If/Else
+          </span>
+          <!-- Approval step pill -->
+          <span
+            v-else-if="step.step_type === 'approval'"
+            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium shrink-0 bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"
+          >
+            <UIcon
+              name="i-lucide-user-check"
+              class="w-3 h-3 shrink-0"
+            />
+            Approval
           </span>
           <!-- Parallel step pill -->
           <span
@@ -305,11 +355,11 @@ const stepNumberOptions = computed(() =>
                   {{ idx + 1 }}
                 </span>
                 <UBadge
-                  :color="step.step_type === 'condition' ? 'warning' : step.step_type === 'parallel' ? 'info' : 'primary'"
+                  :color="step.step_type === 'condition' ? 'warning' : step.step_type === 'parallel' ? 'info' : step.step_type === 'approval' ? 'success' : 'primary'"
                   variant="subtle"
                   size="xs"
                 >
-                  {{ step.step_type === 'condition' ? 'Condition' : step.step_type === 'parallel' ? 'Parallel' : 'Agent' }}
+                  {{ step.step_type === 'condition' ? 'Condition' : step.step_type === 'parallel' ? 'Parallel' : step.step_type === 'approval' ? 'Approval' : 'Agent' }}
                 </UBadge>
                 <span
                   v-if="step.step_type === 'agent'"
@@ -506,6 +556,56 @@ const stepNumberOptions = computed(() =>
                   </template>
                   → Step {{ step.condition.then_step }}, else → Step {{ step.condition.else_step }}
                 </span>
+              </div>
+            </template>
+
+            <!-- Approval step fields -->
+            <template v-if="step.step_type === 'approval'">
+              <p class="text-xs text-muted">
+                The workflow pauses here until you approve or reject. Nothing runs, and no credits are used, while it waits.
+              </p>
+
+              <UFormField
+                label="What to approve"
+                :name="`steps.${idx}.approval.message_template`"
+                required
+              >
+                <UTextarea
+                  v-model="step.approval.message_template"
+                  placeholder="Send this draft to the customer? {{step_1.result}}"
+                  :rows="3"
+                  class="w-full text-sm"
+                />
+              </UFormField>
+
+              <div class="grid grid-cols-2 gap-3">
+                <UFormField
+                  label="Wait up to"
+                  :name="`steps.${idx}.approval.timeout_seconds`"
+                  hint="Then the workflow stops"
+                >
+                  <USelect
+                    v-model="step.approval.timeout_seconds"
+                    :items="APPROVAL_TIMEOUTS"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                  />
+                </UFormField>
+
+                <UFormField
+                  label="If rejected"
+                  :name="`steps.${idx}.approval.on_reject_step`"
+                >
+                  <USelect
+                    :model-value="step.approval.on_reject_step ?? 0"
+                    :items="rejectStepOptions"
+                    value-key="value"
+                    label-key="label"
+                    class="w-full"
+                    @update:model-value="step.approval.on_reject_step = ($event as number) || null"
+                  />
+                </UFormField>
               </div>
             </template>
 

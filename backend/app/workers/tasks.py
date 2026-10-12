@@ -12,7 +12,7 @@ from html import escape as html_escape
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import case, func, or_, select, update, delete
+from sqlalchemy import case, func, or_, select, text, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
@@ -1151,6 +1151,8 @@ async def _send_run_notification(
                         "body": notif.body,
                         "event": notif.event,
                         "run_id": notif.run_id,
+                        # A step of a workflow run: listed in the bell, not popped up.
+                        "workflow_run_id": run.workflow_run_id,
                         "agent_id": notif.agent_id,
                         "is_read": False,
                         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -1483,8 +1485,14 @@ def export_run_trace_task(run_id: str) -> None:
 )
 def run_workflow_task(self, workflow_run_id: str) -> None:
     from app.core.metrics import task_duration_seconds
+    from concurrent.futures import CancelledError
     with task_duration_seconds.labels("run_workflow").time():
-        run_async(_execute_workflow(workflow_run_id))
+        try:
+            run_async(_execute_workflow(workflow_run_id))
+        except CancelledError:
+            # The executor stopped itself: another one holds the run's lease
+            # (workflow_runner._keep_lease). That one finishes the run.
+            logger.warning("workflow_executor_stopped workflow_run=%s", workflow_run_id)
 
 
 def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
@@ -1535,8 +1543,91 @@ def _evaluate_condition(source: str, operator: str, value: str) -> bool:
 
 
 async def _execute_workflow(workflow_run_id: str) -> None:
+    from app.models.workflow_run import WorkflowRun
+
     redis_conn = await _get_redis()
-    await _execute_workflow_inner(workflow_run_id, redis_conn)
+    async with _get_session_factory()() as db:
+        engine = (
+            await db.execute(select(WorkflowRun.engine).where(WorkflowRun.id == workflow_run_id))
+        ).scalar_one_or_none()
+    try:
+        if engine == "langgraph":
+            from app.workers import workflow_runner
+            await workflow_runner.execute(workflow_run_id, redis_conn)
+        else:
+            await _execute_workflow_inner(workflow_run_id, redis_conn)
+    finally:
+        await _queue_workflow_trace(workflow_run_id)
+
+
+async def _queue_workflow_trace(workflow_run_id: str) -> None:
+    """Once a workflow run has ended, send the root span of its trace (its
+    steps' runs were exported as they finished). Best-effort."""
+    from app.models.workflow_run import WorkflowRun
+    from app.workers.trace_export import user_has_destinations
+
+    try:
+        async with _get_session_factory()() as db:
+            row = (await db.execute(
+                select(WorkflowRun.status, WorkflowRun.user_id).where(WorkflowRun.id == workflow_run_id)
+            )).one_or_none()
+            if row is None or row.status not in RunStatus.TERMINAL:
+                return
+            if get_settings().OTEL_EXPORTER_OTLP_ENDPOINT or await user_has_destinations(db, row.user_id):
+                await asyncio.to_thread(export_workflow_trace_task.delay, workflow_run_id)
+    except Exception:
+        logger.debug("workflow_trace_export_queue_failed workflow_run=%s", workflow_run_id, exc_info=True)
+
+
+@celery_app.task(name="export_workflow_trace", soft_time_limit=120, time_limit=150)
+def export_workflow_trace_task(workflow_run_id: str) -> None:
+    async def _go() -> None:
+        from app.workers.trace_export import export_workflow_run
+        async with _get_session_factory()() as db:
+            await export_workflow_run(db, workflow_run_id)
+    run_async(_go())
+
+
+@celery_app.task(
+    name="resume_stale_workflow_runs",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def resume_stale_workflow_runs_task() -> None:
+    """Re-enqueue checkpointed workflow runs left without a worker."""
+    async def _go() -> None:
+        from app.models.workflow_run import WorkflowRun
+        redis_conn = await _get_redis()
+        if not await redis_conn.set("lock:resume_stale_workflow_runs", "1", nx=True, ex=55):
+            return
+        # Checked here so a deployment that doesn't use the engine never loads it.
+        async with _get_session_factory()() as db:
+            unfinished = (await db.execute(
+                select(WorkflowRun.id)
+                .where(WorkflowRun.engine == "langgraph", WorkflowRun.status.in_(RunStatus.IN_PROGRESS)).limit(1)
+            )).first()
+        if unfinished is None:
+            return
+        from app.workers import workflow_runner
+        await workflow_runner.resume_stale(redis_conn)
+    run_async(_go())
+
+
+@celery_app.task(name="prune_workflow_checkpoints", soft_time_limit=300, time_limit=360)
+def prune_workflow_checkpoints_task() -> None:
+    """Delete the saved graph state of workflow runs that ended a while ago."""
+    async def _go() -> None:
+        # No checkpoint tables → the engine was never used: nothing to prune,
+        # and opening the checkpointer would create them.
+        async with _get_session_factory()() as db:
+            if (await db.execute(text("SELECT to_regclass('checkpoints')"))).scalar() is None:
+                return
+        from app.workers import workflow_runner
+        pruned = await workflow_runner.prune_checkpoints()
+        if pruned:
+            logger.info("workflow_checkpoints_pruned threads=%d", pruned)
+    run_async(_go())
 
 
 async def _execute_workflow_inner(workflow_run_id: str, redis_conn: aioredis.Redis) -> None:
@@ -1649,6 +1740,11 @@ async def _execute_workflow_body(
             wf_run.current_step = step_num
             await db.commit()
 
+            if step_type == "approval":
+                # Only the checkpointed engine can pause (the API refuses to
+                # start such a workflow on this one).
+                raise RuntimeError("approval steps need WORKFLOW_ENGINE=langgraph")
+
             # ── Condition step: evaluate and branch ──
             if step_type == "condition":
                 cond = step_def["condition"]
@@ -1687,6 +1783,7 @@ async def _execute_workflow_body(
                         task=resolved,
                         status=RunStatus.PENDING,
                         workflow_run_id=wf_run.id,
+                        workflow_step=step_num,
                     )
                     db.add(child)
                     children.append(child)
@@ -1778,6 +1875,7 @@ async def _execute_workflow_body(
                 task=resolved_task,
                 status=RunStatus.PENDING,
                 workflow_run_id=wf_run.id,
+                workflow_step=step_num,
                 mode="research" if step_research else "standard",
                 research={"depth": step_research.get("depth", "quick"), "include_kb": True} if step_research else None,
             )
@@ -2165,6 +2263,52 @@ async def _process_paused_runs() -> None:
         await asyncio.to_thread(resume_agent_run_task.delay, run_id)
     if ready:
         logger.info("paused_runs_resume_enqueued count=%d", len(ready))
+    await _process_paused_workflow_runs()
+
+
+async def _process_paused_workflow_runs() -> None:
+    """The same for workflow runs paused at an approval step: expire overdue
+    requests, and enqueue every paused run that has nothing left to wait for."""
+    from app.models.workflow_run import WorkflowRun
+
+    async with _get_session_factory()() as db:
+        expired = (
+            await db.execute(
+                update(ApprovalRequest)
+                .where(
+                    ApprovalRequest.status == ApprovalStatus.PENDING,
+                    ApprovalRequest.workflow_run_id.is_not(None),
+                    ApprovalRequest.created_at
+                    + func.make_interval(0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds)
+                    < func.now(),
+                )
+                .values(status=ApprovalStatus.EXPIRED)
+                .returning(ApprovalRequest.id)
+            )
+        ).scalars().all()
+        await db.commit()
+        if expired:
+            logger.info("workflow_approvals_expired count=%d", len(expired))
+
+        pending_exists = (
+            select(ApprovalRequest.id)
+            .where(
+                ApprovalRequest.workflow_run_id == WorkflowRun.id,
+                ApprovalRequest.status == ApprovalStatus.PENDING,
+            )
+            .exists()
+        )
+        ready = (
+            await db.execute(
+                select(WorkflowRun.id)
+                .where(WorkflowRun.status == RunStatus.WAITING_APPROVAL, ~pending_exists)
+                .limit(200)
+            )
+        ).scalars().all()
+    for workflow_run_id in ready:
+        await asyncio.to_thread(run_workflow_task.delay, workflow_run_id)
+    if ready:
+        logger.info("paused_workflow_runs_resume_enqueued count=%d", len(ready))
 
 
 @celery_app.task(
@@ -2317,13 +2461,25 @@ def process_kb_document_task(self, doc_id: str) -> None:
     run_async(_process_kb_document(doc_id))
 
 
-async def _extract_kb_text(doc) -> str:
-    """Text of a KB document from storage (PDF or text/csv/markdown)."""
+async def _extract_kb_text(doc) -> tuple[str, str]:
+    """Text of a KB document from storage, and the content type to chunk it as
+    (Word and HTML become Markdown — core/kb_loaders.py)."""
     if doc.content_type == "application/pdf":
         from app.utils.storage import read_pdf_file
-        return await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
+        text = await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
+        return text, doc.content_type
+    from app.schemas.knowledge_base import LOADED_DOCUMENT_TYPES
+    if doc.content_type in LOADED_DOCUMENT_TYPES:
+        from app.core import kb_loaders
+        from app.utils.storage import read_file_bytes
+
+        def _load() -> str:
+            data = read_file_bytes(doc.storage_path)
+            return kb_loaders.to_markdown(data, doc.content_type, max_chars=200_000)
+        return await asyncio.to_thread(_load), "text/markdown"
     from app.utils.storage import read_text_file
-    return await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
+    text = await asyncio.to_thread(read_text_file, doc.storage_path, max_chars=200_000)
+    return text, doc.content_type
 
 
 async def _process_kb_document(doc_id: str) -> None:
@@ -2342,7 +2498,7 @@ async def _process_kb_document(doc_id: str) -> None:
         await db.commit()
 
         try:
-            text = await _extract_kb_text(doc)
+            text, chunk_as = await _extract_kb_text(doc)
 
             if not text or not text.strip():
                 doc.status = KBDocumentStatus.ERROR
@@ -2351,7 +2507,7 @@ async def _process_kb_document(doc_id: str) -> None:
                 return
 
             # Structure-aware chunks + situating context (contextual retrieval)
-            chunks = chunk_document(text, doc.content_type)
+            chunks = chunk_document(text, chunk_as)
             if not chunks:
                 doc.status = KBDocumentStatus.ERROR
                 doc.error_message = "Text extraction produced no usable chunks"
@@ -2440,8 +2596,8 @@ async def _reindex_rag() -> dict:
             doc = await db.get(KBDocument, doc_id)
             was_ready = doc.status == KBDocumentStatus.READY
             try:
-                text = await _extract_kb_text(doc)
-                chunks = chunk_document(text or "", doc.content_type)
+                text, chunk_as = await _extract_kb_text(doc)
+                chunks = chunk_document(text or "", chunk_as)
                 if not chunks:
                     raise ValueError("no usable text")
                 contexts = await contextualize(text, chunks, title=doc.filename)

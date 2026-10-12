@@ -432,3 +432,13 @@ JWT (including JTI blacklist and user-token revocation) before
   based on task content), so a workflow that passed pre-flight can still
   return `BUDGET_EXCEEDED` on a single expensive step. Plan headroom
   accordingly.
+
+## Executor có checkpoint và step chờ duyệt (LangGraph)
+
+> Thiết kế, lý do và kết quả kiểm chứng: [`LANGCHAIN_STACK_PLAN.md`](../LANGCHAIN_STACK_PLAN.md).
+
+- `WORKFLOW_ENGINE=legacy | langgraph` (mặc định `legacy`) chọn executor cho workflow run **mới**; run giữ engine nó bắt đầu (`workflow_runs.engine`).
+- `langgraph`: mỗi step là một node (`core/workflow_graph.py`), state lưu vào Postgres sau từng step (`core/checkpointer.py`). Worker chết giữa chừng → `resume_stale_workflow_runs` (beat 60 giây) chạy tiếp đúng step; step đã xong không chạy lại và không trừ credit lại (`workers/workflow_runner.py`).
+- Step `approval` (chỉ `langgraph`): workflow chuyển sang `waiting_approval`, không giữ worker hay credit. Duyệt → step kế; từ chối hoặc hết hạn → `on_reject_step` nếu có, không thì workflow dừng với lỗi. Yêu cầu duyệt nằm trong `approval_requests` (`workflow_run_id`), hiện ở hộp duyệt chung và trên trang workflow run.
+- Trace: mọi run của một workflow run nằm trong một trace, dưới span `workflow <name>`.
+

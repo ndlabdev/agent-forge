@@ -47,9 +47,20 @@ class WorkflowStepResearch(BaseModel):
     depth: Literal["quick", "standard", "deep"] = "quick"
 
 
+class ApprovalStepDef(BaseModel):
+    """Pause the workflow until a person approves or rejects (checkpointed
+    workflow engine only)."""
+
+    message_template: str = Field(min_length=1, max_length=2000)
+    timeout_seconds: int = Field(default=3600, ge=60, le=86400)
+    # Where a rejection continues; omitted → the workflow stops. A request
+    # nobody answers in time always stops it.
+    on_reject_step: int | None = Field(default=None, ge=1)
+
+
 class WorkflowStepDef(BaseModel):
     step_number: int = Field(ge=1)
-    step_type: Literal["agent", "condition", "parallel"] = "agent"
+    step_type: Literal["agent", "condition", "parallel", "approval"] = "agent"
     # Agent fields
     agent_id: str | None = None
     task_template: str | None = Field(default=None, max_length=10000)
@@ -59,6 +70,8 @@ class WorkflowStepDef(BaseModel):
     condition: ConditionDef | None = None
     # Parallel fields
     branches: list[ParallelBranch] | None = Field(default=None, max_length=MAX_PARALLEL_BRANCHES)
+    # Approval fields
+    approval: ApprovalStepDef | None = None
 
     @model_validator(mode="after")
     def validate_step_fields(self):
@@ -73,12 +86,15 @@ class WorkflowStepDef(BaseModel):
         elif self.step_type == "parallel":
             if not self.branches or len(self.branches) < 2:
                 raise ValueError("parallel steps require at least 2 branches")
+        elif self.step_type == "approval":
+            if not self.approval:
+                raise ValueError("approval is required for approval steps")
         return self
 
 
 def _validate_steps(steps: list[WorkflowStepDef]) -> list[WorkflowStepDef]:
-    """Validate step references: condition then_step/else_step must point to existing steps,
-    and the last step cannot be a condition."""
+    """Validate step references: condition then_step/else_step and approval
+    on_reject_step must point to existing steps, and the last step cannot be a condition."""
     step_numbers = {s.step_number for s in steps}
     for s in steps:
         if s.step_type == "condition" and s.condition:
@@ -86,6 +102,9 @@ def _validate_steps(steps: list[WorkflowStepDef]) -> list[WorkflowStepDef]:
                 raise ValueError(f"then_step {s.condition.then_step} references non-existent step")
             if s.condition.else_step not in step_numbers:
                 raise ValueError(f"else_step {s.condition.else_step} references non-existent step")
+        if s.step_type == "approval" and s.approval and s.approval.on_reject_step is not None:
+            if s.approval.on_reject_step not in step_numbers:
+                raise ValueError(f"on_reject_step {s.approval.on_reject_step} references non-existent step")
     if steps and steps[-1].step_type == "condition":
         raise ValueError("Last step cannot be a condition")
     return steps
@@ -144,6 +163,10 @@ class WorkflowRunOut(BaseModel):
     started_at: datetime | None
     completed_at: datetime | None
     created_at: datetime
+    # Run detail only: the runs of its steps, oldest first (each with its
+    # workflow_step), and the steps this run follows (with agent names).
+    child_runs: list[dict[str, Any]] | None = None
+    step_defs: list[dict[str, Any]] | None = None
 
     model_config = {"from_attributes": True}
 

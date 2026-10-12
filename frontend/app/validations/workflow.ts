@@ -53,10 +53,24 @@ const parallelStepSchema = v.object({
   )
 })
 
+const approvalStepSchema = v.object({
+  step_type: v.literal('approval'),
+  approval: v.object({
+    message_template: v.pipe(
+      v.string(),
+      v.nonEmpty('Say what is being approved'),
+      v.maxLength(2000, 'Message must be at most 2000 characters')
+    ),
+    timeout_seconds: v.pipe(v.number(), v.minValue(60), v.maxValue(86400)),
+    on_reject_step: v.nullable(v.number())
+  })
+})
+
 export const workflowStepSchema = v.variant('step_type', [
   agentStepSchema,
   conditionStepSchema,
-  parallelStepSchema
+  parallelStepSchema,
+  approvalStepSchema
 ])
 
 export const workflowSchema = v.object({
@@ -81,3 +95,4 @@ export type WorkflowStepForm = v.InferOutput<typeof workflowStepSchema>
 export type AgentStepForm = v.InferOutput<typeof agentStepSchema>
 export type ConditionStepForm = v.InferOutput<typeof conditionStepSchema>
 export type ParallelStepForm = v.InferOutput<typeof parallelStepSchema>
+export type ApprovalStepForm = v.InferOutput<typeof approvalStepSchema>

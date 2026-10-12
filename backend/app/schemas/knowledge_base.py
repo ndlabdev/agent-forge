@@ -12,15 +12,24 @@ KB_TIER_LIMITS = {
 # Max document size per upload (10 MB)
 MAX_DOCUMENT_SIZE_MB = 10
 
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+HTML_TYPE = "text/html"
+# Converted to Markdown by core/kb_loaders.py. Browsers often send an empty or
+# generic type for these, so the file extension decides the type.
+LOADED_DOCUMENT_TYPES = {DOCX_TYPE, HTML_TYPE}
+DOCUMENT_TYPE_BY_EXTENSION = {".docx": DOCX_TYPE, ".html": HTML_TYPE, ".htm": HTML_TYPE}
+
 # Allowed document MIME types
 ALLOWED_DOCUMENT_TYPES = {
     "application/pdf",
     "text/plain",
     "text/csv",
     "text/markdown",
+    DOCX_TYPE,
+    HTML_TYPE,
 }
 
-ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".csv", ".md"}
+ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".csv", ".md", ".docx", ".html", ".htm"}
 
 
 class KBCreate(BaseModel):

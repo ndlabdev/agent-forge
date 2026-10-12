@@ -7,6 +7,21 @@ defineEmits<{ delete: [id: string] }>()
 const timeAgo = computed(() => formatTimeAgo(props.workflow.created_at))
 
 const visibleSteps = computed(() => props.workflow.steps.slice(0, 3))
+
+type Step = WorkflowOut['steps'][number]
+const STEP_PILL: Record<string, { icon: string, tint: string }> = {
+  condition: { icon: 'i-lucide-git-branch', tint: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300' },
+  parallel: { icon: 'i-lucide-split', tint: 'bg-sky-100 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300' },
+  approval: { icon: 'i-lucide-user-check', tint: 'bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300' }
+}
+function stepLabel(step: Step): string {
+  switch (step.step_type) {
+    case 'condition': return 'If/Else'
+    case 'parallel': return `${step.branches?.length ?? 0}× parallel`
+    case 'approval': return 'Approval'
+    default: return step.agent_name || `Step ${step.step_number}`
+  }
+}
 const extraCount = computed(() => Math.max(0, props.workflow.steps.length - 3))
 </script>
 
@@ -64,13 +79,16 @@ const extraCount = computed(() => Math.max(0, props.workflow.steps.length - 3))
       </div>
     </div>
 
-    <!-- Description -->
-    <p
+    <!-- Description (padding on the wrapper: on the clamped element itself a
+         third line would show through it) -->
+    <div
       v-if="workflow.description"
-      class="text-xs leading-relaxed text-muted px-4 pb-3 line-clamp-2"
+      class="px-4 pb-3"
     >
-      {{ workflow.description }}
-    </p>
+      <p class="text-xs leading-relaxed text-muted line-clamp-2">
+        {{ workflow.description }}
+      </p>
+    </div>
 
     <!-- Pipeline visualization -->
     <div class="px-4 pb-3">
@@ -85,19 +103,17 @@ const extraCount = computed(() => Math.max(0, props.workflow.steps.length - 3))
             name="i-lucide-chevron-right"
             class="w-3 h-3 text-muted/50 shrink-0"
           />
-          <!-- Step pill -->
+          <!-- Step pill (shrinks with an ellipsis instead of being cut at the card's edge) -->
           <span
-            class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium truncate max-w-28 shrink-0"
-            :class="step.step_type === 'condition'
-              ? 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
-              : 'bg-elevated text-muted'"
+            class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium max-w-28"
+            :class="STEP_PILL[step.step_type] ? [STEP_PILL[step.step_type]!.tint, 'shrink-0'] : 'bg-elevated text-muted min-w-0'"
           >
             <UIcon
-              :name="step.step_type === 'condition' ? 'i-lucide-git-branch' : 'i-lucide-bot'"
+              :name="STEP_PILL[step.step_type]?.icon ?? 'i-lucide-bot'"
               class="w-3 h-3 shrink-0"
-              :class="step.step_type === 'condition' ? '' : 'text-violet-500/70'"
+              :class="STEP_PILL[step.step_type] ? '' : 'text-violet-500/70'"
             />
-            <span class="truncate">{{ step.step_type === 'condition' ? 'If/Else' : (step.agent_name || `Step ${step.step_number}`) }}</span>
+            <span class="truncate">{{ stepLabel(step) }}</span>
           </span>
         </template>
         <template v-if="extraCount > 0">

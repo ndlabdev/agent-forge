@@ -22,8 +22,11 @@ class ApprovalDecision(BaseModel):
 
 class ApprovalRequestOut(BaseModel):
     id: str
-    run_id: str
-    agent_id: str
+    # An agent run's tool call (run_id, agent_id) or a workflow run's approval
+    # step (workflow_run_id; tool_input = {"message", "workflow_id", "workflow_name"}).
+    run_id: str | None
+    workflow_run_id: str | None = None
+    agent_id: str | None
     step: int
     tool_name: str
     tool_input: dict

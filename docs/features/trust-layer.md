@@ -57,7 +57,7 @@ rõ ràng** (hoàn credit) — không bao giờ "thành công" với JSON sai.
 ### Mục tiêu
 
 Mỗi run → một **trace OTel**: span gốc `invoke_agent`, mỗi lần gọi model một span `chat`, mỗi tool một span
-`execute_tool`, đúng thuộc tính `gen_ai.*`. Xuất tới **Langfuse, Datadog, Grafana, Honeycomb, Jaeger…** qua
+`execute_tool`, đúng thuộc tính `gen_ai.*`. Xuất tới **Langfuse, LangSmith, Datadog, Grafana, Honeycomb, Jaeger…** qua
 **OTLP/HTTP**; trong app có **biểu đồ thác nước** (waterfall) cho mỗi run.
 
 ### Thiết kế

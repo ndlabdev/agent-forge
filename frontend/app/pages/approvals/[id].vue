@@ -18,6 +18,20 @@ const decideMutation = useDecideApprovalMutation()
 const pendingAction = ref<'approve' | 'reject' | null>(null)
 
 const isPending = computed(() => approval.value?.status === 'pending')
+// An approval step of a workflow run (not a tool call of an agent run).
+const workflowApproval = computed(() => {
+  const a = approval.value
+  if (!a?.workflow_run_id) return null
+  return { runId: a.workflow_run_id, name: String(a.tool_input?.workflow_name ?? 'Workflow'), message: String(a.tool_input?.message ?? '') }
+})
+const statusMessage = computed(() => {
+  if (!approval.value) return ''
+  if (!workflowApproval.value) return STATUS_MESSAGE[approval.value.status]
+  if (approval.value.status === 'approved') return 'Approved — the workflow continued.'
+  return approval.value.status === 'expired'
+    ? 'Expired — nobody decided in time, so the workflow stopped.'
+    : 'Rejected — the workflow took its rejection path.'
+})
 const showTask = ref(false)
 
 const STATUS_MESSAGE: Record<string, string> = {
@@ -100,10 +114,10 @@ async function decide(action: 'approve' | 'reject') {
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <p class="text-xs text-muted">
-                  {{ approval.agent_name || 'Agent' }} wants to run
+                  {{ workflowApproval ? 'Workflow waiting for approval' : `${approval.agent_name || 'Agent'} wants to run` }}
                 </p>
                 <p class="text-lg font-semibold break-all">
-                  {{ approval.tool_name }}
+                  {{ workflowApproval ? workflowApproval.name : approval.tool_name }}
                 </p>
               </div>
               <UBadge
@@ -118,19 +132,38 @@ async function decide(action: 'approve' | 'reject') {
               v-if="isPending"
               class="text-xs text-muted"
             >
-              The run is paused until you decide. Without a decision by
-              {{ formatDateTime(approval.expires_at) }}, the tool is skipped and the run continues.
+              <template v-if="workflowApproval">
+                The workflow is paused until you decide. Without a decision by
+                {{ formatDateTime(approval.expires_at) }}, the workflow stops.
+              </template>
+              <template v-else>
+                The run is paused until you decide. Without a decision by
+                {{ formatDateTime(approval.expires_at) }}, the tool is skipped and the run continues.
+              </template>
             </p>
             <p
               v-else
               class="text-sm"
             >
-              {{ STATUS_MESSAGE[approval.status] }}
+              {{ statusMessage }}
+            </p>
+          </div>
+
+          <!-- What to approve (workflow) -->
+          <div
+            v-if="workflowApproval"
+            class="rounded-xl border border-default p-4"
+          >
+            <p class="text-sm whitespace-pre-wrap break-words">
+              {{ workflowApproval.message }}
             </p>
           </div>
 
           <!-- Tool input -->
-          <div class="rounded-xl border border-default p-4 space-y-2">
+          <div
+            v-else
+            class="rounded-xl border border-default p-4 space-y-2"
+          >
             <p class="text-[10px] font-semibold text-muted uppercase tracking-wider">
               Tool input
             </p>
@@ -162,7 +195,7 @@ async function decide(action: 'approve' | 'reject') {
           </div>
 
           <UButton
-            :to="`/runs/${approval.run_id}`"
+            :to="workflowApproval ? `/workflows/runs/${workflowApproval.runId}` : `/runs/${approval.run_id}`"
             color="neutral"
             variant="ghost"
             icon="i-lucide-external-link"

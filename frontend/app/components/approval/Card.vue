@@ -14,6 +14,13 @@ const why = computed(() => {
   return typeof w === 'string' ? w : null
 })
 
+// An approval step of a workflow run: what to approve is a message.
+const workflowMessage = computed(() => {
+  if (!props.approval.workflow_run_id) return null
+  const input = props.approval.tool_input as Record<string, unknown> | null
+  return { name: String(input?.workflow_name ?? 'Workflow'), message: String(input?.message ?? '') }
+})
+
 defineEmits<{
   approve: []
   reject: []
@@ -32,7 +39,7 @@ defineEmits<{
         </div>
         <div>
           <p class="text-sm font-semibold">
-            {{ approval.tool_name }}
+            {{ workflowMessage ? workflowMessage.name : approval.tool_name }}
           </p>
           <p class="text-xs text-muted">
             Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}
@@ -58,8 +65,18 @@ defineEmits<{
       description="This may not be undoable. Approve only if you want the agent to do it."
     />
 
+    <p
+      v-if="workflowMessage"
+      class="text-sm whitespace-pre-wrap break-words max-h-48 overflow-y-auto"
+    >
+      {{ workflowMessage.message }}
+    </p>
+
     <!-- Tool input preview -->
-    <div class="bg-muted/30 rounded-lg p-3">
+    <div
+      v-else
+      class="bg-muted/30 rounded-lg p-3"
+    >
       <p class="text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">
         Tool Input
       </p>

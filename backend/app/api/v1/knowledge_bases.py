@@ -19,11 +19,14 @@ from app.schemas.knowledge_base import (
     AgentKBAssign,
     ALLOWED_DOCUMENT_EXTENSIONS,
     ALLOWED_DOCUMENT_TYPES,
+    DOCUMENT_TYPE_BY_EXTENSION,
+    DOCX_TYPE,
     KB_TIER_LIMITS,
     KBCreate,
     KBDocumentOut,
     KBOut,
     KBUpdate,
+    LOADED_DOCUMENT_TYPES,
     MAX_DOCUMENT_SIZE_MB,
 )
 from app.utils.pagination import decode_cursor, encode_cursor
@@ -248,8 +251,15 @@ async def upload_document(
 ) -> dict:
     kb = await _get_owned_kb(kb_id, current_user.id, db)
 
-    # Validate MIME type
+    # Validate MIME type. Word / HTML: the extension decides (browsers send an
+    # empty or generic type for .docx; a .docx sent as text would be read as text).
+    filename = file.filename or "upload"
+    _, ext = os.path.splitext(filename)
     content_type = file.content_type or "application/octet-stream"
+    if ext.lower() in DOCUMENT_TYPE_BY_EXTENSION:
+        content_type = DOCUMENT_TYPE_BY_EXTENSION[ext.lower()]
+    elif content_type in LOADED_DOCUMENT_TYPES:
+        content_type = "application/octet-stream"  # e.g. a .txt declared as HTML
     if content_type not in ALLOWED_DOCUMENT_TYPES:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -260,8 +270,6 @@ async def upload_document(
         )
 
     # Validate extension
-    filename = file.filename or "upload"
-    _, ext = os.path.splitext(filename)
     if ext.lower() not in ALLOWED_DOCUMENT_EXTENSIONS:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -306,6 +314,12 @@ async def upload_document(
     try:
         async with aiofiles.open(file_path, "wb") as f:
             while chunk := await file.read(chunk_size):
+                # A .docx is a zip archive.
+                if total_size == 0 and content_type == DOCX_TYPE and not chunk.startswith(b"PK\x03\x04"):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail={"code": "INVALID_FILE_CONTENT", "message": "This file is not a Word (.docx) document"},
+                    )
                 total_size += len(chunk)
                 if total_size > max_file_bytes:
                     raise HTTPException(

@@ -111,9 +111,11 @@ export function useWorkflowRunQuery(id: MaybeRefOrGetter<string>) {
     refetchInterval: (query) => {
       const run = query.state.data?.data
       if (!run) return false
+      // Paused at an approval step: it may wait for hours; check now and then.
+      if (run.status === 'waiting_approval') return 5000
       if (run.status !== 'pending' && run.status !== 'running') return false
       const elapsed = Date.now() - new Date(run.created_at).getTime()
-      if (elapsed > 600_000) return false
+      if (elapsed > 2_700_000) return false // as long as a workflow may run
       return 2000
     }
   })

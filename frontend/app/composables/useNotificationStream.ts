@@ -8,6 +8,8 @@ interface NotificationStreamEvent {
     body: string
     event: string
     run_id: string | null
+    /** Set when the run is a step of a workflow run. */
+    workflow_run_id?: string | null
     agent_id: string | null
     is_read: boolean
     created_at: string | null
@@ -36,6 +38,9 @@ export function useNotificationStream() {
         queryClient.invalidateQueries({ queryKey: queryKeys.notifications.all })
 
         const n = msg.data
+        // A workflow's steps each finish a run: its page shows them as they
+        // go — a pop-up per step would bury it. They stay in the bell.
+        if (n.workflow_run_id) return
         toast.add({
           title: n.title,
           description: n.body,

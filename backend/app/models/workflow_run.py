@@ -1,6 +1,7 @@
 import uuid
 
 from sqlalchemy import DECIMAL, CheckConstraint, Integer, String, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -15,10 +16,10 @@ class WorkflowRun(Base):
         Index("idx_workflow_runs_user", "user_id"),
         Index(
             "idx_workflow_runs_active", "status",
-            postgresql_where="status IN ('pending', 'running')",
+            postgresql_where="status IN ('pending', 'running', 'waiting_approval')",
         ),
         CheckConstraint(
-            "status IN ('pending', 'running', 'success', 'error', 'timeout')",
+            "status IN ('pending', 'running', 'waiting_approval', 'success', 'error', 'timeout')",
             name="ck_workflow_runs_status_valid",
         ),
         CheckConstraint("total_credits_used >= 0", name="ck_workflow_runs_credits_non_neg"),
@@ -33,6 +34,12 @@ class WorkflowRun(Base):
     )
     input: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), default=RunStatus.PENDING, server_default="'pending'")
+    # The executor this run started with ("legacy" | "langgraph"): a redelivered
+    # task continues on it whatever WORKFLOW_ENGINE says now.
+    engine: Mapped[str] = mapped_column(String(20), default="legacy", server_default="legacy")
+    # The workflow's steps when the run started. A resumed run (after a crash
+    # or an approval) follows these, not the workflow as edited since.
+    steps: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     current_step: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     total_steps: Mapped[int] = mapped_column(Integer, nullable=False)
     result: Mapped[str | None] = mapped_column(Text)

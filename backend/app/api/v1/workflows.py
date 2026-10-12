@@ -10,10 +10,10 @@ from sqlalchemy import func, select, and_, or_, update
 from app.api.deps import require_scope
 from app.config import get_settings
 from app.core.database import AsyncSessionFactory, get_db
-from app.core.rate_limit import check_rate_limit, run_rate_limit
+from app.core.rate_limit import run_rate_limit
 from app.core.logging_config import request_id_var
 from app.core.metrics import ws_active_connections
-from app.core.redis_client import get_redis, get_pubsub_redis, is_token_blacklisted, is_user_tokens_revoked
+from app.core.redis_client import get_redis, get_pubsub_redis
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -28,7 +28,6 @@ from app.schemas.responses import (
 )
 from app.schemas.workflow import WorkflowCreate, WorkflowOut, WorkflowRunCreate, WorkflowRunOut, WorkflowUpdate
 from app.utils.pagination import encode_cursor, decode_cursor
-from app.utils.security import decode_token
 
 logger = logging.getLogger(__name__)
 
@@ -226,6 +225,14 @@ async def start_workflow_run(
             detail={"code": "NO_STEPS", "message": "Workflow has no steps defined"},
         )
 
+    engine = get_settings().WORKFLOW_ENGINE
+    if engine != "langgraph" and any(s.get("step_type") == "approval" for s in workflow.steps):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "APPROVAL_STEPS_UNAVAILABLE",
+                    "message": "Approval steps aren't available on this server yet"},
+        )
+
     # Credit pre-check — check BYOK keys match providers needed by workflow agents
     from app.core.llm_router import get_credit_cost, get_provider
 
@@ -304,6 +311,8 @@ async def start_workflow_run(
         user_id=current_user.id,
         input=body.input,
         total_steps=len(workflow.steps),
+        engine=engine,
+        steps=workflow.steps,
     )
     db.add(workflow_run)
     await db.execute(
@@ -401,8 +410,16 @@ async def get_workflow_run(
     for run, agent_name in child_result.all():
         d = RunOut.model_validate(run).model_dump()
         d["agent_name"] = agent_name
+        d["workflow_step"] = run.workflow_step
         child_runs.append(d)
     data["child_runs"] = child_runs
+
+    # The steps this run follows: its own copy, or the workflow's for older runs.
+    steps = wf_run.steps
+    if steps is None:
+        steps = (await db.execute(select(Workflow.steps).where(Workflow.id == wf_run.workflow_id))).scalar_one_or_none()
+    enriched = await _enrich_steps_with_agent_names(db, [{"steps": [dict(s) for s in steps or []]}])
+    data["step_defs"] = enriched[0]["steps"]
 
     return {"status": "success", "data": data}
 
@@ -417,47 +434,19 @@ _DONE_STATUSES = RunStatus.TERMINAL
 async def workflow_run_ws(
     workflow_run_id: str,
     websocket: WebSocket,
-    token: str = Query(...),
+    token: str | None = Query(default=None),
 ) -> None:
+    """Auth via Sec-WebSocket-Protocol `bearer.<JWT>` (what the web app sends)
+    or `?token=`, like the run stream."""
+    from app.api.v1.runs import _extract_ws_token, _ws_authenticate
+
     request_id_var.set(f"ws-{token_hex(6)}")
-    # Reject missing/empty origin to prevent CSRF
-    origin = websocket.headers.get("origin", "")
-    allowed = get_settings().ALLOWED_ORIGINS
-    if not origin or origin not in allowed:
-        await websocket.close(code=4403)
-        return
-
-    # Auth: decode JWT token BEFORE accepting connection (prevents resource exhaustion)
-    try:
-        payload = decode_token(token)
-    except HTTPException:
+    auth_token = _extract_ws_token(websocket, token)
+    if not auth_token:
         await websocket.close(code=4401)
         return
-
-    if payload.get("type") != "access":
-        await websocket.close(code=4401)
-        return
-
-    # Check JTI blacklist (single-token revocation)
-    jti = payload.get("jti")
-    if jti and await is_token_blacklisted(jti):
-        await websocket.close(code=4401)
-        return
-
-    user_id: str = payload["sub"]
-
-    # Check user-level revocation (ban/password-reset invalidates all tokens)
-    token_iat = payload.get("iat", 0)
-    if await is_user_tokens_revoked(user_id, token_iat):
-        await websocket.close(code=4401)
-        return
-
-    await websocket.accept()
-
-    try:
-        await check_rate_limit(f"rl:ws:{user_id}", limit=20, window_seconds=60)
-    except HTTPException:
-        await websocket.close(code=4429)
+    user_id = await _ws_authenticate(websocket, auth_token)
+    if user_id is None:
         return
 
     async with AsyncSessionFactory() as db:
@@ -487,7 +476,8 @@ async def workflow_run_ws(
     ws_active_connections.inc()
     try:
         redis = await get_pubsub_redis()
-        async with asyncio.timeout(600):
+        # As long as a workflow's task may run (a paused run's page reconnects).
+        async with asyncio.timeout(2700):
             async with redis.pubsub() as ps:
                 await ps.subscribe(f"workflow_run:{workflow_run_id}")
                 try:

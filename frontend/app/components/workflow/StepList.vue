@@ -36,7 +36,9 @@ defineProps<{
                 ? 'bg-green-500 ring-green-200 dark:ring-green-900'
                 : (status === 'running'
                   ? 'bg-blue-500 ring-blue-200 dark:ring-blue-900 animate-pulse'
-                  : 'bg-green-500 ring-green-200 dark:ring-green-900'))
+                  : (status === 'waiting_approval'
+                    ? 'bg-orange-500 ring-orange-200 dark:ring-orange-900'
+                    : 'bg-green-500 ring-green-200 dark:ring-green-900')))
               : 'bg-white dark:bg-gray-900 ring-gray-200 dark:ring-gray-700')
         ]"
       >
@@ -69,8 +71,30 @@ defineProps<{
       <!-- Step content -->
       <div class="min-h-4.75 flex items-start gap-2">
         <div class="flex-1 min-w-0">
+          <!-- Approval step -->
+          <template v-if="step.step_type === 'approval' && step.approval">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium">
+                Step {{ step.step_number }} — Approval
+              </span>
+              <UBadge
+                size="xs"
+                color="success"
+                variant="subtle"
+              >
+                Waits for you
+              </UBadge>
+            </div>
+            <p class="text-xs text-muted mt-0.5 line-clamp-2">
+              {{ step.approval.message_template }}
+            </p>
+            <p class="text-xs text-muted mt-0.5">
+              If rejected → {{ step.approval.on_reject_step ? `Step ${step.approval.on_reject_step}` : 'the workflow stops' }}
+            </p>
+          </template>
+
           <!-- Agent step -->
-          <template v-if="step.step_type !== 'condition'">
+          <template v-else-if="step.step_type !== 'condition'">
             <span class="text-sm font-medium">
               Step {{ step.step_number }}{{ step.step_type === 'parallel'
                 ? ` — ${step.branches?.length ?? 0}× parallel`

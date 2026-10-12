@@ -577,6 +577,17 @@ def read_text_file(storage_path: str, max_chars: int = 50_000) -> str:
         return data.decode("utf-8", errors="replace")[:max_chars]
 
 
+def read_file_bytes(storage_path: str) -> bytes:
+    """A stored file's bytes (uploads are size-capped when they are saved).
+
+    Synchronous like its neighbours (callers use asyncio.to_thread).
+    """
+    backend = get_storage()
+    if isinstance(backend, LocalStorageBackend):
+        return backend.resolve_path(storage_path).read_bytes()
+    return asyncio.run(backend.read_file(storage_path))
+
+
 def read_pdf_file(
     storage_path: str,
     max_pages: int = 20,
