@@ -1,5 +1,7 @@
 # Agent nhiều bước — rà soát P1→P6 và toàn bộ luồng đi
 
+> **Cập nhật 2026-10-13:** các bước đã được làm gọn (không còn bước Condition, không còn regex, tham chiếu theo id, "chỉ chạy khi…", ghi chú khi từ chối). Mục 3.2–3.5 dưới đây đã được sửa theo; định dạng bước hiện tại nằm ở [`multi-step-agents.md`](multi-step-agents.md) §2, lý do ở [`STEPS_SIMPLIFY_PLAN.md`](../STEPS_SIMPLIFY_PLAN.md). Mục 1 là biên bản rà soát của ngày 2026-10-12 và giữ nguyên như lúc viết.
+
 > Ngày rà soát: 2026-10-12 · Nhánh `feat/langchain-stack` · Tài liệu kỹ thuật: [`multi-step-agents.md`](multi-step-agents.md) · Plan và kết quả từng phase: [`WORKFLOW_AS_AGENT_PLAN.md`](../WORKFLOW_AS_AGENT_PLAN.md)
 
 ## 1. Kết quả rà soát
@@ -100,9 +102,9 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
                        │
               pipeline_graph (LangGraph) ── checkpoint Postgres sau mỗi bước
               │        │          │            │
-           agent    parallel   condition    approval
+           agent    parallel   (chỉ khi…)   approval
               │        │          │            │
-          run con   n run con   chọn bước   tạm dừng ─► người duyệt ─► resume
+          run con   n run con   bỏ qua bước  tạm dừng ─► người duyệt ─► resume
               └────────┴──────────┴────────────┘
                        │
                 _finish_run: tin nhắn chat, thông báo, webhook, trace
@@ -115,8 +117,9 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 | Tạo agent thường | Như cũ: có prompt, model, tool. `pipeline = NULL`. |
 | Tạo agent nhiều bước | New Agent → Agent with steps. Lưu `pipeline`; prompt là dòng giữ chỗ. Loại agent cố định từ lúc tạo. |
 | Bước trỏ tới agent của người khác, agent đã xóa, hoặc agent cũng có bước | 400 `INVALID_STEP_AGENT`. |
-| Hai bước trùng số | 422. |
-| Điều kiện hoặc bước duyệt trỏ tới bước không tồn tại; bước cuối là điều kiện | 422. |
+| Bước dùng kết quả của bước phía sau, của bước không tồn tại; "nếu từ chối" trỏ tới bước phía sau; bước duyệt đứng đầu; bước kiểu `condition` | 422, câu báo nêu số bước. |
+| Bước dùng agent đang bật "hỏi trước khi dùng tool" | 400 `STEP_AGENT_NEEDS_APPROVAL`. |
+| Viết tham chiếu theo số (`{{step_2.result}}`) | Được nhận, đổi thành id của bước khi lưu. Kéo / xóa bước không làm bước khác đổi nghĩa. |
 | Gửi prompt, model, tool cho agent nhiều bước | 400 `NOT_FOR_MULTI_STEP_AGENT`. |
 | Thêm bước cho agent thường, hoặc bỏ hết bước của agent nhiều bước | 400 `AGENT_KIND_FIXED`. |
 | Xóa agent đang là bước của agent khác | 409 `AGENT_IS_A_STEP`, có nêu tên agent kia. |
@@ -132,9 +135,9 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 
 | Loại bước | Việc làm | Kết quả ghi lại |
 |---|---|---|
-| agent | Tạo run con (`parent_run_id`, `pipeline_step`) và chạy nó như một run thường: tự giữ credit, tự gọi model và tool. | `step_N.result` = kết quả run con. Lỗi: `on_error = stop` thì run dừng; `skip` thì kết quả rỗng và đi tiếp. |
-| parallel | 2–5 run con chạy cùng lúc, chờ đủ tất cả. | Ghép `[Branch 1] … [Branch 2] …`. Có nhánh lỗi và `stop` thì run dừng. |
-| condition | So `source` (đã thay template) với `value` theo toán tử. | Nhảy tới `then_step` hoặc `else_step`. Không tạo run con, không tốn credit. |
+| agent | Tạo run con (`parent_run_id`, `pipeline_step`) và chạy nó như một run thường: tự giữ credit, tự gọi model và tool. | Kết quả run con (và các field nếu agent có structured output). Lỗi: `on_error = stop` thì run dừng; `continue` thì bước không có kết quả và đi tiếp — `{{previous}}` của bước sau vẫn là kết quả gần nhất có thật. |
+| parallel | 2–5 run con chạy cùng lúc, chờ đủ tất cả. | Ghép kết quả, mỗi phần đứng dưới tên agent của nó; agent lỗi bị bỏ ra (không đưa dòng lỗi vào prompt bước sau). Có agent lỗi và `stop` thì run dừng. |
+| bất kỳ bước nào có `when` | So thứ bước trên làm ra với `value` (is / is not / contains theo từ / has result…). | Không thỏa → bước bị bỏ qua: không run con, không credit, ghi vào `runs.pipeline.skipped`, giao diện hiện "Skipped — condition not met". |
 | approval | Tạm dừng — xem 3.4. | `approved` / `rejected` / `expired`. |
 
 5. Sau mỗi bước: checkpoint, cộng credit và chi phí vào state, phát `pipeline_progress` (chỉ số bước và trạng thái).
@@ -146,11 +149,12 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 |---|---|
 | Tới bước duyệt, nơi gọi có người (Run, Chat, lịch, webhook…) | Run → `waiting_approval`; tạo yêu cầu duyệt và thông báo trong cùng giao dịch. Worker được trả lại; không tốn credit khi chờ. |
 | Approve (trang run, chat, `/approvals`, link trong thông báo) | Task resume nhận run (`waiting → running` nguyên tử), graph đi tiếp từ checkpoint. |
-| Reject, có "If rejected → bước N" | Quay lại bước N, làm lại, rồi hỏi lại (yêu cầu duyệt mới). Tối đa 5 vòng; từ chối lần thứ 5 thì run dừng. |
+| Reject, có "If rejected → làm lại bước N" | Người duyệt ghi được ghi chú (≤ 1000 ký tự). Bước N làm lại, được đưa câu trả lời trước của nó và ghi chú; rồi hỏi lại (yêu cầu duyệt mới). Tối đa 5 vòng; từ chối lần thứ 5 thì run dừng. |
 | Reject, không có đường quay lại | Run kết thúc `error`: "Step N was not approved (rejected)". |
-| Hết hạn không ai trả lời (60 giây – 24 giờ, mặc định 1 giờ) | Run kết thúc `error`. **Không** đi theo đường từ chối — tránh việc tự làm lại và hỏi lại vô hạn khi không ai trông. |
+| Hết hạn không ai trả lời (60 giây – 24 giờ, mặc định 1 giờ) | Nửa thời gian: một thông báo nhắc. Hết hạn: run kết thúc `error`. **Không** đi theo đường từ chối — tránh việc tự làm lại và hỏi lại vô hạn khi không ai trông. |
 | Bấm duyệt hai lần, hoặc hai task resume cùng lúc | Chỉ một cái nhận được run; cái kia rời đi. |
 | Agent có bước duyệt được gọi ở nơi không ai duyệt được (agent khác gọi, MCP, A2A) | Bị từ chối ngay từ đầu hoặc kết thúc với thông báo rõ; không treo. |
+| Run đang chờ duyệt | Không tính vào giới hạn chạy đồng thời của tài khoản. Mỗi agent tối đa 10 run chờ cùng lúc; run thứ 11 kết thúc với `TOO_MANY_WAITING`. |
 | Agent có bước duyệt trong Eval | API từ chối chạy eval (400 `EVAL_HAS_APPROVAL_STEP`). |
 
 ### 3.5 Sự cố
@@ -164,10 +168,9 @@ Tạo/sửa agent ──► agents.pipeline (các bước)
 | Mất kết nối DB hoặc Redis giữa chừng | Run giữ `running`; task thử lại hoặc sweeper giao lại. Không đánh dấu lỗi. |
 | Task mất khi run còn `pending` | Sau 5 phút sweeper giao lại. |
 | Giao lại 5 lần vẫn không xong | Run kết thúc `error`, có ghi lý do. |
-| Một bước cứ bị quay lại (điều kiện nhảy ngược, duyệt bị từ chối nhiều lần) | Bước đó chạy tối đa 5 lần; lần thứ 6 run dừng với lỗi nêu tên bước. |
+| Một bước cứ bị quay lại (duyệt bị từ chối nhiều lần) | Bước đó chạy tối đa 5 lần; lần thứ 6 run dừng với lỗi nêu tên bước. |
 | Vòng lặp dài qua nhiều bước | Cắt ở 50 lượt bước. |
 | Chạy quá lâu | Cắt khi tổng thời gian chạy các bước vượt 35 phút (thời gian chờ duyệt không tính). |
-| Điều kiện regex quay lui vô hạn | Sau 1 giây tính là không khớp; worker không bị treo. |
 | Agent trong bước bị xóa sau khi lưu | Bước đó lỗi "agent has been deleted"; theo `on_error`. |
 | Hết credit giữa chừng | Run con của bước đó lỗi vì không giữ được credit; các bước trước đã trả tiền, run dừng theo `on_error`. |
 

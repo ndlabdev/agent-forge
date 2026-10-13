@@ -1,6 +1,6 @@
 # Agent with Steps — Plan làm cho các bước dễ dùng
 
-> Created: 2026-10-13 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-13 · Trạng thái: **ĐÃ LÀM XONG S1–S6** (2026-10-13). Quyết định đã chốt ở mục 7; kết quả kiểm thử: [`features/multi-step-steps-test-cases.md`](features/multi-step-steps-test-cases.md); định dạng hiện tại: [`features/multi-step-agents.md`](features/multi-step-agents.md) §2.
 > Nền: phân tích 4 loại bước ngày 2026-10-13 (đọc code + 5 phép thử trên Postgres thật).
 > Mục tiêu do bạn đặt: **dễ sử dụng, dễ setup, dễ hiểu — không phức tạp hóa.**
 
@@ -237,16 +237,26 @@ Tổng: **khoảng 12 ngày** (S1–S5: 11 ngày). Nếu chỉ làm một phần
   - Agent cần duyệt tool không làm bước được → không còn run con treo chờ người trong worker.
 - **Trình duyệt, tài khoản chính:** ba việc ở mục 1 là ba kịch bản chính; cộng kéo / xóa bước, từng lỗi bằng lời, từng mẫu khởi đầu.
 
-## 7. Cần bạn quyết định
+## 7. Các quyết định — đã chốt
 
-1. **Bỏ bước Condition, thay bằng "Only run this step when…" trên bước** (đề xuất). Phương án khác là khối if / else chứa các bước con — đúng mô hình hơn với nhánh dài, nhưng trình soạn và dữ liệu thành cây lồng nhau, đi ngược mục tiêu đơn giản.
-2. **Bỏ vòng lặp tổng quát** — chỉ còn "bị từ chối → làm lại" (đề xuất). Mất khả năng "tự làm lại tới khi đạt" không cần người.
-3. **Bỏ phép so regex** khỏi sản phẩm (đề xuất).
-4. **Hết hạn duyệt:** vẫn dừng run, thêm một lần nhắc (đề xuất) — hay cho chọn "tự duyệt khi hết hạn"? Tôi không khuyên tự duyệt: nó biến bước duyệt thành hình thức.
-5. **S6 — run chờ duyệt không tính vào giới hạn chạy đồng thời**, với giới hạn riêng (đề xuất: 20 run đang chờ mỗi tài khoản). Hiện nay việc tính chung là chủ ý từ trước; đổi nó đụng khoảng 7 chỗ.
-6. **Thành viên tổ chức duyệt thay** cho agent của tổ chức: không nằm trong plan này (đề xuất để sau) — cần quy tắc phân quyền riêng.
-7. **Tên gọi trên giao diện** như ở 3.4 (tiếng Anh, lời thường), hay bạn có cách gọi khác?
-8. **Làm tới đâu:** S1; S1–S3; hay S1–S5 (+ S6)?
+Bạn giao "quyết định theo hướng tốt nhất cho client"; đây là điều đã chọn và vì sao.
+
+| # | Câu hỏi | Đã chọn | Vì sao |
+|---|---|---|---|
+| 1 | Bước Condition | **Bỏ.** Thay bằng "Only run this step when…" trên từng bước. | Người dùng đọc từ trên xuống, không phải lần theo "nhảy tới bước N". Khối if / else lồng nhau làm trình soạn thành cây. |
+| 2 | Vòng lặp tổng quát | **Bỏ.** Chỉ còn "bị từ chối → làm lại bước X" (tối đa 5 vòng). | Vòng lặp không người trông là chỗ tốn credit khó thấy nhất. |
+| 3 | Phép so regex | **Bỏ.** Sáu phép so bằng lời. | Không ai trong nhóm người dùng mục tiêu viết regex; bỏ luôn bề mặt ReDoS. |
+| 4 | Hết hạn duyệt | **Vẫn dừng run**, thêm một lần nhắc ở nửa thời gian. Không có "tự duyệt". | Tự duyệt biến bước duyệt thành hình thức. |
+| 5 | Run chờ duyệt | **Không tính** vào giới hạn chạy đồng thời. Giới hạn riêng: **10 run chờ cho mỗi agent** (không phải 20 mỗi tài khoản như đề xuất ban đầu). | Giới hạn theo agent chặn đúng chỗ gây ra (một agent chạy theo lịch mà không ai duyệt) và không phạt các agent khác của tài khoản. |
+| 6 | Thành viên tổ chức duyệt thay | **Để sau.** | Cần quy tắc phân quyền riêng. |
+| 7 | Tên gọi | "Run an agent", "Run agents at the same time", "Ask me to approve", "Only run this step when…". | Lời thường, nói việc bước làm. |
+| 8 | Phạm vi | **S1–S6, tất cả.** | |
+
+Khác với plan ở ba chỗ nhỏ, đều theo hướng ít bất ngờ hơn:
+
+- "If this step fails → Continue without it" lưu là `continue` (trước là `skip`) để không lẫn với "skipped" của điều kiện; API vẫn nhận `skip`.
+- Hộp cảnh báo khi xóa bước kể cả bước ngay dưới đang dùng "the result above" (và bước duyệt không có câu hỏi), không chỉ các bước gọi tên nó.
+- Số bước gõ tay mà không khớp bước nào (`{{step_9.result}}`) được báo ngay trên bước, không đợi server từ chối.
 
 ## 8. Không làm trong đợt này
 
