@@ -47,6 +47,9 @@ class Agent(Base):
     # {"mcp": bool, "a2a": bool, "tool_name": str, "tool_description": str}.
     # Off unless the owner turns it on.
     interop: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Memory (core/memory.py): use the owner's notes / remember people. Off unless turned on.
+    memory_notes: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
+    memory_people: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
     # Structured output: JSON Schema the final answer must match (core/structured.py).
     output_schema: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Safety checks: {"pii": {...}, "injection": {...}, "blocked_terms": {...}} (core/guardrails.py).

@@ -139,6 +139,8 @@ class Settings(BaseSettings):
     # Calibrated on gemini-embedding-2 @1536: relevant passages ≲ 0.38,
     # unrelated ones ≳ 0.48 cosine distance.
     RAG_MAX_VECTOR_DISTANCE: float = 0.42
+    # Kill switch for agent memory (core/memory.py): false and no run reads any.
+    MEMORY_ENABLED: bool = True
     # Knowledge prefetch skips the LLM reranker when every candidate is farther
     # than this from the question (core/kb.py; measured: related ≤ 0.27, unrelated ≥ 0.40).
     RAG_PREFETCH_GATE_DISTANCE: float = 0.40

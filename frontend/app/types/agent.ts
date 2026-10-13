@@ -30,6 +30,9 @@ export interface AgentOut {
   /** Structured output: JSON Schema the final answer must match (null = plain text). */
   output_schema: JsonSchema | null
   guardrails: GuardrailsConfig | null
+  /** Memory: use the owner's notes on every run. */
+  memory_notes: boolean
+  memory_people: boolean
   created_at: string
   updated_at: string
 }
@@ -59,6 +62,7 @@ export interface AgentUpdate {
   prompt_template_values?: Record<string, string> | null
   output_schema?: JsonSchema | null
   guardrails?: GuardrailsConfig | null
+  memory_notes?: boolean
 }
 
 /** Creating a multi-step agent: a name and its steps (it has no prompt of its own). */

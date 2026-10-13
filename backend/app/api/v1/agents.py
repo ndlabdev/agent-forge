@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func, null
+from sqlalchemy import select, and_, or_, func, null, delete
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
@@ -42,7 +42,7 @@ def _agent_response(agent: Agent) -> dict:
 _SINGLE_STEP_SETTINGS = {
     "system_prompt", "model_preference", "tools", "max_steps", "max_budget", "approval_config",
     "collaboration_config", "prompt_template_id", "prompt_version_pinned", "prompt_template_values",
-    "output_schema", "guardrails",
+    "output_schema", "guardrails", "memory_notes",
 }
 
 
@@ -517,6 +517,9 @@ async def delete_agent(
     agent_name = agent.name
     agent_org_id = agent.org_id
     agent.is_active = False
+    # Its memory goes with it: a deleted agent's notes and saved runs serve no one.
+    from app.models.agent_memory import AgentMemory
+    await db.execute(delete(AgentMemory).where(AgentMemory.agent_id == agent.id))
     await db.commit()
 
     if agent_org_id:

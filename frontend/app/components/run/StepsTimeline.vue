@@ -195,34 +195,47 @@ function retrievals(step: ExecutionStep) {
           </span>
         </div>
 
-        <!-- Memory context (first step only) -->
+        <!-- The owner's notes given to this run (first step only) -->
         <div
-          v-if="step.memories_used && step.memories_used.length > 0"
+          v-if="step.notes_used && step.notes_used.length > 0"
           class="rounded-lg border border-indigo-200 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20 p-3"
+          data-testid="run-notes-used"
         >
           <div class="flex items-center gap-1.5 mb-2">
             <UIcon
-              name="i-lucide-brain"
+              name="i-lucide-notebook-pen"
               class="w-3.5 h-3.5 text-indigo-500"
             />
             <span class="text-xs font-semibold text-indigo-700 dark:text-indigo-400">
-              Memory Context ({{ step.memories_used.length }})
+              Notes used ({{ step.notes_used.length }})
             </span>
           </div>
-          <div class="space-y-2">
-            <div
-              v-for="(mem, mIdx) in step.memories_used"
-              :key="mIdx"
-              class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs"
+          <ul class="space-y-1">
+            <li
+              v-for="note in step.notes_used"
+              :key="note.id"
+              class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
             >
-              <p class="whitespace-pre-wrap wrap-anywhere leading-relaxed line-clamp-3">
-                {{ mem.content }}
-              </p>
-              <p class="text-[10px] text-muted mt-1">
-                Distance: {{ mem.distance }}
-              </p>
-            </div>
-          </div>
+              {{ note.content }}
+            </li>
+          </ul>
+        </div>
+
+        <!-- Runs from before 2026-10-13: the saved runs they were given -->
+        <div
+          v-else-if="step.memories_used && step.memories_used.length > 0"
+          class="rounded-lg border border-default p-3"
+        >
+          <p class="text-xs font-semibold text-muted mb-2">
+            Saved runs used ({{ step.memories_used.length }}) — no longer done
+          </p>
+          <p
+            v-for="(mem, mIdx) in step.memories_used"
+            :key="mIdx"
+            class="rounded-md bg-elevated/50 p-2 text-xs whitespace-pre-wrap wrap-anywhere line-clamp-3 mb-1"
+          >
+            {{ mem.content }}
+          </p>
         </div>
 
         <!-- Knowledge retrieval trace -->

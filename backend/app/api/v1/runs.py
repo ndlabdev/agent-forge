@@ -81,7 +81,8 @@ async def _prewarm_query_embedding(db: AsyncSession, agent, task: str, mode: str
         return
     try:
         from app.core import query_embedding
-        if await query_embedding.has_recall_sources(db, agent.id):
+        from app.core import memory
+        if await query_embedding.has_recall_sources(db, agent.id, notes=memory.notes_on(agent)):
             query_embedding.prewarm(task)
     except Exception:
         logger.debug("query_embedding_prewarm_skipped agent=%s", agent.id, exc_info=True)

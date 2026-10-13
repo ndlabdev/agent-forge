@@ -95,6 +95,8 @@ class AgentUpdate(BaseModel):
     prompt_version_pinned: int | None = Field(default=None, ge=1)
     prompt_template_values: dict[str, str] | None = None
     # null clears it (structured output off).
+    # Put the owner's notes (Memory tab) in front of the model on every run.
+    memory_notes: bool | None = None
     output_schema: dict[str, Any] | None = None
     guardrails: GuardrailsConfig | None = None
 
@@ -126,6 +128,8 @@ class AgentOut(BaseModel):
     prompt_template_values: dict[str, str] | None = None
     output_schema: dict[str, Any] | None = None
     guardrails: GuardrailsConfig | None = None
+    memory_notes: bool = False
+    memory_people: bool = False
     # A multi-step agent's steps, each agent step with its agent's name.
     pipeline: list[dict[str, Any]] | None = None
     created_at: datetime

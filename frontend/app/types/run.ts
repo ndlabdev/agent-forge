@@ -79,6 +79,8 @@ export interface ExecutionStep {
   tool_calls: ToolCall[]
   /** Structured output: whether this answer matched the agent's schema. */
   output_check?: { valid: boolean, errors: string[] }
+  /** The owner's notes this run was given (Memory tab). Older runs: memories_used. */
+  notes_used?: { id: string, content: string }[]
   memories_used?: MemoryUsed[]
   examples_used?: { id: string, task: string }[]
   /** Deep Research steps: brief | research | reflect | outline | write | verify */

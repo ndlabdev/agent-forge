@@ -2278,6 +2278,31 @@ async def _reindex_rag() -> dict:
             )
             await db.commit()
 
+        # Owner's notes without a current-model vector (the saved runs from
+        # before are never recalled, so they aren't embedded again).
+        from app.models.agent_memory import AgentMemory
+        while True:
+            rows = (
+                await db.execute(
+                    select(AgentMemory)
+                    .where(AgentMemory.kind == "note",
+                           or_(AgentMemory.embedding.is_(None), AgentMemory.embedding_model != model))
+                    .order_by(AgentMemory.created_at)
+                    .limit(64)
+                )
+            ).scalars().all()
+            if not rows:
+                break
+            try:
+                vectors = await embeddings.embed([r.content for r in rows], "document")
+            except Exception as exc:
+                logger.warning("reindex_notes_failed batch=%d err=%s", len(rows), type(exc).__name__)
+                break  # provider down — the next run resumes here
+            for row, vec in zip(rows, vectors):
+                row.embedding, row.embedding_model = vec, model
+            await db.commit()
+            stats["notes"] = stats.get("notes", 0) + len(rows)
+
         # Learned examples without a current-model vector.
         from app.models.agent_example import AgentExample
         while True:

@@ -114,17 +114,25 @@ def prewarm(text: str) -> None:
     task.add_done_callback(_background.discard)
 
 
-async def has_recall_sources(db: AsyncSession, agent_id: str, kb_ids: list[str] | None = None) -> bool:
+async def has_recall_sources(db: AsyncSession, agent_id: str, kb_ids: list[str] | None = None,
+                             notes: bool = False) -> bool:
     """Whether recall could find anything: examples embedded with the
-    current model, or a knowledge base. One cheap EXISTS query."""
+    current model, a knowledge base, or (with *notes*: the agent's notes are
+    on) more notes than are all used without choosing. One cheap query."""
     if kb_ids:
         return True
     from app.models.agent_example import AgentExample
     from app.models.agent_knowledge_base import AgentKnowledgeBase
     model = embeddings.model_id()
-    stmt = select(
+    found = (
         exists().where(AgentExample.agent_id == agent_id, AgentExample.is_active.is_(True),
-                         AgentExample.embedding.is_not(None), AgentExample.embedding_model == model)
+                       AgentExample.embedding.is_not(None), AgentExample.embedding_model == model)
         | exists().where(AgentKnowledgeBase.agent_id == agent_id)
     )
+    if notes:
+        from app.core.memory import SMALL_SET
+        from app.models.agent_memory import AgentMemory
+        found = found | exists(select(AgentMemory.id).where(
+            AgentMemory.agent_id == agent_id, AgentMemory.kind == "note").offset(SMALL_SET).limit(1))
+    stmt = select(found)
     return bool((await db.execute(stmt)).scalar())
