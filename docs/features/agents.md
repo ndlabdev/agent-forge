@@ -90,35 +90,60 @@ edit.
 
 ## 5. Versioning
 
-Every edit that touches one of the **versioned fields** creates an immutable
-snapshot in `agent_versions`. The list of versioned fields is centralized in
-`backend/app/utils/query_helpers.py:3`:
+Each time something a version keeps really changes, the agent's settings as
+they were are saved in `agent_versions` and `agent.version` goes up by one.
+A form saved unchanged keeps nothing. All writers — an edit, a restore, an
+applied Auto-Optimize result — go through
+`backend/app/core/agent_history.py`, which takes the agent's row first, so
+saves at the same moment can't both keep "version N".
 
-```text
-name, description, system_prompt, model_preference,
-tools, max_steps, max_budget, is_public
-```
+**What a version keeps**
 
-Snapshot logic lives in `backend/app/api/v1/agents.py:201` (during `PUT`):
-the current row's values are copied into a new `AgentVersion`, then
-`agent.version` is incremented and new values applied. Run-time stats
-(`total_runs`, `success_rate`, `clone_count`, `avg_rating`) are **not**
-versioned — only configuration.
+| Kept | Where |
+| --- | --- |
+| `name`, `description`, `system_prompt`, `model_preference`, `tools`, `max_steps`, `max_budget`, `is_public`, `pipeline` (a multi-step agent's steps) | columns (`VERSIONED_FIELDS`, `backend/app/utils/query_helpers.py`) |
+| `output_schema`, `collaboration_config`, `prompt_template_id`, `prompt_version_pinned`, `prompt_template_values` | `settings` JSONB (`SETTINGS_FIELDS`); `NULL` on versions saved before 2026-10-13, which say nothing about them |
 
-Endpoints (all under `/agents/{id}/versions`,
-`backend/app/api/v1/agent_versions.py`):
+**Not kept, on purpose:** guardrails and "ask before using a tool"
+(`approval_config`) — going back to an older prompt must not quietly turn a
+protection off. Run-time stats are not kept either.
 
-- `GET /versions` — cursor-paginated history.
-- `GET /versions/{n}` — fetch one snapshot.
-- `POST /versions/{n}/restore` — snapshots the current state, then copies
-  fields from version `n` and bumps the version
-  (`backend/app/api/v1/agent_versions.py:130`).
-- `GET /versions/{n}/diff?compare_to=m` — returns a `[{field, old, new}]`
-  array comparing version `n` against the live row, or against another
-  version `m` (`backend/app/api/v1/agent_versions.py:194`).
+The newest **50** versions of an agent are kept (`KEEP_VERSIONS`); older
+ones are dropped as new ones are saved.
 
-The schema for the snapshot row is `backend/app/models/agent_version.py:10`,
-with a unique `(agent_id, version)` index so versions are linear.
+**Restore** (`POST /agents/{id}/versions/{n}/restore`, 20 per minute per user):
+
+- keeps the agent as it is now as a version first, so a restore can be undone;
+- never changes `is_public` — restoring does not publish or unpublish;
+- brings back the fields the version kept; a version from before `settings`
+  leaves those fields as they are;
+- a multi-step agent's steps are checked again (the agents they name must
+  still be usable) and the restore is refused if they are not;
+- for a single agent, what the version names that no longer exists is left
+  out and reported in `left_out` (words for the person): tools that are
+  gone, agents it handed work to that can't be used for that any more, a
+  Prompt Library template that is no longer available (the version's prompt
+  text is used instead);
+- "ask before using a tool" follows the restored tools;
+- restoring to what the agent already is does nothing.
+
+**Reading**
+
+- `GET /versions` — cursor-paginated. Each row carries `changed`: the fields
+  it changed against the version before it (`null` for the oldest kept).
+  `meta.current_changed` (first page) is what the agent as it is now changed
+  against the newest version.
+- `GET /versions/{n}` — one version, with `settings`.
+- `GET /versions/{n}/diff?compare_to=m` — `[{field, old, new}]` against the
+  agent now, or against version `m`; only fields both sides kept.
+
+UI: the **Versions** tab (`components/agent/VersionHistory.vue`) lists what
+each version changed, compares a version with the agent now — prompt and
+description line by line with unchanged stretches folded
+(`utils/lineDiff.ts`), tools as what was taken out and put in, steps in
+words — and tells the person what a restore had to leave out.
+
+Tests: "Version history" in `backend/tests/test_pipeline_api_pg.py`.
 
 ## 6. Templates
 

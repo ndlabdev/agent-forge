@@ -128,6 +128,8 @@ export interface AgentVersionSummary {
   name: string
   model_preference: string
   created_at: string
+  /** The fields this version changed against the one before it; null for the oldest kept. */
+  changed: string[] | null
 }
 
 export interface AgentVersionOut {
@@ -149,6 +151,6 @@ export interface AgentVersionOut {
 
 export interface AgentVersionDiff {
   field: string
-  old: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | null
-  new: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | null
+  old: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | Record<string, unknown> | null
+  new: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | Record<string, unknown> | null
 }

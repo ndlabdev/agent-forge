@@ -5,6 +5,8 @@ export interface ApiResponse<T> {
     next_cursor?: string | null
     total?: number
     counts?: Record<string, number>
+    /** Version history: what the agent as it is now changed against its newest version. */
+    current_changed?: string[] | null
   }
 }
 

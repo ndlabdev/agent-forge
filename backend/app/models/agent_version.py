@@ -28,4 +28,7 @@ class AgentVersion(Base):
     # A multi-step agent's steps at this version. NULL for a single-step agent —
     # and for versions of multi-step agents saved before steps were versioned.
     pipeline: Mapped[list | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # What a version keeps besides the columns above (core/agent_history.py:
+    # SETTINGS_FIELDS). NULL for a version saved before these were kept.
+    settings: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

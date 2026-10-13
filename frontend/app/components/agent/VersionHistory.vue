@@ -2,6 +2,7 @@
 import { useAgentVersionsQuery, useAgentVersionDiffQuery, useRestoreVersionMutation } from '~/queries/useAgentVersions'
 import type { PipelineStepDef } from '~/types/pipeline'
 import { toDisplay, whenWords } from '~/utils/pipelineRefs'
+import { lineDiff, type DiffLine } from '~/utils/lineDiff'
 
 const props = defineProps<{ agentId: string, currentVersion: number, multiStep?: boolean }>()
 
@@ -39,16 +40,39 @@ async function onConfirmRestore() {
   showConfirm.value = false
 
   try {
-    await restoreMutation.mutateAsync(restoreTarget.value)
+    const restored = await restoreMutation.mutateAsync(restoreTarget.value)
     expandedVersion.value = null
-    toast.add({ title: `Restored to version ${restoreTarget.value}`, color: 'success' })
+    const leftOut = restored.left_out ?? []
+    toast.add(leftOut.length
+      ? { title: `Restored to version ${restoreTarget.value}, except:`, description: leftOut.join(' '), color: 'warning', duration: 12000 }
+      : { title: `Restored to version ${restoreTarget.value}`, color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to restore version.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
   }
 }
 
-const FIELD_LABELS: Record<string, string> = { pipeline: 'Steps' }
+const FIELD_LABELS: Record<string, string> = {
+  name: 'Name',
+  description: 'Description',
+  system_prompt: 'Prompt',
+  model_preference: 'Model',
+  tools: 'Tools',
+  max_steps: 'Max steps',
+  max_budget: 'Budget per run',
+  is_public: 'Public',
+  pipeline: 'Steps',
+  output_schema: 'Answer format',
+  collaboration_config: 'Collaboration',
+  prompt_template_id: 'Prompt Library template',
+  prompt_version_pinned: 'Template version',
+  prompt_template_values: 'Template values'
+}
+const labelOf = (field: string) => FIELD_LABELS[field] ?? field.replace(/_/g, ' ')
+const changedWords = (fields: string[] | null | undefined) => (fields ?? []).map(labelOf).join(', ')
+
+/** What the agent as it is now changed against its newest version. */
+const currentChanged = computed(() => data.value?.pages[0]?.meta?.current_changed ?? null)
 
 // One line per step: what it is and what it asks for, with steps shown by number.
 function describeSteps(steps: PipelineStepDef[]): string {
@@ -67,22 +91,54 @@ function describeSteps(steps: PipelineStepDef[]): string {
   }).join('\n')
 }
 
-function formatDiffValue(val: unknown, field?: string): string {
-  if (val === null || val === undefined) return '(empty)'
+// How one changed field is shown: a text is compared line by line, a list by
+// what was taken out and put in, anything else as before → after.
+type Shown
+  = | { kind: 'lines', lines: DiffLine[] }
+    | { kind: 'list', removed: string[], added: string[] }
+    | { kind: 'sides', old: string, new: string }
+
+function valueWords(val: unknown, field: string): string {
+  if (val === null || val === undefined || val === '') return '(none)'
   if (field === 'pipeline' && Array.isArray(val)) return describeSteps(val as PipelineStepDef[])
-  if (Array.isArray(val)) return val.join(', ') || '(none)'
+  if (field === 'collaboration_config' && typeof val === 'object') {
+    const config = val as { enabled?: boolean, allowed_agent_ids?: string[] }
+    const n = config.allowed_agent_ids?.length ?? 0
+    return config.enabled ? `On — can hand work to ${n} agent${n === 1 ? '' : 's'}` : 'Off'
+  }
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
-  const s = String(val)
-  return s.length > 120 ? s.slice(0, 120) + '...' : s
+  if (typeof val === 'object') return JSON.stringify(val, null, 2)
+  return String(val)
 }
+
+function shownOf(d: { field: string, old: unknown, new: unknown }): Shown {
+  const isText = (v: unknown) => v === null || typeof v === 'string'
+  if ((d.field === 'system_prompt' || d.field === 'description') && isText(d.old) && isText(d.new)) {
+    return { kind: 'lines', lines: lineDiff((d.old as string | null) ?? '', (d.new as string | null) ?? '') }
+  }
+  if (d.field === 'tools' && Array.isArray(d.old) && Array.isArray(d.new)) {
+    const before = d.old as string[]
+    const after = d.new as string[]
+    return { kind: 'list', removed: before.filter(t => !after.includes(t)), added: after.filter(t => !before.includes(t)) }
+  }
+  return { kind: 'sides', old: valueWords(d.old, d.field), new: valueWords(d.new, d.field) }
+}
+const shownDiffs = computed(() => diffs.value.map(d => ({ field: d.field, shown: shownOf(d) })))
 </script>
 
 <template>
   <div>
-    <div class="flex items-center justify-between mb-4">
+    <div class="mb-4 space-y-1">
       <p class="text-sm text-muted">
-        Current version: <strong>{{ currentVersion }}</strong>
-        <span v-if="total > 0"> &middot; {{ total }} snapshot{{ total === 1 ? '' : 's' }}</span>
+        Now: <strong>version {{ currentVersion }}</strong>
+        <span
+          v-if="currentChanged?.length"
+          data-testid="version-current-changed"
+        > &middot; changed {{ changedWords(currentChanged) }}</span>
+        <span v-if="total > 0"> &middot; {{ total }} earlier version{{ total === 1 ? '' : 's' }} kept</span>
+      </p>
+      <p class="text-xs text-muted">
+        A version is kept each time the agent changes (the newest 50). Restoring one never changes whether the agent is public{{ multiStep ? '' : ', its guardrails, or which tools it asks before using' }}.
       </p>
     </div>
 
@@ -134,12 +190,10 @@ function formatDiffValue(val: unknown, field?: string): string {
               <p class="text-sm font-medium truncate">
                 {{ v.name }}
               </p>
-              <div class="flex items-center gap-2 text-xs text-muted mt-0.5">
-                <template v-if="!multiStep">
-                  <span>{{ v.model_preference }}</span>
-                  <span>&middot;</span>
-                </template>
-                <span>{{ formatTimeAgo(v.created_at) }}</span>
+              <div class="flex flex-wrap items-center gap-x-2 text-xs text-muted mt-0.5">
+                <span data-testid="version-changed">{{ v.changed === null ? 'Oldest version kept' : v.changed.length ? `Changed ${changedWords(v.changed)}` : 'No change' }}</span>
+                <span>&middot;</span>
+                <span>replaced {{ formatTimeAgo(v.created_at) }}</span>
               </div>
             </div>
           </div>
@@ -152,7 +206,7 @@ function formatDiffValue(val: unknown, field?: string): string {
               :loading="expandedVersion === v.version && diffLoading"
               @click="toggleDiff(v.version)"
             >
-              {{ expandedVersion === v.version ? 'Hide' : 'Diff' }}
+              {{ expandedVersion === v.version ? 'Hide' : 'Compare with now' }}
             </UButton>
             <UButton
               icon="i-lucide-undo-2"
@@ -176,26 +230,78 @@ function formatDiffValue(val: unknown, field?: string): string {
             v-if="diffs.length === 0"
             class="text-sm text-muted text-center py-2"
           >
-            No differences from current version.
+            The same as the agent is now.
           </div>
           <div
             v-else
-            class="space-y-2"
+            class="space-y-3"
+            data-testid="version-diff"
           >
+            <p class="text-xs text-muted">
+              <span class="text-red-600 dark:text-red-400">Red</span>: this version &middot; <span class="text-green-600 dark:text-green-400">green</span>: the agent now.
+            </p>
             <div
-              v-for="d in diffs"
+              v-for="d in shownDiffs"
               :key="d.field"
               class="text-sm"
             >
               <p class="font-medium text-xs uppercase tracking-wide text-muted mb-1">
-                {{ FIELD_LABELS[d.field] ?? d.field.replace('_', ' ') }}
+                {{ labelOf(d.field) }}
               </p>
-              <div class="grid grid-cols-2 gap-2 text-xs">
-                <div class="rounded-lg bg-red-50 dark:bg-red-950/20 p-2 break-all whitespace-pre-line">
-                  <span class="text-red-600 dark:text-red-400">{{ formatDiffValue(d.old, d.field) }}</span>
+              <!-- A text: line by line, unchanged stretches folded -->
+              <div
+                v-if="d.shown.kind === 'lines'"
+                class="rounded-lg border border-default text-xs font-mono overflow-x-auto max-h-96 overflow-y-auto"
+              >
+                <div
+                  v-for="(line, i) in d.shown.lines"
+                  :key="i"
+                  class="px-2 py-0.5 whitespace-pre-wrap break-words"
+                  :class="{
+                    'bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300': line.kind === 'removed',
+                    'bg-green-50 dark:bg-green-950/20 text-green-700 dark:text-green-300': line.kind === 'added',
+                    'text-muted': line.kind === 'same',
+                    'text-dimmed italic text-center bg-elevated/50': line.kind === 'fold'
+                  }"
+                >
+                  <span class="select-none">{{ line.kind === 'removed' ? '− ' : line.kind === 'added' ? '+ ' : line.kind === 'fold' ? '' : '  ' }}</span>{{ line.kind === 'fold' ? `… ${line.text} …` : line.text }}
                 </div>
-                <div class="rounded-lg bg-green-50 dark:bg-green-950/20 p-2 break-all whitespace-pre-line">
-                  <span class="text-green-600 dark:text-green-400">{{ formatDiffValue(d.new, d.field) }}</span>
+              </div>
+              <!-- A list: what was taken out, what was put in -->
+              <div
+                v-else-if="d.shown.kind === 'list'"
+                class="flex flex-wrap gap-1.5"
+              >
+                <UBadge
+                  v-for="t in d.shown.removed"
+                  :key="`-${t}`"
+                  color="error"
+                  variant="subtle"
+                  size="sm"
+                  class="font-mono"
+                >
+                  − {{ t }}
+                </UBadge>
+                <UBadge
+                  v-for="t in d.shown.added"
+                  :key="`+${t}`"
+                  color="success"
+                  variant="subtle"
+                  size="sm"
+                  class="font-mono"
+                >
+                  + {{ t }}
+                </UBadge>
+              </div>
+              <div
+                v-else
+                class="grid grid-cols-2 gap-2 text-xs"
+              >
+                <div class="rounded-lg bg-red-50 dark:bg-red-950/20 p-2 break-words whitespace-pre-wrap max-h-72 overflow-y-auto">
+                  <span class="text-red-600 dark:text-red-400">{{ d.shown.old }}</span>
+                </div>
+                <div class="rounded-lg bg-green-50 dark:bg-green-950/20 p-2 break-words whitespace-pre-wrap max-h-72 overflow-y-auto">
+                  <span class="text-green-600 dark:text-green-400">{{ d.shown.new }}</span>
                 </div>
               </div>
             </div>
@@ -224,6 +330,8 @@ function formatDiffValue(val: unknown, field?: string): string {
     <CommonConfirmModal
       :open="showConfirm"
       title="Restore version?"
+      :subtitle="`Version ${restoreTarget}`"
+      confirm-color="primary"
       :description="`The agent goes back to how it was at version ${restoreTarget}. How it is now is kept as a version too, so you can come back to it. Whether the agent is public stays as it is now.`"
       confirm-label="Restore"
       @close="showConfirm = false"

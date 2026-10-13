@@ -128,7 +128,7 @@ new run of the steps.
 
 What does apply:
 
-- **Versions** — editing the steps saves a version (`agent_versions.pipeline`).
+- **Versions** — editing the steps saves a version (`agent_versions.pipeline`); how versions work in general: [`AGENTS.md`](AGENTS.md) §5.
   Restoring one checks that the agents its steps name are still usable. A
   version saved before steps were versioned restores the rest and leaves the
   steps as they are.

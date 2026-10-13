@@ -40,7 +40,7 @@ export function useRestoreVersionMutation(agentId: MaybeRefOrGetter<string>) {
 
   return useMutation({
     mutationFn: (version: number) =>
-      api<ApiResponse<AgentOut>>(
+      api<ApiResponse<AgentOut> & { left_out?: string[] }>(
         `/agents/${toValue(agentId)}/versions/${version}/restore`,
         { method: 'POST' }
       ),

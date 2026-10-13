@@ -183,6 +183,13 @@ class AgentVersionResponse(SuccessResponse):
 class AgentVersionListMeta(BaseModel):
     next_cursor: str | None
     total: int
+    # What the agent as it is now changed against the newest version (first page only).
+    current_changed: list[str] | None = None
+
+
+class AgentRestoreResponse(AgentResponse):
+    # What the version named that no longer exists, and so was not brought back.
+    left_out: list[str] = []
 
 
 class AgentVersionListResponse(SuccessResponse):

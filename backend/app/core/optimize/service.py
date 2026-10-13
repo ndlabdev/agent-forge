@@ -148,7 +148,7 @@ async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidat
     new_prompt = (prompt if prompt is not None else cands[candidate]["prompt"]).strip()
     if not new_prompt:
         raise OptimizeConflict("EMPTY_PROMPT", "The prompt can't be empty.")
-    agent_history.keep_current(db, agent)
+    await agent_history.keep_current(db, agent)
     agent.system_prompt = new_prompt
     opt.status = OptimizationStatus.APPLIED
     opt.applied_version, opt.applied_candidate = agent.version, candidate

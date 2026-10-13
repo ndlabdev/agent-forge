@@ -3,19 +3,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.api.v1.agents import _agent_response_named, _settle_approval, _validate_pipeline
+from app.core import agent_history
+from app.schemas.pipeline import has_approval_step
+from app.core.rate_limit import check_rate_limit
+from app.models.prompt_template import PromptTemplate
+from app.tools.registry import get_active_tool_names
+from app.utils.activity import record_activity
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.responses import (
-    AgentResponse,
+    AgentRestoreResponse,
     AgentVersionDiffResponse,
     AgentVersionListResponse,
     AgentVersionResponse,
 )
 from app.utils.pagination import decode_cursor, encode_cursor
-from app.utils.query_helpers import VERSIONED_FIELDS
 
 router = APIRouter()
 
@@ -32,7 +38,7 @@ async def list_versions(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
     query = (
         select(AgentVersion)
@@ -63,10 +69,22 @@ async def list_versions(
     items = versions[:limit]
     next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
 
+    # What each version changed, against the one before it (the row read past
+    # the page is the last one's predecessor). The oldest kept has none to compare with.
+    kept = [agent_history.of_version(v) for v in versions]
+    data = []
+    for i, v in enumerate(items):
+        row = AgentVersionSummary.model_validate(v).model_dump()
+        row["changed"] = agent_history.differences(kept[i + 1], kept[i]) if i + 1 < len(kept) else None
+        data.append(row)
+    # …and what the agent as it is now changed against the newest of them.
+    current_changed = (agent_history.differences(kept[0], agent_history.of_agent(agent))
+                       if items and not cursor else None)
+
     return {
         "status": "success",
-        "data": [AgentVersionSummary.model_validate(v).model_dump() for v in items],
-        "meta": {"next_cursor": next_cursor, "total": total},
+        "data": data,
+        "meta": {"next_cursor": next_cursor, "total": total, "current_changed": current_changed},
     }
 
 
@@ -104,7 +122,7 @@ async def get_version(
 @router.post(
     "/{agent_id}/versions/{version_number}/restore",
     summary="Restore agent to a previous version",
-    response_model=AgentResponse,
+    response_model=AgentRestoreResponse,
 )
 async def restore_version(
     agent_id: str,
@@ -112,6 +130,7 @@ async def restore_version(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    await check_rate_limit(f"rl:agent_restore:{current_user.id}", limit=20, window_seconds=60)
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     result = await db.execute(
@@ -128,34 +147,32 @@ async def restore_version(
 
     # A multi-step agent stays one. A version saved before steps were kept has
     # none: restoring it brings back the rest and leaves the steps as they are.
-    restored = {field: getattr(old_version, field) for field in VERSIONED_FIELDS}
+    restored = agent_history.of_version(old_version)
+    left_out: list[str] = []
     if agent.pipeline:
         if not restored["pipeline"]:
             restored["pipeline"] = agent.pipeline
         else:
             # The agents its steps named may be gone, or have steps of their own now.
-            from app.api.v1.agents import _validate_pipeline
             await _validate_pipeline(db, restored["pipeline"], owner_id=agent.user_id, org_id=agent.org_id,
                                      agent_id=agent.id)
     else:
         restored["pipeline"] = None
+        left_out = await _drop_what_is_gone(db, agent, restored, current_user)
 
     # Restoring never publishes: whether the agent is in the marketplace is
     # decided where that switch is, not by going back to an older version.
     restored["is_public"] = agent.is_public
 
-    from app.api.v1.agents import _agent_response_named, _settle_approval
-    from app.core import agent_history
     await agent_history.lock(db, agent)
     if agent_history.changed(agent, restored):
-        agent_history.keep_current(db, agent)
+        await agent_history.keep_current(db, agent)
         for field, value in restored.items():
             setattr(agent, field, value)
         _settle_approval(agent)  # tools may have changed
         await db.commit()
         await db.refresh(agent)
         if agent.org_id:
-            from app.utils.activity import record_activity
             await record_activity(
                 db, org_id=agent.org_id, actor_id=current_user.id,
                 event_type="agent.updated", target_type="agent",
@@ -164,7 +181,53 @@ async def restore_version(
             )
             await db.commit()
 
-    return await _agent_response_named(db, agent)
+    return {**await _agent_response_named(db, agent), "left_out": left_out}
+
+
+async def _drop_what_is_gone(db: AsyncSession, agent: Agent, restored: dict, user: User) -> list[str]:
+    """A version may name things that no longer exist. Rather than refuse the
+    whole restore (an old version can't be edited to fit), those are left out
+    of *restored* — and said, in words for the person restoring."""
+    left_out: list[str] = []
+
+    tools = restored.get("tools") or []
+    if tools and not agent_history.same(tools, agent.tools):
+        active = await get_active_tool_names(user_id=agent.user_id)
+        gone = [name for name in tools if name not in active]
+        if gone:
+            restored["tools"] = [name for name in tools if name in active]
+            left_out.append(f"{'Tools' if len(gone) > 1 else 'A tool'} no longer available: {', '.join(gone)}.")
+
+    config = restored.get("collaboration_config") or {}
+    wanted = config.get("allowed_agent_ids") or []
+    if wanted and not agent_history.same(config, agent.collaboration_config):
+        rows = (await db.execute(
+            select(Agent.id, Agent.approval_config, Agent.pipeline).where(
+                Agent.id.in_(wanted), Agent.is_active.is_(True), Agent.user_id == agent.user_id, Agent.id != agent.id)
+        )).all()
+        usable = {r.id for r in rows
+                  if not (r.approval_config or {}).get("enabled") and not has_approval_step(r.pipeline)}
+        if len(usable) != len(wanted):
+            kept = [aid for aid in wanted if aid in usable]
+            restored["collaboration_config"] = {**config, "allowed_agent_ids": kept,
+                                                "enabled": bool(config.get("enabled")) and bool(kept)}
+            n = len(wanted) - len(kept)
+            left_out.append(f"{n} agent{'s' if n > 1 else ''} it handed work to can no longer be used for that.")
+
+    template_id = restored.get("prompt_template_id")
+    if template_id and template_id != agent.prompt_template_id:
+        mine = [PromptTemplate.user_id == user.id]
+        if user.active_org_id:
+            mine.append(PromptTemplate.org_id == user.active_org_id)
+        found = (await db.execute(
+            select(PromptTemplate.id).where(
+                PromptTemplate.id == template_id, PromptTemplate.is_active.is_(True), or_(*mine)).limit(1)
+        )).scalar_one_or_none()
+        if not found:
+            restored.update(prompt_template_id=None, prompt_version_pinned=None, prompt_template_values=None)
+            left_out.append("The Prompt Library template it used is no longer available; the prompt text of that version is used instead.")
+
+    return left_out
 
 
 @router.get(
@@ -209,13 +272,9 @@ async def diff_version(
     else:
         new_source = agent
 
-    diffs: list[dict] = []
-    for field in VERSIONED_FIELDS:
-        old_val = getattr(old_version, field)
-        new_val = getattr(new_source, field)
-        if field == "pipeline" and (old_val is None or new_val is None):
-            continue  # a version from before steps were kept says nothing about them
-        if old_val != new_val:
-            diffs.append(AgentVersionDiff(field=field, old=old_val, new=new_val).model_dump())
+    old = agent_history.of_version(old_version)
+    new = agent_history.of_agent(new_source) if isinstance(new_source, Agent) else agent_history.of_version(new_source)
+    diffs = [AgentVersionDiff(field=field, old=old[field], new=new[field]).model_dump()
+             for field in agent_history.differences(old, new)]
 
     return {"status": "success", "data": diffs}

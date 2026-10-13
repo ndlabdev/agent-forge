@@ -459,7 +459,7 @@ async def update_agent(
     from app.core import agent_history
     await agent_history.lock(db, agent)
     if agent_history.changed(agent, updates):
-        agent_history.keep_current(db, agent)
+        await agent_history.keep_current(db, agent)
 
     for field, value in updates.items():
         setattr(agent, field, value)

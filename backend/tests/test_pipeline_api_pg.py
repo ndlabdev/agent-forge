@@ -53,6 +53,15 @@ class Api:
         return await self.client.post("/api/v1/agents", json={"name": name, "pipeline": steps})
 
 
+@pytest.fixture(autouse=True)
+def _no_restore_limit(monkeypatch):
+    from app.api.v1 import agent_versions
+
+    async def no_limit(*args, **kwargs):  # the limiter needs Redis
+        return None
+    monkeypatch.setattr(agent_versions, "check_rate_limit", no_limit)
+
+
 @pytest_asyncio.fixture()
 async def api(migrated):
     from app import create_app
@@ -744,3 +753,91 @@ async def test_restoring_the_steps_answers_with_their_agents_named(api):
     r = await api.client.post(f"/api/v1/agents/{multi['id']}/versions/1/restore")
     restored = r.json()["data"]["pipeline"][0]
     assert r.status_code == 200 and (restored["task_template"], restored["agent_name"]) == ("one {{input}}", "Writer")
+
+
+async def test_a_version_keeps_the_answer_format_and_restores_it(api):
+    from app.models.agent_version import AgentVersion
+    schema = {"type": "object", "properties": {"category": {"type": "string"}}}
+    agent = await api.agent("Sorter", output_schema=schema)
+    put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
+    restore = lambda n: api.client.post(f"/api/v1/agents/{agent['id']}/versions/{n}/restore")  # noqa: E731
+
+    # Changing only the answer format is a change worth keeping.
+    r = await put({"output_schema": None})
+    assert r.json()["data"]["version"] == 2 and r.json()["data"]["output_schema"] is None
+    listed = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions")).json()
+    assert listed["data"][0]["changed"] is None and listed["meta"]["current_changed"] == ["output_schema"]
+    diff = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions/1/diff")).json()["data"]
+    assert diff == [{"field": "output_schema", "old": schema, "new": None}]
+
+    r = await restore(1)
+    assert r.status_code == 200 and r.json()["data"]["output_schema"] == schema and r.json()["left_out"] == []
+
+    # A version from before these were kept says nothing about them: they stay as they are.
+    async with api.factory() as db:
+        await db.execute(update(AgentVersion).where(AgentVersion.agent_id == agent["id"], AgentVersion.version == 2)
+                         .values(settings=None, system_prompt="older"))
+        await db.commit()
+    r = await restore(2)
+    assert r.json()["data"]["system_prompt"] == "older" and r.json()["data"]["output_schema"] == schema
+
+
+async def test_the_list_says_what_each_version_changed(api):
+    agent = await api.agent("Helper")
+    put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
+    await put({"system_prompt": "two"})
+    await put({"description": "d", "max_steps": 7})
+    await put({"name": "Helper 2"})
+    listed = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions")).json()
+    assert [(v["version"], v["changed"]) for v in listed["data"]] == [
+        (3, ["description", "max_steps"]), (2, ["system_prompt"]), (1, None)]
+    assert listed["meta"]["current_changed"] == ["name"]
+    # The second page's first row is still compared with the one before it.
+    page = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions?limit=1")).json()
+    assert page["data"][0]["changed"] == ["description", "max_steps"]
+    page = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions?limit=1&cursor={page['meta']['next_cursor']}")).json()
+    assert (page["data"][0]["version"], page["data"][0]["changed"]) == (2, ["system_prompt"])
+    assert page["meta"]["current_changed"] is None
+
+
+async def test_only_the_newest_versions_of_an_agent_are_kept(api, monkeypatch):
+    from app.core import agent_history
+    monkeypatch.setattr(agent_history, "KEEP_VERSIONS", 3)
+    agent = await api.agent("Helper")
+    for n in range(6):
+        assert (await api.client.put(f"/api/v1/agents/{agent['id']}", json={"system_prompt": f"p{n}"})).status_code == 200
+    listed = (await api.client.get(f"/api/v1/agents/{agent['id']}/versions")).json()
+    assert [v["version"] for v in listed["data"]] == [6, 5, 4] and listed["meta"]["total"] == 3
+    assert (await api.client.post(f"/api/v1/agents/{agent['id']}/versions/1/restore")).status_code == 404
+
+
+async def test_a_restore_leaves_out_what_no_longer_exists_and_says_so(api, monkeypatch):
+    from app.api.v1 import agent_versions
+    from app.models.agent import Agent
+
+    async def tools_now(user_id=None):
+        return {"calculator"}
+    monkeypatch.setattr(agent_versions, "get_active_tool_names", tools_now)
+
+    helper = await api.agent("Helper")
+    other = await api.agent("Other")
+    lead = await api.agent("Lead")
+    put = lambda body: api.client.put(f"/api/v1/agents/{lead['id']}", json=body)  # noqa: E731
+    r = await put({"collaboration_config": {"enabled": True, "allowed_agent_ids": [helper["id"], other["id"]]}})
+    assert r.status_code == 200, r.text
+    async with api.factory() as db:  # (tool names are checked through Redis when set by the API)
+        await db.execute(update(Agent).where(Agent.id == lead["id"]).values(tools=["calculator", "old_tool"]))
+        await db.commit()
+    await put({"system_prompt": "later", "collaboration_config": {"enabled": False, "allowed_agent_ids": []}})  # keeps v2
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == lead["id"]).values(tools=[]))
+        await db.execute(update(Agent).where(Agent.id == other["id"]).values(is_active=False))
+        await db.commit()
+
+    r = await api.client.post(f"/api/v1/agents/{lead['id']}/versions/2/restore")
+    data = r.json()["data"]
+    assert r.status_code == 200, r.text
+    assert data["tools"] == ["calculator"]
+    assert data["collaboration_config"]["allowed_agent_ids"] == [helper["id"]] and data["collaboration_config"]["enabled"] is True
+    assert r.json()["left_out"] == ["A tool no longer available: old_tool.",
+                                    "1 agent it handed work to can no longer be used for that."]
