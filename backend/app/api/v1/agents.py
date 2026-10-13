@@ -299,6 +299,16 @@ class _StepsEstimate(AgentCreate):
     name: str = "estimate"
 
 
+def _settle_approval(agent: Agent) -> None:
+    """Approval is asked only for tools the agent still has; with none left it is off."""
+    config = agent.approval_config
+    if not config:
+        return
+    kept = [name for name in config.get("tools") or [] if name in (agent.tools or [])]
+    if kept != (config.get("tools") or []) or (config.get("enabled") and not kept):
+        agent.approval_config = {**config, "tools": kept, "enabled": bool(config.get("enabled")) and bool(kept)}
+
+
 @router.post("/steps/estimate", summary="Credits one run of these steps is expected to use")
 async def estimate_steps(
     body: _StepsEstimate,
@@ -459,6 +469,8 @@ async def update_agent(
 
     for field, value in updates.items():
         setattr(agent, field, value)
+    if "tools" in updates or "approval_config" in updates:
+        _settle_approval(agent)
 
     # Safety settings are security events (who turned a guardrail off, and when).
     if "guardrails" in updates:

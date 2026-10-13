@@ -173,6 +173,19 @@ run → waiting_approval, tạo yêu cầu duyệt + thông báo       (worker �
 | Trang run | Từng bước với trạng thái, run con của nó (mở ra xem task và kết quả), bước bị bỏ qua ghi "Skipped — condition not met" kèm điều kiện của nó. |
 | Trang Approvals / chuông | Yêu cầu đang chờ, và lời nhắc. |
 
+### 3.5 Hai kiểu "duyệt" — đừng nhầm
+
+| | **Ask me to approve** (bước) | **Ask before using a tool** (thẻ trong Config của agent thường) |
+|---|---|---|
+| Ở đâu | Một bước trong agent có các bước | Agent thường, tab Config |
+| Dừng khi nào | Giữa hai bước, để người xem kết quả | Ngay trước khi agent gọi một tool đã đánh dấu (gửi mail, thanh toán, xóa…) |
+| Cài thế nào | Thêm bước | Đánh dấu vào các tool của agent; không đánh dấu tool nào = tắt |
+| Từ chối / hết hạn | Run dừng hoặc làm lại bước trên | Tool đó không chạy, agent đi tiếp không có nó |
+
+Agent đang đánh dấu tool cần hỏi thì **không làm bước được**, không chạy batch, không gọi qua MCP / A2A — ở những nơi đó không có ai trả lời. Agent không có tool nào thì thẻ chỉ ghi một dòng "không có gì để hỏi". Gỡ tool khỏi agent thì việc hỏi cho tool đó tự tắt.
+
+(Trước 2026-10-13 thẻ này tên là "Approval Workflow", có công tắc bật được cả khi agent không có tool — khi đó nó không hỏi gì nhưng vẫn chặn agent khỏi mọi nơi kể trên.)
+
 ## 4. Tiền (credit)
 
 - Run cha tốn **0 credit**. Mỗi run con tự trả như một run thường; tổng nằm trên run cha.

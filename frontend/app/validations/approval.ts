@@ -11,7 +11,7 @@ export const approvalConfigSchema = v.object({
   timeout_seconds: v.pipe(
     v.number(),
     v.minValue(60, 'Minimum 1 minute'),
-    v.maxValue(3600, 'Maximum 1 hour')
+    v.maxValue(86400, 'Maximum 24 hours')
   )
 })
 

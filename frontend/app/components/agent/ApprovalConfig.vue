@@ -19,35 +19,26 @@ const config = reactive<ApprovalConfigForm>({
   timeout_seconds: 300
 })
 
-const newTool = ref('')
+// The agent's own tools are the only ones there is anything to ask about.
 const availableTools = computed(() => agent.value?.tools ?? [])
-const addableTools = computed(() =>
-  availableTools.value.filter(t => !config.tools.includes(t))
-)
 
 watch(() => agent.value?.approval_config, (ac) => {
   if (ac) {
-    config.enabled = ac.enabled ?? false
     config.tools = [...(ac.tools ?? [])]
     config.timeout_seconds = ac.timeout_seconds ?? 300
   }
 }, { immediate: true })
 
-function addTool() {
-  const t = newTool.value.trim()
-  if (t && !config.tools.includes(t)) {
-    config.tools.push(t)
-    newTool.value = ''
-  }
+function toggle(tool: string, on: boolean) {
+  config.tools = on ? [...config.tools.filter(t => t !== tool), tool] : config.tools.filter(t => t !== tool)
 }
 
-function removeTool(tool: string) {
-  config.tools = config.tools.filter(t => t !== tool)
-}
+// Ticking a tool is the setting: there is no separate switch to forget.
+const asked = computed(() => config.tools.filter(t => availableTools.value.includes(t)))
 
 async function onSubmit() {
   try {
-    await updateAgent.mutateAsync({ approval_config: { ...config } })
+    await updateAgent.mutateAsync({ approval_config: { ...config, tools: asked.value, enabled: asked.value.length > 0 } })
     toast.add({ title: 'Approval settings saved', color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Failed to save', description: getErrorMessage(err), color: 'error' })
@@ -66,85 +57,47 @@ async function onSubmit() {
       </div>
       <div>
         <p class="text-sm font-semibold">
-          Approval Workflow
+          Ask before using a tool
         </p>
         <p class="text-xs text-muted mt-0.5">
-          Require manual approval before executing sensitive tools.
+          The agent pauses and asks you before it uses a tool you tick here — for tools that send, pay or delete.
         </p>
       </div>
     </div>
 
+    <p
+      v-if="!availableTools.length"
+      class="text-sm text-muted"
+      data-testid="approval-no-tools"
+    >
+      This agent has no tools, so there is nothing to ask about. Add tools to it above first.
+    </p>
+
     <UForm
+      v-else
       :schema="approvalConfigSchema"
       :state="config"
       @submit="onSubmit"
     >
-      <!-- Enable toggle -->
-      <div class="flex items-center gap-3 mb-4">
-        <USwitch v-model="config.enabled" />
-        <span class="text-sm">{{ config.enabled ? 'Enabled' : 'Disabled' }}</span>
+      <div
+        class="grid gap-2 sm:grid-cols-2 mb-4"
+        data-testid="approval-tools"
+      >
+        <UCheckbox
+          v-for="tool in availableTools"
+          :key="tool"
+          :model-value="asked.includes(tool)"
+          :label="tool"
+          :ui="{ label: 'font-mono text-xs' }"
+          @update:model-value="toggle(tool, $event === true)"
+        />
       </div>
 
-      <template v-if="config.enabled">
-        <!-- Tools requiring approval -->
-        <div class="space-y-2 mb-4">
-          <p class="text-xs font-semibold">
-            Tools requiring approval
-          </p>
-
-          <div
-            v-if="config.tools.length"
-            class="flex flex-wrap gap-1.5"
-          >
-            <UBadge
-              v-for="tool in config.tools"
-              :key="tool"
-              color="warning"
-              variant="subtle"
-              size="sm"
-              class="gap-1"
-            >
-              {{ tool }}
-              <UButton
-                icon="i-lucide-x"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                class="size-3.5 p-0"
-                @click="removeTool(tool)"
-              />
-            </UBadge>
-          </div>
-
-          <div class="flex gap-2">
-            <USelect
-              v-model="newTool"
-              :items="addableTools.map(t => ({ value: t, label: t }))"
-              placeholder="Select a tool..."
-              class="flex-1"
-              size="sm"
-            />
-            <UButton
-              icon="i-lucide-plus"
-              size="sm"
-              variant="outline"
-              :disabled="!newTool"
-              @click="addTool"
-            />
-          </div>
-
-          <p
-            v-if="!availableTools.length"
-            class="text-xs text-muted"
-          >
-            No tools configured for this agent. Add tools in the Configuration tab first.
-          </p>
-        </div>
-
-        <!-- Timeout -->
+      <template v-if="asked.length">
         <UFormField
-          label="Approval timeout"
+          label="If nobody answers in"
           name="timeout_seconds"
+          help="The tool is then not used, and the agent goes on without it."
           class="mb-4"
         >
           <USelect
@@ -154,6 +107,9 @@ async function onSubmit() {
             class="w-48"
           />
         </UFormField>
+        <p class="text-xs text-muted mb-4">
+          While a tool is ticked, this agent can't be a step of another agent, run in a batch, or be called over MCP / A2A — nobody is there to answer. To pause between the steps of an agent with steps, add an “Ask me to approve” step there instead.
+        </p>
       </template>
 
       <div class="flex justify-end">

@@ -577,8 +577,38 @@ async def test_an_agent_that_asks_before_using_its_tools_cannot_be_a_step(api):
     # …and an agent that is a step can't start asking.
     assert (await api.multi("Flow", [_step(1, writer["id"])])).status_code == 201
     r = await api.client.put(f"/api/v1/agents/{writer['id']}", json={
-        "approval_config": {"enabled": True, "tools": [], "timeout_seconds": 300}})
+        "approval_config": {"enabled": True, "tools": ["calculator"], "timeout_seconds": 300}})
     assert r.status_code == 400 and r.json()["detail"]["code"] == "AGENT_IS_A_STEP" and "Flow" in r.json()["detail"]["message"]
+
+
+async def test_asking_before_tools_is_on_only_while_there_is_a_tool_to_ask_about(api):
+    from app.models.agent import Agent
+    agent = await api.agent("Helper")
+    put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
+
+    # On, with no tool chosen: saved as off — it would ask about nothing.
+    r = await put({"approval_config": {"enabled": True, "tools": [], "timeout_seconds": 600}})
+    assert r.status_code == 200 and r.json()["data"]["approval_config"] == {"enabled": False, "tools": [], "timeout_seconds": 600}
+
+    # A tool the agent doesn't have is not kept. (Tools are set in the database:
+    # checking their names through the API needs Redis.)
+    async def give(tools: list[str]) -> None:
+        async with api.factory() as db:
+            await db.execute(update(Agent).where(Agent.id == agent["id"]).values(tools=tools))
+            await db.commit()
+
+    await give(["calculator"])
+    r = await put({"approval_config": {"enabled": True, "tools": ["calculator", "web_search"], "timeout_seconds": 600}})
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["approval_config"] == {"enabled": True, "tools": ["calculator"], "timeout_seconds": 600}
+    assert (await api.multi("Flow", [_step(1, agent["id"])])).json()["detail"]["code"] == "STEP_AGENT_NEEDS_APPROVAL"
+
+    # With the tool gone from the agent, saving the setting again turns the asking off —
+    # and the agent can be a step.
+    await give([])
+    r = await put({"approval_config": {"enabled": True, "tools": ["calculator"], "timeout_seconds": 600}})
+    assert r.json()["data"]["approval_config"] == {"enabled": False, "tools": [], "timeout_seconds": 600}
+    assert (await api.multi("Flow", [_step(1, agent["id"])])).status_code == 201
 
 
 async def test_steps_carry_what_the_editor_needs_about_their_agents(api):

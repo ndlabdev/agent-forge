@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 ToolNameStr = Annotated[str, Field(max_length=100, pattern=r"^[a-zA-Z0-9_.\-]+$")]
@@ -14,6 +14,14 @@ class ApprovalConfigUpdate(BaseModel):
     # pause (a multi-step agent's steps, delegation children) still wait at most 1h inline
     # (engine.MAX_INLINE_APPROVAL_WAIT_SECONDS).
     timeout_seconds: int = Field(300, ge=60, le=86400)
+
+    @model_validator(mode="after")
+    def _on_only_with_tools(self) -> "ApprovalConfigUpdate":
+        # "On" with no tool asks about nothing, yet would still keep the agent
+        # out of everything that runs unattended (a step, a batch, MCP / A2A).
+        if not self.tools:
+            self.enabled = False
+        return self
 
 
 class ApprovalDecision(BaseModel):
