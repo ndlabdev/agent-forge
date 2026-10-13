@@ -21,6 +21,12 @@ services:
     # place (replaces the separate ChromaDB service — see
     # docs/RAG_REPLACES_FINE_TUNING_PLAN.md).
     image: pgvector/pgvector:pg18
+    # An init process as PID 1, not the postmaster. Without it, a health check
+    # that timed out under load leaves its pg_isready orphaned to the
+    # postmaster; when that exits non-zero the postmaster takes it for a
+    # crashed backend and restarts the whole database ("untracked child
+    # process exited with exit code 2").
+    init: true
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
