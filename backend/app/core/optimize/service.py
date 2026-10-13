@@ -8,14 +8,13 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import agent_history
 from app.core.optimize import runner
 from app.core.optimize.collect import MIN_FIX, collect
 from app.models.agent import Agent
 from app.models.agent_optimization import AgentOptimization, OptimizationStatus
-from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.tools.dry_run import READ_ONLY_TOOLS
-from app.utils.query_helpers import VERSIONED_FIELDS
 
 PLANS = ("pro", "business")
 # A pass is bounded by runner.WALL_BUDGET_SECONDS; one still "active" well
@@ -137,6 +136,7 @@ async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidat
     agent version; the old one stays in version history (restorable)."""
     if opt.status != OptimizationStatus.READY:
         raise OptimizeConflict("NOT_READY", "This optimization has no results to apply.")
+    await agent_history.lock(db, agent)
     if agent.version != opt.base_version:
         raise OptimizeConflict("AGENT_CHANGED", (
             "The agent was edited after this optimization started — its results no longer apply. Run a new one."))
@@ -148,10 +148,8 @@ async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidat
     new_prompt = (prompt if prompt is not None else cands[candidate]["prompt"]).strip()
     if not new_prompt:
         raise OptimizeConflict("EMPTY_PROMPT", "The prompt can't be empty.")
-    db.add(AgentVersion(agent_id=agent.id, version=agent.version,
-                        **{f: getattr(agent, f) for f in VERSIONED_FIELDS}))
+    agent_history.keep_current(db, agent)
     agent.system_prompt = new_prompt
-    agent.version += 1
     opt.status = OptimizationStatus.APPLIED
     opt.applied_version, opt.applied_candidate = agent.version, candidate
     await db.commit()

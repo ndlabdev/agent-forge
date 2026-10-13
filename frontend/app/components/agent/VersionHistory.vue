@@ -110,7 +110,7 @@ function formatDiffValue(val: unknown, field?: string): string {
         />
       </div>
       <p class="text-sm text-muted">
-        No version history yet. Versions are created on each update.
+        No earlier versions yet. One is kept each time you change the agent.
       </p>
     </div>
 
@@ -224,7 +224,7 @@ function formatDiffValue(val: unknown, field?: string): string {
     <CommonConfirmModal
       :open="showConfirm"
       title="Restore version?"
-      :description="`This will restore the agent config to version ${restoreTarget} and create a new version snapshot of the current state. This action cannot be undone.`"
+      :description="`The agent goes back to how it was at version ${restoreTarget}. How it is now is kept as a version too, so you can come back to it. Whether the agent is public stays as it is now.`"
       confirm-label="Restore"
       @close="showConfirm = false"
       @confirm="onConfirmRestore"

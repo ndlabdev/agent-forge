@@ -696,3 +696,51 @@ async def test_a_rejection_can_say_what_should_change(api, monkeypatch):
 
 async def _noop_thread(_fn: Any, *_args: Any) -> None:
     return None
+
+
+# ── Version history ──────────────────────────────────────────
+
+
+async def test_a_version_is_kept_only_when_something_changes(api):
+    agent = await api.agent("Helper", description="d", max_budget=0.1)
+    put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
+    versions = lambda: api.client.get(f"/api/v1/agents/{agent['id']}/versions")  # noqa: E731
+
+    # The form saved as it is: nothing to keep.
+    r = await put({"name": "Helper", "description": "d", "system_prompt": "s", "max_budget": 0.1, "is_public": False})
+    assert r.status_code == 200 and r.json()["data"]["version"] == 1
+    assert (await versions()).json()["meta"]["total"] == 0
+
+    r = await put({"system_prompt": "better"})
+    assert r.json()["data"]["version"] == 2 and (await versions()).json()["meta"]["total"] == 1
+
+    # Restoring what the agent already is makes no version either.
+    await put({"system_prompt": "s"})
+    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/1/restore")
+    assert r.status_code == 200 and r.json()["data"]["version"] == 3
+    assert (await versions()).json()["meta"]["total"] == 2
+
+
+async def test_restoring_a_version_never_publishes_the_agent(api):
+    agent = await api.agent("Helper")
+    put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
+    await put({"is_public": True})                                  # v1 kept: private
+    await put({"is_public": False, "system_prompt": "now private"})   # v2 kept: public
+    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/2/restore")
+    data = r.json()["data"]
+    assert r.status_code == 200 and data["system_prompt"] == "s" and data["is_public"] is False
+
+    # …and never takes it out of the marketplace behind the owner's back.
+    await put({"is_public": True})
+    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/1/restore")
+    assert r.json()["data"]["is_public"] is True
+
+
+async def test_restoring_the_steps_answers_with_their_agents_named(api):
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"], "one {{input}}")])).json()["data"]
+    step = {**multi["pipeline"][0], "task_template": "two {{input}}"}
+    assert (await api.client.put(f"/api/v1/agents/{multi['id']}", json={"pipeline": [step]})).status_code == 200
+    r = await api.client.post(f"/api/v1/agents/{multi['id']}/versions/1/restore")
+    restored = r.json()["data"]["pipeline"][0]
+    assert r.status_code == 200 and (restored["task_template"], restored["agent_name"]) == ("one {{input}}", "Writer")

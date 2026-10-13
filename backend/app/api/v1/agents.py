@@ -6,7 +6,6 @@ from app.api.deps import get_active_org, get_current_user, get_owned_agent, requ
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
-from app.models.agent_version import AgentVersion
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
 from app.core import agent_bundle
@@ -16,7 +15,7 @@ from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentR
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.tools.registry import get_active_tool_names
 from app.utils.activity import record_activity
-from app.utils.query_helpers import VERSIONED_FIELDS, escape_like
+from app.utils.query_helpers import escape_like
 
 router = APIRouter()
 
@@ -455,17 +454,12 @@ async def update_agent(
                                  agent_id=agent.id)
     if body.guardrails is not None:
         updates["guardrails"] = body.guardrails.model_dump()  # whole config, defaults filled in
-    versioned_changes = {k: v for k, v in updates.items() if k in VERSIONED_FIELDS}
-
-    # Snapshot current config before applying changes
-    if versioned_changes:
-        snapshot = AgentVersion(
-            agent_id=agent.id,
-            version=agent.version,
-            **{f: getattr(agent, f) for f in VERSIONED_FIELDS},
-        )
-        db.add(snapshot)
-        agent.version += 1
+    # Keep what the agent was — only when something it keeps really changes
+    # (a form saved as it was makes no version).
+    from app.core import agent_history
+    await agent_history.lock(db, agent)
+    if agent_history.changed(agent, updates):
+        agent_history.keep_current(db, agent)
 
     for field, value in updates.items():
         setattr(agent, field, value)

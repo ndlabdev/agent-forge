@@ -7,7 +7,6 @@ from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.agent_version import AgentVersion
 from app.models.user import User
-from app.schemas.agent import AgentOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.responses import (
     AgentResponse,
@@ -141,26 +140,31 @@ async def restore_version(
     else:
         restored["pipeline"] = None
 
-    # Snapshot current state before restoring
-    snapshot = AgentVersion(
-        agent_id=agent.id,
-        version=agent.version,
-        **{f: getattr(agent, f) for f in VERSIONED_FIELDS},
-    )
-    db.add(snapshot)
+    # Restoring never publishes: whether the agent is in the marketplace is
+    # decided where that switch is, not by going back to an older version.
+    restored["is_public"] = agent.is_public
 
-    # Apply old version fields
-    for field, value in restored.items():
-        setattr(agent, field, value)
-    agent.version += 1
+    from app.api.v1.agents import _agent_response_named, _settle_approval
+    from app.core import agent_history
+    await agent_history.lock(db, agent)
+    if agent_history.changed(agent, restored):
+        agent_history.keep_current(db, agent)
+        for field, value in restored.items():
+            setattr(agent, field, value)
+        _settle_approval(agent)  # tools may have changed
+        await db.commit()
+        await db.refresh(agent)
+        if agent.org_id:
+            from app.utils.activity import record_activity
+            await record_activity(
+                db, org_id=agent.org_id, actor_id=current_user.id,
+                event_type="agent.updated", target_type="agent",
+                target_id=agent.id, target_name=agent.name,
+                summary=f"restored agent {agent.name} to version {version_number}",
+            )
+            await db.commit()
 
-    await db.commit()
-    await db.refresh(agent)
-
-    return {
-        "status": "success",
-        "data": AgentOut.model_validate(agent).model_dump(),
-    }
+    return await _agent_response_named(db, agent)
 
 
 @router.get(
