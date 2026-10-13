@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useAgentVersionsQuery, useAgentVersionDiffQuery, useRestoreVersionMutation } from '~/queries/useAgentVersions'
 import type { PipelineStepDef } from '~/types/pipeline'
+import { toDisplay, whenWords } from '~/utils/pipelineRefs'
 
 const props = defineProps<{ agentId: string, currentVersion: number, multiStep?: boolean }>()
 
@@ -49,20 +50,26 @@ async function onConfirmRestore() {
 
 const FIELD_LABELS: Record<string, string> = { pipeline: 'Steps' }
 
-// One line per step: what kind it is and what it asks for.
-function describeStep(step: PipelineStepDef): string {
-  const clip = (text?: string) => text && text.length > 240 ? `${text.slice(0, 240)}…` : text ?? ''
-  switch (step.step_type) {
-    case 'condition': return `${step.step_number}. Condition on ${step.condition?.source ?? ''}`
-    case 'parallel': return `${step.step_number}. ${step.branches?.length ?? 0} agents in parallel`
-    case 'approval': return `${step.step_number}. Approval: ${clip(step.approval?.message_template)}`
-    default: return `${step.step_number}. ${clip(step.task_template)}`
+// One line per step: what it is and what it asks for, with steps shown by number.
+function describeSteps(steps: PipelineStepDef[]): string {
+  const ordered = steps.map(step => ({ id: step.id ?? '' }))
+  const clip = (text?: string) => {
+    const shown = toDisplay(text ?? '', ordered)
+    return shown.length > 240 ? `${shown.slice(0, 240)}…` : shown
   }
+  return steps.map((step, index) => {
+    const condition = whenWords(step, ordered)
+    const tail = condition ? ` (${condition})` : ''
+    const name = step.name ? `${step.name}: ` : ''
+    if (step.step_type === 'parallel') return `${index + 1}. ${name}${step.branches?.length ?? 0} agents at the same time${tail}`
+    if (step.step_type === 'approval') return `${index + 1}. ${name}Approval${step.approval?.message_template ? `: ${clip(step.approval.message_template)}` : ''}${tail}`
+    return `${index + 1}. ${name}${clip(step.task_template)}${tail}`
+  }).join('\n')
 }
 
 function formatDiffValue(val: unknown, field?: string): string {
   if (val === null || val === undefined) return '(empty)'
-  if (field === 'pipeline' && Array.isArray(val)) return (val as PipelineStepDef[]).map(describeStep).join('\n')
+  if (field === 'pipeline' && Array.isArray(val)) return describeSteps(val as PipelineStepDef[])
   if (Array.isArray(val)) return val.join(', ') || '(none)'
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
   const s = String(val)

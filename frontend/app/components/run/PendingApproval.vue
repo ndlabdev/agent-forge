@@ -24,10 +24,10 @@ watch([isLoading, approval], ([loading, current]) => {
   if (!loading && !current) emit('decided')
 })
 
-async function decide(action: 'approve' | 'reject') {
+async function decide(action: 'approve' | 'reject', comment?: string) {
   if (!approval.value) return
   try {
-    await decideMutation.mutateAsync({ id: approval.value.id, action })
+    await decideMutation.mutateAsync({ id: approval.value.id, action, comment })
     toast.add({
       title: isStep.value
         ? (action === 'approve' ? 'Approved — the run continues' : 'Rejected')
@@ -84,7 +84,7 @@ async function decide(action: 'approve' | 'reject') {
       :approval="approval"
       :loading="decideMutation.isPending.value"
       @approve="decide('approve')"
-      @reject="decide('reject')"
+      @reject="decide('reject', $event)"
     />
   </div>
 </template>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { StepRun } from '~/types/run'
 import type { PipelineStepDef } from '~/types/pipeline'
-import { VALUE_LESS_OPERATORS } from '~/utils/constants'
+import { toDisplay, whenWords } from '~/utils/pipelineRefs'
 
 // A run step by step: what each step is, where the run is, and the agent
 // runs each step made (a step that ran again in a loop lists them all).
@@ -10,9 +10,11 @@ const props = defineProps<{
   status: string
   currentStep: number
   childRuns: StepRun[]
+  /** Numbers of the steps that didn't run: their condition wasn't met, or they failed and the run went on. */
+  skipped?: number[]
 }>()
 
-type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped' | 'pending'
+type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped' | 'unmet' | 'pending'
 
 const finished = computed(() => ['success', 'error', 'timeout'].includes(props.status))
 
@@ -33,6 +35,9 @@ function stateOf(step: PipelineStepDef): StepState {
     if (props.status === 'waiting_approval') return 'waiting'
     return 'running'
   }
+  // Its condition wasn't met: said as such, not as a failure. (A step that
+  // failed and was passed over has its failed run, and shows as failed.)
+  if (props.skipped?.includes(n) && step.when && !runs.length) return 'unmet'
   if (makesRuns) {
     if (!runs.length) return n < props.currentStep || finished.value ? 'skipped' : 'pending'
     if (runs.some(r => r.status === 'pending' || r.status === 'running')) return 'running'
@@ -50,14 +55,15 @@ const STATE: Record<StepState, { label: string, icon: string, dot: string, text:
   running: { label: 'Running', icon: 'i-lucide-loader-circle', dot: 'bg-blue-500 text-white', text: 'text-blue-600 dark:text-blue-400' },
   waiting: { label: 'Waiting for you', icon: 'i-lucide-pause', dot: 'bg-orange-500 text-white', text: 'text-orange-600 dark:text-orange-400' },
   failed: { label: 'Failed', icon: 'i-lucide-x', dot: 'bg-red-500 text-white', text: 'text-red-600 dark:text-red-400' },
+  unmet: { label: 'Skipped — condition not met', icon: 'i-lucide-corner-down-right', dot: 'bg-gray-200 dark:bg-gray-700 text-muted', text: 'text-muted' },
   skipped: { label: 'Not run', icon: 'i-lucide-minus', dot: 'bg-gray-200 dark:bg-gray-700 text-muted', text: 'text-muted' },
   pending: { label: 'Up next', icon: 'i-lucide-circle', dot: 'bg-gray-100 dark:bg-gray-800 text-muted', text: 'text-muted' }
 }
 
 function titleOf(step: PipelineStepDef): string {
+  if (step.name) return step.name
   switch (step.step_type) {
-    case 'condition': return 'Condition'
-    case 'parallel': return `${step.branches?.length ?? 0} agents in parallel`
+    case 'parallel': return `${step.branches?.length ?? 0} agents at the same time`
     case 'approval': return 'Approval'
     default: return step.agent_name || 'Agent'
   }
@@ -65,26 +71,28 @@ function titleOf(step: PipelineStepDef): string {
 
 function iconOf(step: PipelineStepDef): string {
   switch (step.step_type) {
-    case 'condition': return 'i-lucide-git-branch'
     case 'parallel': return 'i-lucide-split'
     case 'approval': return 'i-lucide-user-check'
     default: return step.research ? 'i-lucide-telescope' : 'i-lucide-bot'
   }
 }
 
+// The steps name each other by id; people read the numbers.
+const ordered = computed(() => props.steps.map(step => ({ id: step.id ?? '' })))
+
 function detailOf(step: PipelineStepDef): string {
-  if (step.step_type === 'condition' && step.condition) {
-    const c = step.condition
-    const value = VALUE_LESS_OPERATORS.has(c.operator) ? '' : ` "${c.value}"`
-    return `If ${c.source} ${getOperatorLabel(c.operator)}${value} → step ${c.then_step}, otherwise → step ${c.else_step}`
-  }
+  const condition = whenWords(step, ordered.value)
+  const lead = condition ? `${condition[0]!.toUpperCase()}${condition.slice(1)}. ` : ''
   if (step.step_type === 'approval' && step.approval) {
-    return step.approval.on_reject_step
-      ? `You approve to continue; a rejection goes back to step ${step.approval.on_reject_step}`
-      : 'You approve to continue; a rejection stops the run'
+    const back = step.approval.on_reject
+      ? props.steps.find(s => s.id === step.approval!.on_reject)?.step_number
+      : step.approval.on_reject_step
+    return lead + (back
+      ? `You approve to continue; a rejection redoes step ${back} with your note`
+      : 'You approve to continue; a rejection stops the run')
   }
-  if (step.step_type === 'parallel') return (step.branches ?? []).map(b => b.agent_name || 'Agent').join(' · ')
-  return step.task_template ?? ''
+  if (step.step_type === 'parallel') return lead + (step.branches ?? []).map(b => b.agent_name || 'Agent').join(' · ')
+  return lead + toDisplay(step.task_template ?? '', ordered.value)
 }
 
 // Each step worked out once per change of the run — the page refreshes every

@@ -11,10 +11,10 @@ const decideMutation = useDecideApprovalMutation()
 const approvals = computed(() => data.value?.data ?? [])
 const decidingId = ref<string | null>(null)
 
-async function handleDecide(id: string, action: 'approve' | 'reject') {
+async function handleDecide(id: string, action: 'approve' | 'reject', comment?: string) {
   decidingId.value = id
   try {
-    await decideMutation.mutateAsync({ id, action })
+    await decideMutation.mutateAsync({ id, action, comment })
     toast.add({ title: action === 'approve' ? 'Approved' : 'Rejected', color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
@@ -51,7 +51,7 @@ async function handleDecide(id: string, action: 'approve' | 'reject') {
             :approval="approval"
             :loading="decidingId === approval.id"
             @approve="handleDecide(approval.id, 'approve')"
-            @reject="handleDecide(approval.id, 'reject')"
+            @reject="handleDecide(approval.id, 'reject', $event)"
           />
         </template>
 

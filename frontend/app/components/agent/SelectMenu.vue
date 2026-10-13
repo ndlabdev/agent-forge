@@ -13,7 +13,8 @@ const props = defineProps<{
 }>()
 
 const modelValue = defineModel<string>({ default: '' })
-const emit = defineEmits<{ select: [id: string, name: string] }>()
+// fields: the fields of the agent's structured answer, when it has an output schema.
+const emit = defineEmits<{ select: [id: string, name: string, fields: string[]] }>()
 
 const searchTerm = ref('')
 const debouncedSearch = refDebounced(searchTerm, 300)
@@ -39,16 +40,21 @@ const { data: selectedAgentData } = useAgentQuery(
 const items = computed(() => {
   const agents = (agentsData.value?.pages.flatMap(p => p.data) ?? [])
     .filter(a => !props.singleStepOnly || !a.pipeline?.length)
-  const agentItems = agents.map(a => ({ label: a.name, value: a.id }))
+  // As a step, an agent has nobody to ask: one that waits for its tools to be
+  // approved can't be chosen (the server refuses it too).
+  const agentItems = agents.map((a) => {
+    const asks = !!props.singleStepOnly && !!a.approval_config?.enabled
+    return { label: asks ? `${a.name} — asks for approval, can't be a step` : a.name, value: a.id, disabled: asks }
+  })
 
   // Ensure the selected agent is always in the list
   if (modelValue.value && !agentItems.some(a => a.value === modelValue.value)) {
     const selected = selectedAgentData.value?.data
     if (selected) {
-      agentItems.unshift({ label: selected.name, value: selected.id })
+      agentItems.unshift({ label: selected.name, value: selected.id, disabled: false })
     } else if (props.defaultLabel) {
       // Use parent-provided label while query is loading
-      agentItems.unshift({ label: props.defaultLabel, value: modelValue.value })
+      agentItems.unshift({ label: props.defaultLabel, value: modelValue.value, disabled: false })
     }
   }
 
@@ -64,7 +70,10 @@ defineExpose({ getAgentName })
 function onUpdate(val: string) {
   modelValue.value = val
   const name = getAgentName(val)
-  if (name) emit('select', val, name)
+  const agent = (agentsData.value?.pages.flatMap(p => p.data) ?? []).find(a => a.id === val)
+    ?? selectedAgentData.value?.data
+  const fields = Object.keys((agent?.output_schema as { properties?: Record<string, unknown> } | null)?.properties ?? {}).sort()
+  if (name) emit('select', val, name, fields)
 }
 
 const selectMenu = useTemplateRef('selectMenu')

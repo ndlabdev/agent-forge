@@ -42,7 +42,8 @@ export interface AgentFilters {
 
 export interface AgentUpdate {
   /** Replaces the steps of a multi-step agent. */
-  pipeline?: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
+  /** The steps as the API takes them (the server numbers them). */
+  pipeline?: Record<string, unknown>[]
   name?: string
   description?: string | null
   system_prompt?: string
@@ -64,7 +65,7 @@ export interface AgentUpdate {
 export interface MultiStepAgentCreate {
   name: string
   description?: string
-  pipeline: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
+  pipeline: Record<string, unknown>[]
 }
 
 export interface AgentCreate {
@@ -91,7 +92,8 @@ export interface AgentExport {
   max_budget: number
   is_public: boolean
   /** A multi-step agent: its steps, naming keys of step_agents… */
-  pipeline?: Omit<import('~/types/pipeline').PipelineStepDef, 'agent_name'>[]
+  /** The steps as the API takes them (the server numbers them). */
+  pipeline?: Record<string, unknown>[]
   /** …and the agents those steps run, carried in the file. */
   step_agents?: Record<string, Record<string, unknown>>
 }

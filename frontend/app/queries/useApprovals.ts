@@ -67,10 +67,11 @@ export function useDecideApprovalMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, action }: { id: string, action: 'approve' | 'reject' }) =>
+    // comment: when rejecting an approval step, what should change — the step that is redone is given it.
+    mutationFn: ({ id, action, comment }: { id: string, action: 'approve' | 'reject', comment?: string }) =>
       api<ApiResponse<ApprovalRequest>>(`/approvals/${id}/decide`, {
         method: 'POST',
-        body: { action }
+        body: { action, ...(action === 'reject' && comment?.trim() ? { comment: comment.trim() } : {}) }
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list })

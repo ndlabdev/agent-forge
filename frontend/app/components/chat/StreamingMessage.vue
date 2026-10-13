@@ -55,7 +55,7 @@ const researchPhases = computed(() => {
 })
 
 // A multi-step agent reports its steps as they start and finish.
-interface StepProgress { step: number, label: string, status: 'running' | 'done' | 'failed' }
+interface StepProgress { step: number, label: string, status: 'running' | 'done' | 'failed' | 'skipped' }
 const pipelineSteps = computed<StepProgress[]>(() => {
   const rows: StepProgress[] = []
   for (const e of props.events ?? []) {
@@ -67,13 +67,15 @@ const pipelineSteps = computed<StepProgress[]>(() => {
     } else if (e.data.event === 'step_done') {
       const status = String(e.data.status ?? '')
       const open = rows.findLast(r => r.step === step && r.status === 'running')
-      const outcome = ['success', 'condition', 'approved'].includes(status) ? 'done' : 'failed'
-      if (open) {
+      const outcome = ['success', 'approved'].includes(status) ? 'done' : 'failed'
+      if (status === 'skipped') {
+        // Its condition wasn't met: the run goes on below it.
+        rows.push({ step, label: `Step ${step} · skipped (condition not met)`, status: 'skipped' })
+      } else if (open) {
         open.status = outcome
       } else {
-        // A condition or an approval: it only reports once it is decided.
-        const what = status === 'condition' ? 'condition checked' : `approval ${status}`
-        rows.push({ step, label: `Step ${step} · ${what}`, status: outcome })
+        // An approval: it only reports once it is decided.
+        rows.push({ step, label: `Step ${step} · approval ${status}`, status: outcome })
       }
     }
   }
@@ -153,11 +155,11 @@ function toolIconClass(t: ToolActivity): string {
           v-for="(s, i) in pipelineSteps"
           :key="i"
           class="flex items-center gap-1.5 text-xs"
-          :class="s.status === 'failed' ? 'text-error' : 'text-default'"
+          :class="s.status === 'failed' ? 'text-error' : s.status === 'skipped' ? 'text-muted' : 'text-default'"
         >
           <UIcon
-            :name="s.status === 'running' ? 'i-lucide-loader-2' : s.status === 'failed' ? 'i-lucide-circle-x' : 'i-lucide-circle-check'"
-            :class="s.status === 'running' ? 'size-3 animate-spin text-muted' : s.status === 'failed' ? 'size-3 text-error' : 'size-3 text-success'"
+            :name="s.status === 'running' ? 'i-lucide-loader-2' : s.status === 'failed' ? 'i-lucide-circle-x' : s.status === 'skipped' ? 'i-lucide-corner-down-right' : 'i-lucide-circle-check'"
+            :class="s.status === 'running' ? 'size-3 animate-spin text-muted' : s.status === 'failed' ? 'size-3 text-error' : s.status === 'skipped' ? 'size-3 text-muted' : 'size-3 text-success'"
           />
           <span>{{ s.label }}</span>
         </div>

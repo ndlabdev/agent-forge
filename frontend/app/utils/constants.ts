@@ -466,25 +466,6 @@ export const TIMEZONE_OPTIONS = [
   { label: '(GMT+13:00) Samoa', value: 'Pacific/Apia' }
 ]
 
-// ── Step conditions (multi-step agents) ────────────────────
-
-export const CONDITION_OPERATORS = [
-  { value: 'contains', label: 'Contains' },
-  { value: 'not_contains', label: 'Does not contain' },
-  { value: 'equals', label: 'Equals' },
-  { value: 'not_equals', label: 'Does not equal' },
-  { value: 'regex_match', label: 'Matches regex' },
-  { value: 'is_empty', label: 'Is empty' },
-  { value: 'is_not_empty', label: 'Is not empty' }
-] as const
-
-export const VALUE_LESS_OPERATORS = new Set(['is_empty', 'is_not_empty'])
-
-export function getOperatorLabel(op: string): string {
-  return CONDITION_OPERATORS.find(o => o.value === op)?.label ?? op
-}
-
-// File upload constraints — synced with backend: app/config.py UPLOAD_*
 // ── Alert constants ─────────────────────────────────────────
 export const ALERT_METRIC_LABELS: Record<string, string> = {
   error_rate: 'Error Rate',

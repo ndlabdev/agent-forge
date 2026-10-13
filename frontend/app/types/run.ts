@@ -197,6 +197,8 @@ export interface RunOut {
     current_step: number
     total_steps: number
     credits: number
+    /** Steps that didn't run: their condition wasn't met, or they failed and the run went on. */
+    skipped?: number[]
     cost: number
   } | null
   /** …and the runs its steps made, oldest first. */

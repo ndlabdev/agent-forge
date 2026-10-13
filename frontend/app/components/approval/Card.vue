@@ -22,10 +22,23 @@ const stepMessage = computed(() => {
   return { name: String(input?.agent_name ?? 'Approval'), message: String(input?.message ?? '') }
 })
 
-defineEmits<{
+const emit = defineEmits<{
   approve: []
-  reject: []
+  /** note: for an approval step, what the reviewer wants changed (optional). */
+  reject: [note?: string]
 }>()
+
+// Rejecting an approval step: a word on what should change goes to the step that is redone.
+const rejecting = ref(false)
+const note = ref('')
+
+function onReject() {
+  if (stepMessage.value && !rejecting.value) {
+    rejecting.value = true
+    return
+  }
+  emit('reject', note.value)
+}
 </script>
 
 <template>
@@ -89,23 +102,58 @@ defineEmits<{
       v-if="approval.status === 'pending'"
       class="flex items-center gap-2"
     >
-      <UButton
-        label="Approve"
-        icon="i-lucide-check"
-        size="sm"
-        color="success"
-        :loading="loading"
-        @click="$emit('approve')"
-      />
-      <UButton
-        label="Reject"
-        icon="i-lucide-x"
-        size="sm"
-        color="error"
-        variant="outline"
-        :loading="loading"
-        @click="$emit('reject')"
-      />
+      <template v-if="!rejecting">
+        <UButton
+          label="Approve"
+          icon="i-lucide-check"
+          size="sm"
+          color="success"
+          :loading="loading"
+          @click="emit('approve')"
+        />
+        <UButton
+          label="Reject"
+          icon="i-lucide-x"
+          size="sm"
+          color="error"
+          variant="outline"
+          :loading="loading"
+          @click="onReject"
+        />
+      </template>
+      <div
+        v-else
+        class="w-full space-y-2"
+        data-testid="reject-note"
+      >
+        <UTextarea
+          v-model="note"
+          :rows="2"
+          maxlength="1000"
+          autofocus
+          placeholder="What should change? (optional)"
+          aria-label="What should change?"
+          class="w-full text-sm"
+        />
+        <div class="flex items-center gap-2">
+          <UButton
+            label="Reject"
+            icon="i-lucide-x"
+            size="sm"
+            color="error"
+            :loading="loading"
+            @click="onReject"
+          />
+          <UButton
+            label="Back"
+            size="sm"
+            color="neutral"
+            variant="ghost"
+            :disabled="loading"
+            @click="rejecting = false"
+          />
+        </div>
+      </div>
     </div>
 
     <!-- Decision info -->

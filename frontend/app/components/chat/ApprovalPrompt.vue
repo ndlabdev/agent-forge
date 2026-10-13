@@ -10,9 +10,9 @@ const props = defineProps<{ approval: ApprovalRequest }>()
 const toast = useToast()
 const decideMutation = useDecideApprovalMutation()
 
-async function decide(action: 'approve' | 'reject') {
+async function decide(action: 'approve' | 'reject', comment?: string) {
   try {
-    await decideMutation.mutateAsync({ id: props.approval.id, action })
+    await decideMutation.mutateAsync({ id: props.approval.id, action, comment })
   } catch (err: unknown) {
     const msg = getErrorMessage(err)
     toast.add({
@@ -37,7 +37,7 @@ async function decide(action: 'approve' | 'reject') {
       :approval="approval"
       :loading="decideMutation.isPending.value"
       @approve="decide('approve')"
-      @reject="decide('reject')"
+      @reject="decide('reject', $event)"
     />
   </div>
 </template>

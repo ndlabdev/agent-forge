@@ -225,6 +225,7 @@ const exportItems = computed(() => [
           :steps="run.pipeline_view.steps"
           :status="run.status"
           :current-step="run.pipeline_view.current_step"
+          :skipped="run.pipeline_view.skipped"
           :child-runs="(run.child_runs ?? [])"
         />
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
-import type { AgentStepsData } from '~/validations/pipeline'
+import type { AgentStepsData } from '~/types/pipeline'
+import { toPayloadStep } from '~/utils/pipelineRefs'
 import type { AgentExport } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 
@@ -117,7 +118,7 @@ async function onSaveSteps(data: AgentStepsData) {
       name: data.name,
       description: data.description || null,
       is_public: data.is_public,
-      pipeline: data.steps.map((s, idx) => ({ step_number: idx + 1, ...s }))
+      pipeline: data.steps.map(toPayloadStep)
     })
     toast.add({ title: 'Steps saved', color: 'success' })
   } catch (err: unknown) {
