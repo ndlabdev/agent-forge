@@ -308,7 +308,7 @@ async def test_events_of_the_run(p):
     assert p.progress(run.id) == [("step_start", 1, None), ("step_done", 1, "success"),
                                   ("step_start", 2, None), ("step_done", 2, "success")]
     assert p.events[run.id][-1][1] == {"status": "success", "result": "b:in"}
-    # It finishes like any run: a notification, a trace export, but no memory of its own.
+    # It finishes like any run: a notification, a trace export, no memory.
     assert [e for e, _ in p.user_events] == ["notification"]
     assert ("memory", run.id) not in p.follow_ups
 

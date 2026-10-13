@@ -405,7 +405,7 @@ async def _end(
             done_event=done, chat_message_id=chat_message_id,
             agent_stats_success=status == RunStatus.SUCCESS, user_upload_paths=[],
             # The steps' agents remember their own work; a reply's cost is the steps'.
-            store_memory=False, chat_cost=Decimal(str(current.pipeline.get("cost", 0))),
+            chat_cost=Decimal(str(current.pipeline.get("cost", 0))),
         )
 
 

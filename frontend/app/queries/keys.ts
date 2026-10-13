@@ -50,9 +50,7 @@ export const queryKeys = {
     suggestions: (agentId: string) => ['examples', agentId, 'suggestions'] as const
   },
   memories: {
-    byAgent: (agentId: string, page?: number) => page !== undefined
-      ? ['memories', agentId, page] as const
-      : ['memories', agentId] as const
+    byAgent: (agentId: string) => ['memories', agentId] as const
   },
   schedules: {
     all: ['schedules'] as const,

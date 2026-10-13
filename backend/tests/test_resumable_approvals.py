@@ -90,12 +90,8 @@ def harness(monkeypatch):
         sent.append(copy.deepcopy(kwargs["messages"]))
         return script.pop(0)
 
-    async def no_memories(*_a, **_kw):
-        return []
-
     monkeypatch.setattr(engine_mod, "get_tools_async", fake_get_tools)
     monkeypatch.setattr(engine_mod, "_call_with_streaming", fake_call)
-    monkeypatch.setattr(engine_mod.memory, "recall", no_memories)
     monkeypatch.setattr(llm_router, "select_model", lambda *a, **kw: "claude-sonnet-5-5")
     monkeypatch.setattr(llm_router, "get_provider", lambda *a, **kw: "anthropic")
     return tools, script, sent

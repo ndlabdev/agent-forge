@@ -18,7 +18,7 @@ from sqlalchemy import case, func, or_, select, text, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
-from app.core import guardrails, memory, run_events, run_timing
+from app.core import guardrails, run_events, run_timing
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
 from app.core.chunking import chunk_document
@@ -435,11 +435,6 @@ async def _execute_inner(
             agent_stats_success = True
             await _bump_prompt_template_use(getattr(agent, "prompt_template_id", None))
 
-            # Long-term memory (embedding + row) is written by store_run_memory
-            # after the run is committed and `done` is sent: the embedding
-            # call — and its retries under a provider rate limit — no longer
-            # delays the answer or holds this run's worker slot.
-
             # Confirm credit reservation on success
             if credit_txn:
                 credit_txn.type = "deduction"
@@ -535,7 +530,6 @@ async def _finish_run(
     chat_message_id: str | None,
     agent_stats_success: bool | None,
     user_upload_paths: list[str],
-    store_memory: bool = True,
     chat_cost: Decimal | None = None,
 ) -> None:
     """Commit a run that has reached its end (its outcome is already set on
@@ -545,7 +539,6 @@ async def _finish_run(
     `done` is best-effort and never changes the run's outcome.
 
     agent_stats_success: None leaves the agent's counters alone.
-    store_memory: False for a run with nothing of its own to remember.
     chat_cost: what the chat turn cost when that isn't the run's own cost (a
         multi-step agent's run costs nothing itself; its steps' runs do).
     """
@@ -567,8 +560,6 @@ async def _finish_run(
     measurement = _MEASUREMENT_RUN.get()
     if agent_stats_success is not None and not measurement:
         await _record_agent_stats(agent.id, agent_stats_success)
-    if store_memory and run.status == RunStatus.SUCCESS and run.result:
-        await _queue_memory_store(run.id)
 
     # Clean up user-uploaded files (content already injected into prompt).
     # Tool-generated files must persist for user download.
@@ -1522,38 +1513,13 @@ async def _send_webhook_callback(
 # ── Steps of multi-step agents: templates and conditions ─────
 
 
-async def _queue_memory_store(run_id: str) -> None:
-    try:
-        # .delay() is blocking broker I/O — never on the shared event loop.
-        await asyncio.to_thread(store_run_memory_task.delay, run_id)
-    except Exception:  # memory is best-effort; a broker hiccup must not fail the run
-        logger.warning("memory_store_queue_failed run=%s", run_id, exc_info=True)
-
-
-@celery_app.task(
-    name="store_run_memory",
-    autoretry_for=(ConnectionError, OSError),
-    retry_backoff=True,
-    retry_kwargs={"max_retries": 3},
-    soft_time_limit=300,
-    time_limit=330,
-)
+@celery_app.task(name="store_run_memory")
 def store_run_memory_task(run_id: str) -> None:
-    """A finished run's long-term memory (row + vector). Idempotent."""
-    run_async(_store_run_memory(run_id))
-
-
-async def _store_run_memory(run_id: str) -> None:
-    from app.models.agent_memory import AgentMemory
-    async with _get_session_factory()() as db:
-        run = await db.get(Run, run_id)
-        if run is None or run.status != RunStatus.SUCCESS or not run.result:
-            return
-        exists = (await db.execute(select(AgentMemory.id).where(AgentMemory.run_id == run_id).limit(1))).scalar_one_or_none()
-        if exists:
-            return
-        await memory.store(db, run.agent_id, run.id, run.task, run.result)
-        await db.commit()
+    """Retired (2026-10-13): every finished run used to be copied into the
+    agent's memory and recalled for whoever asked next — one person's details
+    reached another. Kept registered only so messages already queued under
+    this name are acknowledged instead of failing; it does nothing."""
+    logger.info("store_run_memory_retired run=%s", run_id)
 
 
 async def _queue_trace_export(db: AsyncSession, run: Run) -> None:
@@ -2239,13 +2205,12 @@ def reindex_rag_task() -> dict:
 async def _reindex_rag() -> dict:
     from app.core import embeddings
     from app.core.kb import store_chunks
-    from app.models.agent_memory import AgentMemory
     from app.models.kb_chunk import KBChunk
     from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
 
     model = embeddings.model_id()
-    stats = {"documents": 0, "documents_failed": 0, "chunks": 0, "memories": 0, "memories_failed": 0}
+    stats = {"documents": 0, "documents_failed": 0, "chunks": 0}
 
     async with _get_session_factory()() as db:
         # Documents of live KBs that have no chunk embedded with the current
@@ -2312,30 +2277,6 @@ async def _reindex_rag() -> dict:
                 )
             )
             await db.commit()
-
-        # Memories without a current-model vector, in embedding-sized batches.
-        while True:
-            rows = (
-                await db.execute(
-                    select(AgentMemory)
-                    .where(or_(AgentMemory.embedding.is_(None), AgentMemory.embedding_model != model))
-                    .order_by(AgentMemory.created_at)
-                    .limit(64)
-                )
-            ).scalars().all()
-            if not rows:
-                break
-            try:
-                vectors = await embeddings.embed([r.content for r in rows], "document")
-            except Exception as exc:
-                logger.warning("reindex_memories_failed batch=%d err=%s", len(rows), type(exc).__name__)
-                stats["memories_failed"] += len(rows)
-                break  # provider down — stop; the next run resumes here
-            for row, vec in zip(rows, vectors):
-                row.embedding = vec
-                row.embedding_model = model
-            await db.commit()
-            stats["memories"] += len(rows)
 
         # Learned examples without a current-model vector.
         from app.models.agent_example import AgentExample

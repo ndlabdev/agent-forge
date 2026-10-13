@@ -9,5 +9,5 @@ export interface AgentMemory {
 
 export interface MemoryListResponse {
   data: AgentMemory[]
-  total: number
+  meta: { next_cursor: string | null, total: number }
 }

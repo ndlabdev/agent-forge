@@ -115,18 +115,15 @@ def prewarm(text: str) -> None:
 
 
 async def has_recall_sources(db: AsyncSession, agent_id: str, kb_ids: list[str] | None = None) -> bool:
-    """Whether recall could find anything: memories or examples embedded with
-    the current model, or a knowledge base. One cheap EXISTS query."""
+    """Whether recall could find anything: examples embedded with the
+    current model, or a knowledge base. One cheap EXISTS query."""
     if kb_ids:
         return True
     from app.models.agent_example import AgentExample
     from app.models.agent_knowledge_base import AgentKnowledgeBase
-    from app.models.agent_memory import AgentMemory
     model = embeddings.model_id()
     stmt = select(
-        exists().where(AgentMemory.agent_id == agent_id, AgentMemory.embedding.is_not(None),
-                       AgentMemory.embedding_model == model)
-        | exists().where(AgentExample.agent_id == agent_id, AgentExample.is_active.is_(True),
+        exists().where(AgentExample.agent_id == agent_id, AgentExample.is_active.is_(True),
                          AgentExample.embedding.is_not(None), AgentExample.embedding_model == model)
         | exists().where(AgentKnowledgeBase.agent_id == agent_id)
     )

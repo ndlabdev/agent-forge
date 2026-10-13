@@ -3,13 +3,11 @@ import { useMemoriesQuery, useDeleteMemoryMutation, useClearMemoriesMutation } f
 
 const props = defineProps<{ agentId: string }>()
 
-const page = ref(1)
 const toast = useToast()
 
-const { data, isLoading } = useMemoriesQuery(() => props.agentId, page)
-const memories = computed(() => data.value?.data ?? [])
-const total = computed(() => data.value?.total ?? 0)
-const totalPages = computed(() => Math.ceil(total.value / 10))
+const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useMemoriesQuery(() => props.agentId)
+const memories = computed(() => data.value?.pages.flatMap(p => p.data) ?? [])
+const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
 
 const deleteMutation = useDeleteMemoryMutation()
 const clearMutation = useClearMemoriesMutation()
@@ -41,7 +39,6 @@ async function onConfirm() {
       toast.add({ title: 'Memory deleted', color: 'success' })
     } else if (confirmAction.value.type === 'clear') {
       await clearMutation.mutateAsync(props.agentId)
-      page.value = 1
       toast.add({ title: 'All memories cleared', color: 'success' })
     }
   } catch (err: unknown) {
@@ -65,9 +62,15 @@ const confirmLabel = computed(() =>
 
 <template>
   <div>
+    <div
+      class="mb-4 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+      data-testid="memory-retired"
+    >
+      The agent no longer saves every run here, and doesn't use what is below: it was shared with everyone who talked to the agent, so one person's details could reach another. Notes you write, and memory kept per person, are on the way.
+    </div>
     <div class="flex items-center justify-between mb-4">
       <p class="text-sm text-muted">
-        {{ total }} memor{{ total === 1 ? 'y' : 'ies' }} stored from past runs
+        {{ total }} saved run{{ total === 1 ? '' : 's' }} from before — not used
       </p>
       <UButton
         v-if="total > 0"
@@ -106,7 +109,7 @@ const confirmLabel = computed(() =>
         />
       </div>
       <p class="text-sm text-muted">
-        No memories yet. Run the agent to build its memory.
+        Nothing saved.
       </p>
     </div>
 
@@ -161,17 +164,19 @@ const confirmLabel = computed(() =>
         </div>
       </div>
 
-      <!-- Pagination -->
       <div
-        v-if="totalPages > 1"
+        v-if="hasNextPage"
         class="flex justify-center pt-2"
       >
-        <UPagination
-          v-model:page="page"
-          :total="total"
-          :items-per-page="10"
+        <UButton
           size="sm"
-        />
+          color="neutral"
+          variant="outline"
+          :loading="isFetchingNextPage"
+          @click="() => { fetchNextPage() }"
+        >
+          Load more
+        </UButton>
       </div>
     </div>
 

@@ -168,7 +168,6 @@ async def test_engine_skips_embedding_without_recall_sources(monkeypatch):
     async def nothing(*a, **k):
         return []
     monkeypatch.setattr(engine_mod.query_embedding, "get", fake_get)
-    monkeypatch.setattr(engine_mod.memory, "recall", nothing)
     monkeypatch.setattr(engine_mod.examples, "recall", nothing)
 
     class _DB:

@@ -1390,12 +1390,6 @@ class AgentEngine:
             query_vector = []
         if query_vector:
             try:
-                with run_timing.phase("memory_recall"):
-                    async with db.begin_nested():
-                        memories = await memory.recall(db, agent.id, query_vector)
-            except Exception as exc:
-                logger.warning("memory_recall_failed run=%s err=%s", run.id, type(exc).__name__)
-            try:
                 with run_timing.phase("examples_recall"):
                     async with db.begin_nested():
                         examples_used = await examples.recall(

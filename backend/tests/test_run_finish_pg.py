@@ -155,7 +155,8 @@ async def test_successful_run_is_committed_charged_and_followed_up(ctx, monkeypa
     assert ctx.run_status_at_done == "success"
     assert ("user:" + ctx.user.id, "notification") in [(ch, ev) for ch, ev, _ in ctx.events]
     # Follow-ups, in order.
-    assert ctx.follow_ups() == ["_record_agent_stats", "memory", "_send_run_notification",
+    # Nothing is copied into the agent's memory (retired 2026-10-13).
+    assert ctx.follow_ups() == ["_record_agent_stats", "_send_run_notification",
                                 "_send_webhook_callback", "_queue_trace_export"]
 
 

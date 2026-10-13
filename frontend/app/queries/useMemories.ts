@@ -1,14 +1,18 @@
 import type { MemoryListResponse } from '~/types/memory'
 import { queryKeys } from '~/queries/keys'
 
-export function useMemoriesQuery(agentId: MaybeRefOrGetter<string>, page: MaybeRefOrGetter<number> = 1) {
+export function useMemoriesQuery(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
 
-  return useQuery({
-    queryKey: computed(() => queryKeys.memories.byAgent(toValue(agentId), toValue(page))),
-    queryFn: () =>
-      api<MemoryListResponse>(`/agents/${toValue(agentId)}/memories?page=${toValue(page)}&limit=10`),
-    placeholderData: (prev: MemoryListResponse | undefined) => prev
+  return useInfiniteQuery({
+    queryKey: computed(() => queryKeys.memories.byAgent(toValue(agentId))),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const params = new URLSearchParams({ limit: '20' })
+      if (pageParam) params.set('cursor', pageParam)
+      return api<MemoryListResponse>(`/agents/${toValue(agentId)}/memories?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined
   })
 }
 
