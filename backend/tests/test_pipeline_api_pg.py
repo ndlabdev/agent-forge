@@ -112,10 +112,33 @@ async def test_create_an_agent_with_steps(api):
     assert (await api.client.get(f"/api/v1/agents/{agent['id']}")).json()["data"]["pipeline"][0]["agent_name"] == "Writer"
 
 
-async def test_steps_need_numbers_of_their_own(api):
+async def test_steps_are_saved_with_ids_and_what_could_not_run_is_refused(api):
     writer = await api.agent("Writer")
-    r = await api.multi("Twice", [_step(1, writer["id"]), _step(1, writer["id"], "again")])
-    assert r.status_code == 422 and "step_number" in r.text
+    r = await api.multi("Flow", [_step(1, writer["id"]), _step(2, writer["id"], "more on {{step_1.result}} / {{previous}}")])
+    assert r.status_code == 201, r.text
+    first, second = r.json()["data"]["pipeline"]
+    assert (first["step_number"], second["step_number"]) == (1, 2) and first["id"] != second["id"]
+    assert second["task_template"] == "more on {{step:" + first["id"] + ".result}} / {{previous}}"
+
+    # Saved again in the other order, with the ids it was given: the reference would now point down.
+    r = await api.client.put(f"/api/v1/agents/{r.json()['data']['id']}", json={"pipeline": [second, first]})
+    assert r.status_code == 422 and "runs later" in r.text
+
+    step = _step(1, writer["id"])
+    for steps, says in (
+        ([{**step, "id": "aaaa1111"}, {**_step(2, writer["id"]), "id": "aaaa1111"}], "own id"),
+        ([{**step, "task_template": "{{previous}}"}], "first step"),
+        ([step, {**_step(2, writer["id"]), "task_template": "{{step_7.result}}"}], "step 7, which doesn't exist"),
+        ([step, {**_step(2, writer["id"]), "task_template": "{{step:zzzz9999.result}}"}], "no longer exists"),
+        ([{"step_type": "approval"}, step], "nothing to approve"),
+        ([step, {"step_type": "approval", "approval": {"on_reject_step": 2}}], "step above it"),
+        ([step, {**_step(2, writer["id"]), "when": {"source": "step_1.result", "operator": "is"}}], "something to compare"),
+        ([step, {**_step(2, writer["id"]), "when": {"source": "input", "operator": "is", "value": "x"}}], "must look at a step above"),
+        ([step, {**_step(2, writer["id"]), "task_template": "{{step_1.2.result}}"}], "no such agent"),
+        ([step, {"step_type": "condition", "condition": {}}], "condition steps were replaced"),
+    ):
+        r = await api.multi("Bad", steps)
+        assert r.status_code == 422 and says in r.text, (says, r.text[:300])
 
 
 async def test_names_of_someone_elses_agents_are_not_shown(api):
@@ -534,3 +557,112 @@ async def test_run_of_an_agent_with_steps_takes_text_only_and_needs_credits_for_
     api.users[0].credits = 3
     r = await api.client.post(f"/api/v1/agents/{multi['id']}/run", json={"task": "x"})
     assert r.status_code == 201 and started == [r.json()["data"]["id"]], r.text
+
+
+# ── Steps that are easy to get right ─────────────────────────
+
+
+async def test_an_agent_that_asks_before_using_its_tools_cannot_be_a_step(api):
+    from app.models.agent import Agent
+    writer = await api.agent("Writer")
+    gated = await api.agent("Gated")
+    async with api.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == gated["id"]).values(
+            approval_config={"enabled": True, "tools": ["email_send"], "timeout_seconds": 300}))
+        await db.commit()
+    r = await api.multi("Flow", [_step(1, writer["id"]), _step(2, gated["id"])])
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "STEP_AGENT_NEEDS_APPROVAL"
+    assert "Gated" in r.json()["detail"]["message"]
+
+    # …and an agent that is a step can't start asking.
+    assert (await api.multi("Flow", [_step(1, writer["id"])])).status_code == 201
+    r = await api.client.put(f"/api/v1/agents/{writer['id']}", json={
+        "approval_config": {"enabled": True, "tools": [], "timeout_seconds": 300}})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "AGENT_IS_A_STEP" and "Flow" in r.json()["detail"]["message"]
+
+
+async def test_steps_carry_what_the_editor_needs_about_their_agents(api):
+    sorter = await api.agent("Sorter", output_schema={"type": "object", "properties": {
+        "category": {"type": "string"}, "urgent": {"type": "boolean"}}})
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, sorter["id"]), {
+        **_step(2, writer["id"], "about {{step_1.output.category}}"),
+        "name": "  Reply  ", "when": {"source": "{{step_1.output.urgent}}", "operator": "is", "value": "true"}}])).json()["data"]
+    first, second = multi["pipeline"]
+    assert (first["agent_name"], first["output_fields"]) == ("Sorter", ["category", "urgent"])
+    assert (second["name"], second["output_fields"]) == ("Reply", [])
+    assert second["when"] == {"source": f"step:{first['id']}.output.urgent", "operator": "is", "value": "true"}
+
+
+async def test_the_estimate_of_steps_being_edited(api, monkeypatch):
+    from app.core import run_cost
+    from app.core import llm_router
+
+    async def no_models(_db: Any) -> dict:
+        return {}
+
+    monkeypatch.setattr(llm_router, "get_models", no_models)
+    monkeypatch.setattr(run_cost, "select_model", lambda tier, preference, task, db_models=None: preference)
+    monkeypatch.setattr(run_cost, "get_provider", lambda model, db_models=None: "anthropic")
+    monkeypatch.setattr(run_cost, "get_credit_cost", lambda model, db_models=None: 5 if model == "opus" else 2)
+    plain = await api.agent("Plain")
+    big = await api.agent("Big", model_preference="opus")
+    steps = [
+        _step(1, plain["id"]),
+        {"step_type": "parallel", "branches": [{"agent_id": big["id"], "task_template": "a"},
+                                               {"agent_id": plain["id"], "task_template": "b"}]},
+        {"step_type": "approval"},
+        {**_step(4, plain["id"]), "research": {"depth": "standard"}},
+    ]
+    r = await api.client.post("/api/v1/agents/steps/estimate", json={"pipeline": steps})
+    assert r.status_code == 200, r.text
+    from app.core import research as deep_research
+    # 2 + (5 + 2) + nothing for the approval + a Deep Research step at its multiple.
+    assert r.json()["data"]["credits"] == 2 + 7 + deep_research.credit_cost(2, "standard")
+    assert deep_research.credit_cost(2, "standard") > 2
+
+    # Someone else's agent can't be priced (or named) through it.
+    api.as_user(1)
+    r = await api.client.post("/api/v1/agents/steps/estimate", json={"pipeline": [_step(1, plain["id"])]})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "INVALID_STEP_AGENT"
+
+
+async def test_a_rejection_can_say_what_should_change(api, monkeypatch):
+    from app.api.v1 import approvals as approvals_api
+    from app.models.approval_request import ApprovalRequest
+    from app.models.run import Run
+    monkeypatch.setattr(approvals_api.asyncio, "to_thread", _noop_thread)
+    writer = await api.agent("Writer")
+    multi = (await api.multi("Flow", [_step(1, writer["id"]), {"step_type": "approval"}])).json()["data"]
+    ids = []
+    async with api.factory() as db:
+        run = Run(agent_id=multi["id"], user_id=api.users[0].id, task="x", status="waiting_approval", mode="pipeline")
+        db.add(run)
+        await db.flush()
+        for _ in range(3):
+            request = ApprovalRequest(run_id=run.id, user_id=api.users[0].id, agent_id=multi["id"], step=2,
+                                      tool_name="pipeline_approval", tool_input={"message": "draft"}, timeout_seconds=3600)
+            db.add(request)
+            await db.flush()
+            ids.append(request.id)
+        await db.commit()
+
+    async def decided(request_id: str) -> tuple[str, str | None]:
+        async with api.factory() as db:
+            row = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.id == request_id))).scalar_one()
+            return row.status, row.comment
+
+    r = await api.client.post(f"/api/v1/approvals/{ids[0]}/decide", json={"action": "reject", "comment": "  Shorter, please.  "})
+    assert r.status_code == 200, r.text
+    assert await decided(ids[0]) == ("rejected", "Shorter, please.")
+    # A note belongs to a rejection: approving with one keeps none.
+    await api.client.post(f"/api/v1/approvals/{ids[1]}/decide", json={"action": "approve", "comment": "nice"})
+    assert await decided(ids[1]) == ("approved", None)
+    r = await api.client.post(f"/api/v1/approvals/{ids[2]}/decide", json={"action": "reject", "comment": "x" * 1001})
+    assert r.status_code == 422 and (await decided(ids[2]))[0] == "pending"
+    api.as_user(1)
+    assert (await api.client.post(f"/api/v1/approvals/{ids[2]}/decide", json={"action": "reject"})).status_code == 404
+
+
+async def _noop_thread(_fn: Any, *_args: Any) -> None:
+    return None

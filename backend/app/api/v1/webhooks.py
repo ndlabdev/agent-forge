@@ -460,7 +460,7 @@ async def trigger_run(
     concurrent_limit = get_concurrent_limit(user.tier)
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == user.id, Run.status.in_(RunStatus.ACTIVE))
+            and_(Run.user_id == user.id, Run.status.in_(RunStatus.COUNTED))
         )
     )
     if active_count_result.scalar() >= concurrent_limit:

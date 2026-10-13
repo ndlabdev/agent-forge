@@ -18,6 +18,8 @@ class ApprovalConfigUpdate(BaseModel):
 
 class ApprovalDecision(BaseModel):
     action: Literal["approve", "reject"]
+    # Rejecting an approval step: what should change. The step that is redone is given it.
+    comment: str | None = Field(default=None, max_length=1000)
 
 
 class ApprovalRequestOut(BaseModel):
@@ -32,6 +34,7 @@ class ApprovalRequestOut(BaseModel):
     status: str
     decided_by: str | None
     decided_at: datetime | None
+    comment: str | None = None
     timeout_seconds: int
     created_at: datetime
 

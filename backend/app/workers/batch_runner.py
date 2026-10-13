@@ -139,7 +139,7 @@ async def advance(batch_id: str) -> int:
             await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(batch.user_id))))
             active = (await db.execute(
                 select(func.count()).select_from(Run).where(
-                    Run.user_id == batch.user_id, Run.status.in_(RunStatus.ACTIVE))
+                    Run.user_id == batch.user_id, Run.status.in_(RunStatus.COUNTED))
             )).scalar_one()
             from app.core.llm_router import get_concurrent_limit
             slots = min(

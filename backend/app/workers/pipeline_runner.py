@@ -182,19 +182,23 @@ async def _run_child(run: Run, redis_conn: aioredis.Redis, spec: ChildSpec) -> C
         await tasks._execute_inner(child_id, redis_conn)
     async with _session() as db:
         row = (await db.execute(
-            select(Run.status, Run.result, Run.error_message, Run.credits_used, Run.total_cost)
+            select(Run.status, Run.result, Run.error_message, Run.credits_used, Run.total_cost, Run.output)
             .where(Run.id == child_id)
         )).one()
     return ChildResult(status=str(row.status), result=row.result, error_message=row.error_message,
-                       credits=row.credits_used or 0, cost=float(row.total_cost or 0))
+                       credits=row.credits_used or 0, cost=float(row.total_cost or 0),
+                       output=row.output if isinstance(row.output, dict) else None)
 
 
 # ── The run ──────────────────────────────────────────────────
 
 
 def _progress(run: Run, state: dict) -> dict:
-    """Run.pipeline with the totals of *state* (the graph's state)."""
-    return {**(run.pipeline or {}), "credits": state.get("credits", 0), "cost": state.get("cost", 0.0)}
+    """Run.pipeline with the totals of *state* (the graph's state), and which
+    steps were skipped (for the run's page)."""
+    skipped = sorted(int(n) for n, is_skipped in (state.get("skipped") or {}).items() if is_skipped)
+    return {**(run.pipeline or {}), "credits": state.get("credits", 0), "cost": state.get("cost", 0.0),
+            "skipped": skipped}
 
 
 async def execute(
@@ -289,9 +293,8 @@ async def _advance(
         run_child=lambda spec: _run_child(run, redis_conn, spec),
         emit=progress,
         set_current_step=set_current_step,
-        resolve=tasks._resolve_template,
-        evaluate=tasks._evaluate_condition,
         now_ms=lambda: tasks._now_ms(),
+        agent_names=await _agent_names(steps),
     )
     graph = pipeline_graph.build(steps, deps).compile(checkpointer=await checkpointer.get_saver())
     # Every step is one graph step; the graph's own limit only backs up
@@ -302,12 +305,12 @@ async def _advance(
     if snapshot.interrupts:
         # Stopped at an approval step: continue only with a decision.
         request = snapshot.interrupts[0].value
-        decision = await _approval_decision(run.id, request)
-        if decision is None:
+        decided = await _approval_decision(run.id, request)
+        if decided is None:
             await _pause(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend, request, snapshot.values)
             return
-        logger.info("pipeline_resumed run=%s approval=%s", run.id, decision)
-        graph_input: Any = Command(resume=decision)
+        logger.info("pipeline_resumed run=%s approval=%s", run.id, decided["decision"])
+        graph_input: Any = Command(resume=decided)
     elif snapshot.next:
         logger.info("pipeline_resumed run=%s at=%s", run.id, ",".join(snapshot.next))
         graph_input = None
@@ -324,6 +327,15 @@ async def _advance(
         await _pause(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend, interrupts[0].value, state)
         return
     await _finalize(run, agent, user, redis_conn, emit, chat_message_id, state)
+
+
+async def _agent_names(steps: list[dict]) -> dict[str, str]:
+    """Names of the agents the steps run (a parallel step labels its results with them)."""
+    wanted = {b["agent_id"] for step in steps for b in step.get("branches") or [] if b.get("agent_id")}
+    if not wanted:
+        return {}
+    async with _session() as db:
+        return dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(wanted)))).all())
 
 
 async def _steps_allowed(agent: Agent, steps: list[dict]) -> bool:
@@ -400,13 +412,17 @@ async def _end(
 # ── Approval steps ───────────────────────────────────────────
 
 
-async def _approval_decision(run_id: str, request: dict) -> str | None:
-    """approved / rejected / expired, or None while nobody has decided."""
+async def _approval_decision(run_id: str, request: dict) -> dict | None:
+    """{"decision": approved / rejected / expired, "note": what the reviewer
+    wrote}, or None while nobody has decided."""
     async with _session() as db:
-        status = (await db.execute(
-            select(ApprovalRequest.status).where(ApprovalRequest.id == approval_id(run_id, request))
-        )).scalar_one_or_none()
-    return None if status in (None, ApprovalStatus.PENDING) else status
+        row = (await db.execute(
+            select(ApprovalRequest.status, ApprovalRequest.comment)
+            .where(ApprovalRequest.id == approval_id(run_id, request))
+        )).one_or_none()
+    if row is None or row.status == ApprovalStatus.PENDING:
+        return None
+    return {"decision": row.status, "note": row.comment}
 
 
 async def _pause(

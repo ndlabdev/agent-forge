@@ -265,10 +265,8 @@ async def p(migrated, monkeypatch):
         await engine.dispose()
 
 
-def _condition(number: int, source: str, operator: str, value: str, then_step: int, else_step: int) -> dict:
-    return {"step_number": number, "step_type": "condition",
-            "condition": {"source": source, "operator": operator, "value": value,
-                          "then_step": then_step, "else_step": else_step}}
+def _when(source: str, operator: str, value: str = "") -> dict:
+    return {"when": {"source": source, "operator": operator, "value": value}}
 
 
 def _approval(number: int, message: str = "Send {{step_1.result}}?", **extra: Any) -> dict:
@@ -387,39 +385,91 @@ async def test_failed_step_with_skip_continues(p):
     assert (run.status, run.result) == ("success", "b:got []")
 
 
-async def test_condition_jumps_and_loops(p):
-    await p.agent("a", lambda task, n: ok("retry" if n < 2 else "good"))
-    await p.agent("b")
+async def test_a_step_only_runs_when_its_condition_holds(p):
+    """Classify, then exactly one of two branches, then a wrap-up — the steps run
+    from the top down and a step whose condition doesn't hold is skipped."""
+    await p.agent("classify", lambda task, n: ok("This looks like a billing question."))
+    for name in ("billing", "tech", "wrap"):
+        await p.agent(name)
     run = await p.run([
-        p.step(1, "a"),
-        _condition(2, "{{step_1.result}}", "contains", "retry", then_step=1, else_step=3),
-        p.step(3, "b", "{{step_1.result}}"),
+        p.step(1, "classify"),
+        p.step(2, "billing", "bill: {{input}}", **_when("step_1.result", "contains", "billing")),
+        p.step(3, "tech", "tech: {{input}}", **_when("step_1.result", "contains", "technical")),
+        p.step(4, "wrap", "wrap up: {{previous}}"),
+    ], task="Q")
+
+    assert [c["agent"] for c in p.calls] == ["classify", "billing", "wrap"]  # the other branch never ran
+    # "previous" is the latest result above — not the step that was skipped.
+    assert p.called("wrap") == ["wrap up: billing:bill: Q"]
+    assert (run.status, run.pipeline["credits"], run.pipeline["skipped"]) == ("success", 3, [3])
+    # A skipped step makes no run and costs nothing; the page is told it was skipped.
+    assert [c.pipeline_step for c in await p.children(run.id)] == [1, 2, 4]
+    assert ("step_done", 3, "skipped") in p.progress(run.id)
+
+
+async def test_a_condition_can_read_a_field_of_a_structured_answer(p):
+    await p.agent("classify", lambda task, n: {**ok('{"category": "Billing", "urgent": true}'),
+                                               "output": {"category": "Billing", "urgent": True}})
+    await p.agent("billing")
+    await p.agent("escalate")
+    await p.agent("other")
+    await p.run([
+        p.step(1, "classify"),
+        p.step(2, "billing", "handle {{step_1.output.category}}", **_when("step_1.output.category", "is", "billing")),
+        p.step(3, "escalate", **_when("step_1.output.urgent", "is", "true")),
+        p.step(4, "other", **_when("step_1.output.category", "is_not", "billing")),
+        p.step(5, "other", **_when("step_1.output.missing", "has_result")),
     ])
-    assert len(p.called("a")) == 3 and p.called("b") == ["good"]
-    assert (run.status, run.pipeline["credits"]) == ("success", 4)
+    assert [c["agent"] for c in p.calls] == ["classify", "billing", "escalate"]
+    assert p.called("billing") == ["handle Billing"]
 
 
-async def test_a_step_that_keeps_coming_back_stops_the_run_after_five_rounds(p):
-    await p.agent("a")
+async def test_a_step_that_failed_and_was_passed_over_has_no_result(p):
+    await p.agent("a", failed())
     await p.agent("b")
+    await p.agent("c")
     run = await p.run([
-        p.step(1, "a"),
-        _condition(2, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=3),
-        p.step(3, "b"),
+        p.step(1, "a", on_error="continue"),
+        p.step(2, "b", "improve {{step_1.result}}", **_when("step_1.result", "has_result")),
+        p.step(3, "c", "start over", **_when("step_1.result", "no_result")),
     ])
-    assert run.status == "error" and "Step 1 already ran 5 times" in run.error_message
-    # Five rounds were paid for, not twenty-five.
-    assert len(p.called("a")) == 5 and run.pipeline["credits"] == 5 and p.called("b") == []
+    assert [c["agent"] for c in p.calls] == ["a", "c"] and run.status == "success"
+    assert run.pipeline["skipped"] == [1, 2]
 
 
-async def test_a_long_loop_is_cut_at_fifty_step_executions(p):
+async def test_steps_run_by_their_ids_wherever_they_stand(p):
+    """A reference names a step by its id: the same steps in another order mean the same."""
+    from app.schemas.agent import AgentCreate
+    await p.agent("a", lambda task, n: ok("ALPHA"))
+    await p.agent("b", lambda task, n: ok("BETA"))
+    await p.agent("c")
+    steps = [dict(p.step(1, "a"), id="aaaa1111"), dict(p.step(2, "b"), id="bbbb2222"),
+             dict(p.step(3, "c", "{{step:aaaa1111.result}} then {{step:bbbb2222.result}}"), id="cccc3333")]
+    await p.run(steps)
+    assert p.called("c") == ["ALPHA then BETA"]
+    # b moved above a: the task of c still names the same two steps.
+    p.calls.clear()
+    await p.run([steps[1], steps[0], steps[2]])
+    assert [c["agent"] for c in p.calls] == ["b", "a", "c"] and p.called("c") == ["ALPHA then BETA"]
+    # Written by number, a reference is the step that has that number when it is saved.
+    saved = AgentCreate(name="x", pipeline=[p.step(1, "a"), p.step(2, "c", "{{step_1.result}}")]).pipeline
+    assert saved[1].task_template == "{{step:" + saved[0].id + ".result}}"
+
+
+async def test_a_long_redo_is_cut_at_fifty_step_executions(p):
     await p.agent("a")
-    steps = [p.step(n, "a") for n in range(1, 12)]
-    steps.append(_condition(12, "{{step_1.result}}", "is_not_empty", "", then_step=1, else_step=13))
-    steps.append(p.step(13, "a"))
-    run = await p.run(steps)
+    steps = [p.step(n, "a") for n in range(1, 13)] + [_approval(13, on_reject_step=1), p.step(14, "a")]
+    run_id = await p.start(steps)
+    await p.execute(run_id)
+    for _ in range(4):
+        pending = [a for a in await p.approvals(run_id) if a.status == "pending"]
+        if not pending:
+            break
+        await p.decide(pending[0].id, "rejected")
+        await p.resume(run_id)
+    run = await p.get(run_id)
     assert run.status == "error" and "exceeded 50 step executions" in run.error_message
-    assert len(p.called("a")) == 46  # four laps of 11 agent steps, then two more
+    assert len(p.called("a")) == 47  # three rounds of 12 agent steps and an approval, then eleven more
 
 
 async def test_rejecting_again_and_again_ends_the_run(p):
@@ -462,9 +512,35 @@ async def test_parallel_branches_are_joined(p):
         {"step_number": 1, "step_type": "parallel", "branches": [p.branch("a"), p.branch("b")]},
         p.step(2, "c", "{{step_1.result}}"),
     ])
-    assert p.called("c") == ["[Branch 1] A\n\n[Branch 2] B"]
+    assert p.called("c") == ["a:\nA\n\nb:\nB"]  # each result under its agent's name
     assert (run.status, run.pipeline["credits"]) == ("success", 6)
     assert [c.pipeline_step for c in await p.children(run.id)] == [1, 1, 2]
+
+
+async def test_each_agent_of_a_parallel_step_can_be_read_on_its_own(p):
+    await p.agent("a", lambda task, n: ok(f"A{n}"))
+    await p.agent("c")
+    await p.run([
+        {"step_number": 1, "step_type": "parallel", "branches": [p.branch("a"), p.branch("a")]},
+        p.step(2, "c", "first={{step_1.1.result}} second={{step_1.2.result}} all={{previous}}"),
+    ])
+    [task] = p.called("c")
+    first, second = task.split(" all=")[0].replace("first=", "").split(" second=")
+    assert {first, second} == {"A0", "A1"}
+    # The same agent twice: told apart in the joined result.
+    assert "a (1):" in task and "a (2):" in task
+
+
+async def test_a_failed_agent_of_a_parallel_step_stays_out_of_the_next_task(p):
+    await p.agent("a", lambda task, n: ok("A-result"))
+    await p.agent("b", failed("model down"))
+    await p.agent("c")
+    run = await p.run([
+        {"step_number": 1, "step_type": "parallel", "on_error": "continue", "branches": [p.branch("a"), p.branch("b")]},
+        p.step(2, "c", "Summarise: {{step_1.result}}"),
+    ])
+    assert p.called("c") == ["Summarise: a:\nA-result"] and run.status == "success"  # no "failed", no error text
+    assert ("step_done", 1, "error") in p.progress(run.id)  # the page still knows one of them failed
 
 
 async def test_failed_branch_stops_the_run(p):
@@ -474,7 +550,7 @@ async def test_failed_branch_stops_the_run(p):
         {"step_number": 1, "step_type": "parallel", "branches": [p.branch("a"), p.branch("b")]},
         p.step(2, "a"),
     ])
-    assert (run.status, run.error_message) == ("error", "Step 1 (parallel) had a failed branch")
+    assert (run.status, run.error_message) == ("error", "Step 1: b failed")
     assert run.pipeline["credits"] == 1
 
 
@@ -1081,3 +1157,99 @@ async def test_eval_case_that_runs_out_of_time_is_ended_there(p):
     assert (after.status, after.error_message) == ("timeout", "The eval ran out of time")
     # Ended, so the sweep for interrupted runs leaves it alone; and its lease was given back.
     assert await pipeline_runner.resume_stale(p.redis) == 0 and pipeline_runner.lease_key(run.id) not in p.redis.held
+
+
+# ── A rejection and its note ─────────────────────────────────
+
+
+async def test_a_redone_step_is_told_what_it_wrote_and_what_the_reviewer_said(p):
+    from app.models.approval_request import ApprovalRequest
+    await p.agent("writer", lambda task, n: ok(f"draft {n}"))
+    await p.agent("publisher")
+    run_id = await p.start([p.step(1, "writer", "Write about {{input}}"), _approval(2, "", on_reject_step=1),
+                            p.step(3, "publisher", "publish {{previous}}")], task="tea")
+    await p.execute(run_id)
+    [request] = await p.approvals(run_id)
+    # With no question of its own, the person is shown what there is to approve.
+    assert request.tool_input["message"] == "draft 0"
+    async with p.factory() as db:
+        row = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.id == request.id))).scalar_one()
+        row.status, row.comment = "rejected", "Shorter, and mention {{input}} prices."
+        await db.commit()
+    await p.resume(run_id)
+
+    second = p.called("writer")[1]
+    assert second.startswith("Write about tea\n\n") and "Your earlier answer:\ndraft 0" in second
+    # The note is the reviewer's text — what looks like a reference in it is not filled in.
+    assert "The reviewer's note:\nShorter, and mention {{input}} prices." in second
+    [_, again] = await p.approvals(run_id)
+    assert again.tool_input["message"] == "draft 1"
+    await p.decide(again.id, "approved")
+    await p.resume(run_id)
+    run = await p.get(run_id)
+    assert (run.status, p.called("publisher")) == ("success", ["publish draft 1"])
+    assert len(p.called("writer")) == 2  # the note is given once: to the step that was redone
+
+
+# ── Runs that wait for a person ──────────────────────────────
+
+
+async def test_only_so_many_runs_of_an_agent_may_wait_for_approval(p):
+    from app.models.run import MAX_WAITING_PER_AGENT, Run
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    async with p.factory() as db:
+        db.add_all([Run(agent_id=agent_id, user_id=p.user.id, task="x", status="waiting_approval", mode="pipeline")
+                    for _ in range(MAX_WAITING_PER_AGENT)])
+        run = Run(agent_id=agent_id, user_id=p.user.id, task="one more")
+        db.add(run)
+        await db.commit()
+    await p.execute(run.id)
+    after = await p.get(run.id)
+    assert after.status == "error" and "already waiting for approval" in after.error_message
+    assert p.calls == []  # refused before any step ran: nothing was paid for
+    # Another agent of the same account is not held up by them.
+    other = await p.run([p.step(1, "a")])
+    assert other.status == "success"
+
+
+async def test_a_waiting_run_does_not_use_up_the_plan_limit_of_concurrent_runs(p):
+    from app.models.run import Run, RunStatus
+    async with p.factory() as db:
+        agent_id = await p.agent("a")
+        db.add_all([Run(agent_id=agent_id, user_id=p.user.id, task="x", status="waiting_approval") for _ in range(4)])
+        db.add_all([Run(agent_id=agent_id, user_id=p.user.id, task="x", status="running") for _ in range(2)])
+        await db.commit()
+        counted = (await db.execute(select(func.count()).select_from(Run).where(
+            Run.user_id == p.user.id, Run.status.in_(RunStatus.COUNTED)))).scalar_one()
+    assert counted == 2
+
+
+async def test_an_approval_left_unanswered_is_reminded_of_once(p):
+    from datetime import datetime, timedelta, timezone
+    from app.models.approval_request import ApprovalRequest
+    from app.models.notification import Notification
+    from app.workers import tasks
+    await p.agent("a")
+    long_wait = await p.start([p.step(1, "a"), _approval(2, timeout_seconds=7200), p.step(3, "a")])
+    short_wait = await p.start([p.step(1, "a"), _approval(2, timeout_seconds=600), p.step(3, "a")])
+    fresh = await p.start([p.step(1, "a"), _approval(2, timeout_seconds=7200), p.step(3, "a")])
+    for run_id in (long_wait, short_wait, fresh):
+        await p.execute(run_id)
+    async with p.factory() as db:  # the first two were asked a while ago
+        for run_id, minutes in ((long_wait, 61), (short_wait, 9)):
+            row = (await db.execute(select(ApprovalRequest).where(ApprovalRequest.run_id == run_id))).scalar_one()
+            row.created_at = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        await db.commit()
+
+    async def reminders() -> list[str]:
+        async with p.factory() as db:
+            return list((await db.execute(select(Notification.run_id).where(
+                Notification.user_id == p.user.id, Notification.title.like("Still waiting%")))).scalars())
+
+    async with p.factory() as db:
+        assert await tasks._remind_of_waiting_steps(db, p.redis) == 1
+    assert await reminders() == [long_wait]  # past half of two hours; a ten-minute wait gets no reminder
+    async with p.factory() as db:
+        assert await tasks._remind_of_waiting_steps(db, p.redis) == 0
+    assert await reminders() == [long_wait]

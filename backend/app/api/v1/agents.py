@@ -70,18 +70,35 @@ async def _name_step_agents(db: AsyncSession, agents_data: list[dict]) -> list[d
         return agents_data
     multi = [data["id"] for data in agents_data if data.get("pipeline")]
     rows = (await db.execute(
-        select(Agent.id, Agent.name, Agent.user_id).where(Agent.id.in_({ref["agent_id"] for ref in refs} | set(multi)))
+        select(Agent.id, Agent.name, Agent.user_id, Agent.output_schema)
+        .where(Agent.id.in_({ref["agent_id"] for ref in refs} | set(multi)))
     )).all()
     owner = {row.id: row.user_id for row in rows}
     names = {(row.id, row.user_id): row.name for row in rows}
+    # The fields of an agent's structured answer: what a later step can read one by one.
+    fields = {(row.id, row.user_id): sorted(((row.output_schema or {}).get("properties") or {}).keys())[:30]
+              for row in rows}
     # A step can only run an agent of the same owner; steps saved before that
     # was enforced may name someone else's — whose name is not this owner's to see.
     for data in agents_data:
         for step in data.get("pipeline") or []:
             for ref in (step, *(step.get("branches") or [])):
                 if ref.get("agent_id"):
-                    ref["agent_name"] = names.get((ref["agent_id"], owner.get(data["id"])), "Unknown agent")
+                    key = (ref["agent_id"], owner.get(data["id"]))
+                    ref["agent_name"] = names.get(key, "Unknown agent")
+                    ref["output_fields"] = fields.get(key, [])
     return agents_data
+
+
+async def _step_of(db: AsyncSession, agent: Agent) -> str | None:
+    """The name of a multi-step agent one of whose steps runs *agent*, if any."""
+    return (await db.execute(
+        select(Agent.name).where(
+            Agent.user_id == agent.user_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+            or_(Agent.pipeline.contains([{"agent_id": agent.id}]),
+                Agent.pipeline.contains([{"branches": [{"agent_id": agent.id}]}])),
+        ).limit(1)
+    )).scalar_one_or_none()
 
 
 async def _validate_pipeline(
@@ -96,16 +113,26 @@ async def _validate_pipeline(
     if wanted:
         org_matches = Agent.org_id.is_(None) if org_id is None else Agent.org_id == org_id
         found = (await db.execute(
-            select(func.count()).select_from(Agent).where(
+            select(Agent.name, Agent.approval_config).where(
                 Agent.id.in_(wanted), Agent.user_id == owner_id, org_matches,
                 Agent.is_active.is_(True), Agent.pipeline.is_(None),
             )
-        )).scalar_one()
-        if found != len(wanted) or agent_id in wanted:
+        )).all()
+        if len(found) != len(wanted) or agent_id in wanted:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "INVALID_STEP_AGENT",
                         "message": "Each step must use one of your own single-step agents"},
+            )
+        # A step's run has nobody to ask: an agent that waits for its tools to
+        # be approved would hold a worker until the request expires.
+        gated = sorted(row.name for row in found if (row.approval_config or {}).get("enabled"))
+        if gated:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "STEP_AGENT_NEEDS_APPROVAL",
+                        "message": f"“{gated[0]}” asks for approval before it uses its tools, so it can't be a step. "
+                                   "Turn that off for it, or put an approval step where a person should decide."},
             )
     if agent_id:
         used_by = (await db.execute(
@@ -267,6 +294,31 @@ async def create_agent(
     return await _agent_response_named(db, agent)
 
 
+class _StepsEstimate(AgentCreate):
+    """The steps as they stand in the editor (a name isn't needed to price them)."""
+    name: str = "estimate"
+
+
+@router.post("/steps/estimate", summary="Credits one run of these steps is expected to use")
+async def estimate_steps(
+    body: _StepsEstimate,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What a run of these steps would cost — before they are saved. Steps
+    whose condition isn't met don't run, so this is the most one pass costs."""
+    from app.core import run_cost
+    from app.core.llm_router import get_models
+    steps = [step.model_dump(exclude_none=True) for step in body.pipeline or []]
+    org_data = await get_active_org(current_user, db) if body.org_agent else None
+    org = org_data[1] if org_data else None
+    await _validate_pipeline(db, steps, owner_id=current_user.id, org_id=org.id if org else None)
+    credits = await run_cost.steps_credits(
+        db, steps, owner_id=current_user.id, org_id=org.id if org else None, user_id=current_user.id,
+        tier=org.tier if org else current_user.tier, sample_task="", db_models=await get_models(db))
+    return {"status": "success", "data": {"credits": credits}}
+
+
 @router.get("/{agent_id}", summary="Get agent by ID", response_model=AgentResponse)
 async def get_agent(
     agent_id: str,
@@ -367,6 +419,16 @@ async def update_agent(
                         f"in delegation yet: {', '.join(approval_blocked)}"
                     ),
                 },
+            )
+
+    if body.approval_config is not None and body.approval_config.enabled and not agent.pipeline:
+        step_of = await _step_of(db, agent)
+        if step_of:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"code": "AGENT_IS_A_STEP",
+                        "message": f"This agent is a step of “{step_of}”, where nobody can approve its tools. "
+                                   "Put an approval step in that agent instead."},
             )
 
     updates = body.model_dump(exclude_unset=True)

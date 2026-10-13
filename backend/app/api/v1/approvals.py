@@ -142,6 +142,8 @@ async def decide_approval(
             status=new_status,
             decided_by=current_user.id,
             decided_at=datetime.now(timezone.utc),
+            # What should change, when rejecting: the step that is redone is given it.
+            comment=(body.comment or "").strip() or None if body.action == "reject" else None,
         )
         .returning(ApprovalRequest.id)
     )

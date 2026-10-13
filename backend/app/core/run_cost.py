@@ -23,31 +23,63 @@ class RunCost:
     byok: bool
 
 
-async def estimate(
-    db: AsyncSession, agent: Agent, *, user_id: str, tier: str, sample_task: str, db_models: dict | None,
-) -> RunCost:
-    """An agent with steps: one run per agent step and per branch of a
-    parallel step, each at its own agent's price. (A condition can skip steps
-    and a rejected approval can repeat them — it is an estimate.)"""
-    byok_providers = set((await db.execute(
+async def _byok_providers(db: AsyncSession, user_id: str) -> set[str]:
+    return set((await db.execute(
         select(UserApiKey.provider).where(UserApiKey.user_id == user_id, UserApiKey.is_active.is_(True))
     )).scalars().all())
 
-    def price(model_preference: str) -> tuple[int, str]:
-        model = select_model(tier, model_preference, sample_task, db_models=db_models)
-        if get_provider(model, db_models) in byok_providers:
-            return 0, model
-        return get_credit_cost(model, db_models=db_models), model
 
-    if not agent.pipeline:
-        credits, model = price(agent.model_preference)
-        return RunCost(credits=credits, model=model, byok=credits == 0)
+def _price(model_preference: str, *, tier: str, sample_task: str, db_models: dict | None,
+           byok_providers: set[str]) -> tuple[int, str]:
+    model = select_model(tier, model_preference, sample_task, db_models=db_models)
+    if get_provider(model, db_models) in byok_providers:
+        return 0, model
+    return get_credit_cost(model, db_models=db_models), model
 
-    step_agents = {a.id: a for a in await agent_bundle.load_step_agents(db, agent) or []}
+
+async def steps_credits(
+    db: AsyncSession, steps: list[dict], *, owner_id: str, org_id: str | None, user_id: str, tier: str,
+    sample_task: str, db_models: dict | None,
+) -> int:
+    """Credits one pass through *steps* uses: one run per agent step and per
+    agent of a parallel step, each at its own agent's price — a Deep Research
+    step at that depth's multiple. (A step whose condition isn't met costs
+    nothing, and a rejected approval repeats steps: it is an estimate.)"""
+    ids = agent_bundle.step_agent_ids(steps)
+    if not ids:
+        return 0
+    org_matches = Agent.org_id.is_(None) if org_id is None else Agent.org_id == org_id
+    preferences = dict((await db.execute(
+        select(Agent.id, Agent.model_preference).where(
+            Agent.id.in_(ids), Agent.user_id == owner_id, org_matches,
+            Agent.is_active.is_(True), Agent.pipeline.is_(None))
+    )).all())
+    byok = await _byok_providers(db, user_id)
     total = 0
-    for step in agent.pipeline:
+    for step in steps:
         for ref in (step, *(step.get("branches") or [])):
-            step_agent = step_agents.get(ref.get("agent_id"))
-            if step_agent is not None:
-                total += price(step_agent.model_preference)[0]
+            preference = preferences.get(ref.get("agent_id"))
+            if preference is None:
+                continue
+            credits, _ = _price(preference, tier=tier, sample_task=sample_task, db_models=db_models, byok_providers=byok)
+            research = ref.get("research") if ref is step else None
+            if credits and research:
+                from app.core import research as deep_research
+                credits = deep_research.credit_cost(credits, research.get("depth"))
+            total += credits
+    return total
+
+
+async def estimate(
+    db: AsyncSession, agent: Agent, *, user_id: str, tier: str, sample_task: str, db_models: dict | None,
+) -> RunCost:
+    """What one run of *agent* is expected to cost: its model's price — or,
+    for an agent with steps, what its steps cost."""
+    if not agent.pipeline:
+        credits, model = _price(agent.model_preference, tier=tier, sample_task=sample_task, db_models=db_models,
+                                byok_providers=await _byok_providers(db, user_id))
+        return RunCost(credits=credits, model=model, byok=credits == 0)
+    total = await steps_credits(
+        db, agent.pipeline, owner_id=agent.user_id, org_id=agent.org_id, user_id=user_id, tier=tier,
+        sample_task=sample_task, db_models=db_models)
     return RunCost(credits=total, model="steps", byok=total == 0)

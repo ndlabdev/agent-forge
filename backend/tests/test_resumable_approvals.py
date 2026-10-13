@@ -368,4 +368,6 @@ class TestRunStatusGroups:
         assert RunStatus.WAITING_APPROVAL not in RunStatus.IN_PROGRESS
         assert RunStatus.WAITING_APPROVAL not in RunStatus.TERMINAL
         assert RunStatus.IN_PROGRESS < RunStatus.ACTIVE
+        # A run that waits for a person holds no worker: the plan's limit of concurrent runs doesn't count it.
+        assert RunStatus.WAITING_APPROVAL not in RunStatus.COUNTED
         assert len(RunStatus.WAITING_APPROVAL) <= 20  # runs.status is String(20)

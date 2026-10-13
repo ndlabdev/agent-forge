@@ -238,7 +238,7 @@ async def get_quotas(
 
     active_runs = (await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
+            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.COUNTED))
         )
     )).scalar() or 0
 

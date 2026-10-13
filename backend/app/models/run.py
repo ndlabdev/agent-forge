@@ -22,12 +22,21 @@ class RunStatus:
     # Occupying a worker (or queued for one). Stale-run recovery and the
     # stuck-run reaper act on these only — never on a paused run.
     IN_PROGRESS = frozenset({PENDING, RUNNING})
-    # Not finished yet. Concurrency limits, schedule overlap and "still in
-    # progress" checks use this, so a paused run counts exactly as it did when
-    # approvals blocked a worker in RUNNING.
+    # Not finished yet: schedule overlap and "still in progress" checks use this.
     ACTIVE = frozenset({PENDING, RUNNING, WAITING_APPROVAL})
+    # What the plan's limit of concurrent runs counts: runs that are being
+    # worked on. A run waiting for a person holds no worker and is not counted
+    # — or an agent that asks for approval, run on a schedule and left
+    # unanswered, would lock every other run of the account out. How many runs
+    # of one agent may wait at once is limited instead (MAX_WAITING_PER_AGENT).
+    COUNTED = IN_PROGRESS
     TERMINAL = frozenset({SUCCESS, ERROR, TIMEOUT})
     ALL = ACTIVE | TERMINAL
+
+# Runs of one agent that may be waiting for a person's approval at the same
+# time. A further run of that agent is refused until some are decided.
+MAX_WAITING_PER_AGENT = 10
+
 
 class Run(Base):
     __tablename__ = "runs"

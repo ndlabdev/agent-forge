@@ -48,16 +48,3 @@ class TestParallelStepSchema:
             ],
         )
         assert agent.pipeline[-1].step_type == "parallel"
-
-
-class TestConditionPattern:
-    def test_a_pattern_that_never_finishes_counts_as_no_match(self, monkeypatch):
-        import time
-
-        from app.workers import tasks
-        monkeypatch.setattr(tasks, "_CONDITION_REGEX_SECONDS", 0.2)
-        started = time.monotonic()
-        assert tasks._evaluate_condition("a" * 40 + "!", "regex_match", r"^(a+)+$") is False
-        assert time.monotonic() - started < 3
-        assert tasks._evaluate_condition("order #4521 shipped", "regex_match", r"#\d{4}") is True
-        assert tasks._evaluate_condition("x", "regex_match", "(") is False

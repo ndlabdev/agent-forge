@@ -36,5 +36,9 @@ class ApprovalRequest(Base):
     status: Mapped[str] = mapped_column(String(20), default=ApprovalStatus.PENDING, server_default="pending")
     decided_by: Mapped[str | None] = mapped_column(String, nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # What the reviewer wrote when rejecting an approval step: handed to the step that is redone.
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # When the "still waiting" reminder was sent (once per request).
+    reminded_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=300, server_default="300")
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

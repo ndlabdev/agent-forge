@@ -187,7 +187,7 @@ async def _preflight_and_create_run(
 
     active_count_result = await db.execute(
         select(func.count()).select_from(Run).where(
-            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.ACTIVE))
+            and_(Run.user_id == current_user.id, Run.status.in_(RunStatus.COUNTED))
         )
     )
     active_count = active_count_result.scalar() or 0
@@ -1118,6 +1118,8 @@ async def _pipeline_detail(db: AsyncSession, run: Run) -> dict:
             "total_steps": run.pipeline.get("total_steps", len(steps)),
             "credits": run.pipeline.get("credits", 0),
             "cost": run.pipeline.get("cost", 0.0),
+            # Steps that didn't run because their condition wasn't met (or that failed and were passed over).
+            "skipped": run.pipeline.get("skipped") or [],
         },
         "child_runs": [
             {

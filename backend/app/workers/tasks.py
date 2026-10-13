@@ -32,7 +32,8 @@ from app.models.agent_webhook import AgentWebhook
 from app.models.notification import Notification
 from app.models.notification_setting import NotificationSetting
 from app.models.organization import Organization
-from app.models.run import Run, RunStatus
+from app.models.run import MAX_WAITING_PER_AGENT, Run, RunStatus
+from app.schemas.pipeline import has_approval_step
 from app.models.user import User
 from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
@@ -290,6 +291,23 @@ async def _execute_inner(
             await _fail_run(db, run, "USER_INACTIVE", "This account is inactive", paused=resume)
             await emit("done", {"status": "error", "result": "USER_INACTIVE: This account is inactive"})
             return
+
+        # An agent that stops to ask a person: only so many of its runs may be
+        # waiting at once. (Checked here — every way a run starts comes through.)
+        if not resume and run.status == RunStatus.PENDING and (
+            (agent.approval_config or {}).get("enabled") or has_approval_step(agent.pipeline)
+        ):
+            waiting = (await db.execute(
+                select(func.count()).select_from(Run).where(
+                    Run.agent_id == agent.id, Run.status == RunStatus.WAITING_APPROVAL)
+            )).scalar_one()
+            if waiting >= MAX_WAITING_PER_AGENT:
+                await _fail_run(
+                    db, run, "TOO_MANY_WAITING",
+                    f"{waiting} runs of this agent are already waiting for approval. Decide some of them first.",
+                    paused=False)
+                await emit("done", {"status": "error", "result": "TOO_MANY_WAITING"})
+                return
 
         # A multi-step agent: the run goes through the agent's steps instead of
         # the model loop (workers/pipeline_runner.py). It selects no model and
@@ -1558,62 +1576,6 @@ def export_run_trace_task(run_id: str) -> None:
     run_async(_go())
 
 
-def _resolve_template(template: str, user_input: str, step_results: dict[int, str]) -> str:
-    """Replace {{input}} and {{step_N.result}} placeholders in task template.
-
-    Step references are resolved first so user input cannot inject {{step_N.result}}.
-    """
-    import re
-    # Use a callback to replace all placeholders in a single pass,
-    # preventing step results from injecting {{input}} or other placeholders.
-    def _replacer(m: re.Match) -> str:
-        full = m.group(0)
-        if full == "{{input}}":
-            return user_input
-        step_match = re.match(r"\{\{step_(\d+)\.result\}\}", full)
-        if step_match:
-            return step_results.get(int(step_match.group(1)), "")
-        return full
-
-    return re.sub(r"\{\{(?:input|step_\d+\.result)\}\}", _replacer, template)
-
-
-_CONDITION_REGEX_SECONDS = 1.0
-
-
-def _evaluate_condition(source: str, operator: str, value: str) -> bool:
-    """Evaluate a condition step."""
-    import re
-
-    if operator == "contains":
-        return value.lower() in source.lower()
-    if operator == "not_contains":
-        return value.lower() not in source.lower()
-    if operator == "equals":
-        return source.strip().lower() == value.strip().lower()
-    if operator == "not_equals":
-        return source.strip().lower() != value.strip().lower()
-    if operator == "regex_match":
-        # The pattern is the owner's and the text is a model's: a pattern that
-        # backtracks without end would hold this worker's event loop (and every
-        # run on it), so it is given a second and then counts as "no match".
-        import regex
-        try:
-            if len(value) > 500:
-                return False
-            return bool(regex.search(value, source[:10000], timeout=_CONDITION_REGEX_SECONDS))
-        except TimeoutError:
-            logger.warning("condition_regex_timeout pattern_len=%d", len(value))
-            return False
-        except (regex.error, re.error):
-            return False
-    if operator == "is_empty":
-        return not source.strip()
-    if operator == "is_not_empty":
-        return bool(source.strip())
-    return False
-
-
 @celery_app.task(
     name="resume_stale_pipeline_runs",
     autoretry_for=(ConnectionError, OSError),
@@ -1687,7 +1649,7 @@ async def _can_schedule_run(
     active_count = (await db.execute(
         select(sa_func.count()).select_from(Run).where(
             Run.user_id == schedule.user_id,
-            Run.status.in_(RunStatus.ACTIVE),
+            Run.status.in_(RunStatus.COUNTED),
         )
     )).scalar() or 0
 
@@ -1945,6 +1907,13 @@ async def _process_paused_runs() -> None:
         if expired:
             logger.info("paused_approvals_expired count=%d", len(expired))
 
+        # 1b. An approval step still unanswered at half its time: remind its
+        #     owner, once. (A tool approval is short-lived; a step can wait a day.)
+        try:
+            await _remind_of_waiting_steps(db, redis_conn)
+        except Exception:
+            logger.warning("approval_reminders_failed", exc_info=True)
+
         # 2. Paused runs with no pending approval left → resume.
         pending_exists = (
             select(ApprovalRequest.id)
@@ -1966,6 +1935,48 @@ async def _process_paused_runs() -> None:
         await asyncio.to_thread(resume_agent_run_task.delay, run_id)
     if ready:
         logger.info("paused_runs_resume_enqueued count=%d", len(ready))
+
+
+async def _remind_of_waiting_steps(db: AsyncSession, redis_conn: aioredis.Redis) -> int:
+    """One "still waiting" notification per approval step whose request is past
+    half its time. Claimed with an UPDATE, so two sweeps can't both send it."""
+    from app.workers.pipeline_runner import APPROVAL_TOOL
+    due = (await db.execute(
+        update(ApprovalRequest)
+        .where(
+            ApprovalRequest.status == ApprovalStatus.PENDING,
+            ApprovalRequest.tool_name == APPROVAL_TOOL,
+            ApprovalRequest.reminded_at.is_(None),
+            ApprovalRequest.timeout_seconds >= 1200,  # a short wait needs no reminder
+            ApprovalRequest.created_at
+            + func.make_interval(0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds / 2) < func.now(),
+        )
+        .values(reminded_at=func.now())
+        .returning(ApprovalRequest.id, ApprovalRequest.user_id, ApprovalRequest.agent_id, ApprovalRequest.run_id,
+                   ApprovalRequest.tool_input, ApprovalRequest.created_at, ApprovalRequest.timeout_seconds)
+    )).all()
+    for row in due:
+        name = str((row.tool_input or {}).get("agent_name") or "your agent")
+        left = max(1, int(row.timeout_seconds / 2 // 60))
+        note = Notification(
+            user_id=row.user_id, agent_id=row.agent_id, run_id=row.run_id, event="approval_needed",
+            title=f"Still waiting for your approval: {name}"[:200],
+            body=f"The run stops if nobody answers in about {left} minutes.",
+        )
+        db.add(note)
+        await db.flush()
+        try:
+            await _publish(redis_conn, f"user:{row.user_id}", "notification", {
+                "id": note.id, "title": note.title, "body": note.body, "event": note.event,
+                "run_id": note.run_id, "agent_id": note.agent_id, "is_read": False,
+                "created_at": datetime.now(timezone.utc).isoformat(),
+            })
+        except Exception:
+            logger.debug("approval_reminder_publish_failed approval=%s", row.id, exc_info=True)
+    await db.commit()
+    if due:
+        logger.info("approval_reminders_sent count=%d", len(due))
+    return len(due)
 
 
 @celery_app.task(
