@@ -17,7 +17,7 @@ frontend/app/
 ├── pages/              # File-based routing (kebab-case): 46 files
 ├── components/         # Auto-imported by folder/name: 140+ files
 │   ├── common/         # ConfirmModal, PageHeader, EmptyState, FileDropZone, VerificationBanner
-│   ├── agent/          # Card, Form, PlaygroundTab, SandboxStream, SelectMenu, ...
+│   ├── agent/          # Card, Form, SelectMenu, ...
 │   ├── run/            # Card, CreateModal, LiveStream, StepsTimeline, FilterBar, ...
 │   ├── admin/          # StatsGrid, *Table, *Filters, *DetailModal (26 files)
 │   ├── billing/        # BalanceCard, CreditPacks, Plans, TransactionHistory, ...
@@ -179,9 +179,6 @@ export function useXxx() {
 // Shared base in useWebSocket.ts
 export function useRunWebSocket(runId: string) {
   return useStreamWebSocket(`/runs/${runId}/ws`)
-}
-export function useSandboxWebSocket(id: string) {
-  return useStreamWebSocket(`/runs/sandbox/${id}/ws`)
 }
 // Returns: { events, isDone, isConnected, streamingText, close }
 ```

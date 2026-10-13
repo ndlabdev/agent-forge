@@ -258,7 +258,7 @@ LangStack · Reviewer:
 
 ## 7. Những gì không áp dụng cho agent có các bước
 
-Agent loại này không có prompt, model, tool, knowledge hay memory của riêng nó — các agent trong bước mới có. Vì vậy Playground, Knowledge, Memory, Examples, A/B test, Auto-Optimize, đính kèm file và Deep Research *trên chính run cha* đều bị từ chối. Lịch sử chat không được đưa vào các bước: mỗi tin nhắn là một run mới.
+Agent loại này không có prompt, model, tool, knowledge hay memory của riêng nó — các agent trong bước mới có. Vì vậy Knowledge, Memory, Examples, A/B test, Auto-Optimize, đính kèm file và Deep Research *trên chính run cha* đều bị từ chối. Lịch sử chat không được đưa vào các bước: mỗi tin nhắn là một run mới.
 
 Vẫn dùng được: Chat, Run, lịch, webhook, batch, widget, phiên bản, xuất / nhập, đưa lên marketplace và clone (kèm bản sao các agent của bước), eval (trừ agent có bước duyệt).
 

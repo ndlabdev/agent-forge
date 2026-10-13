@@ -84,7 +84,6 @@ const allNavItems = [
   { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
   { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
-  { label: 'Playground', value: 'playground', group: 'build', icon: 'i-lucide-flask-conical', title: 'Playground', description: 'Test your agent without using credits. Iterate on prompts and tools.' },
   { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
   { label: 'Memory', value: 'memory', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'View and manage stored knowledge and context.' },
@@ -103,7 +102,7 @@ const allNavItems = [
 // An agent with steps has no prompt, model, tools or memory of its own — its
 // steps' agents do — so the tabs about those don't apply to it.
 const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
-const SINGLE_STEP_ONLY = new Set(['playground', 'config', 'knowledge', 'examples', 'memory', 'ab-tests', 'optimize'])
+const SINGLE_STEP_ONLY = new Set(['config', 'knowledge', 'examples', 'memory', 'ab-tests', 'optimize'])
 
 const navItems = computed(() => allNavItems.filter((item) => {
   if (item.value === 'steps') return isMultiStep.value
@@ -309,15 +308,6 @@ const agentStats = computed(() =>
                     submit-label="Save steps"
                     :loading="updateAgent.isPending.value"
                     @submit="onSaveSteps"
-                  />
-                </KeepAlive>
-
-                <KeepAlive>
-                  <AgentPlaygroundTab
-                    v-if="activeTab === 'playground'"
-                    :agent-id="agentId"
-                    :agent-system-prompt="agent.system_prompt"
-                    :agent-tools="agent.tools"
                   />
                 </KeepAlive>
 

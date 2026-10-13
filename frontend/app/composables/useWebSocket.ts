@@ -57,10 +57,6 @@ export function useRunWebSocket(runId: string) {
   return useStreamWebSocket(`/runs/${runId}/ws`)
 }
 
-export function useSandboxWebSocket(sandboxRunId: string) {
-  return useStreamWebSocket(`/runs/sandbox/${sandboxRunId}/ws`)
-}
-
 export function useChatWebSocket(sessionId: string, runId: string) {
   return useStreamWebSocket(`/chat/sessions/${sessionId}/ws/${runId}`)
 }

@@ -469,7 +469,7 @@ class AgentEngine:
             EngineSuspended (carrying a snapshot) instead of blocking the worker
             until a decision. Only callers that persist the snapshot and finish
             the run later set this (top-level runs and chat turns). Nested runs
-            — a multi-step agent's steps, delegation children, A/B tests, evals, sandbox —
+            — a multi-step agent's steps, delegation children, A/B tests, evals —
             keep waiting inline because their caller awaits the result.
         resume_state / approval_decision: continue a run paused by
             EngineSuspended, applying the decision (approved / rejected /

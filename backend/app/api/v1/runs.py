@@ -1,8 +1,6 @@
 import asyncio
 import json
 import logging
-import re
-import time
 import uuid
 from datetime import datetime
 from secrets import token_hex
@@ -16,27 +14,25 @@ from sqlalchemy import func, select, and_, or_, exists as sa_exists
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
-from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit, sandbox_rate_limit
+from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import (
-    AgentEngine,
     TIMEOUT_SECONDS,
     AUDIO_CONTENT_TYPES,
     IMAGE_CONTENT_TYPES,
     get_audio_limits,
     get_image_limits,
 )
-from app.core.providers.errors import sanitize_error
 from app.config import get_settings
 from app.core.logging_config import request_id_var
 from app.core.metrics import ws_active_connections
-from app.core.redis_client import get_redis, get_pubsub_redis, is_token_blacklisted, is_user_tokens_revoked
+from app.core.redis_client import get_pubsub_redis, is_token_blacklisted, is_user_tokens_revoked
 from app.models.agent import Agent
 from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
-from app.schemas.responses import RunListResponse, RunResponse, SandboxRunResponse
-from app.schemas.run import ResearchOptions, ResearchPlanRequest, RunCreate, RunListOut, RunOut, RunRatingUpdate, SandboxRunCreate
+from app.schemas.responses import RunListResponse, RunResponse
+from app.schemas.run import ResearchOptions, ResearchPlanRequest, RunCreate, RunListOut, RunOut, RunRatingUpdate
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.utils.security import decode_token
 from app.utils.activity import record_activity
@@ -726,215 +722,6 @@ async def rerun(
     return _run_response(run)
 
 
-# ── Sandbox / Playground ─────────────────────────────────────
-
-# Tools excluded from sandbox (side effects)
-_SANDBOX_BLOCKED_TOOLS = frozenset({"email_send", "slack_notify", "s3_upload"})
-
-_SANDBOX_MAX_STEPS = 5
-_SANDBOX_TIMEOUT = 60
-_SANDBOX_MAX_BUDGET = 0.10
-_SANDBOX_RATE_LIMIT = 3
-_SANDBOX_ID_RE = r"^sbx_[a-f0-9]{16}$"
-
-
-def _sandbox_error_result(
-    sandbox_run_id: str, err_status: str, error_message: str, duration_ms: int | None = None,
-) -> dict:
-    return {
-        "sandbox_run_id": sandbox_run_id, "status": err_status,
-        "error_message": error_message, "steps": [], "total_tokens": 0,
-        "total_cost": 0.0, "model_used": None, "duration_ms": duration_ms,
-    }
-
-
-async def _execute_sandbox(
-    sandbox_run_id: str,
-    agent_id: str,
-    user_id: str,
-    task: str,
-    system_prompt_override: str | None,
-    tools_override: list[str] | None,
-) -> None:
-    """Execute a sandbox run inline (no Celery, no credits, no DB row).
-
-    Uses its own DB session and Redis connection — safe for fire-and-forget.
-    """
-    # The sandbox WebSocket subscribes on the pub/sub Redis — publish there;
-    # the result is cached on the main Redis.
-    pubsub_conn = await get_pubsub_redis()
-    redis_conn = await get_redis()
-    channel = f"sandbox:{sandbox_run_id}"
-
-    async def emit(event: str, data: dict) -> None:
-        await pubsub_conn.publish(channel, json.dumps({"event": event, "data": data}))
-
-    try:
-        async with AsyncSessionFactory() as db:
-            from app.core.llm_router import get_models
-
-            # Load agent fresh in this session
-            agent_result = await db.execute(select(Agent).where(Agent.id == agent_id))
-            agent = agent_result.scalar_one_or_none()
-            if not agent:
-                await emit("done", {"status": "error", "result": "Agent not found"})
-                return
-
-            db_models = await get_models(db)
-
-            # Force cheapest model
-            cheapest = min(db_models.values(), key=lambda m: (m.credit_cost, m.model_id))
-            model = cheapest.model_id
-
-            # Build a detached fake Run for engine compatibility (not added to session).
-            # Attachments are intentionally None — sandbox does not support file uploads.
-            fake_run = Run(
-                id=sandbox_run_id,
-                agent_id=agent_id,
-                user_id=user_id,
-                task=task,
-                status=RunStatus.RUNNING,
-                attachments=None,
-            )
-
-            # Apply overrides without mutating the original — use expunge + direct set
-            db.expunge(agent)
-            agent.system_prompt = system_prompt_override or agent.system_prompt
-            raw_tools = tools_override if tools_override is not None else (agent.tools or [])
-            # SEC-H10: restrict sandbox to built-in non-side-effect tools only.
-            # Custom HTTP tools and MCP servers can call arbitrary external
-            # endpoints (email, billing, S3) — the sandbox is supposed to be
-            # a no-credit playground for testing prompts, not a free pass to
-            # invoke real-world side effects.
-            from app.tools.registry import ALL_TOOL_NAMES as _BUILTIN_TOOLS
-            _BUILTIN_SET = set(_BUILTIN_TOOLS)
-            agent.tools = [
-                t for t in raw_tools
-                if t in _BUILTIN_SET and t not in _SANDBOX_BLOCKED_TOOLS
-            ]
-            agent.max_steps = _SANDBOX_MAX_STEPS
-            agent.max_budget = _SANDBOX_MAX_BUDGET
-
-            await emit("status_change", {"status": "running", "model": model})
-
-            t0 = time.monotonic()
-            engine = AgentEngine()
-            engine_result = await asyncio.wait_for(
-                engine.run(
-                    agent=agent,
-                    run=fake_run,
-                    user_tier="free",
-                    db=db,
-                    emit=emit,
-                ),
-                timeout=_SANDBOX_TIMEOUT,
-            )
-            duration_ms = round((time.monotonic() - t0) * 1000)
-
-        result_data = {
-            "sandbox_run_id": sandbox_run_id,
-            "status": "success",
-            "result": engine_result.result,
-            "steps": engine_result.steps,
-            "total_tokens": engine_result.total_tokens,
-            "total_cost": engine_result.total_cost,
-            "model_used": engine_result.model_used,
-            "duration_ms": duration_ms,
-        }
-
-        await redis_conn.setex(f"sandbox:result:{sandbox_run_id}", 600, json.dumps(result_data))
-        await emit("done", {"status": "success", "result": engine_result.result})
-
-    except TimeoutError:
-        err = _sandbox_error_result(sandbox_run_id, "timeout", "Sandbox run timed out", _SANDBOX_TIMEOUT * 1000)
-        await redis_conn.setex(f"sandbox:result:{sandbox_run_id}", 600, json.dumps(err))
-        await emit("done", {"status": "timeout", "result": "Sandbox run timed out"})
-    except Exception as exc:
-        logger.exception("sandbox_error sandbox_run_id=%s", sandbox_run_id)
-        err_msg = sanitize_error(exc, is_byok=False)
-        err = _sandbox_error_result(sandbox_run_id, "error", err_msg)
-        await redis_conn.setex(f"sandbox:result:{sandbox_run_id}", 600, json.dumps(err))
-        await emit("done", {"status": "error", "result": err_msg})
-
-
-@agents_router.post(
-    "/{agent_id}/sandbox",
-    status_code=status.HTTP_201_CREATED,
-    summary="Start a sandbox/playground run (no credits, no persistence)",
-    response_model=SandboxRunResponse,
-)
-async def create_sandbox_run(
-    agent_id: str,
-    body: SandboxRunCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(sandbox_rate_limit),
-) -> dict:
-    # Validate ownership (but don't pass ORM objects to background task)
-    await get_single_step_agent(agent_id, current_user.id, db)
-
-    sandbox_run_id = f"sbx_{uuid.uuid4().hex[:16]}"
-
-    # Store owner mapping for WS auth (TTL matches sandbox timeout + buffer)
-    redis = await get_redis()
-    await redis.setex(f"sandbox:owner:{sandbox_run_id}", _SANDBOX_TIMEOUT + 60, current_user.id)
-
-    # Fire-and-forget — pass only IDs, task creates its own DB session
-    task = asyncio.create_task(
-        _execute_sandbox(
-            sandbox_run_id=sandbox_run_id,
-            agent_id=agent_id,
-            user_id=current_user.id,
-            task=body.task,
-            system_prompt_override=body.system_prompt_override,
-            tools_override=body.tools_override,
-        )
-    )
-    def _log_sandbox_exception(t: asyncio.Task) -> None:
-        if not t.cancelled() and t.exception():
-            logger.error("Unhandled sandbox task error: %s", t.exception())
-
-    task.add_done_callback(_log_sandbox_exception)
-
-    return {
-        "status": "success",
-        "data": {
-            "sandbox_run_id": sandbox_run_id,
-            "status": "running",
-        },
-    }
-
-
-@agents_router.get(
-    "/{agent_id}/sandbox/remaining",
-    summary="Get remaining sandbox runs in current window",
-)
-async def sandbox_remaining(
-    agent_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
-
-    redis = await get_redis()
-    key = f"rl:sandbox:{current_user.id}"
-    async with redis.pipeline(transaction=False) as pipe:
-        pipe.get(key)
-        pipe.ttl(key)
-        count, ttl = await pipe.execute()
-
-    used = int(count) if count else 0
-
-    return {
-        "status": "success",
-        "data": {
-            "remaining": max(0, _SANDBOX_RATE_LIMIT - used),
-            "limit": _SANDBOX_RATE_LIMIT,
-            "resets_in": max(0, ttl),
-        },
-    }
-
-
 @runs_router.get("", summary="List runs with cursor pagination", response_model=RunListResponse)
 async def list_runs(
     cursor: str | None = Query(default=None, max_length=200),
@@ -1498,39 +1285,3 @@ async def run_ws(
     await _ws_subscribe_and_forward(websocket, f"run:{run_id}", TIMEOUT_SECONDS + 30)
 
 
-@runs_router.websocket("/sandbox/{sandbox_run_id}/ws")
-async def sandbox_ws(
-    sandbox_run_id: str,
-    websocket: WebSocket,
-    token: str | None = Query(default=None),
-) -> None:
-    """WebSocket for sandbox run streaming — same auth, owner-validated."""
-    request_id_var.set(f"ws-{token_hex(6)}")
-    if not re.match(_SANDBOX_ID_RE, sandbox_run_id):
-        await websocket.close(code=4400)
-        return
-
-    extracted = _extract_ws_token(websocket, token)
-    if not extracted:
-        await websocket.close(code=4401)
-        return
-    user_id = await _ws_authenticate(websocket, extracted)
-    if not user_id:
-        return
-
-    # Verify user is active
-    async with AsyncSessionFactory() as db:
-        is_active = (await db.execute(
-            select(User.is_active).where(User.id == user_id)
-        )).scalar_one_or_none()
-        if not is_active:
-            await websocket.close(code=4401)
-            return
-
-    redis = await get_redis()
-    owner = await redis.get(f"sandbox:owner:{sandbox_run_id}")
-    if owner != user_id:
-        await websocket.close(code=4403)
-        return
-
-    await _ws_subscribe_and_forward(websocket, f"sandbox:{sandbox_run_id}", _SANDBOX_TIMEOUT + 30)

@@ -82,7 +82,7 @@ async def get_current_user(
 
 async def get_single_step_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None) -> Agent:
     """get_owned_agent for what only a single-step agent has — its own prompt,
-    model loop, tools, knowledge and memory (playground, evals, A/B tests,
+    model loop, tools, knowledge and memory (evals, A/B tests,
     optimisation, examples, versions…). An agent with steps has none of these
     itself; the agents its steps run do."""
     agent = await get_owned_agent(agent_id, user_id, db, user)

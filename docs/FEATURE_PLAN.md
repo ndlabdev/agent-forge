@@ -12,7 +12,7 @@
 | 1 | Authentication | Done | Email, Google/GitHub OAuth, 2FA (TOTP + backup), token revocation |
 | 2 | User Management | Done | Profile, quotas, session revocation, account deletion |
 | 3 | Agents | Done | CRUD, versioning, templates, import/export, memory, notification settings |
-| 4 | Execution | Done | WebSocket streaming, sandbox/playground, cancel, rating |
+| 4 | Execution | Done | WebSocket streaming, cancel, rating |
 | 5 | Scheduling | Done | Cron schedules, interval-based, enable/disable |
 | 6 | Workflows | Done | Multi-agent sequential orchestration, live streaming |
 | 7 | Tools | Done | 24 built-in tools, custom HTTP tools, MCP server integration |
@@ -59,7 +59,7 @@ Currently agents run single tasks only. Chat mode enables interactive multi-turn
 - [x] RBAC: 4 new scopes `chat:create/read/update/delete` added to `VALID_SCOPES`
 
 **Frontend:**
-- [x] Chat tab in `/agents/[id]` (between Run and Playground)
+- [x] Chat tab in `/agents/[id]` (after Run)
 - [x] `chat/ChatPanel.vue` — 2-column layout (SessionList + ChatArea)
 - [x] `chat/SessionList.vue` — list with search, new button, rename/delete via dropdown
 - [x] `chat/SessionItem.vue` — row with title, msg count, relative time

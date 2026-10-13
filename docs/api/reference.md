@@ -115,7 +115,6 @@ returns `429`. Selected values (defined in
 | `POST /users/me/change-password` | 5 | 15 min (per user) |
 | `POST /users/me/test-email` | 3 | 1 h (per user) |
 | Run create (`POST /agents/{id}/run`, `/run/upload`, `/runs/{id}/rerun`, `POST /chat/sessions/{id}/messages`) | 10 | 60 s (per user) |
-| Sandbox (`POST /agents/{id}/sandbox`) | 3 | 1 h (per user) |
 | Template clone, marketplace clone, review create | 10–20 | 60–3600 s |
 | `POST /billing/checkout`, `/subscribe`, `/org/*` | 5 | 60 s (per user) |
 | Stripe portal | 5 | 5 min (per user) |
@@ -249,8 +248,6 @@ returns `429`. Selected values (defined in
 | POST | `/agents/{agent_id}/run` | user `runs:create` | Start a run (JSON task). Deep Research: `{"task", "mode": "research", "research": {"depth": "quick"\|"standard"\|"deep", "include_kb": true}}` — 403 `RESEARCH_DEPTH_NOT_ALLOWED` (with `allowed`) when the plan doesn't include the depth; 402 when credits < model credits × depth multiplier |
 | POST | `/agents/{agent_id}/research/plan` | user `runs:create` | Draft a Deep Research plan to review: `{task, depth, answers?}` → `{plan: {title, language, objective, subquestions[{question, queries}], clarifications[{question, assumption}]}, limits, credits, model}`. One LLM call; creates no run, holds no credits. Send the (edited) plan back as `research.plan` (+ `research.answers`) on `POST /run` — it is run as is (422 `RESEARCH_PLAN_INVALID` beyond the depth's limits) |
 | POST | `/agents/{agent_id}/run/upload` | user `runs:create` | Start a run with multipart file attachments |
-| POST | `/agents/{agent_id}/sandbox` | user | Start a playground run (no credits, no DB row, cheapest model) |
-| GET  | `/agents/{agent_id}/sandbox/remaining` | user | Remaining sandbox quota in current window |
 | GET  | `/runs` | user `runs:read` | List runs (cursor, filters by agent/status/model/date) |
 | GET  | `/runs/{run_id}` | user `runs:read` | Get run details |
 | GET  | `/runs/{run_id}/trace` | user | Debug trace (debug-mode runs only; secrets redacted) |
@@ -258,7 +255,6 @@ returns `429`. Selected values (defined in
 | PATCH| `/runs/{run_id}/rating` | user | Thumbs up/down a completed run |
 | GET  | `/runs/{run_id}/export` | user `runs:read` | Download as Markdown or JSON; `?format=pdf` renders the result (a research report) as PDF — 400 `NO_RESULT`, 503 `PDF_UNAVAILABLE` without a Unicode font |
 | WS   | `/runs/{run_id}/ws` | user (subprotocol or `?token`) | Stream engine events for an in-flight run |
-| WS   | `/runs/sandbox/{sandbox_run_id}/ws` | user | Stream sandbox engine events |
 
 ### chat (`/api/v1/agents` + `/api/v1/chat`)
 
@@ -736,7 +732,7 @@ and AI-model catalog management.
 
 ## Further reading
 
-- `docs/architecture/streaming.md` — WebSocket event payload shapes (`status_change`, `step`, `tool_call`, `thinking`, `approval`, `done`, ...), the Redis Pub/Sub channels (`run:<id>`, `sandbox:<id>`, `workflow_run:<id>`, `ab_test:<id>`, `approval:<run_id>:<id>`), and reconnect semantics.
+- `docs/architecture/streaming.md` — WebSocket event payload shapes (`status_change`, `step`, `tool_call`, `thinking`, `approval`, `done`, ...), the Redis Pub/Sub channels (`run:<id>`, `workflow_run:<id>`, `ab_test:<id>`, `approval:<run_id>:<id>`), and reconnect semantics.
 - `docs/architecture/overview.md` — Engine, worker, and storage architecture.
 - `docs/architecture/data-model.md` — Tables that back these endpoints.
 - `docs/features/` — Per-feature deep dives:

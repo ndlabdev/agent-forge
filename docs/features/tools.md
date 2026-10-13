@@ -299,23 +299,7 @@ Defence in depth across `base.py`, `_ssrf.py`, and per-tool helpers:
 - **Sanitized errors** — MCP failures pass through `sanitize_error`
   (`mcp_tool_executor.py:69`, `mcp_servers.py:401`).
 
-## 11. Sandbox mode
-
-The `/agents/{id}/sandbox` endpoint (`backend/app/api/v1/runs.py:567`) runs
-an agent inline without spending credits or persisting history — useful for
-the playground. Side-effect tools are **blocked** in this mode:
-
-```python
-# backend/app/api/v1/runs.py:441
-_SANDBOX_BLOCKED_TOOLS = frozenset({"email_send", "slack_notify", "s3_upload"})
-```
-
-At dispatch (`runs.py:510-519`) the agent's tool list is intersected with
-`_BUILTIN_SET` and `_SANDBOX_BLOCKED_TOOLS` is subtracted. Custom tools and
-MCP tools are also disabled in sandbox — the playground is intentionally
-restricted to read-only built-ins.
-
-## 12. API endpoints
+## 11. API endpoints
 
 | Method | Path | Purpose | File |
 | --- | --- | --- | --- |
@@ -337,7 +321,7 @@ restricted to read-only built-ins.
 
 Routers are wired in `backend/app/api/v1/__init__.py:18, :41, :47`.
 
-## 13. Adding a new built-in tool
+## 12. Adding a new built-in tool
 
 The minimum recipe:
 
@@ -367,14 +351,15 @@ The minimum recipe:
    `is_active=true`. Without a DB row the registry will skip it as
    "inactive in DB" (`registry.py:321-323`).
 
-4. If the tool causes side effects, add it to `_SANDBOX_BLOCKED_TOOLS`
-   (`backend/app/api/v1/runs.py:441`).
+4. If the tool only reads (no sending, writing or paying), add it to
+   `READ_ONLY_TOOLS` in `backend/app/tools/dry_run.py`; otherwise test runs
+   (Auto-Optimize) call a stand-in instead of the real tool.
 
 5. If the tool needs the run id or user id (e.g. to write an attachment),
    read them from `self._run_id` / `self._user_id` — they are set by
    `set_run_context` before `_run` is called.
 
-## 14. Resolution diagram
+## 13. Resolution diagram
 
 ```mermaid
 flowchart TD

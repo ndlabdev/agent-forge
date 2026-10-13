@@ -39,7 +39,6 @@ examples 3–14, lịch sử chat 3–24. Embedding ấm vẫn **400–500 ms / 
 | P8 | *(phát hiện khi đo lại)* Agent có KB: dù prefetch đã tìm đúng đoạn, model **vẫn gọi `search_knowledge`** trước khi trả lời (mô tả tool bảo "dùng bất cứ khi nào câu trả lời có thể phụ thuộc tài liệu") → thêm embed + rerank + **một lượt LLM nữa** | **+2.5–4 s** với câu hỏi về tài liệu (người dùng thấy chữ sau 4.5–6 s) |
 | P9 | *(phát hiện khi đo lại)* `run_ttft` báo ở **output đầu tiên của model** — kể cả khi đó là lời gọi tool, chưa có chữ nào cho người dùng → metric báo 1.4–2.2 s trong khi người dùng chờ 4.5–6 s | Metric sai lệch với agent dùng tool |
 | P10 | Prefetch KB có ít ứng viên (≤ số đoạn trả về) vẫn rerank bằng LLM — rerank không đổi được tập kết quả, chỉ lọc | ~0.85–0.9 s / tin nhắn |
-| P11 | Playground: sự kiện publish lên Redis **cache**, còn WebSocket nghe Redis **pub/sub** (sau khi tách Redis ở đợt trước) → Playground không thấy stream | Lỗi đúng |
 
 ## 4. Giải pháp
 
@@ -54,7 +53,6 @@ examples 3–14, lịch sử chat 3–24. Embedding ấm vẫn **400–500 ms / 
 | S7 | Mô tả `search_knowledge` + chính sách KB (system, tĩnh → không phá prompt cache): *"nếu đoạn trong `<past_context>` đã trả lời được thì trả lời luôn; chỉ tìm thêm phần chưa có"* | Sửa P8 |
 | S8 | `run_ttft` báo ở **chữ đầu tiên người dùng thấy**; các bước chỉ gọi tool trước đó gộp thành phase `tool_steps`, mode `stream_after_tools` | Sửa P9 |
 | S9 | Prefetch KB với ≤ n ứng viên: bỏ rerank, dùng ngưỡng khoảng cách (như khi rerank tắt) — `rerank = "few"` | Sửa P10 |
-| S10 | Playground publish trên Redis pub/sub, kết quả lưu Redis cache | Sửa P11 |
 
 Không làm: bỏ recall memory / KB (đổi chất lượng câu trả lời), đổi model embedding (vector đã lưu không còn khớp).
 
@@ -74,7 +72,6 @@ Không làm: bỏ recall memory / KB (đổi chất lượng câu trả lời), 
 | T10 | E2E: WS kết nối **trễ** (sau khi run đã xong) → nhận đủ câu trả lời + `done`, không treo | | Pass — (a) nối khi đã phát 5 sự kiện: nhận đủ seq 1→32, chữ đầy đủ từ token đầu, không trùng; (b) nối sau khi xong: `done` + đủ câu trả lời trong 0.06–0.45 s |
 | T11 | E2E: memory vẫn được recall (agent có memory: bước 1 có `memories_used`); KB vẫn được dùng với câu liên quan (có `retrieval`, có nguồn) | | Pass — memory: bước 1 có 3 `memories_used`; KB: 6/6 câu về tài liệu trả lời đúng giá (4.100 / 3.200 đ/kWh) có `[S1]` và nguồn |
 | T13 | Unit: bước 1 chỉ gọi tool → TTFT báo ở chữ đầu của bước sau, `tool_steps` ≈ thời gian bước tool, mode `stream_after_tools` | Như case | Pass (unit) · E2E: server 6 840 vs client 6 937 ms, 4 360 vs 4 471 ms (trước: 1 376 vs 5 964) |
-| T14 | E2E (UI): Playground chạy thử → stream chữ dần + `done` | Như case | Pass — 7 `text_delta` + `done`, kết quả hiển thị |
 | T12 | Hồi quy: toàn bộ pytest; typecheck + lint frontend | | Pass — pytest **787 passed**, 20 skipped; frontend typecheck 0 lỗi; ruff `app` 114 (không đổi, toàn lỗi cũ) |
 
 ## 6. Kết quả đo (p50 người dùng thấy chữ đầu, UI thật, câu hỏi khác nhau mỗi lượt — không trúng cache)

@@ -237,24 +237,6 @@ export interface RunTree {
   nodes: RunTreeNode[]
 }
 
-export interface SandboxRunOut {
-  sandbox_run_id: string
-  status: string
-  result: string | null
-  error_message: string | null
-  steps: ExecutionStep[]
-  total_tokens: number
-  total_cost: number
-  model_used: string | null
-  duration_ms: number | null
-}
-
-export interface SandboxRemaining {
-  remaining: number
-  limit: number
-  resets_in: number
-}
-
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'pipeline_progress' | 'artifact' | 'browser' | 'done'
 
 /** A run made by one step of a multi-step agent's run. */

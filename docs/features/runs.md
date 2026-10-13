@@ -148,20 +148,7 @@ emit in try/except — streaming failures never poison the run.
 
 ---
 
-## 5. Debug mode (sandbox)
-
-`POST /agents/{agent_id}/sandbox` at
-[`runs.py:566`](../../backend/app/api/v1/runs.py) creates a throwaway
-execution that **bypasses billing, DB persistence, and concurrency limits**.
-Used by the developer playground and `/admin` system-prompt testing.
-
-- **No DB row, no Celery** — inline via `asyncio.create_task` → `_execute_sandbox` at [`runs.py:460`](../../backend/app/api/v1/runs.py).
-- **Forced cheapest model** — `min(models, key=credit_cost)` keeps the playground free.
-- **Hard caps**: `_SANDBOX_MAX_STEPS=5`, `_SANDBOX_TIMEOUT=60s`, `_SANDBOX_MAX_BUDGET=$0.10`, `_SANDBOX_RATE_LIMIT=3` per window ([`runs.py:443`](../../backend/app/api/v1/runs.py)).
-- **Side-effect-free tool allowlist** — built-in tools only, with `email_send`, `slack_notify`, `s3_upload` blocked. Custom HTTP and MCP tools are rejected too — the sandbox is a prompt playground, not a free pass to call billable APIs ([`runs.py:515`](../../backend/app/api/v1/runs.py), SEC-H10).
-- **Owner-validated WS** — `sandbox:owner:{id}` Redis key pins the run to its creator before WebSocket subscription is allowed ([`runs.py:1119`](../../backend/app/api/v1/runs.py)).
-
-### Debug trace
+## 5. Debug trace
 
 When a normal run is created with `debug=true`, every step gets an extra
 `debug` block on `step_record["debug"]` containing the truncated system
@@ -295,7 +282,7 @@ partial index `idx_runs_agent_rated` keeps the lookup cheap.
 
 - **`GET /runs/{run_id}/trace`** — debug JSON for `debug=true` runs.
   Returns secret-redacted per-step debug blocks plus step metrics. Used by
-  the developer playground and `/admin` agent inspection UI.
+  the `/admin` agent inspection UI.
 - **`GET /runs/{run_id}/export?format=markdown|json`** — public-facing
   export of any terminal run ([`runs.py:894`](../../backend/app/api/v1/runs.py)).
   `_render_markdown` includes status, tokens, cost, full step output, tool
@@ -367,8 +354,6 @@ All endpoints in [`backend/app/api/v1/runs.py`](../../backend/app/api/v1/runs.py
 |--------|-------------------------------------|-------------------------------------------------|-------------------|
 | POST   | `/agents/{id}/run`                  | Create run (JSON)                               | `runs:create`     |
 | POST   | `/agents/{id}/run/upload`           | Create run with file attachments (multipart)    | `runs:create`     |
-| POST   | `/agents/{id}/sandbox`              | Throwaway playground run (no credits)           | authenticated     |
-| GET    | `/agents/{id}/sandbox/remaining`    | Remaining sandbox quota in current window       | authenticated     |
 | GET    | `/runs`                             | Cursor-paginated list with status/agent filters | `runs:read`       |
 | GET    | `/runs/{id}`                        | Single run details (full payload)               | `runs:read`       |
 | GET    | `/runs/{id}/trace`                  | Debug trace JSON (debug-mode runs only)         | authenticated     |
@@ -376,7 +361,6 @@ All endpoints in [`backend/app/api/v1/runs.py`](../../backend/app/api/v1/runs.py
 | POST   | `/runs/{id}/rerun`                  | Clone a failed/timed-out run                    | `runs:create`     |
 | PATCH  | `/runs/{id}/rating`                 | Set rating to -1 / 0 / +1                       | authenticated     |
 | WS     | `/runs/{id}/ws`                     | Live event stream from Redis pub/sub            | `bearer.` subproto|
-| WS     | `/runs/sandbox/{sbx_id}/ws`         | Live stream for a sandbox execution             | `bearer.` subproto|
 
 ---
 

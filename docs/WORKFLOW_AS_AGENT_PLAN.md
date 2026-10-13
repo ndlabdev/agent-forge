@@ -157,7 +157,7 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 **Frontend**
 
 - New agent → "Agent with steps": đặt tên, thêm bước, tạo.
-- Trang agent nhiều bước: tab **Steps** (editor bước); ẩn Playground, Configuration, Knowledge, Examples, Memory, Versions, A/B Tests, Evals, Optimize.
+- Trang agent nhiều bước: tab **Steps** (editor bước); ẩn Configuration, Knowledge, Examples, Memory, Versions, A/B Tests, Evals, Optimize.
 - Ô chọn agent trong editor không liệt kê agent nhiều bước.
 - Thẻ agent có nhãn "N steps".
 - Chat: danh sách bước đang chạy/xong trong câu trả lời; thẻ duyệt hiện câu hỏi (không còn JSON); kết quả cuối và chi phí của các bước.
@@ -195,7 +195,7 @@ Tổng P0–P4: **3,5–4,5 tuần**.
 
 **Luật thêm**
 
-- `get_single_step_agent` (deps): Playground, Evals, A/B test, Auto-Optimize, Examples, Memory, Versions, Knowledge của agent, và bản nháp Deep Research trả `400 NOT_FOR_MULTI_STEP_AGENT` cho agent nhiều bước.
+- `get_single_step_agent` (deps): Evals, A/B test, Auto-Optimize, Examples, Memory, Versions, Knowledge của agent, và bản nháp Deep Research trả `400 NOT_FOR_MULTI_STEP_AGENT` cho agent nhiều bước.
 - Sửa agent nhiều bước: không nhận prompt, model, tool, approval, collaboration, output schema, guardrails.
 - Run của agent nhiều bước: chỉ nhận text (không file, không chế độ Deep Research); kiểm tra trước đủ credit cho số bước agent.
 - Không xóa được agent đang là bước của agent khác (`409 AGENT_IS_A_STEP`, nêu tên).
@@ -256,7 +256,7 @@ Nguyên tắc: **gom nhóm, không xóa** — không trang, đường dẫn hay 
 | Nhóm | Tab | Mặc định |
 |---|---|---|
 | Use | Run, Chat, Batch | luôn mở |
-| Build | Steps *hoặc* Configuration, Knowledge, Playground, Versions | luôn mở |
+| Build | Steps *hoặc* Configuration, Knowledge, Versions | luôn mở |
 | Improve | Examples, Memory, Evals, A/B Tests, Optimize | đóng |
 | Automate & share | Schedules, Webhooks, Widget, Connect, Team | đóng |
 | Monitor | Monitoring, Alerts | đóng |
@@ -280,7 +280,7 @@ Ba commit: `09bab7d` (Versions), `95edc33` (Export/Import, công khai, Clone), v
 
 Code dùng chung cho việc "mang agent đi cùng các agent trong bước": `core/agent_bundle.py`.
 
-**Vẫn chặn, có chủ đích:** A/B test, Auto-Optimize, Playground, Knowledge, Memory, Examples — chúng tác động lên prompt và run của *một* agent; dùng chúng trên từng agent trong bước.
+**Vẫn chặn, có chủ đích:** A/B test, Auto-Optimize, Knowledge, Memory, Examples — chúng tác động lên prompt và run của *một* agent; dùng chúng trên từng agent trong bước.
 
 **Sửa thêm:** link thẳng tới `#steps` bị đẩy về tab đầu khi agent chưa tải xong.
 
@@ -307,7 +307,7 @@ Code dùng chung cho việc "mang agent đi cùng các agent trong bước": `co
 | Monitoring, Alerts, Team | Có |
 | Được agent khác gọi (Collaboration) | Có, với giới hạn: không có bước chờ duyệt, tối đa 450 giây |
 | Configuration | Chỉ tên, mô tả; model, prompt, tool thuộc về từng bước |
-| Playground, Knowledge, Memory, Examples | Ẩn — thuộc về agent trong từng bước |
+| Knowledge, Memory, Examples | Ẩn — thuộc về agent trong từng bước |
 | A/B test, Auto-Optimize | Ẩn và chặn ở API — chúng sửa prompt của một agent |
 | Evals | Có (P6): chấm câu trả lời cuối; không có case Deep Research, không kiểm tra nguồn; không chạy được khi agent có bước chờ duyệt |
 | Versions, Clone, Export/Import, Marketplace | Có (P6) — agent đi cùng các agent trong bước của nó |
