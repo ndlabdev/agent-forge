@@ -398,3 +398,105 @@ async def test_someone_elses_schedule_is_not_found(w):
     assert (await w.client.patch(f"{url}/toggle", json={"is_active": False})).status_code == 404
     assert (await w.client.delete(url)).status_code == 404
     assert (await w.client.get(f"/api/v1/agents/{agent}/schedules")).status_code == 404
+
+
+# ── SC1: on time, and never silently ────────────────────────
+
+
+async def _skips(w, user: int = 0) -> list[Any]:
+    from app.models.notification import Notification
+    async with w.factory() as db:
+        return list((await db.execute(select(Notification).where(
+            Notification.user_id == w.users[user].id, Notification.event == "schedule_skipped"))).scalars())
+
+
+async def test_a_daily_schedule_more_than_an_hour_late_waits_for_its_next_time(w):
+    agent = await w.agent()
+    s = await w.schedule(agent, "0 9 * * *")
+    await w.due(s["id"], minutes_ago=61)
+    assert await w.tick() == 0
+    after = await w.get(s["id"])
+    assert (after.last_skip_reason, after.skipped_count) == ("late", 1) and await w.runs(s["id"]) == []
+    assert after.next_run_at > datetime.now(timezone.utc)
+    [note] = await _skips(w)
+    assert "didn't run" in note.title and "couldn't start in time" in note.body
+    # Up to an hour late: it runs.
+    await w.due(s["id"], minutes_ago=55)
+    assert await w.tick() == 1
+
+
+async def test_an_hourly_schedule_may_be_half_an_hour_late(w):
+    agent = await w.agent()
+    s = await w.schedule(agent, "0 * * * *")
+    await w.due(s["id"], minutes_ago=31)
+    assert await w.tick() == 0 and (await w.get(s["id"])).last_skip_reason == "late"
+    await w.due(s["id"], minutes_ago=29)
+    assert await w.tick() == 1
+
+
+async def test_a_streak_of_skips_is_told_once_and_a_run_ends_it(w):
+    from app.models.user import User
+    agent = await w.agent()
+    s = await w.schedule(agent)
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(credits=0))
+        await db.commit()
+    for _ in range(3):
+        await w.due(s["id"])
+        assert await w.tick() == 0
+    after = await w.get(s["id"])
+    assert (after.last_skip_reason, after.skipped_count) == ("credits", 3)
+    assert len(await _skips(w)) == 1  # one streak, one notice
+    # Credits again: it runs, and the next streak is told about too.
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(credits=500))
+        await db.commit()
+    await w.due(s["id"])
+    assert await w.tick() == 1
+    [run] = await w.runs(s["id"])
+    await w.end(run.id, "success")
+    await w.due(s["id"], minutes_ago=90)
+    await w.tick()
+    assert len(await _skips(w)) == 2
+
+
+async def test_all_runs_at_once_in_use_waits_a_little_then_skips(w):
+    from app.core.llm_router import get_concurrent_limit
+    from app.models.run import Run
+    agent = await w.agent()
+    busy = await w.agent()
+    s = await w.schedule(agent, "0 * * * *")  # hourly: may be 30 minutes late
+    async with w.factory() as db:
+        db.add_all([Run(agent_id=busy, user_id=w.users[0].id, task="busy", status="running")
+                    for _ in range(get_concurrent_limit("pro"))])
+        await db.commit()
+    await w.due(s["id"], minutes_ago=2)
+    assert await w.tick() == 0
+    after = await w.get(s["id"])
+    # Still due: tried again next minute (a run may end), nothing recorded yet.
+    assert after.next_run_at < datetime.now(timezone.utc) and after.skipped_count == 0
+    await w.due(s["id"], minutes_ago=29, )
+    assert await w.tick() == 0
+    after = await w.get(s["id"])
+    assert (after.last_skip_reason, after.skipped_count) == ("concurrency", 1)
+    assert after.next_run_at > datetime.now(timezone.utc)
+
+
+async def test_a_tick_goes_through_every_due_schedule_in_batches_and_one_broken_one_stops_none(w, monkeypatch):
+    from app.models.agent_schedule import AgentSchedule
+    from app.workers import schedule_runner
+    monkeypatch.setattr(schedule_runner, "BATCH", 3)
+    ids = []
+    for _ in range(4):
+        agent = await w.agent()
+        for _ in range(2):
+            ids.append((await w.schedule(agent))["id"])
+    for sid in ids:
+        await w.due(sid)
+    async with w.factory() as db:  # one with a time zone that no longer exists
+        await db.execute(update(AgentSchedule).where(AgentSchedule.id == ids[0]).values(timezone="Gone/Zone"))
+        await db.commit()
+    assert await w.tick() == 7
+    for sid in ids[1:]:
+        assert len(await w.runs(sid)) == 1
+    assert await w.runs(ids[0]) == []

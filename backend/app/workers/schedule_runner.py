@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import zoneinfo
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape as html_escape
 from typing import Any
 
 from croniter import croniter
-from sqlalchemy import and_, exists, select, update
+from sqlalchemy import exists, func, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
@@ -40,6 +41,21 @@ FAILED = frozenset({RunStatus.ERROR, RunStatus.TIMEOUT})
 
 PAUSED_FAILURES, PAUSED_ACCESS = "failures", "access_lost"
 SKIP_CREDITS, SKIP_CONCURRENCY, SKIP_RUNNING, SKIP_LATE = "credits", "concurrency", "still_running", "late"
+SKIP_WORDS = {
+    SKIP_CREDITS: "there weren't enough credits",
+    SKIP_CONCURRENCY: "your plan's runs at once were all in use",
+    SKIP_RUNNING: "its previous run hadn't finished",
+    SKIP_LATE: "it couldn't start in time",
+}
+
+# A due schedule may start this late: half its interval, at most an hour.
+# Later than that it waits for its next time (a 9:00 report never runs at 15:00).
+MAX_LATE = timedelta(hours=1)
+TICK = timedelta(seconds=60)
+# Schedules handed out per transaction, and how long one tick may go on
+# (under its 120 s lock).
+BATCH = 200
+TICK_BUDGET_SECONDS = 90
 
 
 def _session() -> Any:
@@ -106,12 +122,57 @@ def _label(schedule: AgentSchedule, agent_name: str) -> str:
 # ── Handing out due schedules ────────────────────────────────
 
 
-async def _skip(db: AsyncSession, schedule: AgentSchedule, reason: str, now: datetime) -> None:
-    """It came due and won't run this time: record why and move on to the next time."""
+def late_allowed(schedule: AgentSchedule) -> timedelta:
+    """How late this schedule may start: half its interval, at most MAX_LATE."""
+    # The interval is the gap between the cron's own times around when it was
+    # due (a weekday schedule's Friday → Monday gap counts as such).
+    tz = zoneinfo.ZoneInfo(schedule.timezone)
+    due = schedule.next_run_at.astimezone(tz)
+    before = croniter(schedule.cron_expression, due + timedelta(seconds=1)).get_prev(datetime)
+    after = croniter(schedule.cron_expression, before).get_next(datetime)
+    return min((after - before) / 2, MAX_LATE)
+
+
+def _skip(db: AsyncSession, schedule: AgentSchedule, agent: Agent, reason: str, now: datetime) -> None:
+    """It came due and won't run this time: record why, move on to its next
+    time, and say so — once a streak (until it runs again)."""
+    missed = schedule.next_run_at
     schedule.next_run_at = next_run_after(schedule.cron_expression, schedule.timezone, now)
     schedule.skipped_count = (schedule.skipped_count or 0) + 1
     schedule.last_skipped_at = now
     schedule.last_skip_reason = reason
+    if not schedule.skip_notified:
+        schedule.skip_notified = True
+        local = missed.astimezone(zoneinfo.ZoneInfo(schedule.timezone)).strftime("%a %d %b %H:%M")
+        db.add(Notification(
+            user_id=schedule.user_id, agent_id=agent.id, event="schedule_skipped",
+            title=f"Schedule '{_label(schedule, agent.name)}' didn't run"[:200],
+            body=f"It was due {local} ({schedule.timezone}) but didn't run: {SKIP_WORDS[reason]}. "
+                 f"It runs again at its next time."[:500]))
+    logger.info("schedule_skipped schedule=%s reason=%s", schedule.id, reason)
+
+
+async def _held_back(db: AsyncSession, schedule: AgentSchedule, user: User, agent: Agent) -> str | None:
+    """What stops a run now: the plan's runs at once, or credits (None: nothing)."""
+    from app.core.llm_router import get_concurrent_limit, get_credit_cost, get_provider, select_model
+    from app.models.user_api_key import UserApiKey
+    org = None
+    if agent.org_id:
+        org = (await db.execute(select(Organization).where(
+            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none()
+    tier = org.tier if org else user.tier
+    active = (await db.execute(select(func.count()).select_from(Run).where(
+        Run.user_id == schedule.user_id, Run.status.in_(RunStatus.COUNTED)))).scalar() or 0
+    if active >= get_concurrent_limit(tier):
+        return SKIP_CONCURRENCY
+    # With the user's own key for the agent's provider, credits don't matter.
+    model = select_model(tier, agent.model_preference, schedule.task_description)
+    byok = (await db.execute(select(UserApiKey.id).where(
+        UserApiKey.user_id == schedule.user_id, UserApiKey.provider == get_provider(model),
+        UserApiKey.is_active.is_(True)).limit(1))).scalar_one_or_none()
+    if byok is None and ((org.credits if org else user.credits) or 0) < get_credit_cost(model):
+        return SKIP_CREDITS
+    return None
 
 
 async def _still_running(db: AsyncSession, schedule_id: str) -> bool:
@@ -120,41 +181,52 @@ async def _still_running(db: AsyncSession, schedule_id: str) -> bool:
 
 
 async def process_due() -> int:
-    """Hand out the schedules that are due. Returns how many runs were made."""
+    """Hand out the schedules that are due, in batches. Returns how many runs were made."""
     redis_conn = await tasks._get_redis()
     if not await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120):
         logger.debug("process_due_schedules lock held by another worker, skipping")
         return 0
     now = datetime.now(timezone.utc)
+    started = time.monotonic()
     made: list[str] = []
-    async with _session() as db:
-        rows = (await db.execute(
-            select(AgentSchedule, User, Agent)
-            .join(User, AgentSchedule.user_id == User.id)
-            .join(Agent, AgentSchedule.agent_id == Agent.id)
-            .where(AgentSchedule.is_active.is_(True), AgentSchedule.next_run_at <= now,
-                   User.is_active.is_(True), Agent.is_active.is_(True))
-            .order_by(AgentSchedule.next_run_at)
-            .with_for_update(of=AgentSchedule, skip_locked=True)
-        )).all()
-        if rows:
+    seen: set[str] = set()
+    while time.monotonic() - started < TICK_BUDGET_SECONDS:
+        batch: list[str] = []
+        async with _session() as db:
+            rows = (await db.execute(
+                select(AgentSchedule, User, Agent)
+                .join(User, AgentSchedule.user_id == User.id)
+                .join(Agent, AgentSchedule.agent_id == Agent.id)
+                .where(AgentSchedule.is_active.is_(True), AgentSchedule.next_run_at <= now,
+                       User.is_active.is_(True), Agent.is_active.is_(True),
+                       AgentSchedule.id.not_in(seen) if seen else true())
+                .order_by(AgentSchedule.next_run_at)
+                .limit(BATCH)
+                .with_for_update(of=AgentSchedule, skip_locked=True)
+            )).all()
+            if not rows:
+                break
             logger.info("schedules_processing count=%d", len(rows))
-        for schedule, user, agent in rows:
+            for schedule, user, agent in rows:
+                seen.add(schedule.id)
+                try:
+                    async with db.begin_nested():
+                        run_id = await _hand_out(db, schedule, user, agent, now)
+                    if run_id:
+                        batch.append(run_id)
+                except Exception:
+                    logger.exception("Failed to process schedule %s", schedule.id)
+            await db.commit()
+        # Enqueued after the commit, with no transaction held.
+        for run_id in batch:
             try:
-                run_id = await _hand_out(db, schedule, user, agent, now)
-                await db.commit()
-                if run_id:
-                    made.append(run_id)
+                await asyncio.to_thread(tasks.run_agent_task.delay, run_id)
             except Exception:
-                await db.rollback()
-                logger.exception("Failed to process schedule %s", schedule.id)
-    # Enqueued after the commit, with no transaction held.
-    for run_id in made:
-        try:
-            await asyncio.to_thread(tasks.run_agent_task.delay, run_id)
-        except Exception:
-            # The run stays pending; stale-run recovery enqueues it.
-            logger.warning("schedule_enqueue_failed run=%s", run_id, exc_info=True)
+                # The run stays pending; stale-run recovery enqueues it.
+                logger.warning("schedule_enqueue_failed run=%s", run_id, exc_info=True)
+        made += batch
+        if len(rows) < BATCH:
+            break
     return len(made)
 
 
@@ -167,18 +239,27 @@ async def _hand_out(db: AsyncSession, schedule: AgentSchedule, user: User, agent
                 "It stopped because you no longer have access to the agent.")
         logger.info("schedule_paused_access schedule=%s user=%s", schedule.id, schedule.user_id)
         return None
-    if await _still_running(db, schedule.id):
-        await _skip(db, schedule, SKIP_RUNNING, now)
+    late = now - schedule.next_run_at
+    allowed = late_allowed(schedule)
+    if late > allowed:
+        _skip(db, schedule, agent, SKIP_LATE, now)
         return None
-    if not await tasks._can_schedule_run(db, schedule, user, agent):
-        return None  # tried again on the next tick
+    if await _still_running(db, schedule.id):
+        _skip(db, schedule, agent, SKIP_RUNNING, now)
+        return None
+    held = await _held_back(db, schedule, user, agent)
+    if held == SKIP_CONCURRENCY and late + TICK <= allowed:
+        return None  # a run may end within a minute: tried again on the next tick
+    if held:
+        _skip(db, schedule, agent, held, now)
+        return None
 
     # Claim it: of two ticks, one advances it.
     claimed = (await db.execute(
         update(AgentSchedule)
         .where(AgentSchedule.id == schedule.id, AgentSchedule.next_run_at <= now)
         .values(next_run_at=next_run_after(schedule.cron_expression, schedule.timezone, now),
-                last_run_at=now, total_runs=AgentSchedule.total_runs + 1)
+                last_run_at=now, total_runs=AgentSchedule.total_runs + 1, skip_notified=False)
         .returning(AgentSchedule.id))).scalar_one_or_none()
     if claimed is None:
         return None
@@ -194,6 +275,7 @@ async def _hand_out(db: AsyncSession, schedule: AgentSchedule, user: User, agent
 
 
 def _notify(db: AsyncSession, schedule: AgentSchedule, agent: Agent, title: str, body: str) -> None:
+    """A schedule paused itself (one notice: it stays paused until resumed)."""
     db.add(Notification(user_id=schedule.user_id, agent_id=agent.id, event="schedule_paused",
                         title=title[:200], body=body[:500]))
 

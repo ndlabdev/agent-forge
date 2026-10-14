@@ -1643,55 +1643,6 @@ def process_due_schedules() -> None:
     run_async(_process_due_schedules())
 
 
-async def _can_schedule_run(
-    db: AsyncSession, schedule: "AgentSchedule", user: User, agent: Agent,
-) -> bool:
-    """Pre-flight checks for scheduled run eligibility."""
-    from app.core.llm_router import get_concurrent_limit, get_credit_cost, select_model, get_provider
-    from sqlalchemy import func as sa_func
-
-    # Resolve org for org agents
-    sched_org: Organization | None = None
-    if agent.org_id:
-        org_res = await db.execute(
-            select(Organization).where(Organization.id == agent.org_id, Organization.is_active == True)  # noqa: E712
-        )
-        sched_org = org_res.scalar_one_or_none()
-
-    sched_tier = sched_org.tier if sched_org else user.tier
-
-    # Check concurrent run limit
-    active_count = (await db.execute(
-        select(sa_func.count()).select_from(Run).where(
-            Run.user_id == schedule.user_id,
-            Run.status.in_(RunStatus.COUNTED),
-        )
-    )).scalar() or 0
-
-    if active_count >= get_concurrent_limit(sched_tier):
-        logger.warning("Skipping schedule %s — user %s at concurrent limit", schedule.id, schedule.user_id)
-        return False
-
-    # Credit pre-check — check BYOK key matches agent's provider
-    agent_model = select_model(sched_tier, agent.model_preference, schedule.task_description)
-    byok_result = await db.execute(
-        select(UserApiKey.id).where(
-            UserApiKey.user_id == schedule.user_id,
-            UserApiKey.provider == get_provider(agent_model),
-            UserApiKey.is_active == True,  # noqa: E712
-        ).limit(1)
-    )
-    has_byok = byok_result.scalar_one_or_none() is not None
-
-    if not has_byok:
-        available = sched_org.credits if sched_org else user.credits
-        if available < get_credit_cost(agent_model):
-            logger.warning("Skipping schedule %s — insufficient credits (%d)", schedule.id, available)
-            return False
-
-    return True
-
-
 async def _process_due_schedules() -> None:
     """Poll for due schedules and enqueue agent runs (workers/schedule_runner.py)."""
     from app.workers import schedule_runner
