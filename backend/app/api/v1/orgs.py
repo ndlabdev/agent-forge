@@ -405,6 +405,10 @@ async def remove_member(
             and_(AgentAssignment.org_id == org.id, AgentAssignment.user_id == user_id)
         )
     )
+    # Their schedules on the organization's agents stop with their membership.
+    from app.workers.schedule_runner import pause_for_org_exit
+    await pause_for_org_exit(db, org.id, user_id)
+
     # Get member name before deletion for activity feed
     removed_user = await db.get(User, user_id)
     removed_name = (removed_user.name or removed_user.email) if removed_user else "Unknown"
@@ -456,6 +460,9 @@ async def leave_org(
             and_(AgentAssignment.org_id == org.id, AgentAssignment.user_id == current_user.id)
         )
     )
+    # Their schedules on the organization's agents stop with their membership.
+    from app.workers.schedule_runner import pause_for_org_exit
+    await pause_for_org_exit(db, org.id, current_user.id)
     await db.delete(member)
 
     # Clear active org

@@ -82,9 +82,11 @@ export function useToggleScheduleMutation(agentId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (scheduleId: string) =>
+    // Says which (pause / resume): a click sent twice can't flip it back.
+    mutationFn: ({ scheduleId, isActive }: { scheduleId: string, isActive: boolean }) =>
       api<ApiResponse<ScheduleOut>>(`/agents/${toValue(agentId)}/schedules/${scheduleId}/toggle`, {
-        method: 'PATCH'
+        method: 'PATCH',
+        body: { is_active: isActive }
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })

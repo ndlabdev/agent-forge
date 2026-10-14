@@ -1,6 +1,11 @@
+export type ScheduleSkipReason = 'credits' | 'concurrency' | 'still_running' | 'late'
+
 export interface ScheduleOut {
   id: string
   agent_id: string
+  /** Who made it (an organization's owner also sees members' schedules). */
+  user_id?: string | null
+  name?: string | null
   cron_expression: string
   task_description: string
   timezone: string
@@ -11,6 +16,19 @@ export interface ScheduleOut {
   total_runs: number
   created_at: string
   updated_at: string
+  /** How its latest run ended, and failed runs in a row (5 pause it). */
+  last_run_id?: string | null
+  last_status?: string | null
+  consecutive_failures?: number
+  /** Paused by the system, and why. */
+  paused_reason?: 'failures' | 'access_lost' | null
+  paused_detail?: string | null
+  /** Times it came due and didn't run. */
+  skipped_count?: number
+  last_skipped_at?: string | null
+  last_skip_reason?: ScheduleSkipReason | null
+  deliver?: 'in_app' | 'email'
+  deliver_on?: 'always' | 'failure'
 }
 
 export interface ScheduleCreate {

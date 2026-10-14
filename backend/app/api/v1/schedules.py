@@ -3,22 +3,41 @@ import zoneinfo
 from datetime import datetime, timezone
 
 from croniter import croniter
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, select
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from sqlalchemy import and_, func, select, text, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_owned_agent, require_scope
 from app.core.database import get_db
+from app.core.rate_limit import check_rate_limit
+from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
+from app.models.org_member import OrgMember
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
-from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleReorder, ScheduleUpdate
+from app.schemas.schedule import ScheduleActive, ScheduleCreate, ScheduleOut, ScheduleReorder, ScheduleUpdate
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 _MAX_SCHEDULES_PER_AGENT = 5
+# Every schedule of one person, across their agents.
+_MAX_SCHEDULES_PER_USER = 50
+_WRITES_PER_HOUR = 60
+
+
+async def _limit_writes(user_id: str) -> None:
+    await check_rate_limit(f"rl:schedule_write:{user_id}", limit=_WRITES_PER_HOUR, window_seconds=3600)
+
+
+async def _owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
+    """The organization's owner sees, pauses and deletes every schedule on its agents."""
+    if not agent.org_id:
+        return False
+    return (await db.execute(select(OrgMember.id).where(
+        OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id, OrgMember.role == "owner",
+    ))).scalar_one_or_none() is not None
 
 
 def _compute_next_run(cron_expr: str, tz_name: str) -> datetime:
@@ -36,15 +55,18 @@ def _schedule_response(schedule: AgentSchedule) -> dict:
 
 
 async def _get_owned_schedule(
-    schedule_id: str, agent_id: str, user_id: str, db: AsyncSession
+    schedule_id: str, agent_id: str, user_id: str, db: AsyncSession, *, org_owner_too: bool = False,
 ) -> AgentSchedule:
+    """The user's own schedule — or, with org_owner_too, any schedule on an agent
+    of an organization they own (to pause or delete it, never to run as someone else)."""
+    whose = AgentSchedule.user_id == user_id
+    if org_owner_too:
+        agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one_or_none()
+        if agent is not None and await _owns_org_of(db, agent, user_id):
+            whose = true()
     result = await db.execute(
         select(AgentSchedule).where(
-            and_(
-                AgentSchedule.id == schedule_id,
-                AgentSchedule.agent_id == agent_id,
-                AgentSchedule.user_id == user_id,
-            )
+            and_(AgentSchedule.id == schedule_id, AgentSchedule.agent_id == agent_id, whose)
         )
     )
     schedule = result.scalar_one_or_none()
@@ -68,9 +90,13 @@ async def list_schedules(
     current_user: User = Depends(require_scope("schedules:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
 
-    base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
+    # Your own schedules; an organization's owner sees everyone's on its agents.
+    if await _owns_org_of(db, agent, current_user.id):
+        base = AgentSchedule.agent_id == agent_id
+    else:
+        base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
 
     total = (await db.execute(select(func.count()).select_from(AgentSchedule).where(base))).scalar() or 0
 
@@ -103,7 +129,18 @@ async def create_schedule(
     current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    await _limit_writes(current_user.id)
     await get_owned_agent(agent_id, current_user.id, db)
+
+    # Counted under a lock: two creates at once can't both pass the limits.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"schedules:{current_user.id}"})
+    owned = (await db.execute(select(func.count()).select_from(AgentSchedule).where(
+        AgentSchedule.user_id == current_user.id))).scalar() or 0
+    if owned >= _MAX_SCHEDULES_PER_USER:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "SCHEDULE_LIMIT", "message": f"Maximum {_MAX_SCHEDULES_PER_USER} schedules per account"},
+        )
 
     # Limit schedules per agent + get max position in one query
     agg_result = await db.execute(
@@ -197,6 +234,7 @@ async def update_schedule(
     current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    await _limit_writes(current_user.id)
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
 
     updates = body.model_dump(exclude_unset=True)
@@ -226,7 +264,8 @@ async def delete_schedule(
     current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
+    await _limit_writes(current_user.id)
+    schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db, org_owner_too=True)
     await db.delete(schedule)
     await db.commit()
 
@@ -239,23 +278,39 @@ async def delete_schedule(
 async def toggle_schedule(
     agent_id: str,
     schedule_id: str,
+    body: ScheduleActive | None = Body(default=None),
     current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
+    """Pause or resume — say which (`is_active`); without a body it flips, as before.
+    An organization's owner may pause anyone's schedule on its agents; only its
+    maker resumes it, and only while they may still use the agent."""
+    await _limit_writes(current_user.id)
+    schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db, org_owner_too=True)
+    want = (not schedule.is_active) if body is None or body.is_active is None else body.is_active
 
-    schedule.is_active = not schedule.is_active
-
-    if schedule.is_active:
-        schedule.next_run_at = _compute_next_run(
-            schedule.cron_expression, schedule.timezone
-        )
-    else:
+    if want and not schedule.is_active:
+        if schedule.user_id != current_user.id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "NOT_YOUR_SCHEDULE", "message": "Only the person who made this schedule can resume it"})
+        from app.workers.schedule_runner import can_use_agent
+        agent = (await db.execute(select(Agent).where(Agent.id == agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
+        if agent is None or not await can_use_agent(db, schedule.user_id, agent):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "NO_ACCESS", "message": "You no longer have access to this agent"})
+        schedule.is_active = True
+        schedule.next_run_at = _compute_next_run(schedule.cron_expression, schedule.timezone)
+        # A fresh start: what paused it is behind it.
+        schedule.consecutive_failures = 0
+        schedule.paused_reason = None
+        schedule.paused_detail = None
+        schedule.skip_notified = False
+    elif not want and schedule.is_active:
+        schedule.is_active = False
         schedule.next_run_at = None
+        schedule.paused_reason = None  # paused by a person
 
     await db.commit()
     await db.refresh(schedule)
 
     return _schedule_response(schedule)
-
-

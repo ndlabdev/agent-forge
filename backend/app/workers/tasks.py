@@ -187,8 +187,9 @@ async def _execute(
 
 
 async def _after_run(run_id: str) -> None:
-    """A run that belongs to a batch or an eval tells it it has ended (one
-    lookup by id for any other run). Best-effort: their sweeps cover a miss."""
+    """A run that belongs to a batch, an eval or a schedule tells it it has
+    ended (one lookup by id for any other run). Best-effort: their sweeps
+    cover a miss."""
     try:
         from app.workers import batch_runner
         await batch_runner.on_run_ended(run_id)
@@ -199,6 +200,11 @@ async def _after_run(run_id: str) -> None:
         await eval_runner.on_run_ended(run_id)
     except Exception:
         logger.warning("eval_hook_failed run=%s", run_id, exc_info=True)
+    try:
+        from app.workers import schedule_runner
+        await schedule_runner.on_run_ended(run_id)
+    except Exception:
+        logger.warning("schedule_hook_failed run=%s", run_id, exc_info=True)
 
 
 async def _execute_inner(
@@ -1687,94 +1693,9 @@ async def _can_schedule_run(
 
 
 async def _process_due_schedules() -> None:
-    """Poll for due schedules and enqueue agent runs."""
-    from croniter import croniter
-    import zoneinfo
-    from app.models.agent_schedule import AgentSchedule
-
-    # Distributed lock — prevent double-fire from concurrent workers
-    redis_conn = await _get_redis()
-    lock_acquired = await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120)
-    if not lock_acquired:
-        logger.debug("process_due_schedules lock held by another worker, skipping")
-        return
-
-    now = datetime.now(timezone.utc)
-
-    async with _get_session_factory()() as db:
-        # DB-16: use `FOR UPDATE SKIP LOCKED` on the schedule rows so multiple
-        # beat workers (rare but possible) don't double-fire the same row.
-        # Without this, if processing exceeds the 120s Redis lock and a
-        # second beat tick fires, the same schedule can run twice.
-        result = await db.execute(
-            select(AgentSchedule, User, Agent)
-            .join(User, AgentSchedule.user_id == User.id)
-            .join(Agent, AgentSchedule.agent_id == Agent.id)
-            .where(
-                AgentSchedule.is_active == True,  # noqa: E712
-                AgentSchedule.next_run_at <= now,
-                User.is_active == True,  # noqa: E712
-                Agent.is_active == True,  # noqa: E712
-            )
-            .with_for_update(of=AgentSchedule, skip_locked=True)
-        )
-        rows = result.all()
-        if rows:
-            logger.info("schedules_processing count=%d", len(rows))
-
-        for schedule, sched_user, schedule_agent in rows:
-            try:
-                if not await _can_schedule_run(db, schedule, sched_user, schedule_agent):
-                    continue
-
-                # Compute next run time
-                tz = zoneinfo.ZoneInfo(schedule.timezone)
-                cron = croniter(schedule.cron_expression, datetime.now(tz))
-                next_run = cron.get_next(datetime).astimezone(timezone.utc)
-
-                # Atomic claim: advance the schedule only if it is still due. The
-                # per-row commit below drops the SELECT ... FOR UPDATE lock on the
-                # remaining rows, so if the 120s Redis lock expires mid-batch a
-                # second worker could re-select them. The `next_run_at <= now`
-                # guard makes exactly one worker win the claim — the loser's
-                # UPDATE matches no row and we skip, so no double-fire / charge.
-                claim = await db.execute(
-                    update(AgentSchedule)
-                    .where(AgentSchedule.id == schedule.id, AgentSchedule.next_run_at <= now)
-                    .values(
-                        next_run_at=next_run,
-                        last_run_at=now,
-                        total_runs=AgentSchedule.total_runs + 1,
-                    )
-                    .returning(AgentSchedule.id)
-                )
-                if claim.fetchone() is None:
-                    await db.commit()  # release; another worker already claimed it
-                    continue
-
-                # Create a run for this schedule
-                run = Run(
-                    agent_id=schedule.agent_id,
-                    user_id=schedule.user_id,
-                    task=schedule.task_description,
-                    status=RunStatus.PENDING,
-                    schedule_id=schedule.id,
-                )
-                db.add(run)
-
-                await db.commit()
-                await db.refresh(run)
-
-                # Enqueue the agent task
-                await asyncio.to_thread(run_agent_task.delay, run.id)
-
-                logger.info(
-                    "Scheduled run created: schedule=%s agent=%s run=%s",
-                    schedule.id, schedule.agent_id, run.id,
-                )
-            except Exception:
-                await db.rollback()
-                logger.exception("Failed to process schedule %s", schedule.id)
+    """Poll for due schedules and enqueue agent runs (workers/schedule_runner.py)."""
+    from app.workers import schedule_runner
+    await schedule_runner.process_due()
 
 
 # ── Upload cleanup (safety net) ───────────────────────────

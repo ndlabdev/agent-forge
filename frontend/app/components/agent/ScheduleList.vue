@@ -72,9 +72,9 @@ async function onConfirmDelete() {
   }
 }
 
-async function onToggle(scheduleId: string) {
+async function onToggle(schedule: ScheduleOut) {
   try {
-    await toggleMutation.mutateAsync(scheduleId)
+    await toggleMutation.mutateAsync({ scheduleId: schedule.id, isActive: !schedule.is_active })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to toggle schedule.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -205,7 +205,7 @@ function cronLabel(expr: string): string {
               color="neutral"
               variant="ghost"
               :loading="toggleMutation.isPending.value"
-              @click="onToggle(schedule.id)"
+              @click="onToggle(schedule)"
             />
             <UButton
               icon="i-lucide-pencil"

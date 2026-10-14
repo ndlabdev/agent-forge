@@ -1,22 +1,36 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from croniter import croniter
+from croniter import CroniterBadCronError, CroniterBadDateError, croniter
 from pydantic import BaseModel, Field, field_validator
 
 _MIN_INTERVAL_SECONDS = 300  # 5 minutes
+# Gaps are checked over every run in this window from the start of today
+# (every pattern of a day, a week, and the first day it fires at all)...
+_CHECK_WINDOW = timedelta(days=8)
+# ...or this many runs, whichever comes first (every 5 minutes for 8 days is 2,304).
+_CHECK_MAX_RUNS = 3000
 
 
 def _check_cron_interval(expr: str) -> None:
-    """Reject cron expressions that fire more often than every 5 minutes."""
+    """Reject cron expressions that ever fire twice within 5 minutes — any two
+    runs, not just the next two (`0,1 * * * *` runs at :00 and :01)."""
     if not croniter.is_valid(expr):
         raise ValueError("Invalid cron expression")
-    it = croniter(expr)
-    first = it.get_next(datetime)
-    second = it.get_next(datetime)
-    if (second - first).total_seconds() < _MIN_INTERVAL_SECONDS:
-        raise ValueError(
-            f"Cron interval too frequent. Minimum interval is {_MIN_INTERVAL_SECONDS // 60} minutes."
-        )
+    today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    try:
+        it = croniter(expr, today - timedelta(seconds=1))
+        prev = it.get_next(datetime)
+        end = prev + _CHECK_WINDOW
+        for _ in range(_CHECK_MAX_RUNS):
+            nxt = it.get_next(datetime)
+            if (nxt - prev).total_seconds() < _MIN_INTERVAL_SECONDS:
+                raise ValueError(
+                    f"Cron interval too frequent. Minimum interval is {_MIN_INTERVAL_SECONDS // 60} minutes.")
+            if nxt > end:
+                break
+            prev = nxt
+    except (CroniterBadDateError, CroniterBadCronError):
+        raise ValueError("This cron expression never runs") from None
 
 
 class ScheduleCreate(BaseModel):
@@ -80,9 +94,16 @@ class ScheduleReorder(BaseModel):
         return v
 
 
+class ScheduleActive(BaseModel):
+    """Pause (false) or resume (true). Without it, the toggle flips (older clients)."""
+    is_active: bool | None = None
+
+
 class ScheduleOut(BaseModel):
     id: str
     agent_id: str
+    user_id: str | None = None
+    name: str | None = None
     cron_expression: str
     task_description: str
     timezone: str
@@ -93,5 +114,18 @@ class ScheduleOut(BaseModel):
     total_runs: int
     created_at: datetime
     updated_at: datetime
+    # How its latest run ended, and failed runs in a row (5 pause it).
+    last_run_id: str | None = None
+    last_status: str | None = None
+    consecutive_failures: int = 0
+    # Paused by the system: failures | access_lost, and why.
+    paused_reason: str | None = None
+    paused_detail: str | None = None
+    # Times it came due and didn't run, the latest and why.
+    skipped_count: int = 0
+    last_skipped_at: datetime | None = None
+    last_skip_reason: str | None = None
+    deliver: str = "in_app"
+    deliver_on: str = "always"
 
     model_config = {"from_attributes": True}
