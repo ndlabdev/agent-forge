@@ -47,8 +47,11 @@ async function add() {
   if (!content) return
   try {
     await change.mutateAsync({ type: 'add', content, pinned: draftPinned.value })
-    draft.value = ''
-    draftPinned.value = false
+    // Saving takes a moment: keep whatever was typed meanwhile.
+    if (draft.value.trim() === content) {
+      draft.value = ''
+      draftPinned.value = false
+    }
   } catch (err) {
     failed(err, 'Could not add the note')
   }
