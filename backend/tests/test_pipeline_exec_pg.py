@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 PG_URL = os.environ.get("TEST_PG_URL")
@@ -1016,149 +1016,6 @@ async def test_sweep_leaves_a_run_another_run_is_waiting_on(p, monkeypatch):
     assert enqueued == []
 
 
-# ── Evals ────────────────────────────────────────────────────
-
-
-async def test_eval_of_a_multi_step_agent_runs_its_steps_and_scores_the_final_answer(p):
-    from app.models.agent import Agent
-    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
-    from app.models.notification import Notification
-    from app.workers import tasks
-
-    await p.agent("a", lambda task, n: ok(f"draft of {task}", credits=2, cost=0.02))
-    await p.agent("b", lambda task, n: failed("model down") if "bad" in task else ok(f"FINAL {task}", credits=1, cost=0.01))
-    agent_id = await p.pipeline_agent([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
-    cases = [
-        {"input": "good", "assertions": [{"type": "contains", "value": "FINAL draft of good"}]},
-        {"input": "other", "assertions": [{"type": "contains", "value": "not in the answer"}]},
-        {"input": "bad", "assertions": [{"type": "contains", "value": "FINAL"}]},
-    ]
-    async with p.factory() as db:
-        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
-        db.add(suite)
-        await db.flush()
-        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=3)
-        db.add(eval_run)
-        await db.commit()
-    before = await p.credits()
-
-    await tasks._run_eval(eval_run.id)
-
-    async with p.factory() as db:
-        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
-        results = list((await db.execute(
-            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id)
-            .order_by(EvalCaseResult.case_index))).scalars())
-        agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one()
-        run_notes = (await db.execute(
-            select(func.count()).select_from(Notification).where(
-                Notification.user_id == p.user.id, Notification.run_id.is_not(None)))).scalar()
-    assert (done.status, done.passed, done.failed) == ("completed", 1, 2)
-    assert [(r.status, r.passed) for r in results] == [("success", True), ("success", False), ("error", False)]
-    assert results[0].output == "FINAL draft of good" and results[0].total_cost == pytest.approx(0.03)
-    # Each case is an ordinary run of the steps: a parent run with its steps' runs under it.
-    case_run = await p.get(results[0].run_id)
-    assert (case_run.mode, case_run.status, case_run.credits_used) == ("pipeline", "success", 0)
-    assert [c.pipeline_step for c in await p.children(case_run.id)] == [1, 2]
-    assert (await p.get(results[2].run_id)).status == "error"
-    # What the steps cost is what the eval reports (3 + 3 + the 2 of the case that failed at step 2).
-    assert done.total_credits_used == 8
-    # Measurements: the agent's statistics and the owner's notifications are left alone
-    # (the eval's own "finished" notice has no run).
-    assert agent.total_runs == 0 and run_notes == 0
-    assert before == await p.credits()  # the scripted step runs settle nothing; the eval adds no charge of its own
-
-
-async def test_eval_case_of_an_agent_with_an_approval_step_fails_instead_of_waiting(p):
-    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
-    from app.workers import tasks
-
-    await p.agent("a")
-    agent_id = await p.pipeline_agent([p.step(1, "a"), _approval(2), p.step(3, "a")])
-    async with p.factory() as db:
-        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s",
-                          cases=[{"input": "x", "assertions": [{"type": "contains", "value": "x"}]}])
-        db.add(suite)
-        await db.flush()
-        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=1)
-        db.add(eval_run)
-        await db.commit()
-
-    await tasks._run_eval(eval_run.id)
-
-    async with p.factory() as db:
-        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
-        [result] = (await db.execute(
-            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id))).scalars().all()
-    run = await p.get(result.run_id)
-    assert (done.status, result.status, run.status) == ("failed", "error", "error")
-    assert "approval step" in run.error_message and p.calls == [] and await p.approvals(run.id) == []
-
-
-async def test_eval_running_again_takes_up_the_case_run_it_already_has(p):
-    """The eval task runs again after its worker died mid-case: the run of that
-    case is continued (or its outcome used), not started — and paid for — anew."""
-    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
-    from app.models.run import Run
-    from app.workers import tasks
-
-    await p.agent("a", lambda task, n: ok(f"FINAL {task}"))
-    agent_id = await p.pipeline_agent([p.step(1, "a")])
-    cases = [{"input": "one", "assertions": [{"type": "contains", "value": "by the sweep"}]},
-             {"input": "two", "assertions": [{"type": "contains", "value": "FINAL two"}]}]
-    async with p.factory() as db:
-        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
-        db.add(suite)
-        await db.flush()
-        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=2)
-        db.add(eval_run)
-        await db.flush()
-        ids = [str(uuid.uuid5(tasks._EVAL_CASE_NAMESPACE, f"{eval_run.id}:{i}")) for i in range(2)]
-        # Case 0 was finished meanwhile (the sweep for interrupted runs took it up); case 1 never got going.
-        db.add(Run(id=ids[0], agent_id=agent_id, user_id=p.user.id, task="one", status="success", mode="pipeline",
-                   result="finished by the sweep", pipeline={"steps": [], "credits": 7, "cost": 0.07}))
-        db.add(Run(id=ids[1], agent_id=agent_id, user_id=p.user.id, task="two", status="pending"))
-        await db.commit()
-
-    await tasks._run_eval(eval_run.id)
-
-    async with p.factory() as db:
-        done = (await db.execute(select(EvalRun).where(EvalRun.id == eval_run.id))).scalar_one()
-        results = list((await db.execute(
-            select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id)
-            .order_by(EvalCaseResult.case_index))).scalars())
-        runs = (await db.execute(select(func.count()).select_from(Run).where(
-            Run.agent_id == agent_id))).scalar()
-    assert [(r.run_id, r.passed) for r in results] == [(ids[0], True), (ids[1], True)]
-    assert p.called("a") == ["two"] and runs == 2  # case 0 was not run again; no extra runs were made
-    assert (done.status, done.passed, done.total_credits_used) == ("completed", 2, 8)
-
-
-async def test_eval_case_that_runs_out_of_time_is_ended_there(p):
-    from app.models.agent import Agent
-    from app.models.run import Run
-    from app.workers import pipeline_runner, tasks
-
-    async def slow() -> dict:
-        await asyncio.sleep(5)
-        return ok("late")
-
-    await p.agent("a", lambda task, n: slow())
-    agent_id = await p.pipeline_agent([p.step(1, "a")])
-    async with p.factory() as db:
-        agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one()
-        run = Run(agent_id=agent_id, user_id=p.user.id, task="x", status="pending", mode="pipeline")
-        db.add(run)
-        await db.commit()
-        with pytest.raises(tasks._CaseEnded) as ended:
-            await tasks._run_eval_case_steps(db, run, agent, None, timeout_s=0.4)
-    assert ended.value.status == "timeout"
-    after = await p.get(run.id)
-    assert (after.status, after.error_message) == ("timeout", "The eval ran out of time")
-    # Ended, so the sweep for interrupted runs leaves it alone; and its lease was given back.
-    assert await pipeline_runner.resume_stale(p.redis) == 0 and pipeline_runner.lease_key(run.id) not in p.redis.held
-
-
 # ── A rejection and its note ─────────────────────────────────
 
 
@@ -1255,70 +1112,247 @@ async def test_an_approval_left_unanswered_is_reminded_of_once(p):
     assert await reminders() == [long_wait]
 
 
-# ── Evals: what must never happen (E0) ───────────────────────
+# ── Evals (workers/eval_runner.py) ───────────────────────────
 
 
 def _fake_engine_result(text: str = "ok") -> Any:
     from types import SimpleNamespace
-    return SimpleNamespace(result=text, steps=[], sources=None, retrieval_usage=None, output=None,
-                           total_tokens=0, total_cost=0.0, model_used="m", guardrail_events=None)
+    return SimpleNamespace(result=text, steps=[], sources=None, retrieval_usage=None, output=None, total_tokens=0,
+                           total_cost=0.0, model_used="m", guardrail_events=None, attachments=None, generated_attachments=[])
 
 
-async def _eval_of(p, agent_id: str, cases: list[dict], **run_fields: Any) -> str:
-    from app.models.eval import EvalRun, EvalSuite
+class EvalDriver:
+    """Plays the queues: what advance enqueues is run (the harness's way),
+    what a run's end enqueues is scored, until nothing is left."""
+
+    def __init__(self, p: Any, monkeypatch: Any) -> None:
+        from app.workers import tasks
+        self.p, self.runs, self.scores, self.advances = p, [], [], []
+        monkeypatch.setattr(tasks.run_agent_task, "delay", self.runs.append)
+        monkeypatch.setattr(tasks.score_eval_case_task, "delay", self.scores.append)
+        monkeypatch.setattr(tasks.run_eval_task, "delay", self.advances.append)
+
+    async def start(self, agent_id: str, cases: list[dict], concurrency: int = 3) -> str:
+        from app.models.eval import EvalRun, EvalSuite
+        from app.workers import eval_runner
+        async with self.p.factory() as db:
+            suite = EvalSuite(agent_id=agent_id, user_id=self.p.user.id, name="s", cases=cases)
+            db.add(suite)
+            await db.flush()
+            eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=self.p.user.id, status="running",
+                               total_cases=len(cases), concurrency=concurrency)
+            db.add(eval_run)
+            await db.flush()
+            eval_runner.add_cases(db, eval_run, cases)
+            await db.commit()
+        return eval_run.id
+
+    async def drive(self, eval_id: str, *, rounds: int = 50, run: bool = True) -> list[int]:
+        """Returns how many runs were under way at each hand-out."""
+        from app.workers import eval_runner, tasks
+        widths = []
+        self.advances.append(eval_id)
+        for _ in range(rounds):
+            if self.advances:
+                self.advances.clear()
+                await eval_runner.advance(eval_id)
+                widths.append(len(self.runs))
+            elif self.runs and run:
+                batch, self.runs[:] = list(self.runs), []
+                for run_id in batch:
+                    await tasks._execute(run_id)
+            elif self.scores:
+                batch, self.scores[:] = list(self.scores), []
+                for run_id in batch:
+                    await eval_runner.score(run_id)
+            else:
+                break
+        return widths
+
+
+async def _eval(p, eval_id):
+    from app.models.eval import EvalCaseResult, EvalRun
     async with p.factory() as db:
-        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
-        db.add(suite)
-        await db.flush()
-        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running",
-                           total_cases=len(cases), **run_fields)
-        db.add(eval_run)
-        await db.commit()
-    return eval_run.id
+        done = await db.get(EvalRun, eval_id)
+        results = list((await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_id)
+                                         .order_by(EvalCaseResult.case_index))).scalars())
+    return done, results
+
+
+async def test_eval_of_a_multi_step_agent_runs_its_steps_and_scores_the_final_answer(p, monkeypatch):
+    from app.models.agent import Agent
+    from app.models.notification import Notification
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a", lambda task, n: ok(f"draft of {task}", credits=2, cost=0.02))
+    await p.agent("b", lambda task, n: failed("model down") if "bad" in task else ok(f"FINAL {task}", credits=1, cost=0.01))
+    agent_id = await p.pipeline_agent([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
+    eval_id = await d.start(agent_id, [
+        {"input": "good", "assertions": [{"type": "contains", "value": "FINAL draft of good"}]},
+        {"input": "other", "assertions": [{"type": "contains", "value": "not in the answer"}]},
+        {"input": "bad", "assertions": [{"type": "contains", "value": "FINAL"}]},
+    ])
+    await d.drive(eval_id)
+
+    done, results = await _eval(p, eval_id)
+    assert (done.status, done.passed, done.failed, done.completed_cases) == ("completed", 1, 2, 3)
+    assert [(r.status, r.passed) for r in results] == [("success", True), ("success", False), ("error", False)]
+    assert results[0].output == "FINAL draft of good" and results[0].total_cost == pytest.approx(0.03)
+    case_run = await p.get(results[0].run_id)
+    assert (case_run.mode, case_run.status, case_run.origin) == ("pipeline", "success", "eval")
+    assert [(c.pipeline_step, c.origin) for c in await p.children(case_run.id)] == [(1, "eval"), (2, "eval")]
+    assert done.total_credits_used == 8
+    async with p.factory() as db:
+        agent = await db.get(Agent, agent_id)
+        run_notes = (await db.execute(select(func.count()).select_from(Notification).where(
+            Notification.user_id == p.user.id, Notification.run_id.is_not(None)))).scalar()
+    # Measurements: the agent's statistics and the owner's per-run notifications are left alone.
+    assert agent.total_runs == 0 and run_notes == 0
+
+
+async def test_eval_case_of_an_agent_with_an_approval_step_fails_instead_of_waiting(p, monkeypatch):
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a"), _approval(2), p.step(3, "a")])
+    eval_id = await d.start(agent_id, [{"input": "x", "assertions": [{"type": "contains", "value": "x"}]}])
+    await d.drive(eval_id)
+    done, [result] = await _eval(p, eval_id)
+    run = await p.get(result.run_id)
+    assert (done.status, result.status, run.status) == ("failed", "error", "error")
+    assert "approval" in run.error_message and await p.approvals(run.id) == []
+
+
+async def test_cases_run_side_by_side_up_to_the_concurrency(p, monkeypatch):
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    cases = [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "a:"}]} for i in range(7)]
+    eval_id = await d.start(agent_id, cases, concurrency=3)
+    widths = await d.drive(eval_id)
+    assert widths[0] == 3 and max(widths) <= 3
+    done, results = await _eval(p, eval_id)
+    assert (done.status, done.passed) == ("completed", 7) and len({r.run_id for r in results}) == 7
+
+
+async def test_handing_out_twice_makes_no_second_run(p, monkeypatch):
+    from app.models.run import Run
+    from app.workers import eval_runner
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    eval_id = await d.start(agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "a"}]}])
+    await asyncio.gather(*(eval_runner.advance(eval_id) for _ in range(8)))
+    async with p.factory() as db:
+        runs = (await db.execute(select(func.count()).select_from(Run).where(Run.task == "q", Run.agent_id == agent_id))).scalar()
+    assert runs == 1 and len(d.runs) == 1
+    # Its run ended twice in the eyes of the scheduler: scored once.
+    await tasks_execute(d.runs[0])
+    assert [await eval_runner.score(d.runs[0]) for _ in range(2)] == [True, False]
+
+
+async def tasks_execute(run_id: str) -> None:
+    from app.workers import tasks
+    await tasks._execute(run_id)
 
 
 async def test_an_eval_case_runs_the_agents_tools_as_dry_runs(p, monkeypatch):
     from app.core import engine as engine_mod
-    from app.models.eval import EvalRun
-    from app.workers import tasks
-    seen: list[dict] = []
+    seen: list[Any] = []
 
     async def fake_run(self, **kw):
-        seen.append({"dry_run_tools": kw.get("dry_run_tools"), "origin": kw["run"].origin})
+        seen.append((kw.get("dry_run_tools"), kw["run"].origin))
         return _fake_engine_result("sent")
     monkeypatch.setattr(engine_mod.AgentEngine, "run", fake_run)
+    d = EvalDriver(p, monkeypatch)
     agent_id = await p.agent("mailer", tools=["email_send"], model_preference="gemini-3.5-flash-lite")
-    eval_id = await _eval_of(p, agent_id, [{"input": "email the team", "assertions": [{"type": "contains", "value": "sent"}]}])
-
-    await tasks._run_eval(eval_id)
-
-    assert seen == [{"dry_run_tools": True, "origin": "eval"}]
-    async with p.factory() as db:
-        assert (await db.get(EvalRun, eval_id)).status == "completed"
+    eval_id = await d.start(agent_id, [{"input": "email the team", "assertions": [{"type": "contains", "value": "sent"}]}])
+    await d.drive(eval_id)
+    done, _ = await _eval(p, eval_id)
+    assert seen == [(True, "eval")] and done.status == "completed"
 
 
-async def test_the_runs_under_an_eval_case_are_eval_runs_too(p):
-    from app.models.eval import EvalCaseResult
-    from app.workers import tasks
+async def test_cancelling_hands_out_nothing_more(p, monkeypatch):
+    from app.models.eval import EvalRun
+    d = EvalDriver(p, monkeypatch)
     await p.agent("a")
-    await p.agent("b")
-    agent_id = await p.pipeline_agent([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
-    eval_id = await _eval_of(p, agent_id, [{"input": "x", "assertions": [{"type": "contains", "value": "b:"}]}])
-    await tasks._run_eval(eval_id)
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    eval_id = await d.start(agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "a"}]}
+                                       for i in range(6)], concurrency=2)
+    from app.workers import eval_runner
+    await eval_runner.advance(eval_id)
+    assert len(d.runs) == 2
     async with p.factory() as db:
-        case_run_id = (await db.execute(select(EvalCaseResult.run_id).where(EvalCaseResult.eval_run_id == eval_id))).scalar_one()
-    assert (await p.get(case_run_id)).origin == "eval"
-    assert [c.origin for c in await p.children(case_run_id)] == ["eval", "eval"]
-    # …and the worker runs a run of that origin with dry-run tools (see _execute_inner).
-    assert tasks.inherit_origin("eval") == "eval" and tasks.inherit_origin("mcp") is None and tasks.inherit_origin(None) is None
+        await db.execute(update(EvalRun).where(EvalRun.id == eval_id).values(status="cancelled"))
+        await db.commit()
+    await d.drive(eval_id)
+    done, results = await _eval(p, eval_id)
+    assert done.status == "cancelled" and done.completed_at is not None
+    assert sorted(r.status for r in results) == ["cancelled"] * 4 + ["success"] * 2
+
+
+async def test_out_of_credits_stops_the_eval_with_what_it_has(p, monkeypatch):
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a", lambda task, n: ok("fine") if task == "q0" else failed("INSUFFICIENT_CREDITS: no credits left"))
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    eval_id = await d.start(agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "fine"}]}
+                                       for i in range(5)], concurrency=1)
+    await d.drive(eval_id)
+    done, results = await _eval(p, eval_id)
+    assert done.status == "partial" and "out of credits" in done.error_message
+    assert [r.status for r in results][:2] == ["success", "error"] and results[-1].status == "cancelled"
+
+
+async def test_the_sweep_repairs_what_a_dead_worker_left(p, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models.eval import EvalCaseResult
+    from app.models.run import Run
+    from app.workers import eval_runner
+    d = EvalDriver(p, monkeypatch)
+    await p.agent("a")
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    eval_id = await d.start(agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "a"}]}
+                                       for i in range(3)])
+    await eval_runner.advance(eval_id)
+    # The runs ran, but the worker died before telling the eval; one scorer died mid-way.
+    for run_id in list(d.runs):
+        await tasks_execute(run_id)
+    d.runs.clear(); d.scores.clear()
+    first = (await _eval(p, eval_id))[1][0]
+    async with p.factory() as db:
+        await db.execute(update(EvalCaseResult).where(EvalCaseResult.id == first.id).values(status="scoring"))
+        await db.execute(update(Run).where(Run.id == first.run_id).values(
+            completed_at=datetime.now(timezone.utc) - timedelta(minutes=30)))
+        await db.commit()
+
+    repaired = await eval_runner.sweep()
+    assert repaired >= 3 and sorted(d.scores) == sorted(r.run_id for r in (await _eval(p, eval_id))[1])
+    await d.drive(eval_id)  # the scoring workers take what the sweep handed them
+    done, results = await _eval(p, eval_id)
+    assert done.status == "completed" and [r.status for r in results] == ["success"] * 3
+
+
+async def test_an_eval_that_did_not_run_every_case_says_so(p):
+    from app.models.eval import EvalCaseResult, EvalRun, EvalSuite
+    from app.workers import tasks
+    agent_id = await p.agent("solo")
+    async with p.factory() as db:
+        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=[])
+        db.add(suite)
+        await db.flush()
+        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running", total_cases=3)
+        db.add(eval_run)
+        await db.flush()
+        db.add(EvalCaseResult(eval_run_id=eval_run.id, case_index=0, input="q", passed=True, score=1.0, status="success"))
+        db.add(EvalCaseResult(eval_run_id=eval_run.id, case_index=1, input="q", passed=False, status="cancelled"))
+        await db.commit()
+        await tasks._finalize_eval_run(db, eval_run, 3)
+        assert eval_run.status == "partial" and "1 of 3" in eval_run.error_message and eval_run.completed_cases == 1
 
 
 async def test_the_worker_runs_an_eval_runs_tools_as_dry_runs(p, monkeypatch):
-    """The real _execute_inner (not the harness's scripted steps): a run of
-    origin eval reaches the engine with dry_run_tools; any other run doesn't."""
+    """The real _execute_inner: a run of origin eval reaches the engine with
+    dry_run_tools; any other run doesn't."""
     from app.core import engine as engine_mod
     from app.models.run import Run
-    from app.workers import tasks
     seen: list[bool] = []
 
     async def fake_run(self, **kw):
@@ -1333,68 +1367,3 @@ async def test_the_worker_runs_an_eval_runs_tools_as_dry_runs(p, monkeypatch):
             await db.commit()
         await p.real_execute_inner(run.id, p.redis)
     assert seen == [True, False]
-
-
-async def test_two_executors_never_run_one_eval(p, monkeypatch):
-    from app.workers import tasks
-    agent_id = await p.agent("solo")
-    eval_id = await _eval_of(p, agent_id, [{"input": "x", "assertions": [{"type": "contains", "value": "x"}]}])
-    ran: list[str] = []
-
-    async def cases(run_id):
-        ran.append(run_id)
-        await asyncio.sleep(0.2)
-    monkeypatch.setattr(tasks, "_run_eval_cases", cases)
-    await asyncio.gather(tasks._run_eval(eval_id), tasks._run_eval(eval_id))
-    assert ran == [eval_id]
-
-
-async def test_an_eval_whose_worker_died_is_picked_up_then_ended(p, monkeypatch):
-    from datetime import datetime, timedelta, timezone
-    from app.models.eval import EvalCaseResult, EvalRun
-    from app.workers import tasks
-    sent: list[str] = []
-    monkeypatch.setattr(tasks.run_eval_task, "delay", sent.append)
-    agent_id = await p.agent("solo")
-    old = datetime.now(timezone.utc) - timedelta(minutes=10)
-    eval_id = await _eval_of(p, agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "x"}]}
-                                           for i in range(3)], started_at=old)
-    fresh_id = await _eval_of(p, agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "x"}]}],
-                              started_at=datetime.now(timezone.utc))
-    async with p.factory() as db:  # one case had been scored before the worker died
-        db.add(EvalCaseResult(eval_run_id=eval_id, case_index=0, input="q0", passed=True, score=1.0, status="success"))
-        await db.commit()
-
-    # Someone holds it: left alone.
-    held = p.redis.lock(tasks._eval_lease_key(eval_id))
-    await held.acquire()
-    await tasks._sweep_eval_runs()
-    assert eval_id not in sent  # (the test database may hold other evals: only these two are checked)
-    await held.release()
-
-    for attempt in range(tasks.EVAL_MAX_RESUMES):
-        await p.redis.delete("lock:sweep_eval_runs")
-        await tasks._sweep_eval_runs()
-    assert sent.count(eval_id) == tasks.EVAL_MAX_RESUMES and fresh_id not in sent  # the fresh one isn't stale yet
-
-    await p.redis.delete("lock:sweep_eval_runs")
-    await tasks._sweep_eval_runs()
-    async with p.factory() as db:
-        ended = await db.get(EvalRun, eval_id)
-        assert (ended.status, ended.passed, ended.completed_cases) == ("partial", 1, 1)
-        assert "interrupted" in ended.error_message
-        assert (await db.get(EvalRun, fresh_id)).status == "running"
-
-
-async def test_an_eval_that_did_not_run_every_case_says_so(p):
-    from app.models.eval import EvalCaseResult
-    from app.workers import tasks
-    agent_id = await p.agent("solo")
-    eval_id = await _eval_of(p, agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "x"}]}] * 3)
-    async with p.factory() as db:
-        from app.models.eval import EvalRun
-        db.add(EvalCaseResult(eval_run_id=eval_id, case_index=0, input="q", passed=True, score=1.0, status="success"))
-        await db.commit()
-        eval_run = await db.get(EvalRun, eval_id)
-        await tasks._finalize_eval_run(db, eval_run, 3)
-        assert eval_run.status == "partial" and "1 of 3" in eval_run.error_message

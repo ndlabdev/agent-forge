@@ -244,3 +244,38 @@ async def faithfulness(
     if weak:
         detail += f"; e.g. not fully supported: “{weak[0][:160]}”"
     return (score >= min_score, round(score, 3), detail[:1000])
+
+
+async def score_case(assertions: list[dict], input_text: str, run, *, judge_model: str,
+                     judge_key: str | None, fallback: Fallback | None) -> tuple[list[dict], bool, float, str | None]:
+    """Every assertion of one case against its run's answer. Returns (details,
+    all passed, mean score, the first judge's reasoning)."""
+    output = run.result or ""
+    steps = run.steps or []
+    details: list[dict] = []
+    total, all_pass, first_reason = 0.0, True, None
+    for a in assertions:
+        atype = a.get("type")
+        if atype == "judge":
+            ok, sc, reason = await judge(a.get("criteria", ""), input_text, output,
+                                        model=judge_model, api_key=judge_key, fallback=fallback)
+            details.append({"type": "judge", "passed": ok, "score": round(sc, 3), "detail": reason})
+            first_reason = first_reason or reason
+        elif atype == "faithfulness":
+            evidence = ((steps or [{}])[-1] or {}).get("evidence") or {}
+            min_score = float(a.get("value") or FAITHFULNESS_DEFAULT_MIN)
+            ok, sc, detail = await faithfulness(output, evidence, min_score=min_score, model=judge_model,
+                                                api_key=judge_key, fallback=fallback)
+            details.append({"type": "faithfulness", "passed": ok, "score": sc, "detail": detail})
+        elif atype in SOURCE_ASSERTIONS:
+            ok, detail = evaluate_source(atype, a.get("value", ""), retrieved=retrieved_sources(steps),
+                                         cited=run.sources or [])
+            sc = 1.0 if ok else 0.0
+            details.append({"type": atype, "passed": ok, "detail": detail})
+        else:
+            ok, detail = evaluate_deterministic(atype, a.get("value", ""), output)
+            sc = 1.0 if ok else 0.0
+            details.append({"type": atype, "passed": ok, "detail": detail})
+        total += sc
+        all_pass = all_pass and ok
+    return details, all_pass, (total / len(assertions) if assertions else 0.0), first_reason

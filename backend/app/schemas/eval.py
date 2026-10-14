@@ -111,6 +111,8 @@ class EvalSuiteOut(BaseModel):
 class EvalRunCreate(BaseModel):
     # Optional baseline eval-run to diff against for regression detection.
     baseline_run_id: str | None = Field(default=None, max_length=64)
+    # Cases run at once; the plan caps it (workers/eval_runner.py).
+    concurrency: int = Field(default=3, ge=1, le=10)
 
 
 class EvalRunOut(BaseModel):
@@ -131,6 +133,7 @@ class EvalRunOut(BaseModel):
     completed_at: datetime | None = None
     created_at: datetime
 
+    concurrency: int = 3
     model_config = {"from_attributes": True}
 
 

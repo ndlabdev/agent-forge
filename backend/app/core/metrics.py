@@ -248,3 +248,25 @@ memory_pruned_total = Counter(
     "Memory rows deleted when they expired, by kind",
     ["kind"],  # legacy | person
 )
+
+
+# ── Evals (workers/eval_runner.py) ────────────────────────────────────────────
+
+eval_cases_total = Counter(
+    "eval_cases_total",
+    "Eval cases scored, by how their run ended and whether they passed",
+    ["status", "passed"],  # status: success | error | timeout
+)
+
+evals_ended_total = Counter(
+    "evals_ended_total",
+    "Evals that ended, by status",
+    ["status"],  # completed | partial | failed | cancelled
+)
+
+# Should stay near zero: cases whose run ended without being scored, a scorer
+# that died, or a run that went missing.
+eval_sweep_repairs_total = Counter(
+    "eval_sweep_repairs_total",
+    "Eval cases the sweep repaired because nothing else had",
+)

@@ -364,6 +364,7 @@ async def start_eval_run(
                 detail={"code": "INVALID_BASELINE", "message": "Baseline run not found for this suite"},
             )
 
+    from app.workers import eval_runner
     eval_run = EvalRun(
         suite_id=suite_id,
         agent_id=suite.agent_id,
@@ -371,8 +372,12 @@ async def start_eval_run(
         baseline_run_id=body.baseline_run_id,
         status=EvalStatus.RUNNING,
         total_cases=len(suite.cases),
+        concurrency=min(body.concurrency, eval_runner.max_concurrency(current_user.tier)),
     )
     db.add(eval_run)
+    await db.flush()
+    # The cases, as they are now, are the eval's queue (workers/eval_runner.py).
+    eval_runner.add_cases(db, eval_run, list(suite.cases))
     await db.commit()
     await db.refresh(eval_run)
 
@@ -422,15 +427,16 @@ async def get_eval_run(
     # Regression vs baseline: compare pass/fail per case_index.
     regressions: dict[int, str] = {}
     if eval_run.baseline_run_id:
+        scored = ("success", "error", "timeout")  # a case that never ran says nothing
         base_rows = (
             await db.execute(
                 select(EvalCaseResult.case_index, EvalCaseResult.passed)
-                .where(EvalCaseResult.eval_run_id == eval_run.baseline_run_id)
+                .where(EvalCaseResult.eval_run_id == eval_run.baseline_run_id, EvalCaseResult.status.in_(scored))
             )
         ).all()
         base_passed = {r.case_index: r.passed for r in base_rows}
         for r in results:
-            if r.case_index in base_passed:
+            if r.case_index in base_passed and r.status in scored:
                 was, now = base_passed[r.case_index], r.passed
                 if was and not now:
                     regressions[r.case_index] = "regressed"
@@ -460,4 +466,8 @@ async def cancel_eval_run(
         )
     eval_run.status = EvalStatus.CANCELLED
     await db.commit()
+    # Nothing more is handed out; the cases under way finish and are scored,
+    # then the eval is closed (workers/eval_runner.py).
+    from app.workers.tasks import run_eval_task
+    await asyncio.to_thread(run_eval_task.delay, eval_run.id)
     return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}

@@ -62,6 +62,23 @@ const ragMetrics = computed(() => {
   ].filter(m => m.value[1] > 0)
 })
 
+// A case: pending → running → scoring → success / error / timeout, or cancelled.
+const SCORED_CASE = new Set(['success', 'error', 'timeout'])
+const isScored = (status: string | null | undefined) => !status || SCORED_CASE.has(status)
+const CASE_STATUS_WORDS: Record<string, string> = {
+  pending: 'waiting', running: 'running', scoring: 'scoring', cancelled: 'not run', error: 'error', timeout: 'timed out'
+}
+function caseIcon(cr: { status: string | null, passed: boolean }) {
+  if (cr.status === 'pending') return 'i-lucide-circle-dashed'
+  if (cr.status === 'running' || cr.status === 'scoring') return 'i-lucide-loader-2'
+  if (cr.status === 'cancelled') return 'i-lucide-circle-slash'
+  return cr.passed ? 'i-lucide-check-circle' : 'i-lucide-x-circle'
+}
+function caseIconClass(cr: { status: string | null, passed: boolean }) {
+  if (!isScored(cr.status)) return 'text-muted'
+  return cr.passed ? 'text-success' : 'text-error'
+}
+
 const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
   draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning', partial: 'warning'
 }
@@ -315,12 +332,13 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
             v-for="cr in runDetail.case_results"
             :key="cr.id"
             class="rounded-lg border p-3 space-y-1"
-            :class="cr.passed ? 'border-default' : 'border-red-200 dark:border-red-900/50'"
+            :class="!isScored(cr.status) || cr.passed ? 'border-default' : 'border-red-200 dark:border-red-900/50'"
+            data-testid="eval-case"
           >
             <div class="flex items-center gap-2">
               <UIcon
-                :name="cr.passed ? 'i-lucide-check-circle' : 'i-lucide-x-circle'"
-                :class="cr.passed ? 'text-success' : 'text-error'"
+                :name="caseIcon(cr)"
+                :class="[caseIconClass(cr), cr.status === 'running' || cr.status === 'scoring' ? 'animate-spin' : '']"
                 class="size-4 shrink-0"
               />
               <span class="text-sm font-medium">Case {{ cr.case_index + 1 }}</span>
@@ -338,8 +356,9 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               </UBadge>
               <span
                 v-if="cr.status && cr.status !== 'success'"
-                class="text-xs text-error ml-auto"
-              >{{ cr.status }}</span>
+                class="text-xs ml-auto"
+                :class="isScored(cr.status) ? 'text-error' : 'text-muted'"
+              >{{ CASE_STATUS_WORDS[cr.status] ?? cr.status }}</span>
             </div>
             <p class="text-xs text-muted truncate">
               {{ cr.input }}

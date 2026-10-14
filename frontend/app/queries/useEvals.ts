@@ -100,8 +100,10 @@ export function useEvalRunDetailQuery(agentId: MaybeRefOrGetter<string>, runId: 
     queryFn: () => api<ApiResponse<EvalRunDetailOut>>(`/agents/${toValue(agentId)}/eval-runs/${toValue(runId)}`),
     enabled: computed(() => !!toValue(runId)),
     refetchInterval: (q) => {
-      const s = q.state.data?.data?.status
-      return s === 'running' || s === 'draft' ? RUN_POLL_MS : false
+      const d = q.state.data?.data
+      // A cancelled eval keeps changing until the cases under way are scored.
+      const open = d?.status === 'running' || d?.status === 'draft' || (d?.status === 'cancelled' && !d?.completed_at)
+      return open ? RUN_POLL_MS : false
     }
   })
 }

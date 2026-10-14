@@ -163,7 +163,7 @@ _QUEUES = {
     # Agent work: long, mostly waiting on LLMs — served by the threads-pool
     # worker, many runs per process on one shared event loop (workers/loop.py).
     "agent_runs": [
-        "run_agent", "resume_agent_run", "run_chat_message", "run_eval", "run_ab_test",
+        "run_agent", "resume_agent_run", "run_chat_message", "run_ab_test",
         "app.workers.tasks.optimize_agent",
     ],
     # Short outbound sends: never stuck behind a long run.
@@ -174,9 +174,11 @@ _QUEUES = {
         "reindex_rag", "prune_run_checkpoints", "prune_agent_memories", "sweep_eval_runs", "resume_stale_pipeline_runs",
         # Batches: short nudges, never queued behind the long runs they hand out.
         "advance_batch", "sweep_batches",
+        # Evals (workers/eval_runner.py): the same kind of short nudges.
+        "run_eval",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
-    "default": ["process_kb_document", "store_run_memory"],
+    "default": ["process_kb_document", "store_run_memory", "score_eval_case"],
 }
 celery_app.conf.task_routes = {name: {"queue": queue} for queue, names in _QUEUES.items() for name in names}
 
