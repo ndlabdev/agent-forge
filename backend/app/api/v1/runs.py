@@ -745,6 +745,7 @@ async def list_runs(
     model: str | None = Query(default=None, max_length=100),
     date_from: str | None = Query(default=None, max_length=30),
     date_to: str | None = Query(default=None, max_length=30),
+    include_evals: bool = Query(default=False, description="Also list the runs eval suites made"),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -752,6 +753,10 @@ async def list_runs(
 
     # Shared filters (applied to both counts and main query)
     shared_filters = []
+    if not include_evals:
+        # An eval's case runs are measurements, shown in the Evals tab — not
+        # among the runs people started.
+        shared_filters.append(Run.origin.is_distinct_from("eval"))
     if agent_id:
         shared_filters.append(Run.agent_id == agent_id)
     if model:

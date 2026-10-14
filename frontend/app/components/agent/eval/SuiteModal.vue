@@ -69,11 +69,13 @@ function blankCase(): EvalCaseDef {
 
 const name = ref('')
 const description = ref('')
+const autoRun = ref(false)
 const cases = ref<EvalCaseDef[]>([blankCase()])
 
 function reset() {
   name.value = ''
   description.value = ''
+  autoRun.value = false
   cases.value = [blankCase()]
 }
 
@@ -84,6 +86,7 @@ watch(() => [props.open, props.suite] as const, ([open, suite]) => {
   if (suite) {
     name.value = suite.name
     description.value = suite.description ?? ''
+    autoRun.value = !!suite.auto_run
     cases.value = suite.cases.map(c => ({
       ...c,
       research: c.research ?? null,
@@ -144,6 +147,7 @@ async function onSubmit() {
     const body = {
       name: name.value.trim(),
       description: description.value.trim() || null,
+      auto_run: autoRun.value,
       cases: cases.value.map(c => ({
         ...(c.id ? { id: c.id } : {}),
         input: c.input.trim(),
@@ -187,6 +191,12 @@ async function onSubmit() {
             class="w-full"
           />
         </UFormField>
+        <UCheckbox
+          v-model="autoRun"
+          label="Run after every change to the agent"
+          description="A minute after the agent is saved (several saves in a row make one run). You're notified when a case that passed before fails. Each run costs credits like any eval."
+          data-testid="eval-auto-run"
+        />
         <UFormField label="Description (optional)">
           <UInput
             v-model="description"

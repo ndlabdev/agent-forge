@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
+from fastapi import Request
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -1032,3 +1033,102 @@ async def test_a_run_becomes_a_test_case_only_if_it_is_the_users_own_real_answer
     monkeypatch.setattr(eval_harness, "MAX_EVAL_CASES", 2)
     r = await api.client.post(url, json={"run_id": good, "suite_id": suite["id"]})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "SUITE_FULL"
+
+
+# ── Evals: running by themselves, from CI, out of the way (E5) ─
+
+
+def _quiet_evals(monkeypatch, started: list | None = None):
+    from app.api.v1 import eval_harness
+
+    async def no_limit(*a, **k):
+        return None
+    monkeypatch.setattr(eval_harness, "check_rate_limit", no_limit)
+    bucket = started if started is not None else []
+    monkeypatch.setattr(eval_harness, "asyncio", type("A", (), {"to_thread": staticmethod(
+        lambda fn, *a: _record(bucket, a))}))
+    return bucket
+
+
+async def test_a_change_to_the_agent_schedules_its_auto_run_suites(api, monkeypatch):
+    from app.workers import tasks
+    scheduled: list = []
+    monkeypatch.setattr(tasks.auto_eval_task, "apply_async", lambda args, countdown: scheduled.append((args, countdown)))
+    agent = await api.agent("Helper")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "x"}]}
+    await api.client.post(base, json={"name": "manual", "cases": [case]})
+    await api.client.put(f"/api/v1/agents/{agent['id']}", json={"system_prompt": "two"})
+    assert scheduled == []                                  # no suite runs by itself yet
+    await api.client.post(base, json={"name": "auto", "cases": [case], "auto_run": True})
+    r = await api.client.put(f"/api/v1/agents/{agent['id']}", json={"system_prompt": "three"})
+    assert scheduled == [([agent["id"], r.json()["data"]["version"]], 60)]
+    await api.client.put(f"/api/v1/agents/{agent['id']}", json={"name": "Helper"})  # nothing kept changed
+    assert len(scheduled) == 1
+
+
+async def test_an_auto_run_starts_only_for_the_latest_version_and_says_why_not(api, monkeypatch):
+    from app.models.eval import EvalRun
+    from app.models.notification import Notification
+    from app.models.user import User
+    from app.workers import eval_runner
+    started = _quiet_evals(monkeypatch)
+    monkeypatch.setattr(eval_runner, "_session", api.factory)
+    agent = await api.agent("Helper", model_preference="gemini-3.5-flash-lite")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "x"}]}
+    suite = (await api.client.post(base, json={"name": "auto", "cases": [case], "auto_run": True})).json()["data"]
+
+    assert await eval_runner.auto_run(agent["id"], agent["version"] + 5) == 0      # a newer save took over
+    assert await eval_runner.auto_run(agent["id"], agent["version"]) == 1
+    async with api.factory() as db:
+        run = (await db.execute(select(EvalRun).where(EvalRun.suite_id == suite["id"]))).scalar_one()
+        assert run.agent_version == agent["version"] and len(started) == 1
+        await db.execute(update(EvalRun).where(EvalRun.id == run.id).values(status="completed"))
+        await db.execute(update(User).where(User.id == api.users[0].id).values(credits=0))
+        await db.commit()
+    assert await eval_runner.auto_run(agent["id"], agent["version"]) == 0          # can't be paid for
+    async with api.factory() as db:
+        note = (await db.execute(select(Notification.title, Notification.body).where(
+            Notification.user_id == api.users[0].id, Notification.event == "eval_failed")
+            .order_by(Notification.created_at.desc()).limit(1))).one()
+    assert "didn't run after the change" in note.title and "credits" in note.body
+
+
+async def test_api_keys_need_the_eval_scopes(api, monkeypatch):
+    from app.api import deps
+    _quiet_evals(monkeypatch)
+    agent = await api.agent("Helper", model_preference="gemini-3.5-flash-lite")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "x"}]}
+    suite = (await api.client.post(base, json={"name": "s", "cases": [case]})).json()["data"]
+    app = api.client._transport.app  # type: ignore[attr-defined]
+
+    def key_with(*scopes):
+        async def by_key(request: Request):
+            request.state.api_key_scopes = list(scopes)
+            return api.current["user"]
+        return by_key
+    try:
+        app.dependency_overrides[deps.get_current_user_or_api_key] = key_with("agents:read")
+        assert (await api.client.get(base)).status_code == 403
+        app.dependency_overrides[deps.get_current_user_or_api_key] = key_with("evals:read")
+        assert (await api.client.get(base)).status_code == 200
+        assert (await api.client.post(f"{base}/{suite['id']}/run", json={})).status_code == 403
+        app.dependency_overrides[deps.get_current_user_or_api_key] = key_with("evals:read", "evals:run")
+        assert (await api.client.post(f"{base}/{suite['id']}/run", json={})).status_code == 201
+    finally:
+        app.dependency_overrides[deps.get_current_user_or_api_key] = lambda: api.current["user"]
+
+
+async def test_an_evals_runs_stay_out_of_the_runs_list(api):
+    from app.models.run import Run
+    agent = await api.agent("Helper")
+    async with api.factory() as db:
+        db.add_all([Run(agent_id=agent["id"], user_id=api.users[0].id, task="mine", status="success"),
+                    Run(agent_id=agent["id"], user_id=api.users[0].id, task="an eval's", status="success", origin="eval")])
+        await db.commit()
+    listed = (await api.client.get(f"/api/v1/runs?agent_id={agent['id']}")).json()["data"]
+    assert [r["task"] for r in listed] == ["mine"]
+    listed = (await api.client.get(f"/api/v1/runs?agent_id={agent['id']}&include_evals=true")).json()["data"]
+    assert sorted(r["task"] for r in listed) == ["an eval's", "mine"]

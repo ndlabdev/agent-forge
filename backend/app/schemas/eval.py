@@ -107,6 +107,8 @@ def _cap_research_cases(cases: list[EvalCaseDef] | None) -> list[EvalCaseDef] | 
 class EvalSuiteCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
+    # Run by itself after every change to the agent.
+    auto_run: bool = False
     cases: list[EvalCaseDef] = Field(min_length=1, max_length=MAX_EVAL_CASES)
 
     @model_validator(mode="after")
@@ -119,6 +121,7 @@ class EvalSuiteCreate(BaseModel):
 class EvalSuiteUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
+    auto_run: bool | None = None
     cases: list[EvalCaseDef] | None = Field(default=None, min_length=1, max_length=MAX_EVAL_CASES)
 
     @model_validator(mode="after")
@@ -135,6 +138,7 @@ class EvalSuiteOut(BaseModel):
     description: str | None
     cases: list[dict[str, Any]]
     revision: int = 1
+    auto_run: bool = False
     created_at: datetime
     updated_at: datetime
 

@@ -24,6 +24,8 @@ export interface EvalSuiteOut {
   cases: EvalCaseDef[]
   /** Goes up when the cases change. */
   revision?: number
+  /** Runs by itself shortly after every change to the agent. */
+  auto_run?: boolean
   created_at: string
   updated_at: string
 }
@@ -31,10 +33,11 @@ export interface EvalSuiteOut {
 export interface EvalSuiteCreate {
   name: string
   description?: string | null
+  auto_run?: boolean
   cases: EvalCaseDef[]
 }
 
-/** partial: ended before every case ran (out of time, or interrupted) — totals cover the cases that ran. */
+/** partial: ended before every case ran (stopped, or interrupted) — totals cover the cases that ran. */
 export type EvalStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled' | 'partial'
 
 export interface EvalRunOut {

@@ -90,3 +90,7 @@ async def keep_current(db: AsyncSession, agent: Agent) -> None:
     agent.version += 1
     await db.execute(delete(AgentVersion).where(
         AgentVersion.agent_id == agent.id, AgentVersion.version < agent.version - KEEP_VERSIONS))
+    # Suites that run after every change: in a minute (the save commits first;
+    # a newer save in between makes this one a no-op).
+    from app.workers import eval_runner
+    await eval_runner.schedule_auto_run(db, agent)

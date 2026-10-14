@@ -29,7 +29,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
@@ -95,6 +95,57 @@ def add_cases(db: AsyncSession, eval_run: EvalRun, cases: list[dict], repeats: i
                        status=PENDING, case_def=case, passed=False)
         for attempt in range(repeats) for i, case in enumerate(cases)
     ])
+
+
+# ── Comparing with the baseline ──────────────────────────────
+
+
+def case_key(row: EvalCaseResult) -> str:
+    """Which case a result is of: its id, or (results from before case ids) its position."""
+    return (row.case_def or {}).get("id") or f"#{row.case_index}"
+
+
+def _verdicts(rows: list[EvalCaseResult]) -> dict[str, str]:
+    """Each case over all its runs: pass (every run passed), fail (none), flaky."""
+    runs: dict[str, list[bool]] = {}
+    for r in rows:
+        if r.status in SCORED:
+            runs.setdefault(case_key(r), []).append(bool(r.passed))
+    return {k: "pass" if all(v) else "fail" if not any(v) else "flaky" for k, v in runs.items()}
+
+
+async def compare(db: AsyncSession, eval_run: EvalRun, results: list[EvalCaseResult]
+                  ) -> tuple[dict[int, str], dict | None, dict[int, str]]:
+    """(regressions by case_index, the baseline's id / version / revision / date,
+    the baseline's answer by case_index) — cases matched by id, never by position."""
+    regressions: dict[int, str] = {}
+    outputs: dict[int, str] = {}
+    if not eval_run.baseline_run_id:
+        return regressions, None, outputs
+    base = await db.get(EvalRun, eval_run.baseline_run_id)
+    if base is None:
+        return regressions, None, outputs
+    meta = {"id": base.id, "agent_version": base.agent_version, "suite_revision": base.suite_revision,
+            "created_at": base.created_at}
+    base_rows = (await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == base.id))).scalars().all()
+    was, now = _verdicts(list(base_rows)), _verdicts(results)
+    first_output: dict[str, str] = {}
+    for b in sorted(base_rows, key=lambda r: r.attempt or 0):
+        if b.status in SCORED:
+            first_output.setdefault(case_key(b), (b.output or "")[:4000])
+    for r in results:
+        key = case_key(r)
+        if key not in was or key not in now or r.case_index in regressions:
+            continue
+        if key in first_output:
+            outputs[r.case_index] = first_output[key]
+        before, after = was[key], now[key]
+        regressions[r.case_index] = (
+            "flaky" if after == "flaky"
+            else "regressed" if before == "pass" and after == "fail"
+            else "fixed" if before != "pass" and after == "pass"
+            else "same")
+    return regressions, meta, outputs
 
 
 # ── Handing out cases ────────────────────────────────────────
@@ -223,13 +274,24 @@ async def _bill_judge(db: AsyncSession, eval_run: EvalRun) -> int:
     return credits
 
 
+KEEP_EVALS_PER_SUITE = 50
+
+
 async def _end(db: AsyncSession, eval_run: EvalRun) -> tuple[str, str, str]:
     judged = await _bill_judge(db, eval_run)
     await tasks._finalize_eval_run(db, eval_run, eval_run.total_cases, interrupted=eval_run.error_message)
     if judged:
         eval_run.total_credits_used = (eval_run.total_credits_used or 0) + judged
+    results = list((await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id))).scalars())
+    regressions, _, _ = await compare(db, eval_run, results)
     suite_name = (await db.execute(select(EvalSuite.name).where(EvalSuite.id == eval_run.suite_id))).scalar_one_or_none()
-    tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id)
+    tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id,
+                             regressed=sum(1 for v in regressions.values() if v == "regressed"))
+    # The newest evals of a suite are kept; older ones go with their case
+    # results (their runs stay, as any run does).
+    old = select(EvalRun.id).where(EvalRun.suite_id == eval_run.suite_id, EvalRun.status.in_(EvalStatus.TERMINAL)) \
+        .order_by(EvalRun.created_at.desc()).offset(KEEP_EVALS_PER_SUITE)
+    await db.execute(delete(EvalRun).where(EvalRun.id.in_(old.scalar_subquery()), EvalRun.id != eval_run.id))
     try:
         from app.core.metrics import evals_ended_total
         evals_ended_total.labels(status=eval_run.status).inc()
@@ -406,3 +468,63 @@ async def sweep() -> int:
             pass
         logger.warning("eval_sweep_repaired cases=%d", repaired)
     return repaired
+
+
+# ── Running by itself after a change to the agent ─────────────
+
+# Wait this long after a save: several saves in a row make one eval (of the last).
+AUTO_RUN_DELAY_SECONDS = 60
+
+
+async def schedule_auto_run(db: AsyncSession, agent: Any) -> None:
+    """The agent just got a new version: if a suite of it runs by itself,
+    have it run (best effort — never fails the save)."""
+    try:
+        wanted = (await db.execute(select(exists().where(
+            EvalSuite.agent_id == agent.id, EvalSuite.auto_run.is_(True))))).scalar()
+        if not wanted:
+            return
+        await asyncio.to_thread(tasks.auto_eval_task.apply_async, args=[agent.id, agent.version],
+                                countdown=AUTO_RUN_DELAY_SECONDS)
+    except Exception:
+        logger.warning("eval_auto_run_schedule_failed agent=%s", getattr(agent, "id", "?"), exc_info=True)
+
+
+async def auto_run(agent_id: str, version: int) -> int:
+    """Start the auto-run suites of an agent, if *version* is still its latest
+    (a newer save scheduled its own). Returns how many evals started."""
+    from fastapi import HTTPException
+
+    from app.api.v1.eval_harness import start_eval
+    from app.models.notification import Notification
+    started = 0
+    async with _session() as db:
+        agent = await db.get(Agent, agent_id)
+        if agent is None or not agent.is_active or agent.version != version:
+            return 0
+        suite_ids = (await db.execute(select(EvalSuite.id).where(
+            EvalSuite.agent_id == agent_id, EvalSuite.auto_run.is_(True)).order_by(EvalSuite.created_at))).scalars().all()
+        for suite_id in suite_ids:
+            suite = await db.get(EvalSuite, suite_id)
+            if suite is None:
+                continue
+            user = await db.get(User, suite.user_id)
+            if user is None or not user.is_active or user.tier == "free":
+                continue
+            # (A refusal rolls back, which expires what was read: keep what the notice needs.)
+            user_id, suite_name = user.id, suite.name
+            try:
+                await start_eval(db, suite, user)
+                started += 1
+            except HTTPException as exc:
+                await db.rollback()
+                detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
+                if detail.get("code") == "EVAL_ALREADY_RUNNING":
+                    continue
+                db.add(Notification(user_id=user_id, agent_id=agent_id, event="eval_failed",
+                                    title=f"Eval '{suite_name[:80]}' didn't run after the change"[:200],
+                                    body=str(detail.get("message") or "It was refused.")[:500]))
+                await db.commit()
+    if started:
+        logger.info("eval_auto_run agent=%s version=%d started=%d", agent_id, version, started)
+    return started

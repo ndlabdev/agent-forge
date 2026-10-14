@@ -50,6 +50,8 @@ docs/
 | [batch-runs.md](features/batch-runs.md) | One agent over many tasks: the dispatcher, states, a batch from a table, export, security |
 | [batch-runs-test-cases.md](features/batch-runs-test-cases.md) | Test cases and results for batch runs and the agent tool picker (2026-10-12, main account) |
 | [multi-step-agents.md](features/multi-step-agents.md) | Agents with steps: agent / parallel / approval steps, "only run this step when…", references by step id, crash recovery, how their runs are stored |
+| [evals.md](features/evals.md) | Eval Harness: suites and cases, how an eval runs (queue, dry-run tools), judging, results by agent version, automatic runs |
+| [evals-test-cases.md](features/evals-test-cases.md) | Test cases and results for the Eval Harness rebuild (2026-10-14) |
 | [memory.md](features/memory.md) | Agent memory: the owner's notes, what the agent remembers about each signed-in person, who a run talks to, expiry, API |
 | [memory-test-cases.md](features/memory-test-cases.md) | Test cases and results for memory (2026-10-13/14, main account) |
 | [multi-step-steps-flow.md](features/multi-step-steps-flow.md) | How an agent with steps works now, end to end: building it, what each step does in a run, approval, cost, three worked examples, failures |

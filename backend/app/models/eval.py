@@ -46,6 +46,8 @@ class EvalSuite(Base):
     cases: Mapped[list] = mapped_column(JSONB, default=list)
     # Goes up when the cases change; an eval records the revision it ran.
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    # Run by itself shortly after every change to the agent (workers/eval_runner.auto_run).
+    auto_run: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 

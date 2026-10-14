@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_owned_agent, require_scope
 from app.core import run_cost
 from app.core.rate_limit import check_rate_limit
 from app.core.database import get_db
@@ -99,7 +99,7 @@ async def _get_owned_suite(suite_id: str, user_id: str, db: AsyncSession) -> Eva
 async def create_suite(
     agent_id: str,
     body: EvalSuiteCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
@@ -112,6 +112,7 @@ async def create_suite(
         name=body.name,
         description=body.description,
         cases=[c.model_dump() for c in body.cases],
+        auto_run=body.auto_run,
     )
     db.add(suite)
     await db.commit()
@@ -132,7 +133,7 @@ _FROM_RUN_CRITERIA = (
 async def case_from_run(
     agent_id: str,
     body: CaseFromRun,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
@@ -178,7 +179,7 @@ async def case_from_run(
 @router.get("/{agent_id}/eval-suites", summary="List eval suites for an agent")
 async def list_suites(
     agent_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:read")),
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=100),
 ) -> dict:
@@ -198,7 +199,7 @@ async def list_suites(
 async def estimate_eval(
     agent_id: str,
     suite_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Approximate credits a full eval run would use = cases × per-case agent cost.
@@ -296,7 +297,7 @@ async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User
 async def get_suite(
     agent_id: str,
     suite_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     suite = await _get_owned_suite(suite_id, current_user.id, db)
@@ -308,7 +309,7 @@ async def update_suite(
     agent_id: str,
     suite_id: str,
     body: EvalSuiteUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     suite = await _get_owned_suite(suite_id, current_user.id, db)
@@ -317,6 +318,8 @@ async def update_suite(
         suite.name = updates["name"]
     if "description" in updates:
         suite.description = updates["description"]
+    if updates.get("auto_run") is not None:
+        suite.auto_run = updates["auto_run"]
     if "cases" in updates and updates["cases"] is not None:
         agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
         if agent:
@@ -335,7 +338,7 @@ async def update_suite(
 async def delete_suite(
     agent_id: str,
     suite_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     suite = await _get_owned_suite(suite_id, current_user.id, db)
@@ -344,11 +347,6 @@ async def delete_suite(
 
 
 # ── Eval runs ────────────────────────────────────────────────
-
-
-def _case_key(row: EvalCaseResult) -> str:
-    """Which case a result is of: its id, or (results from before case ids) its position."""
-    return (row.case_def or {}).get("id") or f"#{row.case_index}"
 
 
 async def _get_owned_eval_run(run_id: str, user_id: str, db: AsyncSession) -> EvalRun:
@@ -370,120 +368,96 @@ async def start_eval_run(
     agent_id: str,
     suite_id: str,
     body: EvalRunCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
     suite = await _get_owned_suite(suite_id, current_user.id, db)
-    if not suite.cases:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "NO_CASES", "message": "Suite has no cases"},
-        )
+    eval_run = await start_eval(db, suite, current_user, repeats=body.repeats, concurrency=body.concurrency,
+                                baseline_run_id=body.baseline_run_id)
+    return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
 
-    agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
+
+async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats: int = 1, concurrency: int = 3,
+                     baseline_run_id: str | None = None) -> EvalRun:
+    """Start an eval of *suite* for *user* — every check first, then the case
+    queue, then the first hand-out. Used by the API and by evals that start
+    themselves after the agent is saved; refusals are HTTPExceptions."""
+    if not suite.cases:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "NO_CASES", "message": "Suite has no cases"})
+    agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
     if not agent:
         raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "AGENT_NOT_FOUND", "message": "Agent not found"})
     _require_unattended(agent)
 
     # How often, how many at once, and whether it can be paid for — checked
-    # before anything is created. Every case is a paid run, and a run of the
-    # whole suite holds a worker while it lasts.
-    await check_rate_limit(f"rl:eval_start:{current_user.id}", limit=EVAL_STARTS_PER_HOUR, window_seconds=3600)
-    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"eval_user:{current_user.id}"})
+    # before anything is created. Every case is a paid run.
+    await check_rate_limit(f"rl:eval_start:{user.id}", limit=EVAL_STARTS_PER_HOUR, window_seconds=3600)
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"eval_user:{user.id}"})
     running = (await db.execute(select(func.count()).select_from(EvalRun).where(
-        EvalRun.user_id == current_user.id, EvalRun.status.in_(EvalStatus.ACTIVE)))).scalar() or 0
-    at_once = EVALS_AT_ONCE.get(current_user.tier, 1)
+        EvalRun.user_id == user.id, EvalRun.status.in_(EvalStatus.ACTIVE)))).scalar() or 0
+    at_once = EVALS_AT_ONCE.get(user.tier, 1)
     if running >= at_once:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
             "code": "EVAL_CONCURRENT_LIMIT",
             "message": f"Up to {at_once} evals can run at once on your plan. Wait for one to finish, or cancel it."})
-    cost, org = await _estimate(db, suite, agent, current_user)
-    needed = cost["estimated_credits"] * body.repeats
-    balance = org.credits if org else current_user.credits
+    cost, org = await _estimate(db, suite, agent, user)
+    needed = cost["estimated_credits"] * repeats
+    balance = org.credits if org else user.credits
     if needed > (balance or 0):
         raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, {
             "code": "INSUFFICIENT_CREDITS",
             "message": f"This eval needs about {needed} credits; {balance or 0} are left."})
 
-    # One active eval run per suite at a time. Serialize concurrent starts on
-    # the same suite with a txn-scoped advisory lock so the check+insert below
-    # is atomic (two parallel POSTs can't both pass the count and double-create).
-    await db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtext(:k))"),
-        {"k": f"eval_run:{suite_id}"},
-    )
-    active = (
-        await db.execute(
-            select(func.count()).select_from(EvalRun).where(
-                EvalRun.suite_id == suite_id, EvalRun.status.in_(EvalStatus.ACTIVE)
-            )
-        )
-    ).scalar() or 0
+    # One active eval per suite: starts on the same suite are serialized.
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"eval_run:{suite.id}"})
+    active = (await db.execute(select(func.count()).select_from(EvalRun).where(
+        EvalRun.suite_id == suite.id, EvalRun.status.in_(EvalStatus.ACTIVE)))).scalar() or 0
     if active > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "EVAL_ALREADY_RUNNING", "message": "This suite already has a running eval"},
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            {"code": "EVAL_ALREADY_RUNNING", "message": "This suite already has a running eval"})
 
-    baseline_id = body.baseline_run_id
-    if not baseline_id:
-        # Compare with the latest finished eval of this suite on another version
-        # of the agent (what changed is the agent) — or, failing that, the latest.
+    baseline_id = baseline_run_id
+    if baseline_id:
+        ok = (await db.execute(select(EvalRun.id).where(
+            EvalRun.id == baseline_id, EvalRun.suite_id == suite.id, EvalRun.user_id == user.id))).scalar_one_or_none()
+        if not ok:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                {"code": "INVALID_BASELINE", "message": "Baseline run not found for this suite"})
+    else:
+        # The latest finished eval of this suite on another version of the agent
+        # (what changed is the agent) — or, failing that, the latest.
         finished = (EvalStatus.COMPLETED, EvalStatus.PARTIAL)
-        base = select(EvalRun.id).where(EvalRun.suite_id == suite_id, EvalRun.status.in_(finished)) \
+        base = select(EvalRun.id).where(EvalRun.suite_id == suite.id, EvalRun.status.in_(finished)) \
             .order_by(EvalRun.created_at.desc()).limit(1)
         baseline_id = (await db.execute(
             base.where(EvalRun.agent_version.is_distinct_from(agent.version)))).scalar_one_or_none() \
             or (await db.execute(base)).scalar_one_or_none()
-    # Validate baseline belongs to the same suite (if provided).
-    if body.baseline_run_id:
-        ok = (
-            await db.execute(
-                select(EvalRun.id).where(
-                    EvalRun.id == body.baseline_run_id,
-                    EvalRun.suite_id == suite_id,
-                    EvalRun.user_id == current_user.id,
-                )
-            )
-        ).scalar_one_or_none()
-        if not ok:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "INVALID_BASELINE", "message": "Baseline run not found for this suite"},
-            )
 
     from app.workers import eval_runner
     eval_run = EvalRun(
-        suite_id=suite_id,
-        agent_id=suite.agent_id,
-        user_id=current_user.id,
-        baseline_run_id=baseline_id,
-        status=EvalStatus.RUNNING,
-        total_cases=len(suite.cases) * body.repeats,
-        repeats=body.repeats,
-        agent_version=agent.version,
-        suite_revision=suite.revision,
-        concurrency=min(body.concurrency, eval_runner.max_concurrency(current_user.tier)),
+        suite_id=suite.id, agent_id=suite.agent_id, user_id=user.id, baseline_run_id=baseline_id,
+        status=EvalStatus.RUNNING, total_cases=len(suite.cases) * repeats, repeats=repeats,
+        agent_version=agent.version, suite_revision=suite.revision,
+        concurrency=min(concurrency, eval_runner.max_concurrency(user.tier)),
     )
     db.add(eval_run)
     await db.flush()
     # The cases, as they are now, are the eval's queue (workers/eval_runner.py).
-    eval_runner.add_cases(db, eval_run, list(suite.cases), repeats=body.repeats)
+    eval_runner.add_cases(db, eval_run, list(suite.cases), repeats=repeats)
     await db.commit()
     await db.refresh(eval_run)
 
     from app.workers.tasks import run_eval_task
     await asyncio.to_thread(run_eval_task.delay, eval_run.id)
-
-    return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
+    return eval_run
 
 
 @router.get("/{agent_id}/eval-suites/{suite_id}/eval-runs", summary="List eval runs for a suite")
 async def list_eval_runs(
     agent_id: str,
     suite_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:read")),
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=100),
 ) -> dict:
@@ -503,7 +477,7 @@ async def list_eval_runs(
 async def get_eval_run(
     agent_id: str,
     run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     eval_run = await _get_owned_eval_run(run_id, current_user.id, db)
@@ -516,45 +490,8 @@ async def get_eval_run(
         )
     ).scalars().all()
 
-    # Regression vs baseline, case by case — matched by the case's id (its
-    # position may have changed), each case judged over all its runs:
-    # passed (every run passed), failed (none), flaky (they disagree).
-    scored = ("success", "error", "timeout")  # a case that never ran says nothing
-
-    def verdicts(rows) -> dict[str, str]:
-        runs: dict[str, list[bool]] = {}
-        for r in rows:
-            if r.status in scored:
-                runs.setdefault(_case_key(r), []).append(bool(r.passed))
-        return {k: "pass" if all(v) else "fail" if not any(v) else "flaky" for k, v in runs.items()}
-
-    regressions: dict[int, str] = {}
-    baseline_outputs: dict[int, str] = {}
-    baseline = None
-    if eval_run.baseline_run_id:
-        base = await db.get(EvalRun, eval_run.baseline_run_id)
-        if base is not None:
-            baseline = {"id": base.id, "agent_version": base.agent_version, "suite_revision": base.suite_revision,
-                        "created_at": base.created_at}
-            base_rows = (await db.execute(
-                select(EvalCaseResult).where(EvalCaseResult.eval_run_id == base.id))).scalars().all()
-            was, now = verdicts(base_rows), verdicts(results)
-            first_output: dict[str, str] = {}
-            for b in sorted(base_rows, key=lambda r: r.attempt or 0):
-                if b.status in scored:
-                    first_output.setdefault(_case_key(b), (b.output or "")[:4000])
-            for r in results:
-                key = _case_key(r)
-                if key not in was or key not in now or r.case_index in regressions:
-                    continue
-                before, after = was[key], now[key]
-                if key in first_output:
-                    baseline_outputs[r.case_index] = first_output[key]
-                regressions[r.case_index] = (
-                    "flaky" if after == "flaky"
-                    else "regressed" if before == "pass" and after == "fail"
-                    else "fixed" if before != "pass" and after == "pass"
-                    else "same")
+    from app.workers import eval_runner
+    regressions, baseline, baseline_outputs = await eval_runner.compare(db, eval_run, results)
 
     data = EvalRunDetailOut.model_validate(eval_run).model_dump()
     data["case_results"] = [{**EvalCaseResultOut.model_validate(r).model_dump(), "case_id": (r.case_def or {}).get("id")}
@@ -569,7 +506,7 @@ async def get_eval_run(
 async def cancel_eval_run(
     agent_id: str,
     run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     eval_run = await _get_owned_eval_run(run_id, current_user.id, db)

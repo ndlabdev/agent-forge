@@ -11,6 +11,8 @@ export type PlatformKeyScope
     | 'chat:read'
     | 'chat:update'
     | 'chat:delete'
+    | 'evals:read'
+    | 'evals:run'
 
 export type PlatformKeyWebhookEvent
   = 'run.completed'

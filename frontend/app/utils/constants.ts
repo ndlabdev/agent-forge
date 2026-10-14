@@ -535,7 +535,9 @@ export const VALID_SCOPES = [
   'chat:create',
   'chat:read',
   'chat:update',
-  'chat:delete'
+  'chat:delete',
+  'evals:read',
+  'evals:run'
 ] as const
 
 export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
@@ -550,7 +552,9 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
   'chat:create': 'Create Chat Sessions',
   'chat:read': 'Read Chat Sessions',
   'chat:update': 'Update Chat Sessions',
-  'chat:delete': 'Delete Chat Sessions'
+  'chat:delete': 'Delete Chat Sessions',
+  'evals:read': 'Read Eval Suites and Results',
+  'evals:run': 'Run and Edit Eval Suites'
 }
 
 export const VALID_WEBHOOK_EVENTS = [

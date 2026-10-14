@@ -3434,6 +3434,13 @@ def score_eval_case_task(run_id: str) -> None:
     run_async(eval_runner.score(run_id))
 
 
+@celery_app.task(name="auto_eval", soft_time_limit=60, time_limit=90)
+def auto_eval_task(agent_id: str, version: int) -> None:
+    """Start the suites that run after every change to the agent."""
+    from app.workers import eval_runner
+    run_async(eval_runner.auto_run(agent_id, version))
+
+
 @celery_app.task(name="sweep_eval_runs", soft_time_limit=110, time_limit=130)
 def sweep_eval_runs_task() -> None:
     """Score cases whose run ended unnoticed, and advance evals nobody is advancing."""
@@ -3506,15 +3513,21 @@ async def _finalize_eval_run(db: AsyncSession, eval_run: Any, total_cases: int, 
     await db.commit()
 
 
-def _notify_eval_ended(db: AsyncSession, eval_run: Any, suite_name: str, agent_id: str) -> None:
+def _notify_eval_ended(db: AsyncSession, eval_run: Any, suite_name: str, agent_id: str, regressed: int = 0) -> None:
     from app.models.eval import EvalStatus
-    ok = eval_run.status == EvalStatus.COMPLETED
+    ok = eval_run.status == EvalStatus.COMPLETED and not regressed
     title = {EvalStatus.COMPLETED: "Eval run finished", EvalStatus.PARTIAL: "Eval run finished — not every case ran",
              EvalStatus.CANCELLED: "Eval run cancelled"}.get(eval_run.status, "Eval run failed")
+    if regressed:
+        title = f"Eval found {regressed} regression{'s' if regressed > 1 else ''}"
+    body = "Eval '%s': %d passed / %d failed" % (html_escape(suite_name[:100]), eval_run.passed, eval_run.failed)
+    if getattr(eval_run, "flaky", 0):
+        body += " / %d flaky" % eval_run.flaky
+    if regressed:
+        body += " — %d passed before and fail now" % regressed
     db.add(Notification(
         user_id=eval_run.user_id, agent_id=agent_id,
-        event="eval_complete" if ok else "eval_failed", title=title,
-        body="Eval '%s': %d passed / %d failed." % (html_escape(suite_name[:100]), eval_run.passed, eval_run.failed),
+        event="eval_complete" if ok else "eval_failed", title=title, body=body + ".",
     ))
 
 

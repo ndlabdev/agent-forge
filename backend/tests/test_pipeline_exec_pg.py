@@ -1512,3 +1512,46 @@ async def test_each_case_runs_three_times_and_disagreement_is_flaky(p, monkeypat
     assert len({r.run_id for r in results}) == 6                     # every attempt its own run
     assert (done.status, done.completed_cases, done.passed, done.flaky, done.failed) == ("completed", 6, 1, 1, 0)
 
+
+
+async def test_the_end_of_an_eval_says_what_newly_fails_and_old_evals_are_dropped(p, monkeypatch):
+    from app.models.eval import EvalRun
+    from app.models.notification import Notification
+    from app.workers import eval_runner
+    monkeypatch.setattr(eval_runner, "KEEP_EVALS_PER_SUITE", 2)
+    d = EvalDriver(p, monkeypatch)
+    answers = {"round": 0}
+    await p.agent("a", lambda task, n: ok("yes" if answers["round"] == 0 or task == "steady" else "no"))
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    cases = [{"id": "steady01", "input": "steady", "assertions": [{"type": "contains", "value": "yes"}]},
+             {"id": "breaks01", "input": "breaks", "assertions": [{"type": "contains", "value": "yes"}]}]
+    first = await d.start(agent_id, cases)
+    await d.drive(first)
+    async with p.factory() as db:
+        suite_id = (await db.get(EvalRun, first)).suite_id
+    answers["round"] = 1
+
+    async def again() -> str:
+        from app.models.eval import EvalSuite
+        async with p.factory() as db:
+            suite = await db.get(EvalSuite, suite_id)
+            run = EvalRun(suite_id=suite_id, agent_id=agent_id, user_id=p.user.id, status="running",
+                          total_cases=2, baseline_run_id=first if not again.done else None)
+            db.add(run)
+            await db.flush()
+            eval_runner.add_cases(db, run, suite.cases)
+            await db.commit()
+        again.done = True
+        await d.drive(run.id)
+        return run.id
+    again.done = False
+    second = await again()
+    async with p.factory() as db:
+        title, body = (await db.execute(select(Notification.title, Notification.body).where(
+            Notification.user_id == p.user.id, Notification.event.in_(("eval_complete", "eval_failed")))
+            .order_by(Notification.created_at.desc()).limit(1))).one()
+    assert title == "Eval found 1 regression" and "1 passed before and fail now" in body
+    third = await again()
+    async with p.factory() as db:
+        kept = set((await db.execute(select(EvalRun.id).where(EvalRun.suite_id == suite_id))).scalars())
+    assert kept == {second, third}                                  # the oldest went

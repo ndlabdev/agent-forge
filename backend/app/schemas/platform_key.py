@@ -12,6 +12,8 @@ VALID_SCOPES = {
     "kb:read", "kb:write",
     "schedules:read", "schedules:write",
     "chat:create", "chat:read", "chat:update", "chat:delete",
+    # Eval suites and their runs — e.g. a CI job that runs a suite after a deploy.
+    "evals:read", "evals:run",
 }
 
 

@@ -59,6 +59,13 @@ const scopeGroups: { label: string, scopes: { key: PlatformKeyScope, label: stri
       { key: 'chat:update', label: 'Update Chat Sessions' },
       { key: 'chat:delete', label: 'Delete Chat Sessions' }
     ]
+  },
+  {
+    label: 'Evals',
+    scopes: [
+      { key: 'evals:read', label: 'Read Eval Suites and Results' },
+      { key: 'evals:run', label: 'Run and Edit Eval Suites' }
+    ]
   }
 ]
 </script>

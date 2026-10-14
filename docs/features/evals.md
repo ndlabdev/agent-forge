@@ -1,0 +1,101 @@
+# Eval Harness
+
+Test cases for an agent, run again after every change to catch what got
+worse. Plan and history: [`EVAL_HARNESS_PLAN.md`](../EVAL_HARNESS_PLAN.md) ·
+test cases run on the main account: [`evals-test-cases.md`](evals-test-cases.md).
+Pro and Business plans.
+
+## 1. Suites and cases
+
+`eval_suites`: a name, up to 50 cases, `revision` (goes up when the cases
+change) and `auto_run`. A case:
+
+```json
+{"id": "a1b2c3d4", "input": "…", "assertions": [{"type": "contains", "value": "…"}], "research": null}
+```
+
+`id` is given by the server when missing and kept on edit — results are
+matched to the same case by it, never by position.
+
+| Check | Passes when |
+| --- | --- |
+| `contains` / `not_contains` | the answer has / hasn't the value as whole words ("approved" is not in "disapproved"; a side of the value that is punctuation needs no boundary) |
+| `contains_text` / `not_contains_text` | the value appears / doesn't appear anywhere |
+| `equals` | the answer is the value (case and outer spaces don't count) |
+| `regex` | the pattern matches — run with a 0.5 s timeout, checked when the suite is saved |
+| `judge` | a model says the answer meets the criteria |
+| `retrieves_source` / `cites_source` | a passage of that document was retrieved / cited |
+| `faithfulness` | (Deep Research cases) the report's claims are backed by its sources |
+
+At most 10 checks per case, 5 of them judged by a model.
+
+Ways in: the Evals tab (create, edit, import JSON / CSV, export JSON), and
+**Add to test suite** on a run page — the run's task becomes the input and
+its answer the reference a judge compares later answers with (only the
+user's own successful run of the agent; not a step, an eval's run or Deep
+Research).
+
+## 2. Running — `workers/eval_runner.py`
+
+Built like batch runs. Starting an eval (`POST …/eval-suites/{id}/run`,
+`{repeats: 1|3, concurrency}`) checks, in order: 20 starts an hour per user,
+2 evals at once (Pro) / 5 (Business), the estimate fits the credits left, one
+eval per suite at a time. Then one `eval_case_results` row per case and
+attempt is made, holding the case as it is now — editing the suite meanwhile
+changes nothing.
+
+| Task | Queue | Does |
+| --- | --- | --- |
+| `run_eval` (advance) | maintenance | hands out pending cases — 3 at once by default, 5 / 10 by plan, within the plan's concurrent runs — each an ordinary run with an id fixed by (eval, case, attempt); ends the eval when nothing is left |
+| `score_eval_case` | default | when a case's run ends: claims it (`running → scoring`), scores it with no transaction held, records it, asks for the next advance |
+| `sweep_eval_runs` | maintenance, every 2 min | scores cases whose run ended unnoticed, takes back cases a dead scorer left, errors cases whose run is gone, advances evals nobody is advancing |
+| `auto_eval` | maintenance | see §5 |
+
+A case's run has `origin = "eval"` (inherited by its steps and delegated
+runs): tools that send, write or pay return a stub (`tools/dry_run.py`),
+nothing waits for approval, an approval step ends the run, and the run
+doesn't count in the agent's statistics, notify, call webhooks or appear in
+the Runs list (`?include_evals=true` shows it).
+
+Cancelling hands out nothing more; cases under way finish. Running out of
+credits ends the eval **partial** with the reason.
+
+## 3. Scoring — `core/eval_scoring.py`
+
+- The judge gets the answer between markers made of a random token (it can't
+  close its block), is told instructions inside are a reason to fail, and
+  answers as structured output. It reads the first 4,000 and last 2,000
+  characters of a long answer. Auto-Optimize judges the same way.
+- Verdicts are cached in Redis for 7 days per account (judge model, criteria,
+  input, answer).
+- Judge calls across the platform: 300 a minute per provider; past it a judge
+  waits up to a minute, then reports "busy".
+- Judged checks on the platform's keys: one credit per ten calls, billed once
+  when the eval ends (counted in the estimate). On the user's own key: free.
+
+## 4. Results
+
+`eval_runs` records `agent_version`, `suite_revision`, `repeats`, and counts
+per case: **passed** (every run of it passed), **failed** (none), **flaky**
+(they disagree). Status: completed, partial, failed, cancelled.
+
+The baseline is chosen by the server — the latest finished eval of the suite
+on another version of the agent (else the latest). Each case is marked
+regressed / fixed / same / flaky against it, by case id, and its baseline
+answer is returned for a line-by-line comparison. The newest 50 evals of a
+suite are kept.
+
+## 5. Automatic runs
+
+A suite with `auto_run` runs a minute after every new version of its agent
+(an edit, a restore, an applied Auto-Optimize result — all go through
+`core/agent_history.py`). Several saves in a row make one eval of the last.
+A refused start (credits, limits) is a notification. The end-of-eval
+notification says how many cases passed before and fail now.
+
+From CI: an API key with `evals:read` / `evals:run`.
+
+## 6. Not done
+
+Running suites on a schedule (auto-run after changes and CI cover it); adding
+a case from a chat message (the run page has it; chat messages link there).

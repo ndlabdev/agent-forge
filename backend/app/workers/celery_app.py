@@ -175,7 +175,7 @@ _QUEUES = {
         # Batches: short nudges, never queued behind the long runs they hand out.
         "advance_batch", "sweep_batches",
         # Evals (workers/eval_runner.py): the same kind of short nudges.
-        "run_eval",
+        "run_eval", "auto_eval",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],
