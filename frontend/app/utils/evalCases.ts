@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import type { Assertion, AssertionType, EvalCaseDef, EvalSuiteOut } from '~/types/eval'
+import type { AgentDraft, Assertion, AssertionType, EvalCaseDef, EvalSuiteOut } from '~/types/eval'
 
 /**
  * Eval cases in and out of files. The server checks every case again (types,
@@ -79,4 +79,13 @@ export function downloadSuite(suite: EvalSuiteOut): void {
   link.download = `${suite.name.replace(/[^\w.-]+/g, '_').slice(0, 60) || 'eval-suite'}.json`
   link.click()
   URL.revokeObjectURL(url)
+}
+
+/** The settings an eval can test before they are saved, as they are named on screen. */
+export const DRAFT_FIELD_LABELS: Record<keyof AgentDraft, string> = {
+  system_prompt: 'system prompt',
+  model_preference: 'model',
+  tools: 'tools',
+  max_steps: 'max steps',
+  max_budget: 'max budget'
 }

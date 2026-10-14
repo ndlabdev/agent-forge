@@ -40,6 +40,15 @@ export interface EvalSuiteCreate {
 /** partial: ended before every case ran (stopped, or interrupted) — totals cover the cases that ran. */
 export type EvalStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled' | 'partial'
 
+/** Settings of the agent form that can be tested before they are saved. */
+export interface AgentDraft {
+  system_prompt?: string
+  model_preference?: string
+  tools?: string[]
+  max_steps?: number
+  max_budget?: number
+}
+
 export interface EvalRunOut {
   id: string
   suite_id: string
@@ -61,6 +70,8 @@ export interface EvalRunOut {
   /** Each case run this many times; cases whose runs disagree are flaky. */
   repeats?: number
   flaky?: number
+  /** Unsaved settings were tested instead of the saved agent: which ones. */
+  draft_fields?: (keyof AgentDraft)[]
   error_message: string | null
   started_at: string | null
   completed_at: string | null
@@ -97,4 +108,6 @@ export interface EvalRunDetailOut extends EvalRunOut {
   baseline?: { id: string, agent_version: number | null, suite_revision: number | null, created_at: string } | null
   /** The baseline's answer, by this eval's case_index. */
   baseline_outputs?: Record<number, string>
+  /** The unsaved settings that were tested (only those that differed from the agent). */
+  draft?: AgentDraft | null
 }

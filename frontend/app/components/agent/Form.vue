@@ -1,17 +1,32 @@
 <script setup lang="ts">
 import type { AgentOut } from '~/types/agent'
 import { agentSchema, type AgentForm } from '~/validations/agent'
+import type { AgentDraft } from '~/types/eval'
 import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
   loading?: boolean
   isEdit?: boolean
+  // Offer to run a test suite with the form's settings before saving them.
+  testable?: boolean
 }>()
 
 const emit = defineEmits<{
   submit: [data: AgentForm]
+  test: [draft: AgentDraft]
 }>()
+
+// The settings that change the agent's answers, as they are in the form.
+function onTest() {
+  emit('test', {
+    system_prompt: form.system_prompt,
+    model_preference: form.model_preference,
+    tools: [...form.tools],
+    max_steps: form.max_steps,
+    max_budget: form.max_budget
+  })
+}
 
 const { data: userData } = useUserQuery()
 const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
@@ -148,6 +163,17 @@ const { modelOptions } = useAIModelMaps()
         @click="$router.back()"
       >
         Cancel
+      </UButton>
+      <UButton
+        v-if="testable"
+        color="neutral"
+        variant="soft"
+        icon="i-lucide-flask-conical"
+        :disabled="!form.system_prompt.trim()"
+        data-testid="agent-test-draft"
+        @click="onTest"
+      >
+        Test before saving
       </UButton>
       <UButton
         type="submit"

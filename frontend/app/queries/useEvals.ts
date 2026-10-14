@@ -1,5 +1,6 @@
 import type { ApiResponse } from '~/types/api'
 import type {
+  AgentDraft,
   EvalSuiteOut,
   EvalSuiteCreate,
   EvalRunOut,
@@ -81,6 +82,8 @@ export interface EvalEstimate {
   judge_credits?: number
   estimated_credits: number
   byok: boolean
+  /** An estimate of unsaved settings: those that differ from the agent. */
+  draft_fields?: (keyof AgentDraft)[]
 }
 
 export function useEvalEstimateQuery(agentId: MaybeRefOrGetter<string>, suiteId: MaybeRefOrGetter<string | null>) {
@@ -93,15 +96,29 @@ export function useEvalEstimateQuery(agentId: MaybeRefOrGetter<string>, suiteId:
   })
 }
 
+/** What testing unsaved settings on a suite would cost (and which of them differ). */
+export function useEvalDraftEstimateMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useMutation({
+    mutationFn: ({ suiteId, draft }: { suiteId: string, draft: AgentDraft }) =>
+      api<ApiResponse<EvalEstimate>>(`/agents/${toValue(agentId)}/eval-suites/${suiteId}/estimate`, {
+        method: 'POST',
+        body: draft
+      })
+  })
+}
+
 export function useStartEvalRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const qc = useQueryClient()
   return useMutation({
-    // No baseline given: the server compares with the latest eval on another version of the agent.
-    mutationFn: ({ suiteId, repeats }: { suiteId: string, repeats?: 1 | 3 }) =>
+    // No baseline given: the server compares with the latest eval on another
+    // version of the agent — or, testing unsaved settings (draft), with the
+    // agent as saved.
+    mutationFn: ({ suiteId, repeats, draft }: { suiteId: string, repeats?: 1 | 3, draft?: AgentDraft }) =>
       api<ApiResponse<EvalRunOut>>(`/agents/${toValue(agentId)}/eval-suites/${suiteId}/run`, {
         method: 'POST',
-        body: { repeats: repeats ?? 1 }
+        body: { repeats: repeats ?? 1, ...(draft ? { draft } : {}) }
       }),
     onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: ['evals', 'runs', toValue(agentId), vars.suiteId] })
   })

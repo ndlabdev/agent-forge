@@ -4,7 +4,7 @@ import asyncio
 import logging
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,9 @@ from app.models.user import User
 from app.models.user_api_key import UserApiKey
 from app.models.run import Run, RunStatus
 from app.schemas.eval import (
+    DRAFT_FIELDS,
     MAX_EVAL_CASES,
+    AgentDraft,
     CaseFromRun,
     EvalCaseDef,
     EvalCaseResultOut,
@@ -220,9 +222,65 @@ async def estimate_eval(
     return {"status": "success", "data": data}
 
 
-async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User) -> tuple[dict, Organization | None]:
-    """What a full run of *suite* is expected to cost, and whose credits pay
-    (the agent's organization's, or the user's)."""
+@router.post("/{agent_id}/eval-suites/{suite_id}/estimate",
+             summary="Estimate an eval of unsaved settings (the draft is in the body)")
+async def estimate_draft_eval(
+    agent_id: str,
+    suite_id: str,
+    body: AgentDraft,
+    request: Request,
+    current_user: User = Depends(require_scope("evals:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    # Asked again as the form changes: bounded, each checks tools and models.
+    await check_rate_limit(f"rl:eval_draft_estimate:{current_user.id}", limit=60, window_seconds=60)
+    suite = await _get_owned_suite(suite_id, current_user.id, db)
+    agent = await get_owned_agent(suite.agent_id, current_user.id, db)
+    draft = await check_draft(db, agent, body, current_user, request)
+    data, _ = await _estimate(db, suite, agent, current_user, draft=draft)
+    data["draft_fields"] = [f for f in DRAFT_FIELDS if f in draft]
+    return {"status": "success", "data": data}
+
+
+async def check_draft(db: AsyncSession, agent: Agent, body: AgentDraft, user: User, request: Request) -> dict:
+    """The unsaved settings to test, as the agent would get them if they were
+    saved — only those that differ from it. Refused as saving them would be
+    (and running an agent with other settings is editing it: agents:write)."""
+    scopes = getattr(request.state, "api_key_scopes", None)
+    if scopes is not None and "agents:write" not in scopes:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "INSUFFICIENT_SCOPE", "message": "API key missing required scope: agents:write"})
+    if agent.pipeline:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "NOT_FOR_MULTI_STEP_AGENT",
+            "message": "An agent with steps has no prompt, model or tools of its own to test"})
+    given = body.model_dump(exclude_none=True)
+    if "tools" in given:
+        from app.api.v1.agents import _validate_tools
+        given["tools"] = list(dict.fromkeys(given["tools"]))
+        await _validate_tools(given["tools"], user_id=user.id)
+    if given.get("model_preference") not in (None, "auto"):
+        from app.core.llm_router import get_models
+        if given["model_preference"] not in await get_models(db):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+                "code": "MODEL_NOT_AVAILABLE", "message": "That model isn't available"})
+    if "max_budget" in given:
+        given["max_budget"] = round(float(given["max_budget"]), 4)
+    current = {"system_prompt": agent.system_prompt, "model_preference": agent.model_preference or "auto",
+               "tools": list(agent.tools or []), "max_steps": agent.max_steps,
+               "max_budget": round(float(agent.max_budget), 4) if agent.max_budget is not None else None}
+    draft = {k: v for k, v in given.items() if v != current.get(k)}
+    if not draft:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "DRAFT_UNCHANGED", "message": "Nothing differs from the saved agent — run the eval as usual"})
+    return draft
+
+
+async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User,
+                    draft: dict | None = None) -> tuple[dict, Organization | None]:
+    """What a full run of *suite* is expected to cost (with *draft*'s model,
+    when it changes it), and whose credits pay (the agent's organization's,
+    or the user's)."""
     from app.core.llm_router import get_credit_cost, get_models, get_provider, select_model
 
     # Effective tier mirrors execution (org pool overrides personal).
@@ -261,7 +319,8 @@ async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User
             "byok": cost.byok,
         }, org
 
-    model = select_model(tier, agent.model_preference, sample, db_models=db_models)
+    preference = (draft or {}).get("model_preference") or agent.model_preference
+    model = select_model(tier, preference, sample, db_models=db_models)
     provider = get_provider(model, db_models)
 
     # BYOK for this provider → the run is free of credits.
@@ -368,21 +427,27 @@ async def start_eval_run(
     agent_id: str,
     suite_id: str,
     body: EvalRunCreate,
+    request: Request,
     current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _require_paid(current_user)
     suite = await _get_owned_suite(suite_id, current_user.id, db)
+    draft = None
+    if body.draft is not None:
+        agent = await get_owned_agent(suite.agent_id, current_user.id, db)
+        draft = await check_draft(db, agent, body.draft, current_user, request)
     eval_run = await start_eval(db, suite, current_user, repeats=body.repeats, concurrency=body.concurrency,
-                                baseline_run_id=body.baseline_run_id)
+                                baseline_run_id=body.baseline_run_id, draft=draft)
     return {"status": "success", "data": EvalRunOut.model_validate(eval_run).model_dump()}
 
 
 async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats: int = 1, concurrency: int = 3,
-                     baseline_run_id: str | None = None) -> EvalRun:
+                     baseline_run_id: str | None = None, draft: dict | None = None) -> EvalRun:
     """Start an eval of *suite* for *user* — every check first, then the case
     queue, then the first hand-out. Used by the API and by evals that start
-    themselves after the agent is saved; refusals are HTTPExceptions."""
+    themselves after the agent is saved; refusals are HTTPExceptions.
+    draft: unsaved settings to test (already checked: check_draft)."""
     if not suite.cases:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "NO_CASES", "message": "Suite has no cases"})
     agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
@@ -401,7 +466,7 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
             "code": "EVAL_CONCURRENT_LIMIT",
             "message": f"Up to {at_once} evals can run at once on your plan. Wait for one to finish, or cancel it."})
-    cost, org = await _estimate(db, suite, agent, user)
+    cost, org = await _estimate(db, suite, agent, user, draft=draft)
     needed = cost["estimated_credits"] * repeats
     balance = org.credits if org else user.credits
     if needed > (balance or 0):
@@ -425,13 +490,18 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
             raise HTTPException(status.HTTP_400_BAD_REQUEST,
                                 {"code": "INVALID_BASELINE", "message": "Baseline run not found for this suite"})
     else:
-        # The latest finished eval of this suite on another version of the agent
-        # (what changed is the agent) — or, failing that, the latest.
+        # Compared with the agent as saved — never with another test of
+        # unsaved settings. Unsaved settings: the latest finished eval of the
+        # saved agent as it is now (what changed is the draft). Otherwise: the
+        # latest on another version of the agent (what changed is the agent).
+        # Failing that, the latest.
         finished = (EvalStatus.COMPLETED, EvalStatus.PARTIAL)
-        base = select(EvalRun.id).where(EvalRun.suite_id == suite.id, EvalRun.status.in_(finished)) \
+        base = select(EvalRun.id).where(EvalRun.suite_id == suite.id, EvalRun.status.in_(finished),
+                                        EvalRun.draft.is_(None)) \
             .order_by(EvalRun.created_at.desc()).limit(1)
-        baseline_id = (await db.execute(
-            base.where(EvalRun.agent_version.is_distinct_from(agent.version)))).scalar_one_or_none() \
+        version = EvalRun.agent_version == agent.version if draft \
+            else EvalRun.agent_version.is_distinct_from(agent.version)
+        baseline_id = (await db.execute(base.where(version))).scalar_one_or_none() \
             or (await db.execute(base)).scalar_one_or_none()
 
     from app.workers import eval_runner
@@ -440,6 +510,9 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
         status=EvalStatus.RUNNING, total_cases=len(suite.cases) * repeats, repeats=repeats,
         agent_version=agent.version, suite_revision=suite.revision,
         concurrency=min(concurrency, eval_runner.max_concurrency(user.tier)),
+        # Left out when there is none: the column stays SQL NULL, which is what
+        # "the agent as saved" is looked up by.
+        **({"draft": draft} if draft else {}),
     )
     db.add(eval_run)
     await db.flush()

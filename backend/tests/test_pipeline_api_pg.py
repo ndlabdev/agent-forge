@@ -1132,3 +1132,166 @@ async def test_an_evals_runs_stay_out_of_the_runs_list(api):
     assert [r["task"] for r in listed] == ["mine"]
     listed = (await api.client.get(f"/api/v1/runs?agent_id={agent['id']}&include_evals=true")).json()["data"]
     assert sorted(r["task"] for r in listed) == ["an eval's", "mine"]
+
+
+# ── Evals of unsaved settings ────────────────────────────────
+
+
+def _known_tools(monkeypatch) -> None:
+    from fastapi import HTTPException
+    from app.api.v1 import agents as agents_api
+
+    async def known_tools_only(tools: list[str], user_id: str | None = None) -> None:  # the real one needs Redis
+        if "no_such_tool" in tools:
+            raise HTTPException(status_code=422, detail={"code": "INVALID_TOOLS", "message": "Unknown tool"})
+    monkeypatch.setattr(agents_api, "_validate_tools", known_tools_only)
+
+
+async def _draft_suite(api, **agent_fields):
+    agent = await api.agent("Helper", **{"model_preference": "gemini-3.5-flash-lite", "tools": ["web_search"],
+                                         **agent_fields})
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "x"}]}
+    suite = (await api.client.post(base, json={"name": "s", "cases": [case, case]})).json()["data"]
+    return agent, base, suite
+
+
+async def test_unsaved_settings_are_checked_like_a_save_and_only_differences_kept(api, monkeypatch):
+    from app.models.agent import Agent
+    from app.models.eval import EvalRun
+    _quiet_evals(monkeypatch)
+    _known_tools(monkeypatch)
+    agent, base, suite = await _draft_suite(api)
+    run = f"{base}/{suite['id']}/run"
+
+    async def refused(draft: dict) -> tuple[int, str]:
+        r = await api.client.post(run, json={"draft": draft})
+        detail = r.json().get("detail")
+        return r.status_code, detail.get("code") if isinstance(detail, dict) else "validation"
+
+    assert await refused({"system_prompt": "s", "tools": ["web_search"]}) == (400, "DRAFT_UNCHANGED")
+    assert await refused({"model_preference": "no-such-model"}) == (422, "MODEL_NOT_AVAILABLE")
+    assert await refused({"tools": ["no_such_tool"]}) == (422, "INVALID_TOOLS")
+    assert (await refused({"is_public": True}))[0] == 422  # only the settings that change answers
+    assert (await refused({"system_prompt": ""}))[0] == 422
+    assert (await refused({"max_steps": 99}))[0] == 422
+    assert (await refused({"tools": [f"t{i}" for i in range(21)]}))[0] == 422
+
+    r = await api.client.post(run, json={"draft": {"system_prompt": "NEW", "model_preference": "gemini-3.5-flash-lite",
+                                                   "tools": ["web_search", "web_search"], "max_steps": 4}})
+    assert r.status_code == 201, r.text
+    started = r.json()["data"]
+    assert started["draft_fields"] == ["system_prompt", "max_steps"] and "draft" not in started
+    async with api.factory() as db:
+        stored = await db.get(EvalRun, started["id"])
+        saved = await db.get(Agent, agent["id"])
+    assert stored.draft == {"system_prompt": "NEW", "max_steps": 4}
+    assert (saved.system_prompt, saved.max_steps, saved.version) == ("s", agent["max_steps"], agent["version"])
+    listed = (await api.client.get(f"{base}/{suite['id']}/eval-runs")).json()["data"]
+    assert listed[0]["draft_fields"] == ["system_prompt", "max_steps"] and "draft" not in listed[0]
+    detail = (await api.client.get(f"/api/v1/agents/{agent['id']}/eval-runs/{started['id']}")).json()["data"]
+    assert detail["draft"] == {"system_prompt": "NEW", "max_steps": 4}
+
+
+async def test_unsaved_settings_are_only_for_who_may_edit_the_agent(api, monkeypatch):
+    from app.api import deps
+    _quiet_evals(monkeypatch)
+    _known_tools(monkeypatch)
+    agent, base, suite = await _draft_suite(api)
+    run = f"{base}/{suite['id']}/run"
+    body = {"draft": {"system_prompt": "NEW"}}
+    app = api.client._transport.app  # type: ignore[attr-defined]
+
+    def key_with(*scopes):
+        async def by_key(request: Request):
+            request.state.api_key_scopes = list(scopes)
+            return api.current["user"]
+        return by_key
+    try:
+        app.dependency_overrides[deps.get_current_user_or_api_key] = key_with("evals:read", "evals:run")
+        r = await api.client.post(run, json=body)
+        assert r.status_code == 403 and r.json()["detail"]["code"] == "INSUFFICIENT_SCOPE"
+        assert (await api.client.post(f"{base}/{suite['id']}/estimate", json=body["draft"])).status_code == 403
+        assert (await api.client.post(run, json={})).status_code == 201  # as saved: evals:run is enough
+        from app.models.eval import EvalRun
+        async with api.factory() as db:
+            await db.execute(update(EvalRun).where(EvalRun.suite_id == suite["id"]).values(status="completed"))
+            await db.commit()
+        app.dependency_overrides[deps.get_current_user_or_api_key] = key_with("evals:read", "evals:run", "agents:write")
+        assert (await api.client.post(run, json=body)).status_code == 201
+    finally:
+        app.dependency_overrides[deps.get_current_user_or_api_key] = lambda: api.current["user"]
+    # Someone else: not their suite.
+    api.as_user(1)
+    assert (await api.client.post(run, json=body)).status_code == 404
+    assert (await api.client.post(f"{base}/{suite['id']}/estimate", json=body["draft"])).status_code == 404
+
+
+async def test_an_agent_with_steps_has_no_settings_to_test_unsaved(api, monkeypatch):
+    _quiet_evals(monkeypatch)
+    writer = await api.agent("Writer", model_preference="gemini-3.5-flash-lite")
+    multi = (await api.multi("Multi", [_step(1, writer["id"], "{{input}}")])).json()["data"]
+    base = f"/api/v1/agents/{multi['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "x"}]}
+    suite = (await api.client.post(base, json={"name": "s", "cases": [case]})).json()["data"]
+    r = await api.client.post(f"{base}/{suite['id']}/run", json={"draft": {"system_prompt": "NEW"}})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "NOT_FOR_MULTI_STEP_AGENT"
+
+
+async def test_unsaved_settings_are_compared_with_the_saved_agent_never_with_each_other(api, monkeypatch):
+    from app.models.eval import EvalRun
+    _quiet_evals(monkeypatch)
+    _known_tools(monkeypatch)
+    agent, base, suite = await _draft_suite(api)
+    run = f"{base}/{suite['id']}/run"
+
+    async def finish(eval_id: str, **values) -> None:
+        async with api.factory() as db:
+            await db.execute(update(EvalRun).where(EvalRun.id == eval_id).values(status="completed", **values))
+            await db.commit()
+
+    # An eval of the agent as it was before (v0), one of it as it is now, and a test of unsaved settings.
+    old = (await api.client.post(run, json={})).json()["data"]["id"]
+    await finish(old, agent_version=agent["version"] - 1)
+    saved = (await api.client.post(run, json={})).json()["data"]["id"]
+    await finish(saved)
+    tried = (await api.client.post(run, json={"draft": {"system_prompt": "A"}})).json()["data"]
+    await finish(tried["id"])
+    # Unsaved settings: compared with the saved agent as it is now.
+    assert tried["baseline_run_id"] == saved
+    again = (await api.client.post(run, json={"draft": {"system_prompt": "B"}})).json()["data"]
+    await finish(again["id"])
+    assert again["baseline_run_id"] == saved  # not the other test of unsaved settings
+    # An eval as saved: compared with another version — never with a test of unsaved settings.
+    plain = (await api.client.post(run, json={})).json()["data"]
+    assert plain["baseline_run_id"] == old
+
+
+async def test_the_estimate_of_unsaved_settings_goes_by_their_model(api, monkeypatch):
+    from app.api.v1 import eval_harness
+    from app.core.llm_router import get_models
+    _known_tools(monkeypatch)
+    limited: list[tuple[str, int]] = []
+
+    async def counting_limit(key, limit, window_seconds):
+        limited.append((key, limit))
+    monkeypatch.setattr(eval_harness, "check_rate_limit", counting_limit)
+    async with api.factory() as db:
+        catalog = await get_models(db)
+    by_cost = sorted(catalog.values(), key=lambda m: (m.credit_cost, m.model_id))
+    cheap, dear = by_cost[0], by_cost[-1]
+    if cheap.credit_cost == dear.credit_cost:
+        pytest.skip("the model catalog has one price")
+    agent, base, suite = await _draft_suite(api, model_preference=cheap.model_id)
+    url = f"{base}/{suite['id']}/estimate"
+    as_saved = (await api.client.get(url)).json()["data"]
+    unsaved = await api.client.post(url, json={"model_preference": dear.model_id})
+    assert unsaved.status_code == 200, unsaved.text
+    unsaved = unsaved.json()["data"]
+    assert (as_saved["model"], unsaved["model"]) == (cheap.model_id, dear.model_id)
+    assert unsaved["credit_per_case"] == dear.credit_cost and unsaved["estimated_credits"] == dear.credit_cost * 2
+    assert unsaved["draft_fields"] == ["model_preference"]
+    r = await api.client.post(url, json={"model_preference": cheap.model_id})
+    assert r.status_code == 400 and r.json()["detail"]["code"] == "DRAFT_UNCHANGED"
+    # Asked again and again as the form changes: limited per user.
+    assert limited and set(limited) == {(f"rl:eval_draft_estimate:{api.users[0].id}", 60)}

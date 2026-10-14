@@ -97,6 +97,29 @@ def add_cases(db: AsyncSession, eval_run: EvalRun, cases: list[dict], repeats: i
     ])
 
 
+# ── Unsaved settings ─────────────────────────────────────────
+
+
+async def draft_of(db: AsyncSession, run_id: str) -> dict | None:
+    """The unsaved settings the eval this run is a case of tests (None: the agent as saved)."""
+    return (await db.execute(
+        select(EvalRun.draft).join(EvalCaseResult, EvalCaseResult.eval_run_id == EvalRun.id)
+        .where(EvalCaseResult.run_id == run_id).limit(1))).scalar_one_or_none()
+
+
+def apply_draft(db: AsyncSession, agent: Agent, draft: dict) -> None:
+    """Give *agent* the unsaved settings — on the object only: it leaves the
+    session first, so nothing this run commits can write them to the agent."""
+    from decimal import Decimal
+
+    from app.schemas.eval import DRAFT_FIELDS
+    db.expunge(agent)
+    for field in DRAFT_FIELDS:
+        if field in draft:
+            value = draft[field]
+            setattr(agent, field, Decimal(str(value)) if field == "max_budget" else value)
+
+
 # ── Comparing with the baseline ──────────────────────────────
 
 
@@ -363,6 +386,8 @@ async def score(run_id: str) -> bool:
         if agent.org_id:
             tier = (await db.execute(select(Organization.tier).where(
                 Organization.id == agent.org_id))).scalar_one_or_none() or tier
+        # The judge goes by the model the case ran with (the tested one, if unsaved).
+        model_preference = (eval_run.draft or {}).get("model_preference") or agent.model_preference
         # What was read stays readable after the session closes; no transaction
         # (or connection) is held while the judge thinks.
         db.expunge_all()
@@ -378,7 +403,7 @@ async def score(run_id: str) -> bool:
                       judge_reasoning=(run.error_message or "")[:1000] or None)
     else:
         try:
-            model = select_model(tier, agent.model_preference, case.input, db_models=db_models)
+            model = select_model(tier, model_preference, case.input, db_models=db_models)
             judge_model = eval_scoring.pick_judge_model(model, db_models)
             judge_key = keys.get(get_provider(judge_model, db_models))
             fallback = (model, keys.get(get_provider(model, db_models)))

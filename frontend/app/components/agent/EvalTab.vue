@@ -15,7 +15,8 @@ import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
 import { useUserQuery } from '~/queries/useUser'
 
-const props = defineProps<{ agentId: string, multiStep?: boolean }>()
+// focus: show this eval of this suite (one just started from elsewhere).
+const props = defineProps<{ agentId: string, multiStep?: boolean, focus?: { suiteId: string, runId: string } | null }>()
 const toast = useToast()
 
 // ── Tier gate (Pro+) — defense-in-depth alongside the nav-level filter ──
@@ -41,8 +42,16 @@ const { data: runsData } = useEvalRunsQuery(() => props.agentId, () => selectedS
 const runs = computed(() => runsData.value?.data ?? [])
 const selectedSuite = computed(() => suites.value.find(s => s.id === selectedSuiteId.value) ?? null)
 
-// The newest run of the suite is shown unless another one was picked.
+// The newest run of the suite is shown unless another one was picked — or
+// one just started elsewhere is on its way into the list (focus).
+const awaitedRunId = ref<string | null>(null)
 watch(runs, (list) => {
+  if (awaitedRunId.value) {
+    if (!list.some(r => r.id === awaitedRunId.value)) return
+    selectedRunId.value = awaitedRunId.value
+    awaitedRunId.value = null
+    return
+  }
   if (!list.length) {
     selectedRunId.value = null
     return
@@ -55,6 +64,13 @@ function selectSuite(id: string) {
   selectedSuiteId.value = id
   selectedRunId.value = null
 }
+
+watch(() => props.focus, (focus) => {
+  if (!focus) return
+  selectSuite(focus.suiteId)
+  selectedRunId.value = focus.runId
+  if (!runs.value.some(r => r.id === focus.runId)) awaitedRunId.value = focus.runId
+}, { immediate: true })
 
 // Runs of the suite: the newest few, the rest on demand.
 const showAllRuns = ref(false)
@@ -447,6 +463,13 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               </span>
             </span>
             <span class="text-xs text-muted tabular-nums text-right">
+              <UBadge
+                v-if="r.draft_fields?.length"
+                color="info"
+                variant="subtle"
+                size="sm"
+                class="mr-1"
+              >unsaved</UBadge>
               <template v-if="r.agent_version">v{{ r.agent_version }} · </template>{{ formatTimeAgo(r.created_at) }}
             </span>
           </button>
@@ -470,6 +493,11 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           >
             {{ runDetail.error_message }}
           </p>
+          <AgentEvalDraftBanner
+            v-if="runDetail.draft"
+            :agent-id="agentId"
+            :eval-run="runDetail"
+          />
           <div class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3">
             <UBadge
               :color="STATUS_COLOR[runDetail.status]"
@@ -486,7 +514,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               v-if="runDetail.agent_version"
               class="text-xs text-muted"
               data-testid="eval-versions"
-            >agent v{{ runDetail.agent_version }}<template v-if="runDetail.baseline"> · compared with v{{ runDetail.baseline.agent_version ?? '?' }} ({{ formatTimeAgo(runDetail.baseline.created_at) }})</template></span>
+            ><template v-if="runDetail.draft">unsaved changes to </template>agent v{{ runDetail.agent_version }}<template v-if="runDetail.baseline"> · compared with v{{ runDetail.baseline.agent_version ?? '?' }}<template v-if="runDetail.draft"> as saved</template> ({{ formatTimeAgo(runDetail.baseline.created_at) }})</template></span>
             <span
               v-if="runDetail.avg_score != null"
               class="text-sm text-muted"

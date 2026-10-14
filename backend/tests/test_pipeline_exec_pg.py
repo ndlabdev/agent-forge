@@ -109,8 +109,8 @@ class Harness:
     async def agent(self, name: str, behavior: Any = None, **fields: Any) -> str:
         from app.models.agent import Agent
         async with self.factory() as db:
-            agent = Agent(user_id=self.user.id, name=name, system_prompt="s",
-                          **{"model_preference": "auto", **fields})
+            agent = Agent(user_id=self.user.id, name=name,
+                          **{"system_prompt": "s", "model_preference": "auto", **fields})
             db.add(agent)
             await db.commit()
         self.agents[name] = agent.id
@@ -1132,7 +1132,8 @@ class EvalDriver:
         monkeypatch.setattr(tasks.score_eval_case_task, "delay", self.scores.append)
         monkeypatch.setattr(tasks.run_eval_task, "delay", self.advances.append)
 
-    async def start(self, agent_id: str, cases: list[dict], concurrency: int = 3, repeats: int = 1) -> str:
+    async def start(self, agent_id: str, cases: list[dict], concurrency: int = 3, repeats: int = 1,
+                    draft: dict | None = None) -> str:
         from app.models.eval import EvalRun, EvalSuite
         from app.workers import eval_runner
         async with self.p.factory() as db:
@@ -1140,7 +1141,8 @@ class EvalDriver:
             db.add(suite)
             await db.flush()
             eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=self.p.user.id, status="running",
-                               total_cases=len(cases) * repeats, concurrency=concurrency, repeats=repeats)
+                               total_cases=len(cases) * repeats, concurrency=concurrency, repeats=repeats,
+                               draft=draft)
             db.add(eval_run)
             await db.flush()
             eval_runner.add_cases(db, eval_run, cases, repeats=repeats)
@@ -1555,3 +1557,118 @@ async def test_the_end_of_an_eval_says_what_newly_fails_and_old_evals_are_droppe
     async with p.factory() as db:
         kept = set((await db.execute(select(EvalRun.id).where(EvalRun.suite_id == suite_id))).scalars())
     assert kept == {second, third}                                  # the oldest went
+
+
+# ── Evals of unsaved settings ────────────────────────────────
+
+
+def _seeing_engine(monkeypatch, seen: list[dict], answer: str = "ok") -> None:
+    """The engine records the agent settings each run had."""
+    from app.core import engine as engine_mod
+
+    async def fake_run(self, **kw):
+        agent = kw["agent"]
+        seen.append({"prompt": agent.system_prompt, "model": agent.model_preference, "tools": list(agent.tools or []),
+                     "max_steps": agent.max_steps, "max_budget": float(agent.max_budget),
+                     "origin": kw["run"].origin, "dry_run": kw.get("dry_run_tools")})
+        return _fake_engine_result(answer)
+    monkeypatch.setattr(engine_mod.AgentEngine, "run", fake_run)
+
+
+async def test_an_eval_of_unsaved_settings_runs_them_and_never_writes_the_agent(p, monkeypatch):
+    from app.models.agent import Agent
+    from app.models.run import Run
+    seen: list[dict] = []
+    _seeing_engine(monkeypatch, seen)
+    d = EvalDriver(p, monkeypatch)
+    agent_id = await p.agent("helper", tools=["web_search"], model_preference="gemini-3.5-flash-lite",
+                             system_prompt="OLD PROMPT", max_steps=10)
+    async with p.factory() as db:
+        before = await db.get(Agent, agent_id)
+        before = (before.system_prompt, before.model_preference, before.tools, before.max_steps,
+                  float(before.max_budget), before.version, before.updated_at)
+    draft = {"system_prompt": "NEW PROMPT", "tools": ["email_send"], "max_steps": 3, "max_budget": 0.25}
+    eval_id = await d.start(agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "ok"}]}
+                                       for i in range(3)], draft=draft)
+    await d.drive(eval_id)
+
+    done, results = await _eval(p, eval_id)
+    assert done.status == "completed" and done.passed == 3
+    assert seen == [{"prompt": "NEW PROMPT", "model": "gemini-3.5-flash-lite", "tools": ["email_send"],
+                     "max_steps": 3, "max_budget": 0.25, "origin": "eval", "dry_run": True}] * 3
+    async with p.factory() as db:
+        after = await db.get(Agent, agent_id)
+        after = (after.system_prompt, after.model_preference, after.tools, after.max_steps,
+                 float(after.max_budget), after.version, after.updated_at)
+        # A run of the agent outside the eval, meanwhile: the saved settings.
+        db.add(Run(id=(plain := str(uuid.uuid4())), agent_id=agent_id, user_id=p.user.id, task="plain"))
+        await db.commit()
+    assert after == before
+    await tasks_execute(plain)
+    assert seen[-1]["prompt"] == "OLD PROMPT" and seen[-1]["tools"] == ["web_search"] and seen[-1]["origin"] is None
+
+
+async def test_unsaved_settings_reach_only_the_eval_cases_own_runs(p, monkeypatch):
+    from app.models.run import Run
+    seen: list[dict] = []
+    _seeing_engine(monkeypatch, seen)
+    d = EvalDriver(p, monkeypatch)
+    agent_id = await p.agent("helper", model_preference="gemini-3.5-flash-lite", system_prompt="SAVED")
+    eval_id = await d.start(agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "ok"}]}],
+                            draft={"system_prompt": "DRAFT"})
+    await d.drive(eval_id)
+    _, [case] = await _eval(p, eval_id)
+    # A run made under the case (a delegation, say) runs as saved; so does
+    # a case of an eval without unsaved settings.
+    async with p.factory() as db:
+        db.add(Run(id=(child := str(uuid.uuid4())), agent_id=agent_id, user_id=p.user.id, task="child",
+                   origin="eval", parent_run_id=case.run_id, depth=1))
+        await db.commit()
+    await tasks_execute(child)
+    plain_eval = await d.start(agent_id, [{"input": "q2", "assertions": [{"type": "contains", "value": "ok"}]}])
+    await d.drive(plain_eval)
+    assert [s["prompt"] for s in seen] == ["DRAFT", "SAVED", "SAVED"]
+
+
+async def test_the_judge_of_an_unsaved_model_goes_by_that_model(p, monkeypatch):
+    from app.core import eval_scoring
+    picked: list[str] = []
+    real_pick = eval_scoring.pick_judge_model
+
+    def pick(model, db_models):
+        picked.append(model)
+        return real_pick(model, db_models)
+
+    async def no_judge(assertions, task, run, **kw):
+        return [], True, 1.0, None
+    monkeypatch.setattr(eval_scoring, "pick_judge_model", pick)
+    monkeypatch.setattr(eval_scoring, "score_case", no_judge)
+    _seeing_engine(monkeypatch, [])
+    d = EvalDriver(p, monkeypatch)
+    from app.core.llm_router import get_models
+    async with p.factory() as db:
+        catalog = await get_models(db)
+    saved, other = sorted(catalog)[:2]
+    agent_id = await p.agent("helper", model_preference=saved)
+    eval_id = await d.start(agent_id, [{"input": "q", "assertions": [{"type": "judge", "criteria": "fine"}]}],
+                            draft={"model_preference": other})
+    await d.drive(eval_id)
+    assert picked == [other]
+
+
+async def test_the_end_of_an_eval_of_unsaved_settings_says_nothing_was_saved(p):
+    from types import SimpleNamespace
+    from app.models.notification import Notification
+    from app.workers import tasks
+    async with p.factory() as db:
+        agent_id = await p.agent("helper")
+        ended = SimpleNamespace(status="completed", passed=2, failed=1, flaky=0, user_id=p.user.id,
+                                draft={"system_prompt": "x"})
+        tasks._notify_eval_ended(db, ended, "Suite", agent_id, regressed=1)
+        tasks._notify_eval_ended(db, SimpleNamespace(**{**vars(ended), "draft": None}), "Suite", agent_id)
+        await db.commit()
+        notes = (await db.execute(select(Notification.title, Notification.body).where(
+            Notification.agent_id == agent_id).order_by(Notification.created_at))).all()
+    titles = sorted(n.title for n in notes)
+    assert titles == ["Eval run finished", "Unsaved changes have 1 regression"]
+    assert any("nothing was saved" in n.body for n in notes if n.title.startswith("Unsaved"))

@@ -1,6 +1,6 @@
 # A/B test — phân tích và kế hoạch nâng cấp
 
-> Created: 2026-10-14 · Trạng thái: **A/B test đã gỡ (V4, 2026-10-14)** theo quyết định của bạn, làm trước V1–V3. "So sánh biến thể" (V1–V3) **chưa làm** — chờ bạn đồng ý.
+> Created: 2026-10-14 · Trạng thái: **A/B test đã gỡ (V4)**. Thay V1–V3 ("So sánh biến thể"), bạn chọn bản nhỏ hơn: **Thử trước khi lưu** — đã làm (2026-10-14), xem [`features/evals.md`](features/evals.md) §6. Bảng so nhiều biến thể cùng lúc: không làm.
 > Cách phân tích: đọc toàn bộ đường đi (`api/v1/ab_testing.py`, `models/ab_test.py`, `schemas/ab_test.py`, `_run_ab_test` trong `workers/tasks.py`, `api/admin/ab_tests.py`, 8 component trong `components/agent/ab-test/` và `AbTestTab.vue`), xem dữ liệu dev, và chạy thật trên stack dev một lượt A/B test có biến thể đặt một model không tồn tại.
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[code]** suy ra từ code, chưa chạy.
 

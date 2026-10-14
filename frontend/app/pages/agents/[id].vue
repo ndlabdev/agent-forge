@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { AgentForm } from '~/validations/agent'
+import type { AgentDraft } from '~/types/eval'
 import type { AgentStepsData } from '~/types/pipeline'
 import { toPayloadStep } from '~/utils/pipelineRefs'
 import type { AgentExport } from '~/types/agent'
@@ -35,6 +36,16 @@ async function onExport() {
   const exportData = { export_version: 1, name, description, system_prompt, model_preference, tools, max_steps, max_budget, is_public }
   downloadJson(exportData, `${name}.json`)
   toast.add({ title: 'Agent exported', color: 'success' })
+}
+
+// Test before saving: the form's settings run on a test suite; the result is
+// shown in the Evals tab.
+const draftToTest = ref<AgentDraft | null>(null)
+const evalFocus = ref<{ suiteId: string, runId: string } | null>(null)
+function onDraftTestStarted(started: { suiteId: string, runId: string }) {
+  draftToTest.value = null
+  evalFocus.value = started
+  activeTab.value = 'evals'
 }
 
 async function onSave(data: AgentForm) {
@@ -319,7 +330,18 @@ const agentStats = computed(() =>
                       :initial="agent"
                       :loading="updateAgent.isPending.value"
                       is-edit
+                      :testable="navItems.some(i => i.value === 'evals')"
                       @submit="onSave"
+                      @test="draftToTest = $event"
+                    />
+                    <AgentEvalTestDraftModal
+                      :open="!!draftToTest"
+                      :agent-id="agentId"
+                      :draft="draftToTest"
+                      :prompt-linked="!!agent.prompt_template_id"
+                      @close="draftToTest = null"
+                      @suites="draftToTest = null; activeTab = 'evals'"
+                      @started="onDraftTestStarted"
                     />
                     <AgentPromptLink :agent-id="agentId" />
                     <AgentOutputSchemaConfig :agent-id="agentId" />
@@ -392,6 +414,7 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'evals'"
                     :agent-id="agentId"
                     :multi-step="isMultiStep"
+                    :focus="evalFocus"
                   />
                 </KeepAlive>
 

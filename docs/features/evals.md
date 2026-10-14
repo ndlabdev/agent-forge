@@ -95,7 +95,37 @@ notification says how many cases passed before and fail now.
 
 From CI: an API key with `evals:read` / `evals:run`.
 
-## 6. Not done
+## 6. Testing changes before saving them
+
+**Test before saving** on the Configuration form runs a suite with the
+form's settings — system prompt, model, tools, max steps, max budget — while
+the agent keeps the saved ones: chat, the widget, the API and schedules never
+see the change. (It replaced the A/B test tab, removed 2026-10-14:
+[`AB_TEST_PLAN.md`](../AB_TEST_PLAN.md).)
+
+- `POST …/eval-suites/{id}/run` with `draft: {…}` (and `POST …/estimate`
+  with the draft as body, for the cost). The draft is checked like a save:
+  known tools only, a model in the catalog, the same limits; an agent with
+  steps has none to test. Only what differs from the agent is kept
+  (`eval_runs.draft`); nothing differing is refused (`DRAFT_UNCHANGED`).
+  With an API key it needs `agents:write` as well as `evals:run`.
+- A case run of that eval loads the agent, takes it out of the database
+  session, and gives the copy the draft (`eval_runner.apply_draft`), so
+  nothing the run commits can write it. Runs made under the case (steps,
+  delegation) run their own agents as saved. The judge goes by the tested
+  model.
+- Compared with the latest eval of the saved agent as it is now (else the
+  latest as saved). An eval of unsaved settings is never another eval's
+  baseline. Lists show which fields were tested (`draft_fields`); the eval's
+  detail has the values.
+- The result offers **Save these settings**: an ordinary save (a new version,
+  restorable; auto-run suites run). If the agent was saved meanwhile, the
+  dialog says so.
+- An agent linked to the Prompt Library takes its prompt from the template,
+  saved or tested — the dialog and the result say the tested prompt wasn't
+  used.
+
+## 7. Not done
 
 Running suites on a schedule (auto-run after changes and CI cover it); adding
 a case from a chat message (the run page has it; chat messages link there).

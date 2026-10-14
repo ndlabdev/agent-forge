@@ -80,6 +80,11 @@ class EvalRun(Base):
     baseline_run_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("eval_runs.id", ondelete="SET NULL"), nullable=True
     )
+    # Settings tested without saving them — only the ones that differed from
+    # the agent: {system_prompt?, model_preference?, tools?, max_steps?,
+    # max_budget?}. Its case runs use them on a copy of the agent that is
+    # never written (workers/tasks.py _execute_inner). None: the agent as saved.
+    draft: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default=EvalStatus.DRAFT, server_default="draft")
     total_cases: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     completed_cases: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

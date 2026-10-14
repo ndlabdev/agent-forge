@@ -16,8 +16,9 @@
 | E3 — kết quả tin được | 3 | 2 | — |
 | E4 — giao diện | 1 | 4 (trình duyệt) | 1 (commit trước khi có kết quả test) |
 | E5 — tự động | 5 | 3 | 1 (đọc lại sau rollback) |
+| Thử trước khi lưu | 9 | 13 (trình duyệt) | 1 (JSON null), 1 (Auto-Optimize diff), 1 (parent_run_id) |
 
-Toàn bộ backend: **1.057 test đạt với Postgres**, 892 khi không có Postgres. Frontend lint và typecheck sạch.
+Toàn bộ backend: **1.066 test đạt với Postgres** (sau "Thử trước khi lưu"), 892 khi không có Postgres. Frontend lint và typecheck sạch.
 
 ## E0
 
@@ -87,3 +88,26 @@ Toàn bộ backend: **1.057 test đạt với Postgres**, 892 khi không có Pos
 | 5.6 | Giữ 50 lượt mỗi bộ test | ✅ lượt cũ nhất bị xoá (test tự động, giới hạn hạ còn 2) |
 
 🐞 Khi một lần tự chạy bị từ chối, code đọc lại tên bộ test sau rollback và lỗi — đã sửa.
+
+## Thử trước khi lưu (2026-10-14)
+
+Agent **Eval · Mailer**, bộ test **Unsaved changes test**: câu 1 đòi chữ "BANANA" mà prompt đã lưu không nhắc tới; câu 2 đòi "hello".
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| D0 | Chạy bộ test với agent đã lưu (trình duyệt) | ✅ câu 1 trượt, câu 2 đạt |
+| D1 | Sửa prompt ở Configuration → **Test before saving** | ✅ hộp thoại: "Testing: system prompt", 2 câu, khoảng 2 credit |
+| D2 | **Run test** | ✅ chuyển sang Evals, có dải "Unsaved changes tested" |
+| D3 | Dữ liệu lưu | ✅ `draft` chỉ có prompt; mốc so sánh là lượt D0 |
+| D4 | Agent trong lúc chạy | ✅ prompt và version không đổi |
+| D5 | Câu trả lời | ✅ câu 1 có "BANANA" và đạt (với bản đã lưu thì trượt) |
+| D6–D7 | Danh sách / chi tiết | ✅ nhãn "unsaved"; câu 1 "Fixed" so với bản đã lưu |
+| D8 | Run thường của agent | ✅ không có run nào ngoài run của eval |
+| D9–D11 | Xem thay đổi prompt → **Save these settings** | ✅ agent nhận prompt mới, version +1, dải đổi thành "Saved" |
+| D12 | Bấm lại khi form không còn gì khác | ✅ "Nothing differs…", nút chạy bị khoá |
+
+Test tự động: bản nháp chỉ đi vào run của chính câu test (không vào run con, không vào run thường chạy cùng lúc); agent trong DB không đổi (prompt, model, tools, version, `updated_at`); kiểm tra như khi lưu (tool lạ, model lạ, trường không cho phép, giới hạn); cần `agents:write` khi dùng API key; người khác 404; agent nhiều bước 400; mốc so sánh là bản đã lưu, không bao giờ là một lần thử khác; ước tính theo model thử, có giới hạn tần suất; judge theo model thử; thông báo ghi "nothing was saved".
+Thử ngược (mutation): bỏ bước áp bản nháp → 2 test trượt; áp bản nháp mà **không** tách agent khỏi phiên DB → test bắt được prompt nháp bị ghi vào agent thật.
+
+🐞 Không có bản nháp thì cột JSONB lưu JSON `null` chứ không phải SQL `NULL`, nên lượt đã lưu không bao giờ được chọn làm mốc so sánh — đã sửa: `none_as_null` và không ghi cột khi không có bản nháp.
+🐞 (Tìm thấy khi gỡ A/B) Thẻ ứng viên Auto-Optimize còn dùng kiểu `lineDiff` cũ; `RunOut` thiếu `parent_run_id` nên nút "Add to test suite" hiện cả trên run của bước — đã sửa (commit gỡ A/B).

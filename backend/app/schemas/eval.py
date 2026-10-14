@@ -1,7 +1,7 @@
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 MAX_EVAL_CASES = 50
 MAX_ASSERTIONS_PER_CASE = 10
@@ -160,9 +160,26 @@ class CaseFromRun(BaseModel):
         return self
 
 
+# What can be tested before it is saved: the settings of the agent form that
+# change its answers. (Constraints as in schemas/agent.py AgentUpdate.)
+DRAFT_FIELDS = ("system_prompt", "model_preference", "tools", "max_steps", "max_budget")
+
+
+class AgentDraft(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    system_prompt: str | None = Field(default=None, min_length=1, max_length=50000)
+    model_preference: str | None = Field(default=None, min_length=1, max_length=100)
+    tools: list[Annotated[str, Field(max_length=100)]] | None = Field(default=None, max_length=20)
+    max_steps: int | None = Field(default=None, ge=1, le=50)
+    max_budget: float | None = Field(default=None, ge=0.01, le=10.0)
+
+
 class EvalRunCreate(BaseModel):
     # Optional baseline eval-run to diff against for regression detection.
     baseline_run_id: str | None = Field(default=None, max_length=64)
+    # Test these settings instead of the saved ones (nothing is saved).
+    draft: AgentDraft | None = None
     # Cases run at once; the plan caps it (workers/eval_runner.py).
     concurrency: int = Field(default=3, ge=1, le=10)
     # Run each case 1 or 3 times: with 3, a case whose runs disagree is "flaky".
@@ -193,7 +210,16 @@ class EvalRunOut(BaseModel):
     suite_revision: int | None = None
     repeats: int = 1
     flaky: int = 0
+    # The unsaved settings tested — read, not listed (a prompt can be 50,000
+    # characters); the detail returns them.
+    draft: dict[str, Any] | None = Field(default=None, exclude=True)
     model_config = {"from_attributes": True}
+
+    @computed_field
+    @property
+    def draft_fields(self) -> list[str]:
+        """Unsaved settings were tested: which ones."""
+        return [f for f in DRAFT_FIELDS if f in (self.draft or {})]
 
 
 class EvalCaseResultOut(BaseModel):
@@ -224,3 +250,5 @@ class EvalRunDetailOut(EvalRunOut):
     baseline: dict[str, Any] | None = None
     # The baseline's answer to each case (first run of it), by this eval's case_index.
     baseline_outputs: dict[int, str] = Field(default_factory=dict)
+    # The unsaved settings that were tested (only those that differed).
+    draft: dict[str, Any] | None = Field(default=None, exclude=False)

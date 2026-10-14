@@ -337,6 +337,15 @@ async def _execute_inner(
             )
             return
 
+        # A case of an eval of unsaved settings: this run uses them, on a copy
+        # of the agent that is never written (only the eval's own case runs —
+        # not the runs they make, which run other agents).
+        if run.origin == EVAL_ORIGIN and run.parent_run_id is None and not resume:
+            from app.workers import eval_runner
+            draft = await eval_runner.draft_of(db, run.id)
+            if draft:
+                eval_runner.apply_draft(db, agent, draft)
+
         # Resolve org for org agents (determines tier + credit pool)
         org: Organization | None = None
         if agent.org_id:
@@ -3063,11 +3072,16 @@ def _notify_eval_ended(db: AsyncSession, eval_run: Any, suite_name: str, agent_i
              EvalStatus.CANCELLED: "Eval run cancelled"}.get(eval_run.status, "Eval run failed")
     if regressed:
         title = f"Eval found {regressed} regression{'s' if regressed > 1 else ''}"
+    if getattr(eval_run, "draft", None):
+        # Nothing was saved: this tested settings the owner is still editing.
+        title = title.replace("Eval run", "Test of unsaved changes").replace("Eval found", "Unsaved changes have")
     body = "Eval '%s': %d passed / %d failed" % (html_escape(suite_name[:100]), eval_run.passed, eval_run.failed)
     if getattr(eval_run, "flaky", 0):
         body += " / %d flaky" % eval_run.flaky
     if regressed:
         body += " — %d passed before and fail now" % regressed
+    if getattr(eval_run, "draft", None):
+        body += " (unsaved changes — nothing was saved)"
     db.add(Notification(
         user_id=eval_run.user_id, agent_id=agent_id,
         event="eval_complete" if ok else "eval_failed", title=title, body=body + ".",
