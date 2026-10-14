@@ -188,6 +188,8 @@ export interface RunOut {
   mode?: RunMode
   /** Set when the run was started from outside: an MCP client or another agent (A2A). */
   origin?: 'mcp' | 'a2a' | 'eval' | null
+  /** A run made by another run (a step, a delegation): that run. */
+  parent_run_id?: string | null
   research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
   /** Structured output: the parsed answer (agents with an output schema). */

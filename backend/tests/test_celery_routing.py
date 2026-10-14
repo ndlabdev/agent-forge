@@ -18,7 +18,7 @@ def test_every_task_is_routed_explicitly():
 
 
 def test_routes_resolve_by_task_name():
-    for name in ("run_agent", "resume_agent_run", "run_chat_message", "run_ab_test",
+    for name in ("run_agent", "resume_agent_run", "run_chat_message",
                  "app.workers.tasks.optimize_agent"):
         assert _queue(name) == "agent_runs", name
     assert _queue("send_email_digests") == "notifications"

@@ -330,7 +330,6 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.core.database import Base
-    from app.models.ab_test import ABTest
     from app.models.agent import Agent
     from app.models.run import Run
     from app.models.user import User
@@ -346,7 +345,7 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
     factory = async_sessionmaker(engine, expire_on_commit=False)
 
     live_run, orphan_run = str(uuid.uuid4()), str(uuid.uuid4())
-    live_test, orphan_test = str(uuid.uuid4()), str(uuid.uuid4())
+    old_ab_test = str(uuid.uuid4())
     async with factory() as db:
         user = User(email="c@t.test", name="c", credits=0)
         db.add(user)
@@ -355,12 +354,10 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
         db.add(agent)
         await db.flush()
         db.add(Run(id=live_run, agent_id=agent.id, user_id=user.id, task="t"))
-        db.add(ABTest(id=live_test, agent_id=agent.id, user_id=user.id, name="ab",
-                      **{k: v for k, v in _ab_required().items()}))
         await db.commit()
 
     root = settings.UPLOAD_DIR
-    names = [live_run, orphan_run, f"ab_{live_test}", f"ab_{orphan_test}", "kb", "avatar", "misc", "fresh"]
+    names = [live_run, orphan_run, f"ab_{old_ab_test}", "kb", "avatar", "misc", "fresh"]
     old = time.time() - 7200
     for name in names:
         path = os.path.join(root, "user-x", name if name != "fresh" else str(uuid.uuid4()))
@@ -381,22 +378,10 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
     await tasks._cleanup_orphan_uploads()
 
     left = sorted(os.listdir(os.path.join(root, "user-x")))
-    assert orphan_run not in left and f"ab_{orphan_test}" not in left
-    for kept in (live_run, f"ab_{live_test}", "kb", "avatar", "misc"):
+    # A/B tests were removed: their old attachment folders are always orphans.
+    assert orphan_run not in left and f"ab_{old_ab_test}" not in left
+    for kept in (live_run, "kb", "avatar", "misc"):
         assert kept in left
-    assert len(left) == 6  # + the fresh (recent) orphan, too young to judge
+    assert len(left) == 5  # + the fresh (recent) orphan, too young to judge
     await engine.dispose()
 
-
-def _ab_required() -> dict:
-    """Non-null ABTest columns without defaults, filled with minimal values."""
-    from app.models.ab_test import ABTest
-    values: dict = {}
-    for col in ABTest.__table__.columns:
-        if col.nullable or col.default is not None or col.server_default is not None or col.primary_key:
-            continue
-        if col.name in ("agent_id", "user_id", "name"):
-            continue
-        py = getattr(col.type, "python_type", str)
-        values[col.name] = {str: "x", int: 1, float: 1.0, bool: False, list: [], dict: {}}.get(py, "x")
-    return values

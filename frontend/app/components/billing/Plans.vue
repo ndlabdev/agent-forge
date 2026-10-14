@@ -130,7 +130,6 @@ const plans = computed<Plan[]>(() => [
         items: [
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools + Secrets vault', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-flask-conical', label: 'Prompt A/B testing', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-clipboard-check', label: 'Eval harness (golden tests)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-globe', label: 'Embeddable agent widget', iconClass: 'text-orange-500' },
@@ -300,7 +299,6 @@ const compareData: CompareCategory[] = [
       { label: 'Custom HTTP tools', free: '—', pro: '✓', business: '✓' },
       { label: 'Secrets vault ({{NAME}} resolution)', free: '—', pro: '✓', business: '✓' },
       { label: 'MCP server integrations', free: '—', pro: '✓', business: '✓' },
-      { label: 'Prompt A/B testing', free: '—', pro: '✓', business: '✓' },
       { label: 'Eval harness (golden tests + LLM judge)', free: '—', pro: '✓', business: '✓' },
       { label: 'Batch runs (up to 500 tasks)', free: '—', pro: '✓', business: '✓' },
       { label: 'Embeddable agent widget', free: '—', pro: '✓', business: '✓' },

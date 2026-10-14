@@ -24,7 +24,7 @@
 | 13 | Alerts | Done | Custom alert rules (performance/error/cost), usage alerts |
 | 14 | Audit Logs | Done | User events, admin actions, org activity feed |
 | 15 | Marketplace | Done | Public agents, clone, reviews/ratings |
-| 16 | A/B Testing | Done | Variant comparison, statistical results |
+| 16 | ~~A/B Testing~~ | **Removed** (2026-10) | No quality scoring; replaced by Evals — see `docs/AB_TEST_PLAN.md` |
 | 17 | ~~Fine-tuning~~ | **Removed** (2026-10) | Replaced by RAG + Learned Examples — see `docs/RAG_REPLACES_FINE_TUNING_PLAN.md` |
 | 18 | Admin Panel | Done | 20+ pages, full CRUD, detail modals for all resources |
 | 19 | Developer Portal | Done | Platform API keys, OpenAPI docs, code examples |

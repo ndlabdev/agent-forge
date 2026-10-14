@@ -120,7 +120,6 @@ There are six WS endpoints, all of which ultimately call the shared
 | `/api/v1/runs/{run_id}/ws`                            | [runs.py:1046](../../backend/app/api/v1/runs.py#L1046)               | Bearer JWT via `bearer.<jwt>` subprotocol or `?token=` query |
 | `/api/v1/chat/sessions/{session_id}/ws/{run_id}`      | [chat.py:466](../../backend/app/api/v1/chat.py#L466)                 | Bearer JWT; validates session + run ownership |
 | `/api/v1/widget/{widget_key}/ws/{run_id}`             | [widgets.py:320](../../backend/app/api/v1/widgets.py#L320)           | **No JWT.** Public widget key gates access  |
-| `/api/v1/agents/{agent_id}/ab-tests/{test_id}/ws`     | [ab_testing.py:471](../../backend/app/api/v1/ab_testing.py#L471)     | Bearer JWT + ownership check                |
 
 All authenticated endpoints share the same checks via `_ws_authenticate`
 ([runs.py:956](../../backend/app/api/v1/runs.py#L956)): origin allow-list,

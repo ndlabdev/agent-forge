@@ -128,7 +128,6 @@ returns `429`. Selected values (defined in
 | Dataset CRUD + runs | 10–20 | 1 h (per user) |
 | Rated-runs list | 30 | 60 s (per user) |
 | Run rating | 30 | 60 s (per user) |
-| A/B test create / start / cancel / delete / upload | 5–30 | 1 h (per user) |
 | Webhook create / delete (platform key) | 10 / 20 | 1 h (per user) |
 | Webhook trigger (`POST /webhooks/{token}/trigger`) | 10 | 60 s (per token) |
 | Widget chat | 10 (per widget+IP) and 120 (per widget owner) | 60 s |
@@ -427,21 +426,6 @@ Learned Examples — successful runs the agent follows on similar tasks.
 | GET    | `/events` | user | List triggered alert events (cursor) |
 | GET    | `/stats` | user | Counts: total/active rules, events in last 24 h |
 
-### ab_testing (`/api/v1/agents`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| POST   | `/{agent_id}/ab-tests` | user (paid) | Create an A/B test (variants × tasks) |
-| GET    | `/{agent_id}/ab-tests` | user | List A/B tests |
-| GET    | `/{agent_id}/ab-tests/{test_id}` | user | Detail with variants and tasks |
-| GET    | `/{agent_id}/ab-tests/{test_id}/runs` | user | List per-variant/task runs |
-| POST   | `/{agent_id}/ab-tests/{test_id}/start` | user | Kick off the test (Celery) |
-| POST   | `/{agent_id}/ab-tests/{test_id}/cancel` | user | Cancel a running test |
-| POST   | `/{agent_id}/ab-tests/{test_id}/upload` | user | Attach files to a task |
-| DELETE | `/{agent_id}/ab-tests/{test_id}/tasks/{task_index}/files/{file_id}` | user | Remove an uploaded file |
-| DELETE | `/{agent_id}/ab-tests/{test_id}` | user | Delete an A/B test |
-| WS     | `/{agent_id}/ab-tests/{test_id}/ws` | user (`?token`) | Stream test progress |
-
 ### batch_runs (`/api/v1/agents` + `/api/v1/batch-runs`)
 
 | Method | Path | Auth | Purpose |
@@ -699,13 +683,6 @@ and AI-model catalog management.
 | GET | `` | admin | List agent webhooks |
 | GET | `/{webhook_id}` | admin | Webhook detail |
 
-### admin/ab_tests (`/admin/ab-tests`)
-
-| Method | Path | Auth | Purpose |
-| ------ | ---- | ---- | ------- |
-| GET | `` | admin | List A/B tests |
-| GET | `/{test_id}` | admin | Test detail |
-
 ### admin/alert_rules (`/admin/alert-rules`)
 
 | Method | Path | Auth | Purpose |
@@ -732,7 +709,7 @@ and AI-model catalog management.
 
 ## Further reading
 
-- `docs/architecture/streaming.md` — WebSocket event payload shapes (`status_change`, `step`, `tool_call`, `thinking`, `approval`, `done`, ...), the Redis Pub/Sub channels (`run:<id>`, `workflow_run:<id>`, `ab_test:<id>`, `approval:<run_id>:<id>`), and reconnect semantics.
+- `docs/architecture/streaming.md` — WebSocket event payload shapes (`status_change`, `step`, `tool_call`, `thinking`, `approval`, `done`, ...), the Redis Pub/Sub channels (`run:<id>`, `workflow_run:<id>`, `approval:<run_id>:<id>`), and reconnect semantics.
 - `docs/architecture/overview.md` — Engine, worker, and storage architecture.
 - `docs/architecture/data-model.md` — Tables that back these endpoints.
 - `docs/features/` — Per-feature deep dives:

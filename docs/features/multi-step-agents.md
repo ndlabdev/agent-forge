@@ -120,7 +120,7 @@ hands the run to [`workers/pipeline_runner.py`](../../backend/app/workers/pipeli
 ## 4. What applies to a multi-step agent, and what doesn't
 
 It has no prompt, model, tools, knowledge or memory of its own — its steps'
-agents do. So Knowledge, Memory, Examples, A/B tests and
+agents do. So Knowledge, Memory, Examples and
 Auto-Optimize (which all act on one agent's own prompt and run) are refused
 with `400 NOT_FOR_MULTI_STEP_AGENT`, as are file attachments and Deep Research
 on the run itself. Chat history is not passed to the steps: every message is a

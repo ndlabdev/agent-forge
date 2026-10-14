@@ -71,7 +71,7 @@
 
 #### 2.1 Prompt A/B Testing
 
-- **Status:** Done
+- **Status:** Removed 2026-10 — see `docs/AB_TEST_PLAN.md`
 - **Why:** Users can't objectively compare which system prompt or model works best.
 - **Scope:**
   - [x] DB: `ab_tests`, `ab_test_variants`, `ab_test_runs` tables with indexes

@@ -21,7 +21,6 @@ const mainLinks: NavigationMenuItem[] = [
   { label: 'MCP Servers', icon: 'i-lucide-server', to: '/admin/mcp-servers', onSelect: sel },
   { label: 'Schedules', icon: 'i-lucide-clock', to: '/admin/schedules', onSelect: sel },
   { label: 'Webhooks', icon: 'i-lucide-webhook', to: '/admin/webhooks', onSelect: sel },
-  { label: 'A/B Tests', icon: 'i-lucide-flask-conical', to: '/admin/ab-tests', onSelect: sel },
   { label: 'Marketplace', icon: 'i-lucide-store', to: '/admin/marketplace', onSelect: sel },
   { label: 'Alert Rules', icon: 'i-lucide-bell', to: '/admin/alert-rules', onSelect: sel },
   { label: 'Platform Keys', icon: 'i-lucide-key', to: '/admin/platform-keys', onSelect: sel },

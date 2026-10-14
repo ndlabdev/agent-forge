@@ -32,7 +32,6 @@ from app.models.usage_alert import UsageAlert
 from app.models.org_activity import OrgActivity
 from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
-from app.models.ab_test import ABTest, ABTestVariant, ABTestRun
 from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
 from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget
@@ -82,9 +81,6 @@ __all__ = [
     "PlatformApiKey",
     "AlertRule",
     "AlertEvent",
-    "ABTest",
-    "ABTestVariant",
-    "ABTestRun",
     "Secret",
     "AgentWidget",
     "BatchRun",

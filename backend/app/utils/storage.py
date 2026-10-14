@@ -503,34 +503,6 @@ async def save_generated_file(
     }
 
 
-async def save_ab_test_upload(
-    user_id: str,
-    test_id: str,
-    task_index: int,
-    file: UploadFile,
-) -> dict[str, Any]:
-    """Save an uploaded file for an A/B test task. Returns attachment metadata dict."""
-    return await get_storage().save(user_id, f"ab_{test_id}/task_{task_index}", file)
-
-
-def delete_ab_test_files(user_id: str, test_id: str) -> None:
-    """Delete all uploaded files for an A/B test.
-
-    Kept synchronous for backward compatibility (callers use asyncio.to_thread).
-    Falls back to asyncio.run() for async backends when no event loop is running.
-    """
-    backend = get_storage()
-    if isinstance(backend, LocalStorageBackend):
-        upload_dir = backend._upload_dir()
-        dir_path = (upload_dir / user_id / f"ab_{test_id}").resolve()
-        if not dir_path.is_relative_to(upload_dir):
-            return
-        if dir_path.exists():
-            shutil.rmtree(dir_path, ignore_errors=True)
-    else:
-        asyncio.run(backend.delete_dir(f"{user_id}/ab_{test_id}"))
-
-
 def delete_run_files(user_id: str, run_id: str) -> None:
     """Delete all uploaded files for a run.
 

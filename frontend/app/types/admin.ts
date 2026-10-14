@@ -402,13 +402,6 @@ export type WebhookSortField = 'created_at'
 export interface AdminWebhookListParams { search?: string, is_active?: boolean, owner_email?: string, sort_by?: WebhookSortField, sort_order?: SortOrder, page?: number, limit?: number }
 export interface AdminWebhookDetail extends AdminWebhookOut { callback_url: string | null, callback_secret_hint: string | null, events: string[], last_callback_at: string | null, updated_at: string | null }
 
-// ── A/B Tests ─────────────────────────────────────────
-export interface AdminABTestOut { id: string, agent_id: string, agent_name: string, name: string, status: string, variant_count: number, owner_email: string, created_at: string }
-export type ABTestSortField = 'status' | 'created_at'
-export interface AdminABTestListParams { search?: string, status?: string, owner_email?: string, sort_by?: ABTestSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminABTestVariantOut { id: string, name: string, system_prompt: string | null, model: string | null, avg_cost: number | null, avg_duration_ms: number | null, success_rate: number | null, total_runs: number }
-export interface AdminABTestDetail extends AdminABTestOut { description: string | null, task_count: number, total_runs: number, completed_runs: number, error_message: string | null, started_at: string | null, completed_at: string | null, updated_at: string | null, variants: AdminABTestVariantOut[] }
-
 // ── Alert Rules ───────────────────────────────────────
 export interface AdminAlertRuleOut { id: string, name: string, metric: string, operator: string, threshold: number, window_minutes: number, is_active: boolean, last_triggered_at: string | null, owner_email: string, user_id: string, created_at: string }
 export type AlertRuleSortField = 'name' | 'created_at'

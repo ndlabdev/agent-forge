@@ -107,4 +107,4 @@
 - Lối vào API key với **key thật** (đã test tự động bằng cách giả lập key).
 - Thành viên tổ chức (không phải người tạo) chỉ thấy điều về mình: kiểm bằng test đơn vị, chưa dựng tổ chức thật.
 - Rào "đã đọc nội dung bên ngoài thì không ghi" với model thật (đã test tự động).
-- Evals và A/B test sau thay đổi.
+- Evals sau thay đổi.

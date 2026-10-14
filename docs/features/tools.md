@@ -75,8 +75,8 @@ configured storage backend:
   images through blob URLs (run page *Generated Files* grid with a viewer,
   inline images in chat).
 - Lifetime = the run's: removed with the run (`delete_run_files`). The hourly
-  `cleanup_orphan_uploads` only removes directories of runs / A/B tests that
-  don't exist (failed requests).
+  `cleanup_orphan_uploads` only removes directories of runs that don't
+  exist (failed requests), and folders left by the removed A/B tests.
 - Not stored: provider URLs (they expire within an hour) or image bytes in the
   database or in the conversation (thousands of tokens for nothing).
 - R2/S3 in production needs a CORS rule allowing `GET` from the app origin,

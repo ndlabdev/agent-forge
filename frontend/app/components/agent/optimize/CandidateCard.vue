@@ -250,9 +250,9 @@ function onApply() {
           v-for="(l, i) in diff"
           :key="i"
           class="whitespace-pre-wrap px-1"
-          :class="l.type === 'add' ? 'bg-success/15 text-default' : l.type === 'del' ? 'bg-error/15 line-through text-muted' : 'text-muted'"
+          :class="l.kind === 'added' ? 'bg-success/15 text-default' : l.kind === 'removed' ? 'bg-error/15 line-through text-muted' : l.kind === 'fold' ? 'text-dimmed italic text-center' : 'text-muted'"
         >
-          {{ l.type === 'add' ? '+ ' : l.type === 'del' ? '− ' : '  ' }}{{ l.text || ' ' }}
+          {{ l.kind === 'added' ? '+ ' : l.kind === 'removed' ? '− ' : l.kind === 'fold' ? '' : '  ' }}{{ l.kind === 'fold' ? `… ${l.text} …` : (l.text || ' ') }}
         </div>
       </div>
     </div>

@@ -49,9 +49,6 @@ import type {
   AdminWebhookOut,
   AdminWebhookDetail,
   AdminWebhookListParams,
-  AdminABTestOut,
-  AdminABTestDetail,
-  AdminABTestListParams,
   AdminAlertRuleOut,
   AdminAlertRuleDetail,
   AdminAlertRuleListParams,
@@ -774,40 +771,6 @@ export function useAdminWebhookDetailQuery(webhookId: MaybeRefOrGetter<string>) 
       api<ApiResponse<AdminWebhookDetail>>(`/admin/webhooks/${toValue(webhookId)}`),
     staleTime: 30_000,
     enabled: computed(() => !!toValue(webhookId))
-  })
-}
-
-// ── A/B Tests ─────────────────────────────────────────────────
-
-interface ABTestListResponse {
-  status: string
-  data: AdminABTestOut[]
-  meta: PaginationMeta
-}
-
-export function useAdminABTestsQuery(params: MaybeRefOrGetter<AdminABTestListParams> = {}) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.abTests(toValue(params))),
-    queryFn: () =>
-      api<ABTestListResponse>('/admin/ab-tests', {
-        params: { ...toValue(params) }
-      }),
-    staleTime: 30_000,
-    placeholderData: keepPreviousData
-  })
-}
-
-export function useAdminABTestDetailQuery(testId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.abTestDetail(toValue(testId))),
-    queryFn: () =>
-      api<ApiResponse<AdminABTestDetail>>(`/admin/ab-tests/${toValue(testId)}`),
-    staleTime: 30_000,
-    enabled: computed(() => !!toValue(testId))
   })
 }
 

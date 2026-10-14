@@ -163,7 +163,7 @@ _QUEUES = {
     # Agent work: long, mostly waiting on LLMs — served by the threads-pool
     # worker, many runs per process on one shared event loop (workers/loop.py).
     "agent_runs": [
-        "run_agent", "resume_agent_run", "run_chat_message", "run_ab_test",
+        "run_agent", "resume_agent_run", "run_chat_message",
         "app.workers.tasks.optimize_agent",
     ],
     # Short outbound sends: never stuck behind a long run.

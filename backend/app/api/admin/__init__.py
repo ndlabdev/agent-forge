@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from app.api.admin import (
     analytics, users, agents, runs, orgs, billing, audit_logs, tools, ai_models,
     knowledge_bases, marketplace, custom_tools,
-    mcp_servers, schedules, webhooks, ab_tests, alert_rules, platform_keys,
+    mcp_servers, schedules, webhooks, alert_rules, platform_keys,
     chat,
 )
 
@@ -24,7 +24,6 @@ router.include_router(custom_tools.router, prefix="/custom-tools", tags=["admin-
 router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["admin-mcp-servers"])
 router.include_router(schedules.router, prefix="/schedules", tags=["admin-schedules"])
 router.include_router(webhooks.router, prefix="/webhooks", tags=["admin-webhooks"])
-router.include_router(ab_tests.router, prefix="/ab-tests", tags=["admin-ab-tests"])
 router.include_router(alert_rules.router, prefix="/alert-rules", tags=["admin-alert-rules"])
 router.include_router(platform_keys.router, prefix="/platform-keys", tags=["admin-platform-keys"])
 router.include_router(chat.router, prefix="/chat/sessions", tags=["admin-chat"])

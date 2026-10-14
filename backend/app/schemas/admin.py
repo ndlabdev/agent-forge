@@ -615,57 +615,6 @@ class AdminWebhookDetail(AdminWebhookOut):
     updated_at: datetime | None = None
 
 
-# ── A/B Test Management ──────────────────────────────────────
-
-
-class ABTestSortField(str, Enum):
-    """Sortable fields for admin A/B test list."""
-
-    STATUS = "status"
-    CREATED_AT = "created_at"
-
-
-class AdminABTestOut(BaseModel):
-    """A/B test item in admin list."""
-
-    id: str
-    agent_id: str
-    agent_name: str | None = None
-    name: str
-    status: str
-    variant_count: int = 0
-    total_runs: int = 0
-    completed_runs: int = 0
-    owner_email: str
-    user_id: str
-    created_at: datetime
-
-
-class AdminABTestVariantOut(BaseModel):
-    """A/B test variant summary."""
-
-    id: str
-    name: str
-    system_prompt: str | None = None
-    model: str | None = None
-    avg_cost: float | None = None
-    avg_duration_ms: float | None = None
-    success_rate: float | None = None
-    total_runs: int = 0
-
-
-class AdminABTestDetail(AdminABTestOut):
-    """Extended A/B test detail for admin view."""
-
-    description: str | None = None
-    task_count: int = 0
-    error_message: str | None = None
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
-    updated_at: datetime | None = None
-    variants: list[AdminABTestVariantOut] = Field(default_factory=list)
-
-
 # ── Alert Rule Management ────────────────────────────────────
 
 

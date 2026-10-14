@@ -1,6 +1,6 @@
 # A/B test — phân tích và kế hoạch nâng cấp
 
-> Created: 2026-10-14 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-14 · Trạng thái: **A/B test đã gỡ (V4, 2026-10-14)** theo quyết định của bạn, làm trước V1–V3. "So sánh biến thể" (V1–V3) **chưa làm** — chờ bạn đồng ý.
 > Cách phân tích: đọc toàn bộ đường đi (`api/v1/ab_testing.py`, `models/ab_test.py`, `schemas/ab_test.py`, `_run_ab_test` trong `workers/tasks.py`, `api/admin/ab_tests.py`, 8 component trong `components/agent/ab-test/` và `AbTestTab.vue`), xem dữ liệu dev, và chạy thật trên stack dev một lượt A/B test có biến thể đặt một model không tồn tại.
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[code]** suy ra từ code, chưa chạy.
 
@@ -156,9 +156,11 @@ Mỗi phase: test tự động → rà soát bảo mật / tối ưu → chạy 
 | **V1 — Ghi đè theo run** | `runs.overrides`, áp trên bản sao trong `_execute_inner` cho run eval; kiểm model lúc tạo; prompt biến thể thắng Prompt Library; test quét mã. | 0,5 ngày | Một lượt eval có ghi đè: agent thật không đổi (prompt, model, version); run dùng đúng model / prompt; run khác không bị ảnh hưởng. |
 | **V2 — Nhóm so sánh** | `compare_group`, `variant` trên `eval_runs`; API bắt đầu so sánh (kiểm tất cả trước, tạo 1 + N lượt trong một giao dịch); ước tính; huỷ cả nhóm; kết quả nhóm (đạt / chập chờn / trượt so với hiện tại / chi phí / thời gian, tính trên mọi run). | 1 ngày | 3 biến thể × 10 câu chạy song song; chi phí đúng; huỷ dừng cả nhóm. |
 | **V3 — Giao diện** | Hộp "Compare variants" (biến thể từ prompt hiện tại / phiên bản cũ, model theo gói), bảng kết quả, câu trả lời cạnh nhau, **Áp dụng** (xác nhận, tạo phiên bản). | 1 ngày | Trên trình duyệt: so 2 biến thể, áp dụng biến thể thắng, thấy phiên bản mới trong Version History. |
-| **V4 — Gỡ A/B test** | Sao lưu DB; gỡ tab, API, task, WebSocket, admin, bảng, file đính kèm cũ; tài liệu (`features/evals.md`, mục lục), bộ test case. | 0,5 ngày | Tìm khắp repo không còn tham chiếu; toàn bộ test đạt; trang agent không còn tab A/B. |
+| **V4 — Gỡ A/B test** ✅ | Sao lưu DB; gỡ tab, API, task, WebSocket, admin, bảng, file đính kèm cũ; tài liệu (`features/evals.md`, mục lục), bộ test case. | 0,5 ngày | Tìm khắp repo không còn tham chiếu; toàn bộ test đạt; trang agent không còn tab A/B. |
 
-Tổng: **khoảng 3 ngày.** V1–V3 thêm được tính năng trước khi gỡ cái cũ (V4), nên không có lúc nào thiếu cả hai.
+Tổng: **khoảng 3 ngày.** Dự kiến làm V1–V3 trước V4; bạn chọn gỡ trước, nên từ giờ tới khi có V1–V3 nền tảng không có cách so prompt / model trên cùng bộ câu hỏi (Auto-Optimize vẫn so prompt).
+
+V4 đã làm: migration `wk1d2r3o4p5a` xoá 3 bảng (run do A/B test tạo vẫn giữ — đó là run thường, có giao dịch credit riêng); thư mục đính kèm `ab_*` cũ được `cleanup_orphan_uploads` dọn; route, task, WebSocket, trang admin, tab, mục bảng giá và tài liệu đã gỡ. Sao lưu dữ liệu A/B trên dev nằm ngoài repo. Kèm hai lỗi tìm ra khi kiểm tra: `RunOut` thiếu `parent_run_id` (nút "Add to test suite" hiện cả trên run của bước) và thẻ ứng viên Auto-Optimize còn dùng kiểu `lineDiff` cũ.
 
 ## 6. Phương án khác: giữ A/B test riêng và nâng cấp
 

@@ -88,7 +88,6 @@ const allNavItems = [
   { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
   { label: 'Memory', value: 'memory', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'Notes the agent always knows, and what it remembers about each person.' },
   { label: 'Evals', value: 'evals', group: 'improve', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
-  { label: 'A/B Tests', value: 'ab-tests', group: 'improve', icon: 'i-lucide-split', title: 'A/B Testing', description: 'Compare prompt variants and models side-by-side on the same tasks.', minTier: 'pro' },
   { label: 'Optimize', value: 'optimize', group: 'improve', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Learn a better system prompt from thumbs-down answers and failing evals — tested before you apply it.', minTier: 'pro' },
   { label: 'Schedules', value: 'schedules', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
   { label: 'Webhooks', value: 'webhooks', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
@@ -102,7 +101,7 @@ const allNavItems = [
 // An agent with steps has no prompt, model, tools or memory of its own — its
 // steps' agents do — so the tabs about those don't apply to it.
 const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
-const SINGLE_STEP_ONLY = new Set(['config', 'knowledge', 'examples', 'memory', 'ab-tests', 'optimize'])
+const SINGLE_STEP_ONLY = new Set(['config', 'knowledge', 'examples', 'memory', 'optimize'])
 
 const navItems = computed(() => allNavItems.filter((item) => {
   if (item.value === 'steps') return isMultiStep.value
@@ -384,13 +383,6 @@ const agentStats = computed(() =>
                 <KeepAlive>
                   <AgentNotificationSettings
                     v-if="activeTab === 'notifications'"
-                    :agent-id="agentId"
-                  />
-                </KeepAlive>
-
-                <KeepAlive>
-                  <AgentAbTestTab
-                    v-if="activeTab === 'ab-tests'"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

@@ -142,8 +142,6 @@ export const queryKeys = {
     scheduleDetail: (id: string) => ['admin', 'schedules', id] as const,
     webhooks: (filters: object) => ['admin', 'webhooks', filters] as const,
     webhookDetail: (id: string) => ['admin', 'webhooks', id] as const,
-    abTests: (filters: object) => ['admin', 'ab-tests', filters] as const,
-    abTestDetail: (id: string) => ['admin', 'ab-tests', id] as const,
     alertRules: (filters: object) => ['admin', 'alert-rules', filters] as const,
     alertRuleDetail: (id: string) => ['admin', 'alert-rules', id] as const,
     platformKeys: (filters: object) => ['admin', 'platform-keys', filters] as const,
@@ -174,11 +172,6 @@ export const queryKeys = {
     all: ['mcp-servers'] as const,
     filtered: (filters: object) => ['mcp-servers', filters] as const,
     detail: (id: string) => ['mcp-servers', id] as const
-  },
-  abTests: {
-    all: (agentId: string) => ['ab-tests', agentId] as const,
-    detail: (agentId: string, testId: string) => ['ab-tests', agentId, testId] as const,
-    runs: (agentId: string, testId: string) => ['ab-tests', agentId, testId, 'runs'] as const
   },
   alerts: {
     all: ['alerts'] as const,

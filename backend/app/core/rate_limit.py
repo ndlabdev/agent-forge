@@ -419,36 +419,6 @@ async def run_rating_rate_limit(
     await check_rate_limit(f"rl:run_rating:{current_user.id}", limit=30, window_seconds=60)
 
 
-async def ab_test_create_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ab_create:{current_user.id}", limit=5, window_seconds=3600)
-
-
-async def ab_test_start_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ab_start:{current_user.id}", limit=5, window_seconds=3600)
-
-
-async def ab_test_cancel_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ab_cancel:{current_user.id}", limit=10, window_seconds=3600)
-
-
-async def ab_test_delete_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ab_delete:{current_user.id}", limit=10, window_seconds=3600)
-
-
-async def ab_test_upload_rate_limit(
-    current_user: User = Depends(get_current_user),
-) -> None:
-    await check_rate_limit(f"rl:ab_upload:{current_user.id}", limit=30, window_seconds=3600)
-
-
 async def platform_key_stats_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:

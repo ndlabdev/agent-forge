@@ -592,54 +592,6 @@ export const RATE_LIMITS = [
 export const RATING_POSITIVE = 1
 export const RATING_NEGATIVE = -1
 
-// ── A/B Testing ────────────────────────────────────────────
-
-export const AB_TEST_MAX_VARIANTS = 5
-export const AB_TEST_MIN_VARIANTS = 2
-export const AB_TEST_MAX_TASKS = 20
-
-export const AB_TEST_ACTIVE_STATUSES = new Set(['draft', 'running'])
-
-export const AB_TEST_STATUS_COLORS = Object.freeze<Record<string, BadgeColor>>({
-  draft: 'neutral',
-  running: 'info',
-  completed: 'success',
-  failed: 'error',
-  cancelled: 'neutral'
-})
-
-export const AB_TEST_STATUS_LABELS = Object.freeze<Record<string, string>>({
-  draft: 'Draft',
-  running: 'Running',
-  completed: 'Completed',
-  failed: 'Failed',
-  cancelled: 'Cancelled'
-})
-
-export const AB_TEST_STATUS_ICONS = Object.freeze<Record<string, string>>({
-  draft: 'i-lucide-file-edit',
-  running: 'i-lucide-loader',
-  completed: 'i-lucide-check-circle',
-  failed: 'i-lucide-x-circle',
-  cancelled: 'i-lucide-ban'
-})
-
-// ── A/B Test Variant Colors ─────────────────────────────────
-
-export const AB_TEST_VARIANT_COLORS = ['blue', 'violet', 'amber', 'rose', 'cyan'] as const
-
-export const AB_TEST_VARIANT_COLOR_MAP: Record<string, { bg: string, text: string, border: string }> = {
-  blue: { bg: 'bg-blue-50 dark:bg-blue-950/40', text: 'text-blue-700 dark:text-blue-300', border: 'border-blue-200 dark:border-blue-800' },
-  violet: { bg: 'bg-violet-50 dark:bg-violet-950/40', text: 'text-violet-700 dark:text-violet-300', border: 'border-violet-200 dark:border-violet-800' },
-  amber: { bg: 'bg-amber-50 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-300', border: 'border-amber-200 dark:border-amber-800' },
-  rose: { bg: 'bg-rose-50 dark:bg-rose-950/40', text: 'text-rose-700 dark:text-rose-300', border: 'border-rose-200 dark:border-rose-800' },
-  cyan: { bg: 'bg-cyan-50 dark:bg-cyan-950/40', text: 'text-cyan-700 dark:text-cyan-300', border: 'border-cyan-200 dark:border-cyan-800' }
-}
-
-export function getVariantColor(i: number): string {
-  return AB_TEST_VARIANT_COLORS[i % AB_TEST_VARIANT_COLORS.length] ?? 'blue'
-}
-
 // ── Admin: Common Active/Inactive filter ────────────────────
 
 export const ADMIN_ACTIVE_STATUS_OPTIONS = [
@@ -742,26 +694,6 @@ export const ADMIN_WEBHOOK_COLUMNS = [
   { accessorKey: 'failures', header: 'Failures' },
   { accessorKey: 'owner', header: 'Owner' },
   { accessorKey: 'created_at', header: 'Created' }
-]
-
-// ── Admin: A/B Tests ────────────────────────────────────────
-
-export const ADMIN_AB_TEST_STATUS_OPTIONS = [
-  { label: 'All Status', value: undefined },
-  { label: 'Draft', value: 'draft' },
-  { label: 'Running', value: 'running' },
-  { label: 'Completed', value: 'completed' },
-  { label: 'Cancelled', value: 'cancelled' }
-]
-
-export const ADMIN_AB_TEST_COLUMNS = [
-  { accessorKey: 'name', header: 'Name' },
-  { accessorKey: 'agent', header: 'Agent' },
-  { accessorKey: 'status', header: 'Status' },
-  { accessorKey: 'variants', header: 'Variants' },
-  { accessorKey: 'owner', header: 'Owner' },
-  { accessorKey: 'created_at', header: 'Created' },
-  { accessorKey: 'actions', header: '' }
 ]
 
 // ── Admin: Alert Rules ──────────────────────────────────────

@@ -11,7 +11,7 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | Identity & Auth | `users`, `oauth_accounts`, `user_api_keys` |
 | Multi-tenant | `organizations`, `org_members`, `org_invitations`, `org_activities` |
 | Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_examples` (Learned Examples, pgvector embedding), `agent_schedules`, `agent_webhooks`, `agent_widgets` |
-| Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages`, `ab_tests`, `ab_test_variants`, `ab_test_runs` |
+| Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages` |
 | Tools | `tools`, `custom_tools`, `mcp_servers`, `mcp_server_tools`, `secrets` |
 | Knowledge (RAG) | `knowledge_bases`, `kb_documents`, `kb_chunks` (text + pgvector embedding + generated full-text `search_tsv`) |
 | AI catalog | `ai_models`, `model_lifecycle_events` |
@@ -106,7 +106,7 @@ erDiagram
 - **PK**: `id` (UUID).
 - **Key columns**: `user_id` (CASCADE), `org_id` (SET NULL — agent survives the org being deleted), `system_prompt` (text, required), `model_preference` (defaults to `auto` for routing), `tools` (JSONB array of selected tool names), `approval_config` (JSONB), `max_steps`, `max_budget` (DECIMAL 10,4), `is_public` / `clone_count` / `avg_rating` / `review_count` for marketplace, `version`, denormalised `total_runs` / `success_rate`.
 - **Indexes**: partial composites optimised for the dashboard list: `idx_agents_user_active`, `idx_agents_user_created` (both filtered `is_active = true`), `idx_agents_public_active` for the marketplace feed, plus `idx_agents_model_preference`.
-- **Lifecycle**: soft-deactivated via `is_active`. Hard delete cascades to runs, sessions, versions, schedules, webhooks, widgets, assignments, KB-links, memories, A/B tests, reviews, notification settings, alert rules.
+- **Lifecycle**: soft-deactivated via `is_active`. Hard delete cascades to runs, sessions, versions, schedules, webhooks, widgets, assignments, KB-links, memories, reviews, notification settings, alert rules.
 
 ### `runs` — `backend/app/models/run.py:22`
 
@@ -141,15 +141,14 @@ erDiagram
 Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a row of `<owner>` triggers ...".
 
 - **User deletion** (`users.id`):
-  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `ab_tests`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
+  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
   - **SET NULL**: `org_invitations.invited_by`.
 - **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `org_activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
-- **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `ab_tests`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
-- **Run deletion**: CASCADE on `approval_requests`. SET NULL on `chat_messages.run_id`, `credit_transactions.run_id`, `notifications.run_id`, `webhook_deliveries.run_id`, `batch_run_items.run_id`, `ab_test_runs.run_id`, `agent_memories.run_id`, `runs.schedule_id`, `runs.workflow_run_id`. The SET NULL pattern preserves audit history when the source run is purged.
+- **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
+- **Run deletion**: CASCADE on `approval_requests`. SET NULL on `chat_messages.run_id`, `credit_transactions.run_id`, `notifications.run_id`, `webhook_deliveries.run_id`, `batch_run_items.run_id`, `agent_memories.run_id`, `runs.schedule_id`, `runs.workflow_run_id`. The SET NULL pattern preserves audit history when the source run is purged.
 - **Knowledge base deletion**: CASCADE on `kb_documents`, `kb_chunks`, `agent_knowledge_bases`. KBs are soft-deleted in the app, so the API also deletes the KB's `kb_chunks` explicitly.
 - **KB document deletion**: CASCADE on `kb_chunks` (vectors go with the document).
 - **MCP server deletion**: CASCADE on `mcp_server_tools`.
-- **A/B test deletion**: CASCADE on `ab_test_variants`, `ab_test_runs`.
 - **Platform API key deletion**: CASCADE on `platform_key_webhooks`.
 - **Agent webhook deletion**: CASCADE on `webhook_deliveries`.
 - **Alert rule deletion**: CASCADE on `alert_events`.
@@ -189,7 +188,6 @@ All JSON columns use Postgres `JSONB`. Notable shapes:
 - **`tools.input_schema`** / **`custom_tools.input_schema`** / **`mcp_server_tools.input_schema`** — JSON Schema for tool arguments.
 - **`custom_tools.headers_template` / `body_template` / `query_params_template`** — Jinja-style templated HTTP request parts.
 - **`mcp_servers.headers`** — static HTTP headers added to MCP calls.
-- **`ab_tests.task_attachments`** — `MutableDict` mapping task index → attachment list.
 - **`platform_api_keys.scopes`**, **`platform_key_webhooks.events`** — string arrays.
 - **`users.backup_codes`** — array of hashed TOTP recovery codes.
 - **`agent_memories.metadata`**, **`org_activities.metadata`**, **`model_lifecycle_events.details`** — open-ended event/context dicts.
@@ -218,7 +216,6 @@ Two patterns recur and matter most in prod:
 - `idx_chat_sessions_user_recency (user_id, last_message_at)` — sidebar ordering.
 - `idx_credit_transactions_user_type_created` — filtered billing history.
 - `idx_alert_events_user_created_id (user_id, created_at, id)` — keyset pagination.
-- `idx_ab_test_runs_test_task (test_id, task_index)` — variant comparison grid.
 - `idx_org_activities_org_created (org_id, created_at)` — team activity feed.
 
 **Specialty indexes**:

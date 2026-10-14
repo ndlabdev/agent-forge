@@ -96,6 +96,8 @@ class RunOut(BaseModel):
     rating: int | None = None
     feedback: dict[str, Any] | None = None
     schedule_id: str | None = None
+    # A run made by another run (a step, a delegation): that run.
+    parent_run_id: str | None = None
     # A run made by a step of a multi-step agent's run: that step's number.
     pipeline_step: int | None = None
     # Run detail of a multi-step agent's run only: its steps (with agent
