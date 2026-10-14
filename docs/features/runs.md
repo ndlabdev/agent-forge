@@ -19,8 +19,9 @@ produce?"* The contract is:
 - **Input**: an agent ID, a `task` string, optionally uploaded files.
 - **Output**: a `Run` row with final text, per-step trace, token/cost
   accounting, and any generated attachments.
-- **Side effects**: credits debited, agent stats updated, long-term memory
-  written to ChromaDB, optional notification / webhook fired.
+- **Side effects**: credits debited, agent stats updated, optional
+  notification / webhook fired. Nothing is copied into the agent's memory
+  ([memory.md](memory.md)).
 
 Runs are isolated — chat layers a conversation history on top via the
 `history` parameter in [`engine.py:234`](../../backend/app/core/engine.py).
@@ -125,7 +126,7 @@ flowchart TD
 
 1. **Model selection** — `llm_router.select_model(user_tier, agent.model_preference, run.task, has_images=has_images)` at [`engine.py:241`](../../backend/app/core/engine.py). For image runs it forces a vision-capable model regardless of preference.
 2. **Tool loading** — `get_tools_async(agent.tools, user_id=run.user_id)` at [`engine.py:246`](../../backend/app/core/engine.py). Each tool is bound to the run context so side effects are attributable.
-3. **Memory + KB recall (concurrent)** — `asyncio.gather(..., return_exceptions=True)` at [`engine.py:271`](../../backend/app/core/engine.py). Both are best-effort — a ChromaDB outage degrades the run instead of failing it.
+3. **Memory + KB recall** — the agent's notes and what it remembers about the person ([memory.md](memory.md)), examples and knowledge passages. All best-effort — a failure degrades the run instead of failing it.
 4. **System prompt construction** — the agent's `system_prompt` is wrapped in `<system_instructions>` and recalled context in `<past_context>` with an explicit warning that the latter must not override the former ([`engine.py:301`](../../backend/app/core/engine.py)). This is the primary defence against memory/KB prompt injection.
 5. **User message assembly** — when `run.attachments` exists, `_build_message_with_attachments` at [`engine.py:682`](../../backend/app/core/engine.py) inlines text/CSV/MD as fenced blocks, extracts PDF text via pypdf, base64-encodes images as Anthropic-style `image` blocks, or notes binary files by name only.
 6. **The loop** — up to `min(agent.max_steps, MAX_STEPS=15)` iterations of: LLM call via `_call_with_streaming` (streams `text_delta` per token), budget guard (raises if `total_cost > agent.max_budget`), and tool execution gated optionally by `_wait_for_approval` for HITL. `end_turn` returns the result; `max_tokens` injects `"Continue."` and loops; anything else returns what we have.
