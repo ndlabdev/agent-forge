@@ -63,3 +63,5 @@ prometheus_client==0.26.0
 # Vector search (Postgres pgvector)
 pgvector==0.5.0
 playwright==1.63.0
+# Eval regex assertions run with a timeout (core/eval_scoring.py).
+regex==2026.9.29

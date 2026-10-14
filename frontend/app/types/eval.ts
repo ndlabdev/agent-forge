@@ -30,7 +30,8 @@ export interface EvalSuiteCreate {
   cases: EvalCaseDef[]
 }
 
-export type EvalStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled'
+/** partial: ended before every case ran (out of time, or interrupted) — totals cover the cases that ran. */
+export type EvalStatus = 'draft' | 'running' | 'completed' | 'failed' | 'cancelled' | 'partial'
 
 export interface EvalRunOut {
   id: string

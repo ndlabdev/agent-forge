@@ -12,12 +12,17 @@ import json
 import logging
 import re
 
+import regex as timed_regex
+
 from app.core import llm_router
 
 logger = logging.getLogger(__name__)
 
-_REGEX_MAX_PATTERN = 500          # ReDoS guard (same as step conditions)
+_REGEX_MAX_PATTERN = 500
 _REGEX_MAX_SOURCE = 10_000
+# A pattern that backtracks without end (`^(a+)+$`) is stopped here instead of
+# holding the worker: an assertion that can't be decided in time fails.
+REGEX_TIMEOUT_SECONDS = 0.5
 _JUDGE_INPUT_CAP = 2_000
 _JUDGE_OUTPUT_CAP = 4_000
 
@@ -62,8 +67,12 @@ def evaluate_deterministic(assertion_type: str, value: str, output: str) -> tupl
         if len(val) > _REGEX_MAX_PATTERN:
             return (False, "pattern too long")
         try:
-            return (bool(re.search(val, out[:_REGEX_MAX_SOURCE])), "")
-        except re.error as exc:
+            found = timed_regex.search(val, out[:_REGEX_MAX_SOURCE], timeout=REGEX_TIMEOUT_SECONDS)
+            return (found is not None, "")
+        except TimeoutError:
+            logger.warning("eval_regex_timeout pattern_len=%d", len(val))
+            return (False, f"regex took longer than {REGEX_TIMEOUT_SECONDS}s — simplify the pattern")
+        except timed_regex.error as exc:
             return (False, f"invalid regex: {exc}")
     return (False, f"unknown assertion type: {assertion_type}")
 

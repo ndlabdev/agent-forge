@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core import run_cost
+from app.core.rate_limit import check_rate_limit
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
@@ -28,6 +29,10 @@ from app.schemas.eval import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+EVAL_STARTS_PER_HOUR = 20
+# Evals of one account running at the same time (each holds a worker while it lasts).
+EVALS_AT_ONCE = {"pro": 2, "business": 5}
 
 
 def _require_paid(user: User) -> None:
@@ -140,8 +145,6 @@ async def estimate_eval(
     The LLM judge is absorbed by the platform (not billed), so it isn't counted.
     Per-case cost can vary slightly with the auto model heuristic, hence 'estimate'.
     """
-    from app.core.llm_router import get_credit_cost, get_models, get_provider, select_model
-
     suite = await _get_owned_suite(suite_id, current_user.id, db)
     agent = (
         await db.execute(select(Agent).where(Agent.id == suite.agent_id))
@@ -151,9 +154,18 @@ async def estimate_eval(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
+    data, _ = await _estimate(db, suite, agent, current_user)
+    return {"status": "success", "data": data}
+
+
+async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User) -> tuple[dict, Organization | None]:
+    """What a full run of *suite* is expected to cost, and whose credits pay
+    (the agent's organization's, or the user's)."""
+    from app.core.llm_router import get_credit_cost, get_models, get_provider, select_model
 
     # Effective tier mirrors execution (org pool overrides personal).
-    tier = current_user.tier
+    tier = user.tier
+    org = None
     if agent.org_id:
         org = (
             await db.execute(
@@ -165,23 +177,20 @@ async def estimate_eval(
 
     db_models = await get_models(db)
     sample = str(suite.cases[0].get("input", "")) if suite.cases else ""
+    cases = suite.cases or []
 
     if agent.pipeline:
         # A case is a run of the steps: what that costs is worked out in one place.
         cost = await run_cost.estimate(
-            db, agent, user_id=current_user.id, tier=tier, sample_task=sample, db_models=db_models)
-        cases = suite.cases or []
+            db, agent, user_id=user.id, tier=tier, sample_task=sample, db_models=db_models)
         return {
-            "status": "success",
-            "data": {
-                "cases": len(cases),
-                "research_cases": 0,
-                "model": cost.model,
-                "credit_per_case": cost.credits,
-                "estimated_credits": cost.credits * len(cases),
-                "byok": cost.byok,
-            },
-        }
+            "cases": len(cases),
+            "research_cases": 0,
+            "model": cost.model,
+            "credit_per_case": cost.credits,
+            "estimated_credits": cost.credits * len(cases),
+            "byok": cost.byok,
+        }, org
 
     model = select_model(tier, agent.model_preference, sample, db_models=db_models)
     provider = get_provider(model, db_models)
@@ -190,7 +199,7 @@ async def estimate_eval(
     has_byok = (
         await db.execute(
             select(UserApiKey.id).where(
-                UserApiKey.user_id == current_user.id,
+                UserApiKey.user_id == user.id,
                 UserApiKey.provider == provider,
                 UserApiKey.is_active == True,  # noqa: E712
             )
@@ -199,23 +208,19 @@ async def estimate_eval(
 
     from app.core import research as deep_research
     per_case = 0 if has_byok else get_credit_cost(model, db_models=db_models)
-    cases = suite.cases or []
     research_cases = [c for c in cases if c.get("research")]
     estimated = sum(
         deep_research.credit_cost(per_case, c["research"].get("depth")) if per_case and c.get("research") else per_case
         for c in cases
     )
     return {
-        "status": "success",
-        "data": {
-            "cases": len(cases),
-            "research_cases": len(research_cases),
-            "model": model,
-            "credit_per_case": per_case,
-            "estimated_credits": estimated,
-            "byok": has_byok,
-        },
-    }
+        "cases": len(cases),
+        "research_cases": len(research_cases),
+        "model": model,
+        "credit_per_case": per_case,
+        "estimated_credits": estimated,
+        "byok": has_byok,
+    }, org
 
 
 @router.get("/{agent_id}/eval-suites/{suite_id}", summary="Get an eval suite")
@@ -299,8 +304,28 @@ async def start_eval_run(
         )
 
     agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
-    if agent:
-        _require_unattended(agent)
+    if not agent:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "AGENT_NOT_FOUND", "message": "Agent not found"})
+    _require_unattended(agent)
+
+    # How often, how many at once, and whether it can be paid for — checked
+    # before anything is created. Every case is a paid run, and a run of the
+    # whole suite holds a worker while it lasts.
+    await check_rate_limit(f"rl:eval_start:{current_user.id}", limit=EVAL_STARTS_PER_HOUR, window_seconds=3600)
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"eval_user:{current_user.id}"})
+    running = (await db.execute(select(func.count()).select_from(EvalRun).where(
+        EvalRun.user_id == current_user.id, EvalRun.status.in_(EvalStatus.ACTIVE)))).scalar() or 0
+    at_once = EVALS_AT_ONCE.get(current_user.tier, 1)
+    if running >= at_once:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
+            "code": "EVAL_CONCURRENT_LIMIT",
+            "message": f"Up to {at_once} evals can run at once on your plan. Wait for one to finish, or cancel it."})
+    cost, org = await _estimate(db, suite, agent, current_user)
+    balance = org.credits if org else current_user.credits
+    if cost["estimated_credits"] > (balance or 0):
+        raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, {
+            "code": "INSUFFICIENT_CREDITS",
+            "message": f"This eval needs about {cost['estimated_credits']} credits; {balance or 0} are left."})
 
     # One active eval run per suite at a time. Serialize concurrent starts on
     # the same suite with a txn-scoped advisory lock so the check+insert below

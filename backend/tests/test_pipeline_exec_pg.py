@@ -1253,3 +1253,148 @@ async def test_an_approval_left_unanswered_is_reminded_of_once(p):
     async with p.factory() as db:
         assert await tasks._remind_of_waiting_steps(db, p.redis) == 0
     assert await reminders() == [long_wait]
+
+
+# ── Evals: what must never happen (E0) ───────────────────────
+
+
+def _fake_engine_result(text: str = "ok") -> Any:
+    from types import SimpleNamespace
+    return SimpleNamespace(result=text, steps=[], sources=None, retrieval_usage=None, output=None,
+                           total_tokens=0, total_cost=0.0, model_used="m", guardrail_events=None)
+
+
+async def _eval_of(p, agent_id: str, cases: list[dict], **run_fields: Any) -> str:
+    from app.models.eval import EvalRun, EvalSuite
+    async with p.factory() as db:
+        suite = EvalSuite(agent_id=agent_id, user_id=p.user.id, name="s", cases=cases)
+        db.add(suite)
+        await db.flush()
+        eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=p.user.id, status="running",
+                           total_cases=len(cases), **run_fields)
+        db.add(eval_run)
+        await db.commit()
+    return eval_run.id
+
+
+async def test_an_eval_case_runs_the_agents_tools_as_dry_runs(p, monkeypatch):
+    from app.core import engine as engine_mod
+    from app.models.eval import EvalRun
+    from app.workers import tasks
+    seen: list[dict] = []
+
+    async def fake_run(self, **kw):
+        seen.append({"dry_run_tools": kw.get("dry_run_tools"), "origin": kw["run"].origin})
+        return _fake_engine_result("sent")
+    monkeypatch.setattr(engine_mod.AgentEngine, "run", fake_run)
+    agent_id = await p.agent("mailer", tools=["email_send"], model_preference="gemini-3.5-flash-lite")
+    eval_id = await _eval_of(p, agent_id, [{"input": "email the team", "assertions": [{"type": "contains", "value": "sent"}]}])
+
+    await tasks._run_eval(eval_id)
+
+    assert seen == [{"dry_run_tools": True, "origin": "eval"}]
+    async with p.factory() as db:
+        assert (await db.get(EvalRun, eval_id)).status == "completed"
+
+
+async def test_the_runs_under_an_eval_case_are_eval_runs_too(p):
+    from app.models.eval import EvalCaseResult
+    from app.workers import tasks
+    await p.agent("a")
+    await p.agent("b")
+    agent_id = await p.pipeline_agent([p.step(1, "a"), p.step(2, "b", "{{step_1.result}}")])
+    eval_id = await _eval_of(p, agent_id, [{"input": "x", "assertions": [{"type": "contains", "value": "b:"}]}])
+    await tasks._run_eval(eval_id)
+    async with p.factory() as db:
+        case_run_id = (await db.execute(select(EvalCaseResult.run_id).where(EvalCaseResult.eval_run_id == eval_id))).scalar_one()
+    assert (await p.get(case_run_id)).origin == "eval"
+    assert [c.origin for c in await p.children(case_run_id)] == ["eval", "eval"]
+    # …and the worker runs a run of that origin with dry-run tools (see _execute_inner).
+    assert tasks.inherit_origin("eval") == "eval" and tasks.inherit_origin("mcp") is None and tasks.inherit_origin(None) is None
+
+
+async def test_the_worker_runs_an_eval_runs_tools_as_dry_runs(p, monkeypatch):
+    """The real _execute_inner (not the harness's scripted steps): a run of
+    origin eval reaches the engine with dry_run_tools; any other run doesn't."""
+    from app.core import engine as engine_mod
+    from app.models.run import Run
+    from app.workers import tasks
+    seen: list[bool] = []
+
+    async def fake_run(self, **kw):
+        seen.append(kw.get("dry_run_tools"))
+        return _fake_engine_result()
+    monkeypatch.setattr(engine_mod.AgentEngine, "run", fake_run)
+    agent_id = await p.agent("solo", model_preference="gemini-3.5-flash-lite")
+    for origin in ("eval", None):
+        async with p.factory() as db:
+            run = Run(agent_id=agent_id, user_id=p.user.id, task="t", status="pending", origin=origin)
+            db.add(run)
+            await db.commit()
+        await p.real_execute_inner(run.id, p.redis)
+    assert seen == [True, False]
+
+
+async def test_two_executors_never_run_one_eval(p, monkeypatch):
+    from app.workers import tasks
+    agent_id = await p.agent("solo")
+    eval_id = await _eval_of(p, agent_id, [{"input": "x", "assertions": [{"type": "contains", "value": "x"}]}])
+    ran: list[str] = []
+
+    async def cases(run_id):
+        ran.append(run_id)
+        await asyncio.sleep(0.2)
+    monkeypatch.setattr(tasks, "_run_eval_cases", cases)
+    await asyncio.gather(tasks._run_eval(eval_id), tasks._run_eval(eval_id))
+    assert ran == [eval_id]
+
+
+async def test_an_eval_whose_worker_died_is_picked_up_then_ended(p, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.models.eval import EvalCaseResult, EvalRun
+    from app.workers import tasks
+    sent: list[str] = []
+    monkeypatch.setattr(tasks.run_eval_task, "delay", sent.append)
+    agent_id = await p.agent("solo")
+    old = datetime.now(timezone.utc) - timedelta(minutes=10)
+    eval_id = await _eval_of(p, agent_id, [{"input": f"q{i}", "assertions": [{"type": "contains", "value": "x"}]}
+                                           for i in range(3)], started_at=old)
+    fresh_id = await _eval_of(p, agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "x"}]}],
+                              started_at=datetime.now(timezone.utc))
+    async with p.factory() as db:  # one case had been scored before the worker died
+        db.add(EvalCaseResult(eval_run_id=eval_id, case_index=0, input="q0", passed=True, score=1.0, status="success"))
+        await db.commit()
+
+    # Someone holds it: left alone.
+    held = p.redis.lock(tasks._eval_lease_key(eval_id))
+    await held.acquire()
+    await tasks._sweep_eval_runs()
+    assert eval_id not in sent  # (the test database may hold other evals: only these two are checked)
+    await held.release()
+
+    for attempt in range(tasks.EVAL_MAX_RESUMES):
+        await p.redis.delete("lock:sweep_eval_runs")
+        await tasks._sweep_eval_runs()
+    assert sent.count(eval_id) == tasks.EVAL_MAX_RESUMES and fresh_id not in sent  # the fresh one isn't stale yet
+
+    await p.redis.delete("lock:sweep_eval_runs")
+    await tasks._sweep_eval_runs()
+    async with p.factory() as db:
+        ended = await db.get(EvalRun, eval_id)
+        assert (ended.status, ended.passed, ended.completed_cases) == ("partial", 1, 1)
+        assert "interrupted" in ended.error_message
+        assert (await db.get(EvalRun, fresh_id)).status == "running"
+
+
+async def test_an_eval_that_did_not_run_every_case_says_so(p):
+    from app.models.eval import EvalCaseResult
+    from app.workers import tasks
+    agent_id = await p.agent("solo")
+    eval_id = await _eval_of(p, agent_id, [{"input": "q", "assertions": [{"type": "contains", "value": "x"}]}] * 3)
+    async with p.factory() as db:
+        from app.models.eval import EvalRun
+        db.add(EvalCaseResult(eval_run_id=eval_id, case_index=0, input="q", passed=True, score=1.0, status="success"))
+        await db.commit()
+        eval_run = await db.get(EvalRun, eval_id)
+        await tasks._finalize_eval_run(db, eval_run, 3)
+        assert eval_run.status == "partial" and "1 of 3" in eval_run.error_message

@@ -180,11 +180,15 @@ class DelegateToAgentTool(Tool):
                 )
 
             # 5. Create the child run (text task only — no attachments inherited).
+            from app.workers.tasks import inherit_origin
+            caller_origin = (await db.execute(
+                select(Run.origin).where(Run.id == self._caller_run_id))).scalar_one_or_none()
             child = Run(
                 agent_id=target.id,
                 user_id=self._user_id,
                 task=task,
                 status=RunStatus.PENDING,
+                origin=inherit_origin(caller_origin),
                 parent_run_id=self._caller_run_id,
                 root_run_id=effective_root,
                 depth=self._caller_depth + 1,

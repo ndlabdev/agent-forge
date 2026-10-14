@@ -15,9 +15,12 @@ class EvalStatus:
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    # Ended without running every case (out of time, or interrupted for good):
+    # the totals cover only the cases that ran.
+    PARTIAL = "partial"
 
     ACTIVE = frozenset({DRAFT, RUNNING})
-    TERMINAL = frozenset({COMPLETED, FAILED, CANCELLED})
+    TERMINAL = frozenset({COMPLETED, FAILED, CANCELLED, PARTIAL})
     ALL = ACTIVE | TERMINAL
 
 

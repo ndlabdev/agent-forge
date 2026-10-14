@@ -32,6 +32,14 @@ class Assertion(BaseModel):
             raise ValueError(f"assertion type '{self.type}' requires a non-empty value")
         if self.type == "judge" and not self.criteria.strip():
             raise ValueError("judge assertion requires non-empty criteria")
+        if self.type == "regex":
+            import regex as timed_regex
+            if len(self.value) > 500:
+                raise ValueError("a regex can be up to 500 characters")
+            try:
+                timed_regex.compile(self.value)
+            except timed_regex.error as exc:
+                raise ValueError(f"invalid regex: {exc}")
         if self.type == "faithfulness" and self.value.strip():
             try:
                 score = float(self.value)

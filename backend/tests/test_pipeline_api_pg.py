@@ -454,6 +454,10 @@ async def test_versions_keep_and_restore_the_steps(api):
 
 async def test_eval_suites_of_an_agent_with_steps(api, monkeypatch):
     from app.api.v1 import eval_harness
+
+    async def no_limit(*a, **k):  # the limiter needs Redis
+        return None
+    monkeypatch.setattr(eval_harness, "check_rate_limit", no_limit)
     writer = await api.agent("Writer")
     multi = (await api.multi("Flow", [_step(1, writer["id"])])).json()["data"]
     base = f"/api/v1/agents/{multi['id']}/eval-suites"
@@ -841,3 +845,55 @@ async def test_a_restore_leaves_out_what_no_longer_exists_and_says_so(api, monke
     assert data["collaboration_config"]["allowed_agent_ids"] == [helper["id"]] and data["collaboration_config"]["enabled"] is True
     assert r.json()["left_out"] == ["A tool no longer available: old_tool.",
                                     "1 agent it handed work to can no longer be used for that."]
+
+
+async def test_starting_an_eval_is_limited_and_must_be_payable(api, monkeypatch):
+    from app.api.v1 import eval_harness
+    from app.models.eval import EvalRun
+    from app.models.user import User
+    calls: list[str] = []
+
+    async def counting_limit(key, **kw):
+        calls.append(key)
+    monkeypatch.setattr(eval_harness, "check_rate_limit", counting_limit)
+    started: list[str] = []
+    monkeypatch.setattr(eval_harness, "asyncio", type("A", (), {"to_thread": staticmethod(
+        lambda fn, *a: _record(started, a))}))
+    agent = await api.agent("Helper", model_preference="gemini-3.5-flash-lite")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = {"input": "x", "assertions": [{"type": "contains", "value": "y"}]}
+    suites = [(await api.client.post(base, json={"name": f"s{i}", "cases": [case] * 3})).json()["data"] for i in range(3)]
+
+    # Pro: two at once.
+    for s in suites[:2]:
+        assert (await api.client.post(f"{base}/{s['id']}/run", json={})).status_code == 201
+    r = await api.client.post(f"{base}/{suites[2]['id']}/run", json={})
+    assert r.status_code == 429 and r.json()["detail"]["code"] == "EVAL_CONCURRENT_LIMIT"
+    assert calls and all(k == f"rl:eval_start:{api.users[0].id}" for k in calls)
+
+    # Not enough credits for the estimate: refused before anything is created.
+    async with api.factory() as db:
+        await db.execute(update(EvalRun).where(EvalRun.user_id == api.users[0].id).values(status="completed"))
+        await db.execute(update(User).where(User.id == api.users[0].id).values(credits=1))
+        await db.commit()
+    api.users[0].credits = 1
+    r = await api.client.post(f"{base}/{suites[2]['id']}/run", json={})
+    assert r.status_code == 402 and r.json()["detail"]["code"] == "INSUFFICIENT_CREDITS", r.text
+    assert len(started) == 2
+
+
+async def test_a_regex_that_cannot_be_used_is_refused_when_the_suite_is_saved(api):
+    agent = await api.agent("Helper")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    bad = {"input": "x", "assertions": [{"type": "regex", "value": "(unclosed"}]}
+    assert (await api.client.post(base, json={"name": "s", "cases": [bad]})).status_code == 422
+
+
+async def test_a_regex_that_backtracks_without_end_fails_in_time():
+    import time
+    from app.core.eval_scoring import REGEX_TIMEOUT_SECONDS, evaluate_deterministic
+    started = time.monotonic()
+    passed, detail = evaluate_deterministic("regex", r"(x+x+)+y", "x" * 5000)
+    assert not passed and "longer than" in detail
+    assert time.monotonic() - started < REGEX_TIMEOUT_SECONDS + 1
+    assert evaluate_deterministic("regex", r"order #\d+", "your order #123 shipped") == (True, "")

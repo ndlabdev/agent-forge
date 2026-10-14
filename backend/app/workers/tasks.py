@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any
 import contextvars
 from decimal import Decimal
 import dataclasses
@@ -406,6 +407,9 @@ async def _execute_inner(
                     allow_suspend=allow_suspend,
                     resume_state=run.resume_state if resume else None,
                     approval_decision=decision if resume else None,
+                    # A run made by an eval (or under one): tools with side
+                    # effects return a stub, nothing waits for approval.
+                    dry_run_tools=run.origin == EVAL_ORIGIN,
                 )
 
             # Model credits for the run (none with BYOK) + credits charged per
@@ -515,6 +519,17 @@ async def _execute_inner(
 # Set while an eval runs its cases: those runs are measurements, not work the
 # owner asked for — they don't count in the agent's statistics, notify, or call
 # webhooks. (Runs started inside the same task, such as a step's run, inherit it.)
+# Runs made by an eval, and the runs made under them (steps, delegation):
+# tools run as dry runs (tools/dry_run.py). Children inherit it (inherit_origin).
+EVAL_ORIGIN = "eval"
+
+
+def inherit_origin(parent_origin: str | None) -> str | None:
+    """What a child run's origin is: an eval's stays an eval's; other origins
+    (MCP, A2A) name where a conversation started and stay on the top run."""
+    return EVAL_ORIGIN if parent_origin == EVAL_ORIGIN else None
+
+
 _MEASUREMENT_RUN: contextvars.ContextVar[bool] = contextvars.ContextVar("measurement_run", default=False)
 
 
@@ -3479,7 +3494,103 @@ async def _run_eval_case_steps(
     return SimpleNamespace(result=run.result or "", steps=[], sources=None, total_cost=cost)
 
 
+async def _finalize_eval_run(db: AsyncSession, eval_run: Any, total_cases: int, *,
+                             interrupted: str | None = None) -> None:
+    """Totals from the results that were saved, and how the eval ended:
+    cancelled, failed (every case errored), partial (not every case ran — out
+    of time, or *interrupted*), or completed."""
+    from app.models.eval import EvalCaseResult, EvalRun, EvalStatus
+    was_cancelled = (
+        await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run.id))
+    ).scalar_one() == EvalStatus.CANCELLED
+    result_rows = (
+        await db.execute(
+            select(EvalCaseResult.passed, EvalCaseResult.score, EvalCaseResult.status, EvalCaseResult.total_cost)
+            .where(EvalCaseResult.eval_run_id == eval_run.id)
+        )
+    ).all()
+    scores = [r.score for r in result_rows if r.score is not None]
+    any_success = any(r.status == "success" for r in result_rows)
+    # Credits actually charged to the runs of this eval (resume-safe). A
+    # multi-step agent's run costs nothing itself: what its steps cost is in Run.pipeline.
+    case_runs = (
+        await db.execute(
+            select(Run.credits_used, Run.pipeline)
+            .select_from(EvalCaseResult)
+            .join(Run, EvalCaseResult.run_id == Run.id)
+            .where(EvalCaseResult.eval_run_id == eval_run.id)
+        )
+    ).all()
+    eval_run.passed = sum(1 for r in result_rows if r.passed)
+    eval_run.failed = sum(1 for r in result_rows if not r.passed)
+    eval_run.completed_cases = len(result_rows)
+    eval_run.avg_score = round(sum(scores) / len(scores), 3) if scores else None
+    eval_run.total_cost = round(sum(float(r.total_cost or 0) for r in result_rows), 6)
+    eval_run.total_credits_used = int(sum((r.credits_used or 0) + int((r.pipeline or {}).get("credits") or 0)
+                                          for r in case_runs))
+    if was_cancelled:
+        eval_run.status = EvalStatus.CANCELLED
+    elif result_rows and not any_success:
+        eval_run.status = EvalStatus.FAILED
+        eval_run.error_message = interrupted or "All cases errored"
+    elif len(result_rows) < total_cases:
+        eval_run.status = EvalStatus.PARTIAL
+        eval_run.error_message = interrupted or (
+            f"Ran {len(result_rows)} of {total_cases} cases before running out of time")
+    elif interrupted and not result_rows:
+        eval_run.status = EvalStatus.FAILED
+        eval_run.error_message = interrupted
+    else:
+        eval_run.status = EvalStatus.COMPLETED
+    eval_run.completed_at = datetime.now(timezone.utc)
+    await db.commit()
+
+
+def _notify_eval_ended(db: AsyncSession, eval_run: Any, suite_name: str, agent_id: str) -> None:
+    from app.models.eval import EvalStatus
+    ok = eval_run.status == EvalStatus.COMPLETED
+    title = {EvalStatus.COMPLETED: "Eval run finished", EvalStatus.PARTIAL: "Eval run finished — not every case ran",
+             EvalStatus.CANCELLED: "Eval run cancelled"}.get(eval_run.status, "Eval run failed")
+    db.add(Notification(
+        user_id=eval_run.user_id, agent_id=agent_id,
+        event="eval_complete" if ok else "eval_failed", title=title,
+        body="Eval '%s': %d passed / %d failed." % (html_escape(suite_name[:100]), eval_run.passed, eval_run.failed),
+    ))
+
+
+EVAL_LEASE_SECONDS = 90
+# An eval left without an executor this long (its worker died) is picked up again…
+EVAL_STALE_SECONDS = 180
+# …at most this many times, then ended with what it has.
+EVAL_MAX_RESUMES = 3
+
+
+def _eval_lease_key(eval_run_id: str) -> str:
+    return f"lock:eval_run:{eval_run_id}"
+
+
 async def _run_eval(eval_run_id: str) -> None:
+    """One executor at a time per eval (a Redis lease kept alive while it
+    works): a redelivered task, or one the sweep sent, leaves at once while
+    another holds it. Picking an eval up again skips the cases already scored."""
+    from app.workers.pipeline_runner import _keep_lease
+    redis_conn = await _get_redis()
+    lease = redis_conn.lock(_eval_lease_key(eval_run_id), timeout=EVAL_LEASE_SECONDS, blocking=False)
+    if not await lease.acquire():
+        logger.info("eval_run_skipped run=%s reason=already_running", eval_run_id)
+        return
+    keeper = asyncio.create_task(_keep_lease(lease, asyncio.current_task()))
+    try:
+        await _run_eval_cases(eval_run_id)
+    finally:
+        keeper.cancel()
+        try:
+            await lease.release()
+        except Exception:
+            pass
+
+
+async def _run_eval_cases(eval_run_id: str) -> None:
     from app.core.engine import AgentEngine, TIMEOUT_SECONDS as ENGINE_TIMEOUT
     from app.core import eval_scoring
     from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
@@ -3565,12 +3676,13 @@ async def _run_eval(eval_run_id: str) -> None:
         _EVAL_HARD_STOP_MS = 3_120_000  # 52 min
 
         for idx, case in enumerate(cases):
-            if idx % 5 == 0:
-                cur = (
-                    await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run_id))
-                ).scalar_one_or_none()
-                if cur == EvalStatus.CANCELLED:
-                    break
+            # Cancelled? Looked at before every case: one cheap read, and no
+            # case is started (and paid for) after the user said stop.
+            cur = (
+                await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run_id))
+            ).scalar_one_or_none()
+            if cur == EvalStatus.CANCELLED:
+                break
             if _now_ms() - loop_start_ms > _EVAL_WALL_BUDGET_MS:
                 logger.warning("eval_wall_budget_exceeded run=%s done=%d/%d", eval_run_id, idx, len(cases))
                 break
@@ -3604,6 +3716,7 @@ async def _run_eval(eval_run_id: str) -> None:
             if run is None:
                 run = Run(
                     id=run_id, agent_id=agent.id, user_id=user.id, task=input_text, status=RunStatus.PENDING,
+                    origin=EVAL_ORIGIN,
                     mode="pipeline" if agent.pipeline else "research" if case_research else "standard",
                     research={"depth": case_research.get("depth", "quick"), "include_kb": True} if case_research else None,
                 )
@@ -3684,6 +3797,9 @@ async def _run_eval(eval_run_id: str) -> None:
                     engine_result = await AgentEngine().run(
                         agent=agent, run=run, user_tier=effective_tier, db=db,
                         emit=noop_emit, user_api_key=case_api_key,
+                        # An eval runs unattended and as often as it is clicked:
+                        # read-only tools run, the rest return a stub (tools/dry_run.py).
+                        dry_run_tools=True,
                     )
                 output = engine_result.result or ""
                 run.status = RunStatus.SUCCESS
@@ -3815,59 +3931,52 @@ async def _run_eval(eval_run_id: str) -> None:
 
         # ── Finalize ── aggregate from persisted results so totals are correct
         # even if a transient-error retry resumed mid-run (see resume guard above).
-        was_cancelled = (
-            await db.execute(select(EvalRun.status).where(EvalRun.id == eval_run_id))
-        ).scalar_one() == EvalStatus.CANCELLED
-
-        result_rows = (
-            await db.execute(
-                select(EvalCaseResult.passed, EvalCaseResult.score, EvalCaseResult.status, EvalCaseResult.total_cost)
-                .where(EvalCaseResult.eval_run_id == eval_run_id)
-            )
-        ).all()
-        agg_passed = sum(1 for r in result_rows if r.passed)
-        agg_failed = sum(1 for r in result_rows if not r.passed)
-        scores = [r.score for r in result_rows if r.score is not None]
-        agg_cost = sum(float(r.total_cost or 0) for r in result_rows)
-        any_success = any(r.status == "success" for r in result_rows)
-        # Credits actually charged to the runs of this eval (resume-safe). A
-        # multi-step agent's run costs nothing itself: what its steps cost is in Run.pipeline.
-        case_runs = (
-            await db.execute(
-                select(Run.credits_used, Run.pipeline)
-                .select_from(EvalCaseResult)
-                .join(Run, EvalCaseResult.run_id == Run.id)
-                .where(EvalCaseResult.eval_run_id == eval_run_id)
-            )
-        ).all()
-        agg_credits = sum((r.credits_used or 0) + int((r.pipeline or {}).get("credits") or 0) for r in case_runs)
-
-        eval_run.passed = agg_passed
-        eval_run.failed = agg_failed
-        eval_run.avg_score = round(sum(scores) / len(scores), 3) if scores else None
-        eval_run.total_cost = round(agg_cost, 6)
-        eval_run.total_credits_used = int(agg_credits)
-        if was_cancelled:
-            eval_run.status = EvalStatus.CANCELLED
-        elif result_rows and not any_success:
-            eval_run.status = EvalStatus.FAILED
-            eval_run.error_message = "All cases errored"
-        else:
-            eval_run.status = EvalStatus.COMPLETED
-        eval_run.completed_at = datetime.now(timezone.utc)
-        await db.commit()
-
-        passed, failed = agg_passed, agg_failed
+        await _finalize_eval_run(db, eval_run, len(cases))
+        passed, failed = eval_run.passed, eval_run.failed
         await emit("done", {"status": eval_run.status, "passed": passed, "failed": failed,
                             "avg_score": eval_run.avg_score})
-        db.add(Notification(
-            user_id=user.id, agent_id=agent.id,
-            event="eval_complete" if eval_run.status == EvalStatus.COMPLETED else "eval_failed",
-            title="Eval run finished" if eval_run.status == EvalStatus.COMPLETED else "Eval run failed",
-            body="Eval '%s': %d passed / %d failed." % (html_escape(suite.name[:100]), passed, failed),
-        ))
+        _notify_eval_ended(db, eval_run, suite.name, agent.id)
         await db.commit()
         logger.info("eval_done run=%s status=%s passed=%d failed=%d", eval_run_id, eval_run.status, passed, failed)
+
+
+@celery_app.task(name="sweep_eval_runs", soft_time_limit=60, time_limit=90)
+def sweep_eval_runs_task() -> None:
+    """Evals whose worker died: picked up again (the cases already scored are
+    skipped), or after EVAL_MAX_RESUMES ended with what they have."""
+    run_async(_sweep_eval_runs())
+
+
+async def _sweep_eval_runs() -> int:
+    from app.models.eval import EvalRun, EvalStatus, EvalSuite
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:sweep_eval_runs", "1", nx=True, ex=50):
+        return 0
+    acted = 0
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=EVAL_STALE_SECONDS)
+    async with _get_session_factory()() as db:
+        stale = (await db.execute(
+            select(EvalRun).where(EvalRun.status.in_(EvalStatus.ACTIVE),
+                                  func.coalesce(EvalRun.started_at, EvalRun.created_at) < cutoff)
+            .limit(50)
+        )).scalars().all()
+        for eval_run in stale:
+            if await redis_conn.exists(_eval_lease_key(eval_run.id)):
+                continue  # someone is working on it
+            tries = await redis_conn.incr(f"eval_run:{eval_run.id}:resumes")
+            await redis_conn.expire(f"eval_run:{eval_run.id}:resumes", 86400)
+            acted += 1
+            if tries <= EVAL_MAX_RESUMES:
+                logger.warning("eval_run_resumed run=%s attempt=%d", eval_run.id, tries)
+                await asyncio.to_thread(run_eval_task.delay, eval_run.id)
+                continue
+            suite = await db.get(EvalSuite, eval_run.suite_id)
+            await _finalize_eval_run(db, eval_run, len((suite.cases if suite else None) or []) or eval_run.total_cases,
+                                     interrupted="The eval was interrupted and could not be finished")
+            _notify_eval_ended(db, eval_run, suite.name if suite else "eval", eval_run.agent_id)
+            await db.commit()
+            logger.error("eval_run_given_up run=%s status=%s", eval_run.id, eval_run.status)
+    return acted
 
 
 # ── Auto-Optimize ────────────────────────────────────────────

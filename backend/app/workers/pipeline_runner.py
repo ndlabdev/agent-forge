@@ -168,6 +168,7 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
             root_run_id=run.root_run_id or run.id,
             depth=(run.depth or 0) + 1,
             pipeline_step=spec.step,
+            origin=tasks.inherit_origin(run.origin),
             mode="research" if research else "standard",
             research={"depth": research.get("depth", "quick"), "include_kb": True} if research else None,
         )

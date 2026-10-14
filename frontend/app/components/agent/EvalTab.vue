@@ -63,7 +63,7 @@ const ragMetrics = computed(() => {
 })
 
 const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
-  draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning'
+  draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning', partial: 'warning'
 }
 
 async function onRun() {
@@ -138,6 +138,9 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
         </h2>
         <p class="text-xs text-muted mt-0.5">
           Golden test cases scored by assertions + an LLM judge. Re-run after changes to catch regressions.
+        </p>
+        <p class="text-xs text-muted mt-0.5">
+          Tools that send, write or pay (email, Slack, HTTP, files…) don't really run in an eval — they answer as if they had. Searching and reading do run.
         </p>
       </div>
       <UButton
@@ -267,6 +270,13 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           v-else
           class="space-y-3"
         >
+          <p
+            v-if="(runDetail.status === 'partial' || runDetail.status === 'failed') && runDetail.error_message"
+            class="text-sm text-amber-700 dark:text-amber-300"
+            data-testid="eval-run-note"
+          >
+            {{ runDetail.error_message }}
+          </p>
           <div class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3">
             <UBadge
               :color="STATUS_COLOR[runDetail.status]"
