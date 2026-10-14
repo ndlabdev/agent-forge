@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 
 from croniter import CroniterBadCronError, CroniterBadDateError, croniter
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator
 
 _MIN_INTERVAL_SECONDS = 300  # 5 minutes
@@ -43,6 +45,9 @@ class ScheduleCreate(BaseModel):
     task_description: str = Field(min_length=1, max_length=10000)
     timezone: str = Field(default="UTC", max_length=50)
     name: str | None = Field(default=None, max_length=100)
+    # Besides the run page: email the result to you (every time, or when it fails).
+    deliver: Literal["in_app", "email"] = "in_app"
+    deliver_on: Literal["always", "failure"] = "always"
 
     @field_validator("name")
     @classmethod
@@ -71,6 +76,8 @@ class ScheduleUpdate(BaseModel):
     task_description: str | None = Field(default=None, min_length=1, max_length=10000)
     timezone: str | None = Field(default=None, max_length=50)
     name: str | None = Field(default=None, max_length=100)
+    deliver: Literal["in_app", "email"] | None = None
+    deliver_on: Literal["always", "failure"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -112,8 +119,10 @@ class ScheduleReorder(BaseModel):
 
 
 class SchedulePreview(ScheduleCreate):
-    """What a schedule would do: its next times (and its task as a run gets it)."""
+    """What a schedule would do: its next times, and its task as its next run
+    gets it (for an existing schedule, schedule_id fills {{last_run_date}})."""
     task_description: str = Field(default="", max_length=10000)
+    schedule_id: str | None = Field(default=None, max_length=36)
 
 
 class ScheduleActive(BaseModel):

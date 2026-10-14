@@ -49,6 +49,14 @@ class FakeRedis:
             self.keys.discard(n)
         return len(names)
 
+    async def incr(self, name: str) -> int:
+        self.counters = getattr(self, "counters", {})
+        self.counters[name] = self.counters.get(name, 0) + 1
+        return self.counters[name]
+
+    async def expire(self, name: str, seconds: int) -> bool:
+        return True
+
 
 class World:
     """Users (pro), an organization, agents; the API as any of the users; the worker's tick."""
@@ -182,6 +190,8 @@ async def w(migrated, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
             monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueued.append)
+            world.deliveries = []
+            monkeypatch.setattr(tasks.deliver_schedule_result_task, "delay", world.deliveries.append)
             # Every tick may take the lock (one tick per call).
             redis_reset = redis.keys.clear
             orig_tick = world.tick
@@ -571,3 +581,121 @@ async def test_a_schedule_has_a_name_that_can_be_changed_or_cleared(w):
     assert (await w.client.put(url, json={"name": "Evening"})).json()["data"]["name"] == "Evening"
     assert (await w.client.put(url, json={"name": "   "})).json()["data"]["name"] is None
     assert (await w.client.put(url, json={"name": "x" * 101})).status_code == 422
+
+
+
+# ── SC3: the task a run gets, and the result sent on ─────────
+
+
+def test_variables_are_filled_in_the_schedules_time_zone():
+    from app.workers.schedule_runner import render_task
+    at = datetime(2026, 10, 13, 23, 30, tzinfo=timezone.utc)  # Wednesday 06:30 in Ho Chi Minh City
+    last = datetime(2026, 10, 12, 20, 0, tzinfo=timezone.utc)
+    task = "News for {{date}} ({{ weekday }}) at {{time}}, since {{last_run_date}}; keep {{other}} and {date}"
+    assert render_task(task, "Asia/Ho_Chi_Minh", at, last) == \
+        "News for 2026-10-14 (Wednesday) at 06:30, since 2026-10-13; keep {{other}} and {date}"
+    assert render_task("{{date}} {{last_run_date}}", "UTC", at, None) == "2026-10-13 never"
+
+
+async def test_a_scheduled_run_gets_its_task_with_the_variables_filled_in(w):
+    agent = await w.agent()
+    s = await w.schedule(agent, timezone="Asia/Ho_Chi_Minh", task_description="Report for {{date}} since {{last_run_date}}")
+    await w.due(s["id"])
+    await w.tick()
+    [first] = await w.runs(s["id"])
+    today = datetime.now(timezone.utc).astimezone(__import__("zoneinfo").ZoneInfo("Asia/Ho_Chi_Minh")).strftime("%Y-%m-%d")
+    assert first.task == f"Report for {today} since never"
+    await w.end(first.id, "success")
+    # The preview of an existing schedule knows its last success too.
+    r = await w.client.post(f"/api/v1/agents/{agent}/schedules/preview", json={
+        "cron_expression": "0 9 * * *", "timezone": "Asia/Ho_Chi_Minh",
+        "task_description": "since {{last_run_date}}", "schedule_id": s["id"]})
+    assert r.json()["data"]["task"] == f"since {today}"
+    r = await w.client.post(f"/api/v1/agents/{agent}/schedules/{s['id']}/run")
+    assert (await w.runs(s["id"]))[-1].task == f"Report for {today} since {today}"
+
+
+async def _emailed(w, monkeypatch) -> list[tuple[str, str, str]]:
+    from app.utils import email
+    sent: list[tuple[str, str, str]] = []
+
+    async def capture(to, subject, html):
+        sent.append((to, subject, html))
+    monkeypatch.setattr(email, "send_email", capture)
+    return sent
+
+
+async def _drain(w) -> None:
+    from app.workers import schedule_runner
+    while w.deliveries:
+        await schedule_runner.deliver_result(w.deliveries.pop(0))
+
+
+async def test_the_result_is_emailed_to_the_schedules_maker_escaped(w, monkeypatch):
+    from app.models.run import Run
+    sent = await _emailed(w, monkeypatch)
+    agent = await w.agent()
+    s = await w.schedule(agent, name="Brief", deliver="email")
+    await w.due(s["id"])
+    await w.tick()
+    [run] = await w.runs(s["id"])
+    async with w.factory() as db:
+        await db.execute(update(Run).where(Run.id == run.id).values(result="Hello <script>x</script>" + "a" * 9000))
+        await db.commit()
+    await w.end(run.id, "success")
+    await w.end(run.id, "success")  # the hook again: one email
+    await _drain(w)
+    [(to, subject, html)] = sent
+    assert to == w.users[0].email and subject == "Brief: done"
+    assert "<script>" not in html and "&lt;script&gt;" in html and "Shortened" in html and f"/runs/{run.id}" in html
+
+
+async def test_failures_only_and_the_switches_that_stop_an_email(w, monkeypatch):
+    from app.models.user import User
+    from app.workers import schedule_runner
+    sent = await _emailed(w, monkeypatch)
+    agent = await w.agent()
+    s = await w.schedule(agent, deliver="email", deliver_on="failure")
+    for status in ("success", "error"):
+        await w.due(s["id"])
+        await w.tick()
+        await w.end((await w.runs(s["id"]))[-1].id, status, "boom" if status == "error" else None)
+    await _drain(w)
+    # The success sent nothing; the failure one email.
+    assert len(sent) == 1 and sent[0][1].endswith(": failed")
+    # Emails switched off for the account: none.
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(email_notifications=False))
+        await db.commit()
+    await w.due(s["id"])
+    await w.tick()
+    await w.end((await w.runs(s["id"]))[-1].id, "error", "boom")
+    await _drain(w)
+    assert len(sent) == 1
+    # A daily limit per person.
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(email_notifications=True))
+        await db.commit()
+    monkeypatch.setattr(schedule_runner, "EMAILS_PER_DAY", 2)
+    for _ in range(3):
+        await w.due(s["id"])
+        await w.tick()
+        await w.end((await w.runs(s["id"]))[-1].id, "error", "boom")
+    await _drain(w)
+    assert len(sent) == 2
+
+
+async def test_in_app_schedules_send_no_email_and_bad_delivery_values_are_refused(w, monkeypatch):
+    sent = await _emailed(w, monkeypatch)
+    agent = await w.agent()
+    s = await w.schedule(agent)
+    await w.due(s["id"])
+    await w.tick()
+    await w.end((await w.runs(s["id"]))[0].id, "success")
+    assert w.deliveries == [] and sent == []
+    url = f"/api/v1/agents/{agent}/schedules"
+    assert (await w.client.post(url, json={"cron_expression": "0 9 * * *", "task_description": "x",
+                                           "deliver": "sms"})).status_code == 422
+    # A null for a required field changes nothing (it used to fail with 500).
+    r = await w.client.put(f"{url}/{s['id']}", json={"cron_expression": None, "deliver": None})
+    assert r.status_code == 200 and r.json()["data"]["cron_expression"] == "0 9 * * *"

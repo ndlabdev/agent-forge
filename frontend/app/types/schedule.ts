@@ -39,11 +39,17 @@ export interface SchedulePreview {
   task: string
 }
 
+export type ScheduleDelivery = 'in_app' | 'email'
+
 export interface ScheduleCreate {
   cron_expression: string
   task_description: string
   timezone: string
   name?: string | null
+  deliver?: ScheduleDelivery
+  deliver_on?: 'always' | 'failure'
+  /** Preview only: an existing schedule (fills {{last_run_date}}). */
+  schedule_id?: string
 }
 
 export interface ScheduleUpdate {
@@ -51,6 +57,8 @@ export interface ScheduleUpdate {
   task_description?: string
   timezone?: string
   name?: string | null
+  deliver?: ScheduleDelivery
+  deliver_on?: 'always' | 'failure'
 }
 
 export interface ScheduleListResponse {

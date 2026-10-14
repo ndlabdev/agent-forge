@@ -174,6 +174,15 @@ function pausedWhy(s: ScheduleOut): string | null {
                 {{ schedule.is_active ? 'Active' : 'Paused' }}
               </UBadge>
               <UBadge
+                v-if="schedule.deliver === 'email'"
+                color="info"
+                variant="subtle"
+                size="xs"
+                icon="i-lucide-mail"
+              >
+                {{ schedule.deliver_on === 'failure' ? 'Emails failures' : 'Emails results' }}
+              </UBadge>
+              <UBadge
                 v-if="schedule.owner_name"
                 color="neutral"
                 variant="outline"

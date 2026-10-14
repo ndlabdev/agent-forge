@@ -146,12 +146,17 @@ async def preview_schedule(
     as its next run would get it. The cron is checked as when it is saved."""
     await check_rate_limit(f"rl:schedule_preview:{current_user.id}", limit=120, window_seconds=60)
     await get_owned_agent(agent_id, current_user.id, db)
+    from app.workers.schedule_runner import last_success_at, render_task
     tz = zoneinfo.ZoneInfo(body.timezone)
     it = croniter(body.cron_expression, datetime.now(tz))
     times = [it.get_next(datetime) for _ in range(3)]
+    last = None
+    if body.schedule_id:
+        schedule = await _get_owned_schedule(body.schedule_id, agent_id, current_user.id, db)
+        last = await last_success_at(db, schedule.id)
     return {"status": "success", "data": {
         "next_runs": [{"local": t.isoformat(), "utc": t.astimezone(timezone.utc).isoformat()} for t in times],
-        "task": body.task_description,
+        "task": render_task(body.task_description, body.timezone, times[0], last),
     }}
 
 
@@ -168,8 +173,10 @@ async def run_schedule_now(
     limits and credits) — counted as the schedule's. Its next time is unchanged."""
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
     from app.api.v1.runs import _preflight_and_create_run, _run_response
-    run = await _preflight_and_create_run(
-        agent_id, schedule.task_description, current_user, db, schedule_id=schedule.id)
+    from app.workers.schedule_runner import last_success_at, render_task
+    task = render_task(schedule.task_description, schedule.timezone, datetime.now(timezone.utc),
+                       await last_success_at(db, schedule.id))
+    run = await _preflight_and_create_run(agent_id, task, current_user, db, schedule_id=schedule.id)
     # Counted as the schedule's (its next time is unchanged).
     await db.execute(update(AgentSchedule).where(AgentSchedule.id == schedule_id).values(
         total_runs=AgentSchedule.total_runs + 1, last_run_at=func.now()))
@@ -234,6 +241,8 @@ async def create_schedule(
         agent_id=agent_id,
         user_id=current_user.id,
         name=body.name,
+        deliver=body.deliver,
+        deliver_on=body.deliver_on,
         cron_expression=body.cron_expression,
         task_description=body.task_description,
         timezone=body.timezone,
@@ -300,7 +309,9 @@ async def update_schedule(
 
     updates = body.model_dump(exclude_unset=True)
     for field, value in updates.items():
-        setattr(schedule, field, value)
+        # Only the name may be cleared; a null for anything else changes nothing.
+        if value is not None or field == "name":
+            setattr(schedule, field, value)
 
     # Recompute next_run_at if cron or timezone changed
     if "cron_expression" in updates or "timezone" in updates:

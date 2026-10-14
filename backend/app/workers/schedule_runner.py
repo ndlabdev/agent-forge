@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import zoneinfo
 from datetime import datetime, timedelta, timezone
@@ -60,6 +61,34 @@ TICK_BUDGET_SECONDS = 90
 
 def _session() -> Any:
     return tasks._get_session_factory()()
+
+
+# ── The task a run gets ──────────────────────────────────────
+
+_VARIABLE = re.compile(r"\{\{\s*(date|time|weekday|last_run_date)\s*\}\}")
+
+
+def render_task(task: str, tz_name: str, at: datetime, last_success: datetime | None) -> str:
+    """The schedule's task with its variables filled in, in the schedule's time
+    zone: {{date}} 2026-10-14, {{time}} 09:00, {{weekday}} Tuesday,
+    {{last_run_date}} the date of the last successful run ("never"). Plain
+    replacement — nothing is evaluated; anything else stays as written."""
+    tz = zoneinfo.ZoneInfo(tz_name)
+    local = at.astimezone(tz)
+    values = {
+        "date": local.strftime("%Y-%m-%d"),
+        "time": local.strftime("%H:%M"),
+        "weekday": local.strftime("%A"),
+        "last_run_date": last_success.astimezone(tz).strftime("%Y-%m-%d") if last_success else "never",
+    }
+    return _VARIABLE.sub(lambda m: values[m.group(1)], task)
+
+
+async def last_success_at(db: AsyncSession, schedule_id: str) -> datetime | None:
+    return (await db.execute(
+        select(Run.completed_at).where(Run.schedule_id == schedule_id, Run.status == RunStatus.SUCCESS,
+                                       Run.parent_run_id.is_(None))
+        .order_by(Run.completed_at.desc()).limit(1))).scalar_one_or_none()
 
 
 def next_run_after(cron_expression: str, tz_name: str, after: datetime | None = None) -> datetime:
@@ -263,7 +292,8 @@ async def _hand_out(db: AsyncSession, schedule: AgentSchedule, user: User, agent
         .returning(AgentSchedule.id))).scalar_one_or_none()
     if claimed is None:
         return None
-    run = Run(agent_id=schedule.agent_id, user_id=schedule.user_id, task=schedule.task_description,
+    task = render_task(schedule.task_description, schedule.timezone, now, await last_success_at(db, schedule.id))
+    run = Run(agent_id=schedule.agent_id, user_id=schedule.user_id, task=task,
               status=RunStatus.PENDING, schedule_id=schedule.id)
     db.add(run)
     await db.flush()
@@ -300,6 +330,7 @@ async def on_run_ended(run_id: str) -> None:
         if schedule is None:
             await db.commit()
             return
+        deliver = schedule.deliver == "email" and (schedule.deliver_on == "always" or failed)
         if failed and schedule.consecutive_failures >= MAX_FAILURES_IN_A_ROW and schedule.is_active:
             agent = await db.get(Agent, schedule.agent_id)
             reason = html_escape((run.error_message or "The runs failed")[:300])
@@ -311,3 +342,60 @@ async def on_run_ended(run_id: str) -> None:
             logger.warning("schedule_paused_failures schedule=%s failures=%d", schedule.id,
                            schedule.consecutive_failures)
         await db.commit()
+    if deliver:
+        try:
+            await asyncio.to_thread(tasks.deliver_schedule_result_task.delay, run_id)
+        except Exception:
+            logger.warning("schedule_delivery_enqueue_failed run=%s", run_id, exc_info=True)
+
+
+# ── Sending the result ───────────────────────────────────────
+
+EMAILS_PER_DAY = 100
+RESULT_CHARS = 8000
+
+
+async def deliver_result(run_id: str) -> bool:
+    """Email a schedule's run result to the schedule's maker (only them).
+    Returns whether an email was sent."""
+    from app.config import get_settings
+    from app.utils.email import send_email
+    settings = get_settings()
+    async with _session() as db:
+        row = (await db.execute(
+            select(Run, AgentSchedule, Agent, User)
+            .join(AgentSchedule, AgentSchedule.id == Run.schedule_id)
+            .join(Agent, Agent.id == Run.agent_id)
+            .join(User, User.id == AgentSchedule.user_id)
+            .where(Run.id == run_id))).one_or_none()
+    if row is None:
+        return False
+    run, schedule, agent, user = row
+    if (schedule.deliver != "email" or not user.is_active or not agent.is_active or not user.email
+            or not getattr(user, "email_notifications", True)):
+        return False
+    # At most EMAILS_PER_DAY a day per person.
+    redis_conn = await tasks._get_redis()
+    key = f"schedule_email:{user.id}:{datetime.now(timezone.utc):%Y%m%d}"
+    sent = await redis_conn.incr(key)
+    if sent == 1:
+        await redis_conn.expire(key, 2 * 86400)
+    if sent > EMAILS_PER_DAY:
+        logger.warning("schedule_email_limit user=%s", user.id)
+        return False
+    ok = run.status == RunStatus.SUCCESS
+    label = _label(schedule, agent.name)
+    text = (run.result if ok else run.error_message) or ""
+    cut = len(text) > RESULT_CHARS
+    link = f"{settings.FRONTEND_URL}/runs/{run.id}"
+    subject = f"{(schedule.name or agent.name or 'Schedule')[:80]}: {'done' if ok else 'failed'}"
+    html = (
+        f"<h2>{label}</h2>"
+        f"<p>{html_escape(agent.name or '')} · {'Succeeded' if ok else 'Failed'}</p>"
+        f"<div style=\"white-space:pre-wrap;font-family:inherit\">{html_escape(text[:RESULT_CHARS])}</div>"
+        + ("<p><em>Shortened — the whole answer is on the run page.</em></p>" if cut else "")
+        + f"<p><a href=\"{link}\">Open the run</a></p>"
+    )
+    await send_email(user.email, subject, html)
+    logger.info("schedule_result_emailed schedule=%s run=%s", schedule.id, run.id)
+    return True

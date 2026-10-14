@@ -46,6 +46,13 @@ const form = reactive<ScheduleForm & { name: string }>({
   timezone: browserTz,
   name: ''
 })
+// Where the result goes besides the run page.
+const DELIVERY = [
+  { label: 'In the app only', value: 'in_app' },
+  { label: 'Email me every result', value: 'email:always' },
+  { label: 'Email me when a run fails', value: 'email:failure' }
+]
+const delivery = ref('in_app')
 const isEditing = computed(() => !!props.schedule)
 
 watch(() => friendly, () => {
@@ -62,6 +69,7 @@ watch(() => props.open, (val) => {
     form.task_description = props.schedule.task_description
     form.timezone = props.schedule.timezone
     form.name = props.schedule.name ?? ''
+    delivery.value = props.schedule.deliver === 'email' ? `email:${props.schedule.deliver_on ?? 'always'}` : 'in_app'
   } else {
     mode.value = 'daily'
     Object.assign(friendly, defaultSchedule())
@@ -69,6 +77,7 @@ watch(() => props.open, (val) => {
     form.task_description = ''
     form.timezone = browserTz
     form.name = ''
+    delivery.value = 'in_app'
   }
 })
 
@@ -98,7 +107,10 @@ watch(() => [props.open, form.cron_expression, form.timezone, form.task_descript
     const mine = ++asked
     try {
       const res = await previewMutation.mutateAsync({
-        cron_expression: form.cron_expression.trim(), timezone: form.timezone, task_description: form.task_description
+        cron_expression: form.cron_expression.trim(),
+        timezone: form.timezone,
+        task_description: form.task_description,
+        ...(props.schedule ? { schedule_id: props.schedule.id } : {})
       })
       if (mine !== asked) return
       preview.value = res.data
@@ -127,7 +139,9 @@ async function onSubmit() {
     cron_expression: form.cron_expression.trim(),
     task_description: form.task_description.trim(),
     timezone: form.timezone,
-    name: form.name.trim() || null
+    name: form.name.trim() || null,
+    deliver: delivery.value === 'in_app' ? 'in_app' as const : 'email' as const,
+    deliver_on: delivery.value === 'email:failure' ? 'failure' as const : 'always' as const
   }
   try {
     if (isEditing.value && props.schedule) {
@@ -330,12 +344,34 @@ async function onSubmit() {
             label="Task"
             name="task_description"
             required
+            help="Use {{date}}, {{time}}, {{weekday}} or {{last_run_date}} (the last successful run) — filled in when it runs, in the schedule's time zone."
           >
             <UTextarea
               v-model="form.task_description"
               placeholder="Describe the task the agent should perform..."
               :rows="4"
               class="w-full"
+            />
+          </UFormField>
+          <p
+            v-if="preview && preview.task && preview.task !== form.task_description"
+            class="-mt-3 rounded-md bg-elevated/50 px-3 py-2 text-xs text-muted whitespace-pre-wrap"
+            data-testid="schedule-task-preview"
+          >
+            <span class="font-medium text-default">Next run gets:</span> {{ preview.task }}
+          </p>
+
+          <UFormField
+            label="Send the result"
+            name="deliver"
+            help="Emails go to you only, at most 100 a day. Results are always on the run page."
+          >
+            <USelect
+              v-model="delivery"
+              :items="DELIVERY"
+              value-key="value"
+              class="w-full"
+              data-testid="schedule-deliver"
             />
           </UFormField>
 

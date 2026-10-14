@@ -167,7 +167,7 @@ _QUEUES = {
         "app.workers.tasks.optimize_agent",
     ],
     # Short outbound sends: never stuck behind a long run.
-    "notifications": ["send_email_digests", "send_reports", "export_run_trace"],
+    "notifications": ["send_email_digests", "send_reports", "export_run_trace", "deliver_schedule_result"],
     "maintenance": [
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
