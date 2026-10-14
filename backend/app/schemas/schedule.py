@@ -33,10 +33,21 @@ def _check_cron_interval(expr: str) -> None:
         raise ValueError("This cron expression never runs") from None
 
 
+def _clean_name(v: str | None) -> str | None:
+    v = (v or "").strip()
+    return v or None
+
+
 class ScheduleCreate(BaseModel):
     cron_expression: str = Field(min_length=1, max_length=100)
     task_description: str = Field(min_length=1, max_length=10000)
     timezone: str = Field(default="UTC", max_length=50)
+    name: str | None = Field(default=None, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: str | None) -> str | None:
+        return _clean_name(v)
 
     @field_validator("cron_expression")
     @classmethod
@@ -59,6 +70,12 @@ class ScheduleUpdate(BaseModel):
     cron_expression: str | None = Field(default=None, min_length=1, max_length=100)
     task_description: str | None = Field(default=None, min_length=1, max_length=10000)
     timezone: str | None = Field(default=None, max_length=50)
+    name: str | None = Field(default=None, max_length=100)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, v: str | None) -> str | None:
+        return _clean_name(v)
 
     @field_validator("cron_expression")
     @classmethod
@@ -94,6 +111,11 @@ class ScheduleReorder(BaseModel):
         return v
 
 
+class SchedulePreview(ScheduleCreate):
+    """What a schedule would do: its next times (and its task as a run gets it)."""
+    task_description: str = Field(default="", max_length=10000)
+
+
 class ScheduleActive(BaseModel):
     """Pause (false) or resume (true). Without it, the toggle flips (older clients)."""
     is_active: bool | None = None
@@ -127,5 +149,7 @@ class ScheduleOut(BaseModel):
     last_skip_reason: str | None = None
     deliver: str = "in_app"
     deliver_on: str = "always"
+    # Someone else's (an organization's owner sees members' schedules): who.
+    owner_name: str | None = None
 
     model_config = {"from_attributes": True}

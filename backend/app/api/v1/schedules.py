@@ -4,18 +4,25 @@ from datetime import datetime, timezone
 
 from croniter import croniter
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, select, text, true
+from sqlalchemy import and_, func, select, text, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_owned_agent, require_scope
 from app.core.database import get_db
-from app.core.rate_limit import check_rate_limit
+from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.org_member import OrgMember
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
-from app.schemas.schedule import ScheduleActive, ScheduleCreate, ScheduleOut, ScheduleReorder, ScheduleUpdate
+from app.schemas.schedule import (
+    ScheduleActive,
+    ScheduleCreate,
+    ScheduleOut,
+    SchedulePreview,
+    ScheduleReorder,
+    ScheduleUpdate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,11 +117,64 @@ async def list_schedules(
     )
     schedules = result.scalars().all()
 
+    # Whose, when it isn't yours.
+    others = {s.user_id for s in schedules if s.user_id != current_user.id}
+    names = {}
+    if others:
+        names = {u.id: u.name or u.email for u in (await db.execute(
+            select(User.id, User.name, User.email).where(User.id.in_(others)))).all()}
+    data = []
+    for s in schedules:
+        out = ScheduleOut.model_validate(s).model_dump()
+        out["owner_name"] = names.get(s.user_id)
+        data.append(out)
     return {
         "status": "success",
-        "data": [ScheduleOut.model_validate(s).model_dump() for s in schedules],
+        "data": data,
         "meta": {"total": total, "page": page, "limit": limit},
     }
+
+
+@router.post("/{agent_id}/schedules/preview", summary="The next times a schedule would run")
+async def preview_schedule(
+    agent_id: str,
+    body: SchedulePreview,
+    current_user: User = Depends(require_scope("schedules:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The next three times (in the schedule's time zone and UTC) and the task
+    as its next run would get it. The cron is checked as when it is saved."""
+    await check_rate_limit(f"rl:schedule_preview:{current_user.id}", limit=120, window_seconds=60)
+    await get_owned_agent(agent_id, current_user.id, db)
+    tz = zoneinfo.ZoneInfo(body.timezone)
+    it = croniter(body.cron_expression, datetime.now(tz))
+    times = [it.get_next(datetime) for _ in range(3)]
+    return {"status": "success", "data": {
+        "next_runs": [{"local": t.isoformat(), "utc": t.astimezone(timezone.utc).isoformat()} for t in times],
+        "task": body.task_description,
+    }}
+
+
+@router.post("/{agent_id}/schedules/{schedule_id}/run", status_code=status.HTTP_201_CREATED,
+             summary="Run a schedule's task now")
+async def run_schedule_now(
+    agent_id: str,
+    schedule_id: str,
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(run_rate_limit),
+) -> dict:
+    """A run of the schedule's task now, as any run of yours (the same checks,
+    limits and credits) — counted as the schedule's. Its next time is unchanged."""
+    schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
+    from app.api.v1.runs import _preflight_and_create_run, _run_response
+    run = await _preflight_and_create_run(
+        agent_id, schedule.task_description, current_user, db, schedule_id=schedule.id)
+    # Counted as the schedule's (its next time is unchanged).
+    await db.execute(update(AgentSchedule).where(AgentSchedule.id == schedule_id).values(
+        total_runs=AgentSchedule.total_runs + 1, last_run_at=func.now()))
+    await db.commit()
+    return _run_response(run)
 
 
 @router.post(
@@ -173,6 +233,7 @@ async def create_schedule(
     schedule = AgentSchedule(
         agent_id=agent_id,
         user_id=current_user.id,
+        name=body.name,
         cron_expression=body.cron_expression,
         task_description=body.task_description,
         timezone=body.timezone,

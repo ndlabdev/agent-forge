@@ -176,6 +176,8 @@ async def w(migrated, monkeypatch):
     app.dependency_overrides[get_read_db] = _get_db
     app.dependency_overrides[deps.get_current_user] = lambda: current["user"]
     app.dependency_overrides[deps.get_current_user_or_api_key] = lambda: current["user"]
+    from app.core.rate_limit import run_rate_limit
+    app.dependency_overrides[run_rate_limit] = lambda: None
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
@@ -500,3 +502,72 @@ async def test_a_tick_goes_through_every_due_schedule_in_batches_and_one_broken_
     for sid in ids[1:]:
         assert len(await w.runs(sid)) == 1
     assert await w.runs(ids[0]) == []
+
+
+
+# ── SC2: seeing what it does ─────────────────────────────────
+
+
+async def test_the_preview_gives_the_next_three_times_in_the_schedules_time_zone(w):
+    agent = await w.agent()
+    url = f"/api/v1/agents/{agent}/schedules/preview"
+    r = await w.client.post(url, json={"cron_expression": "0 9 * * 1-5", "timezone": "Asia/Ho_Chi_Minh",
+                                       "task_description": "brief me"})
+    assert r.status_code == 200, r.text
+    runs = r.json()["data"]["next_runs"]
+    assert len(runs) == 3
+    for t in runs:
+        local, utc = datetime.fromisoformat(t["local"]), datetime.fromisoformat(t["utc"])
+        assert (local.hour, local.minute, local.weekday() < 5) == (9, 0, True)
+        assert local.utcoffset() == timedelta(hours=7) and utc == local and utc.hour == 2
+    assert r.json()["data"]["task"] == "brief me"
+    # Checked as when saved.
+    bad = await w.client.post(url, json={"cron_expression": "0,1 * * * *", "timezone": "UTC"})
+    assert bad.status_code == 422
+    assert (await w.client.post(url, json={"cron_expression": "0 9 * * *", "timezone": "Mars/Base"})).status_code == 422
+    w.as_user(1)
+    assert (await w.client.post(url, json={"cron_expression": "0 9 * * *", "timezone": "UTC"})).status_code == 404
+
+
+async def test_run_now_is_an_ordinary_run_of_yours_counted_as_the_schedules(w):
+    agent = await w.agent()
+    s = await w.schedule(agent, name="Morning")
+    before = (await w.get(s["id"])).next_run_at
+    r = await w.client.post(f"/api/v1/agents/{agent}/schedules/{s['id']}/run")
+    assert r.status_code == 201, r.text
+    [run] = await w.runs(s["id"])
+    assert run.id == r.json()["data"]["id"] and run.task == "do it" and run.user_id == w.users[0].id
+    counted = await w.get(s["id"])
+    assert w.enqueued == [run.id] and counted.next_run_at == before
+    assert counted.total_runs == 1 and counted.last_run_at is not None
+    await w.end(run.id, "success")
+    after = await w.get(s["id"])
+    assert (after.last_run_id, after.last_status) == (run.id, "success")
+    # Listed under the schedule; not someone else's to run.
+    listed = (await w.client.get(f"/api/v1/runs?schedule_id={s['id']}")).json()["data"]
+    assert [x["id"] for x in listed] == [run.id]
+    w.as_user(1)
+    assert (await w.client.post(f"/api/v1/agents/{agent}/schedules/{s['id']}/run")).status_code == 404
+    assert (await w.client.get(f"/api/v1/runs?schedule_id={s['id']}")).json()["data"] == []
+
+
+async def test_a_member_s_schedule_can_not_be_run_by_the_organizations_owner(w):
+    org = await w.org(0, [1])
+    agent = await w.agent(owner=0, org_id=org)
+    await w.assign(org, agent, 1)
+    w.as_user(1)
+    theirs = await w.schedule(agent)
+    w.as_user(0)
+    assert (await w.client.post(f"/api/v1/agents/{agent}/schedules/{theirs['id']}/run")).status_code == 404
+    listed = (await w.client.get(f"/api/v1/agents/{agent}/schedules")).json()["data"]
+    assert [x["owner_name"] for x in listed] == ["u1"]
+
+
+async def test_a_schedule_has_a_name_that_can_be_changed_or_cleared(w):
+    agent = await w.agent()
+    s = await w.schedule(agent, name="  Morning briefing  ")
+    assert s["name"] == "Morning briefing"
+    url = f"/api/v1/agents/{agent}/schedules/{s['id']}"
+    assert (await w.client.put(url, json={"name": "Evening"})).json()["data"]["name"] == "Evening"
+    assert (await w.client.put(url, json={"name": "   "})).json()["data"]["name"] is None
+    assert (await w.client.put(url, json={"name": "x" * 101})).status_code == 422

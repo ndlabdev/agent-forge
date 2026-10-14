@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import type { ScheduleOut } from '~/types/schedule'
+import type { ScheduleOut, SchedulePreview } from '~/types/schedule'
 import type { FrequencyType, FriendlySchedule } from '~/utils/cron'
 import { scheduleSchema, type ScheduleForm } from '~/validations/schedule'
-import { useCreateScheduleMutation, useUpdateScheduleMutation } from '~/queries/useSchedules'
+import { useCreateScheduleMutation, useUpdateScheduleMutation, useSchedulePreviewMutation } from '~/queries/useSchedules'
 import {
   FREQUENCY_OPTIONS,
   DAY_LABELS,
@@ -27,82 +27,111 @@ const emit = defineEmits<{
 }>()
 
 const toast = useToast()
-
 const createMutation = useCreateScheduleMutation(() => props.agentId)
 const updateMutation = useUpdateScheduleMutation(() => props.agentId)
+const previewMutation = useSchedulePreviewMutation(() => props.agentId)
 
-// Friendly schedule state
+// A new schedule starts in the viewer's own time zone.
+const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+const timezoneItems = computed(() => TIMEZONE_OPTIONS.some(o => o.value === form.timezone)
+  ? TIMEZONE_OPTIONS
+  : [{ label: form.timezone, value: form.timezone }, ...TIMEZONE_OPTIONS])
+
+// 'custom': any cron the simple choices can't express — kept as it is.
+const mode = ref<FrequencyType | 'custom'>('daily')
 const friendly = reactive<FriendlySchedule>(defaultSchedule())
-
-const form = reactive<ScheduleForm>({
+const form = reactive<ScheduleForm & { name: string }>({
   cron_expression: '0 9 * * *',
   task_description: '',
-  timezone: 'UTC'
+  timezone: browserTz,
+  name: ''
 })
-
 const isEditing = computed(() => !!props.schedule)
 
-// Sync friendly schedule → cron expression
 watch(() => friendly, () => {
-  form.cron_expression = toCron(friendly)
+  if (mode.value !== 'custom') form.cron_expression = toCron(friendly)
 }, { deep: true })
 
-// Human-readable preview derived from the cron expression
-const schedulePreview = computed(() => cronToLabel(form.cron_expression))
-
-// Reset form when opening
 watch(() => props.open, (val) => {
-  if (val) {
-    if (props.schedule) {
-      const parsed = fromCron(props.schedule.cron_expression)
-      if (parsed) {
-        Object.assign(friendly, parsed)
-      } else {
-        // Cron too complex for friendly UI — use daily default
-        Object.assign(friendly, defaultSchedule())
-      }
-      form.cron_expression = props.schedule.cron_expression
-      form.task_description = props.schedule.task_description
-      form.timezone = props.schedule.timezone
-    } else {
-      Object.assign(friendly, defaultSchedule())
-      form.cron_expression = toCron(friendly)
-      form.task_description = ''
-      form.timezone = 'UTC'
-    }
+  if (!val) return
+  if (props.schedule) {
+    const parsed = fromCron(props.schedule.cron_expression)
+    mode.value = parsed ? parsed.frequency : 'custom'
+    Object.assign(friendly, parsed ?? defaultSchedule())
+    form.cron_expression = props.schedule.cron_expression
+    form.task_description = props.schedule.task_description
+    form.timezone = props.schedule.timezone
+    form.name = props.schedule.name ?? ''
+  } else {
+    mode.value = 'daily'
+    Object.assign(friendly, defaultSchedule())
+    form.cron_expression = toCron(friendly)
+    form.task_description = ''
+    form.timezone = browserTz
+    form.name = ''
   }
 })
 
-function setFrequency(val: FrequencyType) {
+function setMode(val: FrequencyType | 'custom') {
+  mode.value = val
+  if (val === 'custom') return
   friendly.frequency = val
+  form.cron_expression = toCron(friendly)
 }
 
 function toggleDay(day: number) {
   const idx = friendly.daysOfWeek.indexOf(day)
-  if (idx >= 0) {
-    friendly.daysOfWeek.splice(idx, 1)
-  } else {
-    friendly.daysOfWeek.push(day)
-  }
+  if (idx >= 0) friendly.daysOfWeek.splice(idx, 1)
+  else friendly.daysOfWeek.push(day)
+}
+const noDays = computed(() => mode.value === 'weekly' && friendly.daysOfWeek.length === 0)
+
+// What it would do: the next three times, checked by the server as on save.
+const preview = ref<SchedulePreview | null>(null)
+const previewError = ref<string | null>(null)
+let asked = 0
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(() => [props.open, form.cron_expression, form.timezone, form.task_description] as const, ([open]) => {
+  clearTimeout(timer)
+  if (!open || noDays.value) return
+  timer = setTimeout(async () => {
+    const mine = ++asked
+    try {
+      const res = await previewMutation.mutateAsync({
+        cron_expression: form.cron_expression.trim(), timezone: form.timezone, task_description: form.task_description
+      })
+      if (mine !== asked) return
+      preview.value = res.data
+      previewError.value = null
+    } catch (err: unknown) {
+      if (mine !== asked) return
+      preview.value = null
+      previewError.value = getErrorMessage(err, 'Not a schedule that can run')
+    }
+  }, 400)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(timer))
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    timeZone: form.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'
+  })
 }
 
-const isPending = computed(() =>
-  createMutation.isPending.value || updateMutation.isPending.value
-)
+const isPending = computed(() => createMutation.isPending.value || updateMutation.isPending.value)
+const canSave = computed(() => !noDays.value && !previewError.value && !!form.task_description.trim())
 
 async function onSubmit() {
+  if (!canSave.value) return
   const data = {
     cron_expression: form.cron_expression.trim(),
     task_description: form.task_description.trim(),
-    timezone: form.timezone
+    timezone: form.timezone,
+    name: form.name.trim() || null
   }
-
   try {
     if (isEditing.value && props.schedule) {
-      await updateMutation.mutateAsync({
-        scheduleId: props.schedule.id,
-        data
-      })
+      await updateMutation.mutateAsync({ scheduleId: props.schedule.id, data })
       toast.add({ title: 'Schedule updated', color: 'success' })
     } else {
       await createMutation.mutateAsync(data)
@@ -111,8 +140,7 @@ async function onSubmit() {
     emit('saved')
     emit('close')
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to save schedule.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to save schedule.'), color: 'error' })
   }
 }
 </script>
@@ -126,7 +154,7 @@ async function onSubmit() {
       <UCard>
         <template #header>
           <div class="flex items-center gap-2">
-            <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary-50 dark:bg-primary-950">
+            <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10">
               <UIcon
                 name="i-lucide-clock"
                 class="w-4 h-4 text-primary"
@@ -144,19 +172,33 @@ async function onSubmit() {
           class="space-y-5"
           @submit="onSubmit"
         >
-          <!-- Frequency type selector -->
+          <UFormField
+            label="Name"
+            name="name"
+            hint="Optional"
+          >
+            <UInput
+              v-model="form.name"
+              placeholder="e.g. Morning briefing"
+              maxlength="100"
+              class="w-full"
+              data-testid="schedule-name"
+            />
+          </UFormField>
+
           <div>
             <label class="block text-sm font-medium mb-2">Frequency</label>
-            <div class="grid grid-cols-4 gap-1.5">
+            <div class="grid grid-cols-5 gap-1.5">
               <button
-                v-for="opt in FREQUENCY_OPTIONS"
+                v-for="opt in [...FREQUENCY_OPTIONS, { label: 'Custom', value: 'custom' as const, icon: 'i-lucide-code' }]"
                 :key="opt.value"
                 type="button"
                 class="flex flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-xs font-medium transition-all cursor-pointer"
-                :class="friendly.frequency === opt.value
-                  ? 'border-primary bg-primary-50 dark:bg-primary-950 text-primary'
-                  : 'border-gray-200 dark:border-gray-700 text-muted hover:border-gray-300 dark:hover:border-gray-600'"
-                @click="setFrequency(opt.value)"
+                :class="mode === opt.value
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-default text-muted hover:border-accented'"
+                :data-testid="`schedule-mode-${opt.value}`"
+                @click="setMode(opt.value)"
               >
                 <UIcon
                   :name="opt.icon"
@@ -167,11 +209,22 @@ async function onSubmit() {
             </div>
           </div>
 
-          <!-- Time configuration -->
-          <div class="rounded-lg border border-gray-200 dark:border-gray-700 p-4 space-y-4">
-            <!-- Hourly: minute picker -->
+          <div class="rounded-lg border border-default p-4 space-y-4">
+            <UFormField
+              v-if="mode === 'custom'"
+              name="cron_expression"
+              help="Cron: minute hour day-of-month month day-of-week. At least 5 minutes between runs."
+            >
+              <UInput
+                v-model="form.cron_expression"
+                placeholder="*/30 9-17 * * 1-5"
+                class="w-full font-mono"
+                data-testid="schedule-cron"
+              />
+            </UFormField>
+
             <div
-              v-if="friendly.frequency === 'hourly'"
+              v-if="mode === 'hourly'"
               class="flex items-center gap-3"
             >
               <span class="text-sm text-muted whitespace-nowrap">Run at minute</span>
@@ -186,9 +239,8 @@ async function onSubmit() {
               <span class="text-sm text-muted">of every hour</span>
             </div>
 
-            <!-- Daily / Weekly / Monthly: time picker -->
             <div
-              v-if="friendly.frequency !== 'hourly'"
+              v-if="mode === 'daily' || mode === 'weekly' || mode === 'monthly'"
               class="flex items-center gap-3 flex-wrap"
             >
               <span class="text-sm text-muted whitespace-nowrap">Run at</span>
@@ -211,28 +263,32 @@ async function onSubmit() {
               />
             </div>
 
-            <!-- Weekly: day selector -->
-            <div v-if="friendly.frequency === 'weekly'">
+            <div v-if="mode === 'weekly'">
               <label class="block text-sm text-muted mb-2">Repeat on</label>
-              <div class="flex gap-1.5">
+              <div class="flex gap-1.5 flex-wrap">
                 <button
                   v-for="(label, idx) in DAY_LABELS"
                   :key="idx"
                   type="button"
                   class="flex items-center justify-center w-10 h-10 rounded-full text-xs font-medium transition-all cursor-pointer"
                   :class="friendly.daysOfWeek.includes(idx)
-                    ? 'bg-primary text-white'
-                    : 'bg-gray-100 dark:bg-gray-800 text-muted hover:bg-gray-200 dark:hover:bg-gray-700'"
+                    ? 'bg-primary text-inverted'
+                    : 'bg-elevated text-muted hover:bg-accented'"
                   @click="toggleDay(idx)"
                 >
                   {{ label.slice(0, 2) }}
                 </button>
               </div>
+              <p
+                v-if="noDays"
+                class="text-xs text-error mt-2"
+              >
+                Pick at least one day.
+              </p>
             </div>
 
-            <!-- Monthly: day of month -->
             <div
-              v-if="friendly.frequency === 'monthly'"
+              v-if="mode === 'monthly'"
               class="flex items-center gap-3"
             >
               <span class="text-sm text-muted whitespace-nowrap">On day</span>
@@ -244,20 +300,32 @@ async function onSubmit() {
                 class="w-24"
                 @update:model-value="friendly.dayOfMonth = Number($event)"
               />
-              <span class="text-sm text-muted">of every month</span>
+              <span class="text-sm text-muted">of every month (skipped in months without it)</span>
             </div>
 
-            <!-- Schedule preview -->
-            <div class="flex items-center gap-2 rounded-md bg-gray-50 dark:bg-gray-800/50 px-3 py-2">
-              <UIcon
-                name="i-lucide-info"
-                class="w-3.5 h-3.5 text-muted shrink-0"
-              />
-              <span class="text-xs text-muted">{{ schedulePreview }}</span>
+            <!-- What it would do -->
+            <div
+              class="rounded-md bg-elevated/50 px-3 py-2 text-xs space-y-1"
+              data-testid="schedule-preview"
+            >
+              <p class="text-muted">
+                {{ cronToLabel(form.cron_expression) }}
+              </p>
+              <p
+                v-if="previewError"
+                class="text-error"
+              >
+                {{ previewError }}
+              </p>
+              <p
+                v-else-if="preview"
+                class="text-default"
+              >
+                Next: {{ preview.next_runs.map(r => when(r.local)).join(' · ') }}
+              </p>
             </div>
           </div>
 
-          <!-- Task description -->
           <UFormField
             label="Task"
             name="task_description"
@@ -271,18 +339,18 @@ async function onSubmit() {
             />
           </UFormField>
 
-          <!-- Timezone -->
           <UFormField
             label="Timezone"
             name="timezone"
           >
             <USelectMenu
               v-model="form.timezone"
-              :items="TIMEZONE_OPTIONS"
+              :items="timezoneItems"
               value-key="value"
               label-key="label"
               searchable
               class="w-full"
+              data-testid="schedule-timezone"
             />
           </UFormField>
 
@@ -298,6 +366,7 @@ async function onSubmit() {
               type="submit"
               icon="i-lucide-save"
               :loading="isPending"
+              :disabled="!canSave"
             >
               {{ isEditing ? 'Update' : 'Create' }}
             </UButton>

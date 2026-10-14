@@ -29,18 +29,28 @@ export interface ScheduleOut {
   last_skip_reason?: ScheduleSkipReason | null
   deliver?: 'in_app' | 'email'
   deliver_on?: 'always' | 'failure'
+  /** Someone else's schedule (an organization's owner sees members'): who. */
+  owner_name?: string | null
+}
+
+export interface SchedulePreview {
+  /** ISO times, in the schedule's time zone and in UTC. */
+  next_runs: { local: string, utc: string }[]
+  task: string
 }
 
 export interface ScheduleCreate {
   cron_expression: string
   task_description: string
   timezone: string
+  name?: string | null
 }
 
 export interface ScheduleUpdate {
   cron_expression?: string
   task_description?: string
   timezone?: string
+  name?: string | null
 }
 
 export interface ScheduleListResponse {

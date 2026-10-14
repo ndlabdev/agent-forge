@@ -1,16 +1,42 @@
-import type { ScheduleOut, ScheduleCreate, ScheduleUpdate, ScheduleListResponse } from '~/types/schedule'
+import type { ScheduleOut, ScheduleCreate, ScheduleUpdate, ScheduleListResponse, SchedulePreview } from '~/types/schedule'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-export function useSchedulesQuery(agentId: MaybeRefOrGetter<string>, page: MaybeRefOrGetter<number> = 1) {
+// All of an agent's schedules (at most 5 each, more for an organization's
+// owner), refreshed now and then: how the last run went changes on its own.
+export function useSchedulesQuery(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
 
   return useQuery({
-    queryKey: computed(() => queryKeys.schedules.byAgent(toValue(agentId), toValue(page))),
+    queryKey: computed(() => queryKeys.schedules.byAgent(toValue(agentId))),
     queryFn: () =>
-      api<ScheduleListResponse>(`/agents/${toValue(agentId)}/schedules?page=${toValue(page)}&limit=5`),
-    staleTime: 5 * 60_000,
+      api<ScheduleListResponse>(`/agents/${toValue(agentId)}/schedules?page=1&limit=50`),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
     placeholderData: (prev: ScheduleListResponse | undefined) => prev
+  })
+}
+
+/** The next three times a schedule would run, and its task as a run gets it. */
+export function useSchedulePreviewMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useMutation({
+    mutationFn: (body: ScheduleCreate) =>
+      api<ApiResponse<SchedulePreview>>(`/agents/${toValue(agentId)}/schedules/preview`, { method: 'POST', body })
+  })
+}
+
+/** Run a schedule's task now (counted as the schedule's). */
+export function useRunScheduleNowMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (scheduleId: string) =>
+      api<ApiResponse<{ id: string }>>(`/agents/${toValue(agentId)}/schedules/${scheduleId}/run`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+    }
   })
 }
 
@@ -54,22 +80,6 @@ export function useDeleteScheduleMutation(agentId: MaybeRefOrGetter<string>) {
     mutationFn: (scheduleId: string) =>
       api(`/agents/${toValue(agentId)}/schedules/${scheduleId}`, {
         method: 'DELETE'
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
-    }
-  })
-}
-
-export function useReorderSchedulesMutation(agentId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (scheduleIds: string[]) =>
-      api<ScheduleListResponse>(`/agents/${toValue(agentId)}/schedules/reorder`, {
-        method: 'PATCH',
-        body: { schedule_ids: scheduleIds }
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })

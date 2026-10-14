@@ -2,7 +2,9 @@ import * as v from 'valibot'
 
 // Synced with backend: app/schemas/schedule.py
 
-const cronRegex = /^(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)\s+(\*|[0-9,\-/]+)$/
+// Five fields of digits or names, *, commas, ranges and steps (*/30, MON-FRI). The
+// server checks the rest (and that runs are at least 5 minutes apart).
+const cronRegex = /^[0-9A-Za-z*,\-/]+(\s+[0-9A-Za-z*,\-/]+){4}$/
 
 export const scheduleSchema = v.object({
   cron_expression: v.pipe(

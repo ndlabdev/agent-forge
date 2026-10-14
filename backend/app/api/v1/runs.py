@@ -101,6 +101,7 @@ async def _preflight_and_create_run(
     research: dict | None = None,
     origin: str | None = None,
     signed_in: bool = False,
+    schedule_id: str | None = None,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row.
 
@@ -212,6 +213,7 @@ async def _preflight_and_create_run(
         mode=mode,
         research=research if mode == "research" else None,
         origin=origin,
+        schedule_id=schedule_id,
         # Who the run talks to, for memory about them: only a signed-in person,
         # only an ordinary run (not Deep Research, not from MCP / A2A).
         memory_subject=(memory.subject_of_signed_in(agent.id, current_user.id)
@@ -746,6 +748,7 @@ async def list_runs(
     date_from: str | None = Query(default=None, max_length=30),
     date_to: str | None = Query(default=None, max_length=30),
     include_evals: bool = Query(default=False, description="Also list the runs eval suites made"),
+    schedule_id: str | None = Query(default=None, max_length=50, description="Only the runs of this schedule"),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -759,6 +762,8 @@ async def list_runs(
         shared_filters.append(Run.origin.is_distinct_from("eval"))
     if agent_id:
         shared_filters.append(Run.agent_id == agent_id)
+    if schedule_id:
+        shared_filters.append(Run.schedule_id == schedule_id)
     if model:
         shared_filters.append(Run.model_used == model)
     if date_from:

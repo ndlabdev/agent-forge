@@ -4,8 +4,15 @@ import { useRunsQuery } from '~/queries/useRuns'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-// Single reactive filters object
-const filters = ref<RunFilters>({})
+// Single reactive filters object. A schedule's card links here with ?schedule=…
+const route = useRoute()
+const filters = ref<RunFilters>({ schedule: (route.query.schedule as string | undefined) || undefined })
+watch(() => route.query.schedule, (schedule) => {
+  filters.value = { ...filters.value, schedule: (schedule as string | undefined) || undefined }
+})
+function showAllRuns() {
+  navigateTo({ path: '/runs', query: {} })
+}
 
 const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
 const showRunModal = ref(false)
@@ -132,6 +139,24 @@ const compareUrl = computed(() =>
 
         <!-- Content -->
         <template v-else>
+          <div
+            v-if="filters.schedule"
+            class="flex items-center gap-2 text-sm text-muted"
+            data-testid="runs-schedule-filter"
+          >
+            <UIcon
+              name="i-lucide-calendar-clock"
+              class="size-4"
+            />
+            Runs of one schedule
+            <UButton
+              size="xs"
+              variant="link"
+              @click="showAllRuns"
+            >
+              Show all runs
+            </UButton>
+          </div>
           <RunFilterBar
             v-model="filters"
             :status-options="statusOptions"

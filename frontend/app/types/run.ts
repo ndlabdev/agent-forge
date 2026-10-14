@@ -218,6 +218,8 @@ export interface RunOut {
 export interface RunFilters {
   status?: string
   agent?: string
+  /** Only the runs of one schedule (from its card: /runs?schedule=…). */
+  schedule?: string
   model?: string
   datePreset?: string
 }

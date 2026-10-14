@@ -1,65 +1,42 @@
 <script setup lang="ts">
-import type { ScheduleOut } from '~/types/schedule'
+import type { ScheduleOut, ScheduleSkipReason } from '~/types/schedule'
 import {
   useSchedulesQuery,
   useDeleteScheduleMutation,
   useToggleScheduleMutation,
-  useReorderSchedulesMutation
+  useRunScheduleNowMutation
 } from '~/queries/useSchedules'
 import { cronToLabel } from '~/utils/cron'
 
 const props = defineProps<{ agentId: string }>()
 
 const toast = useToast()
-const page = ref(1)
-
-const { data, isLoading } = useSchedulesQuery(() => props.agentId, page)
+const { data, isLoading } = useSchedulesQuery(() => props.agentId)
 const schedules = computed(() => data.value?.data ?? [])
-const total = computed(() => data.value?.meta?.total ?? 0)
-const totalPages = computed(() => Math.ceil(total.value / 5))
 
 const deleteMutation = useDeleteScheduleMutation(() => props.agentId)
 const toggleMutation = useToggleScheduleMutation(() => props.agentId)
-const reorderMutation = useReorderSchedulesMutation(() => props.agentId)
+const runNow = useRunScheduleNowMutation(() => props.agentId)
+// Which row is busy (each row shows its own spinner).
+const busy = ref<string | null>(null)
 
-// Modal state
 const showModal = ref(false)
 const editingSchedule = ref<ScheduleOut | null>(null)
-
 function openCreate() {
   editingSchedule.value = null
   showModal.value = true
 }
-
 function openEdit(schedule: ScheduleOut) {
   editingSchedule.value = schedule
   showModal.value = true
 }
 
-// Move up/down
-function moveUp(idx: number) {
-  if (idx <= 0) return
-  const ids = schedules.value.map(s => s.id)
-  ;[ids[idx - 1], ids[idx]] = [ids[idx]!, ids[idx - 1]!]
-  reorderMutation.mutate(ids)
-}
-
-function moveDown(idx: number) {
-  if (idx >= schedules.value.length - 1) return
-  const ids = schedules.value.map(s => s.id)
-  ;[ids[idx], ids[idx + 1]] = [ids[idx + 1]!, ids[idx]!]
-  reorderMutation.mutate(ids)
-}
-
-// Confirm delete
 const showConfirm = ref(false)
 const deletingId = ref<string | null>(null)
-
 function askDelete(id: string) {
   deletingId.value = id
   showConfirm.value = true
 }
-
 async function onConfirmDelete() {
   if (!deletingId.value) return
   showConfirm.value = false
@@ -67,38 +44,88 @@ async function onConfirmDelete() {
     await deleteMutation.mutateAsync(deletingId.value)
     toast.add({ title: 'Schedule deleted', color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete schedule.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to delete schedule.'), color: 'error' })
   }
 }
 
 async function onToggle(schedule: ScheduleOut) {
+  busy.value = schedule.id
   try {
     await toggleMutation.mutateAsync({ scheduleId: schedule.id, isActive: !schedule.is_active })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to toggle schedule.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to change the schedule.'), color: 'error' })
+  } finally {
+    busy.value = null
   }
 }
 
-function cronLabel(expr: string): string {
-  return cronToLabel(expr)
+async function onRunNow(schedule: ScheduleOut) {
+  busy.value = schedule.id
+  try {
+    const res = await runNow.mutateAsync(schedule.id)
+    toast.add({
+      title: 'Run started',
+      description: 'The schedule\'s next time is unchanged.',
+      color: 'success',
+      actions: [{ label: 'Open run', onClick: () => { navigateTo(`/runs/${res.data.id}`) } }]
+    })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not start the run', description: getErrorMessage(err), color: 'error' })
+  } finally {
+    busy.value = null
+  }
+}
+
+// The viewer's time zone: a schedule in another one also shows its next time in theirs.
+const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+function whenIn(iso: string, tz: string): string {
+  return new Date(iso).toLocaleString(undefined, { timeZone: tz, weekday: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+const STATUS: Record<string, { label: string, cls: string, icon: string }> = {
+  success: { label: 'Last run succeeded', cls: 'text-success', icon: 'i-lucide-circle-check' },
+  error: { label: 'Last run failed', cls: 'text-error', icon: 'i-lucide-circle-x' },
+  timeout: { label: 'Last run timed out', cls: 'text-warning', icon: 'i-lucide-clock-alert' }
+}
+
+const SKIP_WORDS: Record<ScheduleSkipReason, string> = {
+  credits: 'not enough credits',
+  concurrency: 'all of your plan\'s runs at once were in use',
+  still_running: 'its previous run hadn\'t finished',
+  late: 'it couldn\'t start in time'
+}
+
+// Skipped since its last run (a skip after the latest run start).
+function recentSkip(s: ScheduleOut): string | null {
+  if (!s.last_skipped_at || !s.last_skip_reason) return null
+  if (s.last_run_at && new Date(s.last_run_at) > new Date(s.last_skipped_at)) return null
+  return `Skipped ${formatTimeAgo(s.last_skipped_at)}: ${SKIP_WORDS[s.last_skip_reason]}.`
+}
+
+function pausedWhy(s: ScheduleOut): string | null {
+  if (s.is_active || !s.paused_reason) return null
+  if (s.paused_reason === 'failures') return `Paused after ${s.consecutive_failures} failed runs in a row. ${s.paused_detail ?? ''}`
+  return s.paused_detail || 'Paused: you no longer have access to this agent.'
 }
 </script>
 
 <template>
   <div>
-    <div class="flex items-center justify-end mb-4">
+    <div class="flex items-center justify-between gap-3 mb-4">
+      <p class="text-sm text-muted">
+        Runs this agent at set times. After 5 failed runs in a row a schedule pauses itself and tells you.
+      </p>
       <UButton
         icon="i-lucide-plus"
         size="sm"
+        :disabled="schedules.filter(s => !s.owner_name).length >= 5"
         @click="openCreate"
       >
         Add Schedule
       </UButton>
     </div>
 
-    <!-- Loading -->
     <div
       v-if="isLoading"
       class="space-y-3"
@@ -106,16 +133,15 @@ function cronLabel(expr: string): string {
       <USkeleton
         v-for="i in 2"
         :key="i"
-        class="h-20 rounded-xl"
+        class="h-24 rounded-xl"
       />
     </div>
 
-    <!-- Empty state -->
     <div
       v-else-if="schedules.length === 0"
-      class="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-800/50 py-10 flex flex-col items-center justify-center gap-3"
+      class="rounded-xl border border-default bg-elevated/30 py-10 flex flex-col items-center justify-center gap-3"
     >
-      <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-gray-100 dark:bg-gray-800">
+      <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-elevated">
         <UIcon
           name="i-lucide-calendar-clock"
           class="w-6 h-6 text-muted"
@@ -126,92 +152,79 @@ function cronLabel(expr: string): string {
       </p>
     </div>
 
-    <!-- Schedule list -->
     <div
       v-else
       class="space-y-3"
     >
       <div
-        v-for="(schedule, idx) in schedules"
+        v-for="schedule in schedules"
         :key="schedule.id"
-        class="group rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-4 transition-shadow hover:shadow-sm"
+        class="rounded-xl border border-default bg-default p-4 space-y-2"
+        data-testid="schedule-card"
       >
         <div class="flex items-start justify-between gap-3">
-          <!-- Up/Down buttons -->
-          <div
-            v-if="schedules.length > 1"
-            class="flex flex-col gap-0.5 shrink-0"
-          >
-            <UButton
-              icon="i-lucide-chevron-up"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :disabled="idx === 0 || reorderMutation.isPending.value"
-              aria-label="Move up"
-              @click="moveUp(idx)"
-            />
-            <UButton
-              icon="i-lucide-chevron-down"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :disabled="idx === schedules.length - 1 || reorderMutation.isPending.value"
-              aria-label="Move down"
-              @click="moveDown(idx)"
-            />
-          </div>
-
-          <div class="flex-1 min-w-0">
-            <!-- Cron + status -->
-            <div class="flex items-center gap-2 mb-1">
-              <UIcon
-                name="i-lucide-clock"
-                class="w-4 h-4 text-muted shrink-0"
-              />
-              <span class="text-sm font-medium">{{ cronLabel(schedule.cron_expression) }}</span>
+          <div class="flex-1 min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-sm font-semibold truncate">{{ schedule.name || cronToLabel(schedule.cron_expression) }}</span>
               <UBadge
-                :color="schedule.is_active ? 'success' : 'neutral'"
+                :color="schedule.is_active ? 'success' : schedule.paused_reason ? 'warning' : 'neutral'"
                 variant="subtle"
                 size="xs"
               >
                 {{ schedule.is_active ? 'Active' : 'Paused' }}
               </UBadge>
+              <UBadge
+                v-if="schedule.owner_name"
+                color="neutral"
+                variant="outline"
+                size="xs"
+              >
+                by {{ schedule.owner_name }}
+              </UBadge>
             </div>
-
-            <!-- Task description -->
-            <p class="text-sm text-muted line-clamp-2 ml-6">
+            <p class="text-xs text-muted">
+              <template v-if="schedule.name">
+                {{ cronToLabel(schedule.cron_expression) }} ·
+              </template>{{ schedule.timezone }}
+            </p>
+            <p class="text-sm text-muted line-clamp-2">
               {{ schedule.task_description }}
             </p>
-
-            <!-- Meta -->
-            <div class="flex items-center gap-4 mt-2 ml-6 text-xs text-muted">
-              <span v-if="schedule.next_run_at && schedule.is_active">
-                Next: {{ formatTimeAgo(schedule.next_run_at) }}
-              </span>
-              <span v-if="schedule.last_run_at">
-                Last: {{ formatTimeAgo(schedule.last_run_at) }}
-              </span>
-              <span>{{ schedule.total_runs }} run{{ schedule.total_runs !== 1 ? 's' : '' }}</span>
-              <span>{{ schedule.timezone }}</span>
-            </div>
           </div>
 
-          <!-- Actions -->
           <div class="flex items-center gap-1 shrink-0">
             <UButton
-              :icon="schedule.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
+              v-if="!schedule.owner_name"
+              icon="i-lucide-play"
               size="xs"
               color="neutral"
               variant="ghost"
-              :loading="toggleMutation.isPending.value"
+              aria-label="Run now"
+              title="Run now"
+              :loading="busy === schedule.id && runNow.isPending.value"
+              data-testid="schedule-run-now"
+              @click="onRunNow(schedule)"
+            />
+            <UButton
+              v-if="schedule.is_active || !schedule.owner_name"
+              :icon="schedule.is_active ? 'i-lucide-pause' : 'i-lucide-rotate-ccw'"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              :aria-label="schedule.is_active ? 'Pause' : 'Resume'"
+              :title="schedule.is_active ? 'Pause' : 'Resume'"
+              :loading="busy === schedule.id && toggleMutation.isPending.value"
+              data-testid="schedule-toggle"
               @click="onToggle(schedule)"
             />
             <UButton
+              v-if="!schedule.owner_name"
               icon="i-lucide-pencil"
               size="xs"
               color="neutral"
               variant="ghost"
+              aria-label="Edit"
+              data-testid="schedule-edit"
               @click="openEdit(schedule)"
             />
             <UButton
@@ -219,27 +232,63 @@ function cronLabel(expr: string): string {
               size="xs"
               color="error"
               variant="ghost"
+              aria-label="Delete"
               @click="askDelete(schedule.id)"
             />
           </div>
         </div>
-      </div>
 
-      <!-- Pagination -->
-      <div
-        v-if="totalPages > 1"
-        class="flex justify-center pt-2"
-      >
-        <UPagination
-          v-model:page="page"
-          :total="total"
-          :items-per-page="5"
-          size="sm"
-        />
+        <!-- Paused by the system: why, and what to do -->
+        <div
+          v-if="pausedWhy(schedule)"
+          class="rounded-md bg-warning/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+          data-testid="schedule-paused"
+        >
+          {{ pausedWhy(schedule) }}
+          <template v-if="!schedule.owner_name">
+            Fix the cause, then resume it.
+          </template>
+        </div>
+        <p
+          v-else-if="recentSkip(schedule)"
+          class="text-xs text-amber-700 dark:text-amber-300"
+          data-testid="schedule-skipped"
+        >
+          {{ recentSkip(schedule) }}
+        </p>
+
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+          <span
+            v-if="schedule.is_active && schedule.next_run_at"
+            data-testid="schedule-next"
+          >
+            Next: {{ whenIn(schedule.next_run_at, schedule.timezone) }} ({{ formatTimeAgo(schedule.next_run_at) }})<template v-if="viewerTz !== schedule.timezone"> · {{ whenIn(schedule.next_run_at, viewerTz) }} your time</template>
+          </span>
+          <NuxtLink
+            v-if="schedule.last_run_id && schedule.last_status && STATUS[schedule.last_status]"
+            :to="`/runs/${schedule.last_run_id}`"
+            class="inline-flex items-center gap-1 hover:underline"
+            :class="STATUS[schedule.last_status]!.cls"
+            data-testid="schedule-last"
+          >
+            <UIcon
+              :name="STATUS[schedule.last_status]!.icon"
+              class="size-3.5"
+            />
+            {{ STATUS[schedule.last_status]!.label }}<template v-if="schedule.last_run_at"> · {{ formatTimeAgo(schedule.last_run_at) }}</template>
+          </NuxtLink>
+          <NuxtLink
+            v-if="schedule.total_runs"
+            :to="{ path: '/runs', query: { schedule: schedule.id } }"
+            class="hover:underline"
+            data-testid="schedule-runs"
+          >
+            {{ schedule.total_runs }} run{{ schedule.total_runs !== 1 ? 's' : '' }} →
+          </NuxtLink>
+        </div>
       </div>
     </div>
 
-    <!-- Create/Edit modal -->
     <AgentScheduleModal
       :open="showModal"
       :agent-id="agentId"
@@ -248,7 +297,6 @@ function cronLabel(expr: string): string {
       @saved="showModal = false"
     />
 
-    <!-- Confirm delete dialog -->
     <CommonConfirmModal
       :open="showConfirm"
       title="Delete schedule?"
