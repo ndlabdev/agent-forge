@@ -39,6 +39,44 @@ const cancelRun = useCancelEvalRunMutation(() => props.agentId)
 
 const { data: runsData } = useEvalRunsQuery(() => props.agentId, () => selectedSuiteId.value ?? '')
 const runs = computed(() => runsData.value?.data ?? [])
+const selectedSuite = computed(() => suites.value.find(s => s.id === selectedSuiteId.value) ?? null)
+
+// The newest run of the suite is shown unless another one was picked.
+watch(runs, (list) => {
+  if (!list.length) {
+    selectedRunId.value = null
+    return
+  }
+  if (!list.some(r => r.id === selectedRunId.value)) selectedRunId.value = list[0]!.id
+}, { immediate: true })
+
+function selectSuite(id: string) {
+  if (selectedSuiteId.value === id) return
+  selectedSuiteId.value = id
+  selectedRunId.value = null
+}
+
+// Runs of the suite: the newest few, the rest on demand.
+const showAllRuns = ref(false)
+const shownRuns = computed(() => showAllRuns.value ? runs.value : runs.value.slice(0, 5))
+
+const suiteItems = computed(() => suites.value.map(s => ({
+  label: `${s.name} · ${s.cases.length} case${s.cases.length === 1 ? '' : 's'}`, value: s.id
+})))
+
+function editSuite(s: EvalSuiteOut | null) {
+  editingSuite.value = s
+  modalOpen.value = true
+}
+
+function suiteMenu(s: EvalSuiteOut) {
+  return [[
+    { label: 'Edit', icon: 'i-lucide-pencil', onSelect: () => editSuite(s) },
+    { label: 'Export JSON', icon: 'i-lucide-download', onSelect: () => downloadSuite(s) }
+  ], [
+    { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => onDeleteSuite(s.id) }
+  ]]
+}
 
 const { data: estimateData } = useEvalEstimateQuery(() => props.agentId, () => selectedSuiteId.value)
 const estimate = computed(() => estimateData.value?.data ?? null)
@@ -177,22 +215,20 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
     v-else
     class="space-y-4"
   >
-    <div class="flex items-center justify-between">
-      <div>
-        <h2 class="text-base font-semibold">
-          Eval Harness
-        </h2>
-        <p class="text-xs text-muted mt-0.5">
-          Golden test cases scored by assertions + an LLM judge. Re-run after changes to catch regressions.
-        </p>
-        <p class="text-xs text-muted mt-0.5">
-          Tools that send, write or pay (email, Slack, HTTP, files…) don't really run in an eval — they answer as if they had. Searching and reading do run.
-        </p>
-      </div>
+    <!-- The tab's title and what it is are in the page header: here only what to do. -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="text-xs text-muted max-w-2xl">
+        <UIcon
+          name="i-lucide-shield-check"
+          class="size-3.5 align-text-bottom"
+        />
+        Tools that send, write or pay (email, Slack, HTTP, files…) don't really run in an eval — they answer as if they had. Searching and reading do run.
+      </p>
       <UButton
         icon="i-lucide-plus"
         size="sm"
-        @click="modalOpen = true"
+        class="shrink-0"
+        @click="editSuite(null)"
       >
         New suite
       </UButton>
@@ -218,127 +254,210 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
         class="size-8 mx-auto mb-2 opacity-50"
       />
       <p class="text-sm">
-        No eval suites yet. Create one to start testing this agent.
+        No eval suites yet. Create one, or use "Add to test suite" on a run you liked.
       </p>
     </div>
 
     <div
       v-else
-      class="grid grid-cols-1 lg:grid-cols-3 gap-4"
+      class="grid grid-cols-1 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] gap-4 items-start"
     >
-      <!-- Suites + runs -->
-      <div class="space-y-3 lg:col-span-1">
+      <!-- Suites: a picker on a phone, a compact list beside the results otherwise -->
+      <div class="flex gap-2 lg:hidden">
+        <USelect
+          :model-value="selectedSuiteId ?? undefined"
+          :items="suiteItems"
+          value-key="value"
+          aria-label="Eval suite"
+          class="flex-1 min-w-0"
+          data-testid="eval-suite-picker"
+          @update:model-value="(v: string) => selectSuite(v)"
+        />
+        <UDropdownMenu
+          v-if="selectedSuite"
+          :items="suiteMenu(selectedSuite)"
+        >
+          <UButton
+            icon="i-lucide-ellipsis"
+            color="neutral"
+            variant="outline"
+            aria-label="Suite actions"
+          />
+        </UDropdownMenu>
+      </div>
+      <nav
+        class="hidden lg:block rounded-lg border border-default divide-y divide-default lg:sticky lg:top-4 max-h-[70vh] overflow-y-auto"
+        aria-label="Eval suites"
+        data-testid="eval-suites"
+      >
         <div
           v-for="s in suites"
           :key="s.id"
-          class="rounded-lg border p-3 cursor-pointer transition-colors"
-          :class="selectedSuiteId === s.id ? 'border-primary bg-primary/5' : 'border-default'"
-          @click="selectedSuiteId = s.id; selectedRunId = null"
+          class="group flex items-center gap-1 pr-1"
+          :class="selectedSuiteId === s.id ? 'bg-primary/5' : 'hover:bg-elevated/50'"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-medium truncate">{{ s.name }}</span>
-            <div class="flex shrink-0">
+          <button
+            type="button"
+            class="flex-1 min-w-0 text-left px-3 py-2"
+            :aria-current="selectedSuiteId === s.id ? 'true' : undefined"
+            @click="selectSuite(s.id)"
+          >
+            <span
+              class="block text-sm truncate"
+              :class="selectedSuiteId === s.id ? 'font-semibold text-primary' : 'font-medium'"
+            >{{ s.name }}</span>
+            <span class="block text-xs text-muted">
+              {{ s.cases.length }} case{{ s.cases.length === 1 ? '' : 's' }}<template v-if="s.auto_run"> · auto</template>
+            </span>
+          </button>
+          <UDropdownMenu :items="suiteMenu(s)">
+            <UButton
+              icon="i-lucide-ellipsis"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :aria-label="`Actions for ${s.name}`"
+              class="opacity-60 group-hover:opacity-100"
+            />
+          </UDropdownMenu>
+        </div>
+      </nav>
+
+      <!-- The selected suite: run it, its runs, the run picked -->
+      <section
+        v-if="selectedSuite"
+        class="space-y-3 min-w-0"
+      >
+        <div class="rounded-lg border border-default p-4 space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h3 class="text-base font-semibold truncate">
+                {{ selectedSuite.name }}
+              </h3>
+              <p class="text-xs text-muted">
+                {{ selectedSuite.cases.length }} case{{ selectedSuite.cases.length === 1 ? '' : 's' }}
+                <template v-if="selectedSuite.revision && selectedSuite.revision > 1">
+                  · revision {{ selectedSuite.revision }}
+                </template>
+                <template v-if="selectedSuite.auto_run">
+                  · runs after every change to the agent
+                </template>
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
               <UButton
                 icon="i-lucide-pencil"
-                size="xs"
+                size="sm"
                 variant="ghost"
                 color="neutral"
-                aria-label="Edit suite"
-                @click.stop="editingSuite = s; modalOpen = true"
-              />
+                @click="editSuite(selectedSuite)"
+              >
+                Edit
+              </UButton>
               <UButton
-                icon="i-lucide-download"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                aria-label="Export suite"
-                @click.stop="downloadSuite(s)"
-              />
-              <UButton
-                icon="i-lucide-trash-2"
-                size="xs"
-                variant="ghost"
-                color="error"
-                aria-label="Delete suite"
-                @click.stop="onDeleteSuite(s.id)"
-              />
+                icon="i-lucide-play"
+                size="sm"
+                :loading="startRun.isPending.value"
+                data-testid="eval-run"
+                @click="onRun"
+              >
+                Run eval
+              </UButton>
             </div>
           </div>
-          <p class="text-xs text-muted">
-            {{ s.cases.length }} case{{ s.cases.length === 1 ? '' : 's' }}
-          </p>
-        </div>
-
-        <div
-          v-if="selectedSuiteId"
-          class="pt-2 space-y-2"
-        >
-          <UButton
-            icon="i-lucide-play"
-            size="sm"
-            block
-            :loading="startRun.isPending.value"
-            @click="onRun"
-          >
-            Run eval
-          </UButton>
-          <UCheckbox
-            v-model="repeatThrice"
-            label="Run each case 3 times"
-            description="Shows which cases are flaky. Costs three times as much."
-            size="xs"
-          />
-          <p
-            v-if="estimate"
-            class="text-xs text-muted text-center"
-          >
-            <template v-if="estimate.byok">
-              Uses your own API key (no credits)
-            </template>
-            <template v-else>
-              ≈ {{ estimate.estimated_credits }} credit{{ estimate.estimated_credits === 1 ? '' : 's' }}
-              <template v-if="estimate.judge_credits">
-                (incl. {{ estimate.judge_credits }} for model-judged checks)
-              </template>
-              <template v-if="estimate.research_cases">
-                ({{ estimate.cases }} cases, {{ estimate.research_cases }} Deep Research)
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+            <UCheckbox
+              v-model="repeatThrice"
+              label="Run each case 3 times (shows flaky cases, costs 3×)"
+              size="xs"
+            />
+            <p
+              v-if="estimate"
+              class="text-xs text-muted"
+            >
+              <template v-if="estimate.byok">
+                Uses your own API key (no credits)
               </template>
               <template v-else>
-                ({{ estimate.cases }} × {{ estimate.credit_per_case }})
+                ≈ {{ estimate.estimated_credits * (repeatThrice ? 3 : 1) }} credits
+                ({{ estimate.cases }} × {{ estimate.credit_per_case }}<template v-if="estimate.judge_credits">
+                  + {{ estimate.judge_credits }} judged
+                </template><template v-if="repeatThrice">
+                  , × 3
+                </template>)
               </template>
-            </template>
-          </p>
-          <p class="text-xs font-medium text-muted px-1">
-            Runs
-          </p>
+            </p>
+          </div>
+        </div>
+
+        <!-- Runs of this suite, newest first — right under the suite -->
+        <div
+          v-if="runs.length"
+          class="rounded-lg border border-default overflow-hidden"
+          data-testid="eval-runs"
+        >
+          <div class="px-3 py-2 text-xs font-medium text-muted bg-elevated/40 flex items-center justify-between">
+            <span>Runs ({{ runs.length }})</span>
+            <UButton
+              v-if="runs.length > 5"
+              size="xs"
+              variant="link"
+              color="neutral"
+              class="px-0"
+              @click="showAllRuns = !showAllRuns"
+            >
+              {{ showAllRuns ? 'Show fewer' : `Show all ${runs.length}` }}
+            </UButton>
+          </div>
           <button
-            v-for="r in runs"
+            v-for="r in shownRuns"
             :key="r.id"
-            class="w-full flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted/40"
-            :class="{ 'bg-muted/40': selectedRunId === r.id }"
+            type="button"
+            class="w-full grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left text-sm border-t border-default"
+            :class="selectedRunId === r.id ? 'bg-primary/5' : 'hover:bg-elevated/50'"
+            data-testid="eval-run-row"
             @click="selectedRunId = r.id"
           >
             <UBadge
               :color="STATUS_COLOR[r.status]"
               variant="subtle"
-              size="xs"
+              size="sm"
+              class="justify-center"
             >
               {{ r.status }}
             </UBadge>
-            <span class="text-xs text-muted tabular-nums">
-              {{ r.passed }}/{{ r.total_cases }} pass
+            <span class="flex items-center gap-2 min-w-0">
+              <span class="h-1.5 flex-1 max-w-40 rounded-full bg-elevated overflow-hidden flex">
+                <span
+                  class="bg-success"
+                  :style="{ width: `${r.total_cases ? (r.passed / (r.total_cases / (r.repeats || 1))) * 100 : 0}%` }"
+                />
+                <span
+                  class="bg-warning"
+                  :style="{ width: `${r.total_cases ? ((r.flaky || 0) / (r.total_cases / (r.repeats || 1))) * 100 : 0}%` }"
+                />
+                <span
+                  class="bg-error"
+                  :style="{ width: `${r.total_cases ? (r.failed / (r.total_cases / (r.repeats || 1))) * 100 : 0}%` }"
+                />
+              </span>
+              <span class="text-xs tabular-nums">
+                {{ r.passed }}/{{ Math.round(r.total_cases / (r.repeats || 1)) }} pass
+                <template v-if="r.flaky"> · {{ r.flaky }} flaky</template>
+              </span>
+            </span>
+            <span class="text-xs text-muted tabular-nums text-right">
+              <template v-if="r.agent_version">v{{ r.agent_version }} · </template>{{ formatTimeAgo(r.created_at) }}
             </span>
           </button>
         </div>
-      </div>
 
-      <!-- Run detail -->
-      <div class="lg:col-span-2">
+        <!-- The run picked -->
         <div
           v-if="!runDetail"
           class="rounded-xl border border-dashed border-default p-8 text-center text-muted text-sm"
         >
-          Select or start a run to see results.
+          {{ runs.length ? 'Loading the run…' : 'No runs yet — press Run eval.' }}
         </div>
         <div
           v-else
@@ -499,7 +618,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
             </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>
 
     <AgentEvalSuiteModal
