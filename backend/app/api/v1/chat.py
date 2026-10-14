@@ -14,11 +14,12 @@ import uuid
 from secrets import token_hex
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
+from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
 from app.core.logging_config import request_id_var
@@ -277,6 +278,7 @@ async def _send_message_core(
     run_id: str | None = None,
     research: dict | None = None,
     origin: str | None = None,
+    signed_in: bool = False,
 ) -> dict:
     """Shared logic for both JSON and multipart message-send endpoints.
 
@@ -321,7 +323,7 @@ async def _send_message_core(
     run = await _preflight_and_create_run(
         session.agent_id, content, current_user, db,
         attachments=attachments, run_id=run_id, debug=False, auto_dispatch=False,
-        mode="research" if research else "standard", research=research, origin=origin,
+        mode="research" if research else "standard", research=research, origin=origin, signed_in=signed_in,
     )
 
     assistant_msg = ChatMessage(
@@ -363,6 +365,7 @@ async def _send_message_core(
 async def send_message(
     session_id: str,
     body: ChatMessageCreate,
+    request: Request,
     current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
@@ -384,7 +387,8 @@ async def send_message(
             detail={"code": "RESEARCH_NO_ATTACHMENTS",
                     "message": "Deep Research works from the web and knowledge bases — send it without files."},
         )
-    return await _send_message_core(session_id, body.content, attachments, current_user, db, research=research)
+    return await _send_message_core(session_id, body.content, attachments, current_user, db, research=research,
+                                    signed_in=memory.signed_in(request))
 
 
 @chat_router.post(
@@ -394,6 +398,7 @@ async def send_message(
     response_model=None,
 )
 async def send_message_with_files(
+    request: Request,
     session_id: str,
     content: str = Form(..., min_length=1, max_length=10_000),
     files: list[UploadFile] = File(...),
@@ -522,6 +527,7 @@ async def send_message_with_files(
     try:
         return await _send_message_core(
             session_id, content, attachment_list, current_user, db, run_id=run_id,
+            signed_in=memory.signed_in(request),
         )
     except Exception:
         # Clean up orphaned files if message/run creation fails (insufficient credits etc.)

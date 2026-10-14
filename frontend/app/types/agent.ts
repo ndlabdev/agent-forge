@@ -63,6 +63,7 @@ export interface AgentUpdate {
   output_schema?: JsonSchema | null
   guardrails?: GuardrailsConfig | null
   memory_notes?: boolean
+  memory_people?: boolean
 }
 
 /** Creating a multi-step agent: a name and its steps (it has no prompt of its own). */

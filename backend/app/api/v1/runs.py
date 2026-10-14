@@ -7,7 +7,7 @@ from secrets import token_hex
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select, and_, or_, exists as sa_exists
@@ -15,6 +15,7 @@ from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit
+from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import (
     TIMEOUT_SECONDS,
@@ -81,7 +82,6 @@ async def _prewarm_query_embedding(db: AsyncSession, agent, task: str, mode: str
         return
     try:
         from app.core import query_embedding
-        from app.core import memory
         if await query_embedding.has_recall_sources(db, agent.id, notes=memory.notes_on(agent)):
             query_embedding.prewarm(task)
     except Exception:
@@ -100,8 +100,13 @@ async def _preflight_and_create_run(
     mode: str = "standard",
     research: dict | None = None,
     origin: str | None = None,
+    signed_in: bool = False,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row.
+
+    *signed_in*: the caller is the person themselves, signed in to the web app
+    (not an API key, a webhook, a widget visitor, a schedule…). Only then does
+    the run know who it talks to, for memory about that person.
 
     If *auto_dispatch* is True (default), enqueues `run_agent_task` after commit.
     Callers handling their own dispatch (e.g. chat → `run_chat_message_task`)
@@ -207,6 +212,10 @@ async def _preflight_and_create_run(
         mode=mode,
         research=research if mode == "research" else None,
         origin=origin,
+        # Who the run talks to, for memory about them: only a signed-in person,
+        # only an ordinary run (not Deep Research, not from MCP / A2A).
+        memory_subject=(memory.subject_of_signed_in(agent.id, current_user.id)
+                        if signed_in and mode == "standard" and origin is None and not agent.pipeline else None),
     )
     if run_id:
         run_kwargs["id"] = run_id
@@ -234,6 +243,7 @@ async def _preflight_and_create_run(
 async def create_run(
     agent_id: str,
     body: RunCreate,
+    request: Request,
     current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
@@ -243,6 +253,7 @@ async def create_run(
         research = (body.research or ResearchOptions()).model_dump()
     run = await _preflight_and_create_run(
         agent_id, body.task, current_user, db, debug=body.debug, mode=body.mode, research=research,
+        signed_in=memory.signed_in(request),
     )
     return _run_response(run)
 
@@ -327,6 +338,7 @@ async def plan_research(
 
 @agents_router.post("/{agent_id}/run/upload", status_code=status.HTTP_201_CREATED, summary="Start a run with file attachments", response_model=RunResponse)
 async def create_run_with_files(
+    request: Request,
     agent_id: str,
     task: str = Form(..., min_length=1, max_length=10000),
     debug: bool = Form(False),
@@ -455,7 +467,7 @@ async def create_run_with_files(
     try:
         run = await _preflight_and_create_run(
             agent_id, task, current_user, db,
-            attachments=attachment_list, run_id=run_id, debug=debug,
+            attachments=attachment_list, run_id=run_id, debug=debug, signed_in=memory.signed_in(request),
         )
     except Exception:
         # Clean up orphaned files if run creation fails (e.g. insufficient credits)
@@ -641,6 +653,7 @@ async def get_run_tree(
 @runs_router.post("/{run_id}/rerun", status_code=status.HTTP_201_CREATED, summary="Re-run a failed/timed out run", response_model=RunResponse)
 async def rerun(
     run_id: str,
+    request: Request,
     current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
@@ -717,7 +730,7 @@ async def rerun(
     run = await _preflight_and_create_run(
         original.agent_id, original.task, current_user, db,
         attachments=upload_attachments or None,
-        mode=original.mode or "standard", research=original.research,
+        mode=original.mode or "standard", research=original.research, signed_in=memory.signed_in(request),
     )
     logger.info("rerun user=%s original=%s new=%s", current_user.id, run_id, run.id)
     return _run_response(run)

@@ -115,7 +115,7 @@ def prewarm(text: str) -> None:
 
 
 async def has_recall_sources(db: AsyncSession, agent_id: str, kb_ids: list[str] | None = None,
-                             notes: bool = False) -> bool:
+                             notes: bool = False, person: str | None = None) -> bool:
     """Whether recall could find anything: examples embedded with the
     current model, a knowledge base, or (with *notes*: the agent's notes are
     on) more notes than are all used without choosing. One cheap query."""
@@ -134,5 +134,8 @@ async def has_recall_sources(db: AsyncSession, agent_id: str, kb_ids: list[str] 
         from app.models.agent_memory import AgentMemory
         found = found | exists(select(AgentMemory.id).where(
             AgentMemory.agent_id == agent_id, AgentMemory.kind == "note").offset(SMALL_SET).limit(1))
+    if person:
+        from app.core.memory import person_has_many
+        found = found | person_has_many(agent_id, person)
     stmt = select(found)
     return bool((await db.execute(stmt)).scalar())

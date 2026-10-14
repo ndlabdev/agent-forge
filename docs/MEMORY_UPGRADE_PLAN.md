@@ -1,6 +1,6 @@
 # Memory — phân tích và kế hoạch làm lại
 
-> Created: 2026-10-13 · Trạng thái: **M0 và M1 đã làm** (2026-10-13, commit `c650e08`, `97dcb99`); M2–M4 chưa. Quyết định ở mục 8 đã chốt theo đề xuất (bạn giao "bắt đầu triển khai").
+> Created: 2026-10-13 · Trạng thái: **M0, M1, M2 đã làm** (commit `c650e08`, `97dcb99`, M2 ngày 2026-10-14); M3–M4 chưa. Quyết định ở mục 8 đã chốt theo đề xuất (bạn giao "bắt đầu triển khai").
 > Cách phân tích: đọc toàn bộ đường đi của memory (`core/memory.py`, `workers/tasks.py`, `core/engine.py`, `core/query_embedding.py`, `api/v1/memories.py`, `MemoriesList.vue`), xem dữ liệu thật trong DB dev, và chạy một phép thử rò rỉ trên stack dev bằng tài khoản chính.
 
 ## 1. Kết luận

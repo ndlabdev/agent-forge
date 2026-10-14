@@ -195,6 +195,32 @@ function retrievals(step: ExecutionStep) {
           </span>
         </div>
 
+        <!-- What the agent remembered about this person (first step only) -->
+        <div
+          v-if="step.person_facts_used && step.person_facts_used.length > 0"
+          class="rounded-lg border border-violet-200 dark:border-violet-900/50 bg-violet-50/50 dark:bg-violet-950/20 p-3"
+          data-testid="run-person-facts"
+        >
+          <div class="flex items-center gap-1.5 mb-2">
+            <UIcon
+              name="i-lucide-user-round"
+              class="w-3.5 h-3.5 text-violet-500"
+            />
+            <span class="text-xs font-semibold text-violet-700 dark:text-violet-400">
+              Remembered about this person ({{ step.person_facts_used.length }})
+            </span>
+          </div>
+          <ul class="space-y-1">
+            <li
+              v-for="fact in step.person_facts_used"
+              :key="fact.id"
+              class="rounded-md bg-white dark:bg-gray-900 p-2 text-xs whitespace-pre-wrap wrap-anywhere"
+            >
+              {{ fact.content }}
+            </li>
+          </ul>
+        </div>
+
         <!-- The owner's notes given to this run (first step only) -->
         <div
           v-if="step.notes_used && step.notes_used.length > 0"

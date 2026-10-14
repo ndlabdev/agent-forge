@@ -81,6 +81,8 @@ export interface ExecutionStep {
   output_check?: { valid: boolean, errors: string[] }
   /** The owner's notes this run was given (Memory tab). Older runs: memories_used. */
   notes_used?: { id: string, content: string }[]
+  /** What the agent remembered about the person this run talks to. */
+  person_facts_used?: { id: string, content: string }[]
   memories_used?: MemoryUsed[]
   examples_used?: { id: string, task: string }[]
   /** Deep Research steps: brief | research | reflect | outline | write | verify */

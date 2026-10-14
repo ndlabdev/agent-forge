@@ -42,7 +42,7 @@ def _agent_response(agent: Agent) -> dict:
 _SINGLE_STEP_SETTINGS = {
     "system_prompt", "model_preference", "tools", "max_steps", "max_budget", "approval_config",
     "collaboration_config", "prompt_template_id", "prompt_version_pinned", "prompt_template_values",
-    "output_schema", "guardrails", "memory_notes",
+    "output_schema", "guardrails", "memory_notes", "memory_people",
 }
 
 

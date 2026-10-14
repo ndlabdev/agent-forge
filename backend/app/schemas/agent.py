@@ -97,6 +97,8 @@ class AgentUpdate(BaseModel):
     # null clears it (structured output off).
     # Put the owner's notes (Memory tab) in front of the model on every run.
     memory_notes: bool | None = None
+    # Let the agent remember the people it talks to (only people signed in to the web app).
+    memory_people: bool | None = None
     output_schema: dict[str, Any] | None = None
     guardrails: GuardrailsConfig | None = None
 

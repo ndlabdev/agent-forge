@@ -13,6 +13,9 @@ class MemoryOut(BaseModel):
     content: str
     kind: str
     pinned: bool
+    # A fact about a person: who (an opaque key, and the name they had then).
+    subject_key: str | None = None
+    subject_label: str | None = None
     created_at: datetime
     updated_at: datetime | None = None
     # A saved run from before 2026-10-13 is deleted then.
@@ -24,8 +27,18 @@ class MemoryOut(BaseModel):
 class MemoryListMeta(BaseModel):
     next_cursor: str | None
     total: int
-    # Of the whole agent, whatever the filter: {"note": n, "legacy": m}.
+    # Of the whole agent, whatever the filter: {"note": n, "legacy": m, "person": k}.
     counts: dict[str, int]
+
+
+class PersonOut(BaseModel):
+    subject_key: str
+    subject_label: str | None
+    facts: int
+    last_used_at: datetime | None
+    updated_at: datetime
+    # The person looking is this one.
+    is_you: bool = False
 
 
 class MemoryListResponse(BaseModel):

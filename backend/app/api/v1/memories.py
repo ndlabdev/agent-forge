@@ -3,6 +3,11 @@
 Notes are written here by people who may edit the agent. Saved runs from
 before 2026-10-13 (``legacy``) can be read, deleted, or kept as a note — they
 are never used as they are.
+
+Facts about people are written by the agent itself (its ``remember`` tool).
+The agent's creator sees and deletes all of them; anyone else who may open
+the agent (an organization member it is assigned to) sees and deletes only
+what the agent remembers about *them*.
 """
 
 import logging
@@ -19,7 +24,7 @@ from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.agent_memory import AgentMemory
 from app.models.user import User
-from app.schemas.memory import MemoryListResponse, MemoryOut, NoteCreate, NoteUpdate
+from app.schemas.memory import MemoryListResponse, MemoryOut, NoteCreate, NoteUpdate, PersonOut
 from app.utils.pagination import decode_cursor, encode_cursor
 from app.utils.query_helpers import escape_like
 
@@ -27,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-Kind = Literal["note", "legacy"]
+Kind = Literal["note", "legacy", "person"]
 
 
 async def _agent(agent_id: str, user: User, db: AsyncSession) -> Agent:
@@ -38,15 +43,29 @@ async def _writing(user: User) -> None:
     await check_rate_limit(f"rl:memory_write:{user.id}", limit=60, window_seconds=60)
 
 
+def _people_seen(agent: Agent, user: User) -> str | None:
+    """None: the agent's creator, who sees everyone. Otherwise the one person
+    this user may see — themselves."""
+    return None if agent.user_id == user.id else memory.subject_of_signed_in(agent.id, user.id)
+
+
 def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, {"code": "MEMORY_NOT_FOUND", "message": "Memory not found"})
 
 
-async def _counts(db: AsyncSession, agent_id: str) -> dict[str, int]:
+async def _counts(db: AsyncSession, agent_id: str, agent: Agent, user: User) -> dict[str, int]:
+    """How many of each; "person" counts the people this user may see."""
     rows = (await db.execute(
-        select(AgentMemory.kind, func.count()).where(AgentMemory.agent_id == agent_id).group_by(AgentMemory.kind)
+        select(AgentMemory.kind, func.count()).where(AgentMemory.agent_id == agent_id, AgentMemory.kind != "person")
+        .group_by(AgentMemory.kind)
     )).all()
-    counts = {"note": 0, "legacy": 0}
+    people = select(func.count(func.distinct(AgentMemory.subject_key))).where(
+        AgentMemory.agent_id == agent_id, AgentMemory.kind == "person")
+    only = _people_seen(agent, user)
+    if only is not None:
+        people = people.where(AgentMemory.subject_key == only)
+    rows = [*rows, ("person", (await db.execute(people)).scalar() or 0)]
+    counts = {"note": 0, "legacy": 0, "person": 0}
     counts.update({kind: n for kind, n in rows if kind in counts})
     return counts
 
@@ -84,15 +103,21 @@ async def _check_room(db: AsyncSession, agent_id: str, *, adding: bool, pinning:
 async def list_memories(
     agent_id: str,
     kind: Kind = Query(default="note"),
+    subject: str | None = Query(default=None, max_length=64, description="With kind=person: whose facts"),
     q: str | None = Query(default=None, max_length=200),
     cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=20, ge=1, le=100),
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db)
 
     where = [AgentMemory.agent_id == agent_id, AgentMemory.kind == kind]
+    if kind == "person":
+        only = _people_seen(agent, current_user)
+        if not subject or (only is not None and subject != only):
+            raise _not_found()
+        where.append(AgentMemory.subject_key == subject)
     if q and q.strip():
         where.append(AgentMemory.content.ilike(f"%{escape_like(q.strip())}%", escape="\\"))
     total = (await db.execute(select(func.count()).select_from(AgentMemory).where(*where))).scalar() or 0
@@ -101,12 +126,14 @@ async def list_memories(
     # Saved runs: newest first.
     if kind == "note":
         order = (AgentMemory.pinned.desc(), AgentMemory.created_at.asc(), AgentMemory.id.asc())
+    elif kind == "person":
+        order = (AgentMemory.updated_at.desc(), AgentMemory.id.desc())
     else:
         order = (AgentMemory.created_at.desc(), AgentMemory.id.desc())
     query = select(AgentMemory).where(*where).order_by(*order).limit(limit + 1)
     if cursor:
         # Notes are few (≤ 200): an offset cursor is enough. Saved runs page by time.
-        if kind == "note":
+        if kind in ("note", "person"):
             try:
                 query = query.offset(max(0, int(cursor)))
             except ValueError:
@@ -119,12 +146,12 @@ async def list_memories(
     items = rows[:limit]
     next_cursor = None
     if len(rows) > limit and items:
-        next_cursor = (str((int(cursor) if cursor else 0) + limit) if kind == "note"
+        next_cursor = (str((int(cursor) if cursor else 0) + limit) if kind in ("note", "person")
                        else encode_cursor(items[-1].created_at, items[-1].id))
     return {
         "status": "success",
         "data": [MemoryOut.model_validate(m).model_dump() for m in items],
-        "meta": {"next_cursor": next_cursor, "total": total, "counts": await _counts(db, agent_id)},
+        "meta": {"next_cursor": next_cursor, "total": total, "counts": await _counts(db, agent_id, agent, current_user)},
     }
 
 
@@ -219,9 +246,14 @@ async def delete_memory(
 ) -> None:
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db)
-    gone = (await db.execute(delete(AgentMemory).where(
-        AgentMemory.id == memory_id, AgentMemory.agent_id == agent.id,
-        AgentMemory.kind.in_(("note", "legacy"))).returning(AgentMemory.id))).scalar_one_or_none()
+    which = [AgentMemory.id == memory_id, AgentMemory.agent_id == agent.id]
+    only = _people_seen(agent, current_user)
+    if only is None:
+        which.append(AgentMemory.kind.in_(("note", "legacy", "person")))
+    else:  # notes and saved runs as before; facts only about themselves
+        which.append(or_(AgentMemory.kind.in_(("note", "legacy")),
+                         and_(AgentMemory.kind == "person", AgentMemory.subject_key == only)))
+    gone = (await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).scalar_one_or_none()
     if not gone:
         raise _not_found()
     await db.commit()
@@ -236,6 +268,67 @@ async def clear_memories(
 ) -> None:
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db)
-    await db.execute(delete(AgentMemory).where(AgentMemory.agent_id == agent.id, AgentMemory.kind == kind))
+    which = [AgentMemory.agent_id == agent.id, AgentMemory.kind == kind]
+    if kind == "person":
+        only = _people_seen(agent, current_user)
+        if only is not None:
+            which.append(AgentMemory.subject_key == only)
+    await db.execute(delete(AgentMemory).where(*which))
     await db.commit()
     logger.info("memories_cleared agent=%s kind=%s user=%s", agent.id, kind, current_user.id)
+
+
+@router.get("/{agent_id}/memories/people", summary="The people the agent remembers things about")
+async def list_people(
+    agent_id: str,
+    cursor: str | None = Query(default=None, max_length=12),
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    agent = await _agent(agent_id, current_user, db)
+    you = memory.subject_of_signed_in(agent.id, current_user.id)
+    query = (
+        select(AgentMemory.subject_key, func.max(AgentMemory.subject_label).label("subject_label"),
+               func.count().label("facts"), func.max(AgentMemory.last_used_at).label("last_used_at"),
+               func.max(AgentMemory.updated_at).label("updated_at"))
+        .where(AgentMemory.agent_id == agent.id, AgentMemory.kind == "person")
+        .group_by(AgentMemory.subject_key)
+        .order_by(func.max(AgentMemory.updated_at).desc(), AgentMemory.subject_key)
+    )
+    only = _people_seen(agent, current_user)
+    if only is not None:
+        query = query.where(AgentMemory.subject_key == only)
+    try:
+        offset = max(0, int(cursor)) if cursor else 0
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "BAD_CURSOR", "message": "Invalid cursor"})
+    rows = (await db.execute(query.offset(offset).limit(limit + 1))).all()
+    return {
+        "status": "success",
+        "data": [PersonOut(subject_key=r.subject_key, subject_label=r.subject_label, facts=r.facts,
+                           last_used_at=r.last_used_at, updated_at=r.updated_at,
+                           is_you=r.subject_key == you).model_dump() for r in rows[:limit]],
+        "meta": {"next_cursor": str(offset + limit) if len(rows) > limit else None},
+    }
+
+
+@router.delete("/{agent_id}/memories/people/{subject}", status_code=204, summary="Forget everything about one person")
+async def forget_person(
+    agent_id: str,
+    subject: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await _writing(current_user)
+    agent = await _agent(agent_id, current_user, db)
+    only = _people_seen(agent, current_user)
+    if only is not None and subject != only:
+        raise _not_found()
+    gone = (await db.execute(delete(AgentMemory).where(
+        AgentMemory.agent_id == agent.id, AgentMemory.kind == "person", AgentMemory.subject_key == subject,
+    ).returning(AgentMemory.id))).all()
+    if not gone:
+        raise _not_found()
+    await db.commit()
+    logger.info("memory_person_forgotten agent=%s facts=%d user=%s", agent.id, len(gone), current_user.id)

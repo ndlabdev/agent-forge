@@ -117,4 +117,7 @@ class Run(Base):
     feedback: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Where the run came from when not the web app / REST API: "mcp" | "a2a".
     origin: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Who this run talks to, for memory about that person (core/memory.subject_key):
+    # only a person signed in to the web app; NULL otherwise — then nothing is remembered.
+    memory_subject: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

@@ -309,6 +309,8 @@ async function onConfirm() {
       </div>
     </section>
 
+    <AgentMemoryPeople :agent-id="agentId" />
+
     <!-- Saved runs from before -->
     <section
       v-if="counts.legacy > 0"
