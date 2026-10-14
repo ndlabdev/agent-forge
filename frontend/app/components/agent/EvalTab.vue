@@ -8,7 +8,9 @@ import {
   useCancelEvalRunMutation,
   useEvalEstimateQuery
 } from '~/queries/useEvals'
-import type { EvalStatus } from '~/types/eval'
+import type { EvalStatus, EvalSuiteOut } from '~/types/eval'
+import { downloadSuite } from '~/utils/evalCases'
+import { lineDiff } from '~/utils/lineDiff'
 import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
 import { useUserQuery } from '~/queries/useUser'
@@ -82,6 +84,31 @@ function caseIconClass(cr: { status: string | null, passed: boolean }) {
 const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
   draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning', partial: 'warning'
 }
+
+// The suite being edited in the modal (none: a new suite).
+const editingSuite = ref<EvalSuiteOut | null>(null)
+
+// Which cases of a result to show, and which are open next to the baseline's answer.
+type CaseFilter = 'all' | 'failed' | 'regressed' | 'flaky'
+const caseFilter = ref<CaseFilter>('all')
+const comparing = ref(new Set<number>())
+function toggleCompare(idx: number) {
+  const next = new Set(comparing.value)
+  if (next.has(idx)) next.delete(idx)
+  else next.add(idx)
+  comparing.value = next
+}
+const shownCases = computed(() => (runDetail.value?.case_results ?? []).filter((cr) => {
+  const r = runDetail.value?.regressions?.[cr.case_index]
+  if (caseFilter.value === 'failed') return isScored(cr.status) && !cr.passed
+  if (caseFilter.value === 'regressed') return r === 'regressed'
+  if (caseFilter.value === 'flaky') return r === 'flaky'
+  return true
+}))
+const FILTERS: { label: string, value: CaseFilter }[] = [
+  { label: 'All', value: 'all' }, { label: 'Failed', value: 'failed' },
+  { label: 'Regressed', value: 'regressed' }, { label: 'Flaky', value: 'flaky' }
+]
 
 // Run every case three times: a case whose runs disagree is shown as flaky, not as a regression.
 const repeatThrice = ref(false)
@@ -210,13 +237,32 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
         >
           <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-medium truncate">{{ s.name }}</span>
-            <UButton
-              icon="i-lucide-trash-2"
-              size="xs"
-              variant="ghost"
-              color="error"
-              @click.stop="onDeleteSuite(s.id)"
-            />
+            <div class="flex shrink-0">
+              <UButton
+                icon="i-lucide-pencil"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Edit suite"
+                @click.stop="editingSuite = s; modalOpen = true"
+              />
+              <UButton
+                icon="i-lucide-download"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                aria-label="Export suite"
+                @click.stop="downloadSuite(s)"
+              />
+              <UButton
+                icon="i-lucide-trash-2"
+                size="xs"
+                variant="ghost"
+                color="error"
+                aria-label="Delete suite"
+                @click.stop="onDeleteSuite(s.id)"
+              />
+            </div>
           </div>
           <p class="text-xs text-muted">
             {{ s.cases.length }} case{{ s.cases.length === 1 ? '' : 's' }}
@@ -346,7 +392,28 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           </div>
 
           <div
-            v-for="cr in runDetail.case_results"
+            class="flex flex-wrap gap-1"
+            data-testid="eval-filter"
+          >
+            <UButton
+              v-for="f in FILTERS"
+              :key="f.value"
+              size="xs"
+              :variant="caseFilter === f.value ? 'solid' : 'ghost'"
+              color="neutral"
+              @click="caseFilter = f.value"
+            >
+              {{ f.label }}
+            </UButton>
+          </div>
+          <p
+            v-if="!shownCases.length"
+            class="text-sm text-muted"
+          >
+            No case here.
+          </p>
+          <div
+            v-for="cr in shownCases"
             :key="cr.id"
             class="rounded-lg border p-3 space-y-1"
             :class="!isScored(cr.status) || cr.passed ? 'border-default' : 'border-red-200 dark:border-red-900/50'"
@@ -401,6 +468,35 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
             >
               Judge: {{ cr.judge_reasoning }}
             </p>
+            <UButton
+              v-if="runDetail.baseline_outputs?.[cr.case_index] !== undefined && cr.output != null"
+              size="xs"
+              variant="link"
+              color="neutral"
+              class="px-0"
+              @click="toggleCompare(cr.case_index)"
+            >
+              {{ comparing.has(cr.case_index) ? 'Hide comparison' : 'Compare with the baseline\'s answer' }}
+            </UButton>
+            <div
+              v-if="comparing.has(cr.case_index)"
+              class="rounded-md border border-default text-xs font-mono max-h-72 overflow-y-auto"
+              data-testid="eval-compare"
+            >
+              <div
+                v-for="(line, li) in lineDiff(runDetail.baseline_outputs?.[cr.case_index] ?? '', cr.output ?? '')"
+                :key="li"
+                class="px-2 py-0.5 whitespace-pre-wrap break-words"
+                :class="{
+                  'bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300': line.kind === 'removed',
+                  'bg-green-50 dark:bg-green-950/20 text-green-700 dark:text-green-300': line.kind === 'added',
+                  'text-muted': line.kind === 'same',
+                  'text-dimmed italic text-center': line.kind === 'fold'
+                }"
+              >
+                {{ line.kind === 'removed' ? '− ' : line.kind === 'added' ? '+ ' : '' }}{{ line.kind === 'fold' ? `… ${line.text} …` : line.text }}
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -410,8 +506,9 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
       :open="modalOpen"
       :agent-id="agentId"
       :multi-step="multiStep"
-      @close="modalOpen = false"
-      @saved="modalOpen = false"
+      :suite="editingSuite"
+      @close="modalOpen = false; editingSuite = null"
+      @saved="modalOpen = false; editingSuite = null"
     />
   </div>
 </template>

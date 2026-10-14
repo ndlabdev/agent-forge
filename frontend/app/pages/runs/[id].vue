@@ -204,6 +204,12 @@ const exportItems = computed(() => [
               {{ savedAsExample ? 'Saved as example' : 'Use as example' }}
             </UButton>
           </UTooltip>
+          <AgentEvalAddCaseButton
+            v-if="run.status === 'success' && !run.parent_run_id && run.origin !== 'eval' && run.mode !== 'research'"
+            :run-id="runId"
+            :agent-id="run.agent_id"
+            class="ml-2"
+          />
         </div>
 
         <RunPendingApproval

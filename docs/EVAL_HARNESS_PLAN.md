@@ -1,6 +1,6 @@
 # Eval Harness — phân tích toàn diện và kế hoạch nâng cấp
 
-> Created: 2026-10-14 · Trạng thái: **E0–E3 đã làm** (2026-10-14); E4–E5 đang làm. Quyết định ở mục 7 đã chốt theo đề xuất (bạn giao "Triển khai"): tính credit cho model chấm, tool luôn chạy thử, giữ regex có timeout, chạy lặp mặc định 1 lần.
+> Created: 2026-10-14 · Trạng thái: **E0–E4 đã làm** (2026-10-14); E5 đang làm. Quyết định ở mục 7 đã chốt theo đề xuất (bạn giao "Triển khai"): tính credit cho model chấm, tool luôn chạy thử, giữ regex có timeout, chạy lặp mặc định 1 lần.
 > Cách phân tích: đọc toàn bộ đường đi (`api/v1/eval_harness.py`, `core/eval_scoring.py`, `_run_eval` trong `workers/tasks.py`, `models/eval.py`, `schemas/eval.py`, `EvalTab.vue`, `SuiteModal.vue`, `queries/useEvals.ts`), xem dữ liệu dev, và chạy thử những điểm có thể chạy mà không tốn tiền hay gây tác dụng phụ.
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[code]** suy ra từ code, chưa chạy.
 

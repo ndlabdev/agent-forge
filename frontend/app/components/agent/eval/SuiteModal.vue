@@ -1,15 +1,19 @@
 <script setup lang="ts">
-import { useCreateEvalSuiteMutation } from '~/queries/useEvals'
-import type { AssertionType, EvalCaseDef } from '~/types/eval'
+import { useCreateEvalSuiteMutation, useUpdateEvalSuiteMutation } from '~/queries/useEvals'
+import type { AssertionType, EvalCaseDef, EvalSuiteOut } from '~/types/eval'
+import { casesFromFile } from '~/utils/evalCases'
 import { getErrorMessage } from '~/utils/error'
 
 // multiStep: an agent with steps is judged on its final answer only — no
 // Deep Research cases, no checks of what one agent's run retrieved or cited.
-const props = defineProps<{ open: boolean, agentId: string, multiStep?: boolean }>()
+// suite: edit it (its cases keep their ids); without it, a new suite.
+const props = defineProps<{ open: boolean, agentId: string, multiStep?: boolean, suite?: EvalSuiteOut | null }>()
 const emit = defineEmits<{ close: [], saved: [] }>()
 
 const toast = useToast()
 const createSuite = useCreateEvalSuiteMutation(() => props.agentId)
+const updateSuite = useUpdateEvalSuiteMutation(() => props.agentId)
+const editing = computed(() => !!props.suite)
 
 const ASSERTION_TYPES: { value: AssertionType, label: string }[] = [
   { value: 'contains', label: 'Contains (whole words)' },
@@ -73,6 +77,41 @@ function reset() {
   cases.value = [blankCase()]
 }
 
+// Opening on a suite: its name, description and cases (a copy — nothing
+// changes until Save).
+watch(() => [props.open, props.suite] as const, ([open, suite]) => {
+  if (!open) return
+  if (suite) {
+    name.value = suite.name
+    description.value = suite.description ?? ''
+    cases.value = suite.cases.map(c => ({
+      ...c,
+      research: c.research ?? null,
+      assertions: c.assertions.map(a => ({ type: a.type, value: a.value ?? '', criteria: a.criteria ?? '' }))
+    }))
+  } else {
+    reset()
+  }
+}, { immediate: true })
+
+// Import: a JSON file of cases (as exported), or a CSV with an "input" column
+// and optional "contains" / "judge" columns. Added after the cases there are.
+const fileInput = ref<HTMLInputElement | null>(null)
+async function onImport(event: Event) {
+  const file = (event.target as HTMLInputElement).files?.[0]
+  if (fileInput.value) fileInput.value.value = ''
+  if (!file) return
+  try {
+    const imported = await casesFromFile(file)
+    const room = 50 - cases.value.filter(c => c.input.trim()).length
+    if (imported.length > room) throw new Error(`Only ${room} more cases fit (50 per suite)`)
+    cases.value = [...cases.value.filter(c => c.input.trim()), ...imported]
+    toast.add({ title: `${imported.length} case${imported.length === 1 ? '' : 's'} imported`, color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not import', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
 function addCase() {
   if (cases.value.length >= 50) return
   cases.value.push(blankCase())
@@ -102,10 +141,11 @@ const canSubmit = computed(() =>
 async function onSubmit() {
   if (!canSubmit.value) return
   try {
-    await createSuite.mutateAsync({
+    const body = {
       name: name.value.trim(),
       description: description.value.trim() || null,
       cases: cases.value.map(c => ({
+        ...(c.id ? { id: c.id } : {}),
         input: c.input.trim(),
         research: c.research ?? null,
         assertions: c.assertions.map(a => ({
@@ -113,13 +153,15 @@ async function onSubmit() {
           ...(a.type === 'judge' ? { criteria: a.criteria } : { value: a.value })
         }))
       }))
-    })
-    toast.add({ title: 'Eval suite created', color: 'success' })
+    }
+    if (props.suite) await updateSuite.mutateAsync({ suiteId: props.suite.id, body })
+    else await createSuite.mutateAsync(body)
+    toast.add({ title: props.suite ? 'Eval suite saved' : 'Eval suite created', color: 'success' })
     reset()
     emit('saved')
     emit('close')
   } catch (err: unknown) {
-    toast.add({ title: 'Failed to create', description: getErrorMessage(err), color: 'error' })
+    toast.add({ title: props.suite ? 'Failed to save' : 'Failed to create', description: getErrorMessage(err), color: 'error' })
   }
 }
 </script>
@@ -132,7 +174,7 @@ async function onSubmit() {
   >
     <template #header>
       <h3 class="text-base font-semibold">
-        New Eval Suite
+        {{ editing ? 'Edit Eval Suite' : 'New Eval Suite' }}
       </h3>
     </template>
 
@@ -156,6 +198,24 @@ async function onSubmit() {
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <span class="text-sm font-medium">Test cases ({{ cases.length }})</span>
+            <input
+              ref="fileInput"
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              class="hidden"
+              data-testid="eval-import-file"
+              @change="onImport"
+            >
+            <UButton
+              icon="i-lucide-upload"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="ml-auto"
+              @click="fileInput?.click()"
+            >
+              Import
+            </UButton>
             <UButton
               icon="i-lucide-plus"
               size="xs"
@@ -266,11 +326,11 @@ async function onSubmit() {
           Cancel
         </UButton>
         <UButton
-          :loading="createSuite.isPending.value"
+          :loading="createSuite.isPending.value || updateSuite.isPending.value"
           :disabled="!canSubmit"
           @click="onSubmit"
         >
-          Create suite
+          {{ editing ? 'Save' : 'Create suite' }}
         </UButton>
       </div>
     </template>

@@ -977,3 +977,58 @@ async def test_regressions_match_cases_by_id_and_the_baseline_is_another_version
     assert detail["baseline"]["agent_version"] == 1
     assert [c["case_id"] for c in detail["case_results"]] == ["cccc0001", "aaaa0001", "bbbb0001"]
 
+
+
+async def test_a_run_becomes_a_test_case_only_if_it_is_the_users_own_real_answer(api, monkeypatch):
+    from app.api.v1 import eval_harness
+    from app.models.run import Run
+
+    async def no_limit(*a, **k):
+        return None
+    monkeypatch.setattr(eval_harness, "check_rate_limit", no_limit)
+    agent = await api.agent("Helper")
+    other = await api.agent("Other")
+
+    async def a_run(**fields) -> str:
+        async with api.factory() as db:
+            run = Run(agent_id=fields.pop("agent_id", agent["id"]), user_id=fields.pop("user_id", api.users[0].id),
+                      task=fields.pop("task", "What are your opening hours?"), status=fields.pop("status", "success"),
+                      result=fields.pop("result", "9 to 6, Monday to Friday."), **fields)
+            db.add(run)
+            await db.commit()
+            return run.id
+    url = f"/api/v1/agents/{agent['id']}/eval-suites/from-run"
+    good = await a_run()
+
+    r = await api.client.post(url, json={"run_id": good, "suite_name": "From runs"})
+    assert r.status_code == 201, r.text
+    suite = r.json()["data"]
+    [case] = suite["cases"]
+    assert case["input"] == "What are your opening hours?" and case["id"]
+    assert case["assertions"][0]["type"] == "judge" and "9 to 6, Monday to Friday." in case["assertions"][0]["criteria"]
+
+    r = await api.client.post(url, json={"run_id": await a_run(task="And on Sunday?"), "suite_id": suite["id"]})
+    assert r.status_code == 201 and len(r.json()["data"]["cases"]) == 2 and r.json()["data"]["revision"] == 2
+
+    refused = {
+        "someone else's run": await a_run(user_id=api.users[1].id),
+        "another agent's run": await a_run(agent_id=other["id"]),
+        "a failed run": await a_run(status="error", result=None),
+        "an eval's own run": await a_run(origin="eval"),
+    }
+    codes = {k: (await api.client.post(url, json={"run_id": v, "suite_id": suite["id"]})).status_code for k, v in refused.items()}
+    assert codes == {"someone else's run": 404, "another agent's run": 404, "a failed run": 400, "an eval's own run": 400}
+    assert (await api.client.post(url, json={"run_id": good})).status_code == 422  # where to?
+    # Someone else's suite: not found.
+    api.as_user(1)
+    try:
+        theirs = await api.agent("Theirs")
+        r = await api.client.post(f"/api/v1/agents/{theirs['id']}/eval-suites/from-run",
+                                  json={"run_id": good, "suite_id": suite["id"]})
+        assert r.status_code in (403, 404)
+    finally:
+        api.as_user(0)
+
+    monkeypatch.setattr(eval_harness, "MAX_EVAL_CASES", 2)
+    r = await api.client.post(url, json={"run_id": good, "suite_id": suite["id"]})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "SUITE_FULL"

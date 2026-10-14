@@ -36,6 +36,17 @@ export function useUpdateEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** Turn a run into a test case of a suite (suiteId), or of a new suite (suiteName). */
+export function useCaseFromRunMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { run_id: string, suite_id?: string, suite_name?: string }) =>
+      api<ApiResponse<EvalSuiteOut>>(`/agents/${toValue(agentId)}/eval-suites/from-run`, { method: 'POST', body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['evals', 'suites', toValue(agentId)] })
+  })
+}
+
 export function useDeleteEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const qc = useQueryClient()

@@ -8,6 +8,8 @@ export interface Assertion {
 }
 
 export interface EvalCaseDef {
+  /** Fixed for the life of the case (given by the server); kept when the suite is edited. */
+  id?: string
   input: string
   assertions: Assertion[]
   /** Run the case as Deep Research (the output is the report). */
@@ -20,6 +22,8 @@ export interface EvalSuiteOut {
   name: string
   description: string | null
   cases: EvalCaseDef[]
+  /** Goes up when the cases change. */
+  revision?: number
   created_at: string
   updated_at: string
 }
@@ -88,4 +92,6 @@ export interface EvalRunDetailOut extends EvalRunOut {
   regressions: Record<number, 'regressed' | 'fixed' | 'same' | 'flaky'>
   /** The eval it was compared with. */
   baseline?: { id: string, agent_version: number | null, suite_revision: number | null, created_at: string } | null
+  /** The baseline's answer, by this eval's case_index. */
+  baseline_outputs?: Record<number, string>
 }

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select, text
@@ -16,7 +17,11 @@ from app.models.eval import EvalCaseResult, EvalRun, EvalStatus, EvalSuite
 from app.models.organization import Organization
 from app.models.user import User
 from app.models.user_api_key import UserApiKey
+from app.models.run import Run, RunStatus
 from app.schemas.eval import (
+    MAX_EVAL_CASES,
+    CaseFromRun,
+    EvalCaseDef,
     EvalCaseResultOut,
     EvalRunCreate,
     EvalRunDetailOut,
@@ -109,6 +114,62 @@ async def create_suite(
         cases=[c.model_dump() for c in body.cases],
     )
     db.add(suite)
+    await db.commit()
+    await db.refresh(suite)
+    return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
+
+
+# The reference answer a judge compares later answers with.
+_REFERENCE_CHARS = 1_500
+_FROM_RUN_CRITERIA = (
+    "The answer is as correct and complete as the reference answer below and does not contradict it. "
+    "Wording may differ.\n\nReference answer:\n{reference}"
+)
+
+
+@router.post("/{agent_id}/eval-suites/from-run", status_code=status.HTTP_201_CREATED,
+             summary="Add a run as a test case (to a suite, or a new one)")
+async def case_from_run(
+    agent_id: str,
+    body: CaseFromRun,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_paid(current_user)
+    await check_rate_limit(f"rl:eval_case_from_run:{current_user.id}", limit=60, window_seconds=60)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    # Only a run of this agent the user made themselves, that answered, and is
+    # a real one (not a step, not an eval's own case run).
+    run = (await db.execute(select(Run).where(
+        Run.id == body.run_id, Run.user_id == current_user.id, Run.agent_id == agent.id))).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "RUN_NOT_FOUND", "message": "Run not found"})
+    if run.status != RunStatus.SUCCESS or not (run.result or "").strip():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "RUN_HAS_NO_ANSWER",
+                            "message": "Only a run that finished with an answer can become a test case"})
+    if run.parent_run_id or run.origin == "eval" or run.mode == "research":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "RUN_NOT_A_CASE",
+                            "message": "Only a run started directly (not a step, an eval or Deep Research) can become a test case"})
+    case = EvalCaseDef(input=run.task[:10_000], assertions=[{
+        "type": "judge", "criteria": _FROM_RUN_CRITERIA.format(reference=(run.result or "")[:_REFERENCE_CHARS])[:2000],
+    }]).model_dump()
+    case["id"] = secrets.token_hex(4)
+
+    if body.suite_name:
+        suite = EvalSuite(agent_id=agent.id, user_id=current_user.id, name=body.suite_name.strip(), cases=[case])
+        db.add(suite)
+    else:
+        suite = await _get_owned_suite(body.suite_id, current_user.id, db)
+        if suite.agent_id != agent.id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "SUITE_NOT_FOUND", "message": "Suite not found"})
+        # One writer per suite: two runs added at once can't both pass the limit.
+        await db.execute(select(EvalSuite.id).where(EvalSuite.id == suite.id).with_for_update())
+        await db.refresh(suite)
+        if len(suite.cases or []) >= MAX_EVAL_CASES:
+            raise HTTPException(status.HTTP_409_CONFLICT, {"code": "SUITE_FULL",
+                                "message": f"A suite can have up to {MAX_EVAL_CASES} cases"})
+        suite.cases = [*(suite.cases or []), case]
+        suite.revision = (suite.revision or 1) + 1
     await db.commit()
     await db.refresh(suite)
     return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
@@ -468,6 +529,7 @@ async def get_eval_run(
         return {k: "pass" if all(v) else "fail" if not any(v) else "flaky" for k, v in runs.items()}
 
     regressions: dict[int, str] = {}
+    baseline_outputs: dict[int, str] = {}
     baseline = None
     if eval_run.baseline_run_id:
         base = await db.get(EvalRun, eval_run.baseline_run_id)
@@ -477,11 +539,17 @@ async def get_eval_run(
             base_rows = (await db.execute(
                 select(EvalCaseResult).where(EvalCaseResult.eval_run_id == base.id))).scalars().all()
             was, now = verdicts(base_rows), verdicts(results)
+            first_output: dict[str, str] = {}
+            for b in sorted(base_rows, key=lambda r: r.attempt or 0):
+                if b.status in scored:
+                    first_output.setdefault(_case_key(b), (b.output or "")[:4000])
             for r in results:
                 key = _case_key(r)
                 if key not in was or key not in now or r.case_index in regressions:
                     continue
                 before, after = was[key], now[key]
+                if key in first_output:
+                    baseline_outputs[r.case_index] = first_output[key]
                 regressions[r.case_index] = (
                     "flaky" if after == "flaky"
                     else "regressed" if before == "pass" and after == "fail"
@@ -493,6 +561,7 @@ async def get_eval_run(
                             for r in results]
     data["regressions"] = regressions
     data["baseline"] = baseline
+    data["baseline_outputs"] = baseline_outputs
     return {"status": "success", "data": data}
 
 

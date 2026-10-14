@@ -187,7 +187,7 @@ export interface RunOut {
   sources?: KnowledgeSource[] | null
   mode?: RunMode
   /** Set when the run was started from outside: an MCP client or another agent (A2A). */
-  origin?: 'mcp' | 'a2a' | null
+  origin?: 'mcp' | 'a2a' | 'eval' | null
   research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
   /** Structured output: the parsed answer (agents with an output schema). */

@@ -141,6 +141,21 @@ class EvalSuiteOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CaseFromRun(BaseModel):
+    """Turn a run into a test case: its task becomes the input, its answer the
+    reference a judge compares future answers with. Into an existing suite
+    (suite_id) or a new one (suite_name)."""
+    run_id: str = Field(min_length=1, max_length=64)
+    suite_id: str | None = Field(default=None, max_length=64)
+    suite_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def one_target(self):
+        if bool(self.suite_id) == bool(self.suite_name):
+            raise ValueError("give either suite_id or suite_name")
+        return self
+
+
 class EvalRunCreate(BaseModel):
     # Optional baseline eval-run to diff against for regression detection.
     baseline_run_id: str | None = Field(default=None, max_length=64)
@@ -203,3 +218,5 @@ class EvalRunDetailOut(EvalRunOut):
     regressions: dict[int, str] = Field(default_factory=dict)
     # What it was compared with: {id, agent_version, suite_revision, created_at}.
     baseline: dict[str, Any] | None = None
+    # The baseline's answer to each case (first run of it), by this eval's case_index.
+    baseline_outputs: dict[int, str] = Field(default_factory=dict)
