@@ -119,6 +119,12 @@ celery_app.conf.update(
             "task": "prune_run_checkpoints",
             "schedule": crontab(hour="3", minute="51"),
         },
+        # Daily at 04:07 UTC — agent memory past its expiry (saved runs from
+        # before after 30 days; facts about a person 180 days after last use).
+        "prune-agent-memories": {
+            "task": "prune_agent_memories",
+            "schedule": crontab(hour="4", minute="7"),
+        },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
         # weekly (Mon) / monthly (1st) per each user's preference.
         "send-reports": {
@@ -160,7 +166,7 @@ _QUEUES = {
     "maintenance": [
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
-        "reindex_rag", "prune_run_checkpoints", "resume_stale_pipeline_runs",
+        "reindex_rag", "prune_run_checkpoints", "prune_agent_memories", "resume_stale_pipeline_runs",
         # Batches: short nudges, never queued behind the long runs they hand out.
         "advance_batch", "sweep_batches",
     ],

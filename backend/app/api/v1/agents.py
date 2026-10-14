@@ -4,6 +4,7 @@ from sqlalchemy import select, and_, or_, func, null, delete
 
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
+from app.models.agent_memory import AgentMemory
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.user import User
@@ -466,6 +467,13 @@ async def update_agent(
     if "tools" in updates or "approval_config" in updates:
         _settle_approval(agent)
 
+    # Memory settings decide what is kept about people: who turned them on, and when.
+    memory_changes = {k: updates[k] for k in ("memory_notes", "memory_people") if k in updates}
+    if memory_changes:
+        from app.utils.audit import record_audit
+        await record_audit(db, current_user.id, "agent_memory_settings_updated",
+                           details=f"agent={agent.id} " + " ".join(f"{k}={v}" for k, v in memory_changes.items()))
+
     # Safety settings are security events (who turned a guardrail off, and when).
     if "guardrails" in updates:
         from app.utils.audit import record_audit
@@ -518,7 +526,6 @@ async def delete_agent(
     agent_org_id = agent.org_id
     agent.is_active = False
     # Its memory goes with it: a deleted agent's notes and saved runs serve no one.
-    from app.models.agent_memory import AgentMemory
     await db.execute(delete(AgentMemory).where(AgentMemory.agent_id == agent.id))
     await db.commit()
 
@@ -563,6 +570,13 @@ async def export_agent(
         is_public=agent.is_public,
         output_schema=agent.output_schema,
         guardrails=agent.guardrails,
+        memory_notes=agent.memory_notes,
+        memory_people=agent.memory_people,
+        notes=[{"content": c, "pinned": p} for c, p in (await db.execute(
+            select(AgentMemory.content, AgentMemory.pinned)
+            .where(AgentMemory.agent_id == agent.id, AgentMemory.kind == "note")
+            .order_by(AgentMemory.pinned.desc(), AgentMemory.created_at)
+        )).all()] or None,
     )
     return {"status": "success", "data": export_data.model_dump()}
 
@@ -602,6 +616,25 @@ async def import_agent(
         await db.refresh(agent)
         return await _agent_response_named(db, agent)
     # AgentExport inherits AgentCreate; delegate to create_agent directly.
-    return await create_agent(body, current_user, db)
+    created = await create_agent(body, current_user, db)
+    if not (body.notes or body.memory_notes or body.memory_people):
+        return created
+    from app.core import embeddings, memory
+    agent = await db.get(Agent, created["data"]["id"])
+    agent.memory_notes, agent.memory_people = body.memory_notes, body.memory_people
+    if body.notes:
+        try:  # one call for all of them; without vectors they are still used while few, and reindexed nightly
+            vectors = await embeddings.embed([n.content for n in body.notes], "document")
+            model = embeddings.model_id()
+        except Exception:
+            vectors, model = [None] * len(body.notes), None
+        db.add_all([
+            AgentMemory(agent_id=agent.id, kind="note", source="owner", memory_type="note",
+                        content=n.content, pinned=n.pinned, embedding=v, embedding_model=model if v else None)
+            for n, v in zip(body.notes, vectors)
+        ])
+    await db.commit()
+    await db.refresh(agent)
+    return await _agent_response_named(db, agent)
 
 

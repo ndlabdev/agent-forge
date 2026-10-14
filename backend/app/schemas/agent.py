@@ -151,6 +151,11 @@ class StepAgentExport(AgentCreate):
     org_agent: Literal[False] = False
 
 
+class ExportedNote(BaseModel):
+    content: str = Field(min_length=1, max_length=1_000)
+    pinned: bool = False
+
+
 class AgentExport(AgentCreate):
     """Portable agent configuration for import/export.
 
@@ -166,6 +171,29 @@ class AgentExport(AgentCreate):
     export_version: Literal[1] = 1
     org_agent: bool = False
     step_agents: dict[str, StepAgentExport] | None = Field(default=None, max_length=MAX_EXPORTED_STEP_AGENTS)
+    # Memory: the owner's notes and the two switches. Never what the agent
+    # remembers about people — that stays with the account it was said to.
+    memory_notes: bool = False
+    memory_people: bool = False
+    notes: list[ExportedNote] | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def notes_fit(self):
+        if not self.notes:
+            return self
+        if self.pipeline:
+            raise ValueError("an agent with steps has no notes of its own")
+        if sum(n.pinned for n in self.notes) > 5:
+            raise ValueError("at most 5 notes can be used on every run")
+        seen: set[str] = set()
+        unique = []
+        for note in self.notes:
+            key = note.content.strip().lower()
+            if key and key not in seen:
+                seen.add(key)
+                unique.append(ExportedNote(content=note.content.strip(), pinned=note.pinned))
+        self.notes = unique
+        return self
 
     @model_validator(mode="after")
     def steps_name_the_agents_carried(self):

@@ -226,3 +226,25 @@ batch_sweep_repairs_total = Counter(
     "batch_sweep_repairs_total",
     "Batch tasks the sweep recorded because nothing else had",
 )
+
+
+# ── Agent memory (core/memory.py) ─────────────────────────────────────────────
+
+memory_facts_total = Counter(
+    "memory_facts_total",
+    "Facts about a person the agent tried to keep, by outcome",
+    # saved | updated | refused_outside | refused_limit | refused_secret | refused_other
+    ["outcome"],
+)
+
+memory_recalled_total = Counter(
+    "memory_recalled_total",
+    "Memory items put in front of the model, by kind",
+    ["kind"],  # note | person
+)
+
+memory_pruned_total = Counter(
+    "memory_pruned_total",
+    "Memory rows deleted when they expired, by kind",
+    ["kind"],  # legacy | person
+)

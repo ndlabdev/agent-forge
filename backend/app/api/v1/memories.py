@@ -273,7 +273,9 @@ async def clear_memories(
         only = _people_seen(agent, current_user)
         if only is not None:
             which.append(AgentMemory.subject_key == only)
-    await db.execute(delete(AgentMemory).where(*which))
+    gone = len((await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).all())
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "agent_memory_cleared", details=f"agent={agent.id} kind={kind} rows={gone}")
     await db.commit()
     logger.info("memories_cleared agent=%s kind=%s user=%s", agent.id, kind, current_user.id)
 
@@ -330,5 +332,8 @@ async def forget_person(
     ).returning(AgentMemory.id))).all()
     if not gone:
         raise _not_found()
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "agent_memory_person_forgotten",
+                       details=f"agent={agent.id} facts={len(gone)}")
     await db.commit()
     logger.info("memory_person_forgotten agent=%s facts=%d user=%s", agent.id, len(gone), current_user.id)

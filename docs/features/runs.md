@@ -332,7 +332,7 @@ sequenceDiagram
 
     W->>DB: status=SUCCESS, result, steps, tokens
     W->>DB: CreditTransaction → "deduction"
-    W->>DB: AgentMemory + ChromaDB embedding
+    Note over W,DB: no memory is written per run (docs/features/memory.md)
     W->>DB: COMMIT
     W->>R: emit done (AFTER commit)
     R-->>C: done

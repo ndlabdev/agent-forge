@@ -1581,6 +1581,18 @@ def prune_run_checkpoints_task() -> None:
     run_async(_go())
 
 
+@celery_app.task(name="prune_agent_memories", soft_time_limit=600, time_limit=660)
+def prune_agent_memories_task() -> None:
+    """Delete agent memory that has expired (core/memory.prune)."""
+    async def _go() -> None:
+        from app.core import memory
+        async with _get_session_factory()() as db:
+            gone = await memory.prune(db)
+        if gone:
+            logger.info("agent_memories_pruned %s", " ".join(f"{k}={n}" for k, n in sorted(gone.items())))
+    run_async(_go())
+
+
 # ── Scheduled runs ────────────────────────────────────────────
 
 

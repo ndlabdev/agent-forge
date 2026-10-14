@@ -133,7 +133,27 @@ async def recall(db: AsyncSession, agent: Agent, query_vector: list[float] | Non
     if notes_on(agent):
         used = sum(len(f.content) for f in facts)
         notes = _within(await _notes(db, agent.id, query_vector), PROMPT_CHARS - used)
+    _count_recalled(facts, notes)
     return facts + notes
+
+
+def _count_recalled(facts: list[Note], notes: list[Note]) -> None:
+    try:
+        from app.core.metrics import memory_recalled_total
+        if facts:
+            memory_recalled_total.labels(kind="person").inc(len(facts))
+        if notes:
+            memory_recalled_total.labels(kind="note").inc(len(notes))
+    except Exception:  # metrics never fail a run
+        pass
+
+
+def _count_fact(outcome: str) -> None:
+    try:
+        from app.core.metrics import memory_facts_total
+        memory_facts_total.labels(outcome=outcome).inc()
+    except Exception:
+        pass
 
 
 async def _facts(db: AsyncSession, agent_id: str, subject: str, query_vector: list[float] | None) -> list[Note]:
@@ -276,12 +296,15 @@ class PersonMemory:
     async def remember(self, fact: str) -> str:
         fact = re.sub(r"\s+", " ", (fact or "")).strip()
         if self.outside:
+            _count_fact("refused_outside")
             return (f"Not saved: this conversation has read content from outside ({self.outside}), "
                     "so nothing is remembered in it. Tell the person you can't save it right now.")
         if self.writes >= WRITES_PER_RUN:
+            _count_fact("refused_limit")
             return f"Not saved: at most {WRITES_PER_RUN} facts are saved in one conversation."
         reason = refuse_reason(fact)
         if reason:
+            _count_fact("refused_secret" if "password" in reason else "refused_other")
             return reason
         if self.mask_pii:
             from app.core import guardrails
@@ -323,6 +346,7 @@ class PersonMemory:
                 said = f"Remembered: {fact}"
         self.writes += 1
         self.written.append(fact)
+        _count_fact("updated" if said.startswith("Updated") else "saved")
         return said
 
     async def forget(self, fact: str) -> str:
@@ -350,6 +374,37 @@ class PersonMemory:
             await db.delete(target)
             await db.commit()
             return f"Forgot: {content}"
+
+
+# ── Expiry ──
+
+PRUNE_BATCH = 1_000
+
+
+async def prune(db: AsyncSession, max_batches: int = 200) -> dict[str, int]:
+    """Delete what has expired — saved runs from before after 30 days, facts
+    about a person 180 days after they were last used. In small batches, so
+    the table is never locked for long; notes never expire."""
+    gone: dict[str, int] = {}
+    for _ in range(max_batches):
+        batch = select(AgentMemory.id).where(
+            AgentMemory.expires_at.is_not(None), AgentMemory.expires_at < func.now(),
+        ).limit(PRUNE_BATCH).scalar_subquery()
+        kinds = (await db.execute(
+            delete(AgentMemory).where(AgentMemory.id.in_(batch)).returning(AgentMemory.kind)
+        )).scalars().all()
+        await db.commit()
+        for kind in kinds:
+            gone[kind] = gone.get(kind, 0) + 1
+        if len(kinds) < PRUNE_BATCH:
+            break
+    try:
+        from app.core.metrics import memory_pruned_total
+        for kind, n in gone.items():
+            memory_pruned_total.labels(kind=kind).inc(n)
+    except Exception:
+        pass
+    return gone
 
 
 # ── Embeddings ──
