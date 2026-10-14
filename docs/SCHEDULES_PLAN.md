@@ -1,6 +1,6 @@
 # Schedules — phân tích và kế hoạch nâng cấp
 
-> Created: 2026-10-14 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-14 · Trạng thái: **ĐÃ LÀM** SC0–SC4 (2026-10-15). Các quyết định ở §7 do tôi chọn theo đề xuất: dừng sau 5 lỗi, chạy trễ tối đa ½ chu kỳ / 1 giờ, làm SC3, bỏ sắp xếp, để SC0 tự dừng các lịch đang lỗi. Tài liệu: [`features/schedules.md`](features/schedules.md), test case: [`features/schedules-test-cases.md`](features/schedules-test-cases.md).
 > Cách phân tích:
 > - đọc toàn bộ đường đi: `api/v1/schedules.py`, `schemas/schedule.py`, `models/agent_schedule.py`, `process_due_schedules` trong `workers/tasks.py`, thông báo của run, việc rời / bị xoá khỏi tổ chức, `ScheduleList.vue`, `ScheduleModal.vue`, `utils/cron.ts`;
 > - xem dữ liệu dev;

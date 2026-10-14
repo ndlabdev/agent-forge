@@ -51,6 +51,7 @@ docs/
 | [batch-runs-test-cases.md](features/batch-runs-test-cases.md) | Test cases and results for batch runs and the agent tool picker (2026-10-12, main account) |
 | [multi-step-agents.md](features/multi-step-agents.md) | Agents with steps: agent / parallel / approval steps, "only run this step when…", references by step id, crash recovery, how their runs are stored |
 | [evals.md](features/evals.md) | Eval Harness: suites and cases, how an eval runs (queue, dry-run tools), judging, results by agent version, automatic runs |
+| [schedules.md](features/schedules.md) | Schedules: cron and time zones, the tick (late, skipped, overlap), pausing after failures or lost access, task variables, emailing results |
 | [evals-test-cases.md](features/evals-test-cases.md) | Test cases and results for the Eval Harness rebuild (2026-10-14) |
 | [memory.md](features/memory.md) | Agent memory: the owner's notes, what the agent remembers about each signed-in person, who a run talks to, expiry, API |
 | [memory-test-cases.md](features/memory-test-cases.md) | Test cases and results for memory (2026-10-13/14, main account) |
