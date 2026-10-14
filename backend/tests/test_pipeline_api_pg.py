@@ -897,3 +897,16 @@ async def test_a_regex_that_backtracks_without_end_fails_in_time():
     assert not passed and "longer than" in detail
     assert time.monotonic() - started < REGEX_TIMEOUT_SECONDS + 1
     assert evaluate_deterministic("regex", r"order #\d+", "your order #123 shipped") == (True, "")
+
+
+async def test_a_case_has_at_most_five_model_judged_checks_and_the_estimate_counts_them(api):
+    agent = await api.agent("Helper", model_preference="gemini-3.5-flash-lite")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    judged = {"type": "judge", "criteria": "ok?"}
+    too_many = {"input": "x", "assertions": [judged] * 6}
+    assert (await api.client.post(base, json={"name": "s", "cases": [too_many]})).status_code == 422
+    fine = {"input": "x", "assertions": [judged] * 5 + [{"type": "contains_text", "value": "x"}]}
+    suite = (await api.client.post(base, json={"name": "s", "cases": [fine] * 3})).json()["data"]
+    est = (await api.client.get(f"{base}/{suite['id']}/estimate")).json()["data"]
+    assert est["judge_credits"] == 2  # 15 judged checks → 2 credits at most
+    assert est["estimated_credits"] == est["credit_per_case"] * 3 + 2

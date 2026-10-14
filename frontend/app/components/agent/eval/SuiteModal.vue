@@ -12,8 +12,10 @@ const toast = useToast()
 const createSuite = useCreateEvalSuiteMutation(() => props.agentId)
 
 const ASSERTION_TYPES: { value: AssertionType, label: string }[] = [
-  { value: 'contains', label: 'Contains' },
-  { value: 'not_contains', label: 'Not contains' },
+  { value: 'contains', label: 'Contains (whole words)' },
+  { value: 'not_contains', label: 'Not contains (whole words)' },
+  { value: 'contains_text', label: 'Contains text (any part)' },
+  { value: 'not_contains_text', label: 'Not contains text (any part)' },
   { value: 'equals', label: 'Equals' },
   { value: 'regex', label: 'Regex' },
   { value: 'judge', label: 'LLM judge' },

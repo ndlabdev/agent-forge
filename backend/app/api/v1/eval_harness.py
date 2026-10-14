@@ -142,8 +142,8 @@ async def estimate_eval(
 ) -> dict:
     """Approximate credits a full eval run would use = cases × per-case agent cost.
 
-    The LLM judge is absorbed by the platform (not billed), so it isn't counted.
-    Per-case cost can vary slightly with the auto model heuristic, hence 'estimate'.
+    Model-judged checks add one credit per JUDGE_CALLS_PER_CREDIT (an upper bound:
+    a verdict reused from the cache is free). Per-case cost can vary slightly with the auto model heuristic, hence 'estimate'.
     """
     suite = await _get_owned_suite(suite_id, current_user.id, db)
     agent = (
@@ -179,6 +179,12 @@ async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User
     sample = str(suite.cases[0].get("input", "")) if suite.cases else ""
     cases = suite.cases or []
 
+    # Model-judged checks on the platform's keys: one credit per JUDGE_CALLS_PER_CREDIT
+    # (at most — verdicts reused from the cache cost nothing).
+    from app.schemas.eval import JUDGE_CALLS_PER_CREDIT
+    judged = sum(1 for c in cases for a in c.get("assertions") or [] if a.get("type") in ("judge", "faithfulness"))
+    judge_credits = -(-judged // JUDGE_CALLS_PER_CREDIT)
+
     if agent.pipeline:
         # A case is a run of the steps: what that costs is worked out in one place.
         cost = await run_cost.estimate(
@@ -188,7 +194,8 @@ async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User
             "research_cases": 0,
             "model": cost.model,
             "credit_per_case": cost.credits,
-            "estimated_credits": cost.credits * len(cases),
+            "judge_credits": judge_credits,
+            "estimated_credits": cost.credits * len(cases) + judge_credits,
             "byok": cost.byok,
         }, org
 
@@ -218,7 +225,8 @@ async def _estimate(db: AsyncSession, suite: EvalSuite, agent: Agent, user: User
         "research_cases": len(research_cases),
         "model": model,
         "credit_per_case": per_case,
-        "estimated_credits": estimated,
+        "judge_credits": judge_credits,
+        "estimated_credits": estimated + judge_credits,
         "byok": has_byok,
     }, org
 

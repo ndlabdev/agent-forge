@@ -11,10 +11,18 @@ MAX_ASSERTIONS_PER_CASE = 10
 # agents with knowledge bases.
 # faithfulness (Deep Research cases): share of cited claims the cited sources'
 # evidence supports; value = minimum score to pass (0–1, default 0.8).
+# contains / not_contains match whole words ("approved" is not in "disapproved");
+# contains_text / not_contains_text match any part of the text.
 AssertionType = Literal[
-    "contains", "not_contains", "equals", "regex", "judge", "retrieves_source", "cites_source", "faithfulness",
+    "contains", "not_contains", "contains_text", "not_contains_text", "equals", "regex", "judge",
+    "retrieves_source", "cites_source", "faithfulness",
 ]
-_VALUE_TYPES = {"contains", "not_contains", "equals", "regex", "retrieves_source", "cites_source"}
+_VALUE_TYPES = {"contains", "not_contains", "contains_text", "not_contains_text", "equals", "regex",
+                "retrieves_source", "cites_source"}
+# Model-judged assertions in one case (each is a paid model call).
+MAX_JUDGES_PER_CASE = 5
+# Judge calls on the platform's keys are billed: one credit per this many.
+JUDGE_CALLS_PER_CREDIT = 10
 # A suite runs sequentially inside one task (run_eval soft limit 3000 s), so
 # research cases — minutes each — are capped, and deep research isn't offered.
 MAX_RESEARCH_CASES = 10
@@ -60,6 +68,12 @@ class EvalCaseDef(BaseModel):
     input: str = Field(min_length=1, max_length=10000)
     assertions: list[Assertion] = Field(min_length=1, max_length=MAX_ASSERTIONS_PER_CASE)
     research: EvalCaseResearch | None = None
+
+    @model_validator(mode="after")
+    def few_judges(self):
+        if sum(1 for a in self.assertions if a.type in ("judge", "faithfulness")) > MAX_JUDGES_PER_CASE:
+            raise ValueError(f"a case can have up to {MAX_JUDGES_PER_CASE} model-judged assertions")
+        return self
 
     @model_validator(mode="after")
     def faithfulness_needs_research(self):
@@ -134,6 +148,7 @@ class EvalRunOut(BaseModel):
     created_at: datetime
 
     concurrency: int = 3
+    judge_calls: int = 0
     model_config = {"from_attributes": True}
 
 

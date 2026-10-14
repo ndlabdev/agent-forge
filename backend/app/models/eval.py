@@ -78,6 +78,8 @@ class EvalRun(Base):
     avg_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_cost: Mapped[float | None] = mapped_column(Float, nullable=True)
     total_credits_used: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Judge calls on a platform key (not cached, not the user's own key): billed when it ends.
+    judge_calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     started_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

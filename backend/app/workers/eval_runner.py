@@ -197,8 +197,35 @@ async def advance(eval_run_id: str) -> int:
     return len(to_enqueue) - len(not_queued)
 
 
+async def _bill_judge(db: AsyncSession, eval_run: EvalRun) -> int:
+    """The judge calls the platform paid for: one credit per JUDGE_CALLS_PER_CREDIT,
+    rounded up, taken once when the eval ends (never below zero: the cases were
+    already paid for, the judge comes last)."""
+    from app.models.credit_transaction import CreditTransaction
+    from app.schemas.eval import JUDGE_CALLS_PER_CREDIT
+    calls = eval_run.judge_calls or 0
+    credits = -(-calls // JUDGE_CALLS_PER_CREDIT)
+    if credits <= 0:
+        return 0
+    agent_org = (await db.execute(select(Agent.org_id).where(Agent.id == eval_run.agent_id))).scalar_one_or_none()
+    pool = Organization if agent_org else User
+    pool_id = agent_org or eval_run.user_id
+    balance = (await db.execute(
+        update(pool).where(pool.id == pool_id).values(credits=func.greatest(pool.credits - credits, 0))
+        .returning(pool.credits))).scalar_one_or_none()
+    db.add(CreditTransaction(
+        user_id=eval_run.user_id, org_id=agent_org, type="deduction", amount=-credits,
+        balance_after=balance if balance is not None else 0,
+        description=f"Eval judge: {calls} model-judged checks", reference_id=eval_run.id,
+    ))
+    return credits
+
+
 async def _end(db: AsyncSession, eval_run: EvalRun) -> tuple[str, str, str]:
+    judged = await _bill_judge(db, eval_run)
     await tasks._finalize_eval_run(db, eval_run, eval_run.total_cases, interrupted=eval_run.error_message)
+    if judged:
+        eval_run.total_credits_used = (eval_run.total_credits_used or 0) + judged
     suite_name = (await db.execute(select(EvalSuite.name).where(EvalSuite.id == eval_run.suite_id))).scalar_one_or_none()
     tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id)
     try:
@@ -281,6 +308,7 @@ async def score(run_id: str) -> bool:
     pipeline = run.pipeline or {}
     cost = float(pipeline.get("cost") or 0) if agent.pipeline else float(run.total_cost or 0)
     values: dict[str, Any] = {"total_cost": cost, "duration_ms": run.duration_ms, "output": (run.result or "")[:20000]}
+    platform_calls = 0
     if run.status != RunStatus.SUCCESS:
         values.update(status="timeout" if run.status == RunStatus.TIMEOUT else "error", passed=False, score=0.0,
                       judge_reasoning=(run.error_message or "")[:1000] or None)
@@ -290,8 +318,12 @@ async def score(run_id: str) -> bool:
             judge_model = eval_scoring.pick_judge_model(model, db_models)
             judge_key = keys.get(get_provider(judge_model, db_models))
             fallback = (model, keys.get(get_provider(model, db_models)))
+            usage: dict = {}
             details, passed, case_score, reason = await eval_scoring.score_case(
-                assertions, case.input, run, judge_model=judge_model, judge_key=judge_key, fallback=fallback)
+                assertions, case.input, run, judge_model=judge_model, judge_key=judge_key, fallback=fallback,
+                usage=usage, scope=eval_run.user_id)
+            # What the platform paid for: calls on its own key (the user's key pays its own).
+            platform_calls = 0 if judge_key else usage.get("calls", 0)
             values.update(status="success", passed=passed, score=round(case_score, 3),
                           judge_reasoning=reason, assertions=details)
         except Exception:
@@ -305,7 +337,8 @@ async def score(run_id: str) -> bool:
             EvalCaseResult.id == case.id, EvalCaseResult.status == SCORING).values(**values))
         done = await _count(db, eval_run.id, *SCORED)
         await db.execute(update(EvalRun).where(EvalRun.id == eval_run.id).values(
-            completed_cases=done, **({"error_message": stop} if stop else {})))
+            completed_cases=done, judge_calls=EvalRun.judge_calls + platform_calls,
+            **({"error_message": stop} if stop else {})))
         await db.commit()
     try:
         from app.core.metrics import eval_cases_total

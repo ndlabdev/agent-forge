@@ -243,6 +243,9 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
             </template>
             <template v-else>
               ≈ {{ estimate.estimated_credits }} credit{{ estimate.estimated_credits === 1 ? '' : 's' }}
+              <template v-if="estimate.judge_credits">
+                (incl. {{ estimate.judge_credits }} for model-judged checks)
+              </template>
               <template v-if="estimate.research_cases">
                 ({{ estimate.cases }} cases, {{ estimate.research_cases }} Deep Research)
               </template>

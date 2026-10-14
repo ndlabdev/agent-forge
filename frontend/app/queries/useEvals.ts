@@ -66,6 +66,8 @@ export interface EvalEstimate {
   credit_per_case: number
   /** Cases run as Deep Research (each reserves the research multiplier). */
   research_cases?: number
+  /** Model-judged checks on the platform's keys (at most — reused verdicts are free). */
+  judge_credits?: number
   estimated_credits: number
   byok: boolean
 }

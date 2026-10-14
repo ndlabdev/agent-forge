@@ -205,7 +205,8 @@ async def settle(db: AsyncSession, opt: AgentOptimization) -> None:
 # ── LLM calls ────────────────────────────────────────────────
 
 
-async def _call(model: str, key: str | None, system: str, user: str, max_tokens: int) -> Any:
+async def _call(model: str, key: str | None, system: str, user: str, max_tokens: int,
+                output_schema: dict | None = None) -> Any:
     """One completion with short retries; a used-up quota ends the pass."""
     from app.core.circuit_breaker import CircuitOpenError
     from app.core.embeddings import is_retryable
@@ -214,7 +215,7 @@ async def _call(model: str, key: str | None, system: str, user: str, max_tokens:
         try:
             return await llm_router.call_llm(
                 model=model, system_prompt=system, messages=[{"role": "user", "content": user}],
-                max_tokens=max_tokens, api_key=key,
+                max_tokens=max_tokens, api_key=key, output_schema=output_schema,
             )
         except Exception as exc:
             quota = quota_exhausted(exc)
@@ -229,9 +230,12 @@ async def _call(model: str, key: str | None, system: str, user: str, max_tokens:
 
 async def judge(ctx: Ctx, criteria: str, task: str, output: str) -> tuple[bool | None, float, str]:
     """(passed, score, reason); passed None when the judge gave no verdict."""
-    user = (f"CRITERIA:\n{criteria}\n\nINPUT:\n{task[:2_000]}\n\nOUTPUT:\n{(output or '')[:4_000]}")
+    # The same judging as evals: the answer between unguessable markers, the
+    # verdict as structured output (core/eval_scoring.py).
+    user = eval_scoring.judge_prompt(criteria, task, output)
     try:
-        resp = await _call(ctx.judge_model, ctx.judge_key, eval_scoring._JUDGE_SYSTEM, user, 300)
+        resp = await _call(ctx.judge_model, ctx.judge_key, eval_scoring._JUDGE_SYSTEM, user, 300,
+                           output_schema=eval_scoring.judge_schema_for(ctx.judge_model))
     except QuotaExhaustedError:
         raise
     except Exception as exc:

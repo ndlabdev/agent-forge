@@ -20,7 +20,8 @@ _REFERENCE_CHARS = 4_000
 _HISTORY_TURNS = 6
 _HISTORY_CHARS = 2_000
 # Assertions a replay can be scored on (faithfulness needs a research run).
-_SCORABLE = {"contains", "not_contains", "equals", "regex", "judge", "retrieves_source", "cites_source"}
+_SCORABLE = {"contains", "not_contains", "contains_text", "not_contains_text", "equals", "regex", "judge",
+             "retrieves_source", "cites_source"}
 
 
 async def _eval_cases(db: AsyncSession, agent_id: str, user_id: str) -> tuple[list[dict], list[dict]]:
