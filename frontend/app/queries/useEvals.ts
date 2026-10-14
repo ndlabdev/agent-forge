@@ -86,10 +86,11 @@ export function useStartEvalRunMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ suiteId, baseline_run_id }: { suiteId: string, baseline_run_id?: string | null }) =>
+    // No baseline given: the server compares with the latest eval on another version of the agent.
+    mutationFn: ({ suiteId, repeats }: { suiteId: string, repeats?: 1 | 3 }) =>
       api<ApiResponse<EvalRunOut>>(`/agents/${toValue(agentId)}/eval-suites/${suiteId}/run`, {
         method: 'POST',
-        body: { baseline_run_id: baseline_run_id ?? null }
+        body: { repeats: repeats ?? 1 }
       }),
     onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: ['evals', 'runs', toValue(agentId), vars.suiteId] })
   })

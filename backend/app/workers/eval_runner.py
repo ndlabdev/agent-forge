@@ -59,8 +59,10 @@ _STOPPING_ERRORS = (
 _NAMESPACE = uuid.UUID("5b0f6c1e-7d43-4f0b-9a55-2e8c1d7a4b10")  # as before: a case's run id is stable
 
 
-def run_id_of(eval_run_id: str, case_index: int) -> str:
-    return str(uuid.uuid5(_NAMESPACE, f"{eval_run_id}:{case_index}"))
+def run_id_of(eval_run_id: str, case_index: int, attempt: int = 0) -> str:
+    """The run of one attempt at one case — the same however often it is handed out."""
+    suffix = f":{attempt}" if attempt else ""
+    return str(uuid.uuid5(_NAMESPACE, f"{eval_run_id}:{case_index}{suffix}"))
 
 
 def max_concurrency(tier: str) -> int:
@@ -86,12 +88,12 @@ async def nudge(eval_run_id: str) -> None:
 # ── Starting ─────────────────────────────────────────────────
 
 
-def add_cases(db: AsyncSession, eval_run: EvalRun, cases: list[dict]) -> None:
-    """One pending result per case, with the case as it is now (the caller commits)."""
+def add_cases(db: AsyncSession, eval_run: EvalRun, cases: list[dict], repeats: int = 1) -> None:
+    """One pending result per case and attempt, with the case as it is now (the caller commits)."""
     db.add_all([
-        EvalCaseResult(eval_run_id=eval_run.id, case_index=i, input=str(case.get("input", "")),
+        EvalCaseResult(eval_run_id=eval_run.id, case_index=i, attempt=attempt, input=str(case.get("input", "")),
                        status=PENDING, case_def=case, passed=False)
-        for i, case in enumerate(cases)
+        for attempt in range(repeats) for i, case in enumerate(cases)
     ])
 
 
@@ -157,10 +159,10 @@ async def advance(eval_run_id: str) -> int:
                 cases = (await db.execute(
                     select(EvalCaseResult)
                     .where(EvalCaseResult.eval_run_id == eval_run_id, EvalCaseResult.status == PENDING)
-                    .order_by(EvalCaseResult.case_index).limit(slots)
+                    .order_by(EvalCaseResult.attempt, EvalCaseResult.case_index).limit(slots)
                     .with_for_update(skip_locked=True))).scalars().all()
                 for case in cases:
-                    run_id = run_id_of(eval_run_id, case.case_index)
+                    run_id = run_id_of(eval_run_id, case.case_index, case.attempt or 0)
                     run_status = (await db.execute(select(Run.status).where(Run.id == run_id))).scalar_one_or_none()
                     if run_status is None:
                         research = (case.case_def or {}).get("research")

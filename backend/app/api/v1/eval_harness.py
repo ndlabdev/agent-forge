@@ -260,6 +260,10 @@ async def update_suite(
         agent = (await db.execute(select(Agent).where(Agent.id == suite.agent_id))).scalar_one_or_none()
         if agent:
             _check_cases_fit(agent, updates["cases"])
+        if updates["cases"] != suite.cases:
+            # Evals record the revision they ran: results of another revision
+            # are compared case by case (by id), never position by position.
+            suite.revision = (suite.revision or 1) + 1
         suite.cases = updates["cases"]
     await db.commit()
     await db.refresh(suite)
@@ -279,6 +283,11 @@ async def delete_suite(
 
 
 # ── Eval runs ────────────────────────────────────────────────
+
+
+def _case_key(row: EvalCaseResult) -> str:
+    """Which case a result is of: its id, or (results from before case ids) its position."""
+    return (row.case_def or {}).get("id") or f"#{row.case_index}"
 
 
 async def _get_owned_eval_run(run_id: str, user_id: str, db: AsyncSession) -> EvalRun:
@@ -329,11 +338,12 @@ async def start_eval_run(
             "code": "EVAL_CONCURRENT_LIMIT",
             "message": f"Up to {at_once} evals can run at once on your plan. Wait for one to finish, or cancel it."})
     cost, org = await _estimate(db, suite, agent, current_user)
+    needed = cost["estimated_credits"] * body.repeats
     balance = org.credits if org else current_user.credits
-    if cost["estimated_credits"] > (balance or 0):
+    if needed > (balance or 0):
         raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, {
             "code": "INSUFFICIENT_CREDITS",
-            "message": f"This eval needs about {cost['estimated_credits']} credits; {balance or 0} are left."})
+            "message": f"This eval needs about {needed} credits; {balance or 0} are left."})
 
     # One active eval run per suite at a time. Serialize concurrent starts on
     # the same suite with a txn-scoped advisory lock so the check+insert below
@@ -355,6 +365,16 @@ async def start_eval_run(
             detail={"code": "EVAL_ALREADY_RUNNING", "message": "This suite already has a running eval"},
         )
 
+    baseline_id = body.baseline_run_id
+    if not baseline_id:
+        # Compare with the latest finished eval of this suite on another version
+        # of the agent (what changed is the agent) — or, failing that, the latest.
+        finished = (EvalStatus.COMPLETED, EvalStatus.PARTIAL)
+        base = select(EvalRun.id).where(EvalRun.suite_id == suite_id, EvalRun.status.in_(finished)) \
+            .order_by(EvalRun.created_at.desc()).limit(1)
+        baseline_id = (await db.execute(
+            base.where(EvalRun.agent_version.is_distinct_from(agent.version)))).scalar_one_or_none() \
+            or (await db.execute(base)).scalar_one_or_none()
     # Validate baseline belongs to the same suite (if provided).
     if body.baseline_run_id:
         ok = (
@@ -377,15 +397,18 @@ async def start_eval_run(
         suite_id=suite_id,
         agent_id=suite.agent_id,
         user_id=current_user.id,
-        baseline_run_id=body.baseline_run_id,
+        baseline_run_id=baseline_id,
         status=EvalStatus.RUNNING,
-        total_cases=len(suite.cases),
+        total_cases=len(suite.cases) * body.repeats,
+        repeats=body.repeats,
+        agent_version=agent.version,
+        suite_revision=suite.revision,
         concurrency=min(body.concurrency, eval_runner.max_concurrency(current_user.tier)),
     )
     db.add(eval_run)
     await db.flush()
     # The cases, as they are now, are the eval's queue (workers/eval_runner.py).
-    eval_runner.add_cases(db, eval_run, list(suite.cases))
+    eval_runner.add_cases(db, eval_run, list(suite.cases), repeats=body.repeats)
     await db.commit()
     await db.refresh(eval_run)
 
@@ -428,34 +451,48 @@ async def get_eval_run(
         await db.execute(
             select(EvalCaseResult)
             .where(EvalCaseResult.eval_run_id == run_id)
-            .order_by(EvalCaseResult.case_index.asc())
+            .order_by(EvalCaseResult.case_index.asc(), EvalCaseResult.attempt.asc())
         )
     ).scalars().all()
 
-    # Regression vs baseline: compare pass/fail per case_index.
+    # Regression vs baseline, case by case — matched by the case's id (its
+    # position may have changed), each case judged over all its runs:
+    # passed (every run passed), failed (none), flaky (they disagree).
+    scored = ("success", "error", "timeout")  # a case that never ran says nothing
+
+    def verdicts(rows) -> dict[str, str]:
+        runs: dict[str, list[bool]] = {}
+        for r in rows:
+            if r.status in scored:
+                runs.setdefault(_case_key(r), []).append(bool(r.passed))
+        return {k: "pass" if all(v) else "fail" if not any(v) else "flaky" for k, v in runs.items()}
+
     regressions: dict[int, str] = {}
+    baseline = None
     if eval_run.baseline_run_id:
-        scored = ("success", "error", "timeout")  # a case that never ran says nothing
-        base_rows = (
-            await db.execute(
-                select(EvalCaseResult.case_index, EvalCaseResult.passed)
-                .where(EvalCaseResult.eval_run_id == eval_run.baseline_run_id, EvalCaseResult.status.in_(scored))
-            )
-        ).all()
-        base_passed = {r.case_index: r.passed for r in base_rows}
-        for r in results:
-            if r.case_index in base_passed and r.status in scored:
-                was, now = base_passed[r.case_index], r.passed
-                if was and not now:
-                    regressions[r.case_index] = "regressed"
-                elif not was and now:
-                    regressions[r.case_index] = "fixed"
-                else:
-                    regressions[r.case_index] = "same"
+        base = await db.get(EvalRun, eval_run.baseline_run_id)
+        if base is not None:
+            baseline = {"id": base.id, "agent_version": base.agent_version, "suite_revision": base.suite_revision,
+                        "created_at": base.created_at}
+            base_rows = (await db.execute(
+                select(EvalCaseResult).where(EvalCaseResult.eval_run_id == base.id))).scalars().all()
+            was, now = verdicts(base_rows), verdicts(results)
+            for r in results:
+                key = _case_key(r)
+                if key not in was or key not in now or r.case_index in regressions:
+                    continue
+                before, after = was[key], now[key]
+                regressions[r.case_index] = (
+                    "flaky" if after == "flaky"
+                    else "regressed" if before == "pass" and after == "fail"
+                    else "fixed" if before != "pass" and after == "pass"
+                    else "same")
 
     data = EvalRunDetailOut.model_validate(eval_run).model_dump()
-    data["case_results"] = [EvalCaseResultOut.model_validate(r).model_dump() for r in results]
+    data["case_results"] = [{**EvalCaseResultOut.model_validate(r).model_dump(), "case_id": (r.case_def or {}).get("id")}
+                            for r in results]
     data["regressions"] = regressions
+    data["baseline"] = baseline
     return {"status": "success", "data": data}
 
 

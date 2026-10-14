@@ -3457,7 +3457,8 @@ async def _finalize_eval_run(db: AsyncSession, eval_run: Any, total_cases: int, 
     ).scalar_one() == EvalStatus.CANCELLED
     result_rows = (
         await db.execute(
-            select(EvalCaseResult.passed, EvalCaseResult.score, EvalCaseResult.status, EvalCaseResult.total_cost)
+            select(EvalCaseResult.case_index, EvalCaseResult.passed, EvalCaseResult.score, EvalCaseResult.status,
+                   EvalCaseResult.total_cost)
             .where(EvalCaseResult.eval_run_id == eval_run.id,
                    EvalCaseResult.status.in_(("success", "error", "timeout")))
         )
@@ -3474,8 +3475,14 @@ async def _finalize_eval_run(db: AsyncSession, eval_run: Any, total_cases: int, 
             .where(EvalCaseResult.eval_run_id == eval_run.id)  # every case run, scored or not: all were charged
         )
     ).all()
-    eval_run.passed = sum(1 for r in result_rows if r.passed)
-    eval_run.failed = sum(1 for r in result_rows if not r.passed)
+    # Counted per case: a case passes when every run of it passed, is flaky
+    # when its runs disagree, and fails otherwise.
+    by_case: dict[int, list[bool]] = {}
+    for r in result_rows:
+        by_case.setdefault(r.case_index, []).append(bool(r.passed))
+    eval_run.passed = sum(1 for v in by_case.values() if all(v))
+    eval_run.flaky = sum(1 for v in by_case.values() if any(v) and not all(v))
+    eval_run.failed = sum(1 for v in by_case.values() if not any(v))
     eval_run.completed_cases = len(result_rows)
     eval_run.avg_score = round(sum(scores) / len(scores), 3) if scores else None
     eval_run.total_cost = round(sum(float(r.total_cost or 0) for r in result_rows), 6)
@@ -3489,7 +3496,7 @@ async def _finalize_eval_run(db: AsyncSession, eval_run: Any, total_cases: int, 
     elif len(result_rows) < total_cases:
         eval_run.status = EvalStatus.PARTIAL
         eval_run.error_message = interrupted or (
-            f"Ran {len(result_rows)} of {total_cases} cases before running out of time")
+            f"{len(result_rows)} of {total_cases} case runs finished")
     elif interrupted and not result_rows:
         eval_run.status = EvalStatus.FAILED
         eval_run.error_message = interrupted

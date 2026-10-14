@@ -44,6 +44,8 @@ class EvalSuite(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     cases: Mapped[list] = mapped_column(JSONB, default=list)
+    # Goes up when the cases change; an eval records the revision it ran.
+    revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -65,6 +67,12 @@ class EvalRun(Base):
     agent_id: Mapped[str] = mapped_column(String, ForeignKey("agents.id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     # Optional baseline eval-run to compare against for regression detection.
+    # What was tested: the agent's version and the suite's revision at the start.
+    agent_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    suite_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Each case run this many times (1 or 3); cases whose runs disagree are flaky.
+    repeats: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    flaky: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Cases run at once (workers/eval_runner.py; capped by plan).
     concurrency: Mapped[int] = mapped_column(Integer, default=3, server_default="3")
     baseline_run_id: Mapped[str | None] = mapped_column(
@@ -100,6 +108,8 @@ class EvalCaseResult(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     eval_run_id: Mapped[str] = mapped_column(String, ForeignKey("eval_runs.id", ondelete="CASCADE"), nullable=False)
     case_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Which run of the case this is, when each case runs more than once (0-based).
+    attempt: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     run_id: Mapped[str | None] = mapped_column(String, ForeignKey("runs.id", ondelete="SET NULL"), nullable=True)
     input: Mapped[str] = mapped_column(Text, nullable=False)
     output: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -1132,7 +1132,7 @@ class EvalDriver:
         monkeypatch.setattr(tasks.score_eval_case_task, "delay", self.scores.append)
         monkeypatch.setattr(tasks.run_eval_task, "delay", self.advances.append)
 
-    async def start(self, agent_id: str, cases: list[dict], concurrency: int = 3) -> str:
+    async def start(self, agent_id: str, cases: list[dict], concurrency: int = 3, repeats: int = 1) -> str:
         from app.models.eval import EvalRun, EvalSuite
         from app.workers import eval_runner
         async with self.p.factory() as db:
@@ -1140,10 +1140,10 @@ class EvalDriver:
             db.add(suite)
             await db.flush()
             eval_run = EvalRun(suite_id=suite.id, agent_id=agent_id, user_id=self.p.user.id, status="running",
-                               total_cases=len(cases), concurrency=concurrency)
+                               total_cases=len(cases) * repeats, concurrency=concurrency, repeats=repeats)
             db.add(eval_run)
             await db.flush()
-            eval_runner.add_cases(db, eval_run, cases)
+            eval_runner.add_cases(db, eval_run, cases, repeats=repeats)
             await db.commit()
         return eval_run.id
 
@@ -1345,7 +1345,7 @@ async def test_an_eval_that_did_not_run_every_case_says_so(p):
         db.add(EvalCaseResult(eval_run_id=eval_run.id, case_index=1, input="q", passed=False, status="cancelled"))
         await db.commit()
         await tasks._finalize_eval_run(db, eval_run, 3)
-        assert eval_run.status == "partial" and "1 of 3" in eval_run.error_message and eval_run.completed_cases == 1
+        assert eval_run.status == "partial" and "1 of 3 case runs" in eval_run.error_message and eval_run.completed_cases == 1
 
 
 async def test_the_worker_runs_an_eval_runs_tools_as_dry_runs(p, monkeypatch):
@@ -1488,3 +1488,27 @@ async def test_model_judged_checks_on_the_platforms_key_are_billed_once(p, monke
     async with p.factory() as db:
         assert (await db.execute(select(func.count()).select_from(CreditTransaction).where(
             CreditTransaction.reference_id == eval_id))).scalar() == 1
+
+
+# ── Evals: results that can be trusted (E3) ──────────────────
+
+
+async def test_each_case_runs_three_times_and_disagreement_is_flaky(p, monkeypatch):
+    d = EvalDriver(p, monkeypatch)
+    # "steady" always answers yes; "wobbly" alternates (counted per task).
+    seen: dict[str, int] = {}
+
+    def answer(task, n):
+        seen[task] = seen.get(task, 0) + 1
+        return ok("yes") if task == "steady" or seen[task] % 2 == 1 else ok("no")
+    await p.agent("a", answer)
+    agent_id = await p.pipeline_agent([p.step(1, "a")])
+    cases = [{"id": "steady01", "input": "steady", "assertions": [{"type": "contains", "value": "yes"}]},
+             {"id": "wobbly01", "input": "wobbly", "assertions": [{"type": "contains", "value": "yes"}]}]
+    eval_id = await d.start(agent_id, cases, repeats=3)
+    await d.drive(eval_id)
+    done, results = await _eval(p, eval_id)
+    assert len(results) == 6 and {r.attempt for r in results} == {0, 1, 2}
+    assert len({r.run_id for r in results}) == 6                     # every attempt its own run
+    assert (done.status, done.completed_cases, done.passed, done.flaky, done.failed) == ("completed", 6, 1, 1, 0)
+

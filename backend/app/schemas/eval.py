@@ -65,6 +65,9 @@ class EvalCaseResearch(BaseModel):
 
 
 class EvalCaseDef(BaseModel):
+    # Fixed for the life of the case (given by the server when missing): an eval
+    # compares a case with the same case, whatever its position.
+    id: str | None = Field(default=None, pattern=r"^[a-z0-9]{4,16}$")
     input: str = Field(min_length=1, max_length=10000)
     assertions: list[Assertion] = Field(min_length=1, max_length=MAX_ASSERTIONS_PER_CASE)
     research: EvalCaseResearch | None = None
@@ -82,6 +85,19 @@ class EvalCaseDef(BaseModel):
         return self
 
 
+def _give_ids(cases: list[EvalCaseDef] | None) -> None:
+    import secrets
+    if not cases:
+        return
+    seen: set[str] = set()
+    for case in cases:
+        if case.id is None:
+            case.id = secrets.token_hex(4)
+        if case.id in seen:
+            raise ValueError(f"two cases have the id {case.id}")
+        seen.add(case.id)
+
+
 def _cap_research_cases(cases: list[EvalCaseDef] | None) -> list[EvalCaseDef] | None:
     if cases and sum(1 for c in cases if c.research) > MAX_RESEARCH_CASES:
         raise ValueError(f"a suite can have at most {MAX_RESEARCH_CASES} Deep Research cases")
@@ -96,6 +112,7 @@ class EvalSuiteCreate(BaseModel):
     @model_validator(mode="after")
     def research_cap(self):
         _cap_research_cases(self.cases)
+        _give_ids(self.cases)
         return self
 
 
@@ -107,6 +124,7 @@ class EvalSuiteUpdate(BaseModel):
     @model_validator(mode="after")
     def research_cap(self):
         _cap_research_cases(self.cases)
+        _give_ids(self.cases)
         return self
 
 
@@ -116,6 +134,7 @@ class EvalSuiteOut(BaseModel):
     name: str
     description: str | None
     cases: list[dict[str, Any]]
+    revision: int = 1
     created_at: datetime
     updated_at: datetime
 
@@ -127,6 +146,8 @@ class EvalRunCreate(BaseModel):
     baseline_run_id: str | None = Field(default=None, max_length=64)
     # Cases run at once; the plan caps it (workers/eval_runner.py).
     concurrency: int = Field(default=3, ge=1, le=10)
+    # Run each case 1 or 3 times: with 3, a case whose runs disagree is "flaky".
+    repeats: Literal[1, 3] = 1
 
 
 class EvalRunOut(BaseModel):
@@ -149,6 +170,10 @@ class EvalRunOut(BaseModel):
 
     concurrency: int = 3
     judge_calls: int = 0
+    agent_version: int | None = None
+    suite_revision: int | None = None
+    repeats: int = 1
+    flaky: int = 0
     model_config = {"from_attributes": True}
 
 
@@ -167,10 +192,14 @@ class EvalCaseResultOut(BaseModel):
     duration_ms: int | None = None
     created_at: datetime
 
+    attempt: int = 0
+    case_id: str | None = None
     model_config = {"from_attributes": True}
 
 
 class EvalRunDetailOut(EvalRunOut):
     case_results: list[EvalCaseResultOut] = Field(default_factory=list)
-    # Per-case regression vs baseline: {case_index: "regressed"|"fixed"|"same"}
+    # Per-case regression vs baseline: {case_index: "regressed"|"fixed"|"same"|"flaky"}
     regressions: dict[int, str] = Field(default_factory=dict)
+    # What it was compared with: {id, agent_version, suite_revision, created_at}.
+    baseline: dict[str, Any] | None = None

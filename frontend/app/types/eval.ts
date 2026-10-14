@@ -46,6 +46,14 @@ export interface EvalRunOut {
   avg_score: number | null
   total_cost: number | null
   total_credits_used: number
+  /** Model-judged checks the platform paid for (billed when it ends). */
+  judge_calls?: number
+  /** What was tested: the agent's version and the suite's revision. */
+  agent_version?: number | null
+  suite_revision?: number | null
+  /** Each case run this many times; cases whose runs disagree are flaky. */
+  repeats?: number
+  flaky?: number
   error_message: string | null
   started_at: string | null
   completed_at: string | null
@@ -77,5 +85,7 @@ export interface EvalCaseResultOut {
 
 export interface EvalRunDetailOut extends EvalRunOut {
   case_results: EvalCaseResultOut[]
-  regressions: Record<number, 'regressed' | 'fixed' | 'same'>
+  regressions: Record<number, 'regressed' | 'fixed' | 'same' | 'flaky'>
+  /** The eval it was compared with. */
+  baseline?: { id: string, agent_version: number | null, suite_revision: number | null, created_at: string } | null
 }

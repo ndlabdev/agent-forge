@@ -910,3 +910,70 @@ async def test_a_case_has_at_most_five_model_judged_checks_and_the_estimate_coun
     est = (await api.client.get(f"{base}/{suite['id']}/estimate")).json()["data"]
     assert est["judge_credits"] == 2  # 15 judged checks → 2 credits at most
     assert est["estimated_credits"] == est["credit_per_case"] * 3 + 2
+
+
+async def test_cases_keep_their_ids_and_editing_them_moves_the_revision(api):
+    agent = await api.agent("Helper")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    a = {"input": "a", "assertions": [{"type": "contains", "value": "a"}]}
+    suite = (await api.client.post(base, json={"name": "s", "cases": [a, {**a, "input": "b"}]})).json()["data"]
+    ids = [c["id"] for c in suite["cases"]]
+    assert all(ids) and len(set(ids)) == 2 and suite["revision"] == 1
+    # Renaming changes nothing about the cases; inserting one in front keeps the others' ids.
+    assert (await api.client.patch(f"{base}/{suite['id']}", json={"name": "renamed"})).json()["data"]["revision"] == 1
+    cases = [{**a, "input": "new"}, *suite["cases"]]
+    edited = (await api.client.patch(f"{base}/{suite['id']}", json={"cases": cases})).json()["data"]
+    assert edited["revision"] == 2 and [c["id"] for c in edited["cases"]][1:] == ids
+    dup = [{**a, "id": "same0001"}, {**a, "id": "same0001"}]
+    assert (await api.client.patch(f"{base}/{suite['id']}", json={"cases": dup})).status_code == 422
+
+
+async def test_regressions_match_cases_by_id_and_the_baseline_is_another_version(api, monkeypatch):
+    from app.api.v1 import eval_harness
+    from app.models.eval import EvalCaseResult, EvalRun
+
+    async def no_limit(*a, **k):
+        return None
+    monkeypatch.setattr(eval_harness, "check_rate_limit", no_limit)
+    started: list[str] = []
+    monkeypatch.setattr(eval_harness, "asyncio", type("A", (), {"to_thread": staticmethod(
+        lambda fn, *a: _record(started, a))}))
+    agent = await api.agent("Helper", model_preference="gemini-3.5-flash-lite")
+    base = f"/api/v1/agents/{agent['id']}/eval-suites"
+    case = lambda i, x: {"id": i, "input": x, "assertions": [{"type": "contains", "value": "x"}]}  # noqa: E731
+    suite = (await api.client.post(base, json={"name": "s", "cases": [case("aaaa0001", "a"), case("bbbb0001", "b")]})).json()["data"]
+
+    async def finished(version: int, outcome: dict[str, bool]) -> str:
+        async with api.factory() as db:
+            run = EvalRun(suite_id=suite["id"], agent_id=agent["id"], user_id=api.users[0].id, status="completed",
+                          total_cases=len(outcome), agent_version=version, completed_at=func.now())
+            db.add(run)
+            await db.flush()
+            for i, (cid, ok) in enumerate(outcome.items()):
+                db.add(EvalCaseResult(eval_run_id=run.id, case_index=i, input=cid, status="success", passed=ok,
+                                      case_def={"id": cid}))
+            await db.commit()
+            return run.id
+    on_v1 = await finished(1, {"aaaa0001": True, "bbbb0001": False})
+    await finished(2, {"aaaa0001": False, "bbbb0001": False})       # same version as the agent now
+    await api.client.put(f"/api/v1/agents/{agent['id']}", json={"system_prompt": "v2"})  # agent → version 2
+
+    # A case is put in front: positions shift, ids don't.
+    await api.client.patch(f"{base}/{suite['id']}", json={"cases": [case("cccc0001", "c"), *suite["cases"]]})
+    r = await api.client.post(f"{base}/{suite['id']}/run", json={})
+    assert r.status_code == 201, r.text
+    new = r.json()["data"]
+    assert (new["agent_version"], new["suite_revision"], new["baseline_run_id"]) == (2, 2, on_v1)
+
+    async with api.factory() as db:  # this eval's results: a passes now, b still fails, c is new
+        await db.execute(update(EvalRun).where(EvalRun.id == new["id"]).values(status="completed"))
+        rows = (await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == new["id"])
+                                 .order_by(EvalCaseResult.case_index))).scalars().all()
+        for row, ok in zip(rows, (True, True, False)):
+            row.status, row.passed = "success", ok
+        await db.commit()
+    detail = (await api.client.get(f"/api/v1/agents/{agent['id']}/eval-runs/{new['id']}")).json()["data"]
+    assert detail["regressions"] == {"1": "same", "2": "same"} or detail["regressions"] == {1: "same", 2: "same"}
+    assert detail["baseline"]["agent_version"] == 1
+    assert [c["case_id"] for c in detail["case_results"]] == ["cccc0001", "aaaa0001", "bbbb0001"]
+

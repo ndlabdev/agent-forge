@@ -83,12 +83,13 @@ const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
   draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning', partial: 'warning'
 }
 
+// Run every case three times: a case whose runs disagree is shown as flaky, not as a regression.
+const repeatThrice = ref(false)
+
 async function onRun() {
   if (!selectedSuiteId.value) return
   try {
-    // Use the latest completed run as baseline for regression detection.
-    const baseline = runs.value.find(r => r.status === 'completed')
-    const res = await startRun.mutateAsync({ suiteId: selectedSuiteId.value, baseline_run_id: baseline?.id })
+    const res = await startRun.mutateAsync({ suiteId: selectedSuiteId.value, repeats: repeatThrice.value ? 3 : 1 })
     selectedRunId.value = res.data.id
     toast.add({ title: 'Eval started', color: 'success' })
   } catch (err: unknown) {
@@ -113,6 +114,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
   const r = runDetail.value?.regressions?.[idx]
   if (r === 'regressed') return { label: 'Regression', color: 'error' }
   if (r === 'fixed') return { label: 'Fixed', color: 'success' }
+  if (r === 'flaky') return { label: 'Flaky', color: 'warning' }
   return null
 }
 </script>
@@ -234,6 +236,12 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           >
             Run eval
           </UButton>
+          <UCheckbox
+            v-model="repeatThrice"
+            label="Run each case 3 times"
+            description="Shows which cases are flaky. Costs three times as much."
+            size="xs"
+          />
           <p
             v-if="estimate"
             class="text-xs text-muted text-center"
@@ -307,7 +315,13 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
             <span class="text-sm">
               <strong>{{ runDetail.passed }}</strong> passed ·
               <strong>{{ runDetail.failed }}</strong> failed
+              <template v-if="runDetail.flaky"> · <strong>{{ runDetail.flaky }}</strong> flaky</template>
             </span>
+            <span
+              v-if="runDetail.agent_version"
+              class="text-xs text-muted"
+              data-testid="eval-versions"
+            >agent v{{ runDetail.agent_version }}<template v-if="runDetail.baseline"> · compared with v{{ runDetail.baseline.agent_version ?? '?' }} ({{ formatTimeAgo(runDetail.baseline.created_at) }})</template></span>
             <span
               v-if="runDetail.avg_score != null"
               class="text-sm text-muted"
