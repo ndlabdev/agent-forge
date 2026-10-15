@@ -1,35 +1,29 @@
-import asyncio
-import hashlib
-import hmac
-import json
 import logging
 import secrets
-import time
 from datetime import datetime, timezone
 
-import httpx
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.config import get_settings
+from app.core import webhooks
+from app.core.agent_access import can_use_agent
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, webhook_regenerate_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
-from app.models.run import Run, RunStatus
+from app.models.organization import Organization
 from app.models.user import User
-from app.models.user_api_key import UserApiKey
 from app.models.webhook_delivery import WebhookDelivery
 from app.schemas.responses import RunResponse, WebhookResponse
-from app.schemas.webhook_delivery import WebhookDeliveryOut
 from app.schemas.run import RunOut
-from app.schemas.webhook import WebhookOut, WebhookTestRequest, WebhookTriggerRequest, WebhookUpdate
-from app.tools._ssrf import check_ssrf
+from app.schemas.webhook import WebhookTestRequest, WebhookTriggerRequest, WebhookUpdate
+from app.schemas.webhook_delivery import WebhookDeliveryOut
+from app.tools import _ssrf
 from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
-from app.workers.tasks import run_agent_task
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -79,24 +73,43 @@ async def get_webhook(
         )
     )
     webhook = result.scalar_one_or_none()
+    # Looking makes nothing: a trigger URL exists only once it is enabled.
+    return {"status": "success", "data": _webhook_out(webhook) if webhook else None}
 
-    if not webhook:
-        if current_user.tier == "free":
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Webhooks require a Pro or Business plan.",
-            )
 
-        webhook = AgentWebhook(
-            agent_id=agent_id,
-            user_id=current_user.id,
-            trigger_token=secrets.token_urlsafe(32),
+def _require_paid(user: User) -> None:
+    if user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "PLAN_REQUIRED", "message": "Webhooks require a Pro or Business plan."},
         )
-        db.add(webhook)
-        await db.commit()
-        await db.refresh(webhook)
 
+
+@management_router.post(
+    "/{agent_id}/webhooks/enable",
+    summary="Enable the agent's webhook (creates its trigger URL the first time)",
+    response_model=WebhookResponse,
+)
+async def enable_webhook(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    _require_paid(current_user)
+    await get_owned_agent(agent_id, current_user.id, db)
+    webhook = await _own_webhook(db, agent_id, current_user.id)
+    if webhook is None:
+        webhook = AgentWebhook(agent_id=agent_id, user_id=current_user.id, trigger_token=secrets.token_urlsafe(32))
+        db.add(webhook)
+    webhook.is_active = True
+    await db.commit()
+    await db.refresh(webhook)
     return {"status": "success", "data": _webhook_out(webhook)}
+
+
+async def _own_webhook(db: AsyncSession, agent_id: str, user_id: str) -> AgentWebhook | None:
+    return (await db.execute(select(AgentWebhook).where(
+        AgentWebhook.agent_id == agent_id, AgentWebhook.user_id == user_id))).scalar_one_or_none()
 
 
 @management_router.put(
@@ -110,37 +123,26 @@ async def update_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    if current_user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This feature requires a Pro or Business plan.",
-        )
-
+    _require_paid(current_user)
     await get_owned_agent(agent_id, current_user.id, db)
-
-    result = await db.execute(
-        select(AgentWebhook).where(
-            and_(
-                AgentWebhook.agent_id == agent_id,
-                AgentWebhook.user_id == current_user.id,
-            )
+    webhook = await _own_webhook(db, agent_id, current_user.id)
+    if webhook is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "WEBHOOK_NOT_FOUND", "message": "Enable the webhook first"},
         )
-    )
-    webhook = result.scalar_one_or_none()
-
-    if not webhook:
-        webhook = AgentWebhook(
-            agent_id=agent_id,
-            user_id=current_user.id,
-            trigger_token=secrets.token_urlsafe(32),
-        )
-        db.add(webhook)
 
     updates = body.model_dump(exclude_unset=True)
 
     if "callback_url" in updates:
         if updates["callback_url"]:
-            await check_ssrf(str(updates["callback_url"]))
+            try:
+                await _ssrf.check_ssrf(str(updates["callback_url"]))
+            except ValueError:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+                    "code": "CALLBACK_URL_BLOCKED",
+                    "message": "That URL can't receive callbacks (it doesn't resolve, or points inside a private network)",
+                }) from None
         webhook.callback_url = str(updates["callback_url"]) if updates["callback_url"] else None
 
     if "callback_secret" in updates:
@@ -248,38 +250,14 @@ async def test_webhook(
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
-    headers = {"Content-Type": "application/json"}
-    has_signature = False
+    # Sent the way a run's callback is (core/webhooks.py): what passes here works for real.
+    body = webhooks.encode(payload)
+    headers: dict[str, str] = {}
     if webhook.callback_secret:
-        secret = await decrypt_api_key_async(webhook.callback_secret)
-        signature = hmac.new(
-            secret.encode(), json.dumps(payload, sort_keys=True).encode(), hashlib.sha256
-        ).hexdigest()
-        headers["X-Webhook-Signature"] = signature
-        has_signature = True
-
-    status_code = None
-    delivered = False
-    error_msg = None
-    duration_ms = 0
-    response_body = None
-
-    try:
-        # SSRF check — prevent targeting internal services
-        await check_ssrf(target_url)
-
-        start = time.monotonic()
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(target_url, json=payload, headers=headers)
-        duration_ms = int((time.monotonic() - start) * 1000)
-
-        status_code = resp.status_code
-        delivered = resp.status_code < 400
-        response_body = resp.text[:500] if resp.text else None
-    except ValueError:
-        error_msg = "Callback URL blocked by security policy"
-    except httpx.RequestError as exc:
-        error_msg = f"Connection failed: {type(exc).__name__}"
+        headers["X-Webhook-Signature"] = webhooks.signature(await decrypt_api_key_async(webhook.callback_secret), body)
+    sent = await webhooks.post(target_url, body, headers)
+    status_code, delivered, error_msg = sent.status_code, sent.ok, sent.error
+    duration_ms, response_body, has_signature = sent.duration_ms, sent.response_text, bool(headers)
 
     # Record delivery in log — don't let DB failure mask the test result
     try:
@@ -390,106 +368,41 @@ trigger_router = APIRouter()
 async def trigger_run(
     token: str,
     body: WebhookTriggerRequest,
-    request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Rate limit: 10 triggers per minute per token
+    """Start a run of the webhook's agent, as the person whose webhook it is —
+    with every check a run of theirs has (plan, credits of the right pool,
+    runs at once), and only while they may still use the agent."""
     await check_rate_limit(f"rl:webhook:{token}", limit=10, window_seconds=60)
+    not_found = HTTPException(status.HTTP_404_NOT_FOUND, {"code": "WEBHOOK_NOT_FOUND", "message": "Invalid webhook token"})
 
-    result = await db.execute(
-        select(AgentWebhook).where(
-            and_(AgentWebhook.trigger_token == token, AgentWebhook.is_active == True)  # noqa: E712
-        )
-    )
-    webhook = result.scalar_one_or_none()
-    if not webhook:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "WEBHOOK_NOT_FOUND", "message": "Invalid webhook token"},
-        )
+    row = (await db.execute(
+        select(AgentWebhook, Agent, User)
+        .join(Agent, Agent.id == AgentWebhook.agent_id)
+        .join(User, User.id == AgentWebhook.user_id)
+        .where(AgentWebhook.trigger_token == token, AgentWebhook.is_active.is_(True))
+    )).one_or_none()
+    # One answer for every refusal of who / what: a token reveals nothing.
+    if row is None:
+        raise not_found
+    webhook, agent, user = row
+    if not agent.is_active or not user.is_active or not await can_use_agent(db, user.id, agent):
+        raise not_found
 
-    # Verify agent still exists and is active
-    agent_result = await db.execute(
-        select(Agent).where(and_(Agent.id == webhook.agent_id, Agent.is_active == True))  # noqa: E712
-    )
-    agent = agent_result.scalar_one_or_none()
-    if not agent:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found or inactive"},
-        )
+    tier = user.tier
+    if agent.org_id:
+        tier = (await db.execute(select(Organization.tier).where(
+            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none() or tier
+    if tier == "free":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "PLAN_REQUIRED",
+                            "message": "Webhooks require a Pro or Business plan."})
 
-    # Verify owner is active and has credits
-    user_result = await db.execute(select(User).where(User.id == webhook.user_id))
-    user = user_result.scalar_one_or_none()
-    if not user or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "USER_INACTIVE", "message": "Agent owner account is inactive"},
-        )
+    from app.api.v1.runs import _preflight_and_create_run
+    run = await _preflight_and_create_run(agent.id, body.task, user, db, agent=agent, origin="webhook")
 
-    # Check BYOK — skip credit check if user has active API key for model's provider
-    from app.core.llm_router import get_credit_cost, select_model, get_provider
-    model = select_model(user.tier, agent.model_preference, body.task)
-
-    byok_result = await db.execute(
-        select(UserApiKey.id).where(
-            UserApiKey.user_id == user.id,
-            UserApiKey.provider == get_provider(model),
-            UserApiKey.is_active == True,  # noqa: E712
-        ).limit(1)
-    )
-    has_byok = byok_result.scalar_one_or_none() is not None
-
-    if not has_byok:
-        credit_cost = get_credit_cost(model)
-        if user.credits < credit_cost:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail={"code": "INSUFFICIENT_CREDITS", "message": f"Agent owner needs {credit_cost} credits"},
-            )
-
-    # Advisory lock to prevent TOCTOU race on concurrent run count.
-    # Use Postgres' `hashtext` for a deterministic lock id — Python's `hash()`
-    # is salted per-process so concurrent workers would compute different ids
-    # and the lock would not actually serialize them. See SEC-H3.
-    from app.core.llm_router import get_concurrent_limit
-    await db.execute(sa.text("SELECT pg_advisory_xact_lock(hashtext(:user_id))"), {"user_id": webhook.user_id})
-
-    # Check concurrent run limit
-    concurrent_limit = get_concurrent_limit(user.tier)
-    active_count_result = await db.execute(
-        select(func.count()).select_from(Run).where(
-            and_(Run.user_id == user.id, Run.status.in_(RunStatus.COUNTED))
-        )
-    )
-    if active_count_result.scalar() >= concurrent_limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": "CONCURRENT_LIMIT_EXCEEDED", "message": "Too many concurrent runs"},
-        )
-
-    run = Run(
-        agent_id=webhook.agent_id,
-        user_id=webhook.user_id,
-        task=body.task,
-        status=RunStatus.PENDING,
-    )
-    db.add(run)
-
-    await db.execute(
-        update(AgentWebhook)
-        .where(AgentWebhook.id == webhook.id)
-        .values(
-            last_triggered_at=datetime.now(timezone.utc),
-            total_triggers=AgentWebhook.total_triggers + 1,
-        )
-    )
-
+    await db.execute(update(AgentWebhook).where(AgentWebhook.id == webhook.id).values(
+        last_triggered_at=datetime.now(timezone.utc), total_triggers=AgentWebhook.total_triggers + 1))
     await db.commit()
-    await db.refresh(run)
-
-    await asyncio.to_thread(run_agent_task.delay, run.id)
 
     data = RunOut.model_validate(run).model_dump()
     data["agent_name"] = agent.name

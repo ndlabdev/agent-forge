@@ -16,7 +16,8 @@ export interface WebhookOut {
 
 export interface WebhookResponse {
   status: string
-  data: WebhookOut
+  /** null: the agent has no webhook yet — enabling it makes its trigger URL. */
+  data: WebhookOut | null
 }
 
 export interface WebhookUpdate {

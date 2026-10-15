@@ -26,10 +26,10 @@ from croniter import croniter
 from sqlalchemy import exists, func, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_access import can_use_agent
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.notification import Notification
-from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.run import Run, RunStatus
 from app.models.user import User
@@ -98,27 +98,7 @@ def next_run_after(cron_expression: str, tz_name: str, after: datetime | None = 
     return croniter(cron_expression, start).get_next(datetime).astimezone(timezone.utc)
 
 
-# ── Who may run it ───────────────────────────────────────────
-
-
-async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:
-    """Whether *user_id* may still run *agent*: their own personal agent, or an
-    agent of an organization they are still in (its owner, or assigned to it,
-    or the one who made it). The organization must be active."""
-    if not agent.org_id:
-        return agent.user_id == user_id
-    from app.models.agent_assignment import AgentAssignment
-    member = (await db.execute(
-        select(OrgMember.role).join(Organization, Organization.id == OrgMember.org_id).where(
-            OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id,
-            Organization.is_active.is_(True)))).scalar_one_or_none()
-    if member is None:
-        return False
-    if member == "owner" or agent.user_id == user_id:
-        return True
-    return (await db.execute(select(exists().where(
-        AgentAssignment.agent_id == agent.id, AgentAssignment.user_id == user_id,
-        AgentAssignment.org_id == agent.org_id)))).scalar()
+# ── Who may run it (core/agent_access.can_use_agent) ─────────
 
 
 async def pause_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> int:

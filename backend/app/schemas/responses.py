@@ -426,7 +426,8 @@ class MarketplacePromptListResponse(SuccessResponse):
 
 
 class WebhookResponse(SuccessResponse):
-    data: WebhookOut
+    # None: the agent has no webhook yet (POST …/webhooks/enable makes one).
+    data: WebhookOut | None
 
 
 # ── Analytics ──────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useWebhookQuery } from '~/queries/useWebhooks'
+import { useWebhookQuery, useEnableWebhookMutation } from '~/queries/useWebhooks'
 import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{ agentId: string }>()
@@ -10,7 +10,18 @@ const userTier = computed(() => userData.value?.data?.tier ?? 'free')
 const tierBlocked = computed(() => userTier.value === 'free')
 
 const { data, isLoading } = useWebhookQuery(() => props.agentId)
-const webhook = computed(() => data.value?.data)
+const webhook = computed(() => data.value?.data ?? null)
+
+// Nothing exists until it is enabled: no trigger URL anyone could call.
+const toast = useToast()
+const enable = useEnableWebhookMutation(() => props.agentId)
+async function onEnable() {
+  try {
+    await enable.mutateAsync()
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not enable the webhook', description: getErrorMessage(err), color: 'error' })
+  }
+}
 </script>
 
 <template>
@@ -53,7 +64,35 @@ const webhook = computed(() => data.value?.data)
       <USkeleton class="h-64 rounded-xl" />
     </div>
 
-    <template v-else-if="webhook">
+    <div
+      v-else-if="!webhook"
+      class="flex flex-col items-center gap-3 rounded-xl border border-default p-8 text-center"
+      data-testid="webhook-enable-card"
+    >
+      <UIcon
+        name="i-lucide-webhook"
+        class="size-8 text-muted"
+      />
+      <div class="max-w-md space-y-1">
+        <p class="text-sm font-semibold">
+          Webhook is off
+        </p>
+        <p class="text-xs text-muted">
+          Enable it to get a secret URL that starts this agent (from Zapier, Make, n8n, a form or CI),
+          and to have each run's result posted to a URL of yours.
+        </p>
+      </div>
+      <UButton
+        icon="i-lucide-power"
+        :loading="enable.isPending.value"
+        data-testid="webhook-enable"
+        @click="onEnable"
+      >
+        Enable webhook
+      </UButton>
+    </div>
+
+    <template v-else>
       <AgentWebhookTriggerUrl
         :webhook="webhook"
         :agent-id="agentId"

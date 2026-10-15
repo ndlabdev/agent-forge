@@ -1445,34 +1445,14 @@ async def _notify_approval_needed(
 async def _send_webhook_callback(
     db: AsyncSession, run: Run, agent: Agent
 ) -> None:
-    """POST run result to configured webhook callback URL."""
+    """POST the run's end to the callback of the person who ran it (core/webhooks.py)."""
     try:
-        result = await db.execute(
-            select(AgentWebhook).where(
-                AgentWebhook.agent_id == agent.id,
-                AgentWebhook.is_active == True,  # noqa: E712
-            )
-        )
-        webhook = result.scalar_one_or_none()
-        if not webhook or not webhook.callback_url:
-            return
-
-        if run.status not in (webhook.events or []):
-            return
-
-        import hashlib
-        import hmac
-        import httpx
-        from app.tools._ssrf import check_ssrf
+        from app.core import webhooks
         from app.models.webhook_delivery import WebhookDelivery
 
-        # SSRF check — resolve DNS and pin IP to prevent DNS rebinding
-        from urllib.parse import urlparse
-        resolved_ip = await check_ssrf(webhook.callback_url)
-        parsed = urlparse(webhook.callback_url)
-        safe_url = parsed._replace(
-            netloc=f"{resolved_ip}:{parsed.port}" if parsed.port else resolved_ip,
-        ).geturl()
+        webhook = await webhooks.webhook_for_run(db, run)
+        if webhook is None or run.status not in (webhook.events or []):
+            return
 
         payload = {
             "event": f"run.{run.status}",
@@ -1493,54 +1473,22 @@ async def _send_webhook_callback(
         if run.batch_id:
             payload["batch_id"] = run.batch_id
 
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "Host": parsed.hostname or "",
-        }
+        body = webhooks.encode(payload)
+        headers: dict[str, str] = {}
         if webhook.callback_secret:
             secret = await decrypt_api_key_async(webhook.callback_secret)
-            signature = hmac.HMAC(
-                secret.encode(),
-                json.dumps(payload, sort_keys=True).encode(),
-                hashlib.sha256,
-            ).hexdigest()
-            headers["X-Webhook-Signature"] = signature
+            headers["X-Webhook-Signature"] = webhooks.signature(secret, body)
 
-        import time as time_mod
-        start_time = time_mod.monotonic()
-        error_msg = None
-        status_code = None
-        success = False
-
-        try:
-            async with httpx.AsyncClient(timeout=10, follow_redirects=False) as client:
-                resp = await client.post(safe_url, json=payload, headers=headers)
-            status_code = resp.status_code
-            success = 200 <= resp.status_code < 300
-        except Exception as e:
-            error_msg = str(e)[:500]
-
-        elapsed_ms = int((time_mod.monotonic() - start_time) * 1000)
-
-        # Record delivery attempt
-        delivery = WebhookDelivery(
-            webhook_id=webhook.id,
-            run_id=run.id,
-            event=f"run.{run.status}",
-            url=webhook.callback_url[:2048],
-            status_code=status_code,
-            success=success,
-            error_message=error_msg,
-            duration_ms=elapsed_ms,
-        )
-        db.add(delivery)
-
-        if success:
-            logger.info("webhook_sent run=%s url=%s status=%d", run.id, webhook.callback_url[:100], status_code)
+        sent = await webhooks.post(webhook.callback_url, body, headers)
+        db.add(WebhookDelivery(
+            webhook_id=webhook.id, run_id=run.id, event=payload["event"], url=webhook.callback_url[:2048],
+            status_code=sent.status_code, success=sent.ok, error_message=sent.error, duration_ms=sent.duration_ms,
+        ))
+        if sent.ok:
+            webhook.last_callback_at = datetime.now(timezone.utc)
+            logger.info("webhook_sent run=%s status=%s", run.id, sent.status_code)
         else:
-            logger.warning("webhook_failed run=%s url=%s status=%s error=%s", run.id, webhook.callback_url[:100], status_code, error_msg)
-
-        webhook.last_callback_at = datetime.now(timezone.utc)
+            logger.warning("webhook_failed run=%s status=%s error=%s", run.id, sent.status_code, sent.error)
         await db.commit()
 
     except Exception:

@@ -1,0 +1,42 @@
+"""Who may still run an agent when nobody is signed in to ask — a schedule
+firing, a webhook being triggered. Stricter than get_owned_agent: an
+organization's agent needs a current membership, whoever made it."""
+
+from __future__ import annotations
+
+from sqlalchemy import exists, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.agent import Agent
+from app.models.org_member import OrgMember
+from app.models.organization import Organization
+
+
+async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:
+    """Whether *user_id* may still run *agent*: their own personal agent, or an
+    agent of an active organization they are still in — as its owner, assigned
+    to the agent, or as the one who made it."""
+    if not agent.org_id:
+        return agent.user_id == user_id
+    from app.models.agent_assignment import AgentAssignment
+    role = (await db.execute(
+        select(OrgMember.role).join(Organization, Organization.id == OrgMember.org_id).where(
+            OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id,
+            Organization.is_active.is_(True)))).scalar_one_or_none()
+    if role is None:
+        return False
+    if role == "owner" or agent.user_id == user_id:
+        return True
+    return bool((await db.execute(select(exists().where(
+        AgentAssignment.agent_id == agent.id, AgentAssignment.user_id == user_id,
+        AgentAssignment.org_id == agent.org_id)))).scalar())
+
+
+async def stop_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> None:
+    """Someone left, or was removed from, an organization: what runs its agents
+    on their behalf stops now — their schedules and webhooks on its agents.
+    The caller commits."""
+    from app.workers.schedule_runner import pause_for_org_exit
+    from app.core.webhooks import disable_for_org_exit
+    await pause_for_org_exit(db, org_id, user_id)
+    await disable_for_org_exit(db, org_id, user_id)

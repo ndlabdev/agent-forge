@@ -102,6 +102,7 @@ async def _preflight_and_create_run(
     origin: str | None = None,
     signed_in: bool = False,
     schedule_id: str | None = None,
+    agent: Agent | None = None,
 ) -> Run:
     """Shared run creation logic: validates credits, concurrency, creates Run row.
 
@@ -113,7 +114,9 @@ async def _preflight_and_create_run(
     Callers handling their own dispatch (e.g. chat → `run_chat_message_task`)
     must pass False to avoid the engine being run twice.
     """
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    # *agent*: already checked by the caller (a webhook trigger: core/agent_access).
+    if agent is None:
+        agent = await get_owned_agent(agent_id, current_user.id, db)
     if agent.pipeline:
         # Its input is the task text: steps get it as {{input}}.
         if mode == "research" or attachments:

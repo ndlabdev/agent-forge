@@ -365,7 +365,7 @@ async def toggle_schedule(
         if schedule.user_id != current_user.id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, {
                 "code": "NOT_YOUR_SCHEDULE", "message": "Only the person who made this schedule can resume it"})
-        from app.workers.schedule_runner import can_use_agent
+        from app.core.agent_access import can_use_agent
         agent = (await db.execute(select(Agent).where(Agent.id == agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
         if agent is None or not await can_use_agent(db, schedule.user_id, agent):
             raise HTTPException(status.HTTP_403_FORBIDDEN, {

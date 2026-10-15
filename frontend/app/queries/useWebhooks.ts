@@ -13,6 +13,19 @@ export function useWebhookQuery(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** Enable the agent's webhook (the first time: makes its trigger URL). */
+export function useEnableWebhookMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => api<WebhookResponse>(`/agents/${toValue(agentId)}/webhooks/enable`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.byAgent(toValue(agentId)) })
+    }
+  })
+}
+
 export function useUpdateWebhookMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()
