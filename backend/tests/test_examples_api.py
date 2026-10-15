@@ -39,11 +39,6 @@ def _user(uid: str) -> User:
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def _tables():
-    from sqlalchemy.dialects.postgresql import JSONB
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield

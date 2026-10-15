@@ -247,12 +247,7 @@ Session = async_sessionmaker(engine, expire_on_commit=False)
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def _tables():
-    from sqlalchemy.dialects.postgresql import JSONB
     import app.models  # noqa: F401
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all,
                             tables=[t for n, t in Base.metadata.tables.items() if n not in ("agent_examples", "agent_memories", "kb_chunks")])

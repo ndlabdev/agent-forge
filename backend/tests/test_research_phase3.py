@@ -198,8 +198,6 @@ def test_render_pdf_without_font_says_so(monkeypatch):
 async def test_export_endpoint_pdf(monkeypatch):
     _font_or_skip()
     from httpx import ASGITransport, AsyncClient
-    from sqlalchemy import JSON
-    from sqlalchemy.dialects.postgresql import JSONB
     from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
     from app import create_app
@@ -210,10 +208,6 @@ async def test_export_endpoint_pdf(monkeypatch):
     from app.models.user import User
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     async with AsyncSession(engine, expire_on_commit=False) as db:

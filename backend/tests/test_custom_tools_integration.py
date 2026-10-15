@@ -12,7 +12,7 @@ from typing import AsyncGenerator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import JSON, event, text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.database import Base, get_db
@@ -28,7 +28,6 @@ TEST_DB_URL = "sqlite+aiosqlite:///:memory:"
 
 engine = create_async_engine(TEST_DB_URL, echo=False)
 
-# SQLite does not have JSONB; map it to plain JSON at the dialect level.
 @event.listens_for(engine.sync_engine, "connect")
 def _set_sqlite_pragma(dbapi_conn, _):
     """Enable WAL mode and foreign keys for SQLite."""
@@ -65,15 +64,7 @@ FAKE_USER = User(
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def _create_tables():
-    """Create all tables once per test session."""
-    # We need to handle JSONB -> JSON for SQLite.  Replace JSONB columns
-    # on the metadata before creating tables.
-    from sqlalchemy.dialects.postgresql import JSONB as PG_JSONB
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, PG_JSONB):
-                col.type = JSON()
-
+    """Create all tables once per test session (JSONB is JSON on SQLite: conftest.py)."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield

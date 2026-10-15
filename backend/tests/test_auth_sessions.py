@@ -11,7 +11,6 @@ import uuid
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import JSON
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -70,13 +69,8 @@ class FakeRedis:
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def _tables():
-    from sqlalchemy.dialects.postgresql import JSONB
     import app.models  # noqa: F401
     import app.api.v1  # noqa: F401 — loads models only routers import (oauth_accounts…)
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all, tables=[
             t for n, t in Base.metadata.tables.items() if n not in ("agent_examples", "agent_memories", "kb_chunks")])

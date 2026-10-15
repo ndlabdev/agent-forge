@@ -21,3 +21,17 @@ def _no_real_embedding_calls(monkeypatch):
         raise embeddings.EmbeddingError("embedding provider disabled in tests")
 
     monkeypatch.setattr(embeddings, "_embed_batch", _offline)
+
+
+# The SQLite-backed tests create the real tables: JSONB columns are JSON there.
+# (They used to swap each JSONB column's type for JSON on the shared metadata,
+# for good — so Postgres tests that ran later wrote None as JSON null instead of
+# SQL NULL, and failed or passed by test order.)
+from sqlalchemy.dialects.postgresql import JSONB as _JSONB  # noqa: E402
+from sqlalchemy.ext.compiler import compiles as _compiles  # noqa: E402
+
+
+@_compiles(_JSONB, "sqlite")
+def _jsonb_on_sqlite(_type, _compiler, **_kw) -> str:
+    return "JSON"
+

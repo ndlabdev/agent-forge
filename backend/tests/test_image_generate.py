@@ -325,8 +325,6 @@ async def test_engine_adds_tool_cost_and_collects_attachments(harness):
 
 @pytest.mark.asyncio
 async def test_cleanup_removes_only_orphans(settings, monkeypatch):
-    from sqlalchemy import JSON
-    from sqlalchemy.dialects.postgresql import JSONB
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.core.database import Base
@@ -336,10 +334,6 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
     from app.workers import tasks
 
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)

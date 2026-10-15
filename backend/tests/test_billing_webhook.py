@@ -12,7 +12,7 @@ import uuid
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import JSON, event, select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.database import Base
@@ -40,11 +40,6 @@ BUSINESS_PRICE = "price_business_test"
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def _tables():
-    from sqlalchemy.dialects.postgresql import JSONB as PG_JSONB
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, PG_JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield

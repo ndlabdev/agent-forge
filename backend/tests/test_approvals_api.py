@@ -15,7 +15,7 @@ from typing import AsyncGenerator
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import JSON, event
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api.deps import get_current_user
@@ -47,11 +47,6 @@ def _user(uid: str) -> User:
 
 @pytest_asyncio.fixture(scope="module", autouse=True)
 async def _tables():
-    from sqlalchemy.dialects.postgresql import JSONB
-    for table in Base.metadata.tables.values():
-        for col in table.columns:
-            if isinstance(col.type, JSONB):
-                col.type = JSON()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
