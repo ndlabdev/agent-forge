@@ -1,163 +1,237 @@
 # Widget — phân tích và kế hoạch nâng cấp
 
-> Created: 2026-10-15 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
-> Cách phân tích:
-> - đọc toàn bộ `api/v1/widgets.py`, `models/agent_widget.py`, `schemas/widget.py`, `static/widget-embed.js`, `static/widget-embed.html`, cùng tab Widget (`WidgetTab`, `ConfigForm`, `EmbedCode`, `Stats`);
-> - xem dữ liệu dev;
-> - chạy thử thật trên trang nhúng bằng trình duyệt, với agent thử **Widget · Probe** (tài khoản chính, model Gemini).
+> Created: 2026-10-15 · **Bản 2: rà lại từng nhận định** (bản 1 viết nhanh, có chỗ sai hoặc nói quá, xem §2).
+> Trạng thái: **ĐỀ XUẤT**, chưa viết code.
 >
-> Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[dữ liệu]** thấy trong DB dev · **[code]** suy ra từ code.
+> Cách làm:
+> - Đọc toàn bộ đường đi: `api/v1/widgets.py`, `models/agent_widget.py`, `schemas/widget.py`, `static/widget-embed.js`, `static/widget-embed.html`, `core/http_middleware.py` (header / CORS), `core/rate_limit.py` (IP thật), `tools/dry_run.py`, các sự kiện engine phát ra kênh `run:{id}`, `api/v1/chat.py` + `interop/common.py` (hạ tầng chat dùng lại được), và tab Widget ở frontend.
+> - Chạy thật trên trang nhúng bằng trình duyệt, với agent thử **Widget · Probe** (tài khoản chính, model Gemini).
+>
+> Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
 ## 1. Kết luận
 
-**Nên giữ và nâng cấp, không bỏ.** Widget là cách duy nhất để agent tiếp xúc với **khách của người dùng** (người truy cập website), đã được ghi trong gói Pro. Không tính năng nào khác thay được: Trigger URL dành cho máy, MCP / A2A dành cho lập trình viên.
+**Nên giữ và nâng cấp, không bỏ.** Widget là cách duy nhất để agent nói chuyện với **khách truy cập website** của người dùng, và đã được ghi trong gói Pro. Trigger URL dành cho máy, MCP / A2A dành cho lập trình viên, không thay được nó.
 
-Nhưng hiện widget **chưa an toàn để đưa ra công chúng, và chưa thực sự là "chat"**:
+Nhưng hiện widget **chưa thực sự là chat**, và **rào chắn cho công chúng đặt sai chỗ**:
 
-- **Không nhớ hội thoại.** Mỗi tin nhắn là một run riêng lẻ. Khách nói tên ở câu 1, hỏi lại ở câu 2, agent không biết. [thử]
-- **Danh sách domain cho phép hoạt động ngược.**
-  - Đặt `example.com` thì **chính widget thật bị chặn**: request chat đi ra từ iframe trên domain của AgentForge.
-  - Một script chỉ cần **tự khai** `Origin: example.com` là lọt qua. [thử]
-- **Ai có widget key** (vốn công khai, nằm trong mã nguồn trang web) **và id của một run thì đọc được câu trả lời của run đó**, kể cả run không thuộc widget: run tạo trong app, run của agent khác. [thử]
-- **Khách lạ dùng được toàn bộ tool của agent**, kể cả tool có tác dụng phụ (`email_send`, `http_request`, Slack, GitHub, custom tool, MCP) nhân danh chủ agent. [code]
-- **Không có trần chi phí** ngoài giới hạn tần suất: 10 tin / phút / IP và 120 tin / phút / chủ, tức tới khoảng 170.000 run mỗi ngày từ một botnet. [code]
+1. **Không nhớ hội thoại** [thử]: mỗi tin nhắn là một run riêng lẻ.
+2. **Danh sách domain cho phép không bảo vệ được gì** [thử]: nó chặn chính widget thật, trong khi cho lọt request tự khai `Origin`. Bên cạnh đó, trang nhúng cho phép **mọi** site nhúng (`frame-ancestors *`), và API chat trả CORS cho **mọi** `Origin`.
+3. **Khách lạ dùng được mọi tool của agent**, kể cả tool có tác dụng phụ [code].
+4. **Không có trần chi phí theo ngày** [code]. Kẻ tấn công rút được credit và **chiếm hết số run chạy đồng thời của chủ**, làm run của chính chủ, Schedule và Webhook bị chặn.
+5. **Giới hạn "10 tin / phút / IP" dùng sai IP trên production** [code]: sau Caddy, mọi khách có chung một IP.
 
-## 2. Hiện tại
+## 2. Những gì bản 1 nói sai hoặc nói quá (đã sửa trong bản này)
 
-### 2.1 Luồng
+| Bản 1 nói | Thực tế khi rà lại |
+|---|---|
+| WebSocket rò dữ liệu là 🔴 | Đúng là lỗi, đã tái hiện. Nhưng muốn khai thác **phải biết id của run** (UUID ngẫu nhiên), mà khách chỉ thấy id của run của chính mình. Hạ xuống 🟠 (phòng thủ nhiều lớp). |
+| "Botnet tiêu tới ~170.000 run mỗi ngày" | Đó chỉ là trần lý thuyết của giới hạn tần suất. Thực tế bị chặn bởi **số run đồng thời** (Pro: 10) và **số dư credit**. Rủi ro đúng là: credit bị rút cạn, và **chủ bị chiếm hết 10 suất chạy đồng thời** trong lúc bị tấn công. |
+| "Chủ agent không xem được khách đã hỏi gì" | Sai một phần: mỗi tin nhắn **là một run trong danh sách Runs** (có nhãn "via widget"). Cái thiếu là không gom theo cuộc trò chuyện và không biết khách nào. |
+| Chặn tool của khách bằng cơ chế "chạy giả" (`dry_run`) | **Không dùng được**: tool chạy giả trả *"Assume it succeeded"*, nên agent sẽ nói với khách "đã gửi email" trong khi không gửi gì. Phải **gỡ hẳn** tool khỏi run. |
+| "Dùng lại `start_turn` như MCP / A2A" | Không dùng nguyên được: `start_turn` áp `rl:run:{chủ}` 10 lượt / phút cho **mọi** khách của chủ. Widget phải gọi thẳng `_send_message_core`, có giới hạn riêng. |
+| Trần chi phí "Redis `INCR`" | Redis cache có thể xoá khoá (allkeys-lru), đúng lỗi vừa sửa ở idempotency. Trần phải đếm trong **DB**. |
+| (bỏ sót) | Sai IP sau proxy (S7), CORS trả về mọi `Origin` (S8), `frame-ancestors *` (S4), "conversations" thực ra đếm tin nhắn (U4). |
+| (đã kiểm, **không phải lỗi**) | WebSocket **không** gửi đầu vào / đầu ra của tool: `tool_call` / `tool_result` chỉ có tên tool và cờ thành công. Ngoại lệ duy nhất là `approval_needed`, có kèm đầu vào tool (xem S6). Câu trả lời hiển thị bằng `textContent`, nên không có XSS. |
+
+## 3. Hiện tại
+
+### 3.1 Luồng
 
 ```
-Tab Widget ─► POST /agents/{id}/widget (gói trả phí theo người, không theo tổ chức)
+Tab Widget ─► POST /agents/{id}/widget  (gói trả phí theo NGƯỜI, không theo tổ chức)
                → agent_widgets: widget_key (công khai), allowed_domains, config
 Website khách: <script src=".../widget/embed.js" data-widget-key="…">
-  embed.js → nút tròn + iframe .../widget/embed/{key}   (trang trên domain AgentForge)
-  iframe: GET /widget/{key}/config → tiêu đề, màu, lời chào
-          POST /widget/{key}/chat {"message"}   (Origin = domain AgentForge)
-             rate limit 10 / phút / (key, IP) + 120 / phút / chủ
-             so Origin với allowed_domains · credit + gói CÁ NHÂN · số run đồng thời
-             → Run(task = đúng tin nhắn này, origin="widget") → run_agent_task
-          WS  /widget/{key}/ws/{run_id}  → text_delta… done(result)
-             kiểm: run.user_id == chủ widget
+  embed.js (chạy trên site khách) → nút tròn + iframe .../widget/embed/{key}  (trang trên domain AgentForge)
+           GET /widget/{key}/config (CORS) → đổi màu nút
+  iframe:  GET  /widget/{key}/config → tiêu đề, màu, lời chào
+           POST /widget/{key}/chat {"message"}       Origin = domain AgentForge (không phải site khách)
+              10 / phút / (key, request.client.host) · 120 / phút / chủ
+              so Origin với allowed_domains · credit + gói CÁ NHÂN · số run đồng thời của chủ
+              → Run(task = đúng tin này, origin="widget") → run_agent_task (đầy đủ tool, có thể chờ phê duyệt)
+           WS   /widget/{key}/ws/{run_id}           kiểm: run.user_id == chủ widget
+              → mọi sự kiện của run: text_delta, tool_call(tên), …, done(result)
+Header: trang nhúng `frame-ancestors *`; API /widget/* trả Access-Control-Allow-Origin = Origin gửi lên
 ```
 
-### 2.2 Làm tốt — giữ lại
+### 3.2 Làm tốt — giữ lại
 
-- Câu trả lời hiển thị bằng `textContent`, nên không có XSS từ nội dung model. [code]
-- Có giới hạn tần suất theo IP và theo chủ, khoá advisory khi đếm số run đồng thời. [code]
-- Chỉ trả cấu hình công khai (tên agent, màu, lời chào), không lộ cấu hình agent. [code]
-- Stream từng đoạn câu trả lời qua WebSocket, có thời hạn. [code]
+- Câu trả lời hiển thị bằng `textContent`: không XSS. [code]
+- Chỉ trả cấu hình công khai (tên agent, màu, lời chào). [code]
+- Có giới hạn tần suất theo chủ (120 / phút) và khoá advisory khi đếm số run đồng thời. [code]
+- Sự kiện tool chỉ mang tên tool. [code]
+- Stream câu trả lời có thời hạn. [code]
 
-### 2.3 Dữ liệu dev [dữ liệu]
+### 3.3 Dữ liệu dev [dữ liệu]
 
-2 widget, 7 cuộc trò chuyện, không widget nào đặt domain. Một widget gắn với agent có tool `file_create`.
+2 widget, tổng 7 tin nhắn (cột `total_conversations`), không widget nào đặt domain. Một widget gắn với agent có tool `file_create`.
 
-## 3. Vấn đề
+## 4. Vấn đề, từng mục
 
 Ký hiệu mức: 🔴 rủi ro thật · 🟠 sai hoặc thiếu chức năng cốt lõi · 🟡 thiếu.
 
-### 3.1 Bảo mật và tiền
+### S1 🔴 — Khách lạ dùng được tool có tác dụng phụ [code]
 
-| # | Mức | Vấn đề | Bằng chứng |
-|---|---|---|---|
-| S1 | 🔴 | **Khách lạ chạy được tool có tác dụng phụ** của agent (gửi email, gọi HTTP, ghi Sheets…), không bị chặn, không phải xác nhận. Prompt injection từ khách thành hành động thật. | [code] run widget không có giới hạn tool |
-| S2 | 🔴 | **WebSocket công khai đọc được run không thuộc widget**: chỉ kiểm `run.user_id == chủ widget`, không kiểm run có phải của widget, của agent này, của cuộc trò chuyện này. | [thử] đọc được câu trả lời của một run tạo trong app |
-| S3 | 🔴 | **Không có trần chi phí theo ngày**: botnet có thể tiêu tới khoảng 170.000 run mỗi ngày bằng credit của chủ. | [code] |
-| S4 | 🟠 | **Danh sách domain sai cơ chế**: so `Origin` của request chat, nhưng request đó đi ra từ iframe trên domain AgentForge, nên đặt domain là widget hỏng; còn script ngoài trình duyệt thì tự khai `Origin` tuỳ ý. Thứ thật sự giới hạn được "trang nào được nhúng" là CSP `frame-ancestors` trên trang nhúng, mà hiện không có. | [thử] D1, D2 |
-| S5 | 🟠 | **Tiền và quyền** (cùng lỗi đã sửa ở Webhook): kiểm credit và gói **cá nhân** cho cả agent của tổ chức (run thật trừ quỹ tổ chức); hạ xuống Free vẫn chạy; thành viên đã rời tổ chức vẫn chạy widget trên agent của tổ chức; không đi qua `_preflight_and_create_run`. | [code] |
-| S6 | 🟡 | Agent bật "hỏi trước khi dùng tool": run của widget dừng chờ phê duyệt, khách thấy "đang gõ…" tới khi hết giờ. | [code] |
+- **Chứng cứ:** run của widget đi qua `_execute_inner` → `engine.run` với đúng `agent.tools`, `dry_run_tools=False`. Không có lọc tool theo nguồn.
+- **Hệ quả:** nếu chủ đã cấp cho agent `email_send`, `http_request`, `slack_notify`, `google_sheets`, `github`, custom tool hay MCP, thì một khách bất kỳ có thể khiến agent gửi email, gọi API, ghi dữ liệu nhân danh chủ, kể cả bằng prompt injection.
+- **Phạm vi:** chỉ ảnh hưởng agent có tool hành động. Agent chỉ có tool đọc thì không.
 
-### 3.2 Chức năng chat
+### S2 🟠 — WebSocket công khai đọc được run không thuộc widget [thử]
 
-| # | Mức | Vấn đề | Bằng chứng |
-|---|---|---|---|
-| C1 | 🟠 | **Không nhớ hội thoại**: mỗi tin là một run với `task` = đúng tin đó. | [thử] "What is my name?" → "I don't know…" |
-| C2 | 🟠 | Tải lại trang là mất hết cuộc trò chuyện. | [code] |
-| C3 | 🟠 | **Chủ agent không xem được khách đã hỏi gì**: chỉ có số đếm; các run lẫn trong danh sách Runs, không gom theo cuộc trò chuyện. | [code] |
-| C4 | 🟡 | Câu trả lời hiển thị thô: `**đậm**`, danh sách, link đều hiện nguyên ký tự markdown. | [code] |
+- **Chứng cứ:** truy vấn chỉ kiểm `AgentWidget.user_id == Run.user_id`. Thử thật: dùng key của **Widget · Probe** mở WS với id của một run tạo trong app thuộc agent khác → nhận được `done` kèm câu trả lời.
+- **Điều kiện khai thác:** phải biết id của run. Id là UUID ngẫu nhiên, khách chỉ nhận id của run của mình. Run id có thể lộ qua payload webhook, ảnh chụp, log.
 
-### 3.3 Giao diện và cấu hình
+### S3 🔴 — Không có trần chi phí theo ngày; chủ có thể bị chiếm hết suất chạy [code]
 
-| # | Mức | Vấn đề | Bằng chứng |
-|---|---|---|---|
-| U1 | 🟠 | **`position` và `logo_url` không có tác dụng**: form có hai ô này, nhưng trang nhúng không đọc chúng. Vị trí lấy từ thuộc tính `data-position` của thẻ script, mà mã nhúng sinh ra không có. | [code] |
-| U2 | 🟡 | Không có bản xem trước trong tab Widget: muốn thử phải dán vào một website. | [code] |
-| U3 | 🟡 | Link "Powered by AgentForge" trỏ tới `#`. | [code] |
+- **Chứng cứ:** chỉ có 10 / phút / (key, IP) và 120 / phút / chủ. Run của widget dùng chung bộ đếm số run đồng thời với mọi run của chủ (`RunStatus.COUNTED`; Pro: 10).
+- **Hệ quả:**
+  1. credit bị tiêu tới 0 (khi đó chat trả 402);
+  2. trong lúc bị tấn công, **10 suất chạy của chủ bị chiếm**, nên run tạo từ app trả 429, và Schedule / Webhook bị bỏ qua (`concurrency`).
 
-### 3.4 Liên quan tới tính năng khác
+### S4 🟠 — Domain cho phép đặt sai chỗ [thử]
 
-| Tính năng | Ảnh hưởng |
-|---|---|
-| Chat (`ChatSession`, `_send_message_core`) | Đã có lịch sử hội thoại, stream, nguồn trích dẫn, và **đã được MCP / A2A dùng lại** với `origin`. Widget nên dùng chung (C1–C3) thay vì tự làm. |
-| Tool chạy giả (`tools/dry_run.py`) | Đã phân loại sẵn tool có tác dụng phụ, dùng lại được cho S1. |
-| `core/agent_access` | `can_use_agent`, `stop_for_org_exit` dùng lại cho S5. |
-| Webhook (nguồn `widget`) | Không đổi. |
-| Memory theo người | Khách widget không đăng nhập nên không có trí nhớ theo người (M3 chưa làm). Không đổi. |
+- **Chứng cứ (thử):** đặt `allowed_domains = ["example.com"]`, mở trang nhúng, gửi tin → *"This domain is not authorized"*, vì request đi ra từ iframe nên `Origin` = domain AgentForge. Gửi thẳng kèm `Origin: https://example.com` → **201**.
+- **Chứng cứ (code):** trang nhúng luôn trả `Content-Security-Policy: frame-ancestors *`, nên bất kỳ site nào cũng nhúng được, bất kể cấu hình.
+- **Hệ quả:** tính năng hiện chỉ có hai trạng thái, hoặc **hỏng** (đặt domain) hoặc **không chặn gì** (để trống).
 
-## 4. Thiết kế
+### S5 🟠 — Tiền, gói và quyền không đi qua đường chung [code]
 
-### 4.1 Hội thoại (C1–C3)
+- `select_model(user.tier, …)`, `user.credits < credit_cost`: tính theo **cá nhân**, kể cả agent của tổ chức (run thật trừ quỹ tổ chức).
+- Không kiểm gói khi chat: hạ xuống Free vẫn chạy.
+- Không kiểm `can_use_agent`: thành viên đã rời tổ chức vẫn chạy được widget trên agent của tổ chức; `stop_for_org_exit` chưa tắt widget.
+- Tự viết lại phần kiểm thay vì dùng `_preflight_and_create_run` như Webhook giờ đã dùng.
 
-- Mỗi khách có một **cuộc trò chuyện**: `ChatSession(origin="widget", widget_id, visitor_id)`, ẩn khỏi sidebar giống MCP / A2A.
-- Trang nhúng giữ `visitor_token` (ngẫu nhiên, lưu `localStorage` trên domain của trang nhúng). Server lưu **hash** của token.
-- Mỗi tin nhắn đi qua `_send_message_core`: có lịch sử (cắt theo cấu hình chat sẵn có), stream, nguồn trích dẫn.
-- Hội thoại hết hạn sau 24 giờ không hoạt động, tối đa 50 lượt.
-- Tải lại trang: `GET /widget/{key}/conversation` (kèm token) trả các tin gần nhất.
-- Tab Widget có danh sách **Cuộc trò chuyện** (xem transcript, xoá). Khách thấy một dòng thông báo "Cuộc trò chuyện có thể được chủ website xem lại".
+### S6 🟠 — Agent có phê duyệt làm treo widget [code]
 
-### 4.2 Khách lạ được làm gì (S1, S6)
+- Run của widget được phép tạm dừng chờ duyệt (`allow_suspend=True`). Khách thấy "đang gõ…" tới khi WS hết hạn (`TIMEOUT_SECONDS + 30`).
+- Mỗi agent chỉ có tối đa **10** run đang chờ (`MAX_WAITING_PER_AGENT`): 10 khách gặp tool cần duyệt là widget không chạy nữa (`TOO_MANY_WAITING`).
+- Sự kiện `approval_needed` có kèm đầu vào tool, gửi xuống trình duyệt khách.
 
-- **Mặc định chỉ tool an toàn**: tool đọc như tìm web, đọc tài liệu, knowledge, đọc PDF. Tool có tác dụng phụ (theo phân loại của `dry_run.py`, gồm cả custom tool và MCP) **bị tắt** cho khách.
-- Chủ agent có thể **bật từng tool hành động** cho widget và thấy cảnh báo rõ ràng khi bật.
-- Agent cần phê duyệt: tool cần duyệt không được đưa cho khách, nên không bao giờ có run treo chờ.
+### S7 🟠 — Giới hạn theo IP dùng sai IP sau proxy [code]
 
-### 4.3 Chặn đúng chỗ (S2, S4)
+- `widget_chat` dùng `request.client.host`. Hệ thống đã có `_get_client_ip` (đọc `X-Forwarded-For` qua `TRUSTED_PROXIES`), nhưng widget không dùng.
+- Production chạy sau Caddy (`infra/Caddyfile`), nên mọi khách có chung IP của Caddy: **10 tin / phút cho toàn bộ khách của một widget**. Khách thật bị chặn khi có hơn 10 tin / phút, và log ghi sai IP.
 
-- **Domain:** trang nhúng trả header `Content-Security-Policy: frame-ancestors <các domain cho phép, kèm subdomain>`, để trình duyệt chặn site lạ nhúng widget. Request chat thì chỉ nhận khi `Origin` là chính domain AgentForge, tức đi ra từ trang nhúng.
-  - Cần nói rõ trong UI: script ngoài trình duyệt vẫn gọi API được (widget key là công khai), nên **trần chi phí (4.4) mới là rào chắn tiền**.
-- **WebSocket:** chỉ chấp nhận run có `origin = "widget"`, đúng agent của widget, và thuộc cuộc trò chuyện của `visitor_token` gửi kèm.
+### S8 🟠 — API chat nhận request từ mọi website [code]
 
-### 4.4 Tiền và quyền (S3, S5)
+- Middleware trả `Access-Control-Allow-Origin: <Origin gửi lên>` cho mọi `/api/v1/widget/*`. Khi `allowed_domains` trống (mặc định), **trang của bất kỳ ai** cũng gọi được API chat bằng key của bạn, ngay từ trình duyệt của người xem trang đó.
+- Chỉ `GET /config` cần CORS (do `embed.js` chạy trên site khách). Chat và WS chỉ nên nhận request từ chính trang nhúng.
+- Lưu ý: script ngoài trình duyệt (curl) luôn gọi được, vì widget key là công khai. **Rào chắn tiền thật sự là trần chi phí (S3)**, phần domain chỉ chặn được trình duyệt.
 
-- Tạo run qua `_preflight_and_create_run(agent=…)`: tính đúng quỹ và gói (tổ chức hay cá nhân), số run đồng thời, gói Free → từ chối; kiểm `can_use_agent`; rời tổ chức → widget trên agent của tổ chức tắt (`stop_for_org_exit`).
-- **Trần theo ngày** (Redis `INCR`, có hạn dùng):
-  - mặc định 500 tin / ngày / widget, chủ đổi được;
-  - 50 tin / ngày / khách (token + IP).
-- Báo chủ một lần khi chạm 80% và khi chạm 100% trần.
+### C1 🟠 — Không nhớ hội thoại [thử]
 
-### 4.5 Trải nghiệm (C4, U1–U3)
+Trên trang nhúng: "My name is Lan and my favourite colour is teal." → "What is my name and favourite colour?" → *"I don't know your name or your favorite color since you haven't told me yet."*. Run có `task` = đúng tin nhắn, không có lịch sử.
 
-- **Hiển thị markdown an toàn**: escape toàn bộ HTML trước, sau đó chỉ cho phép đậm, nghiêng, code, khối code, danh sách và link `https` (mở tab mới, `rel=noopener`). Không dùng thư viện ngoài.
-- Áp dụng `position` và `logo_url` (logo chỉ nhận `https`); link "Powered by" trỏ đúng địa chỉ.
-- Tab Widget có **bản xem trước** (iframe trang nhúng, ở chế độ thử, không tính vào thống kê) và thống kê theo cuộc trò chuyện / tin nhắn.
+### C2 🟠 — Tải lại trang là mất hội thoại [code]
 
-## 5. Các phase
+Tin nhắn chỉ nằm trong DOM của iframe.
 
-Mỗi phase: test tự động → rà soát bảo mật / tối ưu → chạy thật trên tài khoản chính (thao tác trên trình duyệt, mọi lần chờ có giới hạn) → commit.
+### C3 🟡 — Chủ agent không xem được theo cuộc trò chuyện [code]
+
+Mỗi tin là một run "via widget" trong danh sách Runs, nhưng không gom theo cuộc trò chuyện, không biết các tin nào của cùng một khách.
+
+### C4 🟡 — Markdown hiển thị thô [code]
+
+`**đậm**`, danh sách, link hiện nguyên ký tự.
+
+### U1 🟠 — `position` và `logo_url` không có tác dụng [code]
+
+Form có hai ô này, nhưng:
+- `embed.js` lấy vị trí từ thuộc tính `data-position`, mà mã nhúng do tab Widget sinh ra không có thuộc tính đó, và không đọc `config.position`;
+- trang nhúng không dùng `logo_url`.
+
+### U2 🟡 — Không có bản xem trước trong tab Widget [code]
+
+### U3 🟡 — Link "Powered by AgentForge" trỏ tới `#` [code]
+
+### U4 🟡 — "conversations" thực ra là số tin nhắn [code]
+
+`total_conversations` được cộng thêm 1 ở **mỗi** request chat; bảng thống kê ghi "N conversations".
+
+## 5. Thiết kế
+
+### 5.1 Hội thoại của khách (C1–C3)
+
+- **Bảng mới `widget_visitors`:** `widget_id`, `token_hash` (SHA-256 của token ngẫu nhiên do server cấp), `chat_session_id`, `created_at`, `last_seen_at`, `messages_today`, `day`.
+- **Lấy token:** trang nhúng gọi `POST /widget/{key}/session` để nhận token, rồi lưu trong `localStorage` trên domain trang nhúng.
+- **Cuộc trò chuyện:** mỗi khách có một `ChatSession(origin="widget")` thuộc chủ widget. Sidebar chat đã ẩn mọi session có `origin`.
+- **Gửi tin:** gọi thẳng `_send_message_core(session, …, origin="widget")`. Phần này có sẵn lịch sử hội thoại, stream qua `run_chat_message_task`, nguồn trích dẫn, và đi qua `_preflight_and_create_run`, nên xử lý luôn S5 về tiền và gói.
+- **Giới hạn hội thoại:** tối đa 50 lượt; im lặng 24 giờ thì bắt đầu cuộc trò chuyện mới.
+- **Tải lại trang:** `GET /widget/{key}/conversation` (kèm token) trả các tin gần nhất.
+- **Phía chủ:** tab Widget có danh sách **Cuộc trò chuyện**, xem được transcript và xoá. Khách thấy một dòng thông báo "Cuộc trò chuyện có thể được chủ website xem lại".
+
+### 5.2 Khách lạ được dùng tool nào (S1, S6)
+
+- Run của khách chỉ có **tool đọc**: dùng danh sách cho phép `READ_ONLY_TOOLS` của `dry_run.py`. Các tool khác bị **gỡ khỏi run**, không phải chạy giả, để agent không bao giờ nói "đã làm" điều nó không làm.
+- **Đưa vào quyết định (§8):** `code_execute` có nằm trong nhóm cho khách hay không. Nó an toàn về dữ liệu nhờ sandbox, nhưng tốn tài nguyên máy chủ.
+- Chủ có thể **bật từng tool hành động** cho widget (`config.visitor_tools`), kèm cảnh báo rõ ràng.
+- Run của khách **không bao giờ tạm dừng chờ duyệt**: tool cần duyệt không được đưa cho khách, và agent nhiều bước có bước phê duyệt thì bị từ chối cho widget, giống cách Eval đang làm.
+
+### 5.3 Chặn đúng chỗ (S2, S4, S8)
+
+- **Trang nhúng:** `frame-ancestors` lấy từ `allowed_domains` của **chính widget đó** (kèm subdomain); để trống thì giữ `*`.
+- **Chat, session, WS:** chỉ nhận khi `Origin` là domain của trang nhúng, tức do iframe gọi. Bỏ CORS cho các endpoint này. `GET /config` giữ CORS cho `embed.js`.
+- **WS:** run phải có `origin="widget"`, đúng agent của widget, và thuộc cuộc trò chuyện của token gửi kèm.
+- **Giải thích trong UI:** "Domain cho phép giới hạn những trang được hiện widget; widget key là công khai nên chi phí được giữ bằng trần theo ngày."
+
+### 5.4 Tiền, quyền và trần (S3, S5, S7)
+
+- Kiểm `can_use_agent` cho chủ widget.
+- Thêm `stop_for_org_exit` để tắt widget trên agent của tổ chức khi thành viên rời đi.
+- Gói của tổ chức quyết định có được bật widget hay không (`_plan_of`).
+- **Trần theo ngày, đếm trong DB** (bảng `widget_usage(widget_id, day, messages)`, `UPSERT … RETURNING`):
+  - mặc định 500 tin / ngày / widget (chủ đổi được);
+  - 50 tin / ngày / khách (đếm theo token);
+  - báo chủ một lần ở mức 80% và một lần ở 100%.
+- **Bảo vệ suất chạy đồng thời:** run của widget chỉ được chiếm **tối đa một nửa** số run đồng thời của gói; nửa còn lại dành cho run của chủ, Schedule và Webhook.
+- **IP:** dùng `_get_client_ip` cho giới hạn theo IP và cho log.
+
+### 5.5 Trải nghiệm (C4, U1–U4)
+
+- **Markdown an toàn**, tự viết, không thư viện ngoài:
+  1. escape toàn bộ HTML trước;
+  2. chỉ cho phép đậm, nghiêng, code, khối code, danh sách và link `https` (`target=_blank`, `rel="noopener noreferrer"`).
+- `embed.js` đọc `position` từ config; `logo_url` chỉ nhận `https`; link "Powered by" trỏ đúng.
+- Tab Widget có **bản xem trước** (iframe trang nhúng, chế độ thử, không tính vào thống kê và trần).
+- Đổi tên thống kê: tin nhắn, cuộc trò chuyện, khách.
+
+## 6. Các phase
+
+Mỗi phase: test tự động → thử ngược (mutation) với các rào chắn chính → rà soát bảo mật / tối ưu → chạy thật trên tài khoản chính (thao tác trên trình duyệt, mọi lần chờ có giới hạn) → commit.
 
 | Phase | Việc | Ước lượng | Cổng |
 |---|---|---|---|
-| **G0 — Chặn rủi ro** | S1 tool an toàn mặc định; S2 thu hẹp WebSocket; S3 trần theo ngày + thông báo; S4 `frame-ancestors` + chỉ nhận Origin của mình; S5 qua preflight, `can_use_agent`, rời tổ chức thì tắt; S6 | 1–1,5 ngày | Khách không gọi được `email_send`; WebSocket với run lạ → đóng 4404; vượt trần → 429 có lý do; đặt domain thì widget thật vẫn chạy, site lạ không nhúng được |
-| **G1 — Hội thoại** | Cuộc trò chuyện của khách qua chat sẵn có; tải lại trang còn tin nhắn; danh sách Cuộc trò chuyện trong tab Widget | 1 ngày | Trình duyệt: "Tên tôi là Lan" → "Tên tôi là gì?" → "Lan"; tải lại vẫn còn; chủ đọc được transcript |
-| **G2 — Trải nghiệm** | Markdown an toàn, áp `position` / `logo`, xem trước, thống kê | 0,5–1 ngày | Câu trả lời có danh sách / đậm / link hiển thị đúng; chuỗi `<script>` hiện ra dưới dạng chữ; nút ở bên trái khi chọn left |
+| **G0 — Chặn rủi ro** | S1 tool đọc mặc định (gỡ, không chạy giả) + chủ bật từng tool; S2 thu hẹp WS; S3 trần theo ngày (DB) + chừa suất cho chủ; S4 `frame-ancestors` theo widget; S5 qua preflight / `can_use_agent` / rời tổ chức; S6; S7 IP thật; S8 bỏ CORS cho chat / WS | 1,5 ngày | Agent có `email_send`: khách không thấy tool đó; WS với run lạ → 4404; vượt trần → 429 có mã, đúng 1 thông báo; đặt domain thì widget **vẫn chạy** trên trang thật, header đúng; request từ `Origin` lạ → 403 |
+| **G1 — Hội thoại** | Token khách, `ChatSession(origin=widget)` qua `_send_message_core`, tải lại còn tin, danh sách Cuộc trò chuyện, thông báo cho khách | 1–1,5 ngày | Trình duyệt: "Lan / teal" → hỏi lại → đúng; tải lại vẫn còn; khách khác không thấy; chủ đọc transcript |
+| **G2 — Trải nghiệm** | Markdown an toàn, `position` / `logo`, xem trước, thống kê đúng tên | 0,5–1 ngày | Danh sách / đậm / link hiển thị đúng; `<script>` / `<img onerror>` / `javascript:` hiện dưới dạng chữ; nút nằm bên trái khi chọn left |
 | **G3 — Tài liệu** | `docs/features/widget.md`, bộ test case | 0,5 ngày | — |
 
-Tổng: **khoảng 3–4 ngày.** G0 là bắt buộc trước khi khuyến khích ai đó nhúng widget lên website thật.
+Tổng: **khoảng 3,5–4,5 ngày.** G0 là bắt buộc trước khi khuyến khích nhúng widget lên website thật.
 
-## 6. Kiểm thử
+## 7. Kiểm thử chi tiết
 
-- **Tool:** agent có `email_send` + `web_search`; khách nhờ gửi email → tool không có trong danh sách của run; tìm web vẫn chạy; chủ bật `email_send` → có lại.
-- **WebSocket:** run của app / agent khác / cuộc trò chuyện khác → 4404; run của chính khách → stream.
-- **Trần:** hạ trần xuống 3 → tin thứ 4 bị 429 (`WIDGET_DAILY_LIMIT`), đúng 1 thông báo ở 80% và 1 ở 100%; sang ngày mới thì chạy lại.
-- **Domain:** có domain → trang nhúng có `frame-ancestors`; widget trên đúng domain chạy; `Origin` lạ → 403; trang host lạ không nhúng được (kiểm header).
-- **Tiền / quyền:** quỹ tổ chức 0 → 402; tổ chức Free → 403; thành viên rời tổ chức → widget tắt, chat → 404.
-- **Hội thoại:** lịch sử được đưa vào run thứ hai; token khác thì không thấy hội thoại của nhau; hết hạn 24 giờ; tối đa 50 lượt.
-- **Markdown:** `<img onerror>` / `<script>` / `javascript:` link → hiển thị dưới dạng chữ; link `https` mở tab mới.
-- **Trình duyệt, tài khoản chính:** nhúng thử trên một trang host, trò chuyện nhiều lượt, tải lại, chủ xem transcript, xem trước trong tab, màn hình điện thoại.
+- **S1:** agent có `email_send` + `web_search` → danh sách tool của run khách chỉ còn `web_search`; chủ bật `email_send` → có lại; agent có bước phê duyệt → widget từ chối, kèm lý do.
+- **S2:** WS với run tạo trong app / agent khác / cuộc trò chuyện khác / token khác → 4404; run của chính khách → stream.
+- **S3:**
+  - hạ trần xuống 3 → tin thứ 4 → 429 `WIDGET_DAILY_LIMIT`;
+  - đúng 1 thông báo ở 80% và 1 ở 100%;
+  - sang ngày mới chạy lại;
+  - đếm đúng khi có 2 request cùng lúc;
+  - run widget không vượt nửa số suất, run của chủ vẫn chạy được khi widget đang bận.
+- **S4 / S8:**
+  - có domain → `frame-ancestors https://example.com https://*.example.com`; không có → `*`;
+  - chat với `Origin` khác domain trang nhúng → 403;
+  - `GET /config` vẫn có CORS.
+- **S5:** quỹ tổ chức 0 → 402; tổ chức Free → 403; rời tổ chức → widget tắt, chat 404.
+- **S7:** sau proxy tin cậy, hai IP trong `X-Forwarded-For` có hai bộ đếm riêng.
+- **C1–C3:** lịch sử đưa vào run thứ hai; token khác thì không thấy hội thoại; 51 lượt → cuộc trò chuyện mới; transcript cho chủ.
+- **C4:** chuỗi tấn công XSS hiển thị dưới dạng chữ; link `https` mở tab mới.
+- **Trình duyệt, tài khoản chính:** trang host thử nhúng widget, trò chuyện nhiều lượt, tải lại, xem trước trong tab, màn hình điện thoại.
 
-## 7. Cần bạn quyết định
+## 8. Cần bạn quyết định
 
 1. **Giữ và nâng cấp** *(đề xuất)*, hay bỏ Widget?
-2. **Tool cho khách:** mặc định chỉ tool an toàn, chủ tự bật từng tool hành động *(đề xuất)*?
-3. **Trần mặc định:** 500 tin / ngày / widget và 50 tin / ngày / khách *(đề xuất)*?
-4. **Chủ được đọc transcript** của khách, kèm một dòng thông báo cho khách trong widget *(đề xuất)*?
+2. **Tool cho khách:** mặc định chỉ tool đọc, chủ tự bật từng tool hành động *(đề xuất)*. Có cho khách dùng `code_execute` không? *(đề xuất: không, trừ khi chủ bật)*
+3. **Trần mặc định:** 500 tin / ngày / widget, 50 tin / ngày / khách, và widget dùng tối đa một nửa số run đồng thời *(đề xuất)*?
+4. **Chủ được đọc transcript** của khách, kèm một dòng thông báo cho khách *(đề xuất)*?
 5. **`position` / `logo`:** làm cho chạy *(đề xuất, rẻ)*, hay bỏ khỏi form?
