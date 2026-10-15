@@ -49,7 +49,8 @@ async def list_webhooks(
             func.count(WebhookDelivery.id).label("recent_failures"),
         )
         .where(
-            WebhookDelivery.success.is_(False),
+            # Failed for good — not deliveries still on their way (pending, retrying).
+            WebhookDelivery.state == "failed",
             WebhookDelivery.created_at >= seven_days_ago,
         )
         .group_by(WebhookDelivery.webhook_id)

@@ -52,6 +52,15 @@ async function onSaveTemplate() {
   }
 }
 
+// Answers go back to whoever holds the URL only if the owner says so.
+async function onReturnResult(on: boolean) {
+  try {
+    await updateMutation.mutateAsync({ return_result: on })
+  } catch (err: unknown) {
+    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
 const example = computed(() => `curl -X POST ${fullUrl.value ?? masked.value} \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: event-123" \\
@@ -161,6 +170,15 @@ const example = computed(() => `curl -X POST ${fullUrl.value ?? masked.value} \\
       </UButton>
     </div>
 
+    <UCheckbox
+      id="webhook-return-result"
+      :model-value="!!webhook.return_result"
+      label="Return answers to the caller"
+      description="Whoever has the URL can then read the agent's answers (?wait=30). Off: they only learn that a run started; answers go to your callback."
+      data-testid="trigger-return-result"
+      @update:model-value="onReturnResult(Boolean($event))"
+    />
+
     <div class="rounded-lg bg-elevated/50 p-3 space-y-1">
       <p class="text-xs text-muted font-medium">
         Example request
@@ -168,7 +186,9 @@ const example = computed(() => `curl -X POST ${fullUrl.value ?? masked.value} \\
       <pre class="text-xs text-muted whitespace-pre-wrap break-all">{{ example }}</pre>
       <p class="text-xs text-muted">
         The same <code>Idempotency-Key</code> within 24 hours returns the same run instead of a second one.
-        Add <code>?wait=30</code> to get the answer back if the run ends within 30 seconds.
+        <template v-if="webhook.return_result">
+          Add <code>?wait=30</code> to get the answer back if the run ends within 30 seconds.
+        </template>
       </p>
     </div>
 

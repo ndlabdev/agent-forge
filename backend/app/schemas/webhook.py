@@ -16,6 +16,8 @@ class WebhookUpdate(BaseModel):
     sources: list[str] | None = Field(default=None, max_length=10)
     # Turns the JSON a trigger is sent into the task: {{payload}}, {{payload.a.b}}. "" clears it.
     task_template: str | None = Field(default=None, max_length=10000)
+    # Return the run's answer to whoever calls the trigger URL (?wait).
+    return_result: bool | None = None
 
     @field_validator("sources")
     @classmethod
@@ -55,6 +57,7 @@ class WebhookOut(BaseModel):
     trigger_url: str | None = None
     token_hint: str | None = None
     task_template: str | None = None
+    return_result: bool = False
     callback_url: str | None
     callback_secret_hint: str | None
     events: list[str]

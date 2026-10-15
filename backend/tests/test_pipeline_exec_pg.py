@@ -1672,3 +1672,39 @@ async def test_the_end_of_an_eval_of_unsaved_settings_says_nothing_was_saved(p):
     titles = sorted(n.title for n in notes)
     assert titles == ["Eval run finished", "Unsaved changes have 1 regression"]
     assert any("nothing was saved" in n.body for n in notes if n.title.startswith("Unsaved"))
+
+
+# ── Webhook callbacks of a multi-step agent's run ────────────
+
+
+async def test_a_multi_step_run_sends_one_callback_when_it_ends_after_an_approval(p, monkeypatch):
+    """The run's end, through the real finish of a multi-step run resumed after
+    an approval: one delivery — none while it waits, none again on a redelivery."""
+    from app.core import webhooks
+    from app.models.agent_webhook import AgentWebhook
+    from app.models.webhook_delivery import WebhookDelivery
+    queued: list[str] = []
+
+    async def enqueue(delivery_id: str, countdown: int = 0) -> None:
+        queued.append(delivery_id)
+    monkeypatch.setattr(webhooks, "enqueue", enqueue)
+    await p.agent("a", lambda task, n: ok("draft"))
+    await p.agent("b")
+    run_id = await p.start([p.step(1, "a"), _approval(2, timeout_seconds=600), p.step(3, "b")])
+    run = await p.get(run_id)
+    async with p.factory() as db:
+        db.add(AgentWebhook(agent_id=run.agent_id, user_id=p.user.id, trigger_token_hash=uuid.uuid4().hex,
+                            callback_url="https://hook.test/x"))
+        await db.commit()
+
+    await p.execute(run_id)
+    assert (await p.get(run_id)).status == "waiting_approval" and queued == []
+    [approval] = await p.approvals(run_id)
+    await p.decide(approval.id, "approved")
+    await p.resume(run_id)
+    await p.resume(run_id)  # delivered twice: finished once
+    assert (await p.get(run_id)).status == "success"
+    async with p.factory() as db:
+        rows = (await db.execute(select(WebhookDelivery).where(WebhookDelivery.run_id == run_id))).scalars().all()
+    assert [(r.state, r.event, r.source) for r in rows] == [("pending", "run.success", "api")]
+    assert queued == [rows[0].id]

@@ -5,6 +5,15 @@ const props = defineProps<{
   run: RunOut
 }>()
 
+// Where a run came from, when not from this app (an eval's runs show in its tab).
+const ORIGINS: Record<string, { label: string, title: string, icon: string }> = {
+  mcp: { label: 'via MCP', title: 'Called by an MCP client', icon: 'i-lucide-plug' },
+  a2a: { label: 'via A2A', title: 'Called by another agent over A2A', icon: 'i-lucide-plug' },
+  webhook: { label: 'via webhook', title: 'Started by the agent\'s trigger URL', icon: 'i-lucide-webhook' },
+  widget: { label: 'via widget', title: 'Asked through the website widget', icon: 'i-lucide-globe' },
+  eval: { label: 'eval', title: 'A case of an eval (tools ran as dry runs)', icon: 'i-lucide-clipboard-check' }
+}
+
 const { modelLabels } = useAIModelMaps()
 
 const showFullTask = ref(false)
@@ -88,15 +97,16 @@ const metaItems = computed(() => {
             Deep research<template v-if="run.research?.depth"> · {{ run.research.depth }}</template>
           </span>
           <span
-            v-if="run.origin"
+            v-if="run.origin && ORIGINS[run.origin]"
             class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 text-xs font-medium"
-            :title="run.origin === 'mcp' ? 'Called by an MCP client' : 'Called by another agent over A2A'"
+            :title="ORIGINS[run.origin]!.title"
+            data-testid="run-origin"
           >
             <UIcon
-              name="i-lucide-plug"
+              :name="ORIGINS[run.origin]!.icon"
               class="w-3 h-3"
             />
-            via {{ run.origin === 'mcp' ? 'MCP' : 'A2A' }}
+            {{ ORIGINS[run.origin]!.label }}
           </span>
         </div>
 

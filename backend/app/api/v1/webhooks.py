@@ -43,6 +43,7 @@ def _webhook_out(webhook: AgentWebhook, token: str | None = None) -> dict:
         "trigger_url": f"/api/v1/webhooks/{token}/trigger" if token else None,
         "token_hint": webhook.token_hint,
         "task_template": webhook.task_template,
+        "return_result": bool(webhook.return_result),
         "callback_url": webhook.callback_url,
         "callback_secret_hint": webhook.callback_secret_hint,
         "events": webhook.events,
@@ -170,6 +171,9 @@ async def update_webhook(
 
     if updates.get("sources") is not None:
         webhook.sources = updates["sources"]
+
+    if updates.get("return_result") is not None:
+        webhook.return_result = updates["return_result"]
 
     if "task_template" in updates:
         webhook.task_template = (updates["task_template"] or "").strip() or None
@@ -398,6 +402,8 @@ trigger_router = APIRouter()
 
 
 IDEMPOTENCY_SECONDS = 24 * 3600
+# While the run is being made (seconds): a request that died half-way frees its key soon.
+IDEMPOTENCY_PENDING_SECONDS = 120
 WAIT_POLL_SECONDS = 1.0
 
 
@@ -446,6 +452,12 @@ async def trigger_run(
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "PLAN_REQUIRED",
                             "message": "Webhooks require a Pro or Business plan."})
 
+    # The caller gets answers back only when the webhook's owner allows it.
+    if wait and not webhook.return_result:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ANSWERS_NOT_RETURNED",
+            "message": "This webhook doesn't return answers to its caller (its owner can turn that on)"})
+
     task = webhooks.task_for_trigger(await _json_body(request), webhook.task_template)
     if task is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
@@ -454,7 +466,7 @@ async def trigger_run(
 
     idem = await _claim_idempotency(webhook.id, idempotency_key)
     if idem and idem.get("run_id"):
-        return await _respond(db, idem["run_id"], agent.name, wait, replayed=True)
+        return await _respond(db, idem["run_id"], agent.name, wait, webhook.return_result, replayed=True)
     try:
         from app.api.v1.runs import _preflight_and_create_run
         run = await _preflight_and_create_run(agent.id, task, user, db, agent=agent, origin="webhook")
@@ -466,7 +478,7 @@ async def trigger_run(
     await db.execute(update(AgentWebhook).where(AgentWebhook.id == webhook.id).values(
         last_triggered_at=datetime.now(timezone.utc), total_triggers=AgentWebhook.total_triggers + 1))
     await db.commit()
-    return await _respond(db, run.id, agent.name, wait)
+    return await _respond(db, run.id, agent.name, wait, webhook.return_result)
 
 
 async def _json_body(request: Request) -> Any:
@@ -497,7 +509,7 @@ async def _claim_idempotency(webhook_id: str, key: str | None) -> dict | None:
     from app.core.redis_client import get_redis
     redis = await get_redis()
     rkey = f"webhook_idem:{webhook_id}:{hashlib.sha256(key.encode()).hexdigest()}"
-    if await redis.set(rkey, "pending", nx=True, ex=IDEMPOTENCY_SECONDS):
+    if await redis.set(rkey, "pending", nx=True, ex=IDEMPOTENCY_PENDING_SECONDS):
         return {"key": rkey}
     seen = await redis.get(rkey)
     if seen and seen != "pending":
@@ -509,7 +521,7 @@ async def _claim_idempotency(webhook_id: str, key: str | None) -> dict | None:
 async def _settle_idempotency(idem: dict | None, run_id: str) -> None:
     if idem:
         from app.core.redis_client import get_redis
-        await (await get_redis()).set(idem["key"], run_id, xx=True, keepttl=True)
+        await (await get_redis()).set(idem["key"], run_id, xx=True, ex=IDEMPOTENCY_SECONDS)
 
 
 async def _release_idempotency(idem: dict | None) -> None:
@@ -522,9 +534,15 @@ async def _release_idempotency(idem: dict | None) -> None:
             logger.warning("webhook_idempotency_release_failed", exc_info=True)
 
 
-async def _respond(db: AsyncSession, run_id: str, agent_name: str, wait: int, *, replayed: bool = False) -> Any:
+# What any caller of a trigger URL learns about the run it started.
+_STARTED_FIELDS = ("id", "agent_id", "status", "created_at")
+
+
+async def _respond(db: AsyncSession, run_id: str, agent_name: str, wait: int, with_answer: bool, *,
+                   replayed: bool = False) -> Any:
     """The run — after waiting up to *wait* seconds for it to end. 201 for a new
-    run, 200 for a replay or a finished wait, 202 when still running."""
+    run, 200 for a replay or a finished wait, 202 when still running. Its
+    answer, steps and sources only when the webhook returns answers."""
     from fastapi.responses import JSONResponse
     from fastapi.encoders import jsonable_encoder
     from app.models.run import Run, RunStatus
@@ -538,6 +556,8 @@ async def _respond(db: AsyncSession, run_id: str, agent_name: str, wait: int, *,
             break
         await asyncio.sleep(WAIT_POLL_SECONDS)
     data = RunOut.model_validate(run).model_dump()
+    if not with_answer:
+        data = {k: data[k] for k in _STARTED_FIELDS}
     data["agent_name"] = agent_name
     data["replayed"] = replayed
     code = status.HTTP_201_CREATED

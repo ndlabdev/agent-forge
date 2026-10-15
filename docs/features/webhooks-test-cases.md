@@ -89,3 +89,26 @@ Gỡ model, 3 endpoint, rate limit, schema, query và type ở frontend, các d�
 
 🐞 Mọi checkbox trong cùng một `UFormField` dùng chung id của field, nên bấm nhãn nào cũng chỉ đổi ô **đầu tiên** (có từ trước, ở cả phần Events). Đã sửa bằng id riêng cho từng ô; đã rà toàn frontend, không còn chỗ nào khác.
 🐞 Form Callback được nạp lại từ dữ liệu mỗi khi query webhook tải lại, nên những gì đang sửa dở bị xoá âm thầm. Giờ form chỉ nạp lại khi các thiết lập đã lưu thay đổi.
+
+## Rà soát chất lượng (sau W4)
+
+Mục tiêu: những luồng chưa có test, các chỗ cũ dùng thứ đã đổi, và tình huống biên. Kết quả: 5 lỗi được tìm thấy và đã sửa; toàn bộ E2E W0–W4 chạy lại đều đạt (31/31).
+
+| # | Kiểm tra | Kết quả |
+|---|---|---|
+| Q1 | Trang run của một run từ Trigger URL | ✅ "via webhook" |
+| Q2 | Mặc định, người gọi Trigger URL không nhận được câu trả lời: `?wait` → 403; gửi lại cùng khoá cho run **đã xong** chỉ trả `id / status / created_at` | ✅ |
+| Q3 | Chủ webhook bật "Return answers to the caller" | ✅ `?wait` trả câu trả lời |
+| Q4 | Khoá `Idempotency-Key` khi đang tạo run | ✅ giữ 2 phút, sau khi có run thì giữ 24 giờ |
+| Q5 | Lượt gửi của agent đã xoá / tài khoản bị khoá | ✅ không gửi (`failed`) |
+| Q6 | Trang admin: cột lỗi 7 ngày | ✅ chỉ đếm lượt `failed`, không đếm lượt đang thử lại |
+| Q7 | Agent nhiều bước: run dừng chờ phê duyệt, được duyệt, rồi tiếp tục (gửi lặp hai lần) | ✅ đúng **1** lượt gửi, chỉ khi run đã kết thúc |
+| Q8 | Beat thật + sweeper thật: lượt gửi bị "mất" 5 phút | ✅ được nhặt và gửi lại ở nhịp sweep kế tiếp |
+
+🐞 Run từ Trigger URL, từ widget (và cả run của eval) bị hiện sai là **"via A2A"**: nhãn coi mọi `origin` khác `mcp` là A2A.
+🐞 **Bảo mật:** người có URL đọc được câu trả lời của agent (qua `?wait`, hoặc khi gửi lại cùng khoá cho một run đã xong). Giờ mặc định chỉ trả thông tin tối thiểu; muốn trả câu trả lời thì chủ webhook phải tự bật.
+🐞 Khoá `Idempotency-Key` bị giữ ở trạng thái "pending" suốt 24 giờ nếu request chết giữa chừng; giờ chỉ giữ 2 phút.
+🐞 Lượt gửi vẫn đi khi agent đã bị xoá hoặc tài khoản đã bị khoá.
+🐞 Trang admin đếm cả lượt đang chờ / đang thử lại là "lỗi".
+
+Lưu ý vận hành: sweeper chạy trên worker-default (2 tiến trình con, dùng chung với các hàng đợi `maintenance` / `notifications`), nên trên dev có lúc một lượt sweep bị trễ vài phút. Đây là lưới an toàn cho lượt gửi bị bỏ rơi, không phải đường gửi chính.

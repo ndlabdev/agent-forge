@@ -29,8 +29,9 @@ Code:
   - Without a task template, the body must carry `"task"`.
   - With a template, `{{payload}}` is replaced by all of the JSON (cut at 8,000 characters), and `{{payload.a.0.b}}` by one value. A missing value is empty. This is plain replacement: nothing is evaluated or expanded twice.
   - Errors: bad JSON → 400, too large → 413, nothing to run → 422 `NO_TASK`.
-- **`Idempotency-Key`:** the same key within 24 hours returns the same run (200, `"replayed": true`). Redis holds the key with `SET NX` while the run is being made. Two requests at once get one run and one 409. A refused run (credits, plan…) frees the key.
-- **`?wait=N`** (at most 30): waits up to N seconds for the run to end. Returns 200 with the answer if it ends in time, otherwise 202 with the run. The database connection goes back to the pool between looks.
+- **`Idempotency-Key`:** the same key within 24 hours returns the same run (200, `"replayed": true`). Redis holds the key with `SET NX` while the run is being made (2 minutes) and keeps the run id for 24 hours. Two requests at once get one run and one 409. A refused run (credits, plan…) frees the key. The keys live in the cache Redis, so they are best effort: an evicted or restarted cache forgets them.
+- **Answers go back to the caller only if the owner allows it** (`return_result`, off by default). While it is off, whoever holds the URL learns only that a run started: `id`, `status`, `created_at`. The answer goes to the owner's callback, and `?wait` is refused (403 `ANSWERS_NOT_RETURNED`).
+- **`?wait=N`** (at most 30, needs `return_result`): waits up to N seconds for the run to end. Returns 200 with the answer if it ends in time, otherwise 202 with the run. The database connection goes back to the pool between looks.
 - **Limit:** 10 requests a minute per URL.
 
 ## 3. Callbacks

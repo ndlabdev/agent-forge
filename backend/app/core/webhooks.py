@@ -304,17 +304,19 @@ async def deliver(delivery_id: str) -> str | None:
         await db.commit()
         if claimed is None:
             return None
+        from app.models.user import User
         row = (await db.execute(
-            select(WebhookDelivery, AgentWebhook, Run, Agent)
+            select(WebhookDelivery, AgentWebhook, Run, Agent, User)
             .join(AgentWebhook, AgentWebhook.id == WebhookDelivery.webhook_id)
+            .join(User, User.id == AgentWebhook.user_id)
             .outerjoin(Run, Run.id == WebhookDelivery.run_id)
             .outerjoin(Agent, Agent.id == AgentWebhook.agent_id)
             .where(WebhookDelivery.id == delivery_id))).one()
-        delivery, webhook, run, agent = row
-        if run is None or agent is None or not webhook.is_active or not webhook.callback_url \
-                or webhook.callback_paused_reason:
+        delivery, webhook, run, agent, owner = row
+        if run is None or agent is None or not agent.is_active or not owner.is_active \
+                or not webhook.is_active or not webhook.callback_url or webhook.callback_paused_reason:
             delivery.state, delivery.success = "failed", False
-            delivery.error_message = "Not sent: the webhook's callback is off, or the run is gone"
+            delivery.error_message = "Not sent: the callback is off, or the run, agent or account is gone"
             await db.commit()
             return "failed"
         url = webhook.callback_url

@@ -69,18 +69,22 @@ class FakeRedis:
 
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
+        self.ttl: dict[str, int | None] = {}
 
     async def set(self, key: str, value: str, nx: bool = False, xx: bool = False, ex: int | None = None,
                   keepttl: bool = False) -> bool:
         if (nx and key in self.data) or (xx and key not in self.data):
             return False
         self.data[key] = value
+        if not keepttl:
+            self.ttl[key] = ex
         return True
 
     async def get(self, key: str) -> str | None:
         return self.data.get(key)
 
     async def delete(self, key: str) -> int:
+        self.ttl.pop(key, None)
         return int(self.data.pop(key, None) is not None)
 
 
@@ -627,7 +631,7 @@ async def test_wait_returns_the_answer_when_the_run_ends_in_time(w, monkeypatch)
     from app.models.run import Run
     monkeypatch.setattr(webhooks_api, "WAIT_POLL_SECONDS", 0.2)
     agent = await w.agent()
-    token = _token(await w.enable(agent))
+    token = _token(await w.enable(agent, return_result=True))
 
     async def finish_soon() -> None:
         while not w.enqueued:
@@ -642,3 +646,91 @@ async def test_wait_returns_the_answer_when_the_run_ends_in_time(w, monkeypatch)
     r = await w.trigger(token, params={"wait": 1})
     assert r.status_code == 202 and r.json()["data"]["status"] == "pending"
     assert (await w.trigger(token, params={"wait": 31})).status_code == 422
+
+
+
+# ── Found in the quality pass ────────────────────────────────
+
+
+async def test_a_pending_key_frees_itself_soon_and_a_settled_one_lasts_a_day(w):
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+    seen: list[int | None] = []
+    real_set = w.redis.set
+
+    async def watching(key, value, **kw):
+        ok = await real_set(key, value, **kw)
+        seen.append((value == "pending", kw.get("ex")))
+        return ok
+    w.redis.set = watching
+    assert (await w.trigger(token, headers={"Idempotency-Key": "k"})).status_code == 201
+    # Held for 2 minutes while the run is made (a request that died frees it), then 24 hours.
+    assert seen == [(True, 120), (False, 24 * 3600)]
+
+
+async def test_nothing_is_sent_for_a_deleted_agent_or_a_closed_account(w, endpoint):
+    from app.models.agent import Agent
+    from app.models.user import User
+    for gone in ("agent", "owner"):
+        agent = await w.agent()
+        await w.enable(agent, callback_url=endpoint.url("hook.test"))
+        run, agent_row = await w.finished_run(agent, 0)
+        await w.callback(run, agent_row, drain=False)
+        async with w.factory() as db:
+            if gone == "agent":
+                await db.execute(update(Agent).where(Agent.id == agent).values(is_active=False))
+            else:
+                await db.execute(update(User).where(User.id == w.users[0].id).values(is_active=False))
+            await db.commit()
+        assert await w.drain() == ["failed"]
+        async with w.factory() as db:
+            await db.execute(update(User).where(User.id == w.users[0].id).values(is_active=True))
+            await db.commit()
+    assert endpoint.received == []
+
+
+async def test_the_admin_list_counts_failed_deliveries_not_ones_on_their_way(w, endpoint):
+    from app.api import deps
+    from app.models.webhook_delivery import WebhookDelivery
+    endpoint.statuses = [503]
+    agent = await w.agent()
+    hook = await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(run, agent_row)  # 503 → retrying, on its way
+    async with w.factory() as db:
+        db.add(WebhookDelivery(webhook_id=hook["id"], run_id=run.id, event="run.success", url="https://x",
+                               state="failed", success=False))
+        await db.commit()
+    app = w.client._transport.app  # type: ignore[attr-defined]
+    app.dependency_overrides[deps.require_admin] = lambda: w.users[0]
+    try:
+        rows = (await w.client.get("/api/v1/admin/webhooks", params={"owner_email": w.users[0].email})).json()["data"]
+    finally:
+        app.dependency_overrides.pop(deps.require_admin, None)
+    [row] = [r for r in rows if r["id"] == hook["id"]]
+    assert row["recent_failures"] == 1
+
+
+
+async def test_a_caller_gets_no_answer_unless_the_owner_allows_it(w):
+    from app.models.run import Run
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+    # ?wait asks for the answer: refused while answers aren't returned.
+    r = await w.trigger(token, params={"wait": 5})
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "ANSWERS_NOT_RETURNED"
+    first = await w.trigger(token, task="secret question", headers={"Idempotency-Key": "a"})
+    run_id = first.json()["data"]["id"]
+    async with w.factory() as db:
+        await db.execute(update(Run).where(Run.id == run_id).values(
+            status="success", result="the secret answer", output={"x": 1}, steps=[{"n": 1}]))
+        await db.commit()
+    # A replay of a finished run: still only that a run started.
+    again = await w.trigger(token, task="secret question", headers={"Idempotency-Key": "a"})
+    for body in (first.json()["data"], again.json()["data"]):
+        assert set(body) == {"id", "agent_id", "status", "created_at", "agent_name", "replayed"}
+    assert "secret" not in again.text
+    # Allowed: the answer comes back.
+    await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"return_result": True})
+    again = await w.trigger(token, task="secret question", headers={"Idempotency-Key": "a"})
+    assert again.json()["data"]["result"] == "the secret answer"

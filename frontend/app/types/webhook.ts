@@ -7,6 +7,8 @@ export interface WebhookOut {
   token_hint?: string | null
   /** What the JSON a trigger is sent becomes: {{payload}}, {{payload.a.b}}. */
   task_template?: string | null
+  /** Whoever calls the trigger URL gets the run's answer back (?wait). Off by default. */
+  return_result?: boolean
   callback_url: string | null
   callback_secret_hint: string | null
   events: string[]
@@ -36,6 +38,7 @@ export interface WebhookUpdate {
   is_active?: boolean
   sources?: string[]
   task_template?: string | null
+  return_result?: boolean
 }
 
 export interface WebhookTestResult {

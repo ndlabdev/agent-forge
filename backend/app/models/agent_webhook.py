@@ -32,6 +32,9 @@ class AgentWebhook(Base):
     token_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Turns the JSON a trigger is sent into the run's task: {{payload}}, {{payload.a.b}}.
     task_template: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Whoever calls the trigger URL gets the run's answer back (?wait, a replayed
+    # Idempotency-Key). Off: they only learn that a run started.
+    return_result: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     callback_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     callback_secret: Mapped[str | None] = mapped_column(String, nullable=True)
     callback_secret_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)
