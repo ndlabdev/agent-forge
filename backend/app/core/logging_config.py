@@ -67,3 +67,6 @@ def setup_logging() -> None:
     # Quiet noisy third-party loggers
     for name in ("httpx", "httpcore", "httpx2", "httpcore2", "uvicorn.access", "celery"):
         logging.getLogger(name).setLevel(logging.WARNING)
+    # …but what beat sends, and when, stays visible ("Sending due task …"):
+    # the only trace that periodic jobs (schedules, sweeps) are being fired.
+    logging.getLogger("celery.beat").setLevel(logging.INFO)

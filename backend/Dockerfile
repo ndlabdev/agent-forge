@@ -1,5 +1,9 @@
 FROM python:3.12-slim AS base
 
+# Logs reach `docker logs` as they are written (stdout is block-buffered
+# without a TTY: a process's output used to appear only when it exited).
+ENV PYTHONUNBUFFERED=1
+
 # Non-root user (security rule)
 RUN groupadd -r appuser && useradd -r -g appuser -s /usr/sbin/nologin appuser
 

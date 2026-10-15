@@ -19,6 +19,8 @@ Code:
 - The top switch (`is_active`) turns the whole webhook off: the URL starts nothing and no callbacks are sent. The settings are kept.
 - Leaving an organization, or being removed from it, turns your webhooks on its agents off (`agent_access.stop_for_org_exit`).
 
+An organization's owner sees each member's webhook on its agents (`GET …/webhooks/members`: whose, on or off, triggers, and the callback's host only) and can turn one off (`POST …/webhooks/{id}/disable`). The member is told, and only the member can turn it back on, because it runs as them. Enabling or saving a webhook goes by the plan its runs use: the organization's plan for its agents.
+
 ## 2. The trigger URL
 
 `POST /api/v1/webhooks/{token}/trigger`, with no sign-in. The token is the secret.

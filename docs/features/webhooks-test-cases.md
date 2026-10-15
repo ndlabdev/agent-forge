@@ -112,3 +112,16 @@ Mục tiêu: những luồng chưa có test, các chỗ cũ dùng thứ đã đ�
 🐞 Trang admin đếm cả lượt đang chờ / đang thử lại là "lỗi".
 
 Lưu ý vận hành: sweeper chạy trên worker-default (2 tiến trình con, dùng chung với các hàng đợi `maintenance` / `notifications`), nên trên dev có lúc một lượt sweep bị trễ vài phút. Đây là lưới an toàn cho lượt gửi bị bỏ rơi, không phải đường gửi chính.
+
+## Cải tiến sau rà soát (I1–I4)
+
+| # | Cải tiến | Kiểm tra | Kết quả |
+|---|---|---|---|
+| I1 | `Idempotency-Key` lưu trong DB (`webhook_trigger_keys`), thay cho Redis cache (vốn có thể xoá khoá) | khoá đang tạo → 409; request chết giữa chừng → tiếp quản sau 2 phút; quá 1 ngày → run mới; sweeper dọn khoá cũ; **5 request cùng lúc → đúng 1 run** | ✅ |
+| I2 | Chủ tổ chức xem và tắt webhook của thành viên | thấy chủ webhook, chỉ tên miền callback (không lộ URL); tắt → URL không chạy, thành viên được báo; không bật lại được; thành viên khác không thấy gì; trình duyệt 6/6 | ✅ |
+| I2 | Bật webhook theo gói của tổ chức | thành viên Pro trên agent của tổ chức Free → 403 | ✅ |
+| I3 | Rời tổ chức thì mất quyền với agent của tổ chức mà mình tạo | xem / sửa / chạy → 404; không còn trong danh sách; agent cá nhân vẫn còn; quay lại tổ chức → có lại quyền; tổ chức đóng → mất quyền; chủ tổ chức vẫn thấy hết | ✅ (thử ngược: quay về quy tắc cũ → 2 test trượt) |
+| I4 | Log của beat | sau khi khởi động lại beat: thấy "Sending due task …" cho mọi task định kỳ trong vòng 2 phút | ✅ |
+
+🐞 (Bộ test) 13 file test SQLite tráo kiểu cột JSONB thành JSON trên metadata dùng chung và không trả lại, nên các test Postgres chạy sau ghi `None` thành JSON `null`. Chỉ cần thêm một file test tên bắt đầu bằng "a" là 50 test trượt. Đã sửa tận gốc bằng một hook trong `conftest.py`; bộ test đạt ở cả thứ tự xuôi lẫn ngược (1.181).
+Chạy lại toàn bộ E2E W0–W4, I2, I3: 41/41.
