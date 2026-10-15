@@ -7,6 +7,7 @@ export const webhookCallbackSchema = v.object({
     v.string(),
     v.nonEmpty('Callback URL is required'),
     v.url('Please enter a valid URL'),
+    v.startsWith('https://', 'The URL must use HTTPS'),
     v.maxLength(2048, 'URL must be at most 2,048 characters')
   ),
   callback_secret: v.optional(v.string()),
@@ -14,7 +15,10 @@ export const webhookCallbackSchema = v.object({
     v.array(v.string()),
     v.minLength(1, 'Select at least one event')
   ),
-  is_active: v.boolean()
+  sources: v.pipe(
+    v.array(v.string()),
+    v.minLength(1, 'Select at least one kind of run')
+  )
 })
 
 export type WebhookCallbackForm = v.InferOutput<typeof webhookCallbackSchema>

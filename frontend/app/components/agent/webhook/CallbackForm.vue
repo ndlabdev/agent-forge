@@ -10,6 +10,18 @@ const EVENTS = [
   { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' }
 ] as const
 
+// Which runs send a callback, by where they came from (backend core/webhooks.SOURCES).
+const SOURCES = [
+  { key: 'api', label: 'Started here or by API' },
+  { key: 'schedule', label: 'Schedules' },
+  { key: 'webhook', label: 'This trigger URL' },
+  { key: 'batch', label: 'Batch runs' },
+  { key: 'widget', label: 'Website widget' },
+  { key: 'mcp', label: 'MCP clients' },
+  { key: 'a2a', label: 'Other agents (A2A)' },
+  { key: 'chat', label: 'Chat messages' }
+] as const
+
 const COLLAPSE_TRANSITION = {
   enterActiveClass: 'transition duration-150 ease-out',
   enterFromClass: 'opacity-0 max-h-0',
@@ -33,31 +45,52 @@ const form = reactive<WebhookCallbackForm>({
   callback_url: '',
   callback_secret: '',
   events: [],
-  is_active: true
+  sources: []
 })
 
-watch(() => props.webhook, (w) => {
+// The form follows the saved settings — only when they change (a save, here or
+// elsewhere), not on every refetch: a refetch would wipe what is being edited.
+watch(() => JSON.stringify([props.webhook.callback_url, props.webhook.events, props.webhook.sources]), () => {
+  const w = props.webhook
   form.callback_url = w.callback_url ?? ''
   form.callback_secret = ''
   form.events = [...w.events]
-  form.is_active = w.is_active
+  form.sources = [...(w.sources ?? [])]
 }, { immediate: true })
 
-function toggleEvent(event: string, value: boolean | string) {
+function toggle(list: 'events' | 'sources', key: string, value: boolean | string) {
   const checked = Boolean(value)
-  if (checked && !form.events.includes(event)) {
-    form.events = [...form.events, event]
-  } else if (!checked) {
-    form.events = form.events.filter(e => e !== event)
-  }
+  if (checked && !form[list].includes(key)) form[list] = [...form[list], key]
+  else if (!checked) form[list] = form[list].filter(e => e !== key)
 }
+
+// How a receiver checks a request came from here (X-AgentForge-Signature).
+const showVerify = ref(false)
+const VERIFY_PYTHON = `import hashlib, hmac, time
+
+def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    signed = f"{parts['t']}.".encode() + body          # the raw request body
+    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
+    fresh = abs(time.time() - int(parts["t"])) <= tolerance
+    return fresh and hmac.compare_digest(expected, parts["v1"])`
+const VERIFY_NODE = `import crypto from 'node:crypto'
+
+export function verify(secret, header, rawBody, tolerance = 300) {
+  const parts = Object.fromEntries(header.split(',').map(p => p.split('=')))
+  const expected = crypto.createHmac('sha256', secret)
+    .update(\`\${parts.t}.\`).update(rawBody).digest('hex')
+  const a = Buffer.from(expected), b = Buffer.from(parts.v1 ?? '')
+  const fresh = Math.abs(Date.now() / 1000 - Number(parts.t)) <= tolerance
+  return fresh && a.length === b.length && crypto.timingSafeEqual(a, b)
+}`
 
 async function onSubmit(event: FormSubmitEvent<WebhookCallbackForm>) {
   try {
     const body: WebhookUpdate = {
       callback_url: event.data.callback_url,
       events: event.data.events,
-      is_active: event.data.is_active,
+      sources: event.data.sources,
       ...(event.data.callback_secret ? { callback_secret: event.data.callback_secret } : {})
     }
     await updateMutation.mutateAsync(body)
@@ -126,10 +159,6 @@ function dismissResult() {
             </p>
           </div>
         </div>
-        <USwitch
-          v-model="form.is_active"
-          size="sm"
-        />
       </div>
 
       <div
@@ -184,13 +213,66 @@ function dismissResult() {
         <div class="flex flex-col gap-2">
           <UCheckbox
             v-for="event in EVENTS"
+            :id="`webhook-event-${event.key}`"
             :key="event.key"
             :model-value="form.events.includes(event.key)"
             :label="event.label"
-            @update:model-value="toggleEvent(event.key, $event)"
+            @update:model-value="toggle('events', event.key, $event)"
           />
         </div>
       </UFormField>
+
+      <!-- Which runs -->
+      <UFormField
+        label="Runs"
+        name="sources"
+        description="Only runs started directly (not a step's or a delegated run), from:"
+      >
+        <div
+          class="grid grid-cols-2 gap-2"
+          data-testid="callback-sources"
+        >
+          <UCheckbox
+            v-for="source in SOURCES"
+            :id="`webhook-source-${source.key}`"
+            :key="source.key"
+            :model-value="form.sources.includes(source.key)"
+            :label="source.label"
+            @update:model-value="toggle('sources', source.key, $event)"
+          />
+        </div>
+      </UFormField>
+
+      <div class="text-xs">
+        <UButton
+          size="xs"
+          variant="link"
+          class="px-0"
+          :icon="showVerify ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          @click="showVerify = !showVerify"
+        >
+          How to verify a request
+        </UButton>
+        <div
+          v-if="showVerify"
+          class="mt-2 space-y-2 text-muted"
+          data-testid="callback-verify"
+        >
+          <p>
+            Each request carries <code>X-AgentForge-Delivery</code> (the same on every retry — use it to skip duplicates)
+            and, with a signing secret, <code>X-AgentForge-Signature</code>. Failed deliveries (5xx, timeouts) are retried
+            after 1 min, 5 min, 30 min, 2 h and 6 h. Answer with a 2xx quickly.
+          </p>
+          <p class="font-medium text-default">
+            Python
+          </p>
+          <pre class="rounded bg-elevated/60 p-2 overflow-x-auto">{{ VERIFY_PYTHON }}</pre>
+          <p class="font-medium text-default">
+            Node.js
+          </p>
+          <pre class="rounded bg-elevated/60 p-2 overflow-x-auto">{{ VERIFY_NODE }}</pre>
+        </div>
+      </div>
 
       <!-- Last callback info -->
       <p

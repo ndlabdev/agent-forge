@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useWebhookQuery, useEnableWebhookMutation } from '~/queries/useWebhooks'
+import { useWebhookQuery, useEnableWebhookMutation, useUpdateWebhookMutation } from '~/queries/useWebhooks'
 import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{ agentId: string }>()
@@ -15,6 +15,17 @@ const webhook = computed(() => data.value?.data ?? null)
 // Nothing exists until it is enabled: no trigger URL anyone could call.
 const toast = useToast()
 const enable = useEnableWebhookMutation(() => props.agentId)
+// On / off for the webhook as a whole: its trigger URL and its callbacks.
+const update = useUpdateWebhookMutation(() => props.agentId)
+async function setActive(on: boolean) {
+  try {
+    if (on) await enable.mutateAsync()
+    else await update.mutateAsync({ is_active: false })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not change the webhook', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
 // The trigger URL is shown once, right after it is made (components/agent/webhook/TriggerUrl.vue).
 const shownUrl = useState<string | null>(`webhook-url-${props.agentId}`, () => null)
 async function onEnable() {
@@ -96,6 +107,25 @@ async function onEnable() {
     </div>
 
     <template v-else>
+      <div
+        class="flex items-center justify-between gap-3 rounded-xl border border-default p-4"
+        data-testid="webhook-active"
+      >
+        <div>
+          <p class="text-sm font-semibold">
+            Webhook {{ webhook.is_active ? 'on' : 'off' }}
+          </p>
+          <p class="text-xs text-muted">
+            Off: the trigger URL starts nothing and no callbacks are sent. Its URL and settings are kept.
+          </p>
+        </div>
+        <USwitch
+          :model-value="webhook.is_active"
+          :loading="enable.isPending.value || update.isPending.value"
+          aria-label="Webhook on"
+          @update:model-value="setActive(Boolean($event))"
+        />
+      </div>
       <AgentWebhookTriggerUrl
         :webhook="webhook"
         :agent-id="agentId"

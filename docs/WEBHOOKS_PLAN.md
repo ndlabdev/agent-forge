@@ -1,6 +1,6 @@
 # Webhooks — phân tích và kế hoạch
 
-> Created: 2026-10-15 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-15 · Trạng thái: **ĐÃ LÀM** W0–W4 (2026-10-15) theo các đề xuất ở §7 (gỡ webhook của API key, tắt webhook chưa dùng, băm token, mặc định không gửi cho chat). Tài liệu: [`features/webhooks.md`](features/webhooks.md), test case: [`features/webhooks-test-cases.md`](features/webhooks-test-cases.md).
 > Phân tích bằng cách:
 > - đọc toàn bộ: `api/v1/webhooks.py`, `_send_webhook_callback` trong `workers/tasks.py`, các model `agent_webhook` / `webhook_delivery` / `platform_key_webhook`, `api/v1/platform_keys.py`, giao diện `WebhookSettings` / `TriggerUrl` / `CallbackForm` / `WebhookDeliveries`;
 > - đọc dữ liệu dev;
