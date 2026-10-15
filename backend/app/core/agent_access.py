@@ -32,6 +32,16 @@ async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:
         AgentAssignment.org_id == agent.org_id)))).scalar())
 
 
+async def owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
+    """Whether *user_id* owns the organization *agent* belongs to — they see,
+    pause and delete what members run it with (never run it as them)."""
+    if not agent.org_id:
+        return False
+    return (await db.execute(select(OrgMember.id).where(
+        OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id, OrgMember.role == "owner",
+    ))).scalar_one_or_none() is not None
+
+
 async def stop_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> None:
     """Someone left, or was removed from, an organization: what runs its agents
     on their behalf stops now — their schedules and webhooks on its agents.

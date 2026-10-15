@@ -1,4 +1,4 @@
-import type { WebhookResponse, WebhookUpdate, WebhookTestResult } from '~/types/webhook'
+import type { WebhookResponse, WebhookUpdate, WebhookTestResult, MemberWebhook } from '~/types/webhook'
 import type { WebhookDelivery } from '~/types/webhook-delivery'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
@@ -119,5 +119,28 @@ export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {
       ? 10_000
       : false,
     staleTime: 30_000
+  })
+}
+
+/** Members' webhooks on an organization's agent — for its owner (can_manage). */
+export function useMemberWebhooksQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.webhooks.byAgent(toValue(agentId)), 'members']),
+    queryFn: () => api<{ data: MemberWebhook[], meta: { can_manage: boolean } }>(`/agents/${toValue(agentId)}/webhooks/members`),
+    staleTime: 30_000
+  })
+}
+
+/** The organization's owner turns a member's webhook off (only its member turns it on). */
+export function useDisableMemberWebhookMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (webhookId: string) =>
+      api(`/agents/${toValue(agentId)}/webhooks/${webhookId}/disable`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.webhooks.byAgent(toValue(agentId)) })
+    }
   })
 }

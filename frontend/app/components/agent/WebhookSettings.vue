@@ -138,5 +138,11 @@ async function onEnable() {
 
       <AgentWebhookDeliveries :agent-id="agentId" />
     </template>
+
+    <!-- For the organization's owner, whether or not they use a webhook themselves -->
+    <AgentWebhookMemberWebhooks
+      v-if="!isLoading"
+      :agent-id="agentId"
+    />
   </div>
 </template>

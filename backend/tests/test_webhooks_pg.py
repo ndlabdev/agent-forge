@@ -744,3 +744,54 @@ async def test_two_requests_with_the_same_key_at_once_make_one_run(w):
     assert codes.count(201) == 1 and set(codes) <= {200, 201, 409}, codes
     async with w.factory() as db:
         assert len((await db.execute(select(Run.id).where(Run.agent_id == agent))).all()) == 1
+
+
+# ── I2: an organization's owner and members' webhooks ────────
+
+
+async def test_the_organizations_owner_sees_and_turns_off_members_webhooks_but_never_on(w, endpoint):
+    from app.models.notification import Notification
+    org = await w.org(0, [1, 2])
+    agent = await w.agent(owner=0, org_id=org)
+    for u in (1, 2):
+        await w.assign(org, agent, u)
+    w.as_user(1)
+    member = await w.enable(agent, callback_url=endpoint.url("hook.test", "/x?token=secret"))
+    token = _token(member)
+    base = f"/api/v1/agents/{agent}/webhooks"
+
+    w.as_user(0)
+    listed = (await w.client.get(f"{base}/members")).json()
+    assert listed["meta"]["can_manage"] is True
+    [row] = listed["data"]
+    assert (row["id"], row["owner_name"], row["callback_host"], row["is_active"]) == (member["id"], "u1", "hook.test", True)
+    assert "secret" not in json.dumps(listed)  # the URL (and what it carries) isn't shown
+    r = await w.client.post(f"{base}/{member['id']}/disable")
+    assert r.status_code == 200
+    assert (await w.trigger(token)).status_code == 404  # its URL starts nothing now
+    async with w.factory() as db:
+        [note] = (await db.execute(select(Notification).where(
+            Notification.user_id == w.users[1].id, Notification.event == "webhook_disabled"))).scalars().all()
+    assert "turned off" in note.title
+    # The owner can't turn it back on (it runs as the member); the member can.
+    assert (await w.client.post(f"{base}/enable")).json()["data"]["id"] != member["id"]  # their own, not the member's
+    w.as_user(1)
+    assert (await w.client.post(f"{base}/enable")).json()["data"]["is_active"] is True
+
+    # A member sees no one's, and can't turn anyone's off.
+    w.as_user(2)
+    assert (await w.client.get(f"{base}/members")).json() == {"status": "success", "data": [], "meta": {"can_manage": False}}
+    assert (await w.client.post(f"{base}/{member['id']}/disable")).status_code == 404
+    # Outside the organization: the agent isn't theirs at all.
+    personal = await w.agent(owner=2)
+    assert (await w.client.post(f"/api/v1/agents/{personal}/webhooks/{member['id']}/disable")).status_code == 404
+
+
+async def test_enabling_on_an_organizations_agent_goes_by_the_organizations_plan(w):
+    # A Pro member, a Free organization: no webhook on its agents (its runs couldn't use one).
+    org = await w.org(0, [], tier="free")
+    agent = await w.agent(owner=0, org_id=org)
+    r = await w.client.post(f"/api/v1/agents/{agent}/webhooks/enable")
+    assert r.status_code == 403 and r.json()["detail"]["code"] == "PLAN_REQUIRED"
+    # Their personal agent: their own plan.
+    assert (await w.client.post(f"/api/v1/agents/{await w.agent(owner=0)}/webhooks/enable")).status_code == 200

@@ -4,6 +4,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from html import escape as html_escape
 from typing import Any
 
 import sqlalchemy as sa
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core import webhooks
-from app.core.agent_access import can_use_agent
+from app.core.agent_access import can_use_agent, owns_org_of
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, webhook_regenerate_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
@@ -85,8 +86,18 @@ async def get_webhook(
     return {"status": "success", "data": _webhook_out(webhook) if webhook else None}
 
 
-def _require_paid(user: User) -> None:
-    if user.tier == "free":
+async def _plan_of(db: AsyncSession, agent: Agent, user: User) -> str:
+    """The plan a run of *agent* goes by: its organization's, or the person's."""
+    if agent.org_id:
+        org_tier = (await db.execute(select(Organization.tier).where(
+            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none()
+        if org_tier:
+            return org_tier
+    return user.tier
+
+
+def _require_paid(tier: str) -> None:
+    if tier == "free":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "PLAN_REQUIRED", "message": "Webhooks require a Pro or Business plan."},
@@ -103,8 +114,8 @@ async def enable_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
-    await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    _require_paid(await _plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     token = None
     if webhook is None:
@@ -133,8 +144,8 @@ async def update_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
-    await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    _require_paid(await _plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     if webhook is None:
         raise HTTPException(
@@ -397,6 +408,72 @@ async def resend_delivery(
     return {"status": "success", "data": {"id": new_id}}
 
 
+# ── An organization's owner and members' webhooks ───────────
+
+
+@management_router.get(
+    "/{agent_id}/webhooks/members",
+    summary="Members' webhooks on an organization's agent (its owner only)",
+)
+async def list_member_webhooks(
+    agent_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What each member's webhook on this agent does — for the organization's
+    owner, who can turn one off. Others get an empty list (can_manage false).
+    The callback is shown by its host only: a URL may carry a secret."""
+    from urllib.parse import urlparse
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    if not await owns_org_of(db, agent, current_user.id):
+        return {"status": "success", "data": [], "meta": {"can_manage": False}}
+    rows = (await db.execute(
+        select(AgentWebhook, User.name, User.email).join(User, User.id == AgentWebhook.user_id)
+        .where(AgentWebhook.agent_id == agent_id, AgentWebhook.user_id != current_user.id)
+        .order_by(AgentWebhook.created_at))).all()
+    return {"status": "success", "meta": {"can_manage": True}, "data": [{
+        "id": hook.id, "user_id": hook.user_id, "owner_name": name or email,
+        "is_active": hook.is_active,
+        "callback_host": urlparse(hook.callback_url).hostname if hook.callback_url else None,
+        "total_triggers": hook.total_triggers or 0, "last_triggered_at": hook.last_triggered_at,
+        "last_callback_at": hook.last_callback_at,
+    } for hook, name, email in rows]}
+
+
+@management_router.post(
+    "/{agent_id}/webhooks/{webhook_id}/disable",
+    summary="Turn a member's webhook off (the organization's owner)",
+)
+async def disable_member_webhook(
+    agent_id: str,
+    webhook_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _rl: None = Depends(webhook_test_rate_limit),
+) -> dict:
+    """Its trigger URL stops starting runs and no callbacks go out; its member
+    is told. Only they can turn it back on (it runs as them)."""
+    from app.models.notification import Notification
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    hook = None
+    if await owns_org_of(db, agent, current_user.id):
+        hook = (await db.execute(select(AgentWebhook).where(
+            AgentWebhook.id == webhook_id, AgentWebhook.agent_id == agent_id))).scalar_one_or_none()
+    if hook is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"})
+    if hook.is_active:
+        hook.is_active = False
+        if hook.user_id != current_user.id:
+            db.add(Notification(
+                user_id=hook.user_id, agent_id=agent_id, event="webhook_disabled",
+                title="Your webhook was turned off",
+                body=html_escape(f"The owner of the organization turned off your webhook on {agent.name}: "
+                                 "its trigger URL starts nothing and no callbacks are sent.")[:500]))
+        logger.info("webhook_disabled_by_org_owner webhook=%s by=%s", hook.id, current_user.id)
+        await db.commit()
+    return {"status": "success", "data": {"id": hook.id, "is_active": False}}
+
+
 # ── Trigger router (no auth — token-based, under /webhooks) ──
 
 trigger_router = APIRouter()
@@ -445,13 +522,7 @@ async def trigger_run(
     if not agent.is_active or not user.is_active or not await can_use_agent(db, user.id, agent):
         raise not_found
 
-    tier = user.tier
-    if agent.org_id:
-        tier = (await db.execute(select(Organization.tier).where(
-            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none() or tier
-    if tier == "free":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "PLAN_REQUIRED",
-                            "message": "Webhooks require a Pro or Business plan."})
+    _require_paid(await _plan_of(db, agent, user))
 
     # The caller gets answers back only when the webhook's owner allows it.
     if wait and not webhook.return_result:

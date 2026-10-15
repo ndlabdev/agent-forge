@@ -50,3 +50,16 @@ export interface WebhookTestResult {
   response_body: string | null
   has_signature: boolean
 }
+
+/** A member's webhook on an organization's agent, as its owner sees it. */
+export interface MemberWebhook {
+  id: string
+  user_id: string
+  owner_name: string
+  is_active: boolean
+  /** The callback's host only — a URL may carry a secret. */
+  callback_host: string | null
+  total_triggers: number
+  last_triggered_at: string | null
+  last_callback_at: string | null
+}

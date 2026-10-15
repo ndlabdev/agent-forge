@@ -8,11 +8,11 @@ from sqlalchemy import and_, func, select, text, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_owned_agent, require_scope
+from app.core.agent_access import owns_org_of
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
-from app.models.org_member import OrgMember
 from app.models.user import User
 from app.schemas.responses import ScheduleListResponse, ScheduleResponse
 from app.schemas.schedule import (
@@ -38,15 +38,6 @@ async def _limit_writes(user_id: str) -> None:
     await check_rate_limit(f"rl:schedule_write:{user_id}", limit=_WRITES_PER_HOUR, window_seconds=3600)
 
 
-async def _owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
-    """The organization's owner sees, pauses and deletes every schedule on its agents."""
-    if not agent.org_id:
-        return False
-    return (await db.execute(select(OrgMember.id).where(
-        OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id, OrgMember.role == "owner",
-    ))).scalar_one_or_none() is not None
-
-
 def _compute_next_run(cron_expr: str, tz_name: str) -> datetime:
     tz = zoneinfo.ZoneInfo(tz_name)
     now = datetime.now(tz)
@@ -69,7 +60,7 @@ async def _get_owned_schedule(
     whose = AgentSchedule.user_id == user_id
     if org_owner_too:
         agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one_or_none()
-        if agent is not None and await _owns_org_of(db, agent, user_id):
+        if agent is not None and await owns_org_of(db, agent, user_id):
             whose = true()
     result = await db.execute(
         select(AgentSchedule).where(
@@ -100,7 +91,7 @@ async def list_schedules(
     agent = await get_owned_agent(agent_id, current_user.id, db)
 
     # Your own schedules; an organization's owner sees everyone's on its agents.
-    if await _owns_org_of(db, agent, current_user.id):
+    if await owns_org_of(db, agent, current_user.id):
         base = AgentSchedule.agent_id == agent_id
     else:
         base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
