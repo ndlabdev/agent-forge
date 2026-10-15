@@ -1,6 +1,6 @@
 import type {
   PlatformKey, PlatformKeyCreated, PlatformKeyCreate,
-  PlatformKeyStats, PlatformKeyWebhook, PlatformKeyWebhookCreated, PlatformKeyWebhookCreate
+  PlatformKeyStats
 } from '~/types/platform-key'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
@@ -59,40 +59,5 @@ export function usePlatformKeyStatsQuery(keyId: MaybeRefOrGetter<string>) {
     queryKey: computed(() => queryKeys.platformKeys.stats(toValue(keyId))),
     queryFn: () => api<ApiResponse<PlatformKeyStats>>(`/platform-keys/${toValue(keyId)}/stats`),
     enabled: computed(() => !!toValue(keyId))
-  })
-}
-
-// ── Webhooks ──────────────────────────────────────────────
-
-export function usePlatformKeyWebhooksQuery(keyId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-  return useQuery({
-    queryKey: computed(() => queryKeys.platformKeys.webhooks(toValue(keyId))),
-    queryFn: () => api<ApiResponse<PlatformKeyWebhook[]>>(`/platform-keys/${toValue(keyId)}/webhooks`),
-    enabled: computed(() => !!toValue(keyId))
-  })
-}
-
-export function useCreatePlatformKeyWebhookMutation(keyId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (data: PlatformKeyWebhookCreate) =>
-      api<ApiResponse<PlatformKeyWebhookCreated>>(`/platform-keys/${toValue(keyId)}/webhooks`, { method: 'POST', body: data }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.platformKeys.webhooks(toValue(keyId)) })
-    }
-  })
-}
-
-export function useDeletePlatformKeyWebhookMutation(keyId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (webhookId: string) =>
-      api<unknown>(`/platform-keys/${toValue(keyId)}/webhooks/${webhookId}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.platformKeys.webhooks(toValue(keyId)) })
-    }
   })
 }

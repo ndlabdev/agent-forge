@@ -10,8 +10,6 @@ from app.schemas.platform_key import (
     PlatformKeyCreated,
     PlatformKeyOut,
     PlatformKeyStatsOut,
-    PlatformKeyWebhookCreated,
-    PlatformKeyWebhookOut,
 )
 from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
@@ -519,17 +517,6 @@ class PlatformKeyListResponse(SuccessResponse):
 
 class PlatformKeyStatsResponse(SuccessResponse):
     data: PlatformKeyStatsOut
-
-
-class PlatformKeyWebhookListResponse(SuccessResponse):
-    data: list[PlatformKeyWebhookOut]
-
-
-class PlatformKeyWebhookCreatedResponse(SuccessResponse):
-    data: PlatformKeyWebhookCreated
-
-
-# ── Health ─────────────────────────────────────────────────────
 
 
 class ServiceCheck(BaseModel):

@@ -505,9 +505,6 @@ Public surface (no JWT — widget-key gated, IP rate-limited, origin checked):
 | GET    | `/{key_id}/stats` | user | Request / error counters |
 | POST   | `/{key_id}/rotate` | user | Rotate (revokes old, issues new with same name+scopes) |
 | DELETE | `/{key_id}` | user | Revoke a key |
-| GET    | `/{key_id}/webhooks` | user | List webhooks attached to the key |
-| POST   | `/{key_id}/webhooks` | user (paid) | Attach a webhook (SSRF-checked URL; secret returned once) |
-| DELETE | `/{key_id}/webhooks/{webhook_id}` | user | Delete a webhook |
 
 ### ai_models (`/api/v1/ai-models`)
 

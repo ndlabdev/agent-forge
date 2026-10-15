@@ -20,7 +20,7 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | Audit | `audit_logs`, `admin_audit_logs` |
 | Approval | `approval_requests` |
 | Reviews | `reviews` |
-| Platform integration | `platform_api_keys`, `platform_key_webhooks`, `webhook_deliveries` |
+| Platform integration | `platform_api_keys`, `agent_webhooks`, `webhook_deliveries` |
 
 ## 3. Core ER diagram
 
@@ -141,7 +141,7 @@ erDiagram
 Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a row of `<owner>` triggers ...".
 
 - **User deletion** (`users.id`):
-  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `platform_key_webhooks`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
+  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
   - **SET NULL**: `org_invitations.invited_by`.
 - **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `org_activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
 - **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
@@ -149,7 +149,6 @@ Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a
 - **Knowledge base deletion**: CASCADE on `kb_documents`, `kb_chunks`, `agent_knowledge_bases`. KBs are soft-deleted in the app, so the API also deletes the KB's `kb_chunks` explicitly.
 - **KB document deletion**: CASCADE on `kb_chunks` (vectors go with the document).
 - **MCP server deletion**: CASCADE on `mcp_server_tools`.
-- **Platform API key deletion**: CASCADE on `platform_key_webhooks`.
 - **Agent webhook deletion**: CASCADE on `webhook_deliveries`.
 - **Alert rule deletion**: CASCADE on `alert_events`.
 - **Batch run deletion**: CASCADE on `batch_run_items`.
@@ -168,7 +167,7 @@ AgentForge does **not** use a `deleted_at` timestamp anywhere. Soft delete is co
 - `mcp_servers.is_active`, `mcp_server_tools.is_enabled` — `backend/app/models/mcp_server.py`
 - `agent_schedules.is_active`, `agent_webhooks.is_active`, `agent_widgets.is_active`
 - `alert_rules.is_active`, `usage_alerts` (per-channel toggles)
-- `user_api_keys.is_active`, `platform_api_keys.is_active`, `platform_key_webhooks.is_active`, `secrets.is_active`
+- `user_api_keys.is_active`, `platform_api_keys.is_active`, `agent_webhooks.is_active`, `secrets.is_active`
 
 Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `org_activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents` / `kb_chunks`, all `ab_test_*` / `batch_run_*` / `workflow_runs` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
 
@@ -188,7 +187,7 @@ All JSON columns use Postgres `JSONB`. Notable shapes:
 - **`tools.input_schema`** / **`custom_tools.input_schema`** / **`mcp_server_tools.input_schema`** — JSON Schema for tool arguments.
 - **`custom_tools.headers_template` / `body_template` / `query_params_template`** — Jinja-style templated HTTP request parts.
 - **`mcp_servers.headers`** — static HTTP headers added to MCP calls.
-- **`platform_api_keys.scopes`**, **`platform_key_webhooks.events`** — string arrays.
+- **`platform_api_keys.scopes`**, **`agent_webhooks.events`** / **`sources`** — string arrays.
 - **`users.backup_codes`** — array of hashed TOTP recovery codes.
 - **`agent_memories.metadata`**, **`org_activities.metadata`**, **`model_lifecycle_events.details`** — open-ended event/context dicts.
 

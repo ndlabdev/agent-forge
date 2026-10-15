@@ -11,28 +11,19 @@ from app.core.database import get_db
 from app.core.rate_limit import (
     api_key_create_rate_limit,
     platform_key_stats_rate_limit,
-    webhook_create_rate_limit,
-    webhook_delete_rate_limit,
 )
 from app.models.platform_api_key import PlatformApiKey
-from app.models.platform_key_webhook import PlatformKeyWebhook
 from app.models.user import User
 from app.schemas.platform_key import (
     PlatformKeyCreate,
     PlatformKeyOut,
     PlatformKeyStatsOut,
-    PlatformKeyWebhookCreate,
-    PlatformKeyWebhookCreated,
-    PlatformKeyWebhookOut,
 )
 from app.schemas.responses import (
     PlatformKeyCreatedResponse,
     PlatformKeyListResponse,
     PlatformKeyStatsResponse,
-    PlatformKeyWebhookCreatedResponse,
-    PlatformKeyWebhookListResponse,
 )
-from app.tools._ssrf import check_ssrf
 from app.utils.security import hash_token
 
 logger = logging.getLogger(__name__)
@@ -236,130 +227,4 @@ async def delete_platform_key(
 
     logger.info("Platform API key deleted: user=%s key_id=%s", current_user.id, key_id)
     await db.delete(key)
-    await db.commit()
-
-
-# ── Webhooks ─────────────────────────────────────────────────
-
-MAX_WEBHOOKS_PER_KEY = 3
-
-
-async def _get_owned_active_key(key_id: str, user_id: str, db: AsyncSession) -> PlatformApiKey:
-    result = await db.execute(
-        select(PlatformApiKey).where(
-            PlatformApiKey.id == key_id,
-            PlatformApiKey.user_id == user_id,
-            PlatformApiKey.is_active == True,  # noqa: E712
-        )
-    )
-    key = result.scalar_one_or_none()
-    if not key:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "KEY_NOT_FOUND", "message": "API key not found"},
-        )
-    return key
-
-
-@router.get("/{key_id}/webhooks", summary="List webhooks for a platform API key", response_model=PlatformKeyWebhookListResponse)
-async def list_key_webhooks(
-    key_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    await _get_owned_active_key(key_id, current_user.id, db)
-
-    result = await db.execute(
-        select(PlatformKeyWebhook)
-        .where(PlatformKeyWebhook.api_key_id == key_id, PlatformKeyWebhook.is_active == True)  # noqa: E712
-        .order_by(PlatformKeyWebhook.created_at.desc())
-        .limit(50)
-    )
-    webhooks = result.scalars().all()
-    return {
-        "status": "success",
-        "data": [PlatformKeyWebhookOut.model_validate(w).model_dump() for w in webhooks],
-    }
-
-
-@router.post("/{key_id}/webhooks", status_code=status.HTTP_201_CREATED, summary="Create a webhook for a platform API key", response_model=PlatformKeyWebhookCreatedResponse)
-async def create_key_webhook(
-    key_id: str,
-    body: PlatformKeyWebhookCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(webhook_create_rate_limit),
-) -> dict:
-    if current_user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This feature requires a Pro or Business plan.",
-        )
-
-    await _get_owned_active_key(key_id, current_user.id, db)
-
-    # Enforce per-key limit
-    count_result = await db.execute(
-        select(func.count()).select_from(PlatformKeyWebhook).where(
-            PlatformKeyWebhook.api_key_id == key_id,
-            PlatformKeyWebhook.is_active == True,  # noqa: E712
-        )
-    )
-    if (count_result.scalar() or 0) >= MAX_WEBHOOKS_PER_KEY:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "WEBHOOK_LIMIT_REACHED", "message": f"Maximum {MAX_WEBHOOKS_PER_KEY} webhooks per key"},
-        )
-
-    # SSRF check
-    await check_ssrf(body.url)
-
-    from app.utils.crypto import encrypt_api_key
-
-    webhook_secret = secrets.token_hex(32)
-    webhook = PlatformKeyWebhook(
-        user_id=current_user.id,
-        api_key_id=key_id,
-        url=body.url,
-        events=body.events,
-        secret_encrypted=encrypt_api_key(webhook_secret),
-    )
-    db.add(webhook)
-    await db.commit()
-    await db.refresh(webhook)
-
-    logger.info("Platform key webhook created: user=%s key=%s url=%s", current_user.id, key_id, body.url)
-
-    out = PlatformKeyWebhookOut.model_validate(webhook).model_dump()
-    out["secret"] = webhook_secret  # Show secret once on creation
-    return {"status": "success", "data": PlatformKeyWebhookCreated(**out).model_dump()}
-
-
-@router.delete(
-    "/{key_id}/webhooks/{webhook_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-    summary="Delete a webhook",
-)
-async def delete_key_webhook(
-    key_id: str,
-    webhook_id: str,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(webhook_delete_rate_limit),
-) -> None:
-    result = await db.execute(
-        select(PlatformKeyWebhook).where(
-            PlatformKeyWebhook.id == webhook_id,
-            PlatformKeyWebhook.api_key_id == key_id,
-            PlatformKeyWebhook.user_id == current_user.id,
-        )
-    )
-    webhook = result.scalar_one_or_none()
-    if not webhook:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"},
-        )
-
-    await db.delete(webhook)
     await db.commit()

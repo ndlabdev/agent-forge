@@ -557,11 +557,6 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
   'evals:run': 'Run and Edit Eval Suites'
 }
 
-export const VALID_WEBHOOK_EVENTS = [
-  'run.completed',
-  'run.failed'
-] as const
-
 // ── HTTP Method Colors ─────────────────────────────────────
 
 export const HTTP_METHOD_COLORS: Record<string, string> = {

@@ -14,10 +14,6 @@ export type PlatformKeyScope
     | 'evals:read'
     | 'evals:run'
 
-export type PlatformKeyWebhookEvent
-  = 'run.completed'
-    | 'run.failed'
-
 export interface PlatformKey {
   id: string
   name: string
@@ -51,22 +47,4 @@ export interface PlatformKeyStats {
   error_count: number
   last_used_at: string | null
   created_at: string
-}
-
-export interface PlatformKeyWebhook {
-  id: string
-  api_key_id: string
-  url: string
-  events: PlatformKeyWebhookEvent[]
-  is_active: boolean
-  created_at: string
-}
-
-export interface PlatformKeyWebhookCreated extends PlatformKeyWebhook {
-  secret: string
-}
-
-export interface PlatformKeyWebhookCreate {
-  url: string
-  events: PlatformKeyWebhookEvent[]
 }
