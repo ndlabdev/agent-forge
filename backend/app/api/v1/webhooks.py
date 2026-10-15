@@ -1,14 +1,16 @@
+import asyncio
+import hashlib
+import json
 import logging
-import secrets
 from datetime import datetime, timezone
+from typing import Any
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
-from app.config import get_settings
 from app.core import webhooks
 from app.core.agent_access import can_use_agent
 from app.core.database import get_db
@@ -20,13 +22,12 @@ from app.models.user import User
 from app.models.webhook_delivery import WebhookDelivery
 from app.schemas.responses import RunResponse, WebhookResponse
 from app.schemas.run import RunOut
-from app.schemas.webhook import WebhookTestRequest, WebhookTriggerRequest, WebhookUpdate
+from app.schemas.webhook import WebhookTestRequest, WebhookUpdate
 from app.schemas.webhook_delivery import WebhookDeliveryOut
 from app.tools import _ssrf
 from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
 
 logger = logging.getLogger(__name__)
-settings = get_settings()
 
 # ── Management router (authenticated, under /agents) ──────────
 
@@ -34,12 +35,14 @@ management_router = APIRouter()
 
 
 
-def _webhook_out(webhook: AgentWebhook) -> dict:
+def _webhook_out(webhook: AgentWebhook, token: str | None = None) -> dict:
+    """*token*: only right after it was made — it is shown once, never stored."""
     return {
         "id": webhook.id,
         "agent_id": webhook.agent_id,
-        "trigger_token": webhook.trigger_token,
-        "trigger_url": f"/api/v1/webhooks/{webhook.trigger_token}/trigger",
+        "trigger_url": f"/api/v1/webhooks/{token}/trigger" if token else None,
+        "token_hint": webhook.token_hint,
+        "task_template": webhook.task_template,
         "callback_url": webhook.callback_url,
         "callback_secret_hint": webhook.callback_secret_hint,
         "events": webhook.events,
@@ -101,13 +104,15 @@ async def enable_webhook(
     _require_paid(current_user)
     await get_owned_agent(agent_id, current_user.id, db)
     webhook = await _own_webhook(db, agent_id, current_user.id)
+    token = None
     if webhook is None:
-        webhook = AgentWebhook(agent_id=agent_id, user_id=current_user.id, trigger_token=secrets.token_urlsafe(32))
+        token, token_hash, hint = webhooks.new_token()
+        webhook = AgentWebhook(agent_id=agent_id, user_id=current_user.id, trigger_token_hash=token_hash, token_hint=hint)
         db.add(webhook)
     webhook.is_active = True
     await db.commit()
     await db.refresh(webhook)
-    return {"status": "success", "data": _webhook_out(webhook)}
+    return {"status": "success", "data": _webhook_out(webhook, token)}
 
 
 async def _own_webhook(db: AsyncSession, agent_id: str, user_id: str) -> AgentWebhook | None:
@@ -166,6 +171,9 @@ async def update_webhook(
     if updates.get("sources") is not None:
         webhook.sources = updates["sources"]
 
+    if "task_template" in updates:
+        webhook.task_template = (updates["task_template"] or "").strip() or None
+
     # Saving the webhook turns a paused callback back on, with a fresh count.
     webhook.callback_paused_reason = None
     webhook.consecutive_failures = 0
@@ -204,11 +212,12 @@ async def regenerate_token(
             detail={"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"},
         )
 
-    webhook.trigger_token = secrets.token_urlsafe(32)
+    # The old URL stops working now; the new one is shown this once.
+    token, webhook.trigger_token_hash, webhook.token_hint = webhooks.new_token()
     await db.commit()
     await db.refresh(webhook)
 
-    return {"status": "success", "data": _webhook_out(webhook)}
+    return {"status": "success", "data": _webhook_out(webhook, token)}
 
 
 @management_router.post(
@@ -388,6 +397,10 @@ async def resend_delivery(
 trigger_router = APIRouter()
 
 
+IDEMPOTENCY_SECONDS = 24 * 3600
+WAIT_POLL_SECONDS = 1.0
+
+
 @trigger_router.post(
     "/{token}/trigger",
     status_code=status.HTTP_201_CREATED,
@@ -396,20 +409,27 @@ trigger_router = APIRouter()
 )
 async def trigger_run(
     token: str,
-    body: WebhookTriggerRequest,
+    request: Request,
+    wait: int = Query(default=0, ge=0, le=30, description="Wait up to this many seconds for the result"),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=200),
     db: AsyncSession = Depends(get_db),
-) -> dict:
+) -> Any:
     """Start a run of the webhook's agent, as the person whose webhook it is —
     with every check a run of theirs has (plan, credits of the right pool,
-    runs at once), and only while they may still use the agent."""
-    await check_rate_limit(f"rl:webhook:{token}", limit=10, window_seconds=60)
+    runs at once), and only while they may still use the agent.
+
+    The body is any JSON: its "task", or the webhook's task template filled
+    with it. The same Idempotency-Key within 24 hours returns the same run.
+    With ?wait=N the answer comes back if the run ends within N seconds."""
+    token_hash = webhooks.token_hash(token)
+    await check_rate_limit(f"rl:webhook:{token_hash[:24]}", limit=10, window_seconds=60)
     not_found = HTTPException(status.HTTP_404_NOT_FOUND, {"code": "WEBHOOK_NOT_FOUND", "message": "Invalid webhook token"})
 
     row = (await db.execute(
         select(AgentWebhook, Agent, User)
         .join(Agent, Agent.id == AgentWebhook.agent_id)
         .join(User, User.id == AgentWebhook.user_id)
-        .where(AgentWebhook.trigger_token == token, AgentWebhook.is_active.is_(True))
+        .where(AgentWebhook.trigger_token_hash == token_hash, AgentWebhook.is_active.is_(True))
     )).one_or_none()
     # One answer for every refusal of who / what: a token reveals nothing.
     if row is None:
@@ -426,13 +446,103 @@ async def trigger_run(
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "PLAN_REQUIRED",
                             "message": "Webhooks require a Pro or Business plan."})
 
-    from app.api.v1.runs import _preflight_and_create_run
-    run = await _preflight_and_create_run(agent.id, body.task, user, db, agent=agent, origin="webhook")
+    task = webhooks.task_for_trigger(await _json_body(request), webhook.task_template)
+    if task is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
+            "code": "NO_TASK",
+            "message": 'Send {"task": "…"}, or give the webhook a task template to fill with what you send'})
+
+    idem = await _claim_idempotency(webhook.id, idempotency_key)
+    if idem and idem.get("run_id"):
+        return await _respond(db, idem["run_id"], agent.name, wait, replayed=True)
+    try:
+        from app.api.v1.runs import _preflight_and_create_run
+        run = await _preflight_and_create_run(agent.id, task, user, db, agent=agent, origin="webhook")
+    except BaseException:
+        await _release_idempotency(idem)
+        raise
+    await _settle_idempotency(idem, run.id)
 
     await db.execute(update(AgentWebhook).where(AgentWebhook.id == webhook.id).values(
         last_triggered_at=datetime.now(timezone.utc), total_triggers=AgentWebhook.total_triggers + 1))
     await db.commit()
+    return await _respond(db, run.id, agent.name, wait)
 
+
+async def _json_body(request: Request) -> Any:
+    """The trigger's body as JSON (at most BODY_LIMIT bytes)."""
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > webhooks.BODY_LIMIT:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, {"code": "BODY_TOO_LARGE",
+                            "message": f"The body may be at most {webhooks.BODY_LIMIT // 1024} KB"})
+    raw = b""
+    async for chunk in request.stream():
+        raw += chunk
+        if len(raw) > webhooks.BODY_LIMIT:
+            raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, {"code": "BODY_TOO_LARGE",
+                                "message": f"The body may be at most {webhooks.BODY_LIMIT // 1024} KB"})
+    try:
+        return json.loads(raw or b"{}")
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_JSON",
+                            "message": "The body must be JSON"}) from None
+
+
+# Idempotency: Redis key → "pending" while the run is being made, then its id.
+
+async def _claim_idempotency(webhook_id: str, key: str | None) -> dict | None:
+    """None: no key given. {"key", "run_id"?}: replay the run, or this request owns the key."""
+    if not key:
+        return None
+    from app.core.redis_client import get_redis
+    redis = await get_redis()
+    rkey = f"webhook_idem:{webhook_id}:{hashlib.sha256(key.encode()).hexdigest()}"
+    if await redis.set(rkey, "pending", nx=True, ex=IDEMPOTENCY_SECONDS):
+        return {"key": rkey}
+    seen = await redis.get(rkey)
+    if seen and seen != "pending":
+        return {"key": rkey, "run_id": seen}
+    raise HTTPException(status.HTTP_409_CONFLICT, {"code": "IN_PROGRESS",
+                        "message": "A request with this Idempotency-Key is still being handled"})
+
+
+async def _settle_idempotency(idem: dict | None, run_id: str) -> None:
+    if idem:
+        from app.core.redis_client import get_redis
+        await (await get_redis()).set(idem["key"], run_id, xx=True, keepttl=True)
+
+
+async def _release_idempotency(idem: dict | None) -> None:
+    """The run wasn't made (refused, or failed): the key may be used again."""
+    if idem:
+        from app.core.redis_client import get_redis
+        try:
+            await (await get_redis()).delete(idem["key"])
+        except Exception:
+            logger.warning("webhook_idempotency_release_failed", exc_info=True)
+
+
+async def _respond(db: AsyncSession, run_id: str, agent_name: str, wait: int, *, replayed: bool = False) -> Any:
+    """The run — after waiting up to *wait* seconds for it to end. 201 for a new
+    run, 200 for a replay or a finished wait, 202 when still running."""
+    from fastapi.responses import JSONResponse
+    from fastapi.encoders import jsonable_encoder
+    from app.models.run import Run, RunStatus
+    deadline = asyncio.get_running_loop().time() + wait
+    while True:
+        # Read afresh each time (the session would otherwise hand back its stale copy).
+        run = (await db.execute(select(Run).where(Run.id == run_id)
+                                .execution_options(populate_existing=True))).scalar_one()
+        await db.commit()  # the connection goes back to the pool between looks
+        if run.status in RunStatus.TERMINAL or asyncio.get_running_loop().time() >= deadline:
+            break
+        await asyncio.sleep(WAIT_POLL_SECONDS)
     data = RunOut.model_validate(run).model_dump()
-    data["agent_name"] = agent.name
-    return {"status": "success", "data": data}
+    data["agent_name"] = agent_name
+    data["replayed"] = replayed
+    code = status.HTTP_201_CREATED
+    if wait:
+        code = status.HTTP_200_OK if run.status in RunStatus.TERMINAL else status.HTTP_202_ACCEPTED
+    elif replayed:
+        code = status.HTTP_200_OK
+    return JSONResponse(status_code=code, content=jsonable_encoder({"status": "success", "data": data}))

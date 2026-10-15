@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { WebhookOut } from '~/types/webhook'
-import { useRegenerateTokenMutation } from '~/queries/useWebhooks'
+import { useRegenerateTokenMutation, useUpdateWebhookMutation } from '~/queries/useWebhooks'
 
 const props = defineProps<{
   webhook: WebhookOut
@@ -9,32 +9,57 @@ const props = defineProps<{
 
 const toast = useToast()
 const config = useRuntimeConfig()
-
 const regenerateMutation = useRegenerateTokenMutation(() => props.agentId)
+const updateMutation = useUpdateWebhookMutation(() => props.agentId)
 
-const fullTriggerUrl = computed(() => {
-  const base = (config.public.apiBase as string).replace('/api/v1', '')
-  return `${base}${props.webhook.trigger_url}`
-})
+// The URL holds a secret that is kept only hashed: it is shown once, right
+// after it is made (enable, regenerate), for as long as this page is open.
+const shownUrl = useState<string | null>(`webhook-url-${props.agentId}`, () => null)
+const base = computed(() => (config.public.apiBase as string).replace('/api/v1', ''))
+const fullUrl = computed(() => shownUrl.value ? `${base.value}${shownUrl.value}` : null)
+const masked = computed(() => `${base.value}/api/v1/webhooks/••••••••${props.webhook.token_hint ?? ''}/trigger`)
 
 async function onCopy() {
-  await navigator.clipboard.writeText(fullTriggerUrl.value)
+  if (!fullUrl.value) return
+  await navigator.clipboard.writeText(fullUrl.value)
   toast.add({ title: 'URL copied to clipboard', color: 'success' })
 }
 
+const confirmRegenerate = ref(false)
 async function onRegenerate() {
+  confirmRegenerate.value = false
   try {
-    await regenerateMutation.mutateAsync()
-    toast.add({ title: 'Token regenerated', color: 'success' })
+    const res = await regenerateMutation.mutateAsync()
+    shownUrl.value = res.data?.trigger_url ?? null
+    toast.add({ title: 'New trigger URL', description: 'Copy it now — it won\'t be shown again. The old URL no longer works.', color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to regenerate token.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Error', description: getErrorMessage(err, 'Failed to regenerate the URL.'), color: 'error' })
   }
 }
+
+// The task: what the sender's JSON becomes. Empty: the body's own "task".
+const template = ref(props.webhook.task_template ?? '')
+watch(() => props.webhook.task_template, (v) => {
+  template.value = v ?? ''
+})
+const templateChanged = computed(() => (template.value.trim() || null) !== (props.webhook.task_template ?? null))
+async function onSaveTemplate() {
+  try {
+    await updateMutation.mutateAsync({ task_template: template.value })
+    toast.add({ title: 'Task template saved', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+const example = computed(() => `curl -X POST ${fullUrl.value ?? masked.value} \\
+  -H "Content-Type: application/json" \\
+  -H "Idempotency-Key: event-123" \\
+  -d '${props.webhook.task_template ? '{"any": "json you send"}' : '{"task": "..."}'}'`)
 </script>
 
 <template>
-  <div class="rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 p-5 space-y-4">
+  <div class="rounded-xl border border-default bg-default p-5 space-y-4">
     <div class="flex items-center gap-2">
       <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10">
         <UIcon
@@ -47,27 +72,45 @@ async function onRegenerate() {
           Trigger URL
         </h3>
         <p class="text-xs text-muted">
-          POST to this URL to trigger a run
+          POST JSON to this URL to start a run — from Zapier, Make, n8n, a form, CI…
         </p>
       </div>
     </div>
 
-    <div class="flex gap-2">
-      <UInput
-        :model-value="fullTriggerUrl"
-        readonly
-        class="flex-1 text-xs"
-        size="sm"
-      />
-      <UTooltip text="Copy URL">
-        <UButton
-          icon="i-lucide-copy"
+    <div
+      v-if="fullUrl"
+      class="space-y-2"
+      data-testid="trigger-url-once"
+    >
+      <div class="flex gap-2">
+        <UInput
+          :model-value="fullUrl"
+          readonly
+          class="flex-1 text-xs"
           size="sm"
-          color="neutral"
-          variant="outline"
-          @click="onCopy"
         />
-      </UTooltip>
+        <UTooltip text="Copy URL">
+          <UButton
+            icon="i-lucide-copy"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            @click="onCopy"
+          />
+        </UTooltip>
+      </div>
+      <p class="text-xs text-amber-700 dark:text-amber-300">
+        Copy it now — it holds a secret that isn't stored, so it won't be shown again.
+      </p>
+    </div>
+    <div
+      v-else
+      class="flex items-center gap-2"
+    >
+      <code
+        class="flex-1 truncate rounded-md bg-elevated/50 px-2 py-1.5 text-xs text-muted"
+        data-testid="trigger-url-masked"
+      >{{ masked }}</code>
     </div>
 
     <div class="flex items-center justify-between">
@@ -85,19 +128,58 @@ async function onRegenerate() {
         color="neutral"
         variant="ghost"
         :loading="regenerateMutation.isPending.value"
-        @click="onRegenerate"
+        data-testid="trigger-regenerate"
+        @click="confirmRegenerate = true"
       >
-        Regenerate
+        {{ fullUrl ? 'Regenerate' : 'Get a new URL' }}
       </UButton>
     </div>
 
-    <div class="rounded-lg bg-gray-50 dark:bg-gray-800/50 p-3">
-      <p class="text-xs text-muted mb-1 font-medium">
+    <UFormField
+      label="Task"
+      help="What the JSON you send becomes. Use {{payload}} for all of it, {{payload.a.b}} or {{payload.items.0.name}} for one value. Empty: send {&quot;task&quot;: &quot;…&quot;}."
+    >
+      <UTextarea
+        v-model="template"
+        :rows="3"
+        placeholder="e.g. Review the pull request '{{payload.pull_request.title}}' and list the risks."
+        class="w-full font-mono text-xs"
+        data-testid="trigger-template"
+      />
+    </UFormField>
+    <div
+      v-if="templateChanged"
+      class="flex justify-end"
+    >
+      <UButton
+        size="xs"
+        :loading="updateMutation.isPending.value"
+        data-testid="trigger-template-save"
+        @click="onSaveTemplate"
+      >
+        Save task
+      </UButton>
+    </div>
+
+    <div class="rounded-lg bg-elevated/50 p-3 space-y-1">
+      <p class="text-xs text-muted font-medium">
         Example request
       </p>
-      <code class="text-xs text-muted break-all">
-        curl -X POST {{ fullTriggerUrl }} -H "Content-Type: application/json" -d '{"task": "..."}'
-      </code>
+      <pre class="text-xs text-muted whitespace-pre-wrap break-all">{{ example }}</pre>
+      <p class="text-xs text-muted">
+        The same <code>Idempotency-Key</code> within 24 hours returns the same run instead of a second one.
+        Add <code>?wait=30</code> to get the answer back if the run ends within 30 seconds.
+      </p>
     </div>
+
+    <CommonConfirmModal
+      :open="confirmRegenerate"
+      title="Get a new trigger URL?"
+      description="The current URL stops working at once — anything that calls it must be given the new one."
+      confirm-label="Get a new URL"
+      confirm-color="primary"
+      @close="confirmRegenerate = false"
+      @confirm="onRegenerate"
+    />
   </div>
 </template>

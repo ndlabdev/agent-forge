@@ -15,9 +15,12 @@ const webhook = computed(() => data.value?.data ?? null)
 // Nothing exists until it is enabled: no trigger URL anyone could call.
 const toast = useToast()
 const enable = useEnableWebhookMutation(() => props.agentId)
+// The trigger URL is shown once, right after it is made (components/agent/webhook/TriggerUrl.vue).
+const shownUrl = useState<string | null>(`webhook-url-${props.agentId}`, () => null)
 async function onEnable() {
   try {
-    await enable.mutateAsync()
+    const res = await enable.mutateAsync()
+    if (res.data?.trigger_url) shownUrl.value = res.data.trigger_url
   } catch (err: unknown) {
     toast.add({ title: 'Could not enable the webhook', description: getErrorMessage(err), color: 'error' })
   }

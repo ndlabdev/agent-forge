@@ -14,6 +14,8 @@ class WebhookUpdate(BaseModel):
     is_active: bool | None = None
     # Which runs send a callback, by where they came from (core/webhooks.SOURCES).
     sources: list[str] | None = Field(default=None, max_length=10)
+    # Turns the JSON a trigger is sent into the task: {{payload}}, {{payload.a.b}}. "" clears it.
+    task_template: str | None = Field(default=None, max_length=10000)
 
     @field_validator("sources")
     @classmethod
@@ -49,8 +51,10 @@ class WebhookUpdate(BaseModel):
 class WebhookOut(BaseModel):
     id: str
     agent_id: str
-    trigger_token: str
-    trigger_url: str
+    # Only right after the URL was made (enable the first time, regenerate): shown once.
+    trigger_url: str | None = None
+    token_hint: str | None = None
+    task_template: str | None = None
     callback_url: str | None
     callback_secret_hint: str | None
     events: list[str]
@@ -76,7 +80,3 @@ class WebhookTestRequest(BaseModel):
         if v is not None and str(v).startswith("http://"):
             raise ValueError("Callback URL must use HTTPS")
         return v
-
-
-class WebhookTriggerRequest(BaseModel):
-    task: str = Field(min_length=1, max_length=10000)

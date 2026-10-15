@@ -27,6 +27,8 @@ import hashlib
 import hmac
 import json
 import logging
+import re
+import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -77,6 +79,61 @@ class Sent:
     @property
     def retryable(self) -> bool:
         return self.status_code is None or self.status_code >= 500 or self.status_code in (408, 429)
+
+
+# ── The trigger URL ──────────────────────────────────────────
+
+# A trigger's body (JSON) and what a template makes of it.
+BODY_LIMIT = 64 * 1024
+TASK_LIMIT = 10_000
+PAYLOAD_CHARS = 8_000
+_PAYLOAD_FIELD = re.compile(r"\{\{\s*payload((?:\.[A-Za-z0-9_\-]+)*)\s*\}\}")
+
+
+def token_hash(token: str) -> str:
+    """How a trigger token is kept and looked up (the token itself isn't stored)."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_token() -> tuple[str, str, str]:
+    """(token — shown once, its hash, its last 4 characters)."""
+    token = secrets.token_urlsafe(32)
+    return token, token_hash(token), token[-4:]
+
+
+def _as_text(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+
+
+def render_task(template: str, payload: Any) -> str:
+    """The webhook's task template with the trigger's JSON filled in:
+    {{payload}} is all of it (cut at PAYLOAD_CHARS); {{payload.a.0.b}} one
+    value (an object key or a list index; missing → empty). Plain replacement —
+    nothing in the payload is evaluated or re-expanded."""
+    def value(match: re.Match[str]) -> str:
+        path = [p for p in match.group(1).split(".") if p]
+        if not path:
+            return _as_text(payload)[:PAYLOAD_CHARS]
+        node: Any = payload
+        for key in path:
+            if isinstance(node, dict) and key in node:
+                node = node[key]
+            elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+                node = node[int(key)]
+            else:
+                return ""
+        return "" if node is None else _as_text(node)[:PAYLOAD_CHARS]
+    return _PAYLOAD_FIELD.sub(value, template)[:TASK_LIMIT]
+
+
+def task_for_trigger(payload: Any, template: str | None) -> str | None:
+    """A trigger's task: the template filled in when the webhook has one,
+    else the body's own "task". None: neither."""
+    if template:
+        return render_task(template, payload).strip() or None
+    if isinstance(payload, dict) and isinstance(payload.get("task"), str) and payload["task"].strip():
+        return payload["task"][:TASK_LIMIT]
+    return None
 
 
 # ── The request ──────────────────────────────────────────────

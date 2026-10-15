@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, TIMESTAMP, text
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -13,8 +13,7 @@ class AgentWebhook(Base):
     __tablename__ = "agent_webhooks"
     __table_args__ = (
         Index("idx_webhooks_agent_user", "agent_id", "user_id"),
-        Index("idx_webhooks_trigger_token", "trigger_token", unique=True),
-        Index("idx_webhooks_trigger_active", "trigger_token", postgresql_where=text("is_active = true")),
+        Index("idx_webhooks_trigger_hash", "trigger_token_hash", unique=True),
         Index("idx_webhooks_user_id", "user_id"),
     )
 
@@ -27,7 +26,12 @@ class AgentWebhook(Base):
     user_id: Mapped[str] = mapped_column(
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    trigger_token: Mapped[str] = mapped_column(String, unique=True, nullable=False)
+    # The trigger URL's secret is kept only as its SHA-256 (core/webhooks.token_hash),
+    # shown once when made; token_hint is its last 4 characters.
+    trigger_token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    token_hint: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    # Turns the JSON a trigger is sent into the run's task: {{payload}}, {{payload.a.b}}.
+    task_template: Mapped[str | None] = mapped_column(Text, nullable=True)
     callback_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     callback_secret: Mapped[str | None] = mapped_column(String, nullable=True)
     callback_secret_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)

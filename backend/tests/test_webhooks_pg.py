@@ -59,6 +59,31 @@ def endpoint(monkeypatch):
     ep.close()
 
 
+def _token(webhook: dict) -> str:
+    """The token in a just-made trigger URL (shown once)."""
+    return webhook["trigger_url"].split("/webhooks/")[1].split("/")[0]
+
+
+class FakeRedis:
+    """SET NX/XX/EX/KEEPTTL, GET, DELETE — what idempotency uses."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+
+    async def set(self, key: str, value: str, nx: bool = False, xx: bool = False, ex: int | None = None,
+                  keepttl: bool = False) -> bool:
+        if (nx and key in self.data) or (xx and key not in self.data):
+            return False
+        self.data[key] = value
+        return True
+
+    async def get(self, key: str) -> str | None:
+        return self.data.get(key)
+
+    async def delete(self, key: str) -> int:
+        return int(self.data.pop(key, None) is not None)
+
+
 class World:
     def __init__(self, factory: async_sessionmaker, users: list[Any], client: AsyncClient, current: dict) -> None:
         self.factory, self.users, self.client, self.current = factory, users, client, current
@@ -102,15 +127,18 @@ class World:
             await db.commit()
 
     async def enable(self, agent_id: str, **settings: Any) -> dict:
+        """Enable (the first time: the trigger URL, shown once) and save *settings*."""
         r = await self.client.post(f"/api/v1/agents/{agent_id}/webhooks/enable")
         assert r.status_code == 200, r.text
+        made = r.json()["data"]
         if settings:
             r = await self.client.put(f"/api/v1/agents/{agent_id}/webhooks", json=settings)
             assert r.status_code == 200, r.text
-        return r.json()["data"]
+        return {**r.json()["data"], "trigger_url": made["trigger_url"]}
 
-    async def trigger(self, token: str, task: str = "hello") -> Any:
-        return await self.client.post(f"/api/v1/webhooks/{token}/trigger", json={"task": task})
+    async def trigger(self, token: str, task: str = "hello", *, body: Any = None, **kw: Any) -> Any:
+        return await self.client.post(f"/api/v1/webhooks/{token}/trigger",
+                                      json=body if body is not None else {"task": task}, **kw)
 
     async def finished_run(self, agent_id: str, user: int, status: str = "success", **fields: Any) -> tuple[Any, Any]:
         from app.models.agent import Agent
@@ -190,7 +218,12 @@ async def w(migrated, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
             monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueued.append)
-            from app.core import webhooks
+            from app.core import redis_client, webhooks
+            world.redis = FakeRedis()
+
+            async def get_redis() -> FakeRedis:
+                return world.redis
+            monkeypatch.setattr(redis_client, "get_redis", get_redis)
 
             async def enqueue(delivery_id: str, countdown: int = 0) -> None:
                 world.deliveries_queued.append((delivery_id, countdown))
@@ -284,14 +317,14 @@ async def test_looking_at_the_tab_creates_nothing_and_enabling_does(w):
     assert (await w.client.get(base)).json()["data"] is None
     assert (await w.client.put(base, json={"events": ["success"]})).status_code == 404
     on = (await w.client.post(f"{base}/enable")).json()["data"]
-    assert on["is_active"] and on["trigger_token"]
+    assert on["is_active"] and on["trigger_url"]
     assert (await w.client.get(base)).json()["data"]["id"] == on["id"]
 
 
 async def test_a_trigger_starts_a_run_as_the_webhooks_owner_marked_as_from_a_webhook(w):
     from app.models.run import Run
     agent = await w.agent()
-    token = (await w.enable(agent))["trigger_token"]
+    token = _token(await w.enable(agent))
     r = await w.trigger(token, "summarize this")
     assert r.status_code == 201, r.text
     async with w.factory() as db:
@@ -306,7 +339,7 @@ async def test_a_trigger_of_someone_who_left_the_organization_starts_nothing(w):
     agent = await w.agent(owner=0, org_id=org)
     await w.assign(org, agent, 1)
     w.as_user(1)
-    token = (await w.enable(agent))["trigger_token"]
+    token = _token(await w.enable(agent))
     assert (await w.trigger(token)).status_code == 201
     # Unassigned without anything else: refused at the trigger.
     from app.models.agent_assignment import AgentAssignment
@@ -326,7 +359,7 @@ async def test_a_trigger_pays_from_the_pool_the_run_pays_from_and_needs_a_paid_p
     from app.models.user import User
     org = await w.org(0, [], credits=0)
     agent = await w.agent(owner=0, org_id=org)
-    token = (await w.enable(agent))["trigger_token"]
+    token = _token(await w.enable(agent))
     # The owner has 500 credits of their own; the organization's pool is empty.
     r = await w.trigger(token)
     assert r.status_code == 402 and r.json()["detail"]["code"] == "INSUFFICIENT_CREDITS"
@@ -338,7 +371,7 @@ async def test_a_trigger_pays_from_the_pool_the_run_pays_from_and_needs_a_paid_p
     # A personal agent of someone now on Free.
     personal = await w.agent(owner=1)
     w.as_user(1)
-    t2 = (await w.enable(personal))["trigger_token"]
+    t2 = _token(await w.enable(personal))
     async with w.factory() as db:
         await db.execute(update(User).where(User.id == w.users[1].id).values(tier="free"))
         await db.commit()
@@ -518,3 +551,94 @@ async def test_a_delivery_after_the_webhook_was_turned_off_is_not_sent(w, endpoi
     await w.callback(run, agent_row, drain=False)
     await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"is_active": False})
     assert await w.drain() == ["failed"] and endpoint.received == []
+
+
+
+# ── W2: the trigger URL ──────────────────────────────────────
+
+
+async def test_the_token_is_shown_once_and_kept_only_hashed(w):
+    from app.core import webhooks
+    from app.models.agent_webhook import AgentWebhook
+    agent = await w.agent()
+    made = await w.enable(agent)
+    token = _token(made)
+    seen = (await w.client.get(f"/api/v1/agents/{agent}/webhooks")).json()["data"]
+    assert seen["trigger_url"] is None and seen["token_hint"] == token[-4:]
+    async with w.factory() as db:
+        hook = (await db.execute(select(AgentWebhook).where(AgentWebhook.agent_id == agent))).scalar_one()
+    assert hook.trigger_token_hash == webhooks.token_hash(token) and not hasattr(hook, "trigger_token")
+    # Enabling again doesn't show it again; Regenerate makes a new one and the old stops.
+    again = (await w.client.post(f"/api/v1/agents/{agent}/webhooks/enable")).json()["data"]
+    assert again["trigger_url"] is None
+    new = (await w.client.post(f"/api/v1/agents/{agent}/webhooks/regenerate")).json()["data"]
+    assert (await w.trigger(token)).status_code == 404
+    assert (await w.trigger(_token(new))).status_code == 201
+
+
+async def test_any_json_becomes_the_task_through_the_template(w):
+    from app.models.run import Run
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+    github = {"action": "opened", "pull_request": {"title": "Fix login", "labels": [{"name": "bug"}]}}
+    # No template: the body's own "task", or nothing to run.
+    r = await w.trigger(token, body=github)
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "NO_TASK"
+    await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={
+        "task_template": "Review PR '{{payload.pull_request.title}}' ({{payload.pull_request.labels.0.name}})."})
+    r = await w.trigger(token, body=github)
+    assert r.status_code == 201, r.text
+    async with w.factory() as db:
+        run = await db.get(Run, r.json()["data"]["id"])
+    assert run.task == "Review PR 'Fix login' (bug)."
+    bad = await w.client.post(f"/api/v1/webhooks/{token}/trigger", content=b"not json")
+    assert bad.status_code == 400 and bad.json()["detail"]["code"] == "INVALID_JSON"
+    big = await w.client.post(f"/api/v1/webhooks/{token}/trigger", content=b'{"a":"' + b"x" * 70_000 + b'"}')
+    assert big.status_code == 413
+
+
+async def test_the_same_idempotency_key_makes_one_run(w):
+    from app.models.organization import Organization
+    from app.models.run import Run
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+    first = await w.trigger(token, headers={"Idempotency-Key": "evt-1"})
+    second = await w.trigger(token, headers={"Idempotency-Key": "evt-1"})
+    other = await w.trigger(token, headers={"Idempotency-Key": "evt-2"})
+    assert (first.status_code, second.status_code, other.status_code) == (201, 200, 201)
+    assert second.json()["data"]["id"] == first.json()["data"]["id"] and second.json()["data"]["replayed"]
+    assert other.json()["data"]["id"] != first.json()["data"]["id"]
+    async with w.factory() as db:
+        assert len((await db.execute(select(Run.id).where(Run.agent_id == agent))).all()) == 2
+    # A refused run frees its key: once there are credits, the same key runs.
+    org = await w.org(0, [], credits=0)
+    org_agent = await w.agent(owner=0, org_id=org)
+    t2 = _token(await w.enable(org_agent))
+    assert (await w.trigger(t2, headers={"Idempotency-Key": "evt-9"})).status_code == 402
+    async with w.factory() as db:
+        await db.execute(update(Organization).where(Organization.id == org).values(credits=100))
+        await db.commit()
+    assert (await w.trigger(t2, headers={"Idempotency-Key": "evt-9"})).status_code == 201
+
+
+async def test_wait_returns_the_answer_when_the_run_ends_in_time(w, monkeypatch):
+    import asyncio
+    from app.api.v1 import webhooks as webhooks_api
+    from app.models.run import Run
+    monkeypatch.setattr(webhooks_api, "WAIT_POLL_SECONDS", 0.2)
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+
+    async def finish_soon() -> None:
+        while not w.enqueued:
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.3)
+        async with w.factory() as db:
+            await db.execute(update(Run).where(Run.id == w.enqueued[-1]).values(status="success", result="42"))
+            await db.commit()
+    done, r = await asyncio.gather(finish_soon(), w.trigger(token, params={"wait": 5}))
+    assert r.status_code == 200 and (r.json()["data"]["status"], r.json()["data"]["result"]) == ("success", "42")
+    # Not over within the wait: 202 with the run, to look up later.
+    r = await w.trigger(token, params={"wait": 1})
+    assert r.status_code == 202 and r.json()["data"]["status"] == "pending"
+    assert (await w.trigger(token, params={"wait": 31})).status_code == 422

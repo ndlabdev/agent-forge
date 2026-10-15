@@ -1,8 +1,12 @@
 export interface WebhookOut {
   id: string
   agent_id: string
-  trigger_token: string
-  trigger_url: string
+  /** Only right after the URL was made (enable the first time, regenerate): shown once. */
+  trigger_url: string | null
+  /** The last 4 characters of the URL's secret. */
+  token_hint?: string | null
+  /** What the JSON a trigger is sent becomes: {{payload}}, {{payload.a.b}}. */
+  task_template?: string | null
   callback_url: string | null
   callback_secret_hint: string | null
   events: string[]
@@ -31,6 +35,7 @@ export interface WebhookUpdate {
   events?: string[]
   is_active?: boolean
   sources?: string[]
+  task_template?: string | null
 }
 
 export interface WebhookTestResult {
