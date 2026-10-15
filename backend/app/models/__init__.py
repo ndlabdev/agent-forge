@@ -11,6 +11,7 @@ from app.models.notification import Notification
 from app.models.push_subscription import PushSubscription
 from app.models.agent_template import AgentTemplate
 from app.models.agent_webhook import AgentWebhook
+from app.models.webhook_trigger_key import WebhookTriggerKey
 from app.models.organization import Organization
 from app.models.org_member import OrgMember
 from app.models.org_invitation import OrgInvitation
@@ -58,6 +59,7 @@ __all__ = [
     "PushSubscription",
     "AgentTemplate",
     "AgentWebhook",
+    "WebhookTriggerKey",
     "Organization",
     "OrgMember",
     "OrgInvitation",

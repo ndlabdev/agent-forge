@@ -2,12 +2,13 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
@@ -464,16 +465,16 @@ async def trigger_run(
             "code": "NO_TASK",
             "message": 'Send {"task": "…"}, or give the webhook a task template to fill with what you send'})
 
-    idem = await _claim_idempotency(webhook.id, idempotency_key)
+    idem = await _claim_idempotency(db, webhook.id, idempotency_key)
     if idem and idem.get("run_id"):
         return await _respond(db, idem["run_id"], agent.name, wait, webhook.return_result, replayed=True)
     try:
         from app.api.v1.runs import _preflight_and_create_run
         run = await _preflight_and_create_run(agent.id, task, user, db, agent=agent, origin="webhook")
     except BaseException:
-        await _release_idempotency(idem)
+        await _release_idempotency(db, idem)
         raise
-    await _settle_idempotency(idem, run.id)
+    await _settle_idempotency(db, idem, run.id)
 
     await db.execute(update(AgentWebhook).where(AgentWebhook.id == webhook.id).values(
         last_triggered_at=datetime.now(timezone.utc), total_triggers=AgentWebhook.total_triggers + 1))
@@ -500,36 +501,56 @@ async def _json_body(request: Request) -> Any:
                             "message": "The body must be JSON"}) from None
 
 
-# Idempotency: Redis key → "pending" while the run is being made, then its id.
+# Idempotency (webhook_trigger_keys): a row per (webhook, key) — without a run
+# while the run is being made, then with it.
 
-async def _claim_idempotency(webhook_id: str, key: str | None) -> dict | None:
-    """None: no key given. {"key", "run_id"?}: replay the run, or this request owns the key."""
+async def _claim_idempotency(db: AsyncSession, webhook_id: str, key: str | None) -> dict | None:
+    """None: no key given. {"id", "run_id"?}: replay that run, or this request
+    owns the key (and makes the run). 409 while another request is making it."""
     if not key:
         return None
-    from app.core.redis_client import get_redis
-    redis = await get_redis()
-    rkey = f"webhook_idem:{webhook_id}:{hashlib.sha256(key.encode()).hexdigest()}"
-    if await redis.set(rkey, "pending", nx=True, ex=IDEMPOTENCY_PENDING_SECONDS):
-        return {"key": rkey}
-    seen = await redis.get(rkey)
-    if seen and seen != "pending":
-        return {"key": rkey, "run_id": seen}
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    from app.models.webhook_trigger_key import WebhookTriggerKey as Key
+    key_hash = hashlib.sha256(key.encode()).hexdigest()
+    claimed = (await db.execute(
+        pg_insert(Key).values(id=str(uuid.uuid4()), webhook_id=webhook_id, key_hash=key_hash)
+        .on_conflict_do_nothing(index_elements=[Key.webhook_id, Key.key_hash]).returning(Key.id)
+    )).scalar_one_or_none()
+    if claimed:
+        await db.commit()
+        return {"id": claimed}
+    row = (await db.execute(select(Key).where(Key.webhook_id == webhook_id, Key.key_hash == key_hash)
+                            .execution_options(populate_existing=True))).scalar_one()
+    now = datetime.now(timezone.utc)
+    # Past its day, or a request that died while making the run: this one takes it over.
+    stale = (Key.created_at < now - timedelta(seconds=IDEMPOTENCY_SECONDS)) | (
+        Key.run_id.is_(None) & (Key.created_at < now - timedelta(seconds=IDEMPOTENCY_PENDING_SECONDS)))
+    taken = (await db.execute(update(Key).where(Key.id == row.id, stale)
+                              .values(created_at=func.now(), run_id=None).returning(Key.id))).scalar_one_or_none()
+    await db.commit()
+    if taken:
+        return {"id": taken}
+    if row.run_id:
+        return {"id": row.id, "run_id": row.run_id}
     raise HTTPException(status.HTTP_409_CONFLICT, {"code": "IN_PROGRESS",
                         "message": "A request with this Idempotency-Key is still being handled"})
 
 
-async def _settle_idempotency(idem: dict | None, run_id: str) -> None:
+async def _settle_idempotency(db: AsyncSession, idem: dict | None, run_id: str) -> None:
+    """The run exists: the key now returns it (committed with the trigger)."""
     if idem:
-        from app.core.redis_client import get_redis
-        await (await get_redis()).set(idem["key"], run_id, xx=True, ex=IDEMPOTENCY_SECONDS)
+        from app.models.webhook_trigger_key import WebhookTriggerKey as Key
+        await db.execute(update(Key).where(Key.id == idem["id"]).values(run_id=run_id))
 
 
-async def _release_idempotency(idem: dict | None) -> None:
+async def _release_idempotency(db: AsyncSession, idem: dict | None) -> None:
     """The run wasn't made (refused, or failed): the key may be used again."""
     if idem:
-        from app.core.redis_client import get_redis
+        from app.models.webhook_trigger_key import WebhookTriggerKey as Key
         try:
-            await (await get_redis()).delete(idem["key"])
+            await db.rollback()
+            await db.execute(delete(Key).where(Key.id == idem["id"], Key.run_id.is_(None)))
+            await db.commit()
         except Exception:
             logger.warning("webhook_idempotency_release_failed", exc_info=True)
 

@@ -394,6 +394,10 @@ async def sweep() -> int:
         old = select(WebhookDelivery.id).where(
             WebhookDelivery.created_at < now - KEEP_DELIVERIES, WebhookDelivery.state.not_in(OPEN)).limit(5000)
         await db.execute(delete(WebhookDelivery).where(WebhookDelivery.id.in_(old.scalar_subquery())))
+        # Idempotency keys past their day.
+        from app.models.webhook_trigger_key import WebhookTriggerKey as Key
+        expired = select(Key.id).where(Key.created_at < now - timedelta(days=1)).limit(5000)
+        await db.execute(delete(Key).where(Key.id.in_(expired.scalar_subquery())))
         await db.commit()
     for delivery_id in due:
         await enqueue(delivery_id)

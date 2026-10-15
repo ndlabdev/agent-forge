@@ -64,30 +64,6 @@ def _token(webhook: dict) -> str:
     return webhook["trigger_url"].split("/webhooks/")[1].split("/")[0]
 
 
-class FakeRedis:
-    """SET NX/XX/EX/KEEPTTL, GET, DELETE — what idempotency uses."""
-
-    def __init__(self) -> None:
-        self.data: dict[str, str] = {}
-        self.ttl: dict[str, int | None] = {}
-
-    async def set(self, key: str, value: str, nx: bool = False, xx: bool = False, ex: int | None = None,
-                  keepttl: bool = False) -> bool:
-        if (nx and key in self.data) or (xx and key not in self.data):
-            return False
-        self.data[key] = value
-        if not keepttl:
-            self.ttl[key] = ex
-        return True
-
-    async def get(self, key: str) -> str | None:
-        return self.data.get(key)
-
-    async def delete(self, key: str) -> int:
-        self.ttl.pop(key, None)
-        return int(self.data.pop(key, None) is not None)
-
-
 class World:
     def __init__(self, factory: async_sessionmaker, users: list[Any], client: AsyncClient, current: dict) -> None:
         self.factory, self.users, self.client, self.current = factory, users, client, current
@@ -222,12 +198,7 @@ async def w(migrated, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
             monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueued.append)
-            from app.core import redis_client, webhooks
-            world.redis = FakeRedis()
-
-            async def get_redis() -> FakeRedis:
-                return world.redis
-            monkeypatch.setattr(redis_client, "get_redis", get_redis)
+            from app.core import webhooks
 
             async def enqueue(delivery_id: str, countdown: int = 0) -> None:
                 world.deliveries_queued.append((delivery_id, countdown))
@@ -652,20 +623,46 @@ async def test_wait_returns_the_answer_when_the_run_ends_in_time(w, monkeypatch)
 # ── Found in the quality pass ────────────────────────────────
 
 
-async def test_a_pending_key_frees_itself_soon_and_a_settled_one_lasts_a_day(w):
+async def test_idempotency_keys_are_kept_in_the_database_and_recover(w):
+    """A key being made blocks (409); one whose request died is taken over after
+    2 minutes; one past its day starts afresh; the sweep drops old ones."""
+    from datetime import timedelta
+    from app.core import webhooks
+    from app.models.run import Run
+    from app.models.webhook_trigger_key import WebhookTriggerKey as Key
     agent = await w.agent()
-    token = _token(await w.enable(agent))
-    seen: list[int | None] = []
-    real_set = w.redis.set
+    made = await w.enable(agent)
+    token, hook_id = _token(made), made["id"]
+    key_hash = hashlib.sha256(b"evt").hexdigest()
 
-    async def watching(key, value, **kw):
-        ok = await real_set(key, value, **kw)
-        seen.append((value == "pending", kw.get("ex")))
-        return ok
-    w.redis.set = watching
-    assert (await w.trigger(token, headers={"Idempotency-Key": "k"})).status_code == 201
-    # Held for 2 minutes while the run is made (a request that died frees it), then 24 hours.
-    assert seen == [(True, 120), (False, 24 * 3600)]
+    async def set_key(**values):
+        async with w.factory() as db:
+            await db.execute(update(Key).where(Key.webhook_id == hook_id, Key.key_hash == key_hash).values(**values))
+            await db.commit()
+
+    async with w.factory() as db:  # another request is making the run right now
+        db.add(Key(webhook_id=hook_id, key_hash=key_hash))
+        await db.commit()
+    r = await w.trigger(token, headers={"Idempotency-Key": "evt"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "IN_PROGRESS"
+    # Its request died: 3 minutes later the key is taken over.
+    await set_key(created_at=datetime.now(timezone.utc) - timedelta(minutes=3))
+    first = await w.trigger(token, headers={"Idempotency-Key": "evt"})
+    assert first.status_code == 201
+    assert (await w.trigger(token, headers={"Idempotency-Key": "evt"})).json()["data"]["id"] == first.json()["data"]["id"]
+    # Past its day: a new run.
+    await set_key(created_at=datetime.now(timezone.utc) - timedelta(hours=25))
+    later = await w.trigger(token, headers={"Idempotency-Key": "evt"})
+    assert later.status_code == 201 and later.json()["data"]["id"] != first.json()["data"]["id"]
+    # The key itself isn't stored; the sweep drops it after a day.
+    async with w.factory() as db:
+        rows = (await db.execute(select(Key).where(Key.webhook_id == hook_id))).scalars().all()
+    assert [r.key_hash for r in rows] == [key_hash]
+    await set_key(created_at=datetime.now(timezone.utc) - timedelta(hours=25))
+    await webhooks.sweep()
+    async with w.factory() as db:
+        assert (await db.execute(select(Key).where(Key.webhook_id == hook_id))).first() is None
+    _ = Run
 
 
 async def test_nothing_is_sent_for_a_deleted_agent_or_a_closed_account(w, endpoint):
@@ -734,3 +731,16 @@ async def test_a_caller_gets_no_answer_unless_the_owner_allows_it(w):
     await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"return_result": True})
     again = await w.trigger(token, task="secret question", headers={"Idempotency-Key": "a"})
     assert again.json()["data"]["result"] == "the secret answer"
+
+
+
+async def test_two_requests_with_the_same_key_at_once_make_one_run(w):
+    import asyncio
+    from app.models.run import Run
+    agent = await w.agent()
+    token = _token(await w.enable(agent))
+    answers = await asyncio.gather(*(w.trigger(token, headers={"Idempotency-Key": "same"}) for _ in range(5)))
+    codes = sorted(a.status_code for a in answers)
+    assert codes.count(201) == 1 and set(codes) <= {200, 201, 409}, codes
+    async with w.factory() as db:
+        assert len((await db.execute(select(Run.id).where(Run.agent_id == agent))).all()) == 1
