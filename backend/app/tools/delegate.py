@@ -153,6 +153,7 @@ class DelegateToAgentTool(Tool):
                     is_error=True,
                 )
 
+            from app.core.agent_access import own_agents
             # 4. Re-verify the target: exists, active, owned by the same user, and
             #    not approval-gated (a delegated run cannot pause for a human).
             target = (
@@ -160,7 +161,7 @@ class DelegateToAgentTool(Tool):
                     select(Agent).where(
                         and_(
                             Agent.id == agent_id,
-                            Agent.user_id == self._user_id,
+                            own_agents(self._user_id),
                             Agent.is_active.is_(True),
                         )
                     )

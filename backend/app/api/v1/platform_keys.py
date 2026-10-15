@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.agent_access import own_agents
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.rate_limit import (
@@ -40,7 +41,7 @@ async def _owned_agent_ids(db: AsyncSession, user: User, agent_ids: list[str] | 
     from app.models.agent import Agent
     wanted = list(dict.fromkeys(agent_ids))
     found = set((await db.execute(
-        select(Agent.id).where(Agent.id.in_(wanted), Agent.user_id == user.id, Agent.is_active.is_(True))
+        select(Agent.id).where(Agent.id.in_(wanted), own_agents(user.id), Agent.is_active.is_(True))
     )).scalars().all())
     missing = [a for a in wanted if a not in found]
     if missing:

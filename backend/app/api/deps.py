@@ -9,6 +9,7 @@ from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredenti
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select, update
 
+from app.core.agent_access import own_agents
 from app.core.database import AsyncSessionFactory, get_db
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
@@ -110,10 +111,10 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: U
         detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
     )
 
-    # 1. Direct ownership (personal agent or org agent they created)
+    # 1. Their own: a personal agent, or an organization's they made and are still in
     result = await db.execute(
         select(Agent).where(
-            and_(Agent.id == agent_id, Agent.user_id == user_id, Agent.is_active == True)  # noqa: E712
+            and_(Agent.id == agent_id, own_agents(user_id), Agent.is_active == True)  # noqa: E712
         )
     )
     agent = result.scalar_one_or_none()

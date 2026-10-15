@@ -4,12 +4,21 @@ organization's agent needs a current membership, whoever made it."""
 
 from __future__ import annotations
 
-from sqlalchemy import exists, select
+from sqlalchemy import ColumnElement, and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
+
+
+def own_agents(user_id: str) -> ColumnElement[bool]:
+    """SQL condition: agents *user_id* made that are still theirs to use — their
+    personal agents, and an active organization's while they are still in it.
+    (Having made an organization's agent gives nothing once you have left.)"""
+    still_in = select(OrgMember.org_id).join(Organization, Organization.id == OrgMember.org_id).where(
+        OrgMember.user_id == user_id, Organization.is_active.is_(True))
+    return and_(Agent.user_id == user_id, or_(Agent.org_id.is_(None), Agent.org_id.in_(still_in)))
 
 
 async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:

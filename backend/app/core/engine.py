@@ -517,12 +517,13 @@ class AgentEngine:
         elif agent.collaboration_config and agent.collaboration_config.get("enabled"):
             allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
             roster_rows = []
+            from app.core.agent_access import own_agents
             if allowed_ids:
                 roster_rows = (
                     await db.execute(
                         select(Agent.id, Agent.name, Agent.description).where(
                             Agent.id.in_(allowed_ids),
-                            Agent.user_id == run.user_id,  # personal agents only (L1)
+                            own_agents(run.user_id),  # the run's owner's agents only (L1)
                             Agent.is_active.is_(True),
                         )
                     )

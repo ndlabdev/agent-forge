@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
+from app.core.agent_access import own_agents
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
@@ -169,7 +170,7 @@ async def list_agents(
             # Owner sees personal + all org agents
             base_filter = and_(
                 Agent.is_active == True,  # noqa: E712
-                or_(Agent.user_id == current_user.id, Agent.org_id == org.id),
+                or_(own_agents(current_user.id), Agent.org_id == org.id),
             )
         else:
             # Member sees personal + assigned org agents
@@ -178,10 +179,10 @@ async def list_agents(
             )
             base_filter = and_(
                 Agent.is_active == True,  # noqa: E712
-                or_(Agent.user_id == current_user.id, Agent.id.in_(assigned_ids)),
+                or_(own_agents(current_user.id), Agent.id.in_(assigned_ids)),
             )
     else:
-        base_filter = and_(Agent.user_id == current_user.id, Agent.is_active == True)  # noqa: E712
+        base_filter = and_(own_agents(current_user.id), Agent.is_active == True)  # noqa: E712
 
     query = (
         select(Agent)
@@ -403,7 +404,7 @@ async def update_agent(
                 select(Agent.id, Agent.approval_config, Agent.pipeline).where(
                     Agent.id.in_(cfg.allowed_agent_ids),
                     Agent.is_active.is_(True),
-                    Agent.user_id == current_user.id,
+                    own_agents(current_user.id),
                 )
             )
         ).all()

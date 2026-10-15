@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
 
+from app.core.agent_access import own_agents
 from app.api.deps import get_current_user
 from app.config import get_settings
 from app.core.database import get_db
@@ -244,7 +245,7 @@ async def get_quotas(
 
     total_agents = (await db.execute(
         select(func.count()).select_from(Agent).where(
-            and_(Agent.user_id == current_user.id, Agent.is_active.is_(True))
+            and_(own_agents(current_user.id), Agent.is_active.is_(True))
         )
     )).scalar() or 0
 
