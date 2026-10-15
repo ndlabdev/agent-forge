@@ -12,6 +12,11 @@ export interface WebhookOut {
   total_triggers: number
   created_at: string
   updated_at: string
+  /** Which runs send a callback, by where they came from. */
+  sources?: string[]
+  consecutive_failures?: number
+  /** Set when deliveries kept failing: the callback is paused until saved again. */
+  callback_paused_reason?: string | null
 }
 
 export interface WebhookResponse {
@@ -21,10 +26,11 @@ export interface WebhookResponse {
 }
 
 export interface WebhookUpdate {
-  callback_url: string | null
+  callback_url?: string | null
   callback_secret?: string
-  events: string[]
-  is_active: boolean
+  events?: string[]
+  is_active?: boolean
+  sources?: string[]
 }
 
 export interface WebhookTestResult {

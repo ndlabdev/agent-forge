@@ -63,6 +63,7 @@ class World:
     def __init__(self, factory: async_sessionmaker, users: list[Any], client: AsyncClient, current: dict) -> None:
         self.factory, self.users, self.client, self.current = factory, users, client, current
         self.enqueued: list[str] = []
+        self.deliveries_queued: list[tuple[str, int]] = []  # (delivery id, countdown)
 
     def as_user(self, i: int) -> None:
         self.current["user"] = self.users[i]
@@ -111,21 +112,35 @@ class World:
     async def trigger(self, token: str, task: str = "hello") -> Any:
         return await self.client.post(f"/api/v1/webhooks/{token}/trigger", json={"task": task})
 
-    async def finished_run(self, agent_id: str, user: int, status: str = "success") -> tuple[Any, Any]:
+    async def finished_run(self, agent_id: str, user: int, status: str = "success", **fields: Any) -> tuple[Any, Any]:
         from app.models.agent import Agent
         from app.models.run import Run
         async with self.factory() as db:
-            run = Run(agent_id=agent_id, user_id=self.users[user].id, task="t", status=status, result="answer",
-                      completed_at=datetime.now(timezone.utc), duration_ms=5)
+            run = Run(agent_id=agent_id, user_id=self.users[user].id, task="t", status=status,
+                      completed_at=datetime.now(timezone.utc), duration_ms=5,
+                      **{"result": "answer", **fields})
             db.add(run)
             await db.commit()
             agent = await db.get(Agent, agent_id)
         return run, agent
 
-    async def callback(self, run: Any, agent: Any) -> None:
+    async def callback(self, run: Any, agent: Any, chat_message_id: str | None = None, *, drain: bool = True) -> None:
+        """The run ends (its callback is queued), then the queued deliveries are worked."""
         from app.workers import tasks
         async with self.factory() as db:
-            await tasks._send_webhook_callback(db, await db.merge(run), agent)
+            await tasks._send_webhook_callback(db, await db.merge(run), agent, chat_message_id)
+        if drain:
+            await self.drain()
+
+    async def drain(self) -> list[str | None]:
+        """Work the deliveries queued to run now; a retry queued for later
+        (a countdown) stays queued — its time hasn't come."""
+        from app.core import webhooks
+        states = []
+        while now := [q for q in self.deliveries_queued if q[1] == 0]:
+            self.deliveries_queued.remove(now[0])
+            states.append(await webhooks.deliver(now[0][0]))
+        return states
 
     async def deliveries(self, agent_id: str) -> list[Any]:
         from app.models.agent_webhook import AgentWebhook
@@ -175,6 +190,11 @@ async def w(migrated, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
             monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueued.append)
+            from app.core import webhooks
+
+            async def enqueue(delivery_id: str, countdown: int = 0) -> None:
+                world.deliveries_queued.append((delivery_id, countdown))
+            monkeypatch.setattr(webhooks, "enqueue", enqueue)
             yield world
     finally:
         async with factory() as db:
@@ -199,14 +219,15 @@ async def test_a_callback_reaches_https_through_the_checked_ip_with_the_certific
     # Signed over the exact bytes received.
     assert got.headers["x-webhook-signature"] == hmac.new(SECRET.encode(), got.body, hashlib.sha256).hexdigest()
     [delivery] = await w.deliveries(agent)
-    assert (delivery.success, delivery.status_code, delivery.error_message) == (True, 200, None)
+    assert (delivery.success, delivery.status_code, delivery.error_message, delivery.state) == (True, 200, None, "done")
 
 
 async def test_the_old_way_of_pinning_fails_and_a_certificate_for_another_name_is_refused(w, endpoint):
     import httpx
     from app.core import webhooks
     # What callbacks did before: https://<ip> with a Host header — no SNI, cert checked against the IP.
-    async with httpx.AsyncClient(verify=endpoint.ca_file) as client:
+    import ssl
+    async with httpx.AsyncClient(verify=ssl.create_default_context(cafile=endpoint.ca_file)) as client:
         with pytest.raises(httpx.ConnectError):
             await client.post(f"https://127.0.0.1:{endpoint.port}/hook", headers={"Host": "hook.test"}, content=b"{}")
     # Verification stays on: other.test reaches the same server, whose certificate is for hook.test.
@@ -331,3 +352,169 @@ async def test_a_callback_url_that_is_blocked_or_does_not_resolve_is_refused_not
     assert r.status_code == 422 and r.json()["detail"]["code"] == "CALLBACK_URL_BLOCKED"
     r = await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"callback_url": "http://hook.test/x"})
     assert r.status_code == 422  # HTTPS only
+
+
+
+# ── W1: what is sent, and that it arrives ────────────────────
+
+
+def _verify(secret: str, header: str, body: bytes, tolerance: int = 300) -> bool:
+    """What a receiver does with X-AgentForge-Signature (as documented)."""
+    import time
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    expected = hmac.new(secret.encode(), f"{parts['t']}.".encode() + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, parts["v1"]) and abs(time.time() - int(parts["t"])) <= tolerance
+
+
+async def test_the_callback_carries_the_answer_and_a_timestamped_signature(w, endpoint):
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"), callback_secret=SECRET, events=["success", "error"])
+    ok_run, agent_row = await w.finished_run(agent, 0, result="é" * 25_000, schedule_id=None)
+    await w.callback(ok_run, agent_row)
+    bad_run, _ = await w.finished_run(agent, 0, status="error", result=None, error_message="model down")
+    await w.callback(bad_run, agent_row)
+
+    first, second = endpoint.received
+    p1, p2 = json.loads(first.body), json.loads(second.body)
+    assert p1["version"] == 2 and p1["source"] == "api" and p1["user_id"] == w.users[0].id
+    assert len(p1["result"]) == 20_000 and p1["result_truncated"] and p1["error"] is None
+    assert p1["run_url"].endswith(f"/runs/{ok_run.id}")
+    assert (p2["event"], p2["result"], p2["error"]) == ("run.error", None, "model down")
+    for got in (first, second):
+        assert _verify(SECRET, got.headers["x-agentforge-signature"], got.body)
+        assert not _verify(SECRET, got.headers["x-agentforge-signature"], got.body + b" ")
+    deliveries = await w.deliveries(agent)
+    assert [d.id for d in deliveries] == [first.headers["x-agentforge-delivery"], second.headers["x-agentforge-delivery"]]
+
+
+async def test_a_failing_endpoint_is_retried_with_the_same_delivery_id(w, endpoint):
+    from app.models.webhook_delivery import WebhookDelivery
+    endpoint.statuses = [503, 503, 200]
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(run, agent_row, drain=False)
+    [(delivery_id, _)] = w.deliveries_queued
+    from app.core import webhooks
+    states = await w.drain()
+    for wait in (60, 300):
+        # Retried after the wait; trying before it does nothing.
+        assert w.deliveries_queued == [(delivery_id, wait)]
+        assert await webhooks.deliver(delivery_id) is None
+        async with w.factory() as db:  # the wait is over
+            await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == delivery_id).values(
+                next_attempt_at=datetime.now(timezone.utc)))
+            await db.commit()
+        w.deliveries_queued = [(delivery_id, 0)]
+        states += await w.drain()
+    assert states == ["retrying", "retrying", "done"] and w.deliveries_queued == []
+    assert {r.headers["x-agentforge-delivery"] for r in endpoint.received} == {delivery_id}
+    [d] = await w.deliveries(agent)
+    assert (d.attempts, d.state, d.success) == (3, "done", True)
+
+
+async def test_a_client_error_is_not_retried_and_twenty_failures_pause_the_callback(w, endpoint, monkeypatch):
+    from app.core import webhooks
+    from app.models.notification import Notification
+    monkeypatch.setattr(webhooks, "MAX_FAILED_DELIVERIES", 3)
+    endpoint.statuses = [410]
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    for _ in range(4):
+        run, agent_row = await w.finished_run(agent, 0)
+        await w.callback(run, agent_row)
+    # 3 delivered-and-refused (no retries), then paused: the 4th isn't even queued.
+    assert len(endpoint.received) == 3
+    assert [d.state for d in await w.deliveries(agent)] == ["failed"] * 3
+    hook = (await w.client.get(f"/api/v1/agents/{agent}/webhooks")).json()["data"]
+    assert hook["callback_paused_reason"].startswith("Paused after 3 failed deliveries")
+    async with w.factory() as db:
+        notes = (await db.execute(select(Notification).where(
+            Notification.user_id == w.users[0].id, Notification.event == "webhook_paused"))).scalars().all()
+    assert len(notes) == 1
+    # Saving turns it back on.
+    hook = (await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"events": ["success"]})).json()["data"]
+    assert (hook["callback_paused_reason"], hook["consecutive_failures"]) == (None, 0)
+
+
+async def test_which_runs_send_a_callback(w, endpoint):
+    from app.models.run import Run
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    chat_run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(chat_run, agent_row, chat_message_id="m1")       # chat: not by default
+    parent, _ = await w.finished_run(agent, 0)
+    child, _ = await w.finished_run(agent, 0, parent_run_id=parent.id)  # a step's / delegated run: never
+    await w.callback(child, agent_row)
+    widget, _ = await w.finished_run(agent, 0, origin="widget")
+    await w.callback(widget, agent_row)
+    assert [json.loads(r.body)["source"] for r in endpoint.received] == ["widget"]
+    await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"sources": ["chat"]})
+    await w.callback(chat_run, agent_row, chat_message_id="m1")
+    assert [json.loads(r.body)["source"] for r in endpoint.received] == ["widget", "chat"]
+    bad = await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"sources": ["email"]})
+    assert bad.status_code == 422
+    _ = Run
+
+
+async def test_a_delivery_is_sent_once_however_many_workers_try(w, endpoint):
+    import asyncio
+    from app.core import webhooks
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(run, agent_row, drain=False)
+    [(delivery_id, _)] = w.deliveries_queued
+    states = await asyncio.gather(*(webhooks.deliver(delivery_id) for _ in range(5)))
+    assert states.count("done") == 1 and states.count(None) == 4 and len(endpoint.received) == 1
+
+
+async def test_the_sweep_picks_up_lost_deliveries_and_drops_old_ones(w, endpoint):
+    from datetime import timedelta
+    from app.core import webhooks
+    from app.models.webhook_delivery import WebhookDelivery
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    ids = []
+    for _ in range(3):
+        run, agent_row = await w.finished_run(agent, 0)
+        await w.callback(run, agent_row, drain=False)
+        ids.append(w.deliveries_queued.pop()[0])
+    long_ago = datetime.now(timezone.utc) - timedelta(minutes=30)
+    async with w.factory() as db:
+        # 0: its worker died while sending · 1: never picked up · 2: done 40 days ago
+        await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == ids[0]).values(state="sending", created_at=long_ago))
+        await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == ids[1]).values(created_at=long_ago))
+        await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == ids[2]).values(
+            state="done", created_at=datetime.now(timezone.utc) - timedelta(days=40)))
+        await db.commit()
+    assert await webhooks.sweep() == 2
+    assert sorted(i for i, _ in w.deliveries_queued) == sorted(ids[:2])
+    await w.drain()
+    # Both sent; the 40-day-old one is gone.
+    assert len(endpoint.received) == 2 and {d.id for d in await w.deliveries(agent)} == set(ids[:2])
+
+
+async def test_resend_makes_a_new_delivery_of_the_same_run(w, endpoint):
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(run, agent_row)
+    [first] = await w.deliveries(agent)
+    url = f"/api/v1/agents/{agent}/webhooks/deliveries/{first.id}/resend"
+    r = await w.client.post(url)
+    assert r.status_code == 202
+    await w.drain()
+    assert [json.loads(x.body)["run_id"] for x in endpoint.received] == [run.id, run.id]
+    assert len({x.headers["x-agentforge-delivery"] for x in endpoint.received}) == 2
+    w.as_user(1)
+    assert (await w.client.post(url)).status_code == 404
+
+
+async def test_a_delivery_after_the_webhook_was_turned_off_is_not_sent(w, endpoint):
+    agent = await w.agent()
+    await w.enable(agent, callback_url=endpoint.url("hook.test"))
+    run, agent_row = await w.finished_run(agent, 0)
+    await w.callback(run, agent_row, drain=False)
+    await w.client.put(f"/api/v1/agents/{agent}/webhooks", json={"is_active": False})
+    assert await w.drain() == ["failed"] and endpoint.received == []

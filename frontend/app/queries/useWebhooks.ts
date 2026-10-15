@@ -26,6 +26,20 @@ export function useEnableWebhookMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** Send a run's callback again (a new delivery). */
+export function useResendDeliveryMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (deliveryId: string) =>
+      api(`/agents/${toValue(agentId)}/webhooks/deliveries/${deliveryId}/resend`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['webhooks'] })
+    }
+  })
+}
+
 export function useUpdateWebhookMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const queryClient = useQueryClient()
@@ -100,6 +114,10 @@ export function useWebhookDeliveriesQuery(agentId: MaybeRefOrGetter<string>) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
+    // While a delivery is still on its way, look again now and then.
+    refetchInterval: q => q.state.data?.pages.some(p => p.data.some(d => d.state && d.state !== 'done' && d.state !== 'failed'))
+      ? 10_000
+      : false,
     staleTime: 30_000
   })
 }

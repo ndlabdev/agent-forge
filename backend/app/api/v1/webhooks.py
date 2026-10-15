@@ -49,6 +49,9 @@ def _webhook_out(webhook: AgentWebhook) -> dict:
         "total_triggers": webhook.total_triggers,
         "created_at": webhook.created_at,
         "updated_at": webhook.updated_at,
+        "sources": webhook.sources or webhooks.DEFAULT_SOURCES,
+        "consecutive_failures": webhook.consecutive_failures or 0,
+        "callback_paused_reason": webhook.callback_paused_reason,
     }
 
 
@@ -139,7 +142,7 @@ async def update_webhook(
             try:
                 await _ssrf.check_ssrf(str(updates["callback_url"]))
             except ValueError:
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
                     "code": "CALLBACK_URL_BLOCKED",
                     "message": "That URL can't receive callbacks (it doesn't resolve, or points inside a private network)",
                 }) from None
@@ -154,11 +157,18 @@ async def update_webhook(
             webhook.callback_secret = None
             webhook.callback_secret_hint = None
 
-    if "events" in updates:
+    if updates.get("events") is not None:
         webhook.events = updates["events"]
 
-    if "is_active" in updates:
+    if "is_active" in updates and updates["is_active"] is not None:
         webhook.is_active = updates["is_active"]
+
+    if updates.get("sources") is not None:
+        webhook.sources = updates["sources"]
+
+    # Saving the webhook turns a paused callback back on, with a fresh count.
+    webhook.callback_paused_reason = None
+    webhook.consecutive_failures = 0
 
     await db.commit()
     await db.refresh(webhook)
@@ -240,24 +250,14 @@ async def test_webhook(
             detail={"code": "WEBHOOK_NOT_FOUND", "message": "Webhook not found"},
         )
 
-    payload = {
-        "event": "test",
-        "agent_id": agent_id,
-        "run_id": None,
-        "task": "This is a test webhook delivery",
-        "result": "Test successful",
-        "duration_ms": 0,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
-
     # Sent the way a run's callback is (core/webhooks.py): what passes here works for real.
+    payload = webhooks.test_payload(agent_id)
     body = webhooks.encode(payload)
-    headers: dict[str, str] = {}
-    if webhook.callback_secret:
-        headers["X-Webhook-Signature"] = webhooks.signature(await decrypt_api_key_async(webhook.callback_secret), body)
+    secret = await decrypt_api_key_async(webhook.callback_secret) if webhook.callback_secret else None
+    headers = webhooks.signed_headers(secret, body, None)
     sent = await webhooks.post(target_url, body, headers)
     status_code, delivered, error_msg = sent.status_code, sent.ok, sent.error
-    duration_ms, response_body, has_signature = sent.duration_ms, sent.response_text, bool(headers)
+    duration_ms, response_body, has_signature = sent.duration_ms, sent.response_text, secret is not None
 
     # Record delivery in log — don't let DB failure mask the test result
     try:
@@ -352,6 +352,35 @@ async def list_deliveries(
         "data": [WebhookDeliveryOut.model_validate(d).model_dump() for d in items],
         "meta": {"next_cursor": next_cursor, "total": total},
     }
+
+
+@management_router.post(
+    "/{agent_id}/webhooks/deliveries/{delivery_id}/resend",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Send a run's callback again",
+)
+async def resend_delivery(
+    agent_id: str,
+    delivery_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _rl: None = Depends(webhook_test_rate_limit),
+) -> dict:
+    """A new delivery of the same run's end, to the callback as it is now."""
+    await get_owned_agent(agent_id, current_user.id, db)
+    webhook = await _own_webhook(db, agent_id, current_user.id)
+    delivery = None
+    if webhook is not None:
+        delivery = (await db.execute(select(WebhookDelivery).where(
+            WebhookDelivery.id == delivery_id, WebhookDelivery.webhook_id == webhook.id))).scalar_one_or_none()
+    if delivery is None or delivery.run_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "DELIVERY_NOT_FOUND", "message": "Delivery not found"})
+    if not webhook.is_active or not webhook.callback_url:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "CALLBACK_OFF", "message": "The callback is off"})
+    new_id = await webhooks.resend(db, webhook, delivery)
+    await db.commit()
+    await webhooks.enqueue(new_id)
+    return {"status": "success", "data": {"id": new_id}}
 
 
 # ── Trigger router (no auth — token-based, under /webhooks) ──

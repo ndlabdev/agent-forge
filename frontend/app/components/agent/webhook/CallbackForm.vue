@@ -132,6 +132,14 @@ function dismissResult() {
         />
       </div>
 
+      <div
+        v-if="webhook.callback_paused_reason"
+        class="rounded-md bg-warning/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
+        data-testid="callback-paused"
+      >
+        {{ webhook.callback_paused_reason }}. Fix the endpoint, then save to turn the callback back on.
+      </div>
+
       <!-- Callback URL -->
       <UFormField
         label="Callback URL"
@@ -152,7 +160,8 @@ function dismissResult() {
         name="callback_secret"
       >
         <template #description>
-          Sign payloads with HMAC-SHA256. Verify via <code class="text-xs">X-Webhook-Signature</code> header.
+          Signs each request: <code class="text-xs">X-AgentForge-Signature: t=…,v1=…</code> is HMAC-SHA256 of
+          <code class="text-xs">"&lt;t&gt;." + raw body</code> (reject a <code class="text-xs">t</code> older than 5 minutes).
           <span
             v-if="webhook.callback_secret_hint"
             class="ml-1"

@@ -12,6 +12,19 @@ class WebhookUpdate(BaseModel):
     callback_secret: str | None = Field(default=None, min_length=16, max_length=256)
     events: list[str] | None = None
     is_active: bool | None = None
+    # Which runs send a callback, by where they came from (core/webhooks.SOURCES).
+    sources: list[str] | None = Field(default=None, max_length=10)
+
+    @field_validator("sources")
+    @classmethod
+    def validate_sources(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return v
+        from app.core.webhooks import SOURCES
+        unknown = set(v) - set(SOURCES)
+        if unknown:
+            raise ValueError(f"Unknown sources: {', '.join(sorted(unknown))}")
+        return sorted(set(v))
 
     @field_validator("callback_url")
     @classmethod
@@ -47,6 +60,9 @@ class WebhookOut(BaseModel):
     total_triggers: int
     created_at: datetime
     updated_at: datetime
+    sources: list[str] = Field(default_factory=list)
+    consecutive_failures: int = 0
+    callback_paused_reason: str | None = None
 
     model_config = {"from_attributes": True}
 

@@ -262,7 +262,7 @@ async def check_draft(db: AsyncSession, agent: Agent, body: AgentDraft, user: Us
     if given.get("model_preference") not in (None, "auto"):
         from app.core.llm_router import get_models
         if given["model_preference"] not in await get_models(db):
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
                 "code": "MODEL_NOT_AVAILABLE", "message": "That model isn't available"})
     if "max_budget" in given:
         given["max_budget"] = round(float(given["max_budget"]), 4)

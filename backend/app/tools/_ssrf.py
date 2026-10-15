@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import ipaddress
 import os
 import socket
+import ssl
 from urllib.parse import urlparse
 
 import httpx
@@ -118,5 +120,11 @@ def safe_async_client(
     return httpx.AsyncClient(
         timeout=timeout,
         follow_redirects=False,
-        verify=_SSL_VERIFY,
+        verify=_ssl_context(_SSL_VERIFY) if isinstance(_SSL_VERIFY, str) else _SSL_VERIFY,
     )
+
+
+@functools.lru_cache(maxsize=4)
+def _ssl_context(cafile: str) -> ssl.SSLContext:
+    """One verifying context per CA bundle (building one reads the bundle)."""
+    return ssl.create_default_context(cafile=cafile)

@@ -299,6 +299,7 @@ async def widget_chat(
         user_id=widget.user_id,
         task=body.message,
         status=RunStatus.PENDING,
+        origin="widget",
     )
     db.add(run)
 

@@ -126,6 +126,11 @@ celery_app.conf.update(
             "task": "sweep_eval_runs",
             "schedule": 120.0,
         },
+        # Every 2 minutes — webhook deliveries a lost task left; old ones dropped.
+        "sweep-webhook-deliveries": {
+            "task": "sweep_webhook_deliveries",
+            "schedule": 120.0,
+        },
         "prune-agent-memories": {
             "task": "prune_agent_memories",
             "schedule": crontab(hour="4", minute="7"),
@@ -167,7 +172,8 @@ _QUEUES = {
         "app.workers.tasks.optimize_agent",
     ],
     # Short outbound sends: never stuck behind a long run.
-    "notifications": ["send_email_digests", "send_reports", "export_run_trace", "deliver_schedule_result"],
+    "notifications": ["send_email_digests", "send_reports", "export_run_trace", "deliver_schedule_result",
+                      "deliver_webhook"],
     "maintenance": [
         "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
@@ -176,6 +182,7 @@ _QUEUES = {
         "advance_batch", "sweep_batches",
         # Evals (workers/eval_runner.py): the same kind of short nudges.
         "run_eval", "auto_eval",
+        "sweep_webhook_deliveries",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],

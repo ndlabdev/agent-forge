@@ -628,8 +628,8 @@ async def _finish_run(
         if not run.batch_id:
             await _send_run_notification(db, run, agent, user, redis_conn)
 
-        # Send webhook callback (decoupled — never fails the run)
-        await _send_webhook_callback(db, run, agent)
+        # Queue the webhook callback (decoupled — never fails the run)
+        await _send_webhook_callback(db, run, agent, chat_message_id)
 
     # Trace to the platform collector / the owner's destinations (decoupled).
     await _queue_trace_export(db, run)
@@ -1443,56 +1443,42 @@ async def _notify_approval_needed(
 
 
 async def _send_webhook_callback(
-    db: AsyncSession, run: Run, agent: Agent
+    db: AsyncSession, run: Run, agent: Agent, chat_message_id: str | None = None
 ) -> None:
-    """POST the run's end to the callback of the person who ran it (core/webhooks.py)."""
+    """Queue the run's callback, if a webhook wants it (core/webhooks.py) —
+    sent by deliver_webhook, never from the worker that ran the agent."""
     try:
         from app.core import webhooks
-        from app.models.webhook_delivery import WebhookDelivery
-
-        webhook = await webhooks.webhook_for_run(db, run)
-        if webhook is None or run.status not in (webhook.events or []):
-            return
-
-        payload = {
-            "event": f"run.{run.status}",
-            "agent_id": agent.id,
-            "agent_name": agent.name,
-            "run_id": run.id,
-            "task": run.task[:200],
-            "status": run.status,
-            "duration_ms": run.duration_ms,
-            "timestamp": run.completed_at.isoformat() if run.completed_at else None,
-        }
-        # Structured output: the typed answer, for automations.
-        if run.output is not None:
-            payload["output"] = run.output
-        # A multi-step agent's run: how far it got and what its steps cost.
-        if run.pipeline:
-            payload["steps"] = {k: run.pipeline.get(k) for k in ("current_step", "total_steps", "credits", "cost")}
-        if run.batch_id:
-            payload["batch_id"] = run.batch_id
-
-        body = webhooks.encode(payload)
-        headers: dict[str, str] = {}
-        if webhook.callback_secret:
-            secret = await decrypt_api_key_async(webhook.callback_secret)
-            headers["X-Webhook-Signature"] = webhooks.signature(secret, body)
-
-        sent = await webhooks.post(webhook.callback_url, body, headers)
-        db.add(WebhookDelivery(
-            webhook_id=webhook.id, run_id=run.id, event=payload["event"], url=webhook.callback_url[:2048],
-            status_code=sent.status_code, success=sent.ok, error_message=sent.error, duration_ms=sent.duration_ms,
-        ))
-        if sent.ok:
-            webhook.last_callback_at = datetime.now(timezone.utc)
-            logger.info("webhook_sent run=%s status=%s", run.id, sent.status_code)
-        else:
-            logger.warning("webhook_failed run=%s status=%s error=%s", run.id, sent.status_code, sent.error)
-        await db.commit()
-
+        delivery_id = await webhooks.queue_for_run(db, run, chat_message_id)
+        if delivery_id:
+            await db.commit()
+            await webhooks.enqueue(delivery_id)
     except Exception:
-        logger.exception("webhook_failed run=%s agent=%s", run.id, agent.id)
+        logger.exception("webhook_queue_failed run=%s agent=%s", run.id, agent.id)
+
+
+@celery_app.task(
+    name="deliver_webhook",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+    soft_time_limit=60,
+    time_limit=90,
+)
+def deliver_webhook_task(delivery_id: str) -> None:
+    """One attempt at a webhook delivery (its retries are scheduled by it)."""
+    from app.core import webhooks
+    run_async(webhooks.deliver(delivery_id))
+
+
+@celery_app.task(
+    name="sweep_webhook_deliveries",
+    soft_time_limit=60,
+    time_limit=90,
+)
+def sweep_webhook_deliveries_task() -> None:
+    from app.core import webhooks
+    run_async(webhooks.sweep())
 
 
 # ── Steps of multi-step agents: templates and conditions ─────

@@ -42,6 +42,14 @@ class AgentWebhook(Base):
         TIMESTAMP(timezone=True), nullable=True
     )
     total_triggers: Mapped[int] = mapped_column(Integer, default=0)
+    # Which runs send a callback, by where they came from (core/webhooks.run_source).
+    sources: Mapped[list] = mapped_column(
+        JSONB, server_default='["api", "batch", "schedule", "webhook", "widget", "mcp", "a2a"]'
+    )
+    # Deliveries that failed for good in a row; at MAX_FAILED_DELIVERIES the
+    # callback pauses (callback_paused_reason) until it is saved again.
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    callback_paused_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), server_default=func.now()
     )

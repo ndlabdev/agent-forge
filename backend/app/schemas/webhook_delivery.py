@@ -14,5 +14,10 @@ class WebhookDeliveryOut(BaseModel):
     error_message: str | None
     duration_ms: int | None
     created_at: datetime
+    # pending | sending | retrying | done | failed, attempts so far, and the next one.
+    state: str = "done"
+    attempts: int = 1
+    next_attempt_at: datetime | None = None
+    source: str | None = None
 
     model_config = {"from_attributes": True}

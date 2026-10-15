@@ -1,8 +1,33 @@
 <script setup lang="ts">
-import { useWebhookDeliveriesQuery } from '~/queries/useWebhooks'
+import { useWebhookDeliveriesQuery, useResendDeliveryMutation } from '~/queries/useWebhooks'
+import type { WebhookDelivery } from '~/types/webhook-delivery'
 import { formatDateTimeShort } from '~/utils/formatters'
 
 const props = defineProps<{ agentId: string }>()
+const toast = useToast()
+const resend = useResendDeliveryMutation(() => props.agentId)
+const resending = ref<string | null>(null)
+
+async function onResend(d: WebhookDelivery) {
+  resending.value = d.id
+  try {
+    await resend.mutateAsync(d.id)
+    toast.add({ title: 'Sending again', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not send again', description: getErrorMessage(err), color: 'error' })
+  } finally {
+    resending.value = null
+  }
+}
+
+// Still on its way: being sent, or waiting for its next attempt.
+const OPEN = new Set(['pending', 'sending', 'retrying'])
+function icon(d: WebhookDelivery) {
+  if (d.state && OPEN.has(d.state)) return { name: 'i-lucide-clock', box: 'bg-amber-100 dark:bg-amber-900/30', cls: 'text-amber-600' }
+  return d.success
+    ? { name: 'i-lucide-check', box: 'bg-emerald-100 dark:bg-emerald-900/30', cls: 'text-emerald-600 dark:text-emerald-400' }
+    : { name: 'i-lucide-x', box: 'bg-red-100 dark:bg-red-900/30', cls: 'text-red-500' }
+}
 
 const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage } = useWebhookDeliveriesQuery(() => props.agentId)
 const deliveries = computed(() => data.value?.pages.flatMap(p => p.data) ?? [])
@@ -44,12 +69,12 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
         >
           <div
             class="flex items-center justify-center size-8 rounded-lg shrink-0"
-            :class="d.success ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-red-100 dark:bg-red-900/30'"
+            :class="icon(d).box"
           >
             <UIcon
-              :name="d.success ? 'i-lucide-check' : 'i-lucide-x'"
+              :name="icon(d).name"
               class="size-4"
-              :class="d.success ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'"
+              :class="icon(d).cls"
             />
           </div>
           <div class="flex-1 min-w-0">
@@ -71,6 +96,19 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
               >
                 {{ d.duration_ms }}ms
               </span>
+              <span
+                v-if="d.source"
+                class="text-xs text-muted"
+              >· {{ d.source }}</span>
+              <span
+                v-if="(d.attempts ?? 1) > 1"
+                class="text-xs text-muted"
+              >· {{ d.attempts }} attempts</span>
+              <span
+                v-if="d.state === 'retrying' && d.next_attempt_at"
+                class="text-xs text-amber-600"
+                data-testid="delivery-retrying"
+              >· retrying {{ formatTimeAgo(d.next_attempt_at) }}</span>
             </div>
             <div class="flex items-center gap-1.5 mt-0.5">
               <span class="text-xs text-muted">
@@ -84,6 +122,18 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
               </template>
             </div>
           </div>
+          <UButton
+            v-if="d.run_id && (d.state === 'failed' || d.state === 'done')"
+            icon="i-lucide-send"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            title="Send again"
+            aria-label="Send again"
+            :loading="resending === d.id"
+            data-testid="delivery-resend"
+            @click="onResend(d)"
+          />
           <NuxtLink
             v-if="d.run_id"
             :to="`/runs/${d.run_id}`"
