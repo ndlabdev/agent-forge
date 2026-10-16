@@ -130,7 +130,9 @@ returns `429`. Selected values (defined in
 | Run rating | 30 | 60 s (per user) |
 | Webhook create / delete (platform key) | 10 / 20 | 1 h (per user) |
 | Webhook trigger (`POST /webhooks/{token}/trigger`) | 10 | 60 s (per token) |
-| Widget chat | 10 (per widget+IP) and 120 (per widget owner) | 60 s |
+| Widget chat | 10 (per widget+IP) and 120 (per widget owner); daily caps per widget (500) and visitor (50) | 60 s |
+| Widget config / embed page | 120 (per IP) | 60 s |
+| Widget conversation / rate / stream | 60 / 30 / 30 (per IP) | 60 s |
 | WebSocket connects | 20 | 60 s (per user) |
 | Platform key stats | 30 | 60 s (per user) |
 | Platform API key requests | per-key scoped value | 60 s |
@@ -452,16 +454,19 @@ Authenticated management surface:
 | PATCH  | `/agents/{agent_id}/widget` | user | Partial update |
 | DELETE | `/agents/{agent_id}/widget` | user | Delete widget |
 | POST   | `/agents/{agent_id}/widget/regenerate-key` | user | Rotate the public widget key |
+| GET    | `/agents/{agent_id}/widget/conversations` | user | Visitors' conversations (`before`, `limit`); each is read / deleted via `/chat/sessions/{id}` |
 
-Public surface (no JWT — widget-key gated, IP rate-limited, origin checked):
+Public surface (no JWT — widget-key gated, IP rate-limited; see [features/widget.md](../features/widget.md)):
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| GET  | `/widget/{widget_key}/config` | public | Public config (agent name, theme) |
-| POST | `/widget/{widget_key}/chat` | widget-key | Send a message; spawns a run on the owner's account |
-| WS   | `/widget/{widget_key}/ws/{run_id}` | widget-key | Stream the widget run |
+| GET  | `/widget/{widget_key}/config` | public (CORS) | Public look (agent name, settings, `site_url`), cached in Redis |
+| POST | `/widget/{widget_key}/chat` | embed page + `X-Widget-Visitor` | A turn of the visitor's conversation; a run on the owner's account |
+| GET  | `/widget/{widget_key}/conversation` | `X-Widget-Visitor` | The visitor's conversation, to show again after a reload |
+| POST | `/widget/{widget_key}/rate` | embed page + `X-Widget-Visitor` | 👍 / 👎 on an answer (kept apart from the owner's rating) |
+| WS   | `/widget/{widget_key}/ws/{run_id}` | embed page + `Sec-WebSocket-Protocol: visitor.<token>` | The answer's text and how it ended, live |
 | GET  | `/widget/embed.js` | public | Embed bootstrap script |
-| GET  | `/widget/embed/{widget_key}` | public | Embed HTML shell |
+| GET  | `/widget/embed/{widget_key}` | public | The chat page (`frame-ancestors` from the widget's domains) |
 
 ### analytics (`/api/v1/analytics`)
 

@@ -1,7 +1,16 @@
 # Widget — phân tích và kế hoạch nâng cấp
 
 > Created: 2026-10-15 · **Bản 2: rà lại từng nhận định** (bản 1 viết nhanh, có chỗ sai hoặc nói quá, xem §2).
-> Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Trạng thái: **ĐÃ LÀM** (2026-10-16, chưa push) — G0 `ecc7139` · G0.1 `2c1aae2` · G1 `942ab0e` · G2 `df680f0` · C1 `7f4b9fc` · G3 (tài liệu). Tài liệu: [`features/widget.md`](features/widget.md) · test case: [`features/widget-test-cases.md`](features/widget-test-cases.md).
+>
+> **Khác với bản đề xuất này:**
+> - **Token khách** do trình duyệt tự sinh, server chỉ lưu SHA-256 ở tin nhắn đầu tiên. Không cần `POST /session`, và khách chỉ xem trang thì không phát sinh ghi DB.
+> - **Xem trước** trong tab là một cuộc trò chuyện thật, được tính như của khách. Không có "chế độ thử" được miễn trần, vì đó sẽ là lối vòng qua các giới hạn.
+> - **👍/👎 của khách (C1)** lưu riêng ở `runs.visitor_rating`, không có ghi chú, và Auto-Optimize không đọc. Nhận định trước đó rằng có thể ghi thẳng vào `Run.rating` là sai: đó là thứ Auto-Optimize học, kèm cả ghi chú.
+> - **Làm thêm, ngoài bản này:**
+>   - G0.1: luồng trả lời có thể treo; WS chuyển cả sự kiện của tool cho khách; cache Redis cho cấu hình công khai; iframe chỉ tải khi mở; bộ dọn run treo gửi `done`.
+>   - C2: câu hỏi gợi ý. C3: ngôn ngữ. Nguồn trích dẫn (bật theo ý chủ).
+> - **Để sau:** C4 (agent nhớ khách cũ), C5 (biểu đồ), C6 (Turnstile), C7 (thu email khách, chuyển cho người thật).
 >
 > Cách làm:
 > - Đọc toàn bộ đường đi: `api/v1/widgets.py`, `models/agent_widget.py`, `schemas/widget.py`, `static/widget-embed.js`, `static/widget-embed.html`, `core/http_middleware.py` (header / CORS), `core/rate_limit.py` (IP thật), `tools/dry_run.py`, các sự kiện engine phát ra kênh `run:{id}`, `api/v1/chat.py` + `interop/common.py` (hạ tầng chat dùng lại được), và tab Widget ở frontend.

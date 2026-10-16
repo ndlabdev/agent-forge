@@ -583,7 +583,7 @@ async def test_the_stream_shows_only_a_run_of_the_visitors_own_conversation(w):
         assert await widgets.run_for_stream(db, made["widget_key"], mine, a) is None
 
 
-def test_who_counts_as_the_embed_page():
+async def test_who_counts_as_the_embed_page():
     from app.core.widgets import from_embed_page
     assert from_embed_page("https://api.agentforge.dev", "api.agentforge.dev")
     assert from_embed_page("http://localhost:8000", "LOCALHOST:8000")
@@ -690,7 +690,7 @@ async def test_the_stream_refuses_other_sites_and_other_runs(w):
     assert sock.accepted and sock.subprotocol == f"visitor.{VISITOR_A}"  # the browser expects it echoed
 
 
-def test_what_a_visitor_sees_of_each_event():
+async def test_what_a_visitor_sees_of_each_event():
     import json
     from app.core.widgets import SORRY, visitor_event
     assert visitor_event({"event": "tool_call", "data": {"tool": "x"}}) is None

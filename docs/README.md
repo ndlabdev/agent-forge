@@ -60,7 +60,8 @@ docs/
 | [multi-step-steps-test-cases.md](features/multi-step-steps-test-cases.md) | Test cases and results for the simplified steps (2026-10-13, main account) |
 | [multi-step-agents-flows.md](features/multi-step-agents-flows.md) | Review of P1–P6 (fixes, open points, LangGraph / LangSmith / LangChain assessment) and every flow case by case |
 | [billing.md](features/billing.md) | Credit ledger, Stripe checkout & subscriptions, tier limits, BYOK |
-| [widget.md](features/widget.md) | Public embed widget, domain allowlist, public chat endpoint |
+| [widget.md](features/widget.md) | Embed widget: visitors' conversations (browser-held token), what a visitor's run may use, daily caps, framing and the cached look, markdown, language, sources, ratings |
+| [widget-test-cases.md](features/widget-test-cases.md) | Test cases and results for the widget rebuild (2026-10-15/16, main account): automated, mutation and live in a browser |
 | [organizations.md](features/organizations.md) | Multi-tenant orgs, RBAC, invitations, agent assignment |
 | [alerts.md](features/alerts.md) | Usage alerts, alert rules, alert events |
 | [model-lifecycle.md](features/model-lifecycle.md) | Auto sync provider catalog, daily health check, weekly poll |
