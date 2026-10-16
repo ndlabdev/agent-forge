@@ -112,6 +112,9 @@ class Run(Base):
     # What the agent's guardrails found: [{check, direction, action, types, step}] — never the matched text.
     guardrail_events: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    # A widget visitor's thumbs up (1) / down (-1) on the answer. Shown to the
+    # owner; never read by Auto-Optimize (a stranger mustn't steer the prompt).
+    visitor_rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # Why a run was rated down: {"reason": wrong | incomplete | ignored_instructions
     # | format | too_long | other, "comment": str}. Auto-Optimize reads it.
     feedback: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

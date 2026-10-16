@@ -72,19 +72,23 @@ async def _get_owned_session(session_id: str, user_id: str, db: AsyncSession) ->
 def _message_out(msg: ChatMessage, ratings: dict[str, tuple] | None = None) -> dict:
     data = ChatMessageOut.model_validate(msg).model_dump()
     if ratings and msg.run_id in ratings:
-        data["rating"], data["feedback"] = ratings[msg.run_id]
+        data["rating"], data["feedback"], visitor = ratings[msg.run_id]
+        if visitor is not None:
+            data["visitor_rating"] = visitor
     return data
 
 
 async def _ratings(db: AsyncSession, messages: list[ChatMessage]) -> dict[str, tuple]:
-    """{run_id: (rating, feedback)} of assistant turns — a chat answer is rated
-    through its run (what Auto-Optimize learns from)."""
+    """{run_id: (rating, feedback, visitor_rating)} of assistant turns — a chat
+    answer is rated through its run (the owner's rating: what Auto-Optimize
+    learns from; a widget visitor's is shown, not learnt from)."""
     from app.models.run import Run
     ids = [m.run_id for m in messages if m.run_id and m.role == "assistant"]
     if not ids:
         return {}
-    rows = (await db.execute(select(Run.id, Run.rating, Run.feedback).where(Run.id.in_(ids)))).all()
-    return {r.id: (r.rating, r.feedback) for r in rows}
+    rows = (await db.execute(select(Run.id, Run.rating, Run.feedback, Run.visitor_rating)
+                             .where(Run.id.in_(ids)))).all()
+    return {r.id: (r.rating, r.feedback, r.visitor_rating) for r in rows}
 
 
 def _session_out(session: ChatSession, agent_name: str | None = None) -> dict:

@@ -176,6 +176,20 @@ function isImage(contentType: string): boolean {
           class="ml-1"
           @rated="(r) => { rating = r }"
         />
+        <UTooltip
+          v-if="message.visitor_rating"
+          text="The website visitor's rating. Your own rating (left) is what Auto-Optimize learns from."
+        >
+          <UBadge
+            :color="message.visitor_rating > 0 ? 'success' : 'warning'"
+            variant="subtle"
+            size="xs"
+            :icon="message.visitor_rating > 0 ? 'i-lucide-thumbs-up' : 'i-lucide-thumbs-down'"
+            data-testid="visitor-rating"
+          >
+            Visitor
+          </UBadge>
+        </UTooltip>
       </div>
     </div>
   </div>

@@ -35,6 +35,12 @@ class WidgetChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=10000)
 
 
+class WidgetRateRequest(BaseModel):
+    run_id: str = Field(..., min_length=1, max_length=64)
+    # 1 thumbs up, -1 thumbs down, 0 takes it back.
+    rating: Literal[-1, 0, 1]
+
+
 ToolName = Annotated[str, Field(min_length=1, max_length=100)]
 
 

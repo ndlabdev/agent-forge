@@ -31,6 +31,8 @@ export interface ChatMessage {
   /** The answer's rating, through its run. */
   rating?: number | null
   feedback?: RunFeedback | null
+  /** A widget visitor's thumbs up (1) / down (-1) — shown, never learnt from. */
+  visitor_rating?: number | null
   created_at: string
 }
 

@@ -23,7 +23,7 @@ from app.models.agent_widget import AgentWidget
 from app.models.run import RunStatus
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
-from app.schemas.widget import WidgetCreate, WidgetUpdate, WidgetOut, WidgetChatRequest
+from app.schemas.widget import WidgetChatRequest, WidgetCreate, WidgetOut, WidgetRateRequest, WidgetUpdate
 from app.schemas.responses import WidgetResponse, WidgetPublicConfigResponse
 
 logger = logging.getLogger(__name__)
@@ -327,6 +327,28 @@ async def widget_chat(
     run_id = sent["data"]["run_id"]
     logger.info("widget_chat widget=%s agent=%s run=%s new_conversation=%s", widget.id, widget.agent_id, run_id, new)
     return {"status": "success", "data": {"run_id": run_id}}
+
+
+@public_router.post("/{widget_key}/rate", summary="The visitor rates an answer")
+async def widget_rate(
+    widget_key: str,
+    body: WidgetRateRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Thumbs up / down on an answer of the visitor's own conversation. The
+    owner sees it; Auto-Optimize doesn't use it (only the owner's ratings)."""
+    await check_rate_limit(f"rl:widget_rate:{_get_client_ip(request)}", limit=30, window_seconds=60)
+    if not widgets.from_embed_page(request.headers.get("origin"), request.headers.get("host")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "NOT_FROM_WIDGET", "message": "Ratings are sent from the widget on its website"})
+    outcome = await widgets.rate(db, widget_key, _visitor_of(request), body.run_id, body.rating)
+    if outcome == "not_found":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "ANSWER_NOT_FOUND", "message": "Answer not found"})
+    if outcome == "not_done":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "ANSWER_NOT_DONE", "message": "Not answered yet"})
+    await db.commit()
+    return {"status": "success", "data": {"run_id": body.run_id, "rating": body.rating or None}}
 
 
 @public_router.get("/{widget_key}/conversation", summary="The visitor's conversation, to show again")

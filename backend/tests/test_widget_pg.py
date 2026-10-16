@@ -262,7 +262,7 @@ async def w(migrated, monkeypatch):
     from app.api.v1 import widgets as widgets_api
     from app.config import get_settings
     from app.core.database import get_db, get_read_db
-    from app.core.rate_limit import run_rate_limit
+    from app.core.rate_limit import run_rate_limit, run_rating_rate_limit
     from app.core.providers.fake_adapter import FakeAdapter
     from app.models.user import User
     from app.workers import tasks
@@ -313,6 +313,7 @@ async def w(migrated, monkeypatch):
     app.dependency_overrides[deps.get_current_user] = lambda: current["user"]
     app.dependency_overrides[deps.get_current_user_or_api_key] = lambda: current["user"]
     app.dependency_overrides[run_rate_limit] = lambda: None
+    app.dependency_overrides[run_rating_rate_limit] = lambda: None
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
@@ -855,7 +856,8 @@ async def test_a_reload_shows_the_conversation_again(w):
     assert [(m["role"], m["content"]) for m in msgs[:4]] == [
         ("user", "hello"), ("assistant", "Answer one"), ("user", "hello"), ("assistant", SORRY)]
     assert msgs[5] == {"role": "assistant", "content": "", "pending": True, "run_id": pending}
-    assert "INSUFFICIENT" not in r.text and done not in r.text and failed not in r.text
+    # A finished answer carries its run (to rate it); a failed one carries nothing of it.
+    assert msgs[1]["run_id"] == done and "INSUFFICIENT" not in r.text and failed not in r.text
     # No token, or someone else's, or the wrong widget: nothing of it.
     assert (await w.conversation(made["widget_key"], None)).status_code == 400
     assert (await w.conversation(made["widget_key"], VISITOR_B)).json()["data"]["messages"] == []
@@ -1048,3 +1050,61 @@ async def test_the_tab_counts_messages_conversations_and_visitors(w):
     assert (await w.client.post(f"/api/v1/agents/{agent}/chat/sessions", json={})).status_code == 201
     data = (await w.client.get(f"/api/v1/agents/{agent}/widget")).json()["data"]
     assert (data["messages_today"], data["conversations"], data["visitors"]) == (3, 2, 2)
+
+
+# ── C1: the visitor's thumbs up / down ───────────────────────
+
+
+async def _rate(w: World, key: str, run_id: str, rating: int, visitor: str | None = VISITOR_A,
+                headers: dict | None = EMBED) -> Any:
+    h = {**(headers or {}), **({"X-Widget-Visitor": visitor} if visitor else {})}
+    return await w.client.post(f"/api/v1/widget/{key}/rate", json={"run_id": run_id, "rating": rating}, headers=h)
+
+
+async def test_a_visitor_rates_their_own_answer_and_the_owner_sees_it(w):
+    from app.models.run import Run
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.visitor_run(agent, made["id"], status="success", result="Open 9 to 5.")
+    assert (await _rate(w, made["widget_key"], run, -1)).status_code == 200
+    answer = (await w.conversation(made["widget_key"])).json()["data"]["messages"][1]
+    assert (answer["run_id"], answer["rating"]) == (run, -1)  # the page shows it again after a reload
+    session = await w.session_of(made["id"])
+    msgs = (await w.client.get(f"/api/v1/chat/sessions/{session.id}")).json()["data"]["messages"]
+    assert msgs[1]["visitor_rating"] == -1 and msgs[1]["rating"] is None  # the owner's own rating is untouched
+    assert (await _rate(w, made["widget_key"], run, 0)).status_code == 200  # taken back
+    async with w.factory() as db:
+        assert (await db.get(Run, run)).visitor_rating is None
+
+
+async def test_a_visitor_cannot_rate_another_s_answer_an_unfinished_one_or_from_elsewhere(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    theirs = await w.visitor_run(agent, made["id"], VISITOR_B, status="success", result="x")
+    pending = await w.visitor_run(agent, made["id"], VISITOR_A, status="running")
+    owners = await w.new_run(agent, status="success")
+    key = made["widget_key"]
+    assert (await _rate(w, key, theirs, 1)).status_code == 404
+    assert (await _rate(w, key, owners, 1)).status_code == 404
+    r = await _rate(w, key, pending, 1)
+    assert (r.status_code, r.json()["detail"]["code"]) == (400, "ANSWER_NOT_DONE")
+    assert (await _rate(w, key, theirs, 1, visitor=VISITOR_B, headers={"origin": "https://evil.example"})).status_code == 403
+    assert (await _rate(w, key, theirs, 1, visitor=None)).status_code == 400
+    assert (await _rate(w, key, theirs, 5, visitor=VISITOR_B)).status_code == 422
+
+
+async def test_auto_optimize_never_learns_from_a_visitors_rating(w):
+    from app.core.optimize import collect
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.visitor_run(agent, made["id"], status="success", result="Open 9 to 5.")
+    await _rate(w, made["widget_key"], run, -1)
+    async with w.factory() as db:
+        fix, keep = await collect._rated_runs(db, agent, w.users[0].id)
+    assert run not in [i["run_id"] for i in fix + keep]
+    # The owner's own rating of the same answer is what it learns from.
+    r = await w.client.patch(f"/api/v1/runs/{run}/rating", json={"rating": 1})
+    assert r.status_code == 200, r.text
+    async with w.factory() as db:
+        fix, keep = await collect._rated_runs(db, agent, w.users[0].id)
+    assert [i["run_id"] for i in keep] == [run]

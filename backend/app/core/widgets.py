@@ -351,17 +351,19 @@ async def visitor_conversation(db: AsyncSession, widget_key: str, hashed: str, l
     row, config = found
     show_sources = bool((config or {}).get("show_sources"))
     rows = (await db.execute(
-        select(ChatMessage.role, ChatMessage.content, ChatMessage.run_id, ChatMessage.sources, Run.status)
+        select(ChatMessage.role, ChatMessage.content, ChatMessage.run_id, ChatMessage.sources, Run.status,
+               Run.visitor_rating)
         .outerjoin(Run, Run.id == ChatMessage.run_id)
         .where(ChatMessage.session_id == row.id)
         .order_by(ChatMessage.sequence.desc()).limit(limit)
     )).all()
     out = []
-    for role, content, run_id, sources, run_status in reversed(rows):
+    for role, content, run_id, sources, run_status, rating in reversed(rows):
         if role == "user":
             out.append({"role": "user", "content": content})
         elif run_status == RunStatus.SUCCESS:
-            answer = {"role": "assistant", "content": content}
+            # run_id: to rate it (the visitor streamed it by that id already).
+            answer = {"role": "assistant", "content": content, "run_id": run_id, "rating": rating}
             if show_sources and sources:
                 answer["sources"] = visitor_sources(sources)
             out.append(answer)
@@ -370,6 +372,19 @@ async def visitor_conversation(db: AsyncSession, widget_key: str, hashed: str, l
         else:  # still being answered: the page streams it
             out.append({"role": "assistant", "content": content or "", "pending": True, "run_id": run_id})
     return out
+
+
+async def rate(db: AsyncSession, widget_key: str, hashed: str, run_id: str, rating: int) -> str:
+    """The visitor's thumbs up (1) / down (-1) / none (0) on an answer of their
+    own conversation: "ok", "not_found" or "not_done". Kept in
+    Run.visitor_rating, apart from the owner's rating. The caller commits."""
+    run = await run_for_stream(db, widget_key, run_id, hashed)
+    if run is None:
+        return "not_found"
+    if run.status != RunStatus.SUCCESS:
+        return "not_done"
+    run.visitor_rating = rating or None
+    return "ok"
 
 
 def visitor_sources(sources: list[dict]) -> list[dict]:
