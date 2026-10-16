@@ -12,6 +12,11 @@ copyFileSync(
   `${vendorDir}/mermaid/mermaid.min.js`
 )
 
+// Where the app reaches the API (NUXT_PUBLIC_API_BASE, as runtimeConfig.public.apiBase).
+const API_BASE = process.env.NUXT_PUBLIC_API_BASE || 'http://localhost:8000/api/v1'
+// The widget's chat page, when the API is on another origin (else 'self' covers it).
+const WIDGET_EMBED = /^https?:\/\//.test(API_BASE) ? `${API_BASE.replace(/\/+$/, '')}/widget/embed/` : ''
+
 export default defineNuxtConfig({
   modules: [
     '@nuxt/ui',
@@ -44,7 +49,9 @@ export default defineNuxtConfig({
         // Frames may only show this origin's pages: an agent-made page in the
         // artifact sandbox can't navigate itself to another site (CSP inside
         // the frame can't stop that — navigation would carry data out in the URL).
-        { 'http-equiv': 'Content-Security-Policy', 'content': 'frame-src \'self\'' }
+        // The one other page allowed: the widget's chat page, for the Widget
+        // tab's preview — that path only, not the whole API.
+        { 'http-equiv': 'Content-Security-Policy', 'content': `frame-src 'self' ${WIDGET_EMBED}`.trim() }
       ]
     }
   },

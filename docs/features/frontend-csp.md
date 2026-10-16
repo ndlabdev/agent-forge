@@ -19,7 +19,7 @@ Sent by a Nitro plugin on every page render (`render:html`), with **a new nonce 
 | `style-src` | `'self' 'unsafe-inline'` | Vue / Nuxt UI set style attributes |
 | `img-src` | `'self' data: blob: https:` | Google / GitHub avatars, images in agent answers, files fetched with auth (blob:) |
 | `connect-src` | `'self'` + API origin (http + ws) | API, WebSocket; nothing else |
-| `frame-src` | `'self'` | only the artifact sandbox (`/af-sandbox`) |
+| `frame-src` | `'self'` + `<apiBase>/widget/embed/` | the artifact sandbox (`/af-sandbox`), and the widget's chat page for the Widget tab's preview — that path only, not the rest of the API. Set in the header and in the `<meta>` of `nuxt.config.ts` (the meta one is enforced in development too) |
 | `frame-ancestors` | `'none'` | the app can't be framed (clickjacking); the chat widget is served by the backend, not affected |
 | `object-src` / `base-uri` / `form-action` | `'none'` / `'self'` / `'self'` | |
 

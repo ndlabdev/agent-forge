@@ -9,7 +9,8 @@ const NUXT_UI_COLORS_SCRIPT = 'sha256-tYCcUbFfjZ9QESuTWESGWrFg2SmiEdyD2MYUfRWUgK
  * Scripts run only from this origin (or the CDN) or with this response's nonce:
  * an injected <script> or inline event handler (XSS) doesn't execute. Network
  * requests only go to this origin and the API; frames only show this origin
- * (artifact sandboxes at /af-sandbox); the app can't be framed (clickjacking).
+ * (artifact sandboxes at /af-sandbox) and the widget's chat page (the Widget
+ * tab's preview); the app can't be framed (clickjacking).
  * Inline styles stay allowed — Vue / Nuxt UI set style attributes.
  *
  * Development sends it as Report-Only (Vite / devtools inject scripts); a
@@ -39,7 +40,8 @@ export default defineNitroPlugin((nitroApp) => {
       `font-src 'self' data: ${cdn}`,
       `connect-src 'self' ${api} ${apiWs}`,
       `media-src 'self' blob: data:`,
-      `frame-src 'self'`,
+      // + the widget's chat page, for the Widget tab's preview (only that path)
+      `frame-src 'self' ${widgetEmbedSource(config.public.apiBase || '')}`,
       `worker-src 'self'`,
       `manifest-src 'self'`,
       `object-src 'none'`,
