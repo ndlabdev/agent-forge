@@ -521,6 +521,7 @@ async def auto_run(agent_id: str, version: int) -> int:
     from fastapi import HTTPException
 
     from app.api.v1.eval_harness import start_eval
+    from app.core.agent_access import plan_of
     from app.models.notification import Notification
     started = 0
     async with _session() as db:
@@ -534,7 +535,8 @@ async def auto_run(agent_id: str, version: int) -> int:
             if suite is None:
                 continue
             user = await db.get(User, suite.user_id)
-            if user is None or not user.is_active or user.tier == "free":
+            # The plan the agent's runs go by (its organization's), like every check of start_eval.
+            if user is None or not user.is_active or await plan_of(db, agent, user) == "free":
                 continue
             # (A refusal rolls back, which expires what was read: keep what the notice needs.)
             user_id, suite_name = user.id, suite.name

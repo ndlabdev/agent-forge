@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useBatchActionMutation, useBatchRunsQuery, useBatchRunDetailQuery, useCancelBatchRunMutation, useCreateBatchRunMutation, useExportBatch } from '~/queries/useBatchRuns'
 import type { BatchRunCreate } from '~/types/batch-run'
-import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ agentId: string, agentTools?: string[] }>()
@@ -9,9 +8,7 @@ const props = defineProps<{ agentId: string, agentTools?: string[] }>()
 const toast = useToast()
 
 // Tier gate
-const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
-const tierBlocked = computed(() => userTier.value === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const agentIdGetter = () => props.agentId
 const { data: batchesData, isLoading } = useBatchRunsQuery(agentIdGetter)

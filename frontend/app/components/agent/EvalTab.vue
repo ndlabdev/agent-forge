@@ -13,15 +13,13 @@ import { downloadSuite } from '~/utils/evalCases'
 import { lineDiff } from '~/utils/lineDiff'
 import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
-import { useUserQuery } from '~/queries/useUser'
 
 // focus: show this eval of this suite (one just started from elsewhere).
 const props = defineProps<{ agentId: string, multiStep?: boolean, focus?: { suiteId: string, runId: string } | null }>()
 const toast = useToast()
 
 // ── Tier gate (Pro+) — defense-in-depth alongside the nav-level filter ──
-const { data: userData } = useUserQuery()
-const tierBlocked = computed(() => (userData.value?.data?.tier ?? 'free') === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const { data: suitesData, isLoading } = useEvalSuitesQuery(() => props.agentId)
 const suites = computed(() => suitesData.value?.data ?? [])

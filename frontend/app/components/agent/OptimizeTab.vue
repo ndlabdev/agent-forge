@@ -7,7 +7,6 @@ import {
   useOptimizePreviewQuery,
   useStartOptimizationMutation
 } from '~/queries/useOptimize'
-import { useUserQuery } from '~/queries/useUser'
 import type { OptimizationStatus } from '~/types/optimize'
 import type { BadgeColor } from '~/types/ui'
 import { formatTimeAgo } from '~/utils/formatters'
@@ -17,8 +16,7 @@ const props = defineProps<{ agentId: string }>()
 const emit = defineEmits<{ openTab: [tab: string] }>()
 const toast = useToast()
 
-const { data: userData } = useUserQuery()
-const tierBlocked = computed(() => (userData.value?.data?.tier ?? 'free') === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const { data: previewData, isLoading: previewLoading, refetch: refetchPreview } = useOptimizePreviewQuery(() => props.agentId)
 const preview = computed(() => previewData.value?.data ?? null)

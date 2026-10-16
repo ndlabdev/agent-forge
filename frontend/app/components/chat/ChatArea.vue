@@ -188,6 +188,7 @@ onBeforeUnmount(() => teardownWs())
 
     <ChatInputBar
       :text-only="isMultiStep"
+      :tier="sessionAgent?.data?.plan"
       :disabled="isStreaming || sendMutation.isPending.value"
       @send="onSend"
     />

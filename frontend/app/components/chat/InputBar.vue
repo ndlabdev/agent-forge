@@ -1,19 +1,23 @@
 <script setup lang="ts">
 import { useUserTier } from '~/composables/useUserTier'
 import type { ResearchDepth } from '~/types/run'
+import type { UserTier } from '~/utils/constants'
 
 const props = defineProps<{
   disabled?: boolean
   placeholder?: string
   /** An agent with steps takes a text message only: no files, no Deep Research. */
   textOnly?: boolean
+  /** The plan of the conversation's agent (its organization's, else yours). */
+  tier?: UserTier | null
 }>()
 
 const emit = defineEmits<{
   send: [payload: { content: string, files: File[], research?: { depth: ResearchDepth, include_kb: boolean } }]
 }>()
 
-const { tier: userTier } = useUserTier()
+const { tier: ownTier } = useUserTier()
+const userTier = computed<UserTier>(() => props.tier ?? ownTier.value)
 
 const text = ref('')
 const files = ref<File[]>([])

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { EditorStep, StepAgentInfo } from '~/types/pipeline'
 import { useUserTier } from '~/composables/useUserTier'
+import { AGENT_PLAN_KEY } from '~/composables/useAgentPlan'
 import { summaryOf, titleOf, whenWords } from '~/utils/pipelineRefs'
 
 // One step: closed, a line saying what it does; open, its settings.
@@ -33,7 +34,8 @@ const summary = computed(() => summaryOf(props.step, props.steps, props.agents))
 const condition = computed(() => whenWords(props.step, props.steps))
 
 // An agent step runs normally or as Deep Research, at a depth the plan allows.
-const { tier: userTier } = useUserTier()
+// The agent's plan on its page; yours while it is being made.
+const userTier = inject(AGENT_PLAN_KEY, null) ?? useUserTier().tier
 const modes = computed(() => [
   { label: 'Agent run', value: 'agent' },
   ...RESEARCH_DEPTHS.map(d => ({

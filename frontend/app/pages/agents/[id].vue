@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AGENT_PLAN_KEY } from '~/composables/useAgentPlan'
 import type { AgentForm } from '~/validations/agent'
 import type { AgentDraft } from '~/types/eval'
 import type { AgentStepsData } from '~/types/pipeline'
@@ -76,7 +77,10 @@ async function confirmDelete() {
 }
 
 const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
+// Its Pro tabs go by the agent's plan (its organization's, else yours) — what
+// the server checks them against. The step editor reads it too.
+const { plan: agentPlan } = useAgentPlan(agentId)
+provide(AGENT_PLAN_KEY, agentPlan)
 
 // The agent's tabs, in a few groups: what everyone uses is always shown, the
 // rest opens on demand (components/agent/DetailNav.vue).
@@ -118,7 +122,7 @@ const navItems = computed(() => allNavItems.filter((item) => {
   if (item.value === 'steps') return isMultiStep.value
   if (isMultiStep.value && SINGLE_STEP_ONLY.has(item.value)) return false
   if (!('minTier' in item)) return true
-  return (TIER_ORDER[userTier.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
+  return (TIER_ORDER[agentPlan.value] ?? 0) >= (TIER_ORDER[item.minTier] ?? 0)
 }))
 
 async function onSaveSteps(data: AgentStepsData) {

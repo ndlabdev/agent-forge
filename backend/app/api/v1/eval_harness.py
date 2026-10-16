@@ -9,6 +9,7 @@ from sqlalchemy import and_, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_owned_agent, require_scope
+from app.core.agent_access import plan_of
 from app.core import run_cost
 from app.core.rate_limit import check_rate_limit
 from app.core.database import get_db
@@ -42,12 +43,16 @@ EVAL_STARTS_PER_HOUR = 20
 EVALS_AT_ONCE = {"pro": 2, "business": 5}
 
 
-def _require_paid(user: User) -> None:
-    if user.tier == "free":
+async def _require_paid(db: AsyncSession, agent: Agent, user: User) -> str:
+    """Evals go by the plan the agent's runs use (its organization's) — like
+    every other agent feature. Returns that plan."""
+    plan = await plan_of(db, agent, user)
+    if plan == "free":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="The eval harness requires a Pro or Business plan.",
         )
+    return plan
 
 
 # What an eval reads from one agent's own run: the documents it retrieved and
@@ -104,8 +109,8 @@ async def create_suite(
     current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    await _require_paid(db, agent, current_user)
     _check_cases_fit(agent, [c.model_dump() for c in body.cases])
 
     suite = EvalSuite(
@@ -138,9 +143,9 @@ async def case_from_run(
     current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
     await check_rate_limit(f"rl:eval_case_from_run:{current_user.id}", limit=60, window_seconds=60)
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    await _require_paid(db, agent, current_user)
     # Only a run of this agent the user made themselves, that answered, and is
     # a real one (not a step, not an eval's own case run).
     run = (await db.execute(select(Run).where(
@@ -431,7 +436,6 @@ async def start_eval_run(
     current_user: User = Depends(require_scope("evals:run")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
     suite = await _get_owned_suite(suite_id, current_user.id, db)
     draft = None
     if body.draft is not None:
@@ -454,6 +458,7 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
     if not agent:
         raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "AGENT_NOT_FOUND", "message": "Agent not found"})
     _require_unattended(agent)
+    plan = await _require_paid(db, agent, user)
 
     # How often, how many at once, and whether it can be paid for — checked
     # before anything is created. Every case is a paid run.
@@ -461,7 +466,7 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"eval_user:{user.id}"})
     running = (await db.execute(select(func.count()).select_from(EvalRun).where(
         EvalRun.user_id == user.id, EvalRun.status.in_(EvalStatus.ACTIVE)))).scalar() or 0
-    at_once = EVALS_AT_ONCE.get(user.tier, 1)
+    at_once = EVALS_AT_ONCE.get(plan, 1)
     if running >= at_once:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
             "code": "EVAL_CONCURRENT_LIMIT",
@@ -509,7 +514,7 @@ async def start_eval(db: AsyncSession, suite: EvalSuite, user: User, *, repeats:
         suite_id=suite.id, agent_id=suite.agent_id, user_id=user.id, baseline_run_id=baseline_id,
         status=EvalStatus.RUNNING, total_cases=len(suite.cases) * repeats, repeats=repeats,
         agent_version=agent.version, suite_revision=suite.revision,
-        concurrency=min(concurrency, eval_runner.max_concurrency(user.tier)),
+        concurrency=min(concurrency, eval_runner.max_concurrency(plan)),
         # Left out when there is none: the column stays SQL NULL, which is what
         # "the agent as saved" is looked up by.
         **({"draft": draft} if draft else {}),

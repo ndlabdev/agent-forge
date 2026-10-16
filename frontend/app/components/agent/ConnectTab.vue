@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { useInteropQuery, useUpdateInteropMutation } from '~/queries/useInterop'
-import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ agentId: string, agentName: string, agentDescription?: string | null }>()
 const toast = useToast()
 
-const { data: userData } = useUserQuery()
-const tierBlocked = computed(() => (userData.value?.data?.tier ?? 'free') === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const { data, isLoading } = useInteropQuery(() => props.agentId)
 const settings = computed(() => data.value?.data ?? null)

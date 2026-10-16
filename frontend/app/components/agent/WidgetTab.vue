@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { WidgetConfig } from '~/types/widget'
 import { useWidgetQuery, useCreateWidgetMutation, useUpdateWidgetMutation, useDeleteWidgetMutation, useRegenerateWidgetKeyMutation } from '~/queries/useWidgets'
-import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ agentId: string }>()
@@ -9,9 +8,7 @@ const props = defineProps<{ agentId: string }>()
 const toast = useToast()
 
 // ── Tier gate ───────────────────────────────────────────────
-const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
-const tierBlocked = computed(() => userTier.value === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const agentIdGetter = () => props.agentId
 const { data, isLoading } = useWidgetQuery(agentIdGetter)

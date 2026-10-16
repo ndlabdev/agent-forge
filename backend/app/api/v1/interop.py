@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core.agent_access import plan_of
 from app.core.database import get_db
 from app.interop import a2a, common, mcp
 from app.models.agent import Agent
@@ -122,7 +123,7 @@ async def put_interop(agent_id: str, body: InteropUpdate, request: Request,
     agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     if agent.user_id != current_user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "NOT_OWNER", "message": "Only the agent's owner can do this"})
-    if (body.mcp or body.a2a) and current_user.tier == "free":
+    if (body.mcp or body.a2a) and await plan_of(db, agent, current_user) == "free":
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             {"code": "PLAN", "message": "MCP / A2A access requires a Pro or Business plan."})
     if (body.mcp or body.a2a) and (agent.approval_config or {}).get("enabled"):

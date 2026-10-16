@@ -337,7 +337,11 @@ async def get_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
-    return await _agent_response_named(db, agent)
+    response = await _agent_response_named(db, agent)
+    # What its Pro tabs go by — the same plan the server checks them against.
+    from app.core.agent_access import plan_of
+    response["data"]["plan"] = await plan_of(db, agent, current_user)
+    return response
 
 
 @router.put("/{agent_id}", summary="Update an agent", response_model=AgentResponse)

@@ -1,13 +1,10 @@
 <script setup lang="ts">
 import { useWebhookQuery, useEnableWebhookMutation, useUpdateWebhookMutation } from '~/queries/useWebhooks'
-import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{ agentId: string }>()
 
 // ── Tier gate ───────────────────────────────────────────────
-const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
-const tierBlocked = computed(() => userTier.value === 'free')
+const { blocked: tierBlocked } = useAgentPlan(() => props.agentId)
 
 const { data, isLoading } = useWebhookQuery(() => props.agentId)
 const webhook = computed(() => data.value?.data ?? null)

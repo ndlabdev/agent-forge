@@ -8,6 +8,8 @@ export type JsonSchema = Record<string, unknown>
 export interface AgentOut {
   id: string
   org_id: string | null
+  /** The plan its Pro features go by for you (its organization's, else yours); from GET /agents/{id}. */
+  plan?: 'free' | 'pro' | 'business' | null
   /** A multi-step agent: its steps (each agent step with its agent's name). */
   pipeline?: import('~/types/pipeline').PipelineStepDef[] | null
   name: string

@@ -111,6 +111,9 @@ class AgentUpdate(BaseModel):
 class AgentOut(BaseModel):
     id: str
     org_id: str | None = None
+    # The plan this agent's features go by for the caller (core/agent_access.plan_of):
+    # its organization's while active, else the caller's own. Set by GET /agents/{id}.
+    plan: str | None = None
     name: str
     description: str | None
     system_prompt: str

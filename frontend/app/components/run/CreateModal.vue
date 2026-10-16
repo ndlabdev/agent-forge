@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { runSchema, type RunForm } from '~/validations/run'
 import { useStartRunMutation } from '~/queries/useRuns'
-import { useUserTier } from '~/composables/useUserTier'
 import type { ResearchAnswer, ResearchPlan } from '~/types/run'
 
 const props = defineProps<{
@@ -13,12 +12,13 @@ const emit = defineEmits<{ close: [] }>()
 const open = defineModel<boolean>('open', { default: false })
 
 const toast = useToast()
-const { tier: userTier } = useUserTier()
 
 const form = reactive<RunForm>({
   agent_id: props.agentId ?? '',
   task: ''
 })
+// The chosen agent's plan (its organization's, else yours) — what the server checks.
+const { plan: userTier } = useAgentPlan(() => form.agent_id)
 const files = ref<File[]>([])
 const debugMode = ref(false)
 

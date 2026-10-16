@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useStartRunMutation } from '~/queries/useRuns'
 import { useCreditsQuery } from '~/queries/useCredits'
-import { useUserTier } from '~/composables/useUserTier'
 import type { ResearchAnswer, ResearchPlan } from '~/types/run'
 
 const props = defineProps<{
@@ -14,7 +13,7 @@ const startRun = useStartRunMutation(props.agentId)
 const { data: agentData } = useAgentQuery(() => props.agentId)
 const isMultiStep = computed(() => !!agentData.value?.data?.pipeline?.length)
 const { data: credits } = useCreditsQuery()
-const { tier: userTier } = useUserTier()
+const { plan: userTier } = useAgentPlan(() => props.agentId)
 const task = ref('')
 const files = ref<File[]>([])
 const debugMode = ref(false)
