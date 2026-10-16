@@ -18,6 +18,7 @@ source), so nothing here trusts the caller. The guards:
 
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from html import escape as html_escape
@@ -166,6 +167,88 @@ async def run_for_stream(db: AsyncSession, widget_key: str, run_id: str) -> Run 
     )).scalar_one_or_none()
 
 
+# What a visitor's browser is sent of a run: the answer's text, and how it
+# ended — never tool calls, tool results, steps or the owner's errors
+# (credits, plan, model).
+SORRY = "Sorry, I couldn't answer that just now. Please try again later."
+
+
+def visitor_done(status: str, result: str | None) -> str:
+    ok = status == RunStatus.SUCCESS
+    return json.dumps({"event": "done", "data": {
+        "status": "success" if ok else "error", "result": (result or "") if ok else SORRY}})
+
+
+def visitor_event(event: dict) -> str | None:
+    """One run event as the visitor may see it, or None (not shown)."""
+    kind, data = event.get("event"), event.get("data") or {}
+    if kind == "text_delta":
+        return json.dumps({"event": "text_delta", "seq": event.get("seq"),
+                           "data": {"chunk": str(data.get("chunk") or "")}})
+    if kind == "done":
+        return visitor_done(str(data.get("status") or ""), data.get("result"))
+    if kind == "error":
+        return visitor_done(RunStatus.ERROR, None)
+    return None
+
+
+# ── The public look, cached (every page view of the owner's site asks) ──
+
+CONFIG_TTL = 300  # seconds; widget changes drop it at once
+_MISSING = {"missing": True}
+
+
+def _config_key(widget_key: str) -> str:
+    return f"widget:public:{widget_key}"
+
+
+async def public_view(db: AsyncSession, widget_key: str) -> dict | None:
+    """What anyone may know of an active widget: its agent's name, its look and
+    the domains that may frame it. From Redis when there, else the database
+    (a missing key is remembered too, briefly, so made-up keys stay cheap)."""
+    from app.core.redis_client import get_redis
+    key = _config_key(widget_key)
+    try:
+        redis = await get_redis()
+        cached = await redis.get(key)
+        if cached:
+            view = json.loads(cached)
+            return None if view.get("missing") else view
+    except Exception:
+        redis = None
+        logger.debug("widget_config_cache_unavailable", exc_info=True)
+    row = (await db.execute(
+        select(AgentWidget.config, AgentWidget.allowed_domains, Agent.name)
+        .join(Agent, Agent.id == AgentWidget.agent_id)
+        .where(AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True), Agent.is_active.is_(True))
+    )).one_or_none()
+    view = {"agent_name": row.name, "config": row.config, "domains": row.allowed_domains or []} if row else None
+    if redis is not None:
+        try:
+            await redis.set(key, json.dumps(view or _MISSING), ex=CONFIG_TTL if view else 60)
+        except Exception:
+            logger.debug("widget_config_cache_set_failed", exc_info=True)
+    return view
+
+
+async def forget_public_view(*widget_keys: str | None) -> None:
+    """A widget changed (look, domains, on/off, key, deleted): drop what was cached."""
+    keys = [_config_key(k) for k in widget_keys if k]
+    if not keys:
+        return
+    try:
+        from app.core.redis_client import get_redis
+        await (await get_redis()).delete(*keys)
+    except Exception:
+        logger.warning("widget_config_cache_forget_failed count=%d", len(keys), exc_info=True)
+
+
+async def forget_agent_views(db: AsyncSession, agent_id: str) -> None:
+    """The agent was renamed or deleted: its widgets' cached look goes too."""
+    keys = (await db.execute(select(AgentWidget.widget_key).where(AgentWidget.agent_id == agent_id))).scalars().all()
+    await forget_public_view(*keys)
+
+
 # ── Organizations ────────────────────────────────────────────
 
 
@@ -175,7 +258,8 @@ async def disable_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> i
         update(AgentWidget).where(
             AgentWidget.user_id == user_id, AgentWidget.is_active.is_(True),
             AgentWidget.agent_id.in_(select(Agent.id).where(Agent.org_id == org_id)),
-        ).values(is_active=False).returning(AgentWidget.id))).scalars().all()
+        ).values(is_active=False).returning(AgentWidget.widget_key))).scalars().all()
     if off:
         logger.info("widgets_disabled_org_exit org=%s user=%s count=%d", org_id, user_id, len(off))
+        await forget_public_view(*off)
     return len(off)

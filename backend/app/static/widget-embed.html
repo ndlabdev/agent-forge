@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AgentForge Widget</title>
 <style>
   :root {
@@ -215,7 +215,7 @@
 
 <div class="inp" id="inp">
   <div class="inp-box">
-    <input type="text" id="txt" placeholder="Type a message..." autocomplete="off" />
+    <input type="text" id="txt" placeholder="Type a message..." autocomplete="off" maxlength="10000" aria-label="Message" />
     <button class="inp-send" id="btn" aria-label="Send">
       <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
     </button>
@@ -310,6 +310,9 @@
     .then(function(d){
       var ws = new WebSocket(W+'/widget/'+K+'/ws/'+d.data.id);
       var out = '';
+      // The server ends the stream at the run's time limit; this covers a
+      // connection that dies without telling anyone.
+      var guard = setTimeout(function(){ try { ws.close(); } catch(x){} }, 3060000);
 
       ws.onmessage = function(e){
         try {
@@ -322,6 +325,7 @@
       };
       ws.onerror = function(){ dot.classList.remove('typing'); dot.textContent = out||'Connection lost.'; };
       ws.onclose = function(){
+        clearTimeout(guard);
         if (dot.classList.contains('typing')) { dot.classList.remove('typing'); dot.textContent = out||'No response.'; }
         busy = false; btn.disabled = false; txt.focus();
       };
@@ -334,6 +338,11 @@
       if (c==='WIDGET_NOT_FOUND'||c==='PLAN_REQUIRED'||c==='NOT_FOR_VISITORS'||c==='NOT_FROM_WIDGET') die();
     });
   }
+
+  // Escape: ask the page that embeds the chat to close it.
+  document.addEventListener('keydown', function(e){
+    if (e.key==='Escape' && window.parent !== window) window.parent.postMessage({ type: 'agentforge:close' }, '*');
+  });
 
   btn.addEventListener('click', send);
   txt.addEventListener('keydown', function(e){ if (e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); send(); } });

@@ -1,13 +1,11 @@
-import asyncio
 import functools
-import json
 import logging
 import secrets as stdlib_secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from secrets import token_hex
 
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,15 +14,13 @@ from app.api.deps import get_current_user, get_owned_agent
 from app.core import widgets
 from app.core.agent_access import can_use_agent, plan_of
 from app.core.database import AsyncSessionFactory, get_db
-from app.core.engine import TIMEOUT_SECONDS
+from app.core.engine import MAX_EXTRA_TIMEOUT_SECONDS, TIMEOUT_SECONDS
 from app.core.llm_router import get_concurrent_limit
 from app.core.logging_config import request_id_var
-from app.core.metrics import ws_active_connections
 from app.core.rate_limit import _get_client_ip, check_rate_limit
-from app.core.redis_client import get_pubsub_redis
 from app.models.agent import Agent
 from app.models.agent_widget import AgentWidget
-from app.models.run import Run, RunStatus
+from app.models.run import RunStatus
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
 from app.schemas.run import RunOut
@@ -128,6 +124,7 @@ async def create_or_update_widget(
 
     await db.commit()
     await db.refresh(widget)
+    await widgets.forget_public_view(widget.widget_key)
     logger.info("widget_upserted user=%s agent=%s", current_user.id, agent_id)
     return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
@@ -157,6 +154,7 @@ async def update_widget(
 
     await db.commit()
     await db.refresh(widget)
+    await widgets.forget_public_view(widget.widget_key)
     return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
@@ -169,8 +167,10 @@ async def delete_widget(
     await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
+    key = widget.widget_key
     await db.delete(widget)
     await db.commit()
+    await widgets.forget_public_view(key)
     logger.info("widget_deleted user=%s agent=%s", current_user.id, agent_id)
 
 
@@ -183,9 +183,11 @@ async def regenerate_widget_key(
     agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
+    old_key = widget.widget_key
     widget.widget_key = stdlib_secrets.token_urlsafe(32)
     await db.commit()
     await db.refresh(widget)
+    await widgets.forget_public_view(old_key)
     logger.info("widget_key_regenerated user=%s agent=%s", current_user.id, agent_id)
     return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
@@ -196,29 +198,20 @@ async def regenerate_widget_key(
 @public_router.get("/{widget_key}/config", summary="Get widget public config", response_model=WidgetPublicConfigResponse)
 async def get_widget_public_config(
     widget_key: str,
+    request: Request,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    result = await db.execute(
-        select(AgentWidget, Agent.name).join(Agent, Agent.id == AgentWidget.agent_id).where(
-            and_(
-                AgentWidget.widget_key == widget_key,
-                AgentWidget.is_active.is_(True),
-                Agent.is_active.is_(True),
-            )
-        )
-    )
-    row = result.one_or_none()
-    if not row:
+    """Asked on every page view of the owner's site: from Redis (core/widgets.public_view)."""
+    await check_rate_limit(f"rl:widget_cfg:{_get_client_ip(request)}", limit=120, window_seconds=60)
+    view = await widgets.public_view(db, widget_key)
+    if not view:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "WIDGET_NOT_FOUND", "message": "Widget not found or inactive"},
         )
-
-    widget, agent_name = row
-    return {
-        "status": "success",
-        "data": {"agent_name": agent_name, "config": widget.config},
-    }
+    response.headers["Cache-Control"] = "public, max-age=60"
+    return {"status": "success", "data": {"agent_name": view["agent_name"], "config": view["config"]}}
 
 
 @public_router.post("/{widget_key}/chat", status_code=status.HTTP_201_CREATED, summary="Send message via widget", response_model=RunResponse)
@@ -293,76 +286,46 @@ async def widget_chat(
     return {"status": "success", "data": data}
 
 
-_DONE_STATUSES = RunStatus.TERMINAL
-
-
 @public_router.websocket("/{widget_key}/ws/{run_id}")
 async def widget_run_ws(
     widget_key: str,
     run_id: str,
     websocket: WebSocket,
 ) -> None:
-    """WebSocket for widget run streaming — authenticates via widget_key, no JWT required."""
+    """A visitor's run, live: only from the embed page, only a visitor's run
+    of this widget's agent, and only the answer's text and how it ended
+    (core/widgets.visitor_event). Bounded by the run's own time limit."""
     request_id_var.set(f"ws-widget-{token_hex(6)}")
-    # Only the embed page, and only a visitor's run of this widget's agent.
     if not widgets.from_embed_page(websocket.headers.get("origin"), websocket.headers.get("host")):
         await websocket.close(code=4403)
         return
-
+    try:  # each stream holds a Redis subscription
+        await check_rate_limit(f"rl:widget_ws:{_get_client_ip(websocket)}", limit=30, window_seconds=60)
+    except HTTPException:
+        await websocket.close(code=4429)
+        return
     async with AsyncSessionFactory() as db:
         run = await widgets.run_for_stream(db, widget_key, run_id)
-        if not run:
-            await websocket.close(code=4404)
-            return
-
-        await websocket.accept()
-
-        if run.status in _DONE_STATUSES:
-            msg = json.dumps({
-                "event": "done",
-                "data": {"status": run.status, "result": run.result or run.error_message or ""},
-            })
-            await websocket.send_text(msg)
-            await websocket.close()
-            return
-
-    # Subscribe to Redis Pub/Sub for live streaming
-    ws_active_connections.inc()
+    if not run:
+        await websocket.close(code=4404)
+        return
+    await websocket.accept()
+    if run.status in RunStatus.TERMINAL:
+        await websocket.send_text(widgets.visitor_done(run.status, run.result))
+        await websocket.close()
+        return
+    # Subscribes, then replays what was sent before (a run that ended in
+    # between is in the log): nothing is missed, and the wait is bounded.
+    from app.api.v1.runs import _ws_subscribe_and_forward
+    # Bounded by the longest a run may take (multi-step agents, deep research
+    # and the browser run past TIMEOUT_SECONDS); a normal run ends long before.
+    await _ws_subscribe_and_forward(websocket, f"run:{run_id}",
+                                    TIMEOUT_SECONDS + MAX_EXTRA_TIMEOUT_SECONDS + 30,
+                                    transform=widgets.visitor_event)
     try:
-        redis = await get_pubsub_redis()
-        channel = f"run:{run_id}"
-        timeout = TIMEOUT_SECONDS + 30
-
-        async with redis.pubsub() as ps:
-            await ps.subscribe(channel)
-            end = asyncio.get_event_loop().time() + timeout
-            async for message in ps.listen():
-                if asyncio.get_event_loop().time() > end:
-                    break
-                if message["type"] != "message":
-                    continue
-                data_str = message["data"]
-                if isinstance(data_str, bytes):
-                    data_str = data_str.decode()
-                try:
-                    await websocket.send_text(data_str)
-                except Exception:
-                    break
-                try:
-                    event_payload = json.loads(data_str)
-                    if event_payload.get("event") == "done":
-                        break
-                except (json.JSONDecodeError, KeyError):
-                    pass
-            await ps.unsubscribe(channel)
+        await websocket.close()
     except Exception:
-        logger.debug("widget_ws error widget=%s run=%s", widget_key, run_id, exc_info=True)
-    finally:
-        ws_active_connections.dec()
-        try:
-            await websocket.close()
-        except Exception:
-            pass
+        pass
 
 
 _STATIC_DIR = Path(__file__).resolve().parent.parent.parent / "static"
@@ -387,10 +350,11 @@ async def widget_embed_js() -> HTMLResponse:
 
 
 @public_router.get("/embed/{widget_key}", summary="Serve widget embed page", response_class=HTMLResponse)
-async def widget_embed_page(widget_key: str, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
+async def widget_embed_page(widget_key: str, request: Request, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
     """The chat page the widget shows in its iframe — framed only by the
     widget's domains (CSP frame-ancestors; any site when none are set)."""
-    domains = (await db.execute(select(AgentWidget.allowed_domains).where(
-        AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True)))).scalar_one_or_none()
-    policy = widgets.frame_ancestors(domains) if domains is not None else "frame-ancestors 'none'"
-    return HTMLResponse(_load_static("widget-embed.html"), headers={"Content-Security-Policy": policy})
+    await check_rate_limit(f"rl:widget_cfg:{_get_client_ip(request)}", limit=120, window_seconds=60)
+    view = await widgets.public_view(db, widget_key)
+    policy = widgets.frame_ancestors(view["domains"]) if view else "frame-ancestors 'none'"
+    return HTMLResponse(_load_static("widget-embed.html"), headers={
+        "Content-Security-Policy": policy, "Cache-Control": "private, max-age=60"})

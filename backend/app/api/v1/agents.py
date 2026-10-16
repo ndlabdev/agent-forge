@@ -486,6 +486,9 @@ async def update_agent(
 
     await db.commit()
     await db.refresh(agent)
+    if "name" in updates:
+        from app.core.widgets import forget_agent_views
+        await forget_agent_views(db, agent.id)
 
     if agent.org_id:
         await record_activity(
@@ -529,6 +532,8 @@ async def delete_agent(
     # Its memory goes with it: a deleted agent's notes and saved runs serve no one.
     await db.execute(delete(AgentMemory).where(AgentMemory.agent_id == agent.id))
     await db.commit()
+    from app.core.widgets import forget_agent_views
+    await forget_agent_views(db, agent_id)
 
     if agent_org_id:
         await record_activity(

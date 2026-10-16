@@ -5,6 +5,7 @@ import uuid
 from datetime import datetime
 from secrets import token_hex
 
+from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
@@ -1214,6 +1215,7 @@ async def _ws_authenticate(websocket: WebSocket, token: str) -> str | None:
 
 async def _ws_subscribe_and_forward(
     websocket: WebSocket, channel: str, timeout: int, close_on_done: bool = True,
+    transform: Callable[[dict], str | None] | None = None,
 ) -> None:
     """Subscribe to a Redis Pub/Sub channel and forward events to the WebSocket.
 
@@ -1221,7 +1223,22 @@ async def _ws_subscribe_and_forward(
     end when the run finishes). Pass ``close_on_done=False`` for long-lived
     channels (e.g. a per-user notification stream) that should stay open until
     the client disconnects or the timeout elapses.
+
+    *transform*: what is sent for each event (parsed), or None to send nothing
+    — for a stream a stranger watches (core/widgets.visitor_event).
     """
+    async def send(raw: str, event: dict | None = None) -> None:
+        if transform is None:
+            await websocket.send_text(raw)
+            return
+        try:
+            event = event if event is not None else json.loads(raw)
+        except json.JSONDecodeError:
+            return
+        out = transform(event)
+        if out is not None:
+            await websocket.send_text(out)
+
     ws_active_connections.inc()
     try:
         from app.core import run_events
@@ -1237,7 +1254,7 @@ async def _ws_subscribe_and_forward(
                 try:
                     for message in await run_events.backlog(redis, channel):
                         last_seq = run_events.seq_of(message) or last_seq
-                        await websocket.send_text(message)
+                        await send(message)
                         if close_on_done and '"event": "done"' in message[:80]:
                             return
                     async for message in ps.listen():
@@ -1254,7 +1271,7 @@ async def _ws_subscribe_and_forward(
                         except json.JSONDecodeError:
                             logger.warning("Malformed JSON from Redis pubsub: %s", data[:200])
                             continue
-                        await websocket.send_text(data)
+                        await send(data, event_payload)
                         if close_on_done and event_payload.get("event") == "done":
                             break
                 except WebSocketDisconnect:

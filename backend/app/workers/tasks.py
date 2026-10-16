@@ -1706,6 +1706,13 @@ async def _reap_stuck_runs() -> None:
 
         await db.commit()
         logger.warning("reaped_stuck_runs count=%d", len(orphans))
+        # Whoever still watches one of them (the app, a widget) learns it ended.
+        for run in orphans:
+            try:
+                await _publish(redis_conn, f"run:{run.id}", "done",
+                               {"status": RunStatus.TIMEOUT, "result": run.error_message})
+            except Exception:
+                logger.warning("reaped_run_done_not_sent run=%s", run.id, exc_info=True)
 
 
 @celery_app.task(

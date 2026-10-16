@@ -36,6 +36,88 @@ def migrated():
     yield
 
 
+class FakeRedis:
+    """What the widget code asks of Redis: a key-value store (the cached look),
+    a run's event log and a pub/sub channel."""
+
+    def __init__(self) -> None:
+        self.kv: dict[str, str] = {}
+        self.gets = 0
+        self.logs: dict[str, list[str]] = {}
+        self.live: list[str] = []  # published after subscribing
+        self.fail = False
+
+    async def get(self, key: str) -> str | None:
+        if self.fail:
+            raise ConnectionError("redis down")
+        self.gets += 1
+        return self.kv.get(key)
+
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool:
+        if self.fail:
+            raise ConnectionError("redis down")
+        if nx and key in self.kv:
+            return False
+        self.kv[key] = value
+        return True
+
+    async def delete(self, *keys: str) -> int:
+        return sum(self.kv.pop(k, None) is not None for k in keys)
+
+    async def lrange(self, key: str, _start: int, _end: int) -> list[str]:
+        return list(self.logs.get(key, []))
+
+    def pubsub(self) -> "FakePubSub":
+        return FakePubSub(self)
+
+
+class FakePubSub:
+    def __init__(self, redis: FakeRedis) -> None:
+        self.redis = redis
+
+    async def __aenter__(self) -> "FakePubSub":
+        return self
+
+    async def __aexit__(self, *_a: Any) -> None:
+        return None
+
+    async def subscribe(self, _channel: str) -> None:
+        return None
+
+    async def listen(self):
+        import asyncio
+        for data in self.redis.live:
+            yield {"type": "message", "data": data}
+        await asyncio.sleep(3600)  # nothing more is published
+
+
+class FakeSocket:
+    """A WebSocket from a browser: its headers, what it was sent, how it closed."""
+
+    def __init__(self, origin: str | None = "http://test", host: str = "test") -> None:
+        self.headers = {"host": host, **({"origin": origin} if origin else {})}
+        self.client = type("C", (), {"host": "203.0.113.9"})()
+        self.sent: list[dict] = []
+        self.accepted = False
+        self.closed: int | None = None
+
+    async def accept(self, subprotocol: str | None = None) -> None:
+        self.accepted = True
+
+    async def send_text(self, text: str) -> None:
+        import json
+        self.sent.append(json.loads(text))
+
+    async def close(self, code: int = 1000) -> None:
+        if self.closed is None:
+            self.closed = code
+
+
+def _event(seq: int, event: str, data: dict) -> str:
+    import json
+    return json.dumps({"seq": seq, "event": event, "data": data})
+
+
 class World:
     def __init__(self, factory: async_sessionmaker, users: list[Any], client: AsyncClient, current: dict) -> None:
         self.factory, self.users, self.client, self.current = factory, users, client, current
@@ -144,6 +226,15 @@ async def w(migrated, monkeypatch):
     async def no_limit(*_a: Any, **_kw: Any) -> None:  # the limiter needs Redis
         return None
     monkeypatch.setattr(widgets_api, "check_rate_limit", no_limit)
+    from app.api.v1 import runs as runs_api
+    from app.core import redis_client
+    fake_redis = FakeRedis()
+
+    async def get_fake_redis() -> FakeRedis:
+        return fake_redis
+    monkeypatch.setattr(redis_client, "get_redis", get_fake_redis)
+    monkeypatch.setattr(runs_api, "get_pubsub_redis", get_fake_redis)
+    monkeypatch.setattr(widgets_api, "AsyncSessionFactory", factory)
 
     # The engine, for real, with the load-test model; what each call is offered is recorded.
     settings = get_settings()
@@ -168,6 +259,7 @@ async def w(migrated, monkeypatch):
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             world = World(factory, users, client, current)
+            world.redis = fake_redis
 
             async def call(self: Any, model: str, system_prompt: str, messages: list, tools: Any = None, **kw: Any):
                 world.tools_seen.append(sorted(t.name for t in tools or []))
@@ -446,3 +538,186 @@ async def test_the_embed_page_may_be_framed_only_by_the_widgets_domains(w):
     assert r.headers["content-security-policy"] == "frame-ancestors *"
     r = await w.client.get("/api/v1/widget/embed/no-such-key")
     assert r.headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+# ── G0.1: what a visitor's stream carries, and that it ends ──
+
+
+async def _stream(w: World, key: str, run_id: str, sock: FakeSocket | None = None) -> FakeSocket:
+    import asyncio
+    from app.api.v1 import widgets as widgets_api
+    sock = sock or FakeSocket()
+    await asyncio.wait_for(widgets_api.widget_run_ws(key, run_id, sock), 10)
+    return sock
+
+
+async def test_the_stream_carries_the_answers_text_only_never_tools_or_the_owners_errors(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.new_run(agent, origin="widget", status="running")
+    w.redis.logs[f"run:{run}:log"] = [
+        _event(1, "tool_call", {"tool": "search_knowledge", "input": {"query": "internal price list"}}),
+        _event(2, "tool_result", {"tool": "search_knowledge", "result": "secret margin 40%"}),
+        _event(3, "text_delta", {"chunk": "Hel"}),
+        _event(4, "done", {"status": "error", "result": "INSUFFICIENT_CREDITS"}),
+    ]
+    sock = await _stream(w, made["widget_key"], run)
+    assert [e["event"] for e in sock.sent] == ["text_delta", "done"]
+    assert sock.sent[0]["data"] == {"chunk": "Hel"}
+    assert sock.sent[1]["data"]["status"] == "error"
+    text = str(sock.sent)
+    assert "INSUFFICIENT" not in text and "secret" not in text and "search_knowledge" not in text
+
+
+async def test_an_answer_sent_live_reaches_the_visitor_once(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.new_run(agent, origin="widget", status="running")
+    w.redis.logs[f"run:{run}:log"] = [_event(1, "text_delta", {"chunk": "Hi "})]
+    w.redis.live = [_event(1, "text_delta", {"chunk": "Hi "}),  # already replayed from the log
+                    _event(2, "text_delta", {"chunk": "there"}),
+                    _event(3, "done", {"status": "success", "result": "Hi there"})]
+    sock = await _stream(w, made["widget_key"], run)
+    assert [(e["event"], e["data"].get("chunk") or e["data"].get("result")) for e in sock.sent] == [
+        ("text_delta", "Hi "), ("text_delta", "there"), ("done", "Hi there")]
+
+
+async def test_a_run_that_already_ended_is_told_at_once_the_owners_error_not_included(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    ok = await w.new_run(agent, origin="widget", status="success", result="All good")
+    failed = await w.new_run(agent, origin="widget", status="error",
+                             error_message="INSUFFICIENT_CREDITS: Need 3 credits for gemini-3.5-flash-lite")
+    assert (await _stream(w, made["widget_key"], ok)).sent[0]["data"] == {"status": "success", "result": "All good"}
+    sent = (await _stream(w, made["widget_key"], failed)).sent
+    assert sent[0]["data"]["status"] == "error" and "credit" not in str(sent).lower()
+
+
+async def test_a_stream_with_nothing_more_coming_ends_at_its_limit(w, monkeypatch):
+    from app.api.v1 import widgets as widgets_api
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.new_run(agent, origin="widget", status="running")
+    monkeypatch.setattr(widgets_api, "MAX_EXTRA_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(widgets_api, "TIMEOUT_SECONDS", -29)  # a 1-second limit
+    sock = await _stream(w, made["widget_key"], run)
+    assert sock.sent == [] and sock.closed == 1001
+
+
+async def test_the_stream_refuses_other_sites_and_other_runs(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    owners = await w.new_run(agent, status="running")
+    sock = await _stream(w, made["widget_key"], owners)
+    assert (sock.accepted, sock.closed) == (False, 4404)
+    visitor = await w.new_run(agent, origin="widget", status="running")
+    sock = await _stream(w, made["widget_key"], visitor, FakeSocket(origin="https://evil.example"))
+    assert (sock.accepted, sock.closed) == (False, 4403)
+
+
+def test_what_a_visitor_sees_of_each_event():
+    import json
+    from app.core.widgets import SORRY, visitor_event
+    assert visitor_event({"event": "tool_call", "data": {"tool": "x"}}) is None
+    assert visitor_event({"event": "step_done", "data": {}}) is None
+    assert visitor_event({"event": "approval_needed", "data": {"tool_input": {}}}) is None
+    assert json.loads(visitor_event({"event": "error", "data": {"message": "boom at db"}}))["data"]["result"] == SORRY
+    done = json.loads(visitor_event({"event": "done", "data": {"status": "timeout", "result": "Task exceeded time limit"}}))
+    assert done["data"] == {"status": "error", "result": SORRY}
+
+
+# ── G0.1: the public look, from Redis ──
+
+
+async def test_the_public_look_is_cached_and_dropped_when_the_widget_changes(w):
+    from app.core import widgets
+    agent = await w.agent()
+    made = await w.widget(agent, allowed_domains=["shop.example"])
+    key = made["widget_key"]
+    r = await w.client.get(f"/api/v1/widget/{key}/config")
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=60"
+    assert "domains" not in r.json()["data"]  # the page that embeds it needn't know
+    assert widgets._config_key(key) in w.redis.kv
+    # Served from the cache: the database isn't asked (a stale row stays unseen)…
+    from app.models.agent_widget import AgentWidget
+    async with w.factory() as db:
+        await db.execute(update(AgentWidget).where(AgentWidget.id == made["id"]).values(config={"title": "stale"}))
+        await db.commit()
+    assert (await w.client.get(f"/api/v1/widget/{key}/config")).json()["data"]["config"]["title"] != "stale"
+    # …until the widget is saved: the framing follows at once.
+    await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"allowed_domains": ["other.example"]})
+    r = await w.client.get(f"/api/v1/widget/embed/{key}")
+    assert r.headers["content-security-policy"] == "frame-ancestors https://other.example https://*.other.example"
+    # Turned off: gone at once.
+    await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"is_active": False})
+    assert (await w.client.get(f"/api/v1/widget/{key}/config")).status_code == 404
+    assert (await w.client.get(f"/api/v1/widget/embed/{key}")).headers["content-security-policy"] == "frame-ancestors 'none'"
+
+
+async def test_a_new_key_or_a_deleted_widget_or_agent_leaves_nothing_cached(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    old = made["widget_key"]
+    await w.client.get(f"/api/v1/widget/{old}/config")
+    new = (await w.client.post(f"/api/v1/agents/{agent}/widget/regenerate-key")).json()["data"]["widget_key"]
+    assert (await w.client.get(f"/api/v1/widget/{old}/config")).status_code == 404
+    assert (await w.client.get(f"/api/v1/widget/{new}/config")).status_code == 200
+    r = await w.client.put(f"/api/v1/agents/{agent}", json={"name": "Renamed"})
+    assert r.status_code == 200, r.text
+    assert (await w.client.get(f"/api/v1/widget/{new}/config")).json()["data"]["agent_name"] == "Renamed"
+    assert (await w.client.delete(f"/api/v1/agents/{agent}")).status_code == 204
+    assert (await w.client.get(f"/api/v1/widget/{new}/config")).status_code == 404
+
+
+async def test_a_made_up_key_is_remembered_briefly_and_redis_down_falls_back_to_the_database(w):
+    from app.core import widgets
+    assert (await w.client.get("/api/v1/widget/no-such-key/config")).status_code == 404
+    asked = w.redis.gets
+    assert (await w.client.get("/api/v1/widget/no-such-key/config")).status_code == 404
+    assert w.redis.gets == asked + 1 and widgets._config_key("no-such-key") in w.redis.kv
+    made = await w.widget(await w.agent())
+    w.redis.fail = True
+    assert (await w.client.get(f"/api/v1/widget/{made['widget_key']}/config")).status_code == 200
+
+
+async def test_leaving_the_organization_drops_the_cached_look(w):
+    from app.core import widgets
+    from app.core.agent_access import stop_for_org_exit
+    org = await w.org(0, [1])
+    agent = await w.agent(owner=1, org_id=org)
+    w.as_user(1)
+    made = await w.widget(agent)
+    await w.client.get(f"/api/v1/widget/{made['widget_key']}/config")
+    assert widgets._config_key(made["widget_key"]) in w.redis.kv
+    async with w.factory() as db:
+        await stop_for_org_exit(db, org, w.users[1].id)
+        await db.commit()
+    assert (await w.client.get(f"/api/v1/widget/{made['widget_key']}/config")).status_code == 404
+
+
+# ── The reaper tells whoever still watches ──
+
+
+async def test_a_reaped_run_sends_done(w, monkeypatch):
+    from datetime import timedelta
+    from app.workers import tasks
+    agent = await w.agent()
+    run = await w.new_run(agent, origin="widget", status="running")
+    from app.models.run import Run
+    async with w.factory() as db:
+        await db.execute(update(Run).where(Run.id == run).values(
+            created_at=datetime.now(timezone.utc) - timedelta(hours=2)))
+        await db.commit()
+    sent: list[tuple[str, str, dict]] = []
+
+    async def publish(_c: Any, channel: str, event: str, data: dict) -> None:
+        sent.append((channel, event, data))
+    monkeypatch.setattr(tasks, "_publish", publish)
+
+    async def redis() -> FakeRedis:
+        return w.redis
+    monkeypatch.setattr(tasks, "_get_redis", redis)
+    await tasks._reap_stuck_runs()
+    assert (f"run:{run}", "done") in [(c, e) for c, e, _ in sent]
+    async with w.factory() as db:
+        assert (await db.get(Run, run)).status == "timeout"

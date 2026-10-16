@@ -5,9 +5,8 @@
   var key = script.getAttribute('data-widget-key');
   if (!key) { console.error('[AgentForge] Missing data-widget-key attribute'); return; }
 
-  var position = script.getAttribute('data-position') || 'right';
   var base = script.src.substring(0, script.src.lastIndexOf('/widget/'));
-  var isRight = position !== 'left';
+  var baseOrigin = new URL(base).origin;
 
   /* ── Inject styles ──────────────────── */
   var s = document.createElement('style');
@@ -37,38 +36,62 @@
   ';
   document.head.appendChild(s);
 
-  /* ── Create iframe (hidden) ─────────── */
-  var frame = document.createElement('iframe');
-  frame.src = base + '/widget/embed/' + key;
-  frame.className = 'af-w-frame';
-  frame.style[isRight ? 'right' : 'left'] = '20px';
-  frame.allow = 'clipboard-write';
-  frame.setAttribute('loading', 'lazy');
-  document.body.appendChild(frame);
-
-  /* ── Toggle button ──────────────────── */
-  var btn = document.createElement('button');
-  btn.className = 'af-w-toggle';
-  btn.style[isRight ? 'right' : 'left'] = '20px';
-  btn.style.background = '#6366f1';
-  btn.setAttribute('aria-label', 'Open chat');
-  btn.innerHTML = '\
-<svg class="ic-open" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>\
-<svg class="ic-close" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
-  document.body.appendChild(btn);
-
-  btn.addEventListener('click', function() {
-    var open = frame.classList.toggle('open');
-    btn.classList.toggle('active', open);
-    btn.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
-  });
-
-  /* ── Match button color to config ──── */
+  /* ── Shown only for an active widget, the way its owner set it up ── */
   fetch(base + '/widget/' + key + '/config')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return r.ok ? r.json() : null; })
     .then(function(res) {
-      if (res.data && res.data.config && res.data.config.primary_color) {
-        btn.style.background = res.data.config.primary_color;
-      }
+      if (!res || !res.data) return;  // turned off, deleted, or not a widget: nothing on the page
+      var c = res.data.config || {};
+      var attr = script.getAttribute('data-position');
+      var isRight = attr ? attr !== 'left' : c.position !== 'bottom-left';
+      mount(isRight, c.primary_color || '#6366f1', res.data.agent_name || 'Chat');
     }).catch(function() {});
+
+  function mount(isRight, color, name) {
+    var frame = null;
+    var btn = document.createElement('button');
+    btn.className = 'af-w-toggle';
+    btn.style[isRight ? 'right' : 'left'] = '20px';
+    btn.style.background = color;
+    btn.setAttribute('aria-label', 'Open chat');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.innerHTML = '\
+<svg class="ic-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>\
+<svg class="ic-close" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+    document.body.appendChild(btn);
+
+    // The chat page loads on the first open, not on every page view.
+    function ensureFrame() {
+      if (frame) return frame;
+      frame = document.createElement('iframe');
+      frame.src = base + '/widget/embed/' + encodeURIComponent(key);
+      frame.className = 'af-w-frame';
+      frame.title = 'Chat with ' + name;
+      frame.style[isRight ? 'right' : 'left'] = '20px';
+      frame.allow = 'clipboard-write';
+      document.body.appendChild(frame);
+      frame.getBoundingClientRect();  // so the opening transition runs
+      return frame;
+    }
+
+    function setOpen(open) {
+      if (open) ensureFrame();
+      if (!frame) return;
+      frame.classList.toggle('open', open);
+      btn.classList.toggle('active', open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.setAttribute('aria-label', open ? 'Close chat' : 'Open chat');
+      if (open) frame.focus(); else btn.focus();
+    }
+
+    btn.addEventListener('click', function() { setOpen(!(frame && frame.classList.contains('open'))); });
+    document.addEventListener('keydown', function(e) {
+      if (e.key === 'Escape' && frame && frame.classList.contains('open')) setOpen(false);
+    });
+    // Escape inside the chat: the page asks to be closed (only it may).
+    window.addEventListener('message', function(e) {
+      if (e.origin === baseOrigin && frame && e.source === frame.contentWindow
+          && e.data && e.data.type === 'agentforge:close') setOpen(false);
+    });
+  }
 })();
