@@ -1,4 +1,5 @@
-import type { Widget, WidgetCreate, WidgetUpdate } from '~/types/widget'
+import type { Widget, WidgetConversation, WidgetCreate, WidgetUpdate } from '~/types/widget'
+import { useInfiniteQuery } from '@tanstack/vue-query'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -55,5 +56,20 @@ export function useRegenerateWidgetKeyMutation(agentId: () => string) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.widgets.byAgent(agentId()) })
     }
+  })
+}
+
+export function useWidgetConversationsQuery(agentId: () => string) {
+  const { api } = useApi()
+  return useInfiniteQuery({
+    queryKey: computed(() => queryKeys.widgets.conversations(agentId())),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const params = new URLSearchParams({ limit: '20' })
+      if (pageParam) params.set('before', pageParam)
+      return api<ApiResponse<WidgetConversation[]> & { next_before: string | null }>(
+        `/agents/${agentId()}/widget/conversations?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: lastPage => lastPage.next_before ?? undefined
   })
 }

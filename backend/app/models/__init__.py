@@ -35,7 +35,7 @@ from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
 from app.models.secret import Secret
-from app.models.agent_widget import AgentWidget, WidgetUsage
+from app.models.agent_widget import AgentWidget, WidgetUsage, WidgetVisitor
 from app.models.batch_run import BatchRun, BatchRunItem
 from app.models.approval_request import ApprovalRequest
 from app.models.chat import ChatSession, ChatMessage
@@ -86,6 +86,7 @@ __all__ = [
     "Secret",
     "AgentWidget",
     "WidgetUsage",
+    "WidgetVisitor",
     "BatchRun",
     "BatchRunItem",
     "ApprovalRequest",

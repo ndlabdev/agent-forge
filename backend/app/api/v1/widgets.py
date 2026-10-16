@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from secrets import token_hex
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, status
 from fastapi.responses import HTMLResponse
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,9 +23,8 @@ from app.models.agent_widget import AgentWidget
 from app.models.run import RunStatus
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
-from app.schemas.run import RunOut
 from app.schemas.widget import WidgetCreate, WidgetUpdate, WidgetOut, WidgetChatRequest
-from app.schemas.responses import WidgetResponse, WidgetPublicConfigResponse, RunResponse
+from app.schemas.responses import WidgetResponse, WidgetPublicConfigResponse
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +191,32 @@ async def regenerate_widget_key(
     return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
+@management_router.get("/{agent_id}/widget/conversations", summary="Visitors' conversations")
+async def list_widget_conversations(
+    agent_id: str,
+    before: datetime | None = Query(None, description="last_message_at of the last one shown"),
+    limit: int = Query(30, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The conversations visitors had with this agent's widget, latest first.
+    Each one is read (and deleted) like any chat: /chat/sessions/{id}."""
+    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    from app.models.chat import ChatSession
+    stmt = (select(ChatSession.id, ChatSession.title, ChatSession.message_count,
+                   ChatSession.last_message_at, ChatSession.created_at)
+            .where(ChatSession.user_id == current_user.id, ChatSession.agent_id == agent_id,
+                   ChatSession.origin == widgets.WIDGET_ORIGIN, ChatSession.last_message_at.is_not(None))
+            .order_by(ChatSession.last_message_at.desc()).limit(limit + 1))
+    if before is not None:
+        stmt = stmt.where(ChatSession.last_message_at < before)
+    rows = (await db.execute(stmt)).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return {"status": "success", "data": [r._asdict() for r in rows],
+            "next_before": rows[-1].last_message_at.isoformat() if more and rows else None}
+
+
 # ── Public endpoints (no auth, rate-limited by IP) ───────────
 
 
@@ -214,21 +239,36 @@ async def get_widget_public_config(
     return {"status": "success", "data": {"agent_name": view["agent_name"], "config": view["config"]}}
 
 
-@public_router.post("/{widget_key}/chat", status_code=status.HTTP_201_CREATED, summary="Send message via widget", response_model=RunResponse)
+VISITOR_HEADER = "X-Widget-Visitor"
+VISITOR_PROTOCOL = "visitor."  # the stream's token rides in Sec-WebSocket-Protocol
+
+
+def _visitor_of(request: Request) -> str:
+    """The SHA-256 of the visitor's token (made and kept by their browser)."""
+    hashed = widgets.token_hash(request.headers.get(VISITOR_HEADER))
+    if hashed is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "VISITOR_REQUIRED", "message": "Reload the page and try again"})
+    return hashed
+
+
+@public_router.post("/{widget_key}/chat", status_code=status.HTTP_201_CREATED, summary="Send message via widget")
 async def widget_chat(
     widget_key: str,
     body: WidgetChatRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """A visitor's message: an ordinary run of the widget owner's, with every
-    guard of core/widgets.py — only from the embed page, the owner's plan and
-    access, a share of their runs at once, a daily cap."""
+    """A visitor's message: a turn of their conversation, an ordinary run of
+    the widget owner's, with every guard of core/widgets.py — only from the
+    embed page, the owner's plan and access, a share of their runs at once,
+    a daily cap for the widget and one for the visitor."""
     client_ip = _get_client_ip(request)
     await check_rate_limit(f"rl:widget:{widget_key}:{client_ip}", limit=10, window_seconds=60)
     if not widgets.from_embed_page(request.headers.get("origin"), request.headers.get("host")):
         raise HTTPException(status.HTTP_403_FORBIDDEN, {
             "code": "NOT_FROM_WIDGET", "message": "Messages are sent from the widget on its website"})
+    hashed = _visitor_of(request)
 
     row = (await db.execute(
         select(AgentWidget, Agent, User)
@@ -254,8 +294,9 @@ async def widget_chat(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, {
             "code": "NOT_FOR_VISITORS", "message": "This agent waits for approvals and can't answer visitors"})
     # One transaction, under the lock run creation takes on the owner: the share
-    # of runs at once, the daily count and the run itself — a refused run
-    # rolls the count back, and messages at once can't overshoot the share.
+    # of runs at once, both daily counts, the conversation, the message and its
+    # run — a refused run rolls them all back, and messages at once can't
+    # overshoot the share.
     await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(owner.id))))
     if await widgets.widget_runs_full(db, owner.id, get_concurrent_limit(plan)):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
@@ -264,26 +305,45 @@ async def widget_chat(
     if not counted:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
             "code": "WIDGET_DAILY_LIMIT", "message": "This chat has answered all it can today — try again tomorrow"})
+    visitor = await widgets.count_visitor(db, widget.id, hashed)
+    if visitor is None:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
+            "code": "VISITOR_DAILY_LIMIT", "message": "You've sent a lot of messages today — please come back tomorrow"})
+    session, new = await widgets.conversation_for(db, visitor, agent.id, owner.id)
     try:
-        from app.api.v1.runs import _preflight_and_create_run
-        run = await _preflight_and_create_run(agent.id, body.message, owner, db, agent=agent,
-                                              origin=widgets.WIDGET_ORIGIN)
-    except HTTPException as exc:
+        from app.api.v1.chat import _send_message_core
+        sent = await _send_message_core(session.id, body.message, None, owner, db, origin=widgets.WIDGET_ORIGIN)
+    except HTTPException:
         await db.rollback()
         # What the owner would read (credits, plan, model) is not the visitor's business.
-        raise HTTPException(exc.status_code, {
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {
             "code": "WIDGET_UNAVAILABLE", "message": "This chat isn't available right now — try again later"})
 
     await widgets.notify_usage(db, widget, agent.name, today)
-    await db.execute(update(AgentWidget).where(AgentWidget.id == widget.id).values(
-        last_conversation_at=datetime.now(timezone.utc),
-        total_conversations=AgentWidget.total_conversations + 1))
+    stats = {"last_conversation_at": datetime.now(timezone.utc)}
+    if new:
+        stats["total_conversations"] = AgentWidget.total_conversations + 1
+    await db.execute(update(AgentWidget).where(AgentWidget.id == widget.id).values(**stats))
     await db.commit()
-    logger.info("widget_chat widget=%s agent=%s run=%s", widget.id, widget.agent_id, run.id)
+    run_id = sent["data"]["run_id"]
+    logger.info("widget_chat widget=%s agent=%s run=%s new_conversation=%s", widget.id, widget.agent_id, run_id, new)
+    return {"status": "success", "data": {"run_id": run_id}}
 
-    data = RunOut.model_validate(run).model_dump()
-    data["agent_name"] = agent.name
-    return {"status": "success", "data": data}
+
+@public_router.get("/{widget_key}/conversation", summary="The visitor's conversation, to show again")
+async def widget_conversation(
+    widget_key: str,
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What the visitor holding this token said and was answered, so a reload
+    shows it again. Only theirs: the token is the key (a same-origin GET
+    carries no Origin; no CORS, so other sites can't read it)."""
+    await check_rate_limit(f"rl:widget_conv:{_get_client_ip(request)}", limit=60, window_seconds=60)
+    hashed = _visitor_of(request)
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "success", "data": {"messages": await widgets.visitor_conversation(db, widget_key, hashed)}}
 
 
 @public_router.websocket("/{widget_key}/ws/{run_id}")
@@ -292,8 +352,9 @@ async def widget_run_ws(
     run_id: str,
     websocket: WebSocket,
 ) -> None:
-    """A visitor's run, live: only from the embed page, only a visitor's run
-    of this widget's agent, and only the answer's text and how it ended
+    """A visitor's run, live: only from the embed page, only a run of the
+    conversation of the visitor whose token it carries, and only the answer's
+    text and how it ended
     (core/widgets.visitor_event). Bounded by the run's own time limit."""
     request_id_var.set(f"ws-widget-{token_hex(6)}")
     if not widgets.from_embed_page(websocket.headers.get("origin"), websocket.headers.get("host")):
@@ -304,12 +365,17 @@ async def widget_run_ws(
     except HTTPException:
         await websocket.close(code=4429)
         return
-    async with AsyncSessionFactory() as db:
-        run = await widgets.run_for_stream(db, widget_key, run_id)
+    protocol = next((p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",")
+                     if p.strip().startswith(VISITOR_PROTOCOL)), "")
+    hashed = widgets.token_hash(protocol[len(VISITOR_PROTOCOL):])
+    run = None
+    if hashed:
+        async with AsyncSessionFactory() as db:
+            run = await widgets.run_for_stream(db, widget_key, run_id, hashed)
     if not run:
         await websocket.close(code=4404)
         return
-    await websocket.accept()
+    await websocket.accept(subprotocol=protocol)
     if run.status in RunStatus.TERMINAL:
         await websocket.send_text(widgets.visitor_done(run.status, run.result))
         await websocket.close()

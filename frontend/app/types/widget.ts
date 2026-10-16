@@ -38,3 +38,12 @@ export interface WidgetUpdate {
   visitor_tools?: string[]
   daily_limit?: number
 }
+
+// A visitor's conversation (read and deleted like any chat: /chat/sessions/{id}).
+export interface WidgetConversation {
+  id: string
+  title: string
+  message_count: number
+  last_message_at: string
+  created_at: string
+}

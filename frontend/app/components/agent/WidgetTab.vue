@@ -156,6 +156,9 @@ const confirmDesc = computed(() =>
         :is-active="widget.is_active"
       />
 
+      <!-- Visitors' conversations -->
+      <AgentWidgetConversations :agent-id="agentId" />
+
       <!-- What visitors can do -->
       <AgentWidgetVisitorAccess
         :widget="widget"

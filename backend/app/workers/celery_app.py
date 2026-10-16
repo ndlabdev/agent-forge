@@ -135,6 +135,10 @@ celery_app.conf.update(
             "task": "prune_agent_memories",
             "schedule": crontab(hour="4", minute="7"),
         },
+        "prune-widget-records": {
+            "task": "prune_widget_records",
+            "schedule": crontab(hour="4", minute="23"),
+        },
         # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
         # weekly (Mon) / monthly (1st) per each user's preference.
         "send-reports": {
@@ -182,7 +186,7 @@ _QUEUES = {
         "advance_batch", "sweep_batches",
         # Evals (workers/eval_runner.py): the same kind of short nudges.
         "run_eval", "auto_eval",
-        "sweep_webhook_deliveries",
+        "sweep_webhook_deliveries", "prune_widget_records",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],

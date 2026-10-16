@@ -49,7 +49,7 @@ defineEmits<{
               {{ widget.messages_today }} / {{ widget.daily_limit }} messages today
             </span>
             <span>&middot;</span>
-            <span>{{ widget.total_conversations }} messages in all</span>
+            <span>{{ widget.total_conversations }} conversations</span>
             <template v-if="widget.last_conversation_at">
               <span>&middot;</span>
               <span>Last: {{ formatShortDate(widget.last_conversation_at) }}</span>

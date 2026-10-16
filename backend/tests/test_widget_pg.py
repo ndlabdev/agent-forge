@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 PG_URL = os.environ.get("TEST_PG_URL")
@@ -25,6 +25,8 @@ pytestmark = [
 ]
 
 EMBED = {"origin": "http://test"}  # what the embed page's own requests carry
+VISITOR_A = "a" * 43  # a visitor's token: what their browser made and keeps
+VISITOR_B = "b" * 43
 TOOLS = ["web_search", "calculator", "code_execute", "email_send", "http_request"]
 
 
@@ -94,15 +96,17 @@ class FakePubSub:
 class FakeSocket:
     """A WebSocket from a browser: its headers, what it was sent, how it closed."""
 
-    def __init__(self, origin: str | None = "http://test", host: str = "test") -> None:
-        self.headers = {"host": host, **({"origin": origin} if origin else {})}
+    def __init__(self, origin: str | None = "http://test", host: str = "test", visitor: str | None = VISITOR_A) -> None:
+        self.headers = {"host": host, **({"origin": origin} if origin else {}),
+                        **({"sec-websocket-protocol": f"visitor.{visitor}"} if visitor else {})}
+        self.subprotocol: str | None = None
         self.client = type("C", (), {"host": "203.0.113.9"})()
         self.sent: list[dict] = []
         self.accepted = False
         self.closed: int | None = None
 
     async def accept(self, subprotocol: str | None = None) -> None:
-        self.accepted = True
+        self.accepted, self.subprotocol = True, subprotocol
 
     async def send_text(self, text: str) -> None:
         import json
@@ -123,6 +127,7 @@ class World:
         self.factory, self.users, self.client, self.current = factory, users, client, current
         self.enqueued: list[str] = []
         self.tools_seen: list[list[str]] = []  # the tools each LLM call was given
+        self.prompts: list[list[str]] = []  # the messages each LLM call was given
 
     def as_user(self, i: int) -> None:
         self.current["user"] = self.users[i]
@@ -159,8 +164,50 @@ class World:
         assert r.status_code == 201, r.text
         return r.json()["data"]
 
-    async def chat(self, key: str, message: str = "hi", headers: dict | None = EMBED) -> Any:
-        return await self.client.post(f"/api/v1/widget/{key}/chat", json={"message": message}, headers=headers)
+    async def chat(self, key: str, message: str = "hi", headers: dict | None = EMBED,
+                   visitor: str | None = VISITOR_A) -> Any:
+        h = {**(headers or {}), **({"X-Widget-Visitor": visitor} if visitor else {})}
+        return await self.client.post(f"/api/v1/widget/{key}/chat", json={"message": message}, headers=h)
+
+    async def conversation(self, key: str, visitor: str | None = VISITOR_A) -> Any:
+        return await self.client.get(f"/api/v1/widget/{key}/conversation",
+                                     headers={"X-Widget-Visitor": visitor} if visitor else {})
+
+    async def visitor_run(self, agent_id: str, widget_id: str, visitor: str = VISITOR_A, **run: Any) -> str:
+        """A run in the conversation of the visitor holding *visitor* (made as a chat would)."""
+        from app.core.widgets import token_hash
+        from app.models.agent_widget import WidgetVisitor
+        from app.models.chat import ChatMessage, ChatSession
+        from app.models.run import Run
+        hashed = token_hash(visitor)
+        async with self.factory() as db:
+            v = (await db.execute(select(WidgetVisitor).where(
+                WidgetVisitor.widget_id == widget_id, WidgetVisitor.token_hash == hashed))).scalar_one_or_none()
+            if v is None:
+                session = ChatSession(agent_id=agent_id, user_id=self.users[0].id, origin="widget", title="Visitor")
+                db.add(session)
+                await db.flush()
+                v = WidgetVisitor(widget_id=widget_id, token_hash=hashed, chat_session_id=session.id)
+                db.add(v)
+            seq = (await db.execute(select(func.coalesce(func.max(ChatMessage.sequence), 0)).where(
+                ChatMessage.session_id == v.chat_session_id))).scalar()
+            r = Run(agent_id=agent_id, user_id=self.users[0].id, task="hello", origin="widget", **run)
+            db.add(r)
+            await db.flush()
+            db.add_all([ChatMessage(session_id=v.chat_session_id, sequence=seq + 1, role="user", content="hello"),
+                        ChatMessage(session_id=v.chat_session_id, sequence=seq + 2, role="assistant",
+                                    content=run.get("result") or "", run_id=r.id)])
+            await db.commit()
+            return r.id
+
+    async def session_of(self, widget_id: str, visitor: str = VISITOR_A) -> Any:
+        from app.core.widgets import token_hash
+        from app.models.agent_widget import WidgetVisitor
+        from app.models.chat import ChatSession
+        async with self.factory() as db:
+            return (await db.execute(select(ChatSession).join(
+                WidgetVisitor, WidgetVisitor.chat_session_id == ChatSession.id).where(
+                WidgetVisitor.widget_id == widget_id, WidgetVisitor.token_hash == token_hash(visitor)))).scalar_one_or_none()
 
     async def finish_all(self) -> None:
         """Every run ends (so none holds a place among the runs at once)."""
@@ -263,9 +310,11 @@ async def w(migrated, monkeypatch):
 
             async def call(self: Any, model: str, system_prompt: str, messages: list, tools: Any = None, **kw: Any):
                 world.tools_seen.append(sorted(t.name for t in tools or []))
+                world.prompts.append([str(m.get("content")) for m in messages])
                 return await original_call(self, model, system_prompt, messages, tools, **kw)
             monkeypatch.setattr(FakeAdapter, "call", call)
             monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueued.append)
+            monkeypatch.setattr(tasks.run_chat_message_task, "delay", world.enqueued.append)
             yield world
     finally:
         async with factory() as db:
@@ -352,8 +401,11 @@ async def test_a_message_from_the_embed_page_makes_a_run_of_the_owners(w):
     r = await w.chat(made["widget_key"])
     assert r.status_code == 201, r.text
     [run] = await w.runs(agent)
-    assert (run.origin, run.user_id, r.json()["data"]["id"]) == ("widget", w.users[0].id, run.id)
-    assert w.enqueued == [run.id]
+    assert (run.origin, run.user_id, r.json()["data"]["run_id"]) == ("widget", w.users[0].id, run.id)
+    assert run.memory_subject is None  # a visitor is no one the owner's memory knows
+    session = await w.session_of(made["id"])
+    assert (session.origin, session.user_id, session.message_count) == ("widget", w.users[0].id, 1)
+    assert len(w.enqueued) == 1  # the chat worker, with the conversation's history
     assert await w.usage(made["id"]) == (1, 0)
 
 
@@ -400,7 +452,7 @@ async def test_a_message_that_makes_no_run_is_not_counted(w):
         await db.commit()
     r = await w.chat(made["widget_key"])
     # The visitor isn't told about the owner's credits.
-    assert (r.status_code, r.json()["detail"]["code"]) == (402, "WIDGET_UNAVAILABLE")
+    assert (r.status_code, r.json()["detail"]["code"]) == (503, "WIDGET_UNAVAILABLE")
     assert "credit" not in r.text.lower()
     assert await w.usage(made["id"]) is None  # rolled back with the run that wasn't made
 
@@ -473,7 +525,7 @@ async def test_an_organizations_agent_goes_by_its_plan_and_pays_from_its_pool(w)
         await db.execute(update(Organization).where(Organization.id == org).values(credits=0))
         await db.commit()
     r = await w.chat(made["widget_key"])
-    assert (r.status_code, r.json()["detail"]["code"]) == (402, "WIDGET_UNAVAILABLE")
+    assert (r.status_code, r.json()["detail"]["code"]) == (503, "WIDGET_UNAVAILABLE")
 
 
 async def test_leaving_the_organization_turns_the_members_widget_off(w):
@@ -499,21 +551,25 @@ async def test_leaving_the_organization_turns_the_members_widget_off(w):
 # ── Where: the stream and the embed page ─────────────────────
 
 
-async def test_the_stream_shows_only_a_visitors_run_of_that_widgets_agent(w):
+async def test_the_stream_shows_only_a_run_of_the_visitors_own_conversation(w):
     from app.core import widgets
     agent, other = await w.agent(), await w.agent()
     made = await w.widget(agent)
-    await w.widget(other)
-    visitor = await w.new_run(agent, origin="widget")
+    other_made = await w.widget(other)
+    mine = await w.visitor_run(agent, made["id"], VISITOR_A)
+    theirs = await w.visitor_run(agent, made["id"], VISITOR_B)
     owners = await w.new_run(agent)
-    elsewhere = await w.new_run(other, origin="widget")
-    child = await w.new_run(agent, origin="widget", parent_run_id=visitor)
+    elsewhere = await w.visitor_run(other, other_made["id"], VISITOR_A)
+    child = await w.new_run(agent, origin="widget", parent_run_id=mine)
+    a = widgets.token_hash(VISITOR_A)
     async with w.factory() as db:
-        found = {r: await widgets.run_for_stream(db, made["widget_key"], r) for r in (visitor, owners, elsewhere, child)}
-    assert {r: bool(v) for r, v in found.items()} == {visitor: True, owners: False, elsewhere: False, child: False}
+        found = {r: await widgets.run_for_stream(db, made["widget_key"], r, a)
+                 for r in (mine, theirs, owners, elsewhere, child)}
+    assert {r: bool(v) for r, v in found.items()} == {
+        mine: True, theirs: False, owners: False, elsewhere: False, child: False}
     await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"is_active": False})
     async with w.factory() as db:
-        assert await widgets.run_for_stream(db, made["widget_key"], visitor) is None
+        assert await widgets.run_for_stream(db, made["widget_key"], mine, a) is None
 
 
 def test_who_counts_as_the_embed_page():
@@ -554,7 +610,7 @@ async def _stream(w: World, key: str, run_id: str, sock: FakeSocket | None = Non
 async def test_the_stream_carries_the_answers_text_only_never_tools_or_the_owners_errors(w):
     agent = await w.agent()
     made = await w.widget(agent)
-    run = await w.new_run(agent, origin="widget", status="running")
+    run = await w.visitor_run(agent, made["id"], status="running")
     w.redis.logs[f"run:{run}:log"] = [
         _event(1, "tool_call", {"tool": "search_knowledge", "input": {"query": "internal price list"}}),
         _event(2, "tool_result", {"tool": "search_knowledge", "result": "secret margin 40%"}),
@@ -572,7 +628,7 @@ async def test_the_stream_carries_the_answers_text_only_never_tools_or_the_owner
 async def test_an_answer_sent_live_reaches_the_visitor_once(w):
     agent = await w.agent()
     made = await w.widget(agent)
-    run = await w.new_run(agent, origin="widget", status="running")
+    run = await w.visitor_run(agent, made["id"], status="running")
     w.redis.logs[f"run:{run}:log"] = [_event(1, "text_delta", {"chunk": "Hi "})]
     w.redis.live = [_event(1, "text_delta", {"chunk": "Hi "}),  # already replayed from the log
                     _event(2, "text_delta", {"chunk": "there"}),
@@ -585,8 +641,8 @@ async def test_an_answer_sent_live_reaches_the_visitor_once(w):
 async def test_a_run_that_already_ended_is_told_at_once_the_owners_error_not_included(w):
     agent = await w.agent()
     made = await w.widget(agent)
-    ok = await w.new_run(agent, origin="widget", status="success", result="All good")
-    failed = await w.new_run(agent, origin="widget", status="error",
+    ok = await w.visitor_run(agent, made["id"], status="success", result="All good")
+    failed = await w.visitor_run(agent, made["id"], status="error",
                              error_message="INSUFFICIENT_CREDITS: Need 3 credits for gemini-3.5-flash-lite")
     assert (await _stream(w, made["widget_key"], ok)).sent[0]["data"] == {"status": "success", "result": "All good"}
     sent = (await _stream(w, made["widget_key"], failed)).sent
@@ -597,7 +653,7 @@ async def test_a_stream_with_nothing_more_coming_ends_at_its_limit(w, monkeypatc
     from app.api.v1 import widgets as widgets_api
     agent = await w.agent()
     made = await w.widget(agent)
-    run = await w.new_run(agent, origin="widget", status="running")
+    run = await w.visitor_run(agent, made["id"], status="running")
     monkeypatch.setattr(widgets_api, "MAX_EXTRA_TIMEOUT_SECONDS", 0)
     monkeypatch.setattr(widgets_api, "TIMEOUT_SECONDS", -29)  # a 1-second limit
     sock = await _stream(w, made["widget_key"], run)
@@ -610,9 +666,16 @@ async def test_the_stream_refuses_other_sites_and_other_runs(w):
     owners = await w.new_run(agent, status="running")
     sock = await _stream(w, made["widget_key"], owners)
     assert (sock.accepted, sock.closed) == (False, 4404)
-    visitor = await w.new_run(agent, origin="widget", status="running")
+    visitor = await w.visitor_run(agent, made["id"], status="running")
     sock = await _stream(w, made["widget_key"], visitor, FakeSocket(origin="https://evil.example"))
     assert (sock.accepted, sock.closed) == (False, 4403)
+    # Another visitor's token, or none: not theirs to see.
+    for token in (VISITOR_B, None, "short"):
+        sock = await _stream(w, made["widget_key"], visitor, FakeSocket(visitor=token))
+        assert (sock.accepted, sock.closed) == (False, 4404), token
+    w.redis.logs[f"run:{visitor}:log"] = [_event(1, "done", {"status": "success", "result": "ok"})]
+    sock = await _stream(w, made["widget_key"], visitor, FakeSocket(visitor=VISITOR_A))
+    assert sock.accepted and sock.subprotocol == f"visitor.{VISITOR_A}"  # the browser expects it echoed
 
 
 def test_what_a_visitor_sees_of_each_event():
@@ -721,3 +784,186 @@ async def test_a_reaped_run_sends_done(w, monkeypatch):
     assert (f"run:{run}", "done") in [(c, e) for c, e, _ in sent]
     async with w.factory() as db:
         assert (await db.get(Run, run)).status == "timeout"
+
+
+# ── G1: a visitor's conversation ─────────────────────────────
+
+
+async def _answer(w: World, assistant_message_id: str) -> None:
+    """What the chat worker does with the message it was handed: the history
+    of the conversation, then the run (the load-test model answers)."""
+    from app.core.engine import truncate_chat_history
+    from app.models.chat import ChatMessage
+    from app.workers import tasks
+    async with w.factory() as db:
+        msg = await db.get(ChatMessage, assistant_message_id)
+        history = await tasks._build_chat_history(db, msg.session_id, msg.sequence - 1)
+    await tasks._execute_inner(msg.run_id, object(), history=truncate_chat_history(history), chat_message_id=msg.id)
+
+
+async def test_the_second_message_is_answered_knowing_the_first(w):
+    agent = await w.agent(model_preference="loadtest-fake")
+    made = await w.widget(agent)
+    assert (await w.chat(made["widget_key"], "My name is Lan.")).status_code == 201
+    await _answer(w, w.enqueued[-1])
+    assert (await w.chat(made["widget_key"], "What is my name?")).status_code == 201
+    await _answer(w, w.enqueued[-1])
+    first, second = w.prompts
+    assert not any("Lan" in m for m in first[:-1])
+    assert any("My name is Lan." in m for m in second[:-1])  # the history came with it
+    session = await w.session_of(made["id"])
+    assert session.message_count == 4  # two turns: each a message and its answer
+
+
+async def test_another_visitor_has_their_own_conversation_and_cannot_read_this_one(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    await w.chat(made["widget_key"], "secret of A", visitor=VISITOR_A)
+    await w.finish_all()
+    await w.chat(made["widget_key"], "more from A", visitor=VISITOR_A)  # the same conversation
+    await w.chat(made["widget_key"], "hello from B", visitor=VISITOR_B)
+    a, b = await w.session_of(made["id"], VISITOR_A), await w.session_of(made["id"], VISITOR_B)
+    assert a.id != b.id
+    seen_by_b = (await w.conversation(made["widget_key"], VISITOR_B)).json()["data"]["messages"]
+    assert [m["content"] for m in seen_by_b if m["role"] == "user"] == ["hello from B"]
+    # The widget's own stats: two conversations.
+    r = await w.client.get(f"/api/v1/agents/{agent}/widget")
+    assert r.json()["data"]["total_conversations"] == 2
+
+
+async def test_a_reload_shows_the_conversation_again(w):
+    from app.core.widgets import SORRY
+    agent = await w.agent()
+    made = await w.widget(agent)
+    done = await w.visitor_run(agent, made["id"], status="success", result="Answer one")
+    failed = await w.visitor_run(agent, made["id"], status="error", error_message="INSUFFICIENT_CREDITS: Need 3")
+    pending = await w.visitor_run(agent, made["id"], status="running")
+    r = await w.conversation(made["widget_key"])
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    msgs = r.json()["data"]["messages"]
+    assert [(m["role"], m["content"]) for m in msgs[:4]] == [
+        ("user", "hello"), ("assistant", "Answer one"), ("user", "hello"), ("assistant", SORRY)]
+    assert msgs[5] == {"role": "assistant", "content": "", "pending": True, "run_id": pending}
+    assert "INSUFFICIENT" not in r.text and done not in r.text and failed not in r.text
+    # No token, or someone else's, or the wrong widget: nothing of it.
+    assert (await w.conversation(made["widget_key"], None)).status_code == 400
+    assert (await w.conversation(made["widget_key"], VISITOR_B)).json()["data"]["messages"] == []
+    other = await w.widget(await w.agent())
+    assert (await w.conversation(other["widget_key"])).json()["data"]["messages"] == []
+
+
+async def test_a_message_without_a_visitor_token_is_refused(w):
+    made = await w.widget(await w.agent())
+    for token in (None, "short", "a" * 42, "a" * 43 + "!"):
+        r = await w.chat(made["widget_key"], visitor=token)
+        assert (r.status_code, r.json()["detail"]["code"]) == (400, "VISITOR_REQUIRED"), token
+
+
+async def test_each_visitor_has_a_daily_limit_of_their_own(w, monkeypatch):
+    from app.core import widgets
+    from app.models.agent_widget import WidgetVisitor
+    monkeypatch.setattr(widgets, "VISITOR_DAILY_LIMIT", 2)
+    agent = await w.agent()
+    made = await w.widget(agent)
+    for _ in range(2):
+        assert (await w.chat(made["widget_key"])).status_code == 201
+        await w.finish_all()
+    r = await w.chat(made["widget_key"])
+    assert (r.status_code, r.json()["detail"]["code"]) == (429, "VISITOR_DAILY_LIMIT")
+    assert await w.usage(made["id"]) == (2, 0)  # the refused one isn't counted for the widget either
+    assert (await w.chat(made["widget_key"], visitor=VISITOR_B)).status_code == 201  # others still can
+    await w.finish_all()
+    # A new day: again.
+    from datetime import timedelta
+    async with w.factory() as db:
+        await db.execute(update(WidgetVisitor).values(day=datetime.now(timezone.utc).date() - timedelta(days=1)))
+        await db.commit()
+    assert (await w.chat(made["widget_key"])).status_code == 201
+    async with w.factory() as db:
+        from app.core.widgets import token_hash
+        counted = (await db.execute(select(WidgetVisitor.messages_today).where(
+            WidgetVisitor.token_hash == token_hash(VISITOR_A)))).scalar_one()
+    assert counted == 1  # the new day starts again at 1
+
+
+async def test_a_long_or_silent_conversation_starts_over_and_the_old_one_stays_for_the_owner(w, monkeypatch):
+    from datetime import timedelta
+    from app.core import widgets
+    from app.models.chat import ChatSession
+    monkeypatch.setattr(widgets, "CONVERSATION_MAX_TURNS", 2)
+    agent = await w.agent()
+    made = await w.widget(agent)
+    for _ in range(2):
+        await w.chat(made["widget_key"])
+        await w.finish_all()
+    first = await w.session_of(made["id"])
+    await w.chat(made["widget_key"])  # turn 3: a new conversation
+    await w.finish_all()
+    second = await w.session_of(made["id"])
+    assert second.id != first.id
+    assert (await w.conversation(made["widget_key"])).json()["data"]["messages"][0]["role"] == "user"
+    async with w.factory() as db:  # a day of silence
+        await db.execute(update(ChatSession).where(ChatSession.id == second.id).values(
+            last_message_at=datetime.now(timezone.utc) - timedelta(hours=25)))
+        await db.commit()
+    assert (await w.conversation(made["widget_key"])).json()["data"]["messages"] == []
+    await w.chat(made["widget_key"])
+    third = await w.session_of(made["id"])
+    assert third.id not in (first.id, second.id)
+    r = await w.client.get(f"/api/v1/agents/{agent}/widget/conversations")
+    assert {c["id"] for c in r.json()["data"]} == {first.id, second.id, third.id}
+
+
+async def test_the_owner_lists_reads_and_deletes_conversations(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    await w.chat(made["widget_key"], "Do you ship to Hanoi?", visitor=VISITOR_A)
+    await w.chat(made["widget_key"], "hello", visitor=VISITOR_B)
+    # The owner's own chat with the agent isn't a visitor's.
+    own = (await w.client.post(f"/api/v1/agents/{agent}/chat/sessions", json={"title": "mine"})).json()["data"]["id"]
+    from app.models.chat import ChatSession
+    async with w.factory() as db:
+        await db.execute(update(ChatSession).where(ChatSession.id == own).values(last_message_at=func.now()))
+        await db.commit()
+    r = await w.client.get(f"/api/v1/agents/{agent}/widget/conversations", params={"limit": 1})
+    page1 = r.json()
+    assert len(page1["data"]) == 1 and page1["next_before"]
+    page2 = (await w.client.get(f"/api/v1/agents/{agent}/widget/conversations",
+                                params={"limit": 1, "before": page1["next_before"]})).json()
+    ids = [page1["data"][0]["id"], page2["data"][0]["id"]]
+    assert own not in ids
+    a = await w.session_of(made["id"], VISITOR_A)
+    assert a.id in ids and page2["next_before"] is None
+    # Read like any chat, and gone from the app's own chat list.
+    msgs = (await w.client.get(f"/api/v1/chat/sessions/{a.id}")).json()["data"]["messages"]
+    assert msgs[0]["content"] == "Do you ship to Hanoi?"
+    listed = (await w.client.get(f"/api/v1/agents/{agent}/chat/sessions")).json()["data"]
+    assert a.id not in [x["id"] for x in listed]
+    # Deleted: the visitor's next message starts a new one.
+    assert (await w.client.delete(f"/api/v1/chat/sessions/{a.id}")).status_code == 200
+    assert (await w.conversation(made["widget_key"])).json()["data"]["messages"] == []
+    await w.finish_all()
+    assert (await w.chat(made["widget_key"], "again", visitor=VISITOR_A)).status_code == 201
+    assert (await w.session_of(made["id"], VISITOR_A)).id != a.id
+    # Someone else's agent: not theirs to list.
+    w.as_user(1)
+    assert (await w.client.get(f"/api/v1/agents/{agent}/widget/conversations")).status_code == 404
+
+
+async def test_silent_visitors_are_pruned_and_their_conversations_stay(w):
+    from datetime import timedelta
+    from app.core import widgets
+    from app.models.agent_widget import WidgetVisitor
+    agent = await w.agent()
+    made = await w.widget(agent)
+    await w.chat(made["widget_key"])
+    session = await w.session_of(made["id"])
+    async with w.factory() as db:
+        await db.execute(update(WidgetVisitor).values(last_seen_at=datetime.now(timezone.utc) - timedelta(days=91)))
+        await db.commit()
+        visitors, _ = await widgets.prune(db)
+        await db.commit()
+    assert visitors >= 1 and await w.session_of(made["id"]) is None
+    from app.models.chat import ChatSession
+    async with w.factory() as db:
+        assert await db.get(ChatSession, session.id) is not None

@@ -1941,6 +1941,30 @@ async def _prune_audit_logs() -> None:
         logger.info("prune_audit_logs removed=%d older_than_days=%d", deleted, _AUDIT_LOG_RETENTION_DAYS)
 
 
+@celery_app.task(
+    name="prune_widget_records",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def prune_widget_records_task() -> None:
+    """Widget visitors silent for 90 days, and widget day counts that old
+    (core/widgets.prune). Conversations stay for the owner."""
+    run_async(_prune_widget_records())
+
+
+async def _prune_widget_records() -> None:
+    from app.core import widgets
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:prune_widget_records", "1", nx=True, ex=300):
+        return
+    async with _get_session_factory()() as db:
+        visitors, days = await widgets.prune(db)
+        await db.commit()
+    if visitors or days:
+        logger.info("prune_widget_records visitors=%d days=%d", visitors, days)
+
+
 # ── Knowledge Base document processing ─────────────────────
 
 _KB_SAFE_ERRORS: dict[type, str] = {

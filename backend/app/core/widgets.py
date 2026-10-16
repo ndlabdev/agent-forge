@@ -18,18 +18,23 @@ source), so nothing here trusts the caller. The guards:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+import re
+import uuid
+from datetime import datetime, timedelta, timezone
 from html import escape as html_escape
 from urllib.parse import urlparse
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, case, func, select, update
+from sqlalchemy import delete as sa_delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
-from app.models.agent_widget import AgentWidget, WidgetUsage
+from app.models.agent_widget import AgentWidget, WidgetUsage, WidgetVisitor
+from app.models.chat import ChatMessage, ChatSession
 from app.models.notification import Notification
 from app.models.run import Run, RunStatus
 
@@ -156,14 +161,21 @@ def from_embed_page(origin: str | None, host: str | None) -> bool:
     return urlparse(origin).netloc.lower() == host.lower()
 
 
-async def run_for_stream(db: AsyncSession, widget_key: str, run_id: str) -> Run | None:
-    """The run a widget's stream may show: a visitor's run of this widget's
-    agent (never another run of its owner's)."""
+async def run_for_stream(db: AsyncSession, widget_key: str, run_id: str, token_hash: str) -> Run | None:
+    """The run a widget's stream may show: a run of the conversation of the
+    visitor holding this token, on this widget — never another visitor's,
+    nor any other run of its owner's."""
     return (await db.execute(
-        select(Run).join(AgentWidget, and_(
-            AgentWidget.user_id == Run.user_id, AgentWidget.agent_id == Run.agent_id,
-            AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True),
-        )).where(Run.id == run_id, Run.origin == WIDGET_ORIGIN, Run.parent_run_id.is_(None))
+        select(Run)
+        .join(ChatMessage, ChatMessage.run_id == Run.id)
+        .join(WidgetVisitor, WidgetVisitor.chat_session_id == ChatMessage.session_id)
+        .join(AgentWidget, and_(
+            AgentWidget.id == WidgetVisitor.widget_id, AgentWidget.agent_id == Run.agent_id,
+            AgentWidget.user_id == Run.user_id, AgentWidget.widget_key == widget_key,
+            AgentWidget.is_active.is_(True),
+        ))
+        .where(Run.id == run_id, Run.origin == WIDGET_ORIGIN, Run.parent_run_id.is_(None),
+               WidgetVisitor.token_hash == token_hash)
     )).scalar_one_or_none()
 
 
@@ -247,6 +259,114 @@ async def forget_agent_views(db: AsyncSession, agent_id: str) -> None:
     """The agent was renamed or deleted: its widgets' cached look goes too."""
     keys = (await db.execute(select(AgentWidget.widget_key).where(AgentWidget.agent_id == agent_id))).scalars().all()
     await forget_public_view(*keys)
+
+
+# ── Visitors and their conversations ─────────────────────────
+
+VISITOR_DAILY_LIMIT = 50
+CONVERSATION_MAX_TURNS = 50
+CONVERSATION_IDLE = timedelta(hours=24)
+VISITOR_RETENTION_DAYS = 90
+# What the embed page makes: 32 random bytes, base64url (43 characters).
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+
+
+def token_hash(token: str | None) -> str | None:
+    """The stored form of a visitor's token, or None if it isn't one."""
+    if not token or not _TOKEN.match(token):
+        return None
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+async def count_visitor(db: AsyncSession, widget_id: str, hashed: str) -> WidgetVisitor | None:
+    """Count one message of this visitor today (the visitor is made on their
+    first message), or None if they reached VISITOR_DAILY_LIMIT. Atomic: an
+    upsert that only counts while under the limit. The caller commits."""
+    today = _today()
+    stmt = pg_insert(WidgetVisitor).values(
+        id=str(uuid.uuid4()), widget_id=widget_id, token_hash=hashed, day=today, messages_today=1)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[WidgetVisitor.widget_id, WidgetVisitor.token_hash],
+        set_={
+            # A new day starts again at 1.
+            "messages_today": case((WidgetVisitor.day == today, WidgetVisitor.messages_today + 1), else_=1),
+            "day": today,
+            "last_seen_at": func.now(),
+        },
+        where=WidgetVisitor.day.is_distinct_from(today) | (WidgetVisitor.messages_today < VISITOR_DAILY_LIMIT),
+    ).returning(WidgetVisitor.id)
+    visitor_id = (await db.execute(stmt)).scalar_one_or_none()
+    if visitor_id is None:
+        return None
+    return await db.get(WidgetVisitor, visitor_id, populate_existing=True)
+
+
+async def conversation_for(db: AsyncSession, visitor: WidgetVisitor, agent_id: str,
+                           owner_id: str) -> tuple[ChatSession, bool]:
+    """The visitor's conversation, or a new one (first message, or after
+    CONVERSATION_MAX_TURNS turns or CONVERSATION_IDLE of silence, or the owner
+    deleted it). (session, new). Flushed, not committed."""
+    session = await db.get(ChatSession, visitor.chat_session_id) if visitor.chat_session_id else None
+    if (session is not None and session.agent_id == agent_id and session.user_id == owner_id
+            and await _still_open(db, session)):
+        return session, False
+    session = ChatSession(agent_id=agent_id, user_id=owner_id, origin=WIDGET_ORIGIN, title="Visitor")
+    db.add(session)
+    await db.flush()
+    visitor.chat_session_id = session.id
+    return session, True
+
+
+async def _still_open(db: AsyncSession, session: ChatSession) -> bool:
+    last = session.last_message_at or session.created_at
+    if last is not None and datetime.now(timezone.utc) - last >= CONVERSATION_IDLE:
+        return False
+    # A turn is two messages (the visitor's at N, the answer at N+1) —
+    # message_count counts both, and only once the answer is written.
+    top = (await db.execute(select(func.coalesce(func.max(ChatMessage.sequence), 0))
+                            .where(ChatMessage.session_id == session.id))).scalar()
+    return (top + 1) // 2 < CONVERSATION_MAX_TURNS
+
+
+async def visitor_conversation(db: AsyncSession, widget_key: str, hashed: str, limit: int = 100) -> list[dict]:
+    """The visitor's current conversation as their browser may show it again:
+    their messages, the answers (an unfinished one with its run, to stream;
+    a failed one as SORRY). Empty when there is none, or it is over."""
+    row = (await db.execute(
+        select(ChatSession)
+        .join(WidgetVisitor, WidgetVisitor.chat_session_id == ChatSession.id)
+        .join(AgentWidget, and_(AgentWidget.id == WidgetVisitor.widget_id, AgentWidget.widget_key == widget_key,
+                                AgentWidget.is_active.is_(True)))
+        .where(WidgetVisitor.token_hash == hashed)
+    )).scalar_one_or_none()
+    if row is None or not await _still_open(db, row):
+        return []
+    rows = (await db.execute(
+        select(ChatMessage.role, ChatMessage.content, ChatMessage.run_id, Run.status)
+        .outerjoin(Run, Run.id == ChatMessage.run_id)
+        .where(ChatMessage.session_id == row.id)
+        .order_by(ChatMessage.sequence.desc()).limit(limit)
+    )).all()
+    out = []
+    for role, content, run_id, run_status in reversed(rows):
+        if role == "user":
+            out.append({"role": "user", "content": content})
+        elif run_status == RunStatus.SUCCESS:
+            out.append({"role": "assistant", "content": content})
+        elif run_status in RunStatus.TERMINAL:
+            out.append({"role": "assistant", "content": SORRY})
+        else:  # still being answered: the page streams it
+            out.append({"role": "assistant", "content": content or "", "pending": True, "run_id": run_id})
+    return out
+
+
+async def prune(db: AsyncSession) -> tuple[int, int]:
+    """Visitors silent for VISITOR_RETENTION_DAYS and day counts older than
+    that. Their conversations stay for the owner. The caller commits."""
+    cutoff = datetime.now(timezone.utc) - timedelta(days=VISITOR_RETENTION_DAYS)
+    visitors = (await db.execute(sa_delete(WidgetVisitor).where(WidgetVisitor.last_seen_at < cutoff))).rowcount or 0
+    days = (await db.execute(sa_delete(WidgetUsage).where(WidgetUsage.day < cutoff.date()))).rowcount or 0
+    return visitors, days
 
 
 # ── Organizations ────────────────────────────────────────────

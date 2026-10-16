@@ -31,7 +31,7 @@ class AgentWidget(Base):
     # Messages a day across all visitors (core/widgets.py).
     daily_limit: Mapped[int] = mapped_column(Integer, default=500, server_default="500")
 
-    # Messages sent through the widget (the column predates conversations).
+    # Conversations visitors started (before 2026-10-16: messages).
     total_conversations: Mapped[int] = mapped_column(default=0, server_default="0")
     last_conversation_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
@@ -48,3 +48,25 @@ class WidgetUsage(Base):
     messages: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # 0: not told yet · 80: told at 80% · 100: told at the cap.
     notified: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class WidgetVisitor(Base):
+    """One browser talking to a widget. It is known only by the SHA-256 of a
+    random token the browser made and keeps (core/widgets.py): whoever holds
+    the token holds the conversation, and nothing else identifies the visitor."""
+    __tablename__ = "widget_visitors"
+    __table_args__ = (
+        Index("idx_widget_visitors_token", "widget_id", "token_hash", unique=True),
+        Index("idx_widget_visitors_session", "chat_session_id"),
+        Index("idx_widget_visitors_seen", "last_seen_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    widget_id: Mapped[str] = mapped_column(String, ForeignKey("agent_widgets.id", ondelete="CASCADE"), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_session_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("chat_sessions.id", ondelete="SET NULL"), nullable=True)
+    day: Mapped[datetime | None] = mapped_column(Date, nullable=True)
+    messages_today: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

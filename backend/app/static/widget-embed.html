@@ -169,6 +169,7 @@
     flex-shrink: 0;
   }
   .foot a { color: var(--primary); text-decoration: none; font-weight: 500; }
+  .foot .notice { margin-bottom: 2px; }
 
   /* ── Error ──────────────────────────── */
   .err {
@@ -222,7 +223,7 @@
   </div>
 </div>
 
-<div class="foot">Powered by <a href="#" target="_blank" rel="noopener">AgentForge</a></div>
+<div class="foot"><div class="notice">The site owner may read this conversation.</div>Powered by <a href="#" target="_blank" rel="noopener">AgentForge</a></div>
 
 <script>
 (function(){
@@ -236,6 +237,18 @@
   var err = document.getElementById('err');
   var inp = document.getElementById('inp');
   var busy = false;
+
+  /* ── The visitor: a random token this browser keeps; it is the conversation's key ── */
+  function newToken() {
+    var b = new Uint8Array(32); crypto.getRandomValues(b);
+    return btoa(String.fromCharCode.apply(null, b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  }
+  var TK = 'af-visitor-' + K, T = null;
+  try { T = localStorage.getItem(TK); } catch(x) {}
+  if (!T || !/^[A-Za-z0-9_-]{43,128}$/.test(T)) {
+    T = newToken();
+    try { localStorage.setItem(TK, T); } catch(x) {}  // storage off: this page's lifetime only
+  }
 
   function color(c) {
     document.documentElement.style.setProperty('--primary', c);
@@ -289,8 +302,45 @@
       document.getElementById('h-name').textContent = c.title || 'Chat';
       txt.placeholder = c.placeholder_text || 'Type a message...';
       if (c.welcome_message) say(c.welcome_message, 'bot');
+      return fetch(A+'/widget/'+K+'/conversation', { headers: { 'X-Widget-Visitor': T } })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(d){
+          var list = (d && d.data && d.data.messages) || [];
+          list.forEach(function(m){
+            if (m.role === 'user') { say(m.content, 'user'); return; }
+            if (m.pending && m.run_id) {  // still being answered: follow it
+              var dot = typing(); busy = true; btn.disabled = true;
+              if (m.content) { dot.classList.remove('typing'); dot.textContent = m.content; }
+              stream(m.run_id, dot, m.content || '');
+              return;
+            }
+            say(m.content, 'bot');
+          });
+        });
     })
     .catch(function(){ say('Unable to load configuration.', 'bot'); });
+
+  /* ── An answer, live (the token says whose conversation it is) ── */
+  function stream(runId, dot, out) {
+    var ws = new WebSocket(W+'/widget/'+K+'/ws/'+runId, ['visitor.' + T]);
+    // The server ends the stream at the run's time limit; this covers a
+    // connection that dies without telling anyone.
+    var guard = setTimeout(function(){ try { ws.close(); } catch(x){} }, 3060000);
+    ws.onmessage = function(e){
+      try {
+        var ev = JSON.parse(e.data);
+        if (ev.event==='text_delta') { out += ev.data.chunk||''; dot.classList.remove('typing'); dot.textContent = out; }
+        else if (ev.event==='done') { dot.classList.remove('typing'); if (ev.data&&ev.data.result) dot.textContent=ev.data.result; else if(!out) dot.textContent='Done.'; ws.close(); }
+      } catch(x){ console.warn('[Widget]',x); }
+      scroll();
+    };
+    ws.onerror = function(){ dot.classList.remove('typing'); dot.textContent = out||'Connection lost.'; };
+    ws.onclose = function(){
+      clearTimeout(guard);
+      if (dot.classList.contains('typing')) { dot.classList.remove('typing'); dot.textContent = out||'No response.'; }
+      busy = false; btn.disabled = false; txt.focus();
+    };
+  }
 
   /* ── Send ────────────────────────────── */
   function send() {
@@ -303,33 +353,11 @@
 
     fetch(A+'/widget/'+K+'/chat', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Widget-Visitor': T },
       body: JSON.stringify({ message: t })
     })
     .then(function(r){ if (!r.ok) return r.json().then(function(e){ throw e; }); return r.json(); })
-    .then(function(d){
-      var ws = new WebSocket(W+'/widget/'+K+'/ws/'+d.data.id);
-      var out = '';
-      // The server ends the stream at the run's time limit; this covers a
-      // connection that dies without telling anyone.
-      var guard = setTimeout(function(){ try { ws.close(); } catch(x){} }, 3060000);
-
-      ws.onmessage = function(e){
-        try {
-          var ev = JSON.parse(e.data);
-          if (ev.event==='text_delta') { out += ev.data.chunk||''; dot.classList.remove('typing'); dot.textContent = out; }
-          else if (ev.event==='done') { dot.classList.remove('typing'); if (ev.data&&ev.data.result) dot.textContent=ev.data.result; else if(!out) dot.textContent='Done.'; ws.close(); }
-          else if (ev.event==='error') { dot.classList.remove('typing'); dot.textContent=(ev.data&&ev.data.message)||'Error occurred.'; ws.close(); }
-        } catch(x){ console.warn('[Widget]',x); }
-        scroll();
-      };
-      ws.onerror = function(){ dot.classList.remove('typing'); dot.textContent = out||'Connection lost.'; };
-      ws.onclose = function(){
-        clearTimeout(guard);
-        if (dot.classList.contains('typing')) { dot.classList.remove('typing'); dot.textContent = out||'No response.'; }
-        busy = false; btn.disabled = false; txt.focus();
-      };
-    })
+    .then(function(d){ stream(d.data.run_id, dot, ''); })
     .catch(function(e){
       dot.classList.remove('typing');
       var c = (e&&e.detail&&e.detail.code)||'';
