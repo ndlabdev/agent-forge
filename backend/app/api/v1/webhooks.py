@@ -14,12 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core import webhooks
-from app.core.agent_access import can_use_agent, owns_org_of
+from app.core.agent_access import can_use_agent, owns_org_of, plan_of
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, webhook_regenerate_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
 from app.models.agent_webhook import AgentWebhook
-from app.models.organization import Organization
 from app.models.user import User
 from app.models.webhook_delivery import WebhookDelivery
 from app.schemas.responses import RunResponse, WebhookResponse
@@ -86,16 +85,6 @@ async def get_webhook(
     return {"status": "success", "data": _webhook_out(webhook) if webhook else None}
 
 
-async def _plan_of(db: AsyncSession, agent: Agent, user: User) -> str:
-    """The plan a run of *agent* goes by: its organization's, or the person's."""
-    if agent.org_id:
-        org_tier = (await db.execute(select(Organization.tier).where(
-            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none()
-        if org_tier:
-            return org_tier
-    return user.tier
-
-
 def _require_paid(tier: str) -> None:
     if tier == "free":
         raise HTTPException(
@@ -115,7 +104,7 @@ async def enable_webhook(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
-    _require_paid(await _plan_of(db, agent, current_user))
+    _require_paid(await plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     token = None
     if webhook is None:
@@ -145,7 +134,7 @@ async def update_webhook(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
-    _require_paid(await _plan_of(db, agent, current_user))
+    _require_paid(await plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     if webhook is None:
         raise HTTPException(
@@ -522,7 +511,7 @@ async def trigger_run(
     if not agent.is_active or not user.is_active or not await can_use_agent(db, user.id, agent):
         raise not_found
 
-    _require_paid(await _plan_of(db, agent, user))
+    _require_paid(await plan_of(db, agent, user))
 
     # The caller gets answers back only when the webhook's owner allows it.
     if wait and not webhook.return_result:

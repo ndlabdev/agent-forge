@@ -88,19 +88,21 @@ def _security_headers(path: str, request_headers: Headers) -> list[tuple[str, st
     is_widget_embed = path.startswith(_WIDGET_EMBED_PREFIXES)
     out: list[tuple[str, str]] = []
     if is_widget_embed:
-        # Allow iframe embedding from any origin for widget pages
-        out.append(("Content-Security-Policy", "frame-ancestors *"))
-        # X-Frame-Options omitted intentionally — CSP frame-ancestors takes precedence
+        # The embed page sets its own frame-ancestors (the widget's domains:
+        # api/v1/widgets.widget_embed_page); embed.js is a script, not framed.
+        # X-Frame-Options omitted intentionally — it can't list domains.
+        pass
     else:
         out.append(("X-Frame-Options", "DENY"))
         out.append(("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"))
-        if path.startswith("/api/v1/widget/"):
-            # Widget public API needs cross-origin access from embedded iframes.
-            # Domain-level authorization is enforced in widget_chat via allowed_domains.
+        if path.startswith("/api/v1/widget/") and path.endswith("/config"):
+            # embed.js reads the widget's public look from the customer's page.
+            # The chat and its stream answer the embed page only (same origin):
+            # no CORS for them, and core/widgets.from_embed_page checks Origin.
             origin = request_headers.get("origin", "")
             if origin:
                 out.append(("Access-Control-Allow-Origin", origin))
-                out.append(("Access-Control-Allow-Methods", "GET, POST, OPTIONS"))
+                out.append(("Access-Control-Allow-Methods", "GET, OPTIONS"))
                 out.append(("Access-Control-Allow-Headers", "Content-Type"))
                 out.append(("Vary", "Origin"))
     out.extend(_COMMON_HEADERS)

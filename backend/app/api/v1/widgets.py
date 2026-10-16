@@ -3,35 +3,33 @@ import functools
 import json
 import logging
 import secrets as stdlib_secrets
-import zlib
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 from secrets import token_hex
-from urllib.parse import urlparse
 
-import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, status
 from fastapi.responses import HTMLResponse
-from sqlalchemy import and_, select, update, func
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core import widgets
+from app.core.agent_access import can_use_agent, plan_of
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
-from app.core.llm_router import get_credit_cost, select_model, get_provider, get_concurrent_limit
+from app.core.llm_router import get_concurrent_limit
 from app.core.logging_config import request_id_var
 from app.core.metrics import ws_active_connections
-from app.core.rate_limit import check_rate_limit
+from app.core.rate_limit import _get_client_ip, check_rate_limit
 from app.core.redis_client import get_pubsub_redis
 from app.models.agent import Agent
 from app.models.agent_widget import AgentWidget
 from app.models.run import Run, RunStatus
 from app.models.user import User
-from app.models.user_api_key import UserApiKey
+from app.schemas.pipeline import has_approval_step
 from app.schemas.run import RunOut
 from app.schemas.widget import WidgetCreate, WidgetUpdate, WidgetOut, WidgetChatRequest
 from app.schemas.responses import WidgetResponse, WidgetPublicConfigResponse, RunResponse
-from app.workers.tasks import run_agent_task
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +56,33 @@ async def _get_owned_widget(agent_id: str, user_id: str, db: AsyncSession) -> Ag
     return widget
 
 
+async def _widget_out(db: AsyncSession, widget: AgentWidget, agent: Agent) -> dict:
+    from app.models.agent_widget import WidgetUsage
+    today = (await db.execute(select(WidgetUsage.messages).where(
+        WidgetUsage.widget_id == widget.id, WidgetUsage.day == datetime.now(timezone.utc).date()))).scalar_one_or_none()
+    out = WidgetOut.model_validate(widget).model_dump()
+    out["messages_today"] = today or 0
+    out["action_tools"] = widgets.action_tools_of(agent)
+    return out
+
+
+def _check_visitor_tools(agent: Agent, chosen: list[str]) -> list[str]:
+    """Only the agent's own action tools can be opened to visitors."""
+    allowed = set(widgets.action_tools_of(agent))
+    unknown = [t for t in chosen if t not in allowed]
+    if unknown:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
+            "code": "UNKNOWN_TOOLS", "message": f"Not an action tool of this agent: {', '.join(unknown)}"})
+    return list(dict.fromkeys(chosen))
+
+
+async def _require_paid(db: AsyncSession, agent: Agent, user: User) -> None:
+    """Widgets follow the plan the agent's runs go by (its organization's)."""
+    if await plan_of(db, agent, user) == "free":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "UPGRADE_REQUIRED", "message": "Embeddable widgets require a Pro or Business plan."})
+
+
 # ── Management endpoints (authenticated) ─────────────────────
 
 
@@ -67,16 +92,11 @@ async def get_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     widget = await _find_widget(agent_id, current_user.id, db)
-
     if not widget:
         return {"status": "success", "data": None}
-
-    return {
-        "status": "success",
-        "data": WidgetOut.model_validate(widget).model_dump(),
-    }
+    return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
 @management_router.post("/{agent_id}/widget", status_code=status.HTTP_201_CREATED, summary="Create or update widget", response_model=WidgetResponse)
@@ -86,17 +106,11 @@ async def create_or_update_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
-
-    # Embeddable widgets are a Pro+ feature (matches the frontend gate).
-    if current_user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "UPGRADE_REQUIRED", "message": "Embeddable widgets require a Pro or Business plan."},
-        )
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await _require_paid(db, agent, current_user)
+    visitor_tools = _check_visitor_tools(agent, body.visitor_tools)
 
     widget = await _find_widget(agent_id, current_user.id, db)
-
     if widget:
         widget.allowed_domains = body.allowed_domains
         widget.config = body.config.model_dump()
@@ -109,15 +123,13 @@ async def create_or_update_widget(
             config=body.config.model_dump(),
         )
         db.add(widget)
+    widget.visitor_tools = visitor_tools
+    widget.daily_limit = body.daily_limit
 
     await db.commit()
     await db.refresh(widget)
     logger.info("widget_upserted user=%s agent=%s", current_user.id, agent_id)
-
-    return {
-        "status": "success",
-        "data": WidgetOut.model_validate(widget).model_dump(),
-    }
+    return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
 @management_router.patch("/{agent_id}/widget", summary="Update widget settings", response_model=WidgetResponse)
@@ -127,7 +139,7 @@ async def update_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     if body.allowed_domains is not None:
@@ -135,15 +147,17 @@ async def update_widget(
     if body.config is not None:
         widget.config = body.config.model_dump()
     if body.is_active is not None:
+        if body.is_active:
+            await _require_paid(db, agent, current_user)
         widget.is_active = body.is_active
+    if body.visitor_tools is not None:
+        widget.visitor_tools = _check_visitor_tools(agent, body.visitor_tools)
+    if body.daily_limit is not None:
+        widget.daily_limit = body.daily_limit
 
     await db.commit()
     await db.refresh(widget)
-
-    return {
-        "status": "success",
-        "data": WidgetOut.model_validate(widget).model_dump(),
-    }
+    return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
 @management_router.delete("/{agent_id}/widget", status_code=status.HTTP_204_NO_CONTENT, summary="Delete widget")
@@ -166,18 +180,14 @@ async def regenerate_widget_key(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     widget.widget_key = stdlib_secrets.token_urlsafe(32)
     await db.commit()
     await db.refresh(widget)
     logger.info("widget_key_regenerated user=%s agent=%s", current_user.id, agent_id)
-
-    return {
-        "status": "success",
-        "data": WidgetOut.model_validate(widget).model_dump(),
-    }
+    return {"status": "success", "data": await _widget_out(db, widget, agent)}
 
 
 # ── Public endpoints (no auth, rate-limited by IP) ───────────
@@ -218,105 +228,65 @@ async def widget_chat(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    client_ip = request.client.host if request.client else "unknown"
+    """A visitor's message: an ordinary run of the widget owner's, with every
+    guard of core/widgets.py — only from the embed page, the owner's plan and
+    access, a share of their runs at once, a daily cap."""
+    client_ip = _get_client_ip(request)
     await check_rate_limit(f"rl:widget:{widget_key}:{client_ip}", limit=10, window_seconds=60)
+    if not widgets.from_embed_page(request.headers.get("origin"), request.headers.get("host")):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "NOT_FROM_WIDGET", "message": "Messages are sent from the widget on its website"})
 
-    # Single JOIN: widget + agent + user
-    result = await db.execute(
+    row = (await db.execute(
         select(AgentWidget, Agent, User)
         .join(Agent, and_(Agent.id == AgentWidget.agent_id, Agent.is_active.is_(True)))
         .join(User, and_(User.id == AgentWidget.user_id, User.is_active.is_(True)))
-        .where(
-            AgentWidget.widget_key == widget_key,
-            AgentWidget.is_active.is_(True),
-        )
-    )
-    row = result.one_or_none()
-    if not row:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "WIDGET_NOT_FOUND", "message": "Widget not found, inactive, or agent/owner unavailable"},
-        )
+        .where(AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True))
+    )).one_or_none()
+    not_found = HTTPException(status.HTTP_404_NOT_FOUND, {
+        "code": "WIDGET_NOT_FOUND", "message": "Widget not found, inactive, or agent/owner unavailable"})
+    if row is None:
+        raise not_found
+    widget, agent, owner = row
+    if not await can_use_agent(db, owner.id, agent):
+        raise not_found
 
-    widget, agent, user = row
+    # SEC-H13: per-owner cap across all IPs, on top of the per-IP one.
+    await check_rate_limit(f"rl:widget_owner:{owner.id}", limit=120, window_seconds=60)
+    plan = await plan_of(db, agent, owner)
+    if plan == "free":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "PLAN_REQUIRED", "message": "This widget is not available right now"})
+    if has_approval_step(agent.pipeline):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "NOT_FOR_VISITORS", "message": "This agent waits for approvals and can't answer visitors"})
+    # One transaction, under the lock run creation takes on the owner: the share
+    # of runs at once, the daily count and the run itself — a refused run
+    # rolls the count back, and messages at once can't overshoot the share.
+    await db.execute(select(func.pg_advisory_xact_lock(func.hashtext(owner.id))))
+    if await widgets.widget_runs_full(db, owner.id, get_concurrent_limit(plan)):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
+            "code": "WIDGET_BUSY", "message": "Busy right now — try again in a moment"})
+    counted, today = await widgets.count_message(db, widget)
+    if not counted:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
+            "code": "WIDGET_DAILY_LIMIT", "message": "This chat has answered all it can today — try again tomorrow"})
+    try:
+        from app.api.v1.runs import _preflight_and_create_run
+        run = await _preflight_and_create_run(agent.id, body.message, owner, db, agent=agent,
+                                              origin=widgets.WIDGET_ORIGIN)
+    except HTTPException as exc:
+        await db.rollback()
+        # What the owner would read (credits, plan, model) is not the visitor's business.
+        raise HTTPException(exc.status_code, {
+            "code": "WIDGET_UNAVAILABLE", "message": "This chat isn't available right now — try again later"})
 
-    # SEC-H13: per-widget-owner global cap on top of the per-IP limit above.
-    # Without this, a botnet can spread requests across IPs to drain the
-    # owner's credits at 10/min × N_IPs — the per-IP limit doesn't protect
-    # the budget. Limit is per-minute aggregate across all IPs hitting any
-    # widget owned by this user.
-    await check_rate_limit(f"rl:widget_owner:{user.id}", limit=120, window_seconds=60)
-
-    # Domain validation
-    origin = request.headers.get("origin", "")
-    if widget.allowed_domains:
-        origin_host = urlparse(origin).hostname or ""
-        if not any(origin_host == d or origin_host.endswith(f".{d}") for d in widget.allowed_domains):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": "DOMAIN_NOT_ALLOWED", "message": "This domain is not authorized"},
-            )
-
-    # BYOK + credit check
-    model = select_model(user.tier, agent.model_preference, body.message)
-
-    byok_result = await db.execute(
-        select(UserApiKey.id).where(
-            UserApiKey.user_id == user.id,
-            UserApiKey.provider == get_provider(model),
-            UserApiKey.is_active.is_(True),
-        ).limit(1)
-    )
-    has_byok = byok_result.scalar_one_or_none() is not None
-
-    if not has_byok:
-        credit_cost = get_credit_cost(model)
-        if user.credits < credit_cost:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail={"code": "INSUFFICIENT_CREDITS", "message": "Agent owner has insufficient credits"},
-            )
-
-    # Concurrent limit check with deterministic advisory lock
-    lock_id = zlib.crc32(str(widget.user_id).encode()) % (2**31)
-    await db.execute(sa.text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": lock_id})
-
-    concurrent_limit = get_concurrent_limit(user.tier)
-    active_count = await db.execute(
-        select(func.count()).select_from(Run).where(
-            and_(Run.user_id == user.id, Run.status.in_(RunStatus.COUNTED))
-        )
-    )
-    if active_count.scalar() >= concurrent_limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": "CONCURRENT_LIMIT_EXCEEDED", "message": "Too many concurrent runs"},
-        )
-
-    # Create run
-    run = Run(
-        agent_id=widget.agent_id,
-        user_id=widget.user_id,
-        task=body.message,
-        status=RunStatus.PENDING,
-        origin="widget",
-    )
-    db.add(run)
-
-    await db.execute(
-        update(AgentWidget)
-        .where(AgentWidget.id == widget.id)
-        .values(
-            last_conversation_at=datetime.now(timezone.utc),
-            total_conversations=AgentWidget.total_conversations + 1,
-        )
-    )
-
+    await widgets.notify_usage(db, widget, agent.name, today)
+    await db.execute(update(AgentWidget).where(AgentWidget.id == widget.id).values(
+        last_conversation_at=datetime.now(timezone.utc),
+        total_conversations=AgentWidget.total_conversations + 1))
     await db.commit()
-    await db.refresh(run)
-
-    await asyncio.to_thread(run_agent_task.delay, run.id)
-    logger.info("widget_chat widget=%s agent=%s run=%s ip=%s", widget_key, widget.agent_id, run.id, client_ip)
+    logger.info("widget_chat widget=%s agent=%s run=%s", widget.id, widget.agent_id, run.id)
 
     data = RunOut.model_validate(run).model_dump()
     data["agent_name"] = agent.name
@@ -334,19 +304,13 @@ async def widget_run_ws(
 ) -> None:
     """WebSocket for widget run streaming — authenticates via widget_key, no JWT required."""
     request_id_var.set(f"ws-widget-{token_hex(6)}")
+    # Only the embed page, and only a visitor's run of this widget's agent.
+    if not widgets.from_embed_page(websocket.headers.get("origin"), websocket.headers.get("host")):
+        await websocket.close(code=4403)
+        return
 
     async with AsyncSessionFactory() as db:
-        # Single JOIN: verify widget is active and run belongs to widget owner
-        result = await db.execute(
-            select(Run)
-            .join(AgentWidget, and_(
-                AgentWidget.user_id == Run.user_id,
-                AgentWidget.widget_key == widget_key,
-                AgentWidget.is_active.is_(True),
-            ))
-            .where(Run.id == run_id)
-        )
-        run = result.scalar_one_or_none()
+        run = await widgets.run_for_stream(db, widget_key, run_id)
         if not run:
             await websocket.close(code=4404)
             return
@@ -423,5 +387,10 @@ async def widget_embed_js() -> HTMLResponse:
 
 
 @public_router.get("/embed/{widget_key}", summary="Serve widget embed page", response_class=HTMLResponse)
-async def widget_embed_page(widget_key: str) -> HTMLResponse:
-    return HTMLResponse(_load_static("widget-embed.html"))
+async def widget_embed_page(widget_key: str, db: AsyncSession = Depends(get_db)) -> HTMLResponse:
+    """The chat page the widget shows in its iframe — framed only by the
+    widget's domains (CSP frame-ancestors; any site when none are set)."""
+    domains = (await db.execute(select(AgentWidget.allowed_domains).where(
+        AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True)))).scalar_one_or_none()
+    policy = widgets.frame_ancestors(domains) if domains is not None else "frame-ancestors 'none'"
+    return HTMLResponse(_load_static("widget-embed.html"), headers={"Content-Security-Policy": policy})

@@ -338,8 +338,9 @@ async def _execute_inner(
             from app.workers import pipeline_runner
             await pipeline_runner.execute(
                 run.id, redis_conn, chat_message_id=chat_message_id,
-                # An eval runs unattended: an approval step ends its run instead of waiting.
-                allow_suspend=allow_suspend and run.origin != EVAL_ORIGIN,
+                # An eval, or a website visitor, runs unattended: an approval
+                # step ends its run instead of waiting.
+                allow_suspend=allow_suspend and run.origin not in (EVAL_ORIGIN, WIDGET_ORIGIN),
             )
             return
 
@@ -351,6 +352,12 @@ async def _execute_inner(
             draft = await eval_runner.draft_of(db, run.id)
             if draft:
                 eval_runner.apply_draft(db, agent, draft)
+
+        # A website visitor's run (or one made under it): the tools it may have.
+        tool_allowlist = None
+        if run.origin == WIDGET_ORIGIN:
+            from app.core.widgets import visitor_tool_allowlist
+            tool_allowlist = await visitor_tool_allowlist(db, run, agent)
 
         # Resolve org for org agents (determines tier + credit pool)
         org: Organization | None = None
@@ -426,12 +433,15 @@ async def _execute_inner(
                     emit=emit,
                     user_api_key=user_api_key,
                     history=history,
-                    allow_suspend=allow_suspend,
+                    # Nobody is there to approve a visitor's request (and its
+                    # tools needing approval were removed): never pauses.
+                    allow_suspend=allow_suspend and run.origin != WIDGET_ORIGIN,
                     resume_state=run.resume_state if resume else None,
                     approval_decision=decision if resume else None,
                     # A run made by an eval (or under one): tools with side
                     # effects return a stub, nothing waits for approval.
                     dry_run_tools=run.origin == EVAL_ORIGIN,
+                    tool_allowlist=tool_allowlist,
                 )
 
             # Model credits for the run (none with BYOK) + credits charged per
@@ -544,12 +554,16 @@ async def _execute_inner(
 # Runs made by an eval, and the runs made under them (steps, delegation):
 # tools run as dry runs (tools/dry_run.py). Children inherit it (inherit_origin).
 EVAL_ORIGIN = "eval"
+# A website visitor's run through an agent's widget (core/widgets.py): its tools
+# are limited. Children inherit it, so a step's or a delegated run is too.
+WIDGET_ORIGIN = "widget"
 
 
 def inherit_origin(parent_origin: str | None) -> str | None:
-    """What a child run's origin is: an eval's stays an eval's; other origins
-    (MCP, A2A) name where a conversation started and stay on the top run."""
-    return EVAL_ORIGIN if parent_origin == EVAL_ORIGIN else None
+    """What a child run's origin is: an eval's stays an eval's, a widget's stays
+    a widget's (both limit what the run may do); other origins (MCP, A2A, a
+    webhook) name where a conversation started and stay on the top run."""
+    return parent_origin if parent_origin in (EVAL_ORIGIN, WIDGET_ORIGIN) else None
 
 
 

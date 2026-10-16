@@ -58,6 +58,15 @@ async function handleUpdate(config: WidgetConfig, domains: string[]) {
   }
 }
 
+async function handleVisitorAccess(visitorTools: string[], dailyLimit: number) {
+  try {
+    await updateMutation.mutateAsync({ visitor_tools: visitorTools, daily_limit: dailyLimit })
+    toast.add({ title: 'Saved', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Failed to save', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
 async function handleToggle() {
   if (!widget.value) return
   try {
@@ -145,6 +154,13 @@ const confirmDesc = computed(() =>
       <AgentWidgetEmbedCode
         :widget-key="widget.widget_key"
         :is-active="widget.is_active"
+      />
+
+      <!-- What visitors can do -->
+      <AgentWidgetVisitorAccess
+        :widget="widget"
+        :loading="updateMutation.isPending.value"
+        @save="handleVisitorAccess"
       />
 
       <!-- Config Form -->

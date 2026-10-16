@@ -463,6 +463,7 @@ class AgentEngine:
         resume_state: dict[str, Any] | None = None,
         approval_decision: str | None = None,
         dry_run_tools: bool = False,
+        tool_allowlist: frozenset[str] | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -479,6 +480,9 @@ class AgentEngine:
         dry_run_tools: tools with side effects return a stub instead of
             running (app/tools/dry_run.py), and nothing waits for approval —
             for test runs (Auto-Optimize) that replay past tasks.
+        tool_allowlist: the only tools the run may have (by name) — a website
+            visitor's run (core/widgets.py). Others are removed, not stubbed;
+            None: the agent's tools as configured.
         Raises: TimeoutError, RuntimeError, EngineSuspended
         """
         resuming = resume_state is not None
@@ -503,6 +507,9 @@ class AgentEngine:
         # pause — a changed tool list would invalidate the prompt cache and, on
         # Claude 5.x, the thinking blocks replayed from before the pause.
         tool_names = resume_state["tool_names"] if resuming else (agent.tools or [])
+        if tool_allowlist is not None:
+            # A website visitor's run (core/widgets.py): only the tools allowed it.
+            tool_names = [t for t in tool_names if t in tool_allowlist]
         tools = await get_tools_async(tool_names, user_id=run.user_id)
         for t in tools:
             t.set_run_context(run.id, run.user_id)
@@ -514,7 +521,8 @@ class AgentEngine:
         delegate_info: dict[str, Any] | None = None
         if resuming:
             delegate_info = resume_state.get("delegate")
-        elif agent.collaboration_config and agent.collaboration_config.get("enabled"):
+        elif agent.collaboration_config and agent.collaboration_config.get("enabled") and (
+                tool_allowlist is None or "delegate_to_agent" in tool_allowlist):
             allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
             roster_rows = []
             from app.core.agent_access import own_agents
@@ -632,6 +640,9 @@ class AgentEngine:
                     source_ids=lambda: {s.id for s in registry.all()},
                 )
 
+        if tool_allowlist is not None:
+            # Whatever was added above (knowledge, delegation…) is held to the same list.
+            tools = [t for t in tools if t.name in tool_allowlist]
         if dry_run_tools:
             from app.tools.dry_run import dry_run
             tools = dry_run(tools)

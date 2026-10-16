@@ -23,15 +23,24 @@ class WidgetChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=10000)
 
 
+ToolName = Annotated[str, Field(min_length=1, max_length=100)]
+
+
 class WidgetCreate(BaseModel):
     allowed_domains: list[DomainStr] = Field(default_factory=list, max_length=20)
     config: WidgetConfig = Field(default_factory=WidgetConfig)
+    # Action tools of the agent visitors may make it use (read-only ones always).
+    visitor_tools: list[ToolName] = Field(default_factory=list, max_length=20)
+    # Messages a day across all visitors.
+    daily_limit: int = Field(500, ge=1, le=100_000)
 
 
 class WidgetUpdate(BaseModel):
     allowed_domains: list[DomainStr] | None = Field(None, max_length=20)
     config: WidgetConfig | None = None
     is_active: bool | None = None
+    visitor_tools: list[ToolName] | None = Field(None, max_length=20)
+    daily_limit: int | None = Field(None, ge=1, le=100_000)
 
 
 class WidgetOut(BaseModel):
@@ -45,6 +54,12 @@ class WidgetOut(BaseModel):
     last_conversation_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    visitor_tools: list[str] = Field(default_factory=list)
+    daily_limit: int = 500
+    # Filled by the API: messages today, and the agent's tools visitors can't
+    # use unless allowed (to choose from).
+    messages_today: int = 0
+    action_tools: list[str] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 

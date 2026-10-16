@@ -14,6 +14,12 @@ export interface Widget {
   is_active: boolean
   allowed_domains: string[]
   config: WidgetConfig
+  // Action tools a visitor's run may use (on top of the read-only ones).
+  visitor_tools: string[]
+  // The agent's tools a visitor can't use unless allowed: what visitor_tools may name.
+  action_tools: string[]
+  daily_limit: number
+  messages_today: number
   total_conversations: number
   last_conversation_at: string | null
   created_at: string
@@ -29,4 +35,6 @@ export interface WidgetUpdate {
   allowed_domains?: string[]
   config?: WidgetConfig
   is_active?: boolean
+  visitor_tools?: string[]
+  daily_limit?: number
 }

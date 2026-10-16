@@ -41,6 +41,16 @@ async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:
         AgentAssignment.org_id == agent.org_id)))).scalar())
 
 
+async def plan_of(db: AsyncSession, agent: Agent, user) -> str:
+    """The plan a run of *agent* goes by: its organization's (while active), or the person's."""
+    if agent.org_id:
+        tier = (await db.execute(select(Organization.tier).where(
+            Organization.id == agent.org_id, Organization.is_active.is_(True)))).scalar_one_or_none()
+        if tier:
+            return tier
+    return user.tier
+
+
 async def owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
     """Whether *user_id* owns the organization *agent* belongs to — they see,
     pause and delete what members run it with (never run it as them)."""
@@ -53,9 +63,11 @@ async def owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
 
 async def stop_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> None:
     """Someone left, or was removed from, an organization: what runs its agents
-    on their behalf stops now — their schedules and webhooks on its agents.
+    on their behalf stops now — their schedules, webhooks and widgets on its agents.
     The caller commits."""
     from app.workers.schedule_runner import pause_for_org_exit
     from app.core.webhooks import disable_for_org_exit
+    from app.core.widgets import disable_for_org_exit as disable_widgets
     await pause_for_org_exit(db, org_id, user_id)
     await disable_for_org_exit(db, org_id, user_id)
+    await disable_widgets(db, org_id, user_id)

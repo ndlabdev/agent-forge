@@ -1,0 +1,181 @@
+"""What a website visitor may do through an agent's widget, and the guards
+around it.
+
+A visitor is a stranger: the widget's key is public (it is in the page's
+source), so nothing here trusts the caller. The guards:
+
+- tools: a visitor's run gets the read-only tools only (tools/dry_run
+  READ_ONLY_TOOLS, without code_execute), plus the action tools the owner chose for the widget —
+  removed, not dry-run (a stub would make the agent say it did what it didn't);
+  never a tool that waits for an approval, never delegation;
+- money: every message is an ordinary run of the owner's (plan, credits of
+  the right pool), within a daily cap counted in the database, and widget runs
+  hold at most half of the owner's runs-at-once, so the owner's own work,
+  schedules and webhooks keep running;
+- where: the embed page may be framed only by the widget's domains
+  (frame-ancestors); the chat and its stream answer only the embed page itself.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from html import escape as html_escape
+from urllib.parse import urlparse
+
+from sqlalchemy import and_, func, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.agent import Agent
+from app.models.agent_widget import AgentWidget, WidgetUsage
+from app.models.notification import Notification
+from app.models.run import Run, RunStatus
+
+logger = logging.getLogger(__name__)
+
+WIDGET_ORIGIN = "widget"
+DEFAULT_DAILY_LIMIT = 500
+# Of the owner's runs at once, widget runs may hold this share.
+RUNS_AT_ONCE_SHARE = 0.5
+NOTIFY_AT = (80, 100)
+
+
+# ── Tools ────────────────────────────────────────────────────
+
+
+# Read-only, but runs code a stranger can steer: only if the owner allows it.
+OWNER_ENABLES = frozenset({"code_execute"})
+
+
+def read_only_tools() -> frozenset[str]:
+    """The tools every visitor gets."""
+    from app.tools.dry_run import READ_ONLY_TOOLS
+    return READ_ONLY_TOOLS - OWNER_ENABLES
+
+
+async def visitor_tool_allowlist(db: AsyncSession, run: Run, agent: Agent) -> frozenset[str]:
+    """The tools a run made through a widget may use: the read-only ones, and
+    — on the widget's own agent, in the visitor's own run — the action tools
+    its owner allowed. Minus any tool the agent asks a person to approve (no
+    one is there to approve a visitor's request)."""
+    allowed = set(read_only_tools())
+    if run.parent_run_id is None:
+        chosen = (await db.execute(select(AgentWidget.visitor_tools).where(
+            AgentWidget.agent_id == agent.id, AgentWidget.user_id == run.user_id))).scalar_one_or_none()
+        allowed |= set(chosen or [])
+    approval = agent.approval_config or {}
+    if approval.get("enabled"):
+        allowed -= set(approval.get("tools") or [])
+    return frozenset(allowed)
+
+
+def action_tools_of(agent: Agent) -> list[str]:
+    """The agent's tools a visitor can't use unless the owner allows them."""
+    safe = read_only_tools()
+    return [t for t in (agent.tools or []) if t not in safe]
+
+
+# ── Money: a daily cap, and a share of the runs at once ─────
+
+
+def _today() -> datetime:
+    return datetime.now(timezone.utc).date()
+
+
+async def count_message(db: AsyncSession, widget: AgentWidget) -> tuple[bool, int]:
+    """Count one message against today's cap. (allowed, messages today incl.
+    this one). Atomic: an upsert that only counts while under the cap. The
+    caller commits it with the run (or rolls both back)."""
+    limit = widget.daily_limit or DEFAULT_DAILY_LIMIT
+    stmt = pg_insert(WidgetUsage).values(widget_id=widget.id, day=_today(), messages=1)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[WidgetUsage.widget_id, WidgetUsage.day],
+        set_={"messages": WidgetUsage.messages + 1},
+        where=WidgetUsage.messages < limit,
+    ).returning(WidgetUsage.messages)
+    counted = (await db.execute(stmt)).scalar_one_or_none()
+    if counted is None:  # already at the cap: nothing counted
+        return False, limit
+    return True, counted
+
+
+async def notify_usage(db: AsyncSession, widget: AgentWidget, agent_name: str, messages: int) -> None:
+    """Tell the owner once at 80% of today's cap and once at the cap. The caller commits."""
+    limit = widget.daily_limit or DEFAULT_DAILY_LIMIT
+    reached = max((p for p in NOTIFY_AT if messages * 100 >= limit * p), default=0)
+    if not reached:
+        return
+    told = (await db.execute(
+        update(WidgetUsage).where(WidgetUsage.widget_id == widget.id, WidgetUsage.day == _today(),
+                                  WidgetUsage.notified < reached)
+        .values(notified=reached).returning(WidgetUsage.widget_id))).scalar_one_or_none()
+    if told is None:
+        return
+    name = html_escape(agent_name[:80])
+    if reached >= 100:
+        title, body = (f"Widget of {name} reached today's limit",
+                       f"It took {limit} messages today, its daily limit. Visitors are told to try again "
+                       "later until tomorrow (UTC). You can raise the limit in the Widget tab.")
+    else:
+        title, body = (f"Widget of {name} is at {reached}% of today's limit",
+                       f"{messages} of {limit} messages today.")
+    db.add(Notification(user_id=widget.user_id, agent_id=widget.agent_id, event="widget_limit",
+                        title=title[:200], body=body[:500]))
+
+
+async def widget_runs_full(db: AsyncSession, owner_id: str, runs_at_once: int) -> bool:
+    """Widget runs already hold their share of the owner's runs at once."""
+    held = (await db.execute(select(func.count()).select_from(Run).where(
+        Run.user_id == owner_id, Run.origin == WIDGET_ORIGIN, Run.parent_run_id.is_(None),
+        Run.status.in_(RunStatus.COUNTED)))).scalar_one()
+    return held >= max(1, int(runs_at_once * RUNS_AT_ONCE_SHARE))
+
+
+# ── Where: framing and callers ───────────────────────────────
+
+
+def frame_ancestors(domains: list[str] | None) -> str:
+    """The embed page's CSP: framed by the widget's domains (and their
+    subdomains, over https), or anywhere when none are set."""
+    if not domains:
+        return "frame-ancestors *"
+    sources = []
+    for d in domains:
+        sources += [f"https://{d}", f"https://*.{d}"]
+    return "frame-ancestors " + " ".join(sources)
+
+
+def from_embed_page(origin: str | None, host: str | None) -> bool:
+    """A browser request made by the embed page itself: its Origin is this
+    server's own (the page is served from here). Anything else — another
+    site's script — is not the widget."""
+    if not origin or not host:
+        return False
+    return urlparse(origin).netloc.lower() == host.lower()
+
+
+async def run_for_stream(db: AsyncSession, widget_key: str, run_id: str) -> Run | None:
+    """The run a widget's stream may show: a visitor's run of this widget's
+    agent (never another run of its owner's)."""
+    return (await db.execute(
+        select(Run).join(AgentWidget, and_(
+            AgentWidget.user_id == Run.user_id, AgentWidget.agent_id == Run.agent_id,
+            AgentWidget.widget_key == widget_key, AgentWidget.is_active.is_(True),
+        )).where(Run.id == run_id, Run.origin == WIDGET_ORIGIN, Run.parent_run_id.is_(None))
+    )).scalar_one_or_none()
+
+
+# ── Organizations ────────────────────────────────────────────
+
+
+async def disable_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> int:
+    """Someone left an organization: their widgets on its agents stop. The caller commits."""
+    off = (await db.execute(
+        update(AgentWidget).where(
+            AgentWidget.user_id == user_id, AgentWidget.is_active.is_(True),
+            AgentWidget.agent_id.in_(select(Agent.id).where(Agent.org_id == org_id)),
+        ).values(is_active=False).returning(AgentWidget.id))).scalars().all()
+    if off:
+        logger.info("widgets_disabled_org_exit org=%s user=%s count=%d", org_id, user_id, len(off))
+    return len(off)

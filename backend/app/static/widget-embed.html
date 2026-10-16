@@ -331,7 +331,7 @@
       var c = (e&&e.detail&&e.detail.code)||'';
       dot.textContent = (e&&e.detail&&e.detail.message)||(e&&e.message)||'Something went wrong.';
       busy = false; btn.disabled = false;
-      if (c==='DOMAIN_NOT_ALLOWED'||c==='WIDGET_NOT_FOUND'||c==='USER_INACTIVE') die();
+      if (c==='WIDGET_NOT_FOUND'||c==='PLAN_REQUIRED'||c==='NOT_FOR_VISITORS'||c==='NOT_FROM_WIDGET') die();
     });
   }
 

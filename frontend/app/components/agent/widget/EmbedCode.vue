@@ -6,10 +6,13 @@ const props = defineProps<{
 
 const toast = useToast()
 const config = useRuntimeConfig()
-const apiBase = config.public.apiBase as string
+// The snippet goes on another site: its URL must be absolute (in production
+// apiBase is the relative /api/v1).
+const apiBase = new URL(config.public.apiBase as string, useRequestURL().origin).href.replace(/\/$/, '')
+const CLOSE = '</' + 'script>' // a literal one would end this block
 
 const scriptCode = computed(() =>
-  `<script src="${apiBase}/widget/embed.js" data-widget-key="${props.widgetKey}"><\/script>`
+  `<script src="${apiBase}/widget/embed.js" data-widget-key="${props.widgetKey}">${CLOSE}`
 )
 
 async function copy() {

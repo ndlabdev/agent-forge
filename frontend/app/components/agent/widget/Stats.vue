@@ -45,7 +45,11 @@ defineEmits<{
             </UBadge>
           </div>
           <div class="flex items-center gap-3 text-xs text-muted mt-1">
-            <span>{{ widget.total_conversations }} conversations</span>
+            <span :class="widget.messages_today >= widget.daily_limit ? 'text-error' : ''">
+              {{ widget.messages_today }} / {{ widget.daily_limit }} messages today
+            </span>
+            <span>&middot;</span>
+            <span>{{ widget.total_conversations }} messages in all</span>
             <template v-if="widget.last_conversation_at">
               <span>&middot;</span>
               <span>Last: {{ formatShortDate(widget.last_conversation_at) }}</span>

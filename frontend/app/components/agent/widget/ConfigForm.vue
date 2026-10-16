@@ -128,7 +128,7 @@ function handleSave() {
 
     <UFormField
       label="Allowed Domains"
-      description="One domain per line. Leave empty to allow all origins."
+      description="Sites that may show the widget (and their subdomains), one per line, e.g. example.com. Empty: any site."
     >
       <UTextarea
         v-model="domainsText"

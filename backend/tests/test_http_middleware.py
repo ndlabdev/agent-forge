@@ -47,6 +47,7 @@ def _app():
     app.add_api_route("/api/v1/_t/big", big)
     app.add_api_route("/api/v1/_t/stream", stream)
     app.add_api_route("/api/v1/widget/_t/rid", rid)
+    app.add_api_route("/api/v1/widget/_t/config", rid)
     app.add_api_route("/api/v1/widget/embed/_t", rid)
     app.add_api_websocket_route("/api/v1/_t/ws", ws)
     return app
@@ -149,17 +150,22 @@ async def test_default_security_headers(client):
 
 
 @pytest.mark.asyncio
-async def test_widget_embed_can_be_framed(client):
+async def test_the_widget_embed_page_sets_its_own_framing(client):
+    # The page's frame-ancestors are the widget's domains, set by its route —
+    # the middleware adds no CSP that would override them, and no X-Frame-Options.
     r = await client.get("/api/v1/widget/embed/_t")
-    assert r.headers["content-security-policy"] == "frame-ancestors *"
-    assert "x-frame-options" not in r.headers
+    assert "content-security-policy" not in r.headers and "x-frame-options" not in r.headers
 
 
 @pytest.mark.asyncio
-async def test_widget_api_echoes_origin(client):
-    r = await client.get("/api/v1/widget/_t/rid", headers={"Origin": "https://shop.example"})
+async def test_only_the_widget_config_answers_other_sites(client):
+    # embed.js reads the public look from the customer's page...
+    r = await client.get("/api/v1/widget/_t/config", headers={"Origin": "https://shop.example"})
     assert r.headers["access-control-allow-origin"] == "https://shop.example"
     assert "Origin" in r.headers["vary"]
+    # ...while the chat and the rest answer the embed page only (no CORS).
+    r = await client.get("/api/v1/widget/_t/rid", headers={"Origin": "https://shop.example"})
+    assert "access-control-allow-origin" not in r.headers
     r = await client.get("/api/v1/_t/rid", headers={"Origin": "https://shop.example"})
     assert r.headers.get("access-control-allow-origin") != "https://shop.example"
 
