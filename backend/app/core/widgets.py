@@ -143,13 +143,20 @@ async def widget_runs_full(db: AsyncSession, owner_id: str, runs_at_once: int) -
 
 def frame_ancestors(domains: list[str] | None) -> str:
     """The embed page's CSP: framed by the widget's domains (and their
-    subdomains, over https), or anywhere when none are set."""
+    subdomains, over https) and by this app (the Widget tab's preview), or
+    anywhere when no domain is set."""
     if not domains:
         return "frame-ancestors *"
     sources = []
     for d in domains:
         sources += [f"https://{d}", f"https://*.{d}"]
-    return "frame-ancestors " + " ".join(sources)
+    return "frame-ancestors " + " ".join([*sources, _app_origin()])
+
+
+def _app_origin() -> str:
+    from app.config import get_settings
+    url = urlparse(get_settings().FRONTEND_URL)
+    return f"{url.scheme}://{url.netloc}"
 
 
 def from_embed_page(origin: str | None, host: str | None) -> bool:
@@ -332,32 +339,63 @@ async def visitor_conversation(db: AsyncSession, widget_key: str, hashed: str, l
     """The visitor's current conversation as their browser may show it again:
     their messages, the answers (an unfinished one with its run, to stream;
     a failed one as SORRY). Empty when there is none, or it is over."""
-    row = (await db.execute(
-        select(ChatSession)
+    found = (await db.execute(
+        select(ChatSession, AgentWidget.config)
         .join(WidgetVisitor, WidgetVisitor.chat_session_id == ChatSession.id)
         .join(AgentWidget, and_(AgentWidget.id == WidgetVisitor.widget_id, AgentWidget.widget_key == widget_key,
                                 AgentWidget.is_active.is_(True)))
         .where(WidgetVisitor.token_hash == hashed)
-    )).scalar_one_or_none()
-    if row is None or not await _still_open(db, row):
+    )).one_or_none()
+    if found is None or not await _still_open(db, found[0]):
         return []
+    row, config = found
+    show_sources = bool((config or {}).get("show_sources"))
     rows = (await db.execute(
-        select(ChatMessage.role, ChatMessage.content, ChatMessage.run_id, Run.status)
+        select(ChatMessage.role, ChatMessage.content, ChatMessage.run_id, ChatMessage.sources, Run.status)
         .outerjoin(Run, Run.id == ChatMessage.run_id)
         .where(ChatMessage.session_id == row.id)
         .order_by(ChatMessage.sequence.desc()).limit(limit)
     )).all()
     out = []
-    for role, content, run_id, run_status in reversed(rows):
+    for role, content, run_id, sources, run_status in reversed(rows):
         if role == "user":
             out.append({"role": "user", "content": content})
         elif run_status == RunStatus.SUCCESS:
-            out.append({"role": "assistant", "content": content})
-        elif run_status in RunStatus.TERMINAL:
-            out.append({"role": "assistant", "content": SORRY})
+            answer = {"role": "assistant", "content": content}
+            if show_sources and sources:
+                answer["sources"] = visitor_sources(sources)
+            out.append(answer)
+        elif run_status in RunStatus.TERMINAL:  # the page says it in the widget's language
+            out.append({"role": "assistant", "content": SORRY, "failed": True})
         else:  # still being answered: the page streams it
             out.append({"role": "assistant", "content": content or "", "pending": True, "run_id": run_id})
     return out
+
+
+def visitor_sources(sources: list[dict]) -> list[dict]:
+    """What a visitor may see of an answer's sources: a title, and a web
+    page's https link — never the text, nor where it is kept."""
+    out, seen = [], set()
+    for src in sources[:10]:
+        title = str(src.get("title") or src.get("filename") or "").strip()[:200]
+        url = src.get("url")
+        url = url if isinstance(url, str) and url.startswith("https://") and len(url) <= 2048 else None
+        if title and (title, url) not in seen:
+            seen.add((title, url))
+            out.append({"title": title, **({"url": url} if url else {})})
+    return out
+
+
+async def stats(db: AsyncSession, widget: AgentWidget) -> dict:
+    """The Widget tab's counts: messages today, conversations, visitors (90 days)."""
+    today = (await db.execute(select(WidgetUsage.messages).where(
+        WidgetUsage.widget_id == widget.id, WidgetUsage.day == _today()))).scalar_one_or_none()
+    conversations = (await db.execute(select(func.count()).select_from(ChatSession).where(
+        ChatSession.agent_id == widget.agent_id, ChatSession.user_id == widget.user_id,
+        ChatSession.origin == WIDGET_ORIGIN))).scalar_one()
+    visitors = (await db.execute(select(func.count()).select_from(WidgetVisitor).where(
+        WidgetVisitor.widget_id == widget.id))).scalar_one()
+    return {"messages_today": today or 0, "conversations": conversations, "visitors": visitors}
 
 
 async def prune(db: AsyncSession) -> tuple[int, int]:

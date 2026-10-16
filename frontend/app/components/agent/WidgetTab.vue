@@ -28,7 +28,10 @@ const DEFAULT_CONFIG: WidgetConfig = {
   welcome_message: 'Hi! How can I help you?',
   placeholder_text: 'Type a message...',
   title: 'Chat',
-  logo_url: null
+  logo_url: null,
+  starters: [],
+  language: 'en',
+  show_sources: false
 }
 
 // Confirm modal
@@ -154,6 +157,13 @@ const confirmDesc = computed(() =>
       <AgentWidgetEmbedCode
         :widget-key="widget.widget_key"
         :is-active="widget.is_active"
+      />
+
+      <!-- What visitors see -->
+      <AgentWidgetPreview
+        v-if="widget.is_active"
+        :widget-key="widget.widget_key"
+        :updated-at="widget.updated_at"
       />
 
       <!-- Visitors' conversations -->

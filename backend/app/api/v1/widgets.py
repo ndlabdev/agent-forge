@@ -52,11 +52,8 @@ async def _get_owned_widget(agent_id: str, user_id: str, db: AsyncSession) -> Ag
 
 
 async def _widget_out(db: AsyncSession, widget: AgentWidget, agent: Agent) -> dict:
-    from app.models.agent_widget import WidgetUsage
-    today = (await db.execute(select(WidgetUsage.messages).where(
-        WidgetUsage.widget_id == widget.id, WidgetUsage.day == datetime.now(timezone.utc).date()))).scalar_one_or_none()
     out = WidgetOut.model_validate(widget).model_dump()
-    out["messages_today"] = today or 0
+    out.update(await widgets.stats(db, widget))
     out["action_tools"] = widgets.action_tools_of(agent)
     return out
 
@@ -236,7 +233,9 @@ async def get_widget_public_config(
             detail={"code": "WIDGET_NOT_FOUND", "message": "Widget not found or inactive"},
         )
     response.headers["Cache-Control"] = "public, max-age=60"
-    return {"status": "success", "data": {"agent_name": view["agent_name"], "config": view["config"]}}
+    from app.config import get_settings
+    return {"status": "success", "data": {"agent_name": view["agent_name"], "config": view["config"],
+                                          "site_url": get_settings().FRONTEND_URL}}
 
 
 VISITOR_HEADER = "X-Widget-Visitor"

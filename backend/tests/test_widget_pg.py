@@ -27,6 +27,16 @@ pytestmark = [
 EMBED = {"origin": "http://test"}  # what the embed page's own requests carry
 VISITOR_A = "a" * 43  # a visitor's token: what their browser made and keeps
 VISITOR_B = "b" * 43
+
+
+def _app() -> str:
+    from urllib.parse import urlparse
+    from app.config import get_settings
+    url = urlparse(get_settings().FRONTEND_URL)
+    return f"{url.scheme}://{url.netloc}"
+
+
+APP = _app()
 TOOLS = ["web_search", "calculator", "code_execute", "email_send", "http_request"]
 
 
@@ -587,7 +597,8 @@ async def test_the_embed_page_may_be_framed_only_by_the_widgets_domains(w):
     made = await w.widget(agent, allowed_domains=["shop.example"])
     r = await w.client.get(f"/api/v1/widget/embed/{made['widget_key']}")
     assert r.status_code == 200
-    assert r.headers["content-security-policy"] == "frame-ancestors https://shop.example https://*.shop.example"
+    # …and this app, for the Widget tab's preview.
+    assert r.headers["content-security-policy"] == f"frame-ancestors https://shop.example https://*.shop.example {APP}"
     assert "x-frame-options" not in r.headers
     open_ = await w.widget(await w.agent())
     r = await w.client.get(f"/api/v1/widget/embed/{open_['widget_key']}")
@@ -710,7 +721,7 @@ async def test_the_public_look_is_cached_and_dropped_when_the_widget_changes(w):
     # …until the widget is saved: the framing follows at once.
     await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"allowed_domains": ["other.example"]})
     r = await w.client.get(f"/api/v1/widget/embed/{key}")
-    assert r.headers["content-security-policy"] == "frame-ancestors https://other.example https://*.other.example"
+    assert r.headers["content-security-policy"] == f"frame-ancestors https://other.example https://*.other.example {APP}"
     # Turned off: gone at once.
     await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"is_active": False})
     assert (await w.client.get(f"/api/v1/widget/{key}/config")).status_code == 404
@@ -967,3 +978,73 @@ async def test_silent_visitors_are_pruned_and_their_conversations_stay(w):
     from app.models.chat import ChatSession
     async with w.factory() as db:
         assert await db.get(ChatSession, session.id) is not None
+
+
+# ── G2: what the widget shows ────────────────────────────────
+
+
+async def test_the_look_validates_what_reaches_a_stranger_s_page(w):
+    agent = await w.agent()
+    for bad in ({"logo_url": "http://x.com/a.png"}, {"logo_url": "javascript:alert(1)"},
+                {"logo_url": 'https://x.com/a"onerror=1'}, {"starters": ["a", "b", "c", "d", "e"]},
+                {"starters": ["x" * 121]}, {"language": "fr"}):
+        r = await w.client.post(f"/api/v1/agents/{agent}/widget", json={"config": bad})
+        assert r.status_code == 422, bad
+    made = await w.widget(agent, config={"logo_url": "https://cdn.example/logo.png", "starters": ["Hours?", "Prices?"],
+                                         "language": "vi", "show_sources": True})
+    r = await w.client.get(f"/api/v1/widget/{made['widget_key']}/config")
+    data = r.json()["data"]
+    assert data["config"]["starters"] == ["Hours?", "Prices?"] and data["config"]["language"] == "vi"
+    assert data["site_url"] == get_frontend_url()
+    assert (await w.client.post(f"/api/v1/agents/{await w.agent()}/widget",
+                                json={"config": {"logo_url": ""}})).json()["data"]["config"]["logo_url"] is None
+
+
+def get_frontend_url() -> str:
+    from app.config import get_settings
+    return get_settings().FRONTEND_URL
+
+
+async def test_sources_reach_visitors_only_if_the_owner_shows_them_and_only_their_titles(w):
+    from app.models.chat import ChatMessage
+    agent = await w.agent()
+    made = await w.widget(agent)
+    run = await w.visitor_run(agent, made["id"], status="success", result="Open 9 to 5.")
+    async with w.factory() as db:
+        await db.execute(update(ChatMessage).where(ChatMessage.run_id == run).values(sources=[
+            {"id": "1", "title": "Opening hours.pdf", "snippet": "INTERNAL: staff code 4471", "kb_id": "k", "doc_id": "d"},
+            {"id": "2", "title": "Our site", "url": "https://shop.example/hours", "snippet": "…"},
+            {"id": "3", "title": "Intranet", "url": "http://intranet.local/x", "snippet": "…"},
+            {"id": "4", "title": "Opening hours.pdf", "snippet": "again"},
+        ]))
+        await db.commit()
+    answer = (await w.conversation(made["widget_key"])).json()["data"]["messages"][1]
+    assert "sources" not in answer  # off by default
+    await w.client.patch(f"/api/v1/agents/{agent}/widget", json={"config": {"show_sources": True}})
+    r = await w.conversation(made["widget_key"])
+    answer = r.json()["data"]["messages"][1]
+    assert answer["sources"] == [{"title": "Opening hours.pdf"},
+                                 {"title": "Our site", "url": "https://shop.example/hours"},
+                                 {"title": "Intranet"}]
+    assert "4471" not in r.text and "intranet.local" not in r.text and '"kb_id"' not in r.text
+
+
+async def test_a_failed_answer_is_marked_so_the_page_says_it_in_its_language(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    await w.visitor_run(agent, made["id"], status="error", error_message="boom")
+    answer = (await w.conversation(made["widget_key"])).json()["data"]["messages"][1]
+    assert answer["failed"] is True and "boom" not in str(answer)
+
+
+async def test_the_tab_counts_messages_conversations_and_visitors(w):
+    agent = await w.agent()
+    made = await w.widget(agent)
+    await w.chat(made["widget_key"], visitor=VISITOR_A)
+    await w.finish_all()
+    await w.chat(made["widget_key"], visitor=VISITOR_A)
+    await w.chat(made["widget_key"], visitor=VISITOR_B)
+    # The owner's own chat with the agent is not a visitor's conversation.
+    assert (await w.client.post(f"/api/v1/agents/{agent}/chat/sessions", json={})).status_code == 201
+    data = (await w.client.get(f"/api/v1/agents/{agent}/widget")).json()["data"]
+    assert (data["messages_today"], data["conversations"], data["visitors"]) == (3, 2, 2)

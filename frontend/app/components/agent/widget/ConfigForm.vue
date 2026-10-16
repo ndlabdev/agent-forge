@@ -11,21 +11,42 @@ const emit = defineEmits<{
   save: [config: WidgetConfig, domains: string[]]
 }>()
 
-// logo_url is string|null on the wire but the input needs a plain string.
-const form = reactive<Omit<WidgetConfig, 'logo_url'> & { logo_url: string }>({
-  primary_color: props.config.primary_color,
-  position: props.config.position,
-  welcome_message: props.config.welcome_message,
-  placeholder_text: props.config.placeholder_text,
-  title: props.config.title,
-  logo_url: props.config.logo_url ?? ''
-})
+// logo_url is string|null on the wire but the input needs a plain string;
+// starters are edited one per line.
+type Form = Omit<WidgetConfig, 'logo_url' | 'starters'> & { logo_url: string, starters: string }
+function toForm(c: WidgetConfig): Form {
+  return {
+    primary_color: c.primary_color,
+    position: c.position,
+    welcome_message: c.welcome_message,
+    placeholder_text: c.placeholder_text,
+    title: c.title,
+    logo_url: c.logo_url ?? '',
+    starters: (c.starters ?? []).join('\n'),
+    language: c.language ?? 'en',
+    show_sources: c.show_sources ?? false
+  }
+}
+const form = reactive<Form>(toForm(props.config))
 
 const domainsText = ref(props.allowedDomains.join('\n'))
 
 watch(() => props.config, (c) => {
-  Object.assign(form, c)
+  Object.assign(form, toForm(c))
 })
+
+const starterLines = computed(() => form.starters.split('\n').map(s => s.trim()).filter(Boolean))
+const startersError = computed(() =>
+  starterLines.value.length > 4
+    ? 'At most 4 questions'
+    : starterLines.value.some(s => s.length > 120) ? 'Each question: at most 120 characters' : undefined)
+const logoError = computed(() =>
+  form.logo_url.trim() && !/^https:\/\/\S+$/.test(form.logo_url.trim()) ? 'An https:// image URL' : undefined)
+
+const LANGUAGE_OPTIONS = [
+  { value: 'en', label: 'English' },
+  { value: 'vi', label: 'Tiếng Việt' }
+]
 
 watch(() => props.allowedDomains, (d) => {
   domainsText.value = d.join('\n')
@@ -37,11 +58,12 @@ const POSITION_OPTIONS = [
 ]
 
 function handleSave() {
+  if (startersError.value || logoError.value) return
   const domains = domainsText.value
     .split('\n')
     .map(d => d.trim())
     .filter(Boolean)
-  emit('save', { ...form }, domains)
+  emit('save', { ...form, logo_url: form.logo_url.trim() || null, starters: starterLines.value }, domains)
 }
 </script>
 
@@ -98,7 +120,10 @@ function handleSave() {
         </div>
       </UFormField>
 
-      <UFormField label="Logo URL (optional)">
+      <UFormField
+        label="Logo URL (optional)"
+        :error="logoError"
+      >
         <UInput
           v-model="form.logo_url"
           placeholder="https://example.com/logo.png"
@@ -127,6 +152,45 @@ function handleSave() {
     </UFormField>
 
     <UFormField
+      label="Suggested questions (optional)"
+      description="Shown before the first message; a visitor taps one to ask it. One per line, at most 4."
+      :error="startersError"
+    >
+      <UTextarea
+        v-model="form.starters"
+        placeholder="What are your opening hours?&#10;Do you ship abroad?"
+        :rows="3"
+        class="w-full"
+      />
+    </UFormField>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <UFormField
+        label="Widget language"
+        description="Its buttons, notices and messages. The agent answers in the visitor's language."
+      >
+        <USelect
+          v-model="form.language"
+          :items="LANGUAGE_OPTIONS"
+          icon="i-lucide-languages"
+          class="w-full"
+        />
+      </UFormField>
+
+      <UFormField
+        label="Sources"
+        description="Show visitors the titles of the knowledge an answer used (never its text)."
+      >
+        <UCheckbox
+          id="widget-show-sources"
+          v-model="form.show_sources"
+          label="Show sources"
+          class="mt-1"
+        />
+      </UFormField>
+    </div>
+
+    <UFormField
       label="Allowed Domains"
       description="Sites that may show the widget (and their subdomains), one per line, e.g. example.com. Empty: any site."
     >
@@ -144,6 +208,7 @@ function handleSave() {
         icon="i-lucide-check"
         size="sm"
         :loading="loading"
+        :disabled="!!startersError || !!logoError"
         @click="handleSave"
       />
     </div>

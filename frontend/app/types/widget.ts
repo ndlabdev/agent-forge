@@ -5,6 +5,12 @@ export interface WidgetConfig {
   placeholder_text: string
   title: string
   logo_url: string | null
+  // Questions a visitor can tap to start with (at most 4).
+  starters: string[]
+  // The language of what the widget itself says.
+  language: 'en' | 'vi'
+  // Show visitors the titles of the knowledge an answer used.
+  show_sources: boolean
 }
 
 export interface Widget {
@@ -20,6 +26,9 @@ export interface Widget {
   action_tools: string[]
   daily_limit: number
   messages_today: number
+  conversations: number
+  // Seen in the last 90 days (older visitors are pruned).
+  visitors: number
   total_conversations: number
   last_conversation_at: string | null
   created_at: string

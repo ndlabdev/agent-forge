@@ -49,7 +49,11 @@ defineEmits<{
               {{ widget.messages_today }} / {{ widget.daily_limit }} messages today
             </span>
             <span>&middot;</span>
-            <span>{{ widget.total_conversations }} conversations</span>
+            <span>{{ widget.conversations }} conversations</span>
+            <span>&middot;</span>
+            <UTooltip text="Seen in the last 90 days">
+              <span>{{ widget.visitors }} visitors</span>
+            </UTooltip>
             <template v-if="widget.last_conversation_at">
               <span>&middot;</span>
               <span>Last: {{ formatShortDate(widget.last_conversation_at) }}</span>

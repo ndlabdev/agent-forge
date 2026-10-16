@@ -183,6 +183,22 @@
   }
   .err.on { display: block; }
 
+  /* ── Markdown, sources, starters, logo ── */
+  .m-b.md { white-space: normal; }
+  .m-b.md p { margin: 0 0 6px; } .m-b.md p:last-child { margin-bottom: 0; }
+  .m-b.md ul, .m-b.md ol { margin: 2px 0 6px 18px; }
+  .m-b.md code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; background: rgba(0,0,0,.06); padding: 1px 4px; border-radius: 4px; }
+  .m-b.md pre { background: #111827; color: #f9fafb; padding: 8px 10px; border-radius: 8px; overflow-x: auto; margin: 4px 0 6px; }
+  .m-b.md pre code { background: none; padding: 0; color: inherit; }
+  .m-b.md a, .src a { color: var(--primary); text-decoration: underline; }
+  .src { margin-top: 6px; font-size: 11.5px; color: var(--text-muted); }
+  .starters { display: none; flex-wrap: wrap; gap: 6px; padding: 0 12px 8px; background: var(--bg-alt); }
+  .starters.on { display: flex; }
+  .chip { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 16px; padding: 6px 12px; font-size: 12.5px; cursor: pointer; text-align: left; }
+  .chip:hover { border-color: var(--primary); color: var(--primary); }
+  .h-avatar.logo { background: #fff; overflow: hidden; }
+  .h-avatar.logo img { width: 100%; height: 100%; object-fit: cover; }
+
   /* ── Animations ─────────────────────── */
   @keyframes fadeUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
   @keyframes dotPulse { 0%,60%,100% { transform: translateY(0); opacity:.4; } 30% { transform: translateY(-4px); opacity:1; } }
@@ -202,17 +218,18 @@
 <body>
 
 <div class="header" id="hdr">
-  <div class="h-avatar">
+  <div class="h-avatar" id="h-avatar">
     <svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
   </div>
   <div class="h-text">
     <div class="h-name" id="h-name">Chat</div>
-    <div class="h-status"><div class="h-dot"></div><span>Online</span></div>
+    <div class="h-status"><div class="h-dot"></div><span id="h-online">Online</span></div>
   </div>
 </div>
 
 <div class="err" id="err"></div>
-<div class="messages" id="msgs"></div>
+<div class="messages" id="msgs" aria-live="polite"></div>
+<div class="starters" id="starters"></div>
 
 <div class="inp" id="inp">
   <div class="inp-box">
@@ -223,7 +240,7 @@
   </div>
 </div>
 
-<div class="foot"><div class="notice">The site owner may read this conversation.</div>Powered by <a href="#" target="_blank" rel="noopener">AgentForge</a></div>
+<div class="foot"><div class="notice" id="notice">The site owner may read this conversation.</div><span id="powered">Powered by</span> <a id="site" href="#" target="_blank" rel="noopener noreferrer">AgentForge</a></div>
 
 <script>
 (function(){
@@ -236,7 +253,40 @@
   var btn = document.getElementById('btn');
   var err = document.getElementById('err');
   var inp = document.getElementById('inp');
-  var busy = false;
+  var starters = document.getElementById('starters');
+  var busy = false, showSources = false;
+
+  /* ── What the widget itself says, in the owner's chosen language ── */
+  var STR = {
+    en: { online: 'Online', placeholder: 'Type a message...', notice: 'The site owner may read this conversation.',
+          powered: 'Powered by', lost: 'Connection lost.', none: 'No response.', wrong: 'Something went wrong.',
+          sorry: "Sorry, I couldn't answer that just now. Please try again later.", sources: 'Sources',
+          busy: 'Busy right now — try again in a moment.', fast: 'Slow down a little — try again in a minute.',
+          today: 'This chat has answered all it can today — try again tomorrow.',
+          mine: "You've sent a lot of messages today — please come back tomorrow.",
+          off: "This chat isn't available right now.", reload: 'Reload the page and try again.', config: 'Unable to load the chat.' },
+    vi: { online: 'Trực tuyến', placeholder: 'Nhập tin nhắn...', notice: 'Chủ trang web có thể đọc cuộc trò chuyện này.',
+          powered: 'Cung cấp bởi', lost: 'Mất kết nối.', none: 'Chưa có câu trả lời.', wrong: 'Đã có lỗi xảy ra.',
+          sorry: 'Xin lỗi, hiện chưa trả lời được. Vui lòng thử lại sau.', sources: 'Nguồn',
+          busy: 'Đang bận — vui lòng thử lại sau giây lát.', fast: 'Bạn gửi hơi nhanh — thử lại sau một phút nhé.',
+          today: 'Hôm nay chat đã trả lời hết lượt — vui lòng quay lại vào ngày mai.',
+          mine: 'Hôm nay bạn đã gửi nhiều tin nhắn — vui lòng quay lại vào ngày mai.',
+          off: 'Chat hiện không khả dụng.', reload: 'Vui lòng tải lại trang và thử lại.', config: 'Không tải được chat.' }
+  };
+  var S = STR.en;
+  var REFUSED = { WIDGET_BUSY: 'busy', RATE_LIMIT_EXCEEDED: 'fast', WIDGET_DAILY_LIMIT: 'today',
+                  VISITOR_DAILY_LIMIT: 'mine', WIDGET_UNAVAILABLE: 'off', VISITOR_REQUIRED: 'reload',
+                  WIDGET_NOT_FOUND: 'off', PLAN_REQUIRED: 'off', NOT_FOR_VISITORS: 'off', NOT_FROM_WIDGET: 'off' };
+  var FINAL = { WIDGET_NOT_FOUND: 1, PLAN_REQUIRED: 1, NOT_FOR_VISITORS: 1, NOT_FROM_WIDGET: 1 };
+
+  function language(code) {
+    S = STR[code] || STR.en;
+    document.documentElement.lang = STR[code] ? code : 'en';
+    document.getElementById('h-online').textContent = S.online;
+    document.getElementById('notice').textContent = S.notice;
+    document.getElementById('powered').textContent = S.powered;
+    txt.placeholder = S.placeholder;
+  }
 
   /* ── The visitor: a random token this browser keeps; it is the conversation's key ── */
   function newToken() {
@@ -250,9 +300,50 @@
     try { localStorage.setItem(TK, T); } catch(x) {}  // storage off: this page's lifetime only
   }
 
+  /* ── Markdown, safely: everything is escaped first; only fixed tags are made ── */
+  function esc(s) {
+    return String(s).replace(/[\u0000\u0001]/g, '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  }
+  function link(href, label) {  // href is already escaped; https only
+    return '<a href="' + href + '" target="_blank" rel="noopener noreferrer nofollow">' + label + '</a>';
+  }
+  function inline(s) {
+    var codes = [];
+    s = s.replace(/`([^`\n]+)`/g, function(_, c){ codes.push('<code>' + c + '</code>'); return '\u0000' + (codes.length - 1) + '\u0000'; });
+    s = s.replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g, function(_, t, h){ return link(h, t); });
+    s = s.replace(/(^|[\s(])(https:\/\/[^\s<)]+[^\s<).,;:!?])/g, function(_, pre, h){ return pre + link(h, h); });
+    s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?=[^*\w]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/(^|[^_\w])_([^_\n]+)_(?=[^_\w]|$)/g, '$1<em>$2</em>');
+    return s.replace(/\u0000(\d+)\u0000/g, function(_, i){ return codes[+i]; });
+  }
+  function md(src) {
+    var blocks = [];
+    var s = esc(src).replace(/```[^\n`]*\n?([\s\S]*?)```/g, function(_, c){
+      blocks.push('<pre><code>' + c.replace(/\n$/, '') + '</code></pre>'); return '\u0001' + (blocks.length - 1) + '\u0001';
+    });
+    var html = [], list = null;
+    function close() { if (list) { html.push('</' + list + '>'); list = null; } }
+    s.split('\n').forEach(function(line){
+      var b = line.match(/^\u0001(\d+)\u0001$/);
+      var ul = line.match(/^\s*[-*•]\s+(.*)$/), ol = line.match(/^\s*\d+[.)]\s+(.*)$/);
+      if (b) { close(); html.push(blocks[+b[1]]); return; }
+      if (ul || ol) {
+        var kind = ul ? 'ul' : 'ol';
+        if (list !== kind) { close(); html.push('<' + kind + '>'); list = kind; }
+        html.push('<li>' + inline((ul || ol)[1]) + '</li>'); return;
+      }
+      close();
+      html.push(line.trim() ? '<p>' + inline(line) + '</p>' : '');
+    });
+    close();
+    return html.join('').replace(/\u0001(\d+)\u0001/g, function(_, i){ return blocks[+i]; });
+  }
+
   function color(c) {
     document.documentElement.style.setProperty('--primary', c);
-    var rgb = [1,3,5].map(function(i){ return Math.max(0, parseInt(c.slice(i,i+2),16)-20); });
+    var hex = c.length === 4 ? '#' + c[1] + c[1] + c[2] + c[2] + c[3] + c[3] : c;
+    var rgb = [1,3,5].map(function(i){ return Math.max(0, parseInt(hex.slice(i,i+2),16)-20) || 0; });
     document.documentElement.style.setProperty('--primary-dark', '#'+rgb.map(function(v){ return v.toString(16).padStart(2,'0'); }).join(''));
   }
 
@@ -261,7 +352,7 @@
     if (!keep) setTimeout(function(){ err.classList.remove('on'); }, 4000);
   }
 
-  function die() { inp.classList.add('off'); btn.disabled = true; txt.disabled = true; txt.blur(); }
+  function die() { inp.classList.add('off'); btn.disabled = true; txt.disabled = true; txt.blur(); hideStarters(); }
 
   function scroll() { requestAnimationFrame(function(){ msgs.scrollTop = msgs.scrollHeight; }); }
 
@@ -283,6 +374,20 @@
   }
 
   function say(text, type) { var b = row(type); b.textContent = text; scroll(); return b; }
+  function answer(b, text) { b.classList.remove('typing'); b.classList.add('md'); b.innerHTML = md(text); scroll(); }
+  function sources(b, list) {
+    if (!showSources || !list || !list.length) return;
+    var d = document.createElement('div'); d.className = 'src';
+    d.appendChild(document.createTextNode(S.sources + ': '));
+    list.forEach(function(s, i){
+      if (i) d.appendChild(document.createTextNode(' · '));
+      if (s.url && /^https:\/\//.test(s.url)) {
+        var a = document.createElement('a'); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+        a.textContent = s.title; d.appendChild(a);
+      } else d.appendChild(document.createTextNode(s.title));
+    });
+    b.appendChild(d); scroll();
+  }
 
   function typing() {
     var b = row('bot');
@@ -292,15 +397,36 @@
     return b;
   }
 
-  /* ── Load config ────────────────────── */
+  /* ── Questions to start with ── */
+  function hideStarters() { starters.innerHTML = ''; starters.classList.remove('on'); }
+  function showStarters(list) {
+    hideStarters();
+    (list || []).slice(0, 4).forEach(function(q){
+      var c = document.createElement('button'); c.type = 'button'; c.className = 'chip'; c.textContent = q;
+      c.addEventListener('click', function(){ txt.value = q; send(); });
+      starters.appendChild(c);
+    });
+    if (starters.children.length) starters.classList.add('on');
+  }
+
+  /* ── Load config, then the visitor's conversation ── */
   fetch(A+'/widget/'+K+'/config')
-    .then(function(r){ return r.json(); })
+    .then(function(r){ return r.ok ? r.json() : {}; })
     .then(function(d){
-      if (!d.data) { flash('Widget not found.', true); die(); return; }
-      var c = d.data.config;
+      if (!d.data) { language('en'); flash(S.off, true); die(); return; }
+      var c = d.data.config || {};
+      language(c.language);
+      showSources = !!c.show_sources;
       if (c.primary_color) color(c.primary_color);
       document.getElementById('h-name').textContent = c.title || 'Chat';
-      txt.placeholder = c.placeholder_text || 'Type a message...';
+      if (c.placeholder_text) txt.placeholder = c.placeholder_text;
+      if (c.logo_url && /^https:\/\//.test(c.logo_url)) {
+        var img = document.createElement('img'); img.src = c.logo_url; img.alt = ''; img.referrerPolicy = 'no-referrer';
+        img.onerror = function(){ img.remove(); };
+        var av = document.getElementById('h-avatar'); av.innerHTML = ''; av.classList.add('logo'); av.appendChild(img);
+      }
+      var site = document.getElementById('site');
+      if (d.data.site_url && /^https?:\/\//.test(d.data.site_url)) site.href = d.data.site_url; else site.removeAttribute('href');
       if (c.welcome_message) say(c.welcome_message, 'bot');
       return fetch(A+'/widget/'+K+'/conversation', { headers: { 'X-Widget-Visitor': T } })
         .then(function(r){ return r.ok ? r.json() : null; })
@@ -310,15 +436,18 @@
             if (m.role === 'user') { say(m.content, 'user'); return; }
             if (m.pending && m.run_id) {  // still being answered: follow it
               var dot = typing(); busy = true; btn.disabled = true;
-              if (m.content) { dot.classList.remove('typing'); dot.textContent = m.content; }
+              if (m.content) answer(dot, m.content);
               stream(m.run_id, dot, m.content || '');
               return;
             }
-            say(m.content, 'bot');
+            var b = row('bot');
+            answer(b, m.failed ? S.sorry : m.content);
+            sources(b, m.sources);
           });
+          if (!list.length) showStarters(c.starters);
         });
     })
-    .catch(function(){ say('Unable to load configuration.', 'bot'); });
+    .catch(function(){ say(S.config, 'bot'); });
 
   /* ── An answer, live (the token says whose conversation it is) ── */
   function stream(runId, dot, out) {
@@ -326,20 +455,37 @@
     // The server ends the stream at the run's time limit; this covers a
     // connection that dies without telling anyone.
     var guard = setTimeout(function(){ try { ws.close(); } catch(x){} }, 3060000);
+    var ended = false;
     ws.onmessage = function(e){
       try {
         var ev = JSON.parse(e.data);
-        if (ev.event==='text_delta') { out += ev.data.chunk||''; dot.classList.remove('typing'); dot.textContent = out; }
-        else if (ev.event==='done') { dot.classList.remove('typing'); if (ev.data&&ev.data.result) dot.textContent=ev.data.result; else if(!out) dot.textContent='Done.'; ws.close(); }
+        if (ev.event==='text_delta') { out += ev.data.chunk||''; answer(dot, out); }
+        else if (ev.event==='done') {
+          ended = true;
+          var ok = ev.data && ev.data.status === 'success';
+          answer(dot, ok ? (ev.data.result || out || S.none) : S.sorry);
+          if (ok && showSources) lastSources(dot);
+          ws.close();
+        }
       } catch(x){ console.warn('[Widget]',x); }
-      scroll();
     };
-    ws.onerror = function(){ dot.classList.remove('typing'); dot.textContent = out||'Connection lost.'; };
+    ws.onerror = function(){ if (!ended) { dot.classList.remove('typing'); if (!out) dot.textContent = S.lost; } };
     ws.onclose = function(){
       clearTimeout(guard);
-      if (dot.classList.contains('typing')) { dot.classList.remove('typing'); dot.textContent = out||'No response.'; }
+      if (dot.classList.contains('typing')) { dot.classList.remove('typing'); dot.textContent = out || S.none; }
       busy = false; btn.disabled = false; txt.focus();
     };
+  }
+
+  // The sources of the answer just given (only when the owner shows them).
+  function lastSources(b) {
+    fetch(A+'/widget/'+K+'/conversation', { headers: { 'X-Widget-Visitor': T } })
+      .then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(d){
+        var list = (d && d.data && d.data.messages) || [];
+        var last = list.length ? list[list.length - 1] : null;
+        if (last && last.role === 'assistant') sources(b, last.sources);
+      }).catch(function(){});
   }
 
   /* ── Send ────────────────────────────── */
@@ -347,6 +493,7 @@
     var t = txt.value.trim();
     if (!t || busy) return;
     busy = true; btn.disabled = true; txt.value = '';
+    hideStarters();
 
     say(t, 'user');
     var dot = typing();
@@ -356,14 +503,15 @@
       headers: { 'Content-Type': 'application/json', 'X-Widget-Visitor': T },
       body: JSON.stringify({ message: t })
     })
-    .then(function(r){ if (!r.ok) return r.json().then(function(e){ throw e; }); return r.json(); })
+    .then(function(r){ if (!r.ok) return r.json().then(function(e){ throw e; }, function(){ throw {}; }); return r.json(); })
     .then(function(d){ stream(d.data.run_id, dot, ''); })
     .catch(function(e){
       dot.classList.remove('typing');
-      var c = (e&&e.detail&&e.detail.code)||'';
-      dot.textContent = (e&&e.detail&&e.detail.message)||(e&&e.message)||'Something went wrong.';
+      var detail = (e && e.detail) || {};
+      var c = detail.code || (detail.error && detail.error.code) || '';
+      dot.textContent = S[REFUSED[c]] || S.wrong;
       busy = false; btn.disabled = false;
-      if (c==='WIDGET_NOT_FOUND'||c==='PLAN_REQUIRED'||c==='NOT_FOR_VISITORS'||c==='NOT_FROM_WIDGET') die();
+      if (FINAL[c]) die();
     });
   }
 
