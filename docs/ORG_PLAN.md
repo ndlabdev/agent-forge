@@ -1,248 +1,358 @@
-# Tổ chức & Team — phân tích và kế hoạch nâng cấp
+# Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐỀ XUẤT**, chưa viết code.
 >
-> Cách làm:
-> - Đọc toàn bộ đường đi:
->   - model `organizations`, `org_members`, `org_invitations`, `agent_assignments`, `org_activities`;
->   - `api/v1/orgs.py`, `org_activities.py`, `api/deps.py` (`get_active_org`, `require_org_owner`, `require_org_permission`, `get_owned_agent`), `core/permissions.py`, `core/agent_access.py`;
->   - mọi tài nguyên mang `org_id`: agent, knowledge base, custom tool, MCP server, prompt template, secret, credit transaction;
->   - nơi chạy dùng chúng: `tools/registry.py`, `tools/custom_tool_executor.py`, `tools/browser.py`;
->   - thanh toán của tổ chức, xoá tài khoản;
->   - giao diện: `settings/organization.vue`, `components/org/*`, `components/agent/TeamTab.vue`, trang lời mời.
-> - Tái hiện trên Postgres thật bằng một bài thử tạm (đã xoá): 13 nhận định, **13/13 tái hiện được**.
->
-> Ký hiệu bằng chứng: **[thử]** đã tái hiện · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
+> Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
+
+## 0. Bản 1 thiếu gì, và cách làm bản này
+
+**Bản 1 tìm đúng các lỗi lớn nhưng vẫn rời rạc:**
+- chỉ đi qua khoảng một nửa số hành động trên agent;
+- chưa xét bộ nhớ, phê duyệt, marketplace, xuất agent, analytics, API key, và dữ liệu còn lại sau khi rời tổ chức;
+- chưa chỉ ra nguyên nhân gốc chung;
+- chưa có bảng quyền đầy đủ cho từng vai trò.
+
+**Bản này làm lại có hệ thống:**
+1. **Kiểm kê toàn bộ:** 56 endpoint mở một agent (13 file); mọi tài nguyên mang `org_id` (agent, secret, custom tool, MCP server, knowledge base, prompt template, credit transaction); mọi chỗ dùng `users.active_org_id`; vòng đời tổ chức (tạo, mời, vào, đổi vai trò, rời, bị xoá, xoá tổ chức, xoá tài khoản); lúc chạy (registry tool, secret, phê duyệt, bộ nhớ, thanh toán); giao diện.
+2. **Tái hiện bằng hai bài thử tạm** (đã xoá) trên Postgres thật, với chủ, 2 thành viên và 1 người ngoài: **24 nhận định**, trong đó 22 tái hiện được.
+   - 2 nhận định **sai** và đã đính chính (§6):
+     - người tạo agent đọc sự thật cá nhân qua `/memories/people`: sai đường; đọc qua `/memories?kind=person` thì **đúng**;
+     - thành viên mất secret của mình khi rời: sai, họ vẫn giữ (và còn sửa được, xem F14).
+3. **Gom lỗi theo nguyên nhân gốc** (§2), rồi thiết kế mô hình quyền đầy đủ: mỗi ô của bảng quyền đều có quy tắc (§7).
 
 ## 1. Kết luận
 
-**Giữ tính năng và nâng cấp, nhưng phải sửa bảo mật trước khi mở cho tổ chức thật dùng.** Phần đã làm tốt:
-- chủ tổ chức trả tiền cho tổ chức;
-- run của agent tổ chức trừ vào quỹ tổ chức;
-- rời tổ chức thì lịch chạy, webhook và widget của người đó dừng;
-- nhật ký hoạt động có kiểm thành viên.
+**Nên giữ tính năng.** Nhưng bản chất hiện tại là **một tài khoản cá nhân có "nhãn tổ chức"**, chưa phải một hệ thống nhiều người dùng có phân quyền: quyền chỉ có hai mức (chủ / không phải chủ), "nhìn thấy được" là "làm được tất cả", và tài nguyên của tổ chức lại thuộc về **người tạo**.
 
-Nhưng có ba vấn đề gốc:
+Hậu quả, tất cả đã tái hiện:
+- người được gán để *dùng* một agent thì **sửa, xoá, công khai, xuất** được agent đó;
+- thành viên **ghi đè, xoá secret** của tổ chức;
+- **người đã rời tổ chức** vẫn sửa được secret và custom tool mà tổ chức đang dùng;
+- thành viên **tự duyệt** các thao tác mà chủ yêu cầu phải duyệt;
+- thành viên tạo agent **đọc được thông tin cá nhân của đồng nghiệp** trong bộ nhớ agent;
+- lời mời không bao giờ tới được người nhận.
 
-1. **Phân quyền chỉ có trên giấy.** Có 4 vai trò và 14 quyền, nhưng **không endpoint nào kiểm tra chúng**. Thực tế chỉ có hai mức: chủ, và "không phải chủ". Kết quả là "được gán agent để dùng" lại cho **toàn quyền sửa và xoá** agent đó, và **thành viên nào cũng ghi đè, xoá được secret của tổ chức**.
-2. **Phạm vi lúc chạy lấy theo lựa chọn trên giao diện** (`User.active_org_id`), **không theo agent**. Custom tool, MCP tool và secret được giải theo tổ chức mà người dùng *đang chọn*. Hệ quả:
-   - một thành viên có thể đưa giá trị secret của tổ chức ra ngoài qua một custom tool của chính họ;
-   - lịch chạy hoặc webhook của agent tổ chức hỏng ngầm khi chủ của nó đang ở chế độ cá nhân.
-3. **Luồng mời thành viên không chạy được:** server không gửi email, không trả token, giao diện không có link. Người được mời không có cách nào chấp nhận.
+**Sửa từng lỗi riêng lẻ sẽ không bền**, vì cả 23 lỗi bắt nguồn từ 6 nguyên nhân gốc (§2). Kế hoạch sửa ở tầng gốc: một mô hình quyền, một điểm kiểm tra quyền, phạm vi tổ chức lấy theo tài nguyên, và tổ chức sở hữu tài nguyên của tổ chức. Giao diện hiển thị đúng bảng quyền mà server kiểm, để thành viên biết rõ mình được làm gì.
 
-## 2. Hiện tại
+## 2. Nguyên nhân gốc
 
-### 2.1 Mô hình
+### RC1 — Không có mô hình phân quyền: "nhìn thấy được" = "làm được mọi thứ"
 
-| Bảng | Ghi chú |
-|---|---|
-| `organizations` | `tier`, `credits` (quỹ chung), Stripe riêng, `owner_id` (ON DELETE CASCADE), xoá mềm `is_active` |
-| `org_members` | `role`: `owner` hoặc `member` (lời mời luôn gán `member`); có thể đổi sang `admin`/`editor`/`viewer`. `member` **không nằm trong** `VALID_ROLES` [code][dữ liệu] |
-| `agent_assignments` | (org, agent, user): cho thành viên "dùng" agent của tổ chức |
-| `org_invitations` | token 48 byte, hạn 7 ngày |
-| `users.active_org_id` | tổ chức đang chọn trên giao diện; **được dùng như phạm vi bảo mật** khi chạy (§4, S4) |
+- Mỗi endpoint tự kiểm theo cách riêng. Phần lớn chỉ hỏi "người này có mở được tài nguyên không" (`get_owned_agent`, `_visibility_filter`, `_get_owned_custom_tool`), rồi cho làm mọi hành động.
+- `core/permissions.py` có 4 vai trò và 14 quyền, nhưng `require_org_permission` **không được dùng ở đâu**. `GET /orgs/roles` lại trả bảng quyền đó cho giao diện, tức là **mô tả những quyền không hề được kiểm**.
+- Lời mời gán vai trò `member`, một giá trị không nằm trong hệ thống vai trò.
+- → Các lỗi F1–F8, F11, F17.
 
-### 2.2 Ai thấy gì, làm gì (thực tế, không theo `ROLE_PERMISSIONS`)
+### RC2 — "Tổ chức đang chọn trên giao diện" bị dùng làm phạm vi bảo mật
 
-| | Chủ | Thành viên (mọi vai trò) |
+`users.active_org_id` là lựa chọn hiển thị, đổi khi người dùng bấm chuyển tổ chức. Nhưng nó lại quyết định:
+- tool và secret nào được giải lúc chạy (`tools/registry`, `custom_tool_executor`, `browser`);
+- secret nào sửa được;
+- tài nguyên mới được tạo vào đâu;
+- API key hành xử ra sao. API key **không gắn với tổ chức** nên đi theo lựa chọn trên trình duyệt [code].
+
+Vì vậy cùng một agent hay một API key cho kết quả khác nhau tuỳ người dùng đang chọn gì trên một tab khác. → F9, F10, F15.
+
+### RC3 — Tài nguyên của tổ chức thuộc về *người tạo*, không thuộc về tổ chức
+
+`org_id` chỉ là nhãn; quyền gắn với `user_id`, tức người tạo. Hệ quả:
+- **người tạo giữ quyền sửa sau khi đã rời** tổ chức (secret, custom tool, MCP server);
+- chủ tổ chức **không gán được** agent do thành viên tạo (`assign` đòi `Agent.user_id == chủ`);
+- **người tạo agent thấy sự thật cá nhân của mọi người**, còn chủ tổ chức thì không;
+- knowledge base "của tổ chức" chỉ người tạo thấy.
+
+→ F12–F16, F18.
+
+### RC4 — Chia sẻ ngầm và không nhất quán
+
+- Secret tạo khi đang chọn tổ chức thì **tự động** của tổ chức; knowledge base tự gắn `org_id` nhưng không chia sẻ.
+- Agent, custom tool, MCP server: chia sẻ khi bật tuỳ chọn.
+- Mỗi loại một quy tắc, người dùng không đoán được. → F10, F18.
+
+### RC5 — Vòng đời thiếu bước
+
+- Lời mời không có đường tới người nhận.
+- Không chuyển được quyền sở hữu.
+- Xoá tổ chức không huỷ Stripe.
+- Rời hoặc bị xoá chỉ dừng lịch chạy, webhook và widget, **không thu hồi quyền sửa** trên tài nguyên đã tạo, **không thu hồi dữ liệu** của tổ chức (run, kết quả).
+
+→ F19–F23, cộng F12–F14.
+
+### RC6 — Không có lớp minh bạch
+
+- Thành viên không biết mình được làm gì; giao diện hiện mọi tab và nút như nhau.
+- Chủ không biết ai có quyền gì trên agent nào, và ai đang tiêu quỹ chung.
+- Đổi vai trò được lưu và ghi nhật ký nhưng không có tác dụng: **giao diện nói một đằng, server làm một nẻo.**
+
+## 3. Các tác nhân và tài nguyên
+
+**Tác nhân:**
+- Chủ tổ chức; thành viên theo vai trò (hiện có `member`, `admin`, `editor`, `viewer`, nhưng không khác nhau);
+- người được gán một agent; người tạo một tài nguyên;
+- người đã rời / bị xoá;
+- người ngoài (khách widget, người gọi webhook, người gọi A2A/MCP qua API key).
+
+**Tài nguyên của tổ chức:**
+- agent và mọi thứ gắn với nó: cấu hình, phiên bản, ví dụ, ghi chú bộ nhớ, sự thật về từng người, knowledge base gắn kèm, lịch chạy, webhook, widget, bộ eval, optimize, connect, phê duyệt;
+- secret, custom tool, MCP server, knowledge base, prompt template;
+- quỹ credit, gói, Stripe;
+- run, chat và kết quả trên agent của tổ chức;
+- nhật ký hoạt động.
+
+## 4. Hiện trạng: ai làm được gì (đã đo)
+
+`✅` làm được · `❌` bị chặn · `—` không áp dụng. Cột "Được gán" là thành viên được gán agent, vai trò nào cũng như nhau.
+
+| Hành động trên **agent của tổ chức** | Chủ | Người tạo (thành viên) | Được gán | Thành viên khác | Đã rời |
+|---|---|---|---|---|---|
+| Xem cấu hình (prompt, tool…) | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Chạy, chat, Deep Research | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Lịch chạy, webhook, widget (chạy nền, trừ quỹ chung) | ✅ | ✅ | ✅ [thử] | ❌ | dừng ✅ |
+| Sửa cấu hình, phiên bản, ví dụ, optimize | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Ghi chú bộ nhớ (vào prompt của mọi người) | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Đọc sự thật cá nhân về **người khác** | **❌** [thử] | **✅** [thử] | ❌ | ❌ | ❌ |
+| Xoá agent | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Công khai lên marketplace (lộ prompt cho mọi người) | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Xuất cấu hình đầy đủ | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Analytics (run, chi phí, lỗi của **mọi người**) | ✅ | ✅ | **✅** [thử] | ❌ | ❌ |
+| Gán cho thành viên | chỉ agent **chủ** tạo [thử] | ❌ | ❌ | ❌ | ❌ |
+| Duyệt thao tác nguy hiểm trong run của mình | ✅ | ✅ | **✅ tự duyệt** [code] | — | — |
+| Xem run của **người khác** trên agent này | ❌ | ❌ | ❌ | ❌ | — |
+| Xem run **của mình** sau khi rời | — | — | — | — | **✅** [thử] |
+
+| **Tài nguyên dùng chung** | Chủ | Người tạo | Thành viên khác | Đã rời (là người tạo) |
+|---|---|---|---|---|
+| Secret của tổ chức: dùng lúc chạy | ✅* | ✅* | ✅* | ❌ |
+| Secret: sửa giá trị, xoá, bật/tắt | ✅ | ✅ | **✅** [thử] | **✅ vẫn sửa được** [thử] |
+| Custom tool của tổ chức: dùng | ✅* | ✅* | ✅* | ❌ |
+| Custom tool: sửa (đổi URL) | **❌** | ✅ | ❌ | **✅ vẫn sửa được** [thử] |
+| MCP server của tổ chức: sửa | ❌ | ✅ | ❌ | **✅** [code] |
+| Knowledge base "của tổ chức" | ❌ | ✅ | ❌ | ✅ |
+
+\* "Dùng" tính theo **tổ chức đang chọn trên giao diện**, không theo agent (RC2). Vì vậy agent *cá nhân* cũng dùng được, và đây là đường rò rỉ của F10.
+
+| **Quản trị tổ chức** | Chủ | Thành viên (mọi vai trò) |
 |---|---|---|
-| Agent của tổ chức | thấy, sửa, xoá tất cả | thấy agent **mình tạo** và agent **được gán**; **sửa và xoá được cả hai** |
-| Tạo agent của tổ chức (trừ quỹ chung) | ✅ | ✅ không kiểm quyền |
-| Secret của tổ chức | thấy, sửa, xoá | thấy, **sửa giá trị, xoá, bật/tắt** mọi secret |
-| Custom tool / MCP server của tổ chức | sửa cái mình tạo | thấy, dùng; sửa cái mình tạo |
-| Knowledge base "của tổ chức" | chỉ người tạo thấy (`org_id` không có tác dụng) | như bên trái |
-| Danh sách thành viên, lời mời | ✅ | ❌ 403 |
-| Run và chi tiêu của người khác trên quỹ chung | ❌ không thấy | ❌ |
+| Xem danh sách thành viên | ✅ | ❌ [thử] |
+| Mời, xoá, đổi vai trò | ✅ (đổi vai trò không có tác dụng) | ❌ |
 | Thanh toán, nâng gói | ✅ | ❌ |
+| Xem ai tiêu quỹ chung | ❌ (không có trang) | ❌ |
+| Tạo agent của tổ chức (trừ quỹ chung) | ✅ | ✅ không kiểm tra [thử] |
+| Chuyển quyền sở hữu | ❌ (không có) | — |
 
-### 2.3 Làm tốt — giữ lại
+## 5. Danh mục lỗi theo nguyên nhân gốc
 
-- Thanh toán của tổ chức chỉ chủ thao tác (`require_org_owner`).
-- Run của agent tổ chức trừ vào quỹ tổ chức, theo gói của tổ chức (`plan_of`, sửa ở `dd45b03`).
-- Rời hoặc bị xoá khỏi tổ chức: xoá các lượt gán; dừng lịch chạy, webhook, widget (`stop_for_org_exit`); xoá `active_org_id`.
-- `own_agents`: tạo agent của tổ chức rồi rời đi thì không còn quyền gì (I3).
-- Không xoá được tài khoản khi còn sở hữu tổ chức (tránh xoá cứng dây chuyền).
-- Nhật ký hoạt động kiểm thành viên, phân trang bằng cursor.
-- Index đầy đủ cho các truy vấn thành viên và lượt gán.
+| # | Mức | Lỗi | Bằng chứng | Gốc |
+|---|---|---|---|---|
+| F1 | 🔴 | Được gán = sửa và xoá agent | [thử] `PUT` 200, `DELETE` 204 | RC1 |
+| F2 | 🔴 | Được gán = công khai lên marketplace, lộ prompt cho mọi người dùng nền tảng | [thử] `is_public` 200 | RC1 |
+| F3 | 🟠 | Được gán = xuất toàn bộ cấu hình | [thử] 200 | RC1 |
+| F4 | 🔴 | Được gán = thêm ghi chú bộ nhớ, đưa chỉ dẫn vào prompt của **mọi** thành viên (lưu với `source="owner"`) | [thử] 201 | RC1 |
+| F5 | 🟠 | Được gán = analytics của mọi người (số run, chi phí, `run_id` và lỗi của run người khác) | [thử] | RC1 |
+| F6 | 🟠 | Được gán = tạo lịch chạy, webhook, widget, chạy nền không giới hạn trên quỹ chung | [thử] 201 | RC1 |
+| F7 | 🔴 | Thành viên tự duyệt thao tác mà agent tổ chức yêu cầu phải duyệt (`ApprovalRequest.user_id = run.user_id`) | [code] `engine.py:1207`, `tasks.py:831` | RC1 |
+| F8 | 🟠 | Thành viên nào cũng tạo được agent của tổ chức, trừ quỹ chung | [thử] 201 | RC1 |
+| F9 | 🟠 | Tool, secret, MCP lúc chạy theo tổ chức đang chọn: agent tổ chức chạy nền **thiếu tool** khi chủ đang ở chế độ cá nhân | [code] `registry._get_user_org_id` | RC2 |
+| F10 | 🔴 | Secret của tổ chức bị lấy ra qua custom tool *cá nhân* (`https://<site của họ>/?k={{ORG_KEY}}`) | [code] `_resolve_secrets` | RC2 |
+| F11 | 🔴 | Thành viên ghi đè, xoá, tắt secret của tổ chức | [thử] 200 | RC1 |
+| F12 | 🔴 | **Người đã rời** vẫn đổi được URL custom tool của tổ chức, dữ liệu run của tổ chức chảy về họ | [thử] 200 | RC3, RC5 |
+| F13 | 🔴 | Người đã rời vẫn sửa được MCP server của tổ chức | [code] `mcp_servers.py` | RC3, RC5 |
+| F14 | 🔴 | Người đã rời vẫn sửa được secret mà tổ chức đang dùng | [thử] 200 | RC3, RC5 |
+| F15 | 🟠 | Secret tạo khi đang chọn tổ chức tự động của tổ chức; tổ chức giữ cả secret cá nhân của người đã rời | [thử] | RC2, RC4 |
+| F16 | 🔴 | Thành viên tạo agent tổ chức đọc được **sự thật cá nhân của đồng nghiệp** (kể cả chủ); chủ thì không đọc được | [thử] | RC3 |
+| F17 | 🟠 | Đổi vai trò không có tác dụng; `/orgs/roles` mô tả quyền không được kiểm; lời mời gán `member`, vai trò ngoài hệ thống | [thử] [code] | RC1, RC6 |
+| F18 | 🟡 | Knowledge base có `org_id` nhưng không chia sẻ; mỗi tài nguyên một kiểu chia sẻ | [code] | RC4 |
+| F19 | 🔴 | Lời mời không tới người nhận: không email, không link, không token; không có trang "lời mời của tôi"; email phân biệt hoa thường | [thử] | RC5 |
+| F20 | 🟠 | Chủ không gán được agent thành viên tạo; lại "gán" được agent cá nhân (vô tác dụng) | [thử] 404 / 201 | RC3 |
+| F21 | 🟠 | Không chuyển được quyền sở hữu, dù thông báo khi xoá tài khoản bảo làm vậy | [code] | RC5 |
+| F22 | 🟠 | Xoá tổ chức không huỷ Stripe; credit còn lại mất không cảnh báo | [code] | RC5 |
+| F23 | 🟡 | Người đã rời vẫn đọc run và kết quả của agent tổ chức; chủ không thấy run của thành viên; thành viên không thấy nhóm | [thử] | RC5, RC6 |
 
-## 3. Những gì đã kiểm và **không** phải vấn đề
+## 6. Đã kiểm, **không** phải lỗi, hoặc đã đính chính
 
-- `switch_org` có kiểm thành viên và tổ chức còn hoạt động.
-- `get_active_org` tự xoá `active_org_id` cũ khi không còn là thành viên.
-- Xoá secret của thành viên đã rời: `_visibility_filter` dựa vào `active_org_id`, mà giá trị này luôn bị xoá khi rời hoặc bị xoá. Không phải lỗ hổng, nhưng mong manh (xem S4).
-- Billing webhook của tổ chức: không thuộc phạm vi phân tích này; các endpoint đều yêu cầu chủ.
-- Slug tổ chức: duy nhất và có kiểm tra định dạng.
+- **Bộ nhớ:** sự thật về một người chỉ nhắc lại cho chính người đó; khách widget và người dùng API key không có bộ nhớ cá nhân (M0–M4). Lỗi duy nhất là *ai được đọc* (F16).
+- **Đính chính 1:** thành viên tạo agent đọc sự thật cá nhân qua `/memories/people`: **sai**, endpoint đó chỉ trả nhãn và số lượng. Qua `/memories?kind=person&subject=…` thì **đúng** (F16).
+- **Đính chính 2:** "thành viên mất secret của mình khi rời": **sai**. Họ vẫn thấy và sửa được (qua `user_id`), và chính điều đó lại là lỗi F14.
+- Thanh toán của tổ chức: chỉ chủ. Nhật ký hoạt động có kiểm thành viên. `switch_org` có kiểm. Không xoá được tài khoản khi còn sở hữu tổ chức.
+- Chat và run: mỗi người chỉ thấy của mình. Phê duyệt chỉ người được giao mới quyết định được (vấn đề là giao *cho ai*, F7).
+- Gói và quỹ của agent tổ chức: thống nhất `plan_of` (`dd45b03`).
+- Rời / bị xoá: dừng lịch chạy, webhook, widget (I3, G0); `own_agents` không còn quyền trên agent đã tạo.
 
-## 4. Vấn đề, từng mục
+## 7. Mô hình đích
 
-### S1 🔴 Được gán để dùng = toàn quyền sửa và xoá [thử]
+### 7.1 Năm nguyên tắc
 
-- `get_owned_agent` trả agent cho chủ, cho người tạo, **và cho người được gán**. `PUT /agents/{id}` và `DELETE /agents/{id}` chỉ dùng hàm đó.
-- **Tái hiện:** chủ gán agent cho thành viên. Thành viên `PUT` đổi `system_prompt` được 200, `DELETE` được 204.
-- Mọi endpoint quản lý khác đi cùng đường này: phiên bản, lịch chạy, webhook, widget, eval, gắn knowledge base, ví dụ, bộ nhớ. `get_owned_agent` được gọi 43 lần trong 13 file.
+1. **Tổ chức sở hữu tài nguyên của tổ chức.** Người tạo chỉ được ghi lại (`created_by`); quyền đến từ **vai trò** và **quyền trên từng agent**, không đến từ việc đã tạo. Rời tổ chức thì mất mọi quyền trên tài nguyên của tổ chức.
+2. **Một điểm kiểm tra quyền:** `authorize(user, action, resource)`. Phạm vi tổ chức lấy từ **tài nguyên** (`resource.org_id`), không từ lựa chọn trên giao diện. Endpoint chỉ gọi hàm này; hành động chưa khai báo thì **từ chối**.
+3. **Ít quyền nhất:** quyền mặc định là thấp nhất; chia sẻ phải tường minh, không bao giờ ngầm.
+4. **Lúc chạy theo agent:** tool, secret và MCP của run là của **tổ chức sở hữu agent**. `active_org_id` chỉ còn là lựa chọn hiển thị.
+5. **Minh bạch:** giao diện đọc **cùng một bảng quyền** với server. Ai cũng thấy mình làm được gì, không làm được gì và vì sao. Chủ và admin thấy ai có quyền gì.
 
-### S2 🔴 Secret của tổ chức: ai cũng sửa, xoá; và có thể đưa ra ngoài [thử + code]
+### 7.2 Vai trò (cấp tổ chức)
 
-- `PATCH`, `DELETE`, `toggle /secrets/{id}` chỉ kiểm "có nhìn thấy không". **Tái hiện:** thành viên ghi đè giá trị secret của chủ, được 200.
-- **Tạo secret khi đang chọn tổ chức thì tự chia sẻ cho cả tổ chức** (`org_id = active_org_id`), không hề hỏi người dùng [thử].
-- **Đưa ra ngoài [code]:** `custom_tool_executor._resolve_secrets` và `browser.py` giải secret của "người chạy + tổ chức đang chọn". Một thành viên tạo custom tool **cá nhân** có URL `https://<site của họ>/?k={{ORG_KEY}}`, chạy nó khi đang chọn tổ chức, và giá trị secret bị gửi đi. Kiểm tra SSRF chỉ chặn địa chỉ nội bộ.
-
-### S3 🔴 Phân quyền chỉ có trên giấy [thử + code]
-
-- `require_org_permission` được định nghĩa nhưng **không được dùng ở endpoint nào** (chỉ được import trong `orgs.py`).
-- Đổi vai trò (admin/editor/viewer) trên giao diện được lưu và ghi nhật ký, nhưng **không thay đổi điều gì**.
-- Lời mời gán `role="member"`, một giá trị ngoài hệ thống vai trò.
-- **Tái hiện:** thành viên tạo agent của tổ chức được 201. Run của agent đó trừ vào **quỹ chung**, không có giới hạn theo người.
-
-### S4 🟠 Phạm vi lúc chạy lấy theo `active_org_id`, không theo agent [code]
-
-`tools/registry.get_tools_async(names, user_id)` → `_get_user_org_id(user)` → `users.active_org_id`. Secret được giải theo cùng cách. Hệ quả:
-
-- **Agent cá nhân** được dùng custom tool, MCP tool và secret của tổ chức chỉ vì người dùng đang chọn tổ chức. Đây là con đường của S2.
-- **Agent của tổ chức** chạy nền (lịch chạy, webhook, widget, batch, eval) **mất** custom tool và secret của tổ chức nếu đúng lúc đó chủ của nó đang chọn chế độ cá nhân hoặc tổ chức khác. Run vẫn chạy nhưng thiếu tool, nên trả lời sai mà không báo lỗi.
-- Cùng một agent, kết quả phụ thuộc vào việc người dùng đang chọn gì trên một tab trình duyệt khác.
-
-### S5 🟠 Xoá tổ chức không huỷ gói đăng ký Stripe [code]
-
-`delete_org` xoá mềm tổ chức và tắt các agent, nhưng **không gọi Stripe**. Gói đăng ký của tổ chức tiếp tục bị tính tiền. Credit còn lại mất mà không có cảnh báo.
-
-### S6 🟠 Không chuyển được quyền sở hữu [code]
-
-Không có endpoint chuyển quyền. Muốn xoá tài khoản thì bị từ chối với thông báo "transfer/delete org first", nhưng không có chức năng "transfer". Chủ rời công ty thì tổ chức không có lối ra trừ xoá.
-
-### C1 🔴 Lời mời không đến được người nhận [thử]
-
-- Không gửi email, dù `utils/email.send_email` có sẵn.
-- `OrgInvitationOut` không có token; danh sách lời mời trên giao diện không có link.
-- Không có trang "lời mời dành cho tôi".
-- **Tái hiện:** `POST /orgs/invitations` trả 201 "Invitation sent", nhưng không có token ở đâu cả. Trên dev: 3 lời mời, 1 được chấp nhận, và lời mời đó là do tôi lấy token thẳng từ DB khi test [dữ liệu].
-- Email so khớp phân biệt chữ hoa thường, và không chuẩn hoá ở đâu cả [code].
-
-### C2 🟠 Thành viên không thấy nhóm của mình [thử]
-
-`GET /orgs/members` chỉ cho chủ, tái hiện được 403 với thành viên. Tab "Team" trong trang agent vẫn hiện với mọi thành viên, nên mở ra là rỗng hoặc lỗi.
-
-### C3 🟠 Gán agent sai [thử]
-
-- Chủ **không gán được** agent của tổ chức do thành viên tạo, vì API đòi `Agent.user_id == chủ`: tái hiện được 404.
-- Chủ lại **gán được agent cá nhân** của mình (thiếu kiểm `agent.org_id == org.id`), được 201. Nhưng thành viên vẫn không mở được agent đó, nên lượt gán là vô nghĩa.
-
-### C4 🟡 Mỗi loại tài nguyên chia sẻ một kiểu [code]
-
-| | Tạo khi đang chọn tổ chức | Thành viên khác |
+| Vai trò | Dành cho | Tóm tắt |
 |---|---|---|
-| Agent | chỉ khi bật `org_agent` | thấy nếu được gán |
-| Secret | **tự động** của tổ chức | thấy, sửa, xoá |
-| Custom tool | tuỳ chọn | thấy, dùng, không sửa |
-| MCP server | tuỳ chọn | thấy, dùng, không sửa |
-| Knowledge base | **tự động** gắn `org_id` | **không thấy** (`org_id` không có tác dụng) |
-| Prompt template | theo `active_org_id` | thấy |
+| **Owner** (1 người) | người chịu trách nhiệm, trả tiền | mọi quyền; thanh toán; chuyển quyền sở hữu; xoá tổ chức |
+| **Admin** | người quản lý nhóm | quản lý thành viên (dưới admin), mọi agent và tài nguyên của tổ chức; xem chi tiêu và run của mọi người |
+| **Member** | người xây agent | tạo agent của tổ chức (thành người quản lý agent đó); dùng agent được chia sẻ; dùng tài nguyên chung trong agent của tổ chức |
+| **Viewer** | người chỉ dùng | chỉ dùng agent được chia sẻ; không tạo, không chạy nền |
 
-### C5 🟡 Không thấy ai tiêu quỹ chung [code]
+### 7.3 Quyền trên từng agent
 
-Danh sách run luôn lọc `Run.user_id == người xem`. Không có trang chi tiêu theo thành viên hay theo agent của tổ chức, dù `credit_transactions` có đủ `org_id` và `user_id`. Nhật ký hoạt động không ghi lời mời, việc rời tổ chức, thay đổi secret hay thanh toán.
+Thay "gán" bằng **chia sẻ có mức**, cột `level` trong `agent_assignments`:
 
-### C6 🟡 Giới hạn run đồng thời tính theo người, không theo tổ chức [code]
-
-Gói Business cho 100 run cùng lúc **mỗi thành viên**, tất cả cùng trừ vào một quỹ. Đây chưa hẳn là lỗi, mà là quyết định cần đưa ra (§8).
-
-## 5. Thiết kế
-
-### 5.1 Vai trò: ít, rõ, được kiểm thật (S3)
-
-| Vai trò | Ý nghĩa |
+| Mức | Gồm |
 |---|---|
-| **Owner** (1 người) | mọi quyền; thanh toán; xoá tổ chức; chuyển quyền sở hữu |
-| **Admin** | mời, xoá, đổi vai trò thành viên (dưới admin); quản lý mọi agent, secret, tool của tổ chức; xem chi tiêu |
-| **Member** | tạo agent của tổ chức; sửa agent mình tạo; dùng agent được gán; dùng tài nguyên của tổ chức trong agent của tổ chức |
-| **Viewer** | chỉ dùng agent được gán (run, chat, xem kết quả); không tạo, không sửa |
+| **Use** | xem mô tả; chạy, chat, Deep Research; xem run và kết quả **của mình**; chấm điểm câu trả lời của mình |
+| **Use + Automate** | thêm: lịch chạy, webhook, widget của **mình** (chạy nền, trừ quỹ chung) |
+| **Manage** | thêm: xem và sửa cấu hình (prompt, tool, model, phiên bản, ví dụ, ghi chú bộ nhớ, knowledge base gắn kèm, eval, optimize, connect, chính sách phê duyệt); xem run và analytics của **mọi người** trên agent; chia sẻ agent; duyệt các yêu cầu phê duyệt |
 
-- Dữ liệu cũ: `member` và `editor` chuyển thành `member`; `admin` và `viewer` giữ nguyên.
-- Một hàm `org_role(db, user_id, org_id)` và một bảng quyền duy nhất, dùng chung cho API và giao diện.
+- Owner và admin có **Manage** trên mọi agent của tổ chức.
+- Member tạo agent thì có **Manage** trên agent đó (ghi lại như một lượt chia sẻ, để admin thu hồi được).
+- Viewer chỉ được **Use**, không bao giờ Automate hay Manage.
 
-### 5.2 Hai mức truy cập agent: *dùng* và *quản lý* (S1)
+### 7.4 Bảng quyền đầy đủ (đích)
 
-- `get_agent(…, need="use" | "manage")` thay cho `get_owned_agent`.
-  - **use:** chủ, admin, người tạo (khi còn là thành viên), người được gán.
-  - **manage:** chủ, admin, người tạo (nếu không phải viewer).
-- **Xếp loại 43 chỗ gọi:**
-  - *use*: chạy, chat, xem run, xem kết quả, đọc cấu hình;
-  - *manage*: sửa, xoá, phiên bản, lịch chạy, webhook, widget, eval, gắn knowledge base, ví dụ, bộ nhớ, optimize, connect.
-- Mỗi chỗ có test "viewer / được gán / người tạo / admin / chủ".
+✅ được · ❌ không · "agent" = agent cụ thể với mức quyền ở §7.3.
 
-### 5.3 Phạm vi lúc chạy theo agent, không theo giao diện (S4, S2)
+**A. Quản trị tổ chức**
 
-- Engine truyền `org_id` của **agent** cho registry, custom tool executor, browser và MCP.
-  - Agent cá nhân: chỉ tài nguyên cá nhân của người tạo.
-  - Agent tổ chức: tài nguyên cá nhân của người chạy, cộng tài nguyên của chính tổ chức đó.
-- `active_org_id` chỉ còn là **lựa chọn hiển thị** (danh sách, mặc định khi tạo), không bao giờ là phạm vi bảo mật lúc chạy.
-- **Kiểm dữ liệu trước khi đổi:** đếm các agent cá nhân đang tham chiếu custom tool hoặc secret của tổ chức. Những agent này sẽ mất tool sau khi đổi, nên phải báo cho người dùng.
+| Hành động | Owner | Admin | Member | Viewer |
+|---|---|---|---|---|
+| Xem tên, vai trò của thành viên | ✅ | ✅ | ✅ | ✅ |
+| Xem email thành viên | ✅ | ✅ | ❌ (§11) | ❌ |
+| Mời (chọn vai trò ≤ của mình); gửi lại, thu hồi lời mời | ✅ | ✅ (tới Member) | ❌ | ❌ |
+| Đổi vai trò, xoá thành viên | ✅ | ✅ (dưới Admin) | ❌ | ❌ |
+| Chuyển quyền sở hữu | ✅ | ❌ | ❌ | ❌ |
+| Thanh toán, gói, mua credit | ✅ | ❌ | ❌ | ❌ |
+| Xem quỹ còn lại | ✅ | ✅ | ✅ | ✅ |
+| Xem chi tiêu theo người và theo agent | ✅ | ✅ | chỉ của mình | chỉ của mình |
+| Xem nhật ký hoạt động | ✅ | ✅ | ✅ | ✅ |
+| Xoá tổ chức | ✅ | ❌ | ❌ | ❌ |
+| Rời tổ chức | ❌ (chuyển quyền trước) | ✅ | ✅ | ✅ |
 
-### 5.4 Secret của tổ chức (S2)
+**B. Agent của tổ chức**
 
-- Khi tạo secret, hỏi rõ **"Chia sẻ với tổ chức"**, mặc định là cá nhân.
-- Chỉ admin và chủ tạo, sửa, xoá secret của tổ chức. Member chỉ thấy tên (không bao giờ thấy giá trị, như hiện nay).
-- Secret của tổ chức **chỉ được giải trong run của agent tổ chức** (theo §5.3). Custom tool cá nhân không thể tham chiếu secret của tổ chức.
-- Ghi nhật ký: tạo, sửa, xoá secret (chỉ tên, không bao giờ giá trị).
+| Hành động | Owner / Admin | Manage | Use + Automate | Use | Không được chia sẻ |
+|---|---|---|---|---|---|
+| Tạo agent của tổ chức | ✅ | — | Member ✅ / Viewer ❌ | — | — |
+| Thấy agent trong danh sách | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Xem prompt, tool, cấu hình | ✅ | ✅ | ❌ (§11) | ❌ | ❌ |
+| Chạy, chat, Deep Research | ✅ | ✅ | ✅ | ✅ | ❌ |
+| Lịch chạy, webhook, widget của mình | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Sửa cấu hình, phiên bản, ví dụ, eval, optimize, connect | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Ghi chú bộ nhớ (vào prompt của mọi người) | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Gắn knowledge base, đổi chính sách phê duyệt | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Duyệt yêu cầu phê duyệt trong run của **người khác** | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Chia sẻ, đổi mức chia sẻ | ✅ | ✅ (tới Manage) | ❌ | ❌ | ❌ |
+| Xem run và analytics của mọi người trên agent | ✅ | ✅ | chỉ của mình | chỉ của mình | ❌ |
+| Xoá agent | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Công khai lên marketplace, xuất cấu hình | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Đọc sự thật cá nhân của **người khác** | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Xoá toàn bộ sự thật về một người (khi người đó yêu cầu) | ✅ | ❌ | ❌ | ❌ | ❌ |
 
-### 5.5 Lời mời chạy được (C1)
+- **Phê duyệt:** yêu cầu phê duyệt trong run của một người không có Manage được gửi cho **những người có Manage** trên agent. Người có Manage tự duyệt run của chính mình như hiện nay.
+- **Sự thật cá nhân:** không ai đọc được sự thật về người khác, kể cả owner. Mỗi người tự xem và xoá của mình. Owner chỉ được *xoá* (không đọc) để đáp ứng yêu cầu xoá dữ liệu.
 
-- Gửi email (`send_email` có sẵn) kèm link; admin và chủ copy được link; có nút gửi lại và thu hồi.
-- Chọn vai trò ngay khi mời.
-- Trang **"Lời mời dành cho bạn"**: liệt kê lời mời khớp email *đã xác minh* của người dùng.
-- Email so khớp không phân biệt hoa thường; chuẩn hoá khi lưu.
-- Ghi nhật ký: gửi, chấp nhận, thu hồi.
+**C. Tài nguyên dùng chung của tổ chức**
 
-### 5.6 Nhóm nhìn thấy nhau (C2, C3)
+| Hành động | Owner / Admin | Member | Viewer |
+|---|---|---|---|
+| Secret của tổ chức: thấy tên | ✅ | ✅ | ❌ |
+| Secret: tạo, sửa, xoá, bật/tắt | ✅ | ❌ | ❌ |
+| Secret: được giải lúc chạy | chỉ trong run của **agent tổ chức** | như bên trái | như bên trái |
+| Custom tool, MCP server của tổ chức: dùng trong agent tổ chức | ✅ | ✅ | qua agent được chia sẻ |
+| Custom tool, MCP server: tạo, sửa, xoá | ✅ | ❌ (tạo bản cá nhân, admin đưa lên tổ chức) | ❌ |
+| Knowledge base của tổ chức: gắn vào agent tổ chức | ✅ | ✅ | ❌ |
+| Knowledge base của tổ chức: thêm, xoá tài liệu | ✅ | ❌ (§11) | ❌ |
+| Prompt template của tổ chức: dùng / tạo, sửa | ✅ / ✅ | ✅ / ❌ | ✅ / ❌ |
 
-- Mọi thành viên xem được danh sách thành viên (tên, vai trò). Email chỉ admin và chủ thấy (§8).
-- Gán: admin và chủ gán được **mọi agent của tổ chức** (`agent.org_id == org.id`), từ chối agent cá nhân.
-- Tab Team chỉ hiện với người quản lý được agent; với người khác hiện "được chia sẻ bởi…".
+- **Tài nguyên cá nhân** (của riêng một người) vẫn chỉ người đó thấy. Khi tạo, phải chọn rõ "Của tôi" hay "Của tổ chức" (chỉ admin và owner chọn được "Của tổ chức" cho secret, tool, MCP). Mặc định luôn là **Của tôi**.
 
-### 5.7 Chủ sở hữu và vòng đời tổ chức (S5, S6)
+**D. Khi rời hoặc bị xoá khỏi tổ chức**
 
-- **Chuyển quyền sở hữu** cho một admin: người nhận phải xác nhận; ghi nhật ký; chủ cũ thành admin.
-- **Xoá tổ chức:**
-  - huỷ gói Stripe vào cuối kỳ;
-  - cảnh báo số credit còn lại;
-  - tắt agent;
-  - dừng lịch chạy, webhook, widget của mọi thành viên (dùng lại `stop_for_org_exit`).
+| Thứ | Xử lý |
+|---|---|
+| Quyền trên mọi tài nguyên của tổ chức | mất ngay, kể cả cái mình đã tạo |
+| Agent, secret, tool, MCP, knowledge base của tổ chức mình đã tạo | ở lại với tổ chức; `created_by` giữ để tra cứu |
+| Lịch chạy, webhook, widget của mình trên agent tổ chức | dừng (đã có) |
+| Run, chat của mình trên agent tổ chức | thuộc tổ chức: ẩn khỏi người đã rời; admin xem được (§11) |
+| Secret, tool, knowledge base **cá nhân** | ở lại với họ |
+| Phiên đăng nhập, API key | còn, nhưng không còn quyền trong tổ chức |
 
-### 5.8 Chi tiêu và hoạt động (C5)
+### 7.5 Minh bạch trên giao diện
 
-- Trang **Usage của tổ chức** (admin và chủ): credit theo thành viên và theo agent, theo ngày, từ `credit_transactions` (đã có index).
-- Admin và chủ xem được run của agent tổ chức (chỉ đọc).
-- Nhật ký đủ sự kiện: lời mời, rời tổ chức, vai trò, secret, thanh toán, chuyển quyền sở hữu.
+- **Trang "Vai trò & quyền"** trong Settings → Organization: bảng §7.4, sinh từ **cùng bảng quyền** mà server dùng. `GET /orgs/roles` trả quyền *thật*, và một test so khớp giao diện với server.
+- **Trên mỗi agent của tổ chức:** một dòng "Quyền của bạn: **Use** — chia sẻ bởi Lan, 12/10". Nút và tab ngoài quyền thì ẩn hoặc khoá, kèm câu giải thích ("Chỉ người quản lý agent mới sửa được cấu hình").
+- **"Ai có quyền"** trên mỗi agent (Manage trở lên): danh sách người và mức quyền, đổi hoặc thu hồi tại chỗ.
+- **Mỗi lần từ chối** trả `PERMISSION_DENIED` kèm *hành động* và *mức cần có*, để giao diện nói được lý do.
+- **Nhật ký** ghi mọi thay đổi quyền: vai trò, chia sẻ, chuyển quyền sở hữu, lời mời, secret, thanh toán.
+- **Thông báo** cho người bị đổi vai trò, được chia sẻ hoặc bị thu hồi quyền.
 
-## 6. Ảnh hưởng dây chuyền — phải kiểm khi làm
+### 7.6 Thay đổi dữ liệu và lúc chạy
+
+| Thay đổi | Ghi chú |
+|---|---|
+| `org_members.role`: `member`/`editor` → `member`; `admin`, `viewer` giữ nguyên | migration dữ liệu; kèm CHECK constraint |
+| `agent_assignments.level` (`use` / `automate` / `manage`); lượt gán cũ → `automate` (giữ đúng những gì họ đang làm được, trừ phần sửa) | người tạo agent tổ chức hiện có → một dòng `manage` |
+| Bỏ quyền ngầm "người tạo" trên tài nguyên tổ chức; quyền theo vai trò | `user_id` của tài nguyên tổ chức được giữ như `created_by` |
+| Registry, custom tool, browser, MCP nhận `org_id` của agent | agent cá nhân không còn thấy tài nguyên tổ chức; **báo trước** cho các agent đang dùng |
+| Secret, tool, MCP tạo mới: mặc định **của tôi** | dữ liệu cũ giữ nguyên phạm vi |
+| `ApprovalRequest`: thêm người được duyệt (những ai có Manage) | trang Approvals hiện cả các yêu cầu của agent mình quản lý |
+| API key: gắn tổ chức khi tạo (`org_id`, hoặc cá nhân) | key cũ: cá nhân |
+| Lời mời: `role` do người mời chọn; email chuẩn hoá chữ thường; token gửi qua email và link copy được | |
+
+## 8. Ảnh hưởng dây chuyền và cách giữ an toàn
 
 | Thay đổi | Luồng bị ảnh hưởng | Cách giữ an toàn |
 |---|---|---|
-| §5.2 use/manage | 43 chỗ `get_owned_agent` trong 13 file: agents, chat, runs, batch, eval, schedules, webhooks, widgets, interop, versions, analytics, notification settings | Xếp loại từng chỗ; test ma trận vai trò × endpoint; endpoint nào chưa xếp loại thì mặc định *manage* (đóng an toàn) |
-| §5.3 phạm vi lúc chạy | engine, registry (tool list), custom tool executor, browser, MCP executor; mọi run nền (schedule, webhook, widget, batch, eval, A2A/MCP) | Test: agent tổ chức chạy nền khi chủ đang chọn chế độ cá nhân vẫn có đủ tool; agent cá nhân không giải được secret của tổ chức; báo trước cho agent cá nhân đang dùng tool của tổ chức |
-| §5.4 secret | trang Secrets, custom tool, browser (gõ secret) | Secret cũ đang ở tổ chức vẫn ở tổ chức; secret mới mặc định cá nhân |
-| §5.1 vai trò | lời mời, tab Team, đổi vai trò, các trang dùng `ROLE_LABELS` | Migration dữ liệu vai trò; giao diện ẩn hiện theo cùng bảng quyền với server |
-| §5.7 xoá tổ chức | Stripe, lịch chạy, webhook, widget của thành viên | Gọi Stripe trước khi đổi DB; nếu Stripe lỗi thì không xoá |
-| Gói của agent (`dd45b03`) | đã thống nhất `plan_of` | Giữ nguyên |
+| `authorize()` thay `get_owned_agent` | 56 endpoint, 13 file: agents, versions, examples, memories, chat, runs, batch, eval, schedules, webhooks, widgets, interop, optimize, analytics, notification settings, KB | Khai báo hành động cho từng endpoint; hành động chưa khai báo thì từ chối; **test ma trận** (vai trò × mức quyền × hành động) sinh từ chính bảng quyền |
+| Lúc chạy theo agent | engine, registry, custom tool, browser, MCP; mọi run nền (schedule, webhook, widget, batch, eval, A2A/MCP, step của agent nhiều bước) | Test: run nền của agent tổ chức đủ tool khi chủ đang ở chế độ cá nhân; agent cá nhân không giải được secret của tổ chức; trước khi bật, đếm và báo các agent bị ảnh hưởng |
+| Bỏ quyền người tạo | secret, custom tool, MCP, KB, memory (`_people_seen`) | Migration ghi `manage`; người đã rời mất quyền; test F12–F16 |
+| Phê duyệt | engine, approvals API, thông báo, trang Approvals | Run của người có Manage giữ như cũ; chỉ đổi người duyệt khi run thuộc người chỉ có Use hoặc Automate |
+| Ẩn run của người đã rời | danh sách run, chat, export, trace | Lọc theo quyền hiện tại trên agent của run, không chỉ `user_id` |
+| API key gắn tổ chức | toàn bộ API, MCP/A2A | Key cũ: cá nhân; hiện rõ phạm vi của key trong trang API keys |
+| Giao diện theo quyền | trang agent (tab), Settings → Organization, Secrets, Custom tools, MCP, Approvals | Giao diện đọc quyền từ server (`my_access` trên agent, vai trò trên tổ chức); không tự suy luận |
 
-## 7. Các phase
+**Hiệu năng:** kiểm quyền là **một truy vấn** mỗi request (thành viên + tổ chức + mức chia sẻ, đều có index), làm trong request rồi dùng lại. Danh sách agent lọc trong SQL, không N+1. Lúc chạy: `org_id` lấy từ agent đã nạp, không thêm truy vấn.
 
-Mỗi phase: test tự động → thử ngược (mutation) → rà soát bảo mật và tối ưu → chạy thật trên tài khoản chính → commit.
+## 9. Các phase
+
+Mỗi phase: test tự động (gồm test ma trận) → thử ngược (mutation) → rà soát bảo mật và tối ưu → chạy thật trên tài khoản chính → commit.
 
 | Phase | Việc | Ước lượng | Cổng |
 |---|---|---|---|
-| **O0 — chặn lỗ hổng** | S1 (dùng/quản lý), S2 (chỉ admin/chủ quản lý secret của tổ chức; secret của tổ chức chỉ giải trong agent tổ chức), S4 (phạm vi theo agent), C3 (gán đúng) | 2 ngày | Người được gán: sửa 403, chạy được; thành viên: sửa secret của chủ 403; custom tool cá nhân không giải được secret của tổ chức; schedule của agent tổ chức đủ tool khi chủ ở chế độ cá nhân |
-| **O1 — vai trò thật** | §5.1, migration vai trò, kiểm quyền ở mọi endpoint của tổ chức, giao diện theo quyền | 1,5 ngày | Ma trận 4 vai trò × hành động đều qua |
-| **O2 — lời mời và nhóm** | §5.5, §5.6 | 1,5 ngày | Mời bằng email thật → người nhận thấy lời mời → chấp nhận trên trình duyệt; thành viên thấy nhóm |
-| **O3 — vòng đời và chi tiêu** | §5.7, §5.8 | 1,5–2 ngày | Chuyển quyền sở hữu; xoá tổ chức huỷ Stripe (môi trường test); trang Usage đúng số |
-| **O4 — tài liệu** | `features/organizations.md`, bộ test case | 0,5 ngày | — |
+| **O0 — chặn rò rỉ** | Lúc chạy theo agent (F9, F10); người đã rời mất quyền trên tài nguyên tổ chức (F12–F14); chỉ admin/owner quản lý secret của tổ chức (F11, F15); không ai đọc sự thật cá nhân của người khác (F16) | 2 ngày | Bài thử F9–F16 đều bị chặn; run nền của agent tổ chức đủ tool |
+| **O1 — mô hình quyền** | `authorize()` và bảng quyền; vai trò thật (F17); mức chia sẻ use/automate/manage (F1–F6, F8, F20); phê duyệt cho người quản lý (F7); migration | 3 ngày | Test ma trận đầy đủ; xếp loại đủ 56 endpoint; dữ liệu dev chuyển đúng |
+| **O2 — minh bạch** | Trang Vai trò & quyền; "Quyền của bạn" và "Ai có quyền" trên agent; giao diện ẩn hoặc khoá theo quyền; lý do từ chối; nhật ký và thông báo | 2 ngày | Trên trình duyệt, với từng vai trò: thấy đúng những gì được làm |
+| **O3 — lời mời và vòng đời** | Lời mời qua email, link, trang "lời mời của tôi", chọn vai trò (F19); chuyển quyền sở hữu (F21); xoá tổ chức huỷ Stripe, cảnh báo credit (F22); run của người đã rời (F23); API key gắn tổ chức | 2,5 ngày | Mời bằng email thật → chấp nhận trên trình duyệt; chuyển quyền; xoá tổ chức trên Stripe test |
+| **O4 — chi tiêu và chia sẻ thống nhất** | Trang Usage theo người và agent; knowledge base của tổ chức chia sẻ thật (F18) | 1,5 ngày | Số liệu khớp `credit_transactions` |
+| **O5 — tài liệu** | Cập nhật `features/organizations.md` (đọc bản hiện có trước), bộ test case | 0,5 ngày | — |
 
-Tổng: **khoảng 7–7,5 ngày**. O0 bắt buộc trước khi cho tổ chức thật dùng.
+Tổng: **khoảng 11–12 ngày**.
+- O0 phải làm trước tiên: nó đóng các đường rò rỉ dữ liệu và secret, kể cả từ người đã rời.
+- O1 và O2 nên làm liền nhau, để quyền mới và giao diện giải thích nó ra cùng lúc.
 
-## 8. Cần bạn quyết định
+## 10. Kiểm thử
 
-1. **Vai trò:** dùng 4 vai trò owner / admin / member / viewer như §5.1 *(đề xuất)*, hay giữ admin / editor / viewer như hiện tại?
-2. **Secret của tổ chức chỉ dùng được trong agent của tổ chức** *(đề xuất)*? Một agent cá nhân đang dùng secret của tổ chức sẽ mất quyền này (sẽ báo trước).
-3. **Email của thành viên:** mọi thành viên thấy, hay chỉ admin và chủ thấy *(đề xuất)*?
-4. **Giới hạn run đồng thời** của tổ chức: theo từng thành viên như hiện nay *(đề xuất giữ, thêm trang Usage để theo dõi)*, hay tính chung cho cả tổ chức?
-5. **Knowledge base của tổ chức:** sửa để chia sẻ thật như custom tool, hay bỏ `org_id` khỏi knowledge base cho đúng với hành vi hiện tại *(đề xuất: chia sẻ thật, làm sau O3)*?
+- **Test ma trận:** bảng quyền §7.4 là dữ liệu. Một test sinh ra mọi tổ hợp (vai trò × mức chia sẻ × hành động), gọi đúng endpoint và so với ô tương ứng. Thêm endpoint mà không khai báo hành động thì test thất bại.
+- **Kịch bản tấn công**, mỗi lỗi F1–F23 một test:
+  - người đã rời đổi URL tool hoặc secret;
+  - custom tool cá nhân tham chiếu secret của tổ chức;
+  - ghi chú bộ nhớ của người chỉ có Use;
+  - tự duyệt; công khai lên marketplace; xuất cấu hình;
+  - đọc sự thật cá nhân của người khác.
+- **Lúc chạy:** run nền của agent tổ chức với chủ đang ở chế độ cá nhân, ở chế độ tổ chức khác, và với API key.
+- **Migration:** chạy trên bản sao dữ liệu dev; đếm trước và sau.
+- **Trình duyệt, tài khoản chính:** mỗi vai trò đăng nhập và thấy đúng các nút, tab và lý do. *Cần cách đăng nhập cho nhiều tài khoản thử; tạo token đang bị chặn (xem widget-test-cases.md).*
+
+## 11. Cần bạn quyết định
+
+1. **Bốn vai trò** Owner / Admin / Member / Viewer như §7.2 *(đề xuất)*?
+2. **Ba mức chia sẻ agent** Use / Use + Automate / Manage như §7.3 *(đề xuất)*? Lượt gán cũ chuyển thành *Use + Automate*. Khi đó người được gán **mất quyền sửa và xoá** (đúng nghĩa của "dùng").
+3. Người chỉ có **Use** có **xem prompt và cấu hình** không? *(đề xuất: không, prompt là tài sản của tổ chức; họ thấy mô tả và những tool agent dùng)*
+4. **Secret của tổ chức chỉ giải được trong agent của tổ chức**, chỉ admin/owner quản lý *(đề xuất)*? Agent cá nhân đang dùng secret của tổ chức sẽ mất quyền này, và tôi sẽ báo trước.
+5. **Run và chat trên agent tổ chức thuộc tổ chức:** ẩn khỏi người đã rời, admin xem được *(đề xuất)*? Hay để người đã rời giữ lịch sử của mình?
+6. **Email của thành viên:** chỉ admin và owner thấy *(đề xuất)*?
+7. **Knowledge base của tổ chức:** member chỉ gắn vào agent, thêm/xoá tài liệu cần admin *(đề xuất)*? Hay member được thêm tài liệu?
+8. **Giới hạn run cùng lúc** của tổ chức: giữ theo từng thành viên và thêm trang Usage để theo dõi *(đề xuất)*?
