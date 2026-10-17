@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { parseSites, secretCreateSchema, type SecretCreateForm } from '~/validations/secret'
 
-defineProps<{
+const props = defineProps<{
   loading: boolean
+  /** The organization you have selected — when you may give it secrets (owner, admin). */
+  shareWith?: string | null
 }>()
 
 const emit = defineEmits<{
-  save: [name: string, value: string, description: string, sites: string[]]
+  save: [name: string, value: string, description: string, sites: string[], shareWithOrg: boolean]
   cancel: []
 }>()
+
+const shareWithOrg = ref(false)
 
 const form = reactive<SecretCreateForm>({
   name: '',
@@ -18,7 +22,9 @@ const form = reactive<SecretCreateForm>({
 })
 
 function onSubmit() {
-  emit('save', form.name.trim(), form.value.trim(), form.description.trim(), parseSites(form.sites))
+  emit('save', form.name.trim(), form.value.trim(), form.description.trim(), parseSites(form.sites),
+    !!props.shareWith && shareWithOrg.value)
+  shareWithOrg.value = false
   form.name = ''
   form.value = ''
   form.description = ''
@@ -108,6 +114,20 @@ function handleCancel() {
           placeholder="e.g. accounts.example.com, shop.example.org"
           icon="i-lucide-app-window"
           class="w-full"
+        />
+      </UFormField>
+
+      <UFormField
+        v-if="shareWith"
+        label="Who uses it"
+        :help="shareWithOrg
+          ? `${shareWith}'s agents use it — not your personal ones. Its owner and admins manage it; members see only its name.`
+          : 'Your agents use it. Nobody else sees it.'"
+      >
+        <UCheckbox
+          id="secret-share-with-org"
+          v-model="shareWithOrg"
+          :label="`Give it to ${shareWith}`"
         />
       </UFormField>
 

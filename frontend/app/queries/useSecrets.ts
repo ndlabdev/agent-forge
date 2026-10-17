@@ -57,3 +57,16 @@ export function useDeleteSecretMutation() {
     }
   })
 }
+
+/** An organization's secret you added, taken back as yours (owner / admin). */
+export function useMakeSecretPersonalMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<ApiResponse<Secret>>(`/secrets/${id}/make-personal`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.secrets.all })
+    }
+  })
+}

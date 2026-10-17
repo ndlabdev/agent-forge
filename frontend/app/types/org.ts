@@ -10,6 +10,8 @@ export interface OrgOut {
   is_active: boolean
   created_at: string
   updated_at: string
+  /** Your role in it (GET /orgs/current). */
+  role?: string | null
 }
 
 export interface OrgMemberOut {

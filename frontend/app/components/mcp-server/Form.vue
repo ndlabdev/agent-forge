@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { McpServerDetailOut, McpServerCreate, McpServerUpdate } from '~/types/mcp-server'
 import { mcpServerSchema, type McpServerForm } from '~/validations/mcp-server'
-import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   initial?: Partial<McpServerDetailOut>
@@ -13,8 +12,8 @@ const emit = defineEmits<{
   submit: [data: McpServerCreate | McpServerUpdate]
 }>()
 
-const { data: userData } = useUserQuery()
-const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
+// Only the organization's owner and admins give it MCP servers (backend core/org_scope).
+const { org, isManager } = useOrgRole()
 
 const transportOptions = [
   { label: 'SSE (Server-Sent Events)', value: 'sse' },
@@ -256,14 +255,16 @@ function onSubmit() {
 
     <!-- Org toggle -->
     <UFormField
-      v-if="isInOrg && !isEdit"
-      label="Organization Server"
+      v-if="isManager && !isEdit"
+      label="Who uses it"
       name="org_server"
-      description="Organization servers can be used by all team members"
+      :description="form.org_server
+        ? `${org?.name}'s agents use it — not your personal ones. Its owner and admins manage it.`
+        : 'Your agents use it. Nobody else sees it.'"
     >
       <div class="flex items-center gap-3">
         <USwitch v-model="form.org_server" />
-        <span class="text-sm">{{ form.org_server ? 'Organization' : 'Personal' }}</span>
+        <span class="text-sm">{{ form.org_server ? org?.name : 'Yours' }}</span>
       </div>
     </UFormField>
 

@@ -1,0 +1,78 @@
+"""Whose resources are whose: personal resources and an organization's.
+
+One place decides it for secrets, custom tools and MCP servers
+(docs/ORG_PLAN.md §7):
+
+- A resource is **personal** (``org_id IS NULL``): only the person who made
+  it sees and manages it, and only their personal agents use it.
+- Or it is an **organization's** (``org_id`` set): the organization owns it.
+  Its members see it; only its owner and admins manage it — not whoever made
+  it, and nobody who has left. Only the organization's own agents use it.
+
+At run time the scope is the **agent's**: an organization's agent uses its
+organization's resources, a personal agent its owner's personal ones. Never
+the organization the person happens to have selected in the app
+(``users.active_org_id``) — that is only what the app shows.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.org_member import OrgMember
+from app.models.organization import Organization
+
+# Who manages an organization's shared resources.
+MANAGERS = frozenset({"owner", "admin"})
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a run may use: the resources of *org_id* when it is an
+    organization's agent, else *user_id*'s personal ones."""
+    user_id: str
+    org_id: str | None
+
+    @classmethod
+    def of_run(cls, user_id: str, agent_org_id: str | None) -> Scope:
+        return cls(user_id=user_id, org_id=agent_org_id)
+
+
+def usable(model, scope: Scope) -> ColumnElement[bool]:
+    """SQL condition: rows of *model* (Secret, CustomTool, McpServer) a run in
+    *scope* may use."""
+    if scope.org_id:
+        return model.org_id == scope.org_id
+    return and_(model.user_id == scope.user_id, model.org_id.is_(None))
+
+
+def visible(model, user_id: str, org_id: str | None) -> ColumnElement[bool]:
+    """SQL condition: rows of *model* the person sees in the app — their
+    personal ones, and those of *org_id* (an organization they are a member
+    of: pass it from get_active_org, never users.active_org_id unchecked)."""
+    personal = and_(model.user_id == user_id, model.org_id.is_(None))
+    return personal if not org_id else (personal | (model.org_id == org_id))
+
+
+async def org_role(db: AsyncSession, user_id: str, org_id: str) -> str | None:
+    """The person's role in an active organization, or None if they aren't in it."""
+    return (await db.execute(
+        select(OrgMember.role).join(Organization, Organization.id == OrgMember.org_id).where(
+            OrgMember.org_id == org_id, OrgMember.user_id == user_id, Organization.is_active.is_(True),
+        ))).scalar_one_or_none()
+
+
+async def can_manage(db: AsyncSession, user_id: str, resource) -> bool:
+    """Whether the person may change or delete *resource*: their own personal
+    one, or one of an organization where they are its owner or an admin."""
+    if resource.org_id is None:
+        return resource.user_id == user_id
+    return await org_role(db, user_id, resource.org_id) in MANAGERS
+
+
+async def can_share_with_org(db: AsyncSession, user_id: str, org_id: str | None) -> bool:
+    """Whether the person may make a resource the organization's (owner, admin)."""
+    return bool(org_id) and await org_role(db, user_id, org_id) in MANAGERS

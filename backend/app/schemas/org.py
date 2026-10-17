@@ -18,6 +18,8 @@ class OrgOut(BaseModel):
     is_active: bool
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    # Your role in it (GET /orgs/current), so the app shows what you may do.
+    role: str | None = None
 
     model_config = {"from_attributes": True}
 

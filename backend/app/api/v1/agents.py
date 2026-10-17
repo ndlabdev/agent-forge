@@ -19,12 +19,16 @@ from app.tools.registry import get_active_tool_names
 from app.utils.activity import record_activity
 from app.utils.query_helpers import escape_like
 
+from app.core.org_scope import Scope
+
 router = APIRouter()
 
 
-async def _validate_tools(tools: list[str], user_id: str | None = None) -> None:
-    """Validate tool names against active DB tools + user's custom tools."""
-    active_tools = await get_active_tool_names(user_id=user_id)
+async def _validate_tools(tools: list[str], scope: Scope) -> None:
+    """Validate tool names against the active tools a run of this agent may
+    use: built-in ones, and the custom / MCP tools of its scope
+    (core/org_scope — an organization's agent: the organization's)."""
+    active_tools = await get_active_tool_names(scope)
     invalid = [t for t in tools if t not in active_tools]
     if invalid:
         raise HTTPException(
@@ -244,10 +248,6 @@ async def create_agent(
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Validate tools against active DB tools
-    if body.tools:
-        await _validate_tools(body.tools, user_id=current_user.id)
-
     org_id = None
     if body.org_agent:
         org_data = await get_active_org(current_user, db)
@@ -258,6 +258,10 @@ async def create_agent(
             )
         _, org = org_data
         org_id = org.id
+
+    # Validate tools against what a run of this agent may use
+    if body.tools:
+        await _validate_tools(body.tools, Scope(current_user.id, org_id))
 
     pipeline = [step.model_dump(exclude_none=True) for step in body.pipeline] if body.pipeline else None
     if pipeline:
@@ -362,7 +366,7 @@ async def update_agent(
 
     # Validate tools against active DB tools
     if body.tools is not None:
-        await _validate_tools(body.tools, user_id=current_user.id)
+        await _validate_tools(body.tools, Scope(current_user.id, agent.org_id))
 
     # Validate prompt template access — caller must see the template through
     # the same visibility filter used by the prompt-library API. Without this
@@ -604,7 +608,7 @@ async def import_agent(
         carried = body.step_agents or {}
         for step_agent in carried.values():
             if step_agent.tools:
-                await _validate_tools(step_agent.tools, user_id=current_user.id)
+                await _validate_tools(step_agent.tools, Scope(current_user.id, None))  # imported: personal
         copies = {
             key: Agent(
                 user_id=current_user.id, pipeline=null(),

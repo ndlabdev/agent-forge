@@ -263,7 +263,8 @@ async def check_draft(db: AsyncSession, agent: Agent, body: AgentDraft, user: Us
     if "tools" in given:
         from app.api.v1.agents import _validate_tools
         given["tools"] = list(dict.fromkeys(given["tools"]))
-        await _validate_tools(given["tools"], user_id=user.id)
+        from app.core.org_scope import Scope
+        await _validate_tools(given["tools"], Scope(user.id, agent.org_id))
     if given.get("model_preference") not in (None, "auto"):
         from app.core.llm_router import get_models
         if given["model_preference"] not in await get_models(db):

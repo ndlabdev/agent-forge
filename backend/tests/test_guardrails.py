@@ -259,7 +259,7 @@ def harness(monkeypatch):
 
 
 def _agent(guardrails, tools=("email_send", "web_scrape"), schema=None):
-    return SimpleNamespace(
+    return SimpleNamespace(org_id=None, 
         id="agent-1", name="Agent", tools=list(tools), model_preference="auto",
         system_prompt="Support agent. Escalate to support@acme.io.", prompt_template_id=None,
         collaboration_config=None, max_steps=10, max_budget=10.0, approval_config=None,

@@ -88,14 +88,28 @@ async function onUpdate(data: CustomToolUpdate) {
         <!-- Configuration tab -->
         <div
           v-show="activeTab === 'configuration'"
-          class="max-w-2xl"
+          class="max-w-2xl space-y-4"
         >
-          <CustomToolForm
-            :initial="tool"
-            :loading="updateTool.isPending.value"
-            is-edit
-            @submit="onUpdate"
+          <UAlert
+            v-if="!tool.can_manage"
+            icon="i-lucide-lock"
+            color="neutral"
+            variant="subtle"
+            title="View only"
+            description="This is the organization's tool: its agents use it, and only its owner or an admin can change it."
+            data-testid="tool-view-only"
           />
+          <fieldset
+            :disabled="!tool.can_manage"
+            class="contents"
+          >
+            <CustomToolForm
+              :initial="tool"
+              :loading="updateTool.isPending.value"
+              is-edit
+              @submit="onUpdate"
+            />
+          </fieldset>
         </div>
 
         <!-- Test tab -->

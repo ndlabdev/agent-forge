@@ -6,11 +6,12 @@ import logging
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
+from app.core import org_scope
 from app.core.database import get_db
 from app.core.providers.errors import sanitize_error
 from app.core.rate_limit import check_rate_limit
@@ -37,25 +38,38 @@ router = APIRouter()
 
 
 def _visibility_filter(user_id: str, org_id: str | None):
-    """MCP servers the user can see: their own + org servers."""
-    conditions = [and_(McpServer.user_id == user_id, McpServer.is_active.is_(True))]
-    if org_id:
-        conditions.append(and_(McpServer.org_id == org_id, McpServer.is_active.is_(True)))
-    return or_(*conditions)
+    """MCP servers the person sees: their personal ones, and those of the
+    organization they are in and have selected (core/org_scope)."""
+    return and_(McpServer.is_active.is_(True), org_scope.visible(McpServer, user_id, org_id))
 
 
-def _server_out(server: McpServer, tool_count: int = 0) -> dict:
+def _server_out(server: McpServer, tool_count: int = 0, can_manage: bool = True) -> dict:
     out = McpServerOut.model_validate(server).model_dump()
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
     out["tool_count"] = tool_count
+    out["scope"] = "org" if server.org_id else "personal"
+    out["can_manage"] = can_manage
     return out
 
 
-def _server_detail_out(server: McpServer, tool_count: int = 0) -> dict:
+def _server_detail_out(server: McpServer, tool_count: int = 0, can_manage: bool = True) -> dict:
     out = McpServerDetailOut.model_validate(server).model_dump()
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
     out["tool_count"] = tool_count
+    out["scope"] = "org" if server.org_id else "personal"
+    out["can_manage"] = can_manage
     return out
+
+
+async def _managed_server(server_id: str, user: User, db: AsyncSession) -> McpServer:
+    """An MCP server the person may change: their personal one, or the
+    organization's as its owner or an admin — not whoever added it."""
+    server = await _get_owned_server(server_id, user, db)
+    if not await org_scope.can_manage(db, user.id, server):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ORG_ADMIN_REQUIRED",
+            "message": "Only the organization's owner or an admin can change its MCP servers"})
+    return server
 
 
 async def _decrypt_auth_headers(server: McpServer) -> dict[str, str]:
@@ -120,7 +134,9 @@ async def list_mcp_servers(
     result = await db.execute(query)
     rows = result.all()
 
-    data = [_server_out(row[0], row[1]) for row in rows]
+    manages_org = bool(org_data) and org_data[0].role in org_scope.MANAGERS
+    data = [_server_out(row[0], row[1], manages_org if row[0].org_id else row[0].user_id == current_user.id)
+            for row in rows]
     return {"status": "success", "data": data}
 
 
@@ -190,6 +206,11 @@ async def create_mcp_server(
                 detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
             )
         _, org = org_data
+        # The organization's servers are its owner's and admins' to add (core/org_scope).
+        if not await org_scope.can_share_with_org(db, current_user.id, org.id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED",
+                "message": "Only the organization's owner or an admin can add its MCP servers"})
         org_id = org.id
 
     # Encrypt auth secrets
@@ -237,7 +258,7 @@ async def get_mcp_server(
     tools_list = tools_result.scalars().all()
     tools = [McpServerToolOut.model_validate(t).model_dump() for t in tools_list]
 
-    out = _server_detail_out(server, len(tools_list))
+    out = _server_detail_out(server, len(tools_list), await org_scope.can_manage(db, current_user.id, server))
     out["tools"] = tools
     return {"status": "success", "data": out}
 
@@ -251,13 +272,7 @@ async def update_mcp_server(
 ) -> dict:
     await check_rate_limit(f"rl:mcp_update:{current_user.id}", limit=20, window_seconds=60)
 
-    server = await _get_owned_server(server_id, current_user, db)
-
-    if server.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "NOT_OWNER", "message": "Only the server creator can update this server"},
-        )
+    server = await _managed_server(server_id, current_user, db)
 
     updates = body.model_dump(exclude_unset=True)
 
@@ -328,13 +343,7 @@ async def delete_mcp_server(
 ) -> None:
     await check_rate_limit(f"rl:mcp_delete:{current_user.id}", limit=5, window_seconds=60)
 
-    server = await _get_owned_server(server_id, current_user, db)
-
-    if server.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "NOT_OWNER", "message": "Only the server creator can delete this server"},
-        )
+    server = await _managed_server(server_id, current_user, db)
 
     server.is_active = False
     await db.commit()
@@ -348,7 +357,7 @@ async def discover_tools(
 ) -> dict:
     await check_rate_limit(f"rl:mcp_discover:{current_user.id}", limit=5, window_seconds=60)
 
-    server = await _get_owned_server(server_id, current_user, db)
+    server = await _managed_server(server_id, current_user, db)
     auth_headers = await _decrypt_auth_headers(server)
 
     errors: list[str] = []
@@ -463,13 +472,7 @@ async def toggle_mcp_tool(
 ) -> dict:
     await check_rate_limit(f"rl:mcp_toggle_tool:{current_user.id}", limit=30, window_seconds=60)
 
-    server = await _get_owned_server(server_id, current_user, db)
-
-    if server.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "NOT_OWNER", "message": "Only the server creator can modify tools"},
-        )
+    server = await _managed_server(server_id, current_user, db)
 
     result = await db.execute(
         select(McpServerTool).where(

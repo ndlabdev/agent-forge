@@ -132,7 +132,7 @@ async function confirmDelete() {
 
           <template #right>
             <UButton
-              v-if="server"
+              v-if="server?.can_manage"
               icon="i-lucide-trash-2"
               color="error"
               variant="ghost"
@@ -198,14 +198,28 @@ async function confirmDelete() {
           <!-- Configuration tab -->
           <div
             v-show="activeTab === 'configuration'"
-            class="max-w-2xl"
+            class="max-w-2xl space-y-4"
           >
-            <McpServerForm
-              :initial="server"
-              :loading="updateServer.isPending.value"
-              is-edit
-              @submit="onUpdate"
+            <UAlert
+              v-if="!server.can_manage"
+              icon="i-lucide-lock"
+              color="neutral"
+              variant="subtle"
+              title="View only"
+              description="This is the organization's MCP server: its agents use it, and only its owner or an admin can change it."
+              data-testid="mcp-view-only"
             />
+            <fieldset
+              :disabled="!server.can_manage"
+              class="contents"
+            >
+              <McpServerForm
+                :initial="server"
+                :loading="updateServer.isPending.value"
+                is-edit
+                @submit="onUpdate"
+              />
+            </fieldset>
           </div>
 
           <!-- Tools tab -->
@@ -213,13 +227,18 @@ async function confirmDelete() {
             v-show="activeTab === 'tools'"
             class="max-w-2xl"
           >
-            <McpServerToolsTab
-              :tools="tools"
-              :server-id="server.id"
-              :last-error="server.last_error"
-              :discover-loading="discoverTools.isPending.value"
-              @discover="onDiscover"
-            />
+            <fieldset
+              :disabled="!server.can_manage"
+              class="contents"
+            >
+              <McpServerToolsTab
+                :tools="tools"
+                :server-id="server.id"
+                :last-error="server.last_error"
+                :discover-loading="discoverTools.isPending.value"
+                @discover="onDiscover"
+              />
+            </fieldset>
           </div>
 
           <!-- Test tab -->

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useSecretsQuery, useCreateSecretMutation, useUpdateSecretMutation, useToggleSecretMutation, useDeleteSecretMutation } from '~/queries/useSecrets'
+import { useSecretsQuery, useCreateSecretMutation, useUpdateSecretMutation, useToggleSecretMutation, useDeleteSecretMutation, useMakeSecretPersonalMutation } from '~/queries/useSecrets'
+import type { Secret } from '~/types/secret'
 import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
@@ -11,8 +12,29 @@ const createMutation = useCreateSecretMutation()
 const updateMutation = useUpdateSecretMutation()
 const toggleMutation = useToggleSecretMutation()
 const deleteMutation = useDeleteSecretMutation()
+const makePersonalMutation = useMakeSecretPersonalMutation()
+const { org, isManager } = useOrgRole()
 
 const secrets = computed(() => data.value?.data ?? [])
+// Yours (your agents use them) and the organization's (only its agents do).
+const personalSecrets = computed(() => secrets.value.filter(s => s.scope !== 'org'))
+const orgSecrets = computed(() => secrets.value.filter(s => s.scope === 'org'))
+const secretGroups = computed(() => [
+  {
+    key: 'personal',
+    title: 'Your secrets',
+    items: personalSecrets.value,
+    help: 'Your agents use these. Nobody else sees them.'
+  },
+  {
+    key: 'org',
+    title: `${org.value?.name ?? 'Organization'}'s secrets`,
+    items: orgSecrets.value,
+    help: isManager.value
+      ? 'Only the organization\'s agents use these. You manage them as its owner or an admin; members see only their names.'
+      : 'Only the organization\'s agents use these. Its owner and admins manage them; you see only their names.'
+  }
+].filter(group => group.items.length))
 const activeCount = computed(() => secrets.value.filter(s => s.is_active).length)
 
 const showAddForm = ref(false)
@@ -43,10 +65,19 @@ function closeEdit() {
   showEdit.value = false
 }
 
-async function handleAdd(name: string, value: string, description: string, sites: string[]) {
+async function handleAdd(name: string, value: string, description: string, sites: string[], shareWithOrg: boolean) {
   try {
-    await createMutation.mutateAsync({ name, value, description: description || undefined, browser_domains: sites.length ? sites : undefined })
-    toast.add({ title: 'Secret created', description: `"${name}" has been securely stored.`, color: 'success' })
+    await createMutation.mutateAsync({
+      name, value, description: description || undefined, browser_domains: sites.length ? sites : undefined,
+      share_with_org: shareWithOrg || undefined
+    })
+    toast.add({
+      title: 'Secret created',
+      description: shareWithOrg && org.value
+        ? `"${name}" is ${org.value.name}'s — its agents can use it.`
+        : `"${name}" is yours — your agents can use it.`,
+      color: 'success'
+    })
     showAddForm.value = false
   } catch (err: unknown) {
     toast.add({ title: 'Failed to create secret', description: getErrorMessage(err, 'Could not save secret.'), color: 'error' })
@@ -68,6 +99,19 @@ async function handleEdit(value: string, description: string, sites: string[]) {
     closeEdit()
   } catch (err: unknown) {
     toast.add({ title: 'Failed to update secret', description: getErrorMessage(err, 'Could not update secret.'), color: 'error' })
+  }
+}
+
+async function handleMakePersonal(secret: Secret) {
+  try {
+    await makePersonalMutation.mutateAsync(secret.id)
+    toast.add({
+      title: `"${secret.name}" is yours again`,
+      description: 'Your agents use it; the organization\'s agents no longer do.',
+      color: 'success'
+    })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not move it', description: getErrorMessage(err), color: 'error' })
   }
 }
 
@@ -208,32 +252,41 @@ const securityFeatures = [
           <SecretAddForm
             v-if="showAddForm"
             :loading="createMutation.isPending.value"
+            :share-with="isManager ? org?.name : null"
             @save="handleAdd"
             @cancel="showAddForm = false"
           />
 
-          <!-- Secrets List -->
-          <div v-if="secrets.length">
-            <div class="flex items-center gap-2 px-1 mb-3">
+          <!-- Secrets: yours, then the organization's -->
+          <div
+            v-for="group in secretGroups"
+            :key="group.key"
+            :data-testid="`secrets-${group.key}`"
+          >
+            <div class="flex items-center gap-2 px-1">
               <h2 class="text-sm font-semibold">
-                Your Secrets
+                {{ group.title }}
               </h2>
               <UBadge
                 color="neutral"
                 variant="subtle"
                 size="xs"
               >
-                {{ secrets.length }}
+                {{ group.items.length }}
               </UBadge>
             </div>
+            <p class="text-xs text-muted px-1 mt-0.5 mb-3">
+              {{ group.help }}
+            </p>
             <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
               <SecretCard
-                v-for="secret in secrets"
+                v-for="secret in group.items"
                 :key="secret.id"
                 :secret="secret"
                 @edit="openEdit(secret)"
                 @toggle="openConfirm('toggle', secret)"
                 @delete="openConfirm('delete', secret)"
+                @make-personal="handleMakePersonal(secret)"
               />
             </div>
           </div>

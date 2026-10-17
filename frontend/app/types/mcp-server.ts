@@ -13,6 +13,10 @@ export interface McpServerOut {
   tool_count: number
   created_at: string
   updated_at: string
+  /** 'personal': your agents use it · 'org': only the organization's agents use it. */
+  scope: 'personal' | 'org'
+  /** You may change it: yours, or the organization's as its owner or an admin. */
+  can_manage: boolean
 }
 
 export interface McpServerDetailOut extends McpServerOut {

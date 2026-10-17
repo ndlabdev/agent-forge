@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import type { CustomToolOut, InputParameter, CustomToolCreate, CustomToolUpdate } from '~/types/custom-tool'
 import { customToolSchema, type CustomToolForm } from '~/validations/custom-tool'
-import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   initial?: Partial<CustomToolOut>
@@ -13,8 +12,8 @@ const emit = defineEmits<{
   submit: [data: CustomToolCreate | CustomToolUpdate]
 }>()
 
-const { data: userData } = useUserQuery()
-const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
+// Only the organization's owner and admins give it tools (backend core/org_scope).
+const { org, isManager } = useOrgRole()
 
 const httpMethods = [
   { label: 'GET', value: 'GET' },
@@ -554,14 +553,16 @@ const referencedSecrets = computed(() => {
 
     <!-- Org tool toggle -->
     <UFormField
-      v-if="isInOrg && !isEdit"
-      label="Organization Tool"
+      v-if="isManager && !isEdit"
+      label="Who uses it"
       name="org_tool"
-      description="Organization tools can be used by all team members"
+      :description="form.org_tool
+        ? `${org?.name}'s agents use it — not your personal ones. Its owner and admins manage it.`
+        : 'Your agents use it. Nobody else sees it.'"
     >
       <div class="flex items-center gap-3">
         <USwitch v-model="form.org_tool" />
-        <span class="text-sm">{{ form.org_tool ? 'Organization' : 'Personal' }}</span>
+        <span class="text-sm">{{ form.org_tool ? org?.name : 'Yours' }}</span>
       </div>
     </UFormField>
 
@@ -585,6 +586,7 @@ const referencedSecrets = computed(() => {
     <CustomToolSecretPicker
       :open="showSecretPicker"
       :target-field="secretTargetField"
+      :scope="(initial?.org_id || form.org_tool) ? 'org' : 'personal'"
       @close="showSecretPicker = false"
       @select="insertSecret"
     />

@@ -510,9 +510,12 @@ class AgentEngine:
         if tool_allowlist is not None:
             # A website visitor's run (core/widgets.py): only the tools allowed it.
             tool_names = [t for t in tool_names if t in tool_allowlist]
-        tools = await get_tools_async(tool_names, user_id=run.user_id)
+        # What the run may use is its agent's (core/org_scope): an organization's
+        # agent its organization's resources, a personal agent its owner's.
+        from app.core.org_scope import Scope
+        tools = await get_tools_async(tool_names, Scope.of_run(run.user_id, agent.org_id))
         for t in tools:
-            t.set_run_context(run.id, run.user_id)
+            t.set_run_context(run.id, run.user_id, agent.org_id)
         snapshot_tool_names = [t.name for t in tools]
 
         # Agent-to-agent collaboration: inject the (hidden) delegation tool only
@@ -556,7 +559,7 @@ class AgentEngine:
         if delegate_info is not None:
             from app.tools.delegate import DelegateToAgentTool
             delegate = DelegateToAgentTool()
-            delegate.set_run_context(run.id, run.user_id)
+            delegate.set_run_context(run.id, run.user_id, agent.org_id)
             delegate.set_delegation_context(
                 caller_run_id=run.id,
                 root_run_id=run.root_run_id,  # NULL when this run is the tree root
@@ -608,7 +611,7 @@ class AgentEngine:
                 if tool_cls.name in existing_names:
                     continue
                 kb_tool = tool_cls()
-                kb_tool.set_run_context(run.id, run.user_id)
+                kb_tool.set_run_context(run.id, run.user_id, agent.org_id)
                 kb_tool.set_knowledge_context(kb_ids, registry)
                 tools.append(kb_tool)
         # deep_research runs a child research run and hands its sources to

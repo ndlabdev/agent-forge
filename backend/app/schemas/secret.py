@@ -34,6 +34,9 @@ class SecretCreate(BaseModel):
     value: str = Field(..., min_length=1, max_length=5000)
     description: str | None = Field(None, max_length=500)
     browser_domains: list[str] | None = Field(None, description="Sites where the Browser Agent may type it")
+    # The active organization's (its owner or an admin only), for its agents.
+    # Otherwise yours, for your agents.
+    share_with_org: bool = False
 
     @field_validator("browser_domains")
     @classmethod
@@ -67,5 +70,10 @@ class SecretOut(BaseModel):
     last_used_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # "personal" (yours, used by your agents) or "org" (the organization's,
+    # used by its agents). can_manage: you may change or delete it. Set by the API.
+    scope: str = "personal"
+    can_manage: bool = True
+    added_by_you: bool = True
 
     model_config = {"from_attributes": True}

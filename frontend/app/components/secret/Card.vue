@@ -2,7 +2,7 @@
 import type { Secret } from '~/types/secret'
 import { formatShortDate } from '~/utils/formatters'
 
-defineProps<{
+const props = defineProps<{
   secret: Secret
 }>()
 
@@ -10,7 +10,13 @@ defineEmits<{
   toggle: []
   delete: []
   edit: []
+  makePersonal: []
 }>()
+
+// Why the buttons are off, when they are: the organization's secrets are its
+// owner's and admins' to change (the server says can_manage).
+const lockedReason = 'Only the organization\'s owner or an admin can change its secrets'
+const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.can_manage && props.secret.added_by_you)
 </script>
 
 <template>
@@ -87,34 +93,64 @@ defineEmits<{
     </div>
 
     <div class="flex items-center gap-1 shrink-0">
-      <UTooltip text="Update value">
-        <UButton
-          icon="i-lucide-pencil"
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          @click="$emit('edit')"
-        />
-      </UTooltip>
+      <template v-if="secret.can_manage">
+        <UTooltip
+          v-if="canTakeBack"
+          text="Make it yours again: only your agents will use it, not the organization's"
+        >
+          <UButton
+            icon="i-lucide-user-round"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            data-testid="secret-make-personal"
+            @click="$emit('makePersonal')"
+          />
+        </UTooltip>
+        <UTooltip text="Update value">
+          <UButton
+            icon="i-lucide-pencil"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            @click="$emit('edit')"
+          />
+        </UTooltip>
 
-      <UTooltip :text="secret.is_active ? 'Disable' : 'Enable'">
-        <UButton
-          :icon="secret.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          @click="$emit('toggle')"
-        />
-      </UTooltip>
+        <UTooltip :text="secret.is_active ? 'Disable' : 'Enable'">
+          <UButton
+            :icon="secret.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            @click="$emit('toggle')"
+          />
+        </UTooltip>
 
-      <UTooltip text="Delete">
-        <UButton
-          icon="i-lucide-trash-2"
-          size="sm"
-          variant="ghost"
-          color="error"
-          @click="$emit('delete')"
-        />
+        <UTooltip text="Delete">
+          <UButton
+            icon="i-lucide-trash-2"
+            size="sm"
+            variant="ghost"
+            color="error"
+            @click="$emit('delete')"
+          />
+        </UTooltip>
+      </template>
+      <UTooltip
+        v-else
+        :text="lockedReason"
+      >
+        <span
+          class="inline-flex items-center gap-1 text-xs text-muted px-2"
+          data-testid="secret-locked"
+        >
+          <UIcon
+            name="i-lucide-lock"
+            class="size-3.5"
+          />
+          View only
+        </span>
       </UTooltip>
     </div>
   </div>

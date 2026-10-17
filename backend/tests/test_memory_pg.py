@@ -379,7 +379,10 @@ async def test_only_run_creation_names_who_a_run_talks_to():
     assert setters == ["api/v1/runs.py"], setters
 
 
-async def test_people_api_the_creator_sees_everyone_others_only_themselves(api):
+async def test_people_api_everyone_sees_only_themselves_the_creator_too(api):
+    """What the agent learnt about someone is theirs alone — the agent's creator
+    doesn't read it either (an organization's agent talks to many colleagues:
+    docs/ORG_PLAN.md F16)."""
     from app.core import memory
     agent = await api.agent("Helper")
     a, b = api.users[0].id, api.users[1].id
@@ -387,31 +390,33 @@ async def test_people_api_the_creator_sees_everyone_others_only_themselves(api):
     await _person(api, agent["id"], b).remember("Prefers phone")
     base = f"/api/v1/agents/{agent['id']}/memories"
     people = (await api.client.get(f"{base}/people")).json()["data"]
-    assert sorted(p["facts"] for p in people) == [1, 1] and sum(p["is_you"] for p in people) == 1
+    assert [(p["facts"], p["is_you"]) for p in people] == [(1, True)]
+    key_a = memory.subject_of_signed_in(agent["id"], a)
     key_b = memory.subject_of_signed_in(agent["id"], b)
-    facts = (await api.client.get(f"{base}?kind=person&subject={key_b}")).json()["data"]
-    assert [f["content"] for f in facts] == ["Prefers phone"]
+    assert [f["content"] for f in (await api.client.get(f"{base}?kind=person&subject={key_a}")).json()["data"]] == [
+        "Prefers email"]
+    assert (await api.client.get(f"{base}?kind=person&subject={key_b}")).status_code == 404  # someone else's
     assert (await api.client.get(f"{base}?kind=person")).status_code == 404  # whose?
-    assert (await api.client.get(base)).json()["meta"]["counts"]["person"] == 2
+    assert (await api.client.get(base)).json()["meta"]["counts"]["person"] == 1
 
-    # Someone who isn't the creator: only what is remembered about them (here: no access at all).
+    # Someone who may not open the agent: nothing at all.
     api.as_user(1)
     try:
         assert (await api.client.get(f"{base}/people")).status_code == 404
     finally:
         api.as_user(0)
 
-    assert (await api.client.delete(f"{base}/people/{key_b}")).status_code == 204
-    assert (await api.client.delete(f"{base}/people/{key_b}")).status_code == 404
-    assert len((await api.client.get(f"{base}/people")).json()["data"]) == 1
+    assert (await api.client.delete(f"{base}/people/{key_b}")).status_code == 404  # not theirs to delete
+    assert (await api.client.delete(f"{base}/people/{key_a}")).status_code == 204
+    assert (await api.client.get(f"{base}/people")).json()["data"] == []
 
 
-async def test_a_member_who_is_not_the_creator_sees_only_themselves():
+async def test_everyone_sees_only_themselves_whoever_made_the_agent():
     from types import SimpleNamespace
     from app.api.v1.memories import _people_seen
     from app.core import memory
     agent = SimpleNamespace(id="agent-1", user_id="creator")
-    assert _people_seen(agent, SimpleNamespace(id="creator")) is None
+    assert _people_seen(agent, SimpleNamespace(id="creator")) == memory.subject_of_signed_in("agent-1", "creator")
     assert _people_seen(agent, SimpleNamespace(id="member")) == memory.subject_of_signed_in("agent-1", "member")
 
 

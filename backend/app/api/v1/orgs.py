@@ -192,8 +192,10 @@ async def get_current_org(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
         )
-    _, org = org_data
-    return {"status": "success", "data": OrgOut.model_validate(org).model_dump()}
+    member, org = org_data
+    data = OrgOut.model_validate(org).model_dump()
+    data["role"] = member.role
+    return {"status": "success", "data": data}
 
 
 # ── Invitations ──────────────────────────────────────────────

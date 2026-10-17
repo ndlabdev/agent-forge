@@ -15,5 +15,8 @@ class ToolOut(BaseModel):
     is_custom: bool = False
     is_mcp: bool = False
     mcp_server_name: str | None = None
+    # A custom / MCP tool: "personal" (your agents can use it) or "org" (the
+    # organization's agents can). None for a built-in tool: any agent.
+    scope: str | None = None
 
     model_config = {"from_attributes": True}

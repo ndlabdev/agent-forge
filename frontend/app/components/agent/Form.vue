@@ -30,6 +30,7 @@ function onTest() {
 
 const { data: userData } = useUserQuery()
 const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
+const { org } = useOrgRole()
 
 const form = reactive<AgentForm>({
   name: props.initial?.name ?? '',
@@ -41,6 +42,26 @@ const form = reactive<AgentForm>({
   max_budget: props.initial?.max_budget ?? 0.50,
   is_public: props.initial?.is_public ?? false,
   org_agent: false
+})
+
+// Whose tools it may use: the organization's for its agent, else yours (backend core/org_scope).
+// (An existing agent: whose it is. A new one: what you chose.)
+const toolScope = computed<'personal' | 'org'>(() => (props.initial?.org_id || form.org_agent) ? 'org' : 'personal')
+const { tools: catalogue } = useToolMaps()
+const toast = useToast()
+// Switching whose agent it is (when making one) drops the custom / MCP tools it can no longer use.
+watch(toolScope, (scope) => {
+  const scopeOf = new Map(catalogue.value.map(t => [t.name, t.scope]))
+  const kept = form.tools.filter(name => !scopeOf.get(name) || scopeOf.get(name) === scope)
+  if (kept.length !== form.tools.length) {
+    const dropped = form.tools.filter(name => !kept.includes(name))
+    form.tools = kept
+    toast.add({
+      title: 'Some tools were taken off',
+      description: `${dropped.join(', ')} ${dropped.length > 1 ? 'are' : 'is'} not available to ${scope === 'org' ? 'the organization\'s' : 'your'} agents.`,
+      color: 'warning'
+    })
+  }
 })
 
 // Load AI models from API
@@ -103,7 +124,11 @@ const { modelOptions } = useAIModelMaps()
       label="Tools"
       name="tools"
     >
-      <AgentToolPicker v-model="form.tools" />
+      <AgentToolPicker
+        v-model="form.tools"
+        :scope="toolScope"
+        :org-name="org?.name"
+      />
     </UFormField>
 
     <div class="grid grid-cols-2 gap-4">
@@ -136,13 +161,15 @@ const { modelOptions } = useAIModelMaps()
 
     <UFormField
       v-if="isInOrg && !isEdit"
-      label="Organization Agent"
+      label="Whose agent"
       name="org_agent"
-      description="Organization agents can be shared with team members"
+      :description="form.org_agent
+        ? `${org?.name}'s: it runs on the organization's credits and uses its tools and secrets; it can be shared with members.`
+        : 'Yours: it runs on your credits and uses your tools and secrets.'"
     >
       <div class="flex items-center gap-3">
         <USwitch v-model="form.org_agent" />
-        <span class="text-sm">{{ form.org_agent ? 'Organization' : 'Personal' }}</span>
+        <span class="text-sm">{{ form.org_agent ? org?.name : 'Yours' }}</span>
       </div>
     </UFormField>
 

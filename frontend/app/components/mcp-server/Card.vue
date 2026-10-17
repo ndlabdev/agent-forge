@@ -68,18 +68,19 @@ const statusConfig = computed(() => {
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
         <UTooltip
           arrow
-          text="Edit"
+          :text="server.can_manage ? 'Edit' : 'View — only the organization\'s owner or an admin can change it'"
         >
           <UButton
             :to="`/mcp-servers/${server.id}`"
-            icon="i-lucide-pencil"
+            :icon="server.can_manage ? 'i-lucide-pencil' : 'i-lucide-eye'"
             size="xs"
             color="neutral"
             variant="ghost"
-            aria-label="Edit server"
+            :aria-label="server.can_manage ? 'Edit server' : 'View server'"
           />
         </UTooltip>
         <UTooltip
+          v-if="server.can_manage"
           arrow
           text="Delete"
         >

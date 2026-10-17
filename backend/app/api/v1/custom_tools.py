@@ -25,13 +25,17 @@ from app.schemas.custom_tool import (
 )
 from app.tools.registry import ALL_TOOL_NAMES
 from app.utils.crypto import decrypt_api_key, encrypt_api_key
-from app.utils.query_helpers import custom_tool_visibility_filter, escape_like
+from app.core import org_scope
+from app.utils.query_helpers import escape_like
 
 router = APIRouter()
 
 
-def _tool_response(tool: CustomTool) -> dict:
+def _tool_response(tool: CustomTool, can_manage: bool = True) -> dict:
     out = CustomToolOut.model_validate(tool).model_dump()
+    # Whose it is, and whether you may change it (core/org_scope).
+    out["scope"] = "org" if tool.org_id else "personal"
+    out["can_manage"] = can_manage
     out["has_auth"] = tool.auth_type is not None and tool.auth_type != "none"
     # Never expose auth secrets (belt-and-suspenders: schema already excludes these)
     out.pop("auth_config", None)
@@ -40,9 +44,10 @@ def _tool_response(tool: CustomTool) -> dict:
 
 
 def _visibility_filter(user: User, org_data: tuple | None):
-    """Build SQLAlchemy filter for custom tools the user can see."""
+    """Custom tools the person sees: their personal ones, and those of the
+    organization they are in and have selected (core/org_scope)."""
     org_id = org_data[1].id if org_data else None
-    return custom_tool_visibility_filter(CustomTool, user_id=user.id, org_id=org_id)
+    return and_(CustomTool.is_active.is_(True), org_scope.visible(CustomTool, user.id, org_id))
 
 
 @router.get("", summary="List custom tools")
@@ -75,7 +80,10 @@ async def list_custom_tools(
     result = await db.execute(query)
     tools = result.scalars().all()
 
-    data = [_tool_response(t)["data"] for t in tools]
+    # The organization's tools are its owner's and admins' to change: one role lookup.
+    manages_org = bool(org_data) and org_data[0].role in org_scope.MANAGERS
+    data = [_tool_response(t, can_manage=(manages_org if t.org_id else t.user_id == current_user.id))["data"]
+            for t in tools]
 
     return {"status": "success", "data": data}
 
@@ -149,6 +157,11 @@ async def create_custom_tool(
                 detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
             )
         _, org = org_data
+        # The organization's tools are its owner's and admins' to add (core/org_scope).
+        if not await org_scope.can_share_with_org(db, current_user.id, org.id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED",
+                "message": "Only the organization's owner or an admin can add its tools"})
         org_id = org.id
 
     # Encrypt auth secrets before storage
@@ -186,7 +199,7 @@ async def get_custom_tool(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
-    return _tool_response(tool)
+    return _tool_response(tool, can_manage=await org_scope.can_manage(db, current_user.id, tool))
 
 
 @router.put("/{tool_id}", summary="Update a custom tool")
@@ -198,11 +211,12 @@ async def update_custom_tool(
 ) -> dict:
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
 
-    # Only the tool owner can update (org members get read-only access)
-    if tool.user_id != current_user.id:
+    # Your personal tool, or the organization's as its owner or an admin — not
+    # whoever made it (someone who has left can't repoint it: docs/ORG_PLAN.md F12).
+    if not await org_scope.can_manage(db, current_user.id, tool):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "NOT_OWNER", "message": "Only the tool creator can update this tool"},
+            detail={"code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can change its tools"},
         )
 
     updates = body.model_dump(exclude_unset=True)
@@ -233,11 +247,10 @@ async def delete_custom_tool(
 ) -> None:
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
 
-    # Only the tool owner can delete
-    if tool.user_id != current_user.id:
+    if not await org_scope.can_manage(db, current_user.id, tool):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "NOT_OWNER", "message": "Only the tool creator can delete this tool"},
+            detail={"code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can delete its tools"},
         )
 
     tool.is_active = False

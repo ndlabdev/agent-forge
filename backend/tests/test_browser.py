@@ -188,7 +188,7 @@ class _LiveTool(B.Tool):
 
 def _browser_agent():
     from types import SimpleNamespace
-    return SimpleNamespace(id="agent-1", name="Agent", tools=["browser"], model_preference="auto",
+    return SimpleNamespace(org_id=None, id="agent-1", name="Agent", tools=["browser"], model_preference="auto",
                            system_prompt="s", prompt_template_id=None, collaboration_config=None,
                            max_steps=10, max_budget=10.0, approval_config=None)
 

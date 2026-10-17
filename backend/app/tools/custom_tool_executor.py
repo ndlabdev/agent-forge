@@ -119,10 +119,10 @@ class CustomToolExecutor(Tool):
         (is_active=False) — the caller fails closed on those instead of silently
         substituting an empty string (which would send a blank credential).
 
-        Scope: the executing user's own secrets, plus any secrets belonging to
-        that user's active organization. Previously this filter included
-        ``Secret.org_id IS NOT NULL`` which allowed any user to read EVERY
-        org's secrets — a cross-tenant leak. See PRODUCTION_AUDIT CRIT-SEC-1.
+        Scope: the run's (core/org_scope) — an organization's agent uses its
+        organization's secrets, a personal agent its owner's personal ones.
+        Never the organization the person has selected in the app: that let a
+        personal tool read an organization's secrets (docs/ORG_PLAN.md F10).
         """
         if not self._user_id:
             return {}, set()
@@ -142,28 +142,19 @@ class CustomToolExecutor(Tool):
             return {}, set()
 
         from app.core.database import AsyncSessionFactory
+        from app.core.org_scope import Scope, usable
         from app.models.secret import Secret
-        from app.models.user import User
         from app.utils.crypto import decrypt_api_key_async
-        from sqlalchemy import select, or_
+        from sqlalchemy import select
 
         secrets: dict[str, str] = {}
+        scope = Scope(self._user_id, self._org_id)
         async with AsyncSessionFactory() as db:
-            # Resolve user's active org so we constrain to "self OR own org"
-            org_result = await db.execute(
-                select(User.active_org_id).where(User.id == self._user_id)
-            )
-            active_org_id = org_result.scalar_one_or_none()
-
-            scope_conditions = [Secret.user_id == self._user_id]
-            if active_org_id:
-                scope_conditions.append(Secret.org_id == active_org_id)
-
             result = await db.execute(
                 select(Secret).where(
                     Secret.name.in_(names),
                     Secret.is_active.is_(True),
-                    or_(*scope_conditions),
+                    usable(Secret, scope),
                 )
             )
             for secret in result.scalars():
@@ -178,7 +169,7 @@ class CustomToolExecutor(Tool):
                 select(Secret.name).where(
                     Secret.name.in_(names),
                     Secret.is_active.is_(False),
-                    or_(*scope_conditions),
+                    usable(Secret, scope),
                 )
             )
             revoked = {n for (n,) in inactive.all()} - set(secrets.keys())

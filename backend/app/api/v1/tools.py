@@ -1,7 +1,7 @@
 """Public tool listing endpoint for agent creation UI."""
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
@@ -11,7 +11,7 @@ from app.models.mcp_server import McpServer, McpServerTool
 from app.models.tool import Tool
 from app.models.user import User
 from app.schemas.tool import ToolOut
-from app.utils.query_helpers import custom_tool_visibility_filter
+from app.core import org_scope
 
 router = APIRouter()
 
@@ -41,7 +41,7 @@ async def list_active_tools(
     # Custom tools (personal + org) — select only needed columns
     org_data = await get_active_org(current_user, db)
     org_id = org_data[1].id if org_data else None
-    ct_filter = custom_tool_visibility_filter(CustomTool, user_id=current_user.id, org_id=org_id)
+    ct_filter = and_(CustomTool.is_active.is_(True), org_scope.visible(CustomTool, current_user.id, org_id))
 
     custom_result = await db.execute(
         select(
@@ -49,6 +49,7 @@ async def list_active_tools(
             CustomTool.display_name,
             CustomTool.description,
             CustomTool.input_schema,
+            CustomTool.org_id,
         )
         .where(ct_filter)
         .order_by(CustomTool.name)
@@ -63,23 +64,22 @@ async def list_active_tools(
             input_schema=row.input_schema,
             category="custom",
             is_custom=True,
+            scope="org" if row.org_id else "personal",
         ))
 
     # MCP tools (from user's active MCP servers)
-    mcp_conditions = [and_(McpServer.user_id == current_user.id, McpServer.is_active.is_(True))]
-    if org_id:
-        mcp_conditions.append(and_(McpServer.org_id == org_id, McpServer.is_active.is_(True)))
-
     mcp_result = await db.execute(
-        select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema)
+        select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema,
+               McpServer.org_id)
         .join(McpServerTool, McpServerTool.server_id == McpServer.id)
-        .where(or_(*mcp_conditions), McpServerTool.is_enabled.is_(True))
+        .where(McpServer.is_active.is_(True), org_scope.visible(McpServer, current_user.id, org_id),
+               McpServerTool.is_enabled.is_(True))
         .order_by(McpServer.name, McpServerTool.name)
         .limit(200)
     )
 
     for row in mcp_result.all():
-        server_name, tool_name, tool_desc, tool_schema = row
+        server_name, tool_name, tool_desc, tool_schema, server_org = row
         data.append(ToolOut(
             name=f"mcp_{server_name}_{tool_name}",
             display_name=f"{tool_name} ({server_name})",
@@ -89,6 +89,7 @@ async def list_active_tools(
             is_custom=False,
             is_mcp=True,
             mcp_server_name=server_name,
+            scope="org" if server_org else "personal",
         ))
 
     return {

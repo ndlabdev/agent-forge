@@ -5,9 +5,9 @@ before 2026-10-13 (``legacy``) can be read, deleted, or kept as a note — they
 are never used as they are.
 
 Facts about people are written by the agent itself (its ``remember`` tool).
-The agent's creator sees and deletes all of them; anyone else who may open
-the agent (an organization member it is assigned to) sees and deletes only
-what the agent remembers about *them*.
+Everyone sees and deletes only what the agent remembers about *them* — the
+agent's creator included: an organization's agent talks to many colleagues,
+and none of them reads what it learnt about another (docs/ORG_PLAN.md F16).
 """
 
 import logging
@@ -43,10 +43,12 @@ async def _writing(user: User) -> None:
     await check_rate_limit(f"rl:memory_write:{user.id}", limit=60, window_seconds=60)
 
 
-def _people_seen(agent: Agent, user: User) -> str | None:
-    """None: the agent's creator, who sees everyone. Otherwise the one person
-    this user may see — themselves."""
-    return None if agent.user_id == user.id else memory.subject_of_signed_in(agent.id, user.id)
+def _people_seen(agent: Agent, user: User) -> str:
+    """The one person whose facts this user may see: themselves. Nobody reads
+    what the agent learnt about someone else — not whoever made the agent
+    (an organization's agent talks to many colleagues: docs/ORG_PLAN.md F16).
+    A personal agent only ever talks to its owner, so nothing changes there."""
+    return memory.subject_of_signed_in(agent.id, user.id)
 
 
 def _not_found() -> HTTPException:
@@ -61,9 +63,7 @@ async def _counts(db: AsyncSession, agent_id: str, agent: Agent, user: User) -> 
     )).all()
     people = select(func.count(func.distinct(AgentMemory.subject_key))).where(
         AgentMemory.agent_id == agent_id, AgentMemory.kind == "person")
-    only = _people_seen(agent, user)
-    if only is not None:
-        people = people.where(AgentMemory.subject_key == only)
+    people = people.where(AgentMemory.subject_key == _people_seen(agent, user))
     rows = [*rows, ("person", (await db.execute(people)).scalar() or 0)]
     counts = {"note": 0, "legacy": 0, "person": 0}
     counts.update({kind: n for kind, n in rows if kind in counts})
@@ -114,8 +114,7 @@ async def list_memories(
 
     where = [AgentMemory.agent_id == agent_id, AgentMemory.kind == kind]
     if kind == "person":
-        only = _people_seen(agent, current_user)
-        if not subject or (only is not None and subject != only):
+        if not subject or subject != _people_seen(agent, current_user):
             raise _not_found()
         where.append(AgentMemory.subject_key == subject)
     if q and q.strip():
@@ -247,12 +246,10 @@ async def delete_memory(
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db)
     which = [AgentMemory.id == memory_id, AgentMemory.agent_id == agent.id]
+    # Notes and saved runs as before; facts only about themselves.
     only = _people_seen(agent, current_user)
-    if only is None:
-        which.append(AgentMemory.kind.in_(("note", "legacy", "person")))
-    else:  # notes and saved runs as before; facts only about themselves
-        which.append(or_(AgentMemory.kind.in_(("note", "legacy")),
-                         and_(AgentMemory.kind == "person", AgentMemory.subject_key == only)))
+    which.append(or_(AgentMemory.kind.in_(("note", "legacy")),
+                     and_(AgentMemory.kind == "person", AgentMemory.subject_key == only)))
     gone = (await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).scalar_one_or_none()
     if not gone:
         raise _not_found()
@@ -269,10 +266,8 @@ async def clear_memories(
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db)
     which = [AgentMemory.agent_id == agent.id, AgentMemory.kind == kind]
-    if kind == "person":
-        only = _people_seen(agent, current_user)
-        if only is not None:
-            which.append(AgentMemory.subject_key == only)
+    if kind == "person":  # only what it knows about you
+        which.append(AgentMemory.subject_key == _people_seen(agent, current_user))
     gone = len((await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).all())
     from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "agent_memory_cleared", details=f"agent={agent.id} kind={kind} rows={gone}")
@@ -298,9 +293,7 @@ async def list_people(
         .group_by(AgentMemory.subject_key)
         .order_by(func.max(AgentMemory.updated_at).desc(), AgentMemory.subject_key)
     )
-    only = _people_seen(agent, current_user)
-    if only is not None:
-        query = query.where(AgentMemory.subject_key == only)
+    query = query.where(AgentMemory.subject_key == _people_seen(agent, current_user))
     try:
         offset = max(0, int(cursor)) if cursor else 0
     except ValueError:
@@ -324,8 +317,7 @@ async def forget_person(
 ) -> None:
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db)
-    only = _people_seen(agent, current_user)
-    if only is not None and subject != only:
+    if subject != _people_seen(agent, current_user):
         raise _not_found()
     gone = (await db.execute(delete(AgentMemory).where(
         AgentMemory.agent_id == agent.id, AgentMemory.kind == "person", AgentMemory.subject_key == subject,

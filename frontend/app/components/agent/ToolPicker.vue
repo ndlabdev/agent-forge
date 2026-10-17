@@ -7,7 +7,16 @@ import { MAX_AGENT_TOOLS, MANY_TOOLS_HINT_FROM, TOOL_CATEGORY_LABELS, TOOLS_ACTI
 // cards pushed the rest of the form off the screen.)
 const selected = defineModel<string[]>({ required: true })
 
-const { tools } = useToolMaps()
+const props = defineProps<{
+  /** Whose agent this is: an organization's agent uses its custom / MCP
+   *  tools, a personal agent yours (backend core/org_scope). */
+  scope: 'personal' | 'org'
+  orgName?: string | null
+}>()
+
+const { tools: allTools } = useToolMaps()
+// Built-in tools: any agent. Custom and MCP tools: only those of the agent's scope.
+const tools = computed(() => allTools.value.filter(tool => !tool.scope || tool.scope === props.scope))
 
 const browsing = ref(false)
 const search = ref('')
@@ -18,7 +27,7 @@ const atLimit = computed(() => selected.value.length >= MAX_AGENT_TOOLS)
 
 function groupOf(tool: ToolOut): string {
   if (tool.is_mcp) return tool.mcp_server_name ? `MCP · ${tool.mcp_server_name}` : 'MCP servers'
-  if (tool.is_custom) return 'Your custom tools'
+  if (tool.is_custom) return props.scope === 'org' ? `${props.orgName ?? 'Organization'}'s custom tools` : 'Your custom tools'
   return TOOL_CATEGORY_LABELS[tool.category] ?? tool.category
 }
 

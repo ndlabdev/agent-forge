@@ -23,13 +23,17 @@ class Tool(ABC):
     # heavier operation (e.g. delegating to a full agent run) overrides this.
     timeout_seconds: int = TOOL_TIMEOUT_SECONDS
 
-    # Run context — set by engine before execution
+    # Run context — set by engine before execution. _org_id: the organization
+    # whose resources (secrets…) the run may use — its agent's, or None for a
+    # personal agent (core/org_scope).
     _run_id: str | None = None
     _user_id: str | None = None
+    _org_id: str | None = None
 
-    def set_run_context(self, run_id: str, user_id: str) -> None:
+    def set_run_context(self, run_id: str, user_id: str, org_id: str | None = None) -> None:
         self._run_id = run_id
         self._user_id = user_id
+        self._org_id = org_id
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         """Run tool with timeout + output size limit. Never raises."""

@@ -356,21 +356,20 @@ class BrowserTool(Tool):
                 "the user for passwords.")
 
     async def _load_secrets(self, names: set[str] | None, *, values: bool) -> dict[str, tuple[str | None, list[str]]]:
-        """{name: (value or None, browser sites)} of the user's active secrets
-        (personal + active organisation) — the same scope custom tools use."""
-        from sqlalchemy import or_, select
+        """{name: (value or None, browser sites)} of the active secrets the run
+        may use — its agent's scope (core/org_scope), the same as custom tools."""
+        from sqlalchemy import select
 
         from app.core.database import AsyncSessionFactory
         from app.models.secret import Secret
-        from app.models.user import User
         from app.utils.crypto import decrypt_api_key_async
 
         if not self._user_id:
             return {}
+        from app.core.org_scope import Scope, usable
+        in_scope = usable(Secret, Scope(self._user_id, self._org_id))
         async with AsyncSessionFactory() as db:
-            org_id = (await db.execute(select(User.active_org_id).where(User.id == self._user_id))).scalar_one_or_none()
-            scope = [Secret.user_id == self._user_id] + ([Secret.org_id == org_id] if org_id else [])
-            q = select(Secret).where(Secret.is_active.is_(True), or_(*scope))
+            q = select(Secret).where(Secret.is_active.is_(True), in_scope)
             if names is not None:
                 q = q.where(Secret.name.in_(names))
             out: dict[str, tuple[str | None, list[str]]] = {}
@@ -385,7 +384,7 @@ class BrowserTool(Tool):
             if values and out:
                 from datetime import datetime, timezone
                 from sqlalchemy import update
-                await db.execute(update(Secret).where(Secret.name.in_(list(out)), or_(*scope))
+                await db.execute(update(Secret).where(Secret.name.in_(list(out)), in_scope)
                                  .values(last_used_at=datetime.now(timezone.utc)))
                 await db.commit()
             return out

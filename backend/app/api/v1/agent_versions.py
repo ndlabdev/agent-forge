@@ -192,7 +192,8 @@ async def _drop_what_is_gone(db: AsyncSession, agent: Agent, restored: dict, use
 
     tools = restored.get("tools") or []
     if tools and not agent_history.same(tools, agent.tools):
-        active = await get_active_tool_names(user_id=agent.user_id)
+        from app.core.org_scope import Scope
+        active = await get_active_tool_names(Scope(agent.user_id, agent.org_id))
         gone = [name for name in tools if name not in active]
         if gone:
             restored["tools"] = [name for name in tools if name in active]

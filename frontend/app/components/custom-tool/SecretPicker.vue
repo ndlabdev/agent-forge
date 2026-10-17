@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { useSecretsQuery } from '~/queries/useSecrets'
 
-defineProps<{
+const props = defineProps<{
   open: boolean
   targetField: string
+  /** Whose tool it is: it runs only in agents of the same scope, so only the
+   *  secrets of that scope can fill it (backend core/org_scope). */
+  scope: 'personal' | 'org'
 }>()
 
 const emit = defineEmits<{
@@ -12,7 +15,7 @@ const emit = defineEmits<{
 }>()
 
 const { data, isLoading } = useSecretsQuery()
-const secrets = computed(() => (data.value?.data ?? []).filter(s => s.is_active))
+const secrets = computed(() => (data.value?.data ?? []).filter(s => s.is_active && s.scope === props.scope))
 
 const search = ref('')
 const filtered = computed(() => {
@@ -40,6 +43,11 @@ const filtered = computed(() => {
             Pick a secret below. A secure placeholder will be inserted into your
             <span class="font-medium text-foreground">{{ targetField.replace('_json', '').replace('_', ' ') }}</span>
             field. The actual value is decrypted only at runtime.
+          </p>
+          <p class="text-xs text-muted mt-1">
+            {{ scope === 'org'
+              ? 'Only the organization\'s secrets are listed: this tool runs only in its agents.'
+              : 'Only your secrets are listed: this tool runs only in your agents.' }}
           </p>
         </div>
 

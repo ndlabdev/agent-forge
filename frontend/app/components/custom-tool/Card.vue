@@ -67,18 +67,19 @@ const methodColor = computed(() => {
       <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
         <UTooltip
           arrow
-          text="Edit"
+          :text="tool.can_manage ? 'Edit' : 'View — only the organization\'s owner or an admin can change it'"
         >
           <UButton
             :to="`/custom-tools/${tool.id}`"
-            icon="i-lucide-pencil"
+            :icon="tool.can_manage ? 'i-lucide-pencil' : 'i-lucide-eye'"
             size="xs"
             color="neutral"
             variant="ghost"
-            aria-label="Edit tool"
+            :aria-label="tool.can_manage ? 'Edit tool' : 'View tool'"
           />
         </UTooltip>
         <UTooltip
+          v-if="tool.can_manage"
           arrow
           text="Delete"
         >
