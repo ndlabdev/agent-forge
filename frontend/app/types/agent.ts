@@ -10,8 +10,14 @@ export interface AgentOut {
   org_id: string | null
   /** The plan its Pro features go by for you (its organization's, else yours); from GET /agents/{id}. */
   plan?: 'free' | 'pro' | 'business' | null
-  /** Your access to it (GET /agents/{id}): use · automate · manage. */
+  /** Your access to it (GET /agents/{id}, the list): use · automate · manage. */
   access?: 'use' | 'automate' | 'manage' | null
+  /** Where it comes from (GET /agents/{id}): 'owner' (yours), 'role' (owner / admin
+   *  of its organization: access_role), 'share' (shared_by whom, shared_at when). */
+  access_via?: 'owner' | 'role' | 'share' | null
+  access_role?: string | null
+  shared_by?: string | null
+  shared_at?: string | null
   /** A multi-step agent: its steps (each agent step with its agent's name). */
   pipeline?: import('~/types/pipeline').PipelineStepDef[] | null
   name: string

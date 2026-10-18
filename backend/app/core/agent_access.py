@@ -78,6 +78,71 @@ async def access_to(db: AsyncSession, user_id: str, agent: Agent) -> Access:
     return cap(role, LEVELS.get(level or "", Access.NONE))
 
 
+async def access_detail(db: AsyncSession, user_id: str, agent: Agent) -> dict:
+    """Your access to *agent* and where it comes from, for the app to say
+    (docs/ORG_PLAN.md §7.5): {access, via, role, shared_by, shared_at}.
+    via: "owner" (your personal agent), "role" (the organization's owner or
+    an admin: *role* says which), "share" (shared with you: by whom, when),
+    or None (no access)."""
+    out: dict = {"access": "none", "via": None, "role": None, "shared_by": None, "shared_at": None}
+    if not agent.is_active:
+        return out
+    if agent.org_id is None:
+        if agent.user_id == user_id:
+            out.update(access="manage", via="owner")
+        return out
+    role = await org_role(db, user_id, agent.org_id)
+    out["role"] = role
+    if role is None:
+        return out
+    if role in ORG_MANAGERS:
+        out.update(access="manage", via="role")
+        return out
+    from app.models.user import User
+    row = (await db.execute(
+        select(AgentAssignment.level, AgentAssignment.assigned_at, User.name, User.email)
+        .outerjoin(User, User.id == AgentAssignment.shared_by)
+        .where(AgentAssignment.agent_id == agent.id, AgentAssignment.user_id == user_id,
+               AgentAssignment.org_id == agent.org_id))).one_or_none()
+    if row is None:
+        return out
+    level = cap(role, LEVELS.get(row.level, Access.NONE))
+    out.update(access=level_name(level), via="share", shared_by=row.name or row.email,
+               shared_at=row.assigned_at.isoformat() if row.assigned_at else None)
+    return out
+
+
+async def access_levels(db: AsyncSession, user_id: str, agents: list[Agent]) -> dict[str, str]:
+    """{agent id: your access} for a list (agents you have none on are left
+    out) — a fixed number of queries, whatever the list's length."""
+    out: dict[str, str] = {}
+    org_ids = {a.org_id for a in agents if a.org_id}
+    roles: dict[str, str] = {}
+    if org_ids:
+        roles = dict((await db.execute(
+            select(OrgMember.org_id, OrgMember.role).join(Organization, Organization.id == OrgMember.org_id).where(
+                OrgMember.user_id == user_id, OrgMember.org_id.in_(org_ids), Organization.is_active.is_(True)))).all())
+    shared_ids = [a.id for a in agents if a.org_id and roles.get(a.org_id) not in (None, *ORG_MANAGERS)]
+    shares: dict[str, str] = {}
+    if shared_ids:
+        shares = dict((await db.execute(select(AgentAssignment.agent_id, AgentAssignment.level).where(
+            AgentAssignment.user_id == user_id, AgentAssignment.agent_id.in_(shared_ids)))).all())
+    for a in agents:
+        if a.org_id is None:
+            level = Access.MANAGE if a.user_id == user_id else Access.NONE
+        else:
+            role = roles.get(a.org_id)
+            if role is None:
+                level = Access.NONE
+            elif role in ORG_MANAGERS:
+                level = Access.MANAGE
+            else:
+                level = cap(role, LEVELS.get(shares.get(a.id, ""), Access.NONE))
+        if level > Access.NONE:
+            out[a.id] = level_name(level)
+    return out
+
+
 def accessible_agents(user_id: str, need: Access = Access.USE) -> ColumnElement[bool]:
     """SQL condition: agents the person has at least *need* on — the same rule
     as access_to, for lists (one query, no per-agent lookups). Active agents

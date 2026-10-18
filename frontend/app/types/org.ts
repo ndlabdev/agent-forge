@@ -53,5 +53,7 @@ export interface AgentAssignmentOut {
   role: string
   /** How far it is shared with them (backend core/agent_access). */
   level: AgentShareLevel
+  /** Who shared it (or last changed how far). */
+  shared_by: string | null
   assigned_at: string | null
 }

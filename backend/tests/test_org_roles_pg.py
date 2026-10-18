@@ -413,3 +413,88 @@ async def test_managers_are_told_of_an_approval_they_decide(w, team, monkeypatch
             Notification.run_id == run.id, Notification.event == "approval_needed"))).scalars())
     managers = {w.users[who].id for who in (OWNER, ADMIN, MANAGER)}
     assert told == managers and set(pushed) == managers
+
+
+# ── O2: the app is told what you may do, and why ─────────────
+
+
+async def test_the_agent_says_your_access_and_where_it_comes_from(w, team):
+    _, agent = team
+    personal = await w.agent(owner=USER)
+
+    async def detail(who: int, agent_id: str) -> dict:
+        w.as_user(who)
+        d = (await w.client.get(f"/api/v1/agents/{agent_id}")).json()["data"]
+        return {k: d[k] for k in ("access", "access_via", "access_role", "shared_by")}
+    assert await detail(OWNER, agent) == {"access": "manage", "access_via": "role", "access_role": "owner", "shared_by": None}
+    assert await detail(ADMIN, agent) == {"access": "manage", "access_via": "role", "access_role": "admin", "shared_by": None}
+    assert await detail(USER, agent) == {"access": "use", "access_via": "share", "access_role": "member", "shared_by": "u0"}
+    assert await detail(USER, personal) == {"access": "manage", "access_via": "owner", "access_role": None, "shared_by": None}
+    w.as_user(USER)
+    assert (await w.client.get(f"/api/v1/agents/{agent}")).json()["data"]["shared_at"]
+
+
+async def test_the_list_says_your_access_to_each_agent_in_a_fixed_number_of_queries(w, team):
+    from sqlalchemy import event
+    from app.core.agent_access import access_levels
+    from app.models.agent import Agent
+    org, agent = team
+    extra = [await w.agent(owner=OWNER, org_id=org) for _ in range(5)]
+    w.as_user(OWNER)
+    for agent_id in extra[:3]:
+        await w.client.post(f"/api/v1/orgs/agents/{agent_id}/assign", json={"user_id": w.users[USER].id, "level": "automate"})
+    w.as_user(USER)
+    items = {a["id"]: a["access"] for a in (await w.client.get("/api/v1/agents", params={"limit": 50})).json()["data"]}
+    assert items[agent] == "use" and all(items[a] == "automate" for a in extra[:3])
+    assert not set(extra[3:]) & set(items)  # not shared: not listed
+    # However long the list, the same few queries.
+    engine = w.factory.kw["bind"].sync_engine
+    counted: list[str] = []
+
+    def count(*_a: Any) -> None:
+        counted.append("q")
+    async with w.factory() as db:
+        agents = list((await db.execute(select(Agent).where(Agent.org_id == org))).scalars())
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            await access_levels(db, w.users[USER].id, agents)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+    assert len(agents) == 6 and len(counted) <= 2
+
+
+async def test_people_are_told_when_their_access_changes_not_whoever_changed_it(w, team):
+    from app.models.notification import Notification
+    org, agent = team
+
+    async def told(who: int) -> list[str]:
+        async with w.factory() as db:
+            return list((await db.execute(select(Notification.title).where(
+                Notification.user_id == w.users[who].id, Notification.event == "access_changed")
+                .order_by(Notification.created_at))).scalars())
+    before = len(await told(USER))
+    manager_before = len(await told(MANAGER))
+    w.as_user(MANAGER)
+    await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[USER].id, "level": "automate"})
+    await w.client.delete(f"/api/v1/orgs/agents/{agent}/assign/{w.users[USER].id}")
+    w.as_user(OWNER)
+    await w.client.patch(f"/api/v1/orgs/members/{w.users[USER].id}/role", json={"role": "viewer"})
+    await w.client.delete(f"/api/v1/orgs/members/{w.users[USER].id}")
+    titles = (await told(USER))[before:]
+    assert len(titles) == 4
+    assert "access to" in titles[0] and "no longer shared" in titles[1]
+    assert "role" in titles[2] and "viewer" in titles[2] and "removed" in titles[3]
+    assert len(await told(MANAGER)) == manager_before  # who changed it isn't told
+    # Lowering your own access: you did it, nobody tells you.
+    w.as_user(MANAGER)
+    r = await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[MANAGER].id, "level": "use"})
+    assert r.status_code == 201
+    assert len(await told(MANAGER)) == manager_before
+    assert org
+
+
+async def test_who_has_access_says_who_shared(w, team):
+    _, agent = team
+    w.as_user(MANAGER)
+    rows = (await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")).json()["data"]
+    assert {r["user_id"]: r["shared_by"] for r in rows}[w.users[USER].id] == "u0"

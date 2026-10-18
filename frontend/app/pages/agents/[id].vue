@@ -276,6 +276,13 @@ const agentStats = computed(() =>
             }"
           />
 
+          <!-- An organization's agent: what you may do with it, and why -->
+          <AgentAccessBanner
+            v-if="agent.org_id"
+            :agent="agent"
+            class="mb-6"
+          />
+
           <!-- Mobile nav + slideover -->
           <AgentDetailSidebar
             :items="navItems"

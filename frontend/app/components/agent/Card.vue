@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { SHARE_LEVELS } from '~/utils/constants'
 import type { AgentOut } from '~/types/agent'
 
 const props = defineProps<{ agent: AgentOut }>()
@@ -59,11 +60,12 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
           </UBadge>
           <UBadge
             v-if="agent.org_id"
-            size="xs"
-            color="warning"
+            :color="agent.access === 'manage' ? 'warning' : 'info'"
             variant="subtle"
+            size="xs"
+            :title="agent.access === 'manage' ? 'The organization\'s agent — you manage it' : 'Shared with you'"
           >
-            Organization
+            {{ agent.access === 'manage' ? 'Organization' : `Shared · ${SHARE_LEVELS.find(l => l.value === agent.access)?.label ?? 'Use'}` }}
           </UBadge>
           <UBadge
             v-if="agent.is_public"

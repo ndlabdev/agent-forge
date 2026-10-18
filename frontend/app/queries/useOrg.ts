@@ -1,4 +1,4 @@
-import type { AgentShareLevel, OrgRole } from '~/types/role'
+import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentOut } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
@@ -237,5 +237,15 @@ export function useOrgSubscriptionQuery(enabled?: Ref<boolean>) {
     queryKey: queryKeys.org.subscription,
     queryFn: () => api<SubscriptionResponse>('/billing/org/subscription'),
     enabled
+  })
+}
+
+/** The roles table the server enforces (backend core/permissions), to show as it is. */
+export function useOrgRolesQuery() {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: ['org', 'roles'] as const,
+    queryFn: () => api<ApiResponse<RolesData>>('/orgs/roles'),
+    staleTime: 60 * 60_000
   })
 }

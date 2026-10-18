@@ -163,7 +163,9 @@ async function stopSharing(userId: string, name: string) {
               {{ a.name || a.email }}
             </p>
             <p class="text-xs text-muted">
-              {{ ROLE_LABELS[a.role as keyof typeof ROLE_LABELS] ?? a.role }}
+              {{ ROLE_LABELS[a.role as keyof typeof ROLE_LABELS] ?? a.role }}<template v-if="a.shared_by">
+                · shared by {{ a.shared_by }}
+              </template>
             </p>
           </div>
           <USelect

@@ -23,4 +23,6 @@ class AgentAssignment(Base):
     # How far it is shared (core/agent_access.Access): use — run and chat;
     # automate — also schedules, webhooks, widgets; manage — also its settings.
     level: Mapped[str] = mapped_column(String(10), nullable=False, default="automate", server_default="automate")
+    # Who shared it (None: before 2026-10-18, or by the migration for its maker).
+    shared_by: Mapped[str | None] = mapped_column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     assigned_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

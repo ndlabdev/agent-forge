@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, select, update
+from sqlalchemy.orm import aliased
 
 from app.api.deps import get_active_org, get_current_user, require_org_manager, require_org_member, require_org_owner
 from app.core.database import get_db
@@ -15,6 +16,7 @@ from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit,
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_invitation import OrgInvitation
+from app.models.notification import Notification
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
@@ -435,6 +437,9 @@ async def remove_member(
     removed_name = (removed_user.name or removed_user.email) if removed_user else "Unknown"
 
     await db.delete(member)
+    _tell(db, user_id, current_user.id, f"You were removed from {org.name}",
+          f"{current_user.name or current_user.email} removed you. Its agents, secrets and tools are no longer yours "
+          "to use; your schedules, webhooks and widgets on its agents stopped.")
 
     # Clear the removed member's active_org_id if it pointed to this org
     await db.execute(
@@ -532,18 +537,34 @@ async def delete_org(
 # ── Sharing an agent ─────────────────────────────────────────
 
 
-async def _share(db: AsyncSession, org_id: str, agent_id: str, user_id: str, level: str) -> str | None:
-    """Share *agent_id* with *user_id* at *level* (create or change). Returns
-    the level it had before, or None. The caller commits."""
+async def _share(db: AsyncSession, org_id: str, agent_id: str, user_id: str, level: str,
+                 shared_by: str | None = None) -> str | None:
+    """Share *agent_id* with *user_id* at *level* (create or change), as
+    *shared_by*. Returns the level it had before, or None. The caller commits."""
     existing = (await db.execute(select(AgentAssignment).where(
         AgentAssignment.org_id == org_id, AgentAssignment.agent_id == agent_id,
         AgentAssignment.user_id == user_id))).scalar_one_or_none()
     if existing is None:
-        db.add(AgentAssignment(org_id=org_id, agent_id=agent_id, user_id=user_id, level=level))
+        db.add(AgentAssignment(org_id=org_id, agent_id=agent_id, user_id=user_id, level=level, shared_by=shared_by))
         return None
     before = existing.level
     existing.level = level
+    existing.shared_by = shared_by
     return before
+
+
+_LEVEL_WORDS = {
+    "use": "use it — run it and chat with it",
+    "automate": "use it and run it unattended — schedules, webhooks, widgets, batches",
+    "manage": "manage it — change its settings, share it, decide its approvals",
+}
+
+
+def _tell(db: AsyncSession, user_id: str, actor_id: str, title: str, body: str, agent_id: str | None = None) -> None:
+    """Tell someone their access changed (not whoever changed it). The caller commits."""
+    if user_id != actor_id:
+        db.add(Notification(user_id=user_id, agent_id=agent_id, event="access_changed",
+                            title=title[:200], body=body[:500]))
 
 
 async def _shared_agent(db: AsyncSession, agent_id: str, user: User, org: Organization) -> Agent:
@@ -584,12 +605,19 @@ async def assign_agent(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
             "code": "VIEWER_USE_ONLY", "message": "A viewer can only be given use"})
 
-    before = await _share(db, org.id, agent.id, body.user_id, body.level)
+    before = await _share(db, org.id, agent.id, body.user_id, body.level, shared_by=current_user.id)
     if before and LEVELS[before] >= Access.AUTOMATE > LEVELS[body.level]:
         await stop_unattended(db, body.user_id, [agent.id],
                               f"Your access to {agent.name} became {body.level}: it no longer runs unattended for you.")
     target_user = await db.get(User, body.user_id)
     name = (target_user.name or target_user.email) if target_user else "a member"
+    actor_name = current_user.name or current_user.email
+    if before is None:
+        _tell(db, body.user_id, current_user.id, f"{agent.name} was shared with you",
+              f"{actor_name} shared it with you: you can {_LEVEL_WORDS[body.level]}.", agent.id)
+    elif before != body.level:
+        _tell(db, body.user_id, current_user.id, f"Your access to {agent.name} changed",
+              f"{actor_name} changed it from {before} to {body.level}: you can {_LEVEL_WORDS[body.level]}.", agent.id)
     await record_activity(
         db, org_id=org.id, actor_id=current_user.id, event_type="agent.shared", target_type="agent",
         target_id=agent.id, target_name=agent.name,
@@ -620,6 +648,9 @@ async def unassign_agent(
 
     await db.delete(assignment)
     await stop_unattended(db, user_id, [agent.id], f"{agent.name} is no longer shared with you.")
+    _tell(db, user_id, current_user.id, f"{agent.name} is no longer shared with you",
+          f"{current_user.name or current_user.email} stopped sharing it. Your schedules, webhooks and widgets on it "
+          "stopped.", agent.id)
     target_user = await db.get(User, user_id)
     name = (target_user.name or target_user.email) if target_user else "a member"
     await record_activity(
@@ -638,22 +669,25 @@ async def list_agent_assignments(
     current_user, _, org = membership
     agent = await _shared_agent(db, agent_id, current_user, org)
 
+    sharer = aliased(User)
     result = await db.execute(
-        select(AgentAssignment, User.email, User.name, OrgMember.role)
+        select(AgentAssignment, User.email, User.name, OrgMember.role, sharer.name, sharer.email)
         .join(User, AgentAssignment.user_id == User.id)
+        .outerjoin(sharer, sharer.id == AgentAssignment.shared_by)
         .join(OrgMember, and_(OrgMember.org_id == AgentAssignment.org_id, OrgMember.user_id == AgentAssignment.user_id))
         .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent.id, User.is_active == True))  # noqa: E712
         .order_by(AgentAssignment.assigned_at)
         .limit(200)
     )
     data = []
-    for assignment, email, name, role in result.all():
+    for assignment, email, name, role, sharer_name, sharer_email in result.all():
         data.append({
             "user_id": assignment.user_id,
             "email": email,
             "name": name,
             "role": role,
             "level": assignment.level,
+            "shared_by": sharer_name or sharer_email,
             "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None,
         })
 
@@ -724,11 +758,14 @@ async def change_member_role(
         made = (await db.execute(select(Agent.id).where(
             Agent.org_id == org.id, Agent.user_id == user_id, Agent.is_active.is_(True)))).scalars().all()
         for agent_id in made:
-            await _share(db, org.id, agent_id, user_id, "manage")
+            await _share(db, org.id, agent_id, user_id, "manage", shared_by=current_user.id)
 
     target_user = await db.get(User, user_id)
     target_name = (target_user.name or target_user.email) if target_user else "Unknown"
 
+    _tell(db, user_id, current_user.id, f"Your role in {org.name} is now {body.role}",
+          f"{current_user.name or current_user.email} changed it from {old_role} to {body.role}. "
+          "Settings → Organization shows what each role may do.")
     await record_activity(
         db, org_id=org.id, actor_id=current_user.id,
         event_type="member.role_changed", target_type="member",

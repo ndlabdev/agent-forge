@@ -24,6 +24,15 @@ from app.core.org_scope import Scope
 router = APIRouter()
 
 
+async def _with_access(db: AsyncSession, user_id: str, agents: list[Agent], data: list[dict]) -> list[dict]:
+    """Each agent of a list with your access to it (core/agent_access.access_levels)."""
+    from app.core.agent_access import access_levels
+    levels = await access_levels(db, user_id, agents)
+    for item in data:
+        item["access"] = levels.get(item["id"])
+    return data
+
+
 async def _require_org_manager(db: AsyncSession, org_id: str | None, user_id: str, what: str) -> None:
     """For an organization's agent, publishing it to the marketplace or
     exporting it — handing its prompt outside — is its owner's and admins'
@@ -235,7 +244,8 @@ async def list_agents(
 
     return {
         "status": "success",
-        "data": await _name_step_agents(db, [AgentOut.model_validate(a).model_dump() for a in items]),
+        "data": await _with_access(db, current_user.id, items,
+                                   await _name_step_agents(db, [AgentOut.model_validate(a).model_dump() for a in items])),
         "meta": {"next_cursor": next_cursor, "total": total},
     }
 
@@ -354,12 +364,14 @@ async def get_agent(
     agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
     response = await _agent_response_named(db, agent)
     # What its Pro tabs go by — the same plan the server checks them against.
-    from app.core.agent_access import access_to, level_name, plan_of
+    from app.core.agent_access import LEVELS, access_detail, plan_of
     data = response["data"]
     data["plan"] = await plan_of(db, agent, current_user)
-    access = await access_to(db, current_user.id, agent)
-    data["access"] = level_name(access)
-    if access < Access.MANAGE:
+    # Your access and where it comes from — the app says it (docs/ORG_PLAN.md §7.5).
+    detail = await access_detail(db, current_user.id, agent)
+    data.update(access=detail["access"], access_via=detail["via"], access_role=detail["role"],
+                shared_by=detail["shared_by"], shared_at=detail["shared_at"])
+    if LEVELS.get(detail["access"], Access.NONE) < Access.MANAGE:
         # Someone who may use it sees what it is and does, not how it is made:
         # its prompt and settings are the organization's (docs/ORG_PLAN.md §7.4).
         data.update(system_prompt="", prompt_template_values=None, guardrails=None, collaboration_config=None)

@@ -144,6 +144,8 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
                 @remove="onRemoveMember"
                 @change-role="onChangeRole"
               />
+
+              <OrgRolesCard />
             </div>
 
             <!-- Right: Invitations + Actions -->
