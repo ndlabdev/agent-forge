@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core import webhooks
-from app.core.agent_access import can_use_agent, owns_org_of, plan_of
+from app.core.agent_access import Access, can_run_unattended, manages_org_of, plan_of
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, webhook_regenerate_rate_limit, webhook_test_rate_limit
 from app.models.agent import Agent
@@ -70,7 +70,7 @@ async def get_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -103,7 +103,7 @@ async def enable_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
     _require_paid(await plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     token = None
@@ -133,7 +133,7 @@ async def update_webhook(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
     _require_paid(await plan_of(db, agent, current_user))
     webhook = await _own_webhook(db, agent_id, current_user.id)
     if webhook is None:
@@ -200,7 +200,7 @@ async def regenerate_token(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(webhook_regenerate_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -236,7 +236,7 @@ async def test_webhook(
     db: AsyncSession = Depends(get_db),
     _rl: None = Depends(webhook_test_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -323,7 +323,7 @@ async def list_deliveries(
     """Return paginated delivery log entries for an agent's webhook."""
     from app.utils.pagination import decode_cursor, encode_cursor
 
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     result = await db.execute(
         select(AgentWebhook.id).where(
@@ -381,7 +381,7 @@ async def resend_delivery(
     _rl: None = Depends(webhook_test_rate_limit),
 ) -> dict:
     """A new delivery of the same run's end, to the callback as it is now."""
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
     webhook = await _own_webhook(db, agent_id, current_user.id)
     delivery = None
     if webhook is not None:
@@ -413,8 +413,8 @@ async def list_member_webhooks(
     owner, who can turn one off. Others get an empty list (can_manage false).
     The callback is shown by its host only: a URL may carry a secret."""
     from urllib.parse import urlparse
-    agent = await get_owned_agent(agent_id, current_user.id, db)
-    if not await owns_org_of(db, agent, current_user.id):
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
+    if not await manages_org_of(db, agent, current_user.id):
         return {"status": "success", "data": [], "meta": {"can_manage": False}}
     rows = (await db.execute(
         select(AgentWebhook, User.name, User.email).join(User, User.id == AgentWebhook.user_id)
@@ -445,7 +445,7 @@ async def disable_member_webhook(
     from app.models.notification import Notification
     agent = await get_owned_agent(agent_id, current_user.id, db)
     hook = None
-    if await owns_org_of(db, agent, current_user.id):
+    if await manages_org_of(db, agent, current_user.id):
         hook = (await db.execute(select(AgentWebhook).where(
             AgentWebhook.id == webhook_id, AgentWebhook.agent_id == agent_id))).scalar_one_or_none()
     if hook is None:
@@ -508,7 +508,7 @@ async def trigger_run(
     if row is None:
         raise not_found
     webhook, agent, user = row
-    if not agent.is_active or not user.is_active or not await can_use_agent(db, user.id, agent):
+    if not agent.is_active or not user.is_active or not await can_run_unattended(db, user.id, agent):
         raise not_found
 
     _require_paid(await plan_of(db, agent, user))

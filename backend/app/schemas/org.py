@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -36,6 +38,8 @@ class OrgMemberOut(BaseModel):
 
 class InviteRequest(BaseModel):
     email: EmailStr = Field(..., max_length=255)
+    # Below your own: an admin invites members and viewers; the owner also admins.
+    role: Literal["admin", "member", "viewer"] = "member"
 
 
 class OrgInvitationOut(BaseModel):
@@ -64,4 +68,6 @@ class OrgWithRoleOut(BaseModel):
 
 
 class AssignRequest(BaseModel):
-    user_id: str
+    user_id: str = Field(..., min_length=1, max_length=64)
+    # How far it is shared (core/agent_access): use, automate, manage. A viewer: use only.
+    level: Literal["use", "automate", "manage"] = "use"

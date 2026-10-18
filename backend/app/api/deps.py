@@ -9,10 +9,9 @@ from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredenti
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select, update
 
-from app.core.agent_access import own_agents
+from app.core.agent_access import Access, access_to, level_name
 from app.core.database import AsyncSessionFactory, get_db
 from app.models.agent import Agent
-from app.models.agent_assignment import AgentAssignment
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.platform_api_key import PlatformApiKey
@@ -81,12 +80,13 @@ async def get_current_user(
     return await _authenticate_jwt(credentials, db)
 
 
-async def get_single_step_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None) -> Agent:
+async def get_single_step_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None,
+                                need: Access = Access.MANAGE) -> Agent:
     """get_owned_agent for what only a single-step agent has — its own prompt,
     model loop, tools, knowledge and memory (evals,
     optimisation, examples, versions…). An agent with steps has none of these
     itself; the agents its steps run do."""
-    agent = await get_owned_agent(agent_id, user_id, db, user)
+    agent = await get_owned_agent(agent_id, user_id, db, user, need=need)
     if agent.pipeline:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -96,68 +96,38 @@ async def get_single_step_agent(agent_id: str, user_id: str, db: AsyncSession, u
     return agent
 
 
-async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None) -> Agent:
-    """Verify agent exists and user has access (personal or org).
+_NEEDS = {
+    Access.USE: "use it",
+    Access.AUTOMATE: "run it unattended (schedules, webhooks, widgets, batches)",
+    Access.MANAGE: "change its settings",
+}
 
-    Args:
-        agent_id: The agent to look up.
-        user_id: The requesting user's ID.
-        db: Database session.
-        user: Optional User object (to read active_org_id). If not provided,
-              will be fetched from DB.
+
+async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: User | None = None,
+                          need: Access = Access.MANAGE) -> Agent:
+    """The agent, if the person has at least *need* on it (core/agent_access).
+
+    *need* defaults to MANAGE: an endpoint that doesn't say what it does gets
+    the strictest check. No access at all: 404 (an agent's existence isn't
+    told). Some, but less than *need*: 403 ACCESS_REQUIRED, saying what is
+    needed and what they have. *user* is accepted for older callers; the
+    selected organization plays no part.
     """
-    _not_found = HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-    )
-
-    # 1. Their own: a personal agent, or an organization's they made and are still in
-    result = await db.execute(
-        select(Agent).where(
-            and_(Agent.id == agent_id, own_agents(user_id), Agent.is_active == True)  # noqa: E712
+    agent = (await db.execute(
+        select(Agent).where(Agent.id == agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
+    access = await access_to(db, user_id, agent) if agent is not None else Access.NONE
+    if access == Access.NONE:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
         )
-    )
-    agent = result.scalar_one_or_none()
-    if agent:
-        return agent
-
-    # 2. Org access via active_org_id
-    if not user:
-        user_result = await db.execute(select(User).where(User.id == user_id))
-        user = user_result.scalar_one_or_none()
-    if not user or not user.active_org_id:
-        raise _not_found
-
-    org_data = await get_active_org(user, db)
-    if not org_data:
-        raise _not_found
-    member, org = org_data
-
-    # Load the agent
-    agent_result = await db.execute(
-        select(Agent).where(and_(Agent.id == agent_id, Agent.is_active == True))  # noqa: E712
-    )
-    agent = agent_result.scalar_one_or_none()
-    if not agent or agent.org_id != org.id:
-        raise _not_found
-
-    # Owner sees all org agents
-    if member.role == "owner":
-        return agent
-
-    # Member must be explicitly assigned
-    assign_result = await db.execute(
-        select(AgentAssignment.id).where(
-            and_(
-                AgentAssignment.agent_id == agent_id,
-                AgentAssignment.user_id == user_id,
-                AgentAssignment.org_id == org.id,
-            )
+    if access < need:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ACCESS_REQUIRED", "need": level_name(need), "have": level_name(access),
+                    "message": f"You can {level_name(access)} this agent; to {_NEEDS[need]} you need "
+                               f"{level_name(need)} access — ask its organization's owner or an admin."},
         )
-    )
-    if not assign_result.scalar_one_or_none():
-        raise _not_found
-
     return agent
 
 
@@ -218,32 +188,34 @@ async def require_org_owner(
     return current_user, member, org
 
 
-def require_org_permission(permission: str):
-    """Factory for a dependency that checks if the user has a specific org permission.
+async def require_org_member(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[User, OrgMember, Organization]:
+    """Dependency — anyone in the active organization (any role)."""
+    org_data = await get_active_org(current_user, db)
+    if not org_data:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
+        )
+    member, org = org_data
+    return current_user, member, org
 
-    Usage: `Depends(require_org_permission("agents.edit"))`
-    """
-    from app.core.permissions import has_permission
 
-    async def _check(
-        current_user: User = Depends(get_current_user),
-        db: AsyncSession = Depends(get_db),
-    ) -> tuple[User, OrgMember, Organization]:
-        org_data = await get_active_org(current_user, db)
-        if not org_data:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
-            )
-        member, org = org_data
-        if not has_permission(member.role, permission):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail={"code": "PERMISSION_DENIED", "message": f"Missing permission: {permission}"},
-            )
-        return current_user, member, org
-
-    return _check
+async def require_org_manager(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> tuple[User, OrgMember, Organization]:
+    """Dependency — the active organization's owner or an admin (core/permissions)."""
+    user, member, org = await require_org_member(current_user, db)
+    if member.role not in ("owner", "admin"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "ROLE_REQUIRED", "need": "admin",
+                    "message": "Only the organization's owner or an admin can do this"},
+        )
+    return user, member, org
 
 
 # ── Dual Auth: JWT + Platform API Key ────────────────────────

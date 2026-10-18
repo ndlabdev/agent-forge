@@ -1,4 +1,4 @@
-from sqlalchemy import String, ForeignKey, TIMESTAMP, Index, UniqueConstraint
+from sqlalchemy import CheckConstraint, String, ForeignKey, TIMESTAMP, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 import uuid
@@ -13,6 +13,7 @@ class OrgMember(Base):
         Index("idx_org_members_user", "user_id"),
         Index("idx_org_members_org", "org_id"),
         Index("idx_org_members_joined", "org_id", "joined_at"),
+        CheckConstraint("role IN ('owner', 'admin', 'member', 'viewer')", name="ck_org_members_role"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))

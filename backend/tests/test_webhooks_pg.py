@@ -64,6 +64,20 @@ def _token(webhook: dict) -> str:
     return webhook["trigger_url"].split("/webhooks/")[1].split("/")[0]
 
 
+async def _maker_manages(db: Any, agent: Any) -> None:
+    """As POST /agents does: a member who makes an organization's agent is
+    given manage on it (core/agent_access)."""
+    if not agent.org_id:
+        return
+    from sqlalchemy import select as _select
+    from app.models.agent_assignment import AgentAssignment
+    from app.models.org_member import OrgMember
+    role = (await db.execute(_select(OrgMember.role).where(
+        OrgMember.org_id == agent.org_id, OrgMember.user_id == agent.user_id))).scalar_one_or_none()
+    if role == "member":
+        db.add(AgentAssignment(org_id=agent.org_id, agent_id=agent.id, user_id=agent.user_id, level="manage"))
+
+
 class World:
     def __init__(self, factory: async_sessionmaker, users: list[Any], client: AsyncClient, current: dict) -> None:
         self.factory, self.users, self.client, self.current = factory, users, client, current
@@ -79,6 +93,8 @@ class World:
             agent = Agent(user_id=self.users[owner].id, org_id=org_id, name=f"a{uuid.uuid4().hex[:4]}",
                           system_prompt="s", model_preference="gemini-3.5-flash-lite")
             db.add(agent)
+            await db.flush()
+            await _maker_manages(db, agent)
             await db.commit()
         return agent.id
 
@@ -781,7 +797,8 @@ async def test_the_organizations_owner_sees_and_turns_off_members_webhooks_but_n
     # A member sees no one's, and can't turn anyone's off.
     w.as_user(2)
     assert (await w.client.get(f"{base}/members")).json() == {"status": "success", "data": [], "meta": {"can_manage": False}}
-    assert (await w.client.post(f"{base}/{member['id']}/disable")).status_code == 404
+    r = await w.client.post(f"{base}/{member['id']}/disable")
+    assert (r.status_code, r.json()["detail"]["need"]) == (403, "manage")  # says what it takes
     # Outside the organization: the agent isn't theirs at all.
     personal = await w.agent(owner=2)
     assert (await w.client.post(f"/api/v1/agents/{personal}/webhooks/{member['id']}/disable")).status_code == 404

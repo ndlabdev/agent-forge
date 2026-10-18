@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, select, update
 
-from app.api.deps import get_active_org, get_current_user, require_org_owner, require_org_permission
+from app.api.deps import get_active_org, get_current_user, require_org_manager, require_org_member, require_org_owner
 from app.core.database import get_db
-from app.core.permissions import ROLE_PERMISSIONS, ALL_PERMISSIONS, can_manage_role
+from app.core.agent_access import LEVELS, Access, access_to, cap, stop_unattended
+from app.core.permissions import ASSIGNABLE_ROLES, LEVEL_CAPABILITIES, ROLE_CAPABILITIES, ROLES, outranks
 from app.utils.activity import record_activity
 from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit, org_create_rate_limit
 from app.models.agent import Agent
@@ -17,6 +18,7 @@ from app.models.org_invitation import OrgInvitation
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
+from app.schemas.role import RoleAssign
 from app.schemas.org import (
     AssignRequest,
     InviteRequest,
@@ -35,6 +37,7 @@ from app.schemas.responses import (
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 # ── Create org ────────────────────────────────────────────────
@@ -204,11 +207,16 @@ async def get_current_org(
 @router.post("/invitations", status_code=status.HTTP_201_CREATED, summary="Invite a member by email", response_model=MessageResponse)
 async def invite_member(
     body: InviteRequest,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(invite_rate_limit),
 ) -> dict:
-    current_user, _, org = owner_data
+    current_user, actor, org = manager
+    # Only to a role below your own: an admin invites members and viewers (core/permissions).
+    if not outranks(actor.role, body.role):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ROLE_REQUIRED", "need": "owner",
+            "message": f"Only someone above {body.role} can invite one"})
 
     # Check if email is already a member of this org
     existing_user = await db.execute(select(User).where(User.email == body.email))
@@ -243,12 +251,16 @@ async def invite_member(
     invitation = OrgInvitation(
         org_id=org.id,
         email=body.email,
-        role="member",
+        role=body.role,
         token=secrets.token_urlsafe(48),
         invited_by=current_user.id,
         expires_at=datetime.now(timezone.utc) + timedelta(days=7),
     )
     db.add(invitation)
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id, event_type="member.invited", target_type="invitation",
+        target_id=None, target_name=body.email, summary=f"invited {body.email} as {body.role}",
+    )
     await db.commit()
 
     return {"status": "success", "message": "Invitation sent"}
@@ -256,10 +268,10 @@ async def invite_member(
 
 @router.get("/invitations", summary="List pending invitations", response_model=OrgInvitationListResponse)
 async def list_invitations(
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _, _, org = owner_data
+    _, _, org = manager
     result = await db.execute(
         select(OrgInvitation).where(
             and_(
@@ -351,10 +363,13 @@ async def accept_invitation(
 
 @router.get("/members", summary="List organization members", response_model=OrgMemberListResponse)
 async def list_members(
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _, _, org = owner_data
+    """Everyone in the organization sees who is in it and their roles; email
+    addresses only its owner and admins (docs/ORG_PLAN.md §7.4)."""
+    _, me, org = membership
+    show_email = me.role in ("owner", "admin")
     result = await db.execute(
         select(OrgMember, User.email, User.name)
         .join(User, OrgMember.user_id == User.id)
@@ -367,7 +382,7 @@ async def list_members(
     for member, email, name in rows:
         d = OrgMemberOut(
             user_id=member.user_id,
-            email=email,
+            email=email if show_email or member.user_id == me.user_id else None,
             name=name,
             role=member.role,
             joined_at=member.joined_at,
@@ -380,15 +395,15 @@ async def list_members(
 @router.delete("/members/{user_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Remove a member")
 async def remove_member(
     user_id: str,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    current_user, _, org = owner_data
+    current_user, actor, org = manager
 
     if user_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "CANNOT_REMOVE_SELF", "message": "Owner cannot remove themselves. Delete the org instead."},
+            detail={"code": "CANNOT_REMOVE_SELF", "message": "You can't remove yourself — leave the organization instead."},
         )
 
     result = await db.execute(
@@ -400,6 +415,10 @@ async def remove_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "MEMBER_NOT_FOUND", "message": "Member not found"},
         )
+    if not outranks(actor.role, member.role):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ROLE_REQUIRED", "need": "owner",
+            "message": f"Only someone above {member.role} can remove one"})
 
     # Remove agent assignments for this member
     await db.execute(
@@ -510,84 +529,89 @@ async def delete_org(
     await db.commit()
 
 
-# ── Agent assignments ────────────────────────────────────────
+# ── Sharing an agent ─────────────────────────────────────────
 
 
-@router.post("/agents/{agent_id}/assign", status_code=status.HTTP_201_CREATED, summary="Assign org agent to member", response_model=MessageResponse)
+async def _share(db: AsyncSession, org_id: str, agent_id: str, user_id: str, level: str) -> str | None:
+    """Share *agent_id* with *user_id* at *level* (create or change). Returns
+    the level it had before, or None. The caller commits."""
+    existing = (await db.execute(select(AgentAssignment).where(
+        AgentAssignment.org_id == org_id, AgentAssignment.agent_id == agent_id,
+        AgentAssignment.user_id == user_id))).scalar_one_or_none()
+    if existing is None:
+        db.add(AgentAssignment(org_id=org_id, agent_id=agent_id, user_id=user_id, level=level))
+        return None
+    before = existing.level
+    existing.level = level
+    return before
+
+
+async def _shared_agent(db: AsyncSession, agent_id: str, user: User, org: Organization) -> Agent:
+    """An agent of the active organization that *user* manages — who may share it."""
+    agent = (await db.execute(select(Agent).where(
+        Agent.id == agent_id, Agent.org_id == org.id, Agent.is_active.is_(True)))).scalar_one_or_none()
+    access = await access_to(db, user.id, agent) if agent else Access.NONE
+    if access == Access.NONE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "AGENT_NOT_FOUND", "message": "Agent not found"})
+    if access < Access.MANAGE:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ACCESS_REQUIRED", "need": "manage",
+            "message": "Only those who manage this agent can share it"})
+    return agent
+
+
+@router.post("/agents/{agent_id}/assign", status_code=status.HTTP_201_CREATED, summary="Share an agent with a member (or change how far)", response_model=MessageResponse)
 async def assign_agent(
     agent_id: str,
     body: AssignRequest,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    current_user, _, org = owner_data
+    """Share an organization's agent at a level (use / automate / manage), or
+    change the level it is shared at. Those who manage it may (core/agent_access)."""
+    current_user, _, org = membership
+    agent = await _shared_agent(db, agent_id, current_user, org)
 
-    # Verify agent belongs to org owner
-    agent_result = await db.execute(
-        select(Agent).where(
-            and_(
-                Agent.id == agent_id,
-                Agent.user_id == current_user.id,
-                Agent.is_active == True,  # noqa: E712
-            )
-        )
-    )
-    if not agent_result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "AGENT_NOT_FOUND", "message": "Agent not found"},
-        )
+    target = (await db.execute(select(OrgMember).where(
+        OrgMember.org_id == org.id, OrgMember.user_id == body.user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {
+            "code": "MEMBER_NOT_FOUND", "message": "User is not a member of this organization"})
+    if target.role in ("owner", "admin"):
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "ALREADY_MANAGES", "message": "The owner and admins already manage every agent"})
+    if cap(target.role, LEVELS[body.level]) < LEVELS[body.level]:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, {
+            "code": "VIEWER_USE_ONLY", "message": "A viewer can only be given use"})
 
-    # Verify target user is a member (not the owner themselves)
-    member_result = await db.execute(
-        select(OrgMember).where(
-            and_(OrgMember.org_id == org.id, OrgMember.user_id == body.user_id, OrgMember.role != "owner")
-        )
+    before = await _share(db, org.id, agent.id, body.user_id, body.level)
+    if before and LEVELS[before] >= Access.AUTOMATE > LEVELS[body.level]:
+        await stop_unattended(db, body.user_id, [agent.id],
+                              f"Your access to {agent.name} became {body.level}: it no longer runs unattended for you.")
+    target_user = await db.get(User, body.user_id)
+    name = (target_user.name or target_user.email) if target_user else "a member"
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id, event_type="agent.shared", target_type="agent",
+        target_id=agent.id, target_name=agent.name,
+        summary=(f"shared {agent.name} with {name} ({body.level})" if before is None
+                 else f"changed {name}'s access to {agent.name} from {before} to {body.level}"),
     )
-    if not member_result.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "MEMBER_NOT_FOUND", "message": "User is not a member of this organization"},
-        )
-
-    # Check if already assigned
-    existing = await db.execute(
-        select(AgentAssignment.id).where(
-            and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id, AgentAssignment.user_id == body.user_id)
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "ALREADY_ASSIGNED", "message": "Agent is already assigned to this member"},
-        )
-
-    assignment = AgentAssignment(
-        org_id=org.id,
-        agent_id=agent_id,
-        user_id=body.user_id,
-    )
-    db.add(assignment)
     await db.commit()
+    return {"status": "success", "message": f"Shared at {body.level}"}
 
-    return {"status": "success", "message": "Agent assigned to member"}
 
-
-@router.delete("/agents/{agent_id}/assign/{user_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Unassign agent from member")
+@router.delete("/agents/{agent_id}/assign/{user_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Stop sharing an agent with a member")
 async def unassign_agent(
     agent_id: str,
     user_id: str,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    _, _, org = owner_data
-
-    result = await db.execute(
-        select(AgentAssignment).where(
-            and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id, AgentAssignment.user_id == user_id)
-        )
-    )
-    assignment = result.scalar_one_or_none()
+    current_user, _, org = membership
+    agent = await _shared_agent(db, agent_id, current_user, org)
+    assignment = (await db.execute(select(AgentAssignment).where(
+        AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent.id,
+        AgentAssignment.user_id == user_id))).scalar_one_or_none()
     if not assignment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -595,59 +619,61 @@ async def unassign_agent(
         )
 
     await db.delete(assignment)
+    await stop_unattended(db, user_id, [agent.id], f"{agent.name} is no longer shared with you.")
+    target_user = await db.get(User, user_id)
+    name = (target_user.name or target_user.email) if target_user else "a member"
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id, event_type="agent.unshared", target_type="agent",
+        target_id=agent.id, target_name=agent.name, summary=f"stopped sharing {agent.name} with {name}",
+    )
     await db.commit()
 
 
-@router.get("/agents/{agent_id}/assignments", summary="List assignments for an org agent")
+@router.get("/agents/{agent_id}/assignments", summary="Who an agent is shared with")
 async def list_agent_assignments(
     agent_id: str,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _, _, org = owner_data
+    current_user, _, org = membership
+    agent = await _shared_agent(db, agent_id, current_user, org)
 
     result = await db.execute(
-        select(AgentAssignment, User.email, User.name)
+        select(AgentAssignment, User.email, User.name, OrgMember.role)
         .join(User, AgentAssignment.user_id == User.id)
-        .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent_id, User.is_active == True))  # noqa: E712
-        .limit(100)
+        .join(OrgMember, and_(OrgMember.org_id == AgentAssignment.org_id, OrgMember.user_id == AgentAssignment.user_id))
+        .where(and_(AgentAssignment.org_id == org.id, AgentAssignment.agent_id == agent.id, User.is_active == True))  # noqa: E712
+        .order_by(AgentAssignment.assigned_at)
+        .limit(200)
     )
-    rows = result.all()
     data = []
-    for assignment, email, name in rows:
+    for assignment, email, name, role in result.all():
         data.append({
             "user_id": assignment.user_id,
             "email": email,
             "name": name,
+            "role": role,
+            "level": assignment.level,
             "assigned_at": assignment.assigned_at.isoformat() if assignment.assigned_at else None,
         })
 
     return {"status": "success", "data": data}
 
 
-# ── Role Management ───────────────────────────────────────────
-
-from app.schemas.role import RoleAssign, RoleInfo
-
-logger = logging.getLogger(__name__)
+# ── Roles ─────────────────────────────────────────────────────
 
 
-@router.get("/roles", summary="List available roles and permissions")
+@router.get("/roles", summary="Roles and what each may do")
 async def list_roles(
     current_user: User = Depends(get_current_user),
 ) -> dict:
-    roles = [
-        RoleInfo(
-            name=role,
-            permissions=sorted(ROLE_PERMISSIONS.get(role, frozenset())),
-        ).model_dump()
-        for role in ["owner", "admin", "editor", "viewer"]
-    ]
+    """The table the server enforces (core/permissions), for the app to show as it is."""
     return {
         "status": "success",
         "data": {
-            "roles": roles,
-            "all_permissions": sorted(ALL_PERMISSIONS),
+            "roles": [{"name": role, "capabilities": ROLE_CAPABILITIES[role]} for role in ROLES],
+            "assignable": list(ASSIGNABLE_ROLES),
+            "levels": [{"name": name, "capabilities": LEVEL_CAPABILITIES[name]} for name in LEVELS],
         },
     }
 
@@ -656,15 +682,15 @@ async def list_roles(
 async def change_member_role(
     user_id: str,
     body: RoleAssign,
-    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    current_user, actor_member, org = owner_data
+    current_user, actor_member, org = manager
 
     if user_id == current_user.id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "CANNOT_CHANGE_OWN_ROLE", "message": "Owner cannot change their own role"},
+            detail={"code": "CANNOT_CHANGE_OWN_ROLE", "message": "You can't change your own role"},
         )
 
     result = await db.execute(
@@ -677,14 +703,28 @@ async def change_member_role(
             detail={"code": "MEMBER_NOT_FOUND", "message": "Member not found"},
         )
 
-    if not can_manage_role(actor_member.role, member.role):
+    # Only on someone below you, and only to a role below yours (core/permissions).
+    if not outranks(actor_member.role, member.role) or not outranks(actor_member.role, body.role):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "INSUFFICIENT_ROLE", "message": "You cannot manage this member's role"},
+            detail={"code": "INSUFFICIENT_ROLE", "message": "You can only change the roles of people below you, to a role below yours"},
         )
 
     old_role = member.role
+    if old_role == body.role:
+        return {"status": "success", "data": {"user_id": user_id, "role": body.role}}
     member.role = body.role
+    org_agents = select(Agent.id).where(Agent.org_id == org.id)
+    if body.role == "viewer":
+        # A viewer only uses: what they ran unattended on its agents stops now.
+        await stop_unattended(db, user_id, org_agents,
+                              "Your role in the organization became viewer: viewers don't run its agents unattended.")
+    elif old_role == "admin":
+        # No longer managing every agent: they keep managing the ones they made.
+        made = (await db.execute(select(Agent.id).where(
+            Agent.org_id == org.id, Agent.user_id == user_id, Agent.is_active.is_(True)))).scalars().all()
+        for agent_id in made:
+            await _share(db, org.id, agent_id, user_id, "manage")
 
     target_user = await db.get(User, user_id)
     target_name = (target_user.name or target_user.email) if target_user else "Unknown"

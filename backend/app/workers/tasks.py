@@ -481,7 +481,10 @@ async def _execute_inner(
 
         except EngineSuspended as exc:
             suspended = exc
-            approval_notification = _suspend_run(db, run, agent, exc, byok=bool(user_api_key))
+            from app.core.agent_access import approval_for_managers
+            for_managers = await approval_for_managers(db, run.user_id, agent)
+            approval_notification = _suspend_run(
+                db, run, agent, exc, byok=bool(user_api_key), for_managers=for_managers)
 
         except TimeoutError as exc:
             run.status = RunStatus.TIMEOUT
@@ -534,11 +537,14 @@ async def _execute_inner(
             logger.info(
                 "run_suspended run=%s approval=%s tool=%s", run.id, ap["id"], ap["tool_name"],
             )
-            await _notify_approval_needed(
-                db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
-                approval_id=ap["id"], tool_name=ap["tool_name"],
-                notification_id=approval_notification.id,
-            )
+            if for_managers:
+                await _notify_managers(db, run, agent, approval_id=ap["id"], tool_name=ap["tool_name"])
+            else:
+                await _notify_approval_needed(
+                    db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
+                    approval_id=ap["id"], tool_name=ap["tool_name"],
+                    notification_id=approval_notification.id,
+                )
             return
 
         await _finish_run(
@@ -815,9 +821,13 @@ async def _prepare_resumed_run(
 
 def _suspend_run(
     db: AsyncSession, run: Run, agent: Agent, exc: EngineSuspended, *, byok: bool,
+    for_managers: bool = False,
 ) -> Notification:
     """Stage the pause: snapshot, partial progress and the approval request.
-    The caller commits — all of it lands in one transaction."""
+    *for_managers*: the run is of someone who only uses the agent — its
+    managers decide (the caller tells them: _notify_managers) and the run's
+    owner is told it waits (docs/ORG_PLAN.md F7). The caller commits — all of
+    it lands in one transaction."""
     state = exc.state
     state["byok"] = byok
     ap = exc.approval
@@ -837,15 +847,22 @@ def _suspend_run(
         tool_name=ap["tool_name"],
         tool_input=ap["tool_input"],
         timeout_seconds=ap["timeout_seconds"],
+        for_managers=for_managers,
     ))
-    notification = Notification(
-        user_id=run.user_id,
-        agent_id=agent.id,
-        run_id=run.id,
-        event="approval_needed",
-        title=f"Approval needed: {ap['tool_name']}",
-        body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
-    )
+    if for_managers:
+        notification = Notification(
+            user_id=run.user_id, agent_id=agent.id, run_id=run.id, event="approval_waiting",
+            title=f"Waiting for approval: {ap['tool_name']}",
+            body=f"'{agent.name}' wants to call '{ap['tool_name']}'. Its managers decide; the run goes on once they do.")
+    else:
+        notification = Notification(
+            user_id=run.user_id,
+            agent_id=agent.id,
+            run_id=run.id,
+            event="approval_needed",
+            title=f"Approval needed: {ap['tool_name']}",
+            body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
+        )
     db.add(notification)
     return notification
 
@@ -1404,6 +1421,32 @@ async def _send_web_push(
             delete(PushSubscription).where(PushSubscription.id.in_(dead_ids))
         )
         await db.commit()
+
+
+async def _notify_managers(
+    db: AsyncSession, run: Run, agent: Agent, *, approval_id: str, tool_name: str,
+    title: str | None = None, body: str | None = None,
+) -> None:
+    """A request waits for the agent's managers (docs/ORG_PLAN.md F7): each is
+    told — bell and Web Push — the run's owner is not asked. Best-effort."""
+    from app.core.agent_access import managers_of
+    title = (title or f"Approval needed: {tool_name}")[:200]
+    body = (body or f"A run of '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.")[:500]
+    try:
+        told = []
+        for manager_id in await managers_of(db, agent):
+            if manager_id != run.user_id:
+                notification = Notification(user_id=manager_id, agent_id=agent.id, run_id=run.id,
+                                            event="approval_needed", title=title, body=body)
+                db.add(notification)
+                told.append(notification)
+        await db.commit()
+        for notification in told:
+            await _notify_approval_needed(
+                db, user_id=notification.user_id, agent_name=agent.name, run_id=run.id, approval_id=approval_id,
+                tool_name=tool_name, notification_id=notification.id, title=title, body=body)
+    except Exception:
+        logger.warning("approval_managers_notify_failed run=%s approval=%s", run.id, approval_id, exc_info=True)
 
 
 async def _notify_approval_needed(

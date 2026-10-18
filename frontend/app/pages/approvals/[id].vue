@@ -20,6 +20,8 @@ const pendingAction = ref<'approve' | 'reject' | null>(null)
 const note = ref('')
 
 const isPending = computed(() => approval.value?.status === 'pending')
+// Someone who only uses the agent sees it waits; its managers decide.
+const canDecide = computed(() => approval.value?.can_decide !== false)
 // An approval step of a multi-step agent's run — not a tool call of an agent run.
 const stepApproval = computed(() => {
   const a = approval.value
@@ -207,9 +209,20 @@ async function decide(action: 'approve' | 'reject') {
         </template>
       </div>
 
+      <UAlert
+        v-if="approval && isPending && !canDecide"
+        icon="i-lucide-hourglass"
+        color="neutral"
+        variant="subtle"
+        title="Waiting for the agent's managers"
+        description="You can use this agent; those who manage it decide its approvals. The run goes on once they do."
+        class="lg:max-w-xl lg:mx-auto"
+        data-testid="approval-waiting-managers"
+      />
+
       <!-- Large, thumb-reachable actions pinned to the bottom on small screens -->
       <div
-        v-if="approval && isPending"
+        v-if="approval && isPending && canDecide"
         class="fixed inset-x-0 bottom-0 z-10 border-t border-default bg-default/95 backdrop-blur p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:max-w-xl lg:mx-auto"
       >
         <div

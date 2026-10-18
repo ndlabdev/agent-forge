@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, Integer, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import Boolean, String, Integer, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -38,6 +38,9 @@ class ApprovalRequest(Base):
     decided_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     # What the reviewer wrote when rejecting an approval step: handed to the step that is redone.
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The run is of someone who may only use the agent: its managers decide
+    # (core/agent_access) — not the person whose run it is.
+    for_managers: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     # When the "still waiting" reminder was sent (once per request).
     reminded_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, default=300, server_default="300")

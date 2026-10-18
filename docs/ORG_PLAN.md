@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16), O1 tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 

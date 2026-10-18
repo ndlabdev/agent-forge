@@ -15,6 +15,7 @@ from sqlalchemy import func, select, and_, or_, exists as sa_exists
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
+from app.core.agent_access import Access
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit
 from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
@@ -117,7 +118,7 @@ async def _preflight_and_create_run(
     """
     # *agent*: already checked by the caller (a webhook trigger: core/agent_access).
     if agent is None:
-        agent = await get_owned_agent(agent_id, current_user.id, db)
+        agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
     if agent.pipeline:
         # Its input is the task text: steps get it as {{input}}.
         if mode == "research" or attachments:
@@ -283,7 +284,7 @@ async def plan_research(
     from app.models.organization import Organization
     from app.utils.crypto import decrypt_api_key_async
 
-    agent = await get_single_step_agent(agent_id, current_user.id, db)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, need=Access.USE)
     org = None
     if agent.org_id:
         org = (

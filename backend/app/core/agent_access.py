@@ -1,44 +1,130 @@
-"""Who may still run an agent when nobody is signed in to ask — a schedule
-firing, a webhook being triggered. Stricter than get_owned_agent: an
-organization's agent needs a current membership, whoever made it."""
+"""Who may do what with an agent (docs/ORG_PLAN.md §7.3).
+
+Access to an agent is one of four levels, each including the ones below:
+
+- NONE
+- USE — see what it is, run it, chat with it; your own runs and results.
+- AUTOMATE — also run it unattended: your schedules, webhooks, widgets,
+  batches (on the organization's credits for its agent).
+- MANAGE — also change it: settings, versions, examples, notes, knowledge,
+  evals, optimize, connect; share it; delete it.
+
+A personal agent: its owner MANAGEs it, nobody else has access. An
+organization's agent: its owner and admins MANAGE it; anyone else in the
+organization has the level it was shared with them at (agent_assignments),
+a viewer never more than USE; nobody outside the organization has any.
+Having made an agent gives nothing by itself: a member who makes one is
+given MANAGE as a share, which an admin can take back. Which organization
+is selected in the app plays no part.
+"""
 
 from __future__ import annotations
 
-from sqlalchemy import ColumnElement, and_, exists, or_, select
+from enum import IntEnum
+
+from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.agent import Agent
+from app.models.agent_assignment import AgentAssignment
 from app.models.org_member import OrgMember
 from app.models.organization import Organization
 
 
-def own_agents(user_id: str) -> ColumnElement[bool]:
-    """SQL condition: agents *user_id* made that are still theirs to use — their
-    personal agents, and an active organization's while they are still in it.
-    (Having made an organization's agent gives nothing once you have left.)"""
-    still_in = select(OrgMember.org_id).join(Organization, Organization.id == OrgMember.org_id).where(
-        OrgMember.user_id == user_id, Organization.is_active.is_(True))
-    return and_(Agent.user_id == user_id, or_(Agent.org_id.is_(None), Agent.org_id.in_(still_in)))
+class Access(IntEnum):
+    NONE = 0
+    USE = 1
+    AUTOMATE = 2
+    MANAGE = 3
 
 
-async def can_use_agent(db: AsyncSession, user_id: str, agent: Agent) -> bool:
-    """Whether *user_id* may still run *agent*: their own personal agent, or an
-    agent of an active organization they are still in — as its owner, assigned
-    to the agent, or as the one who made it."""
-    if not agent.org_id:
-        return agent.user_id == user_id
-    from app.models.agent_assignment import AgentAssignment
-    role = (await db.execute(
+LEVELS: dict[str, Access] = {"use": Access.USE, "automate": Access.AUTOMATE, "manage": Access.MANAGE}
+# Who manages every agent of an organization, and its members.
+ORG_MANAGERS = ("owner", "admin")
+ROLES = ("owner", "admin", "member", "viewer")
+
+
+def level_name(access: Access) -> str:
+    return access.name.lower()
+
+
+async def org_role(db: AsyncSession, user_id: str, org_id: str) -> str | None:
+    """The person's role in an active organization, or None if they aren't in it."""
+    return (await db.execute(
         select(OrgMember.role).join(Organization, Organization.id == OrgMember.org_id).where(
-            OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id,
-            Organization.is_active.is_(True)))).scalar_one_or_none()
+            OrgMember.org_id == org_id, OrgMember.user_id == user_id, Organization.is_active.is_(True),
+        ))).scalar_one_or_none()
+
+
+def cap(role: str, level: Access) -> Access:
+    """What a share gives someone of this role: a viewer only ever uses."""
+    return min(level, Access.USE) if role == "viewer" else level
+
+
+async def access_to(db: AsyncSession, user_id: str, agent: Agent) -> Access:
+    """The person's level of access to *agent* (see the module docstring)."""
+    if not agent.is_active:
+        return Access.NONE
+    if agent.org_id is None:
+        return Access.MANAGE if agent.user_id == user_id else Access.NONE
+    role = await org_role(db, user_id, agent.org_id)
     if role is None:
-        return False
-    if role == "owner" or agent.user_id == user_id:
-        return True
-    return bool((await db.execute(select(exists().where(
+        return Access.NONE
+    if role in ORG_MANAGERS:
+        return Access.MANAGE
+    level = (await db.execute(select(AgentAssignment.level).where(
         AgentAssignment.agent_id == agent.id, AgentAssignment.user_id == user_id,
-        AgentAssignment.org_id == agent.org_id)))).scalar())
+        AgentAssignment.org_id == agent.org_id))).scalar_one_or_none()
+    return cap(role, LEVELS.get(level or "", Access.NONE))
+
+
+def accessible_agents(user_id: str, need: Access = Access.USE) -> ColumnElement[bool]:
+    """SQL condition: agents the person has at least *need* on — the same rule
+    as access_to, for lists (one query, no per-agent lookups). Active agents
+    are the caller's to require."""
+    personal = and_(Agent.org_id.is_(None), Agent.user_id == user_id)
+    active_membership = select(OrgMember.org_id).join(Organization, Organization.id == OrgMember.org_id).where(
+        OrgMember.user_id == user_id, Organization.is_active.is_(True))
+    managed_orgs = active_membership.where(OrgMember.role.in_(ORG_MANAGERS))
+    # Shares count in organizations the person is still in — a viewer's only for using.
+    sharing_orgs = active_membership if need <= Access.USE else active_membership.where(OrgMember.role != "viewer")
+    shared = select(AgentAssignment.agent_id).where(
+        AgentAssignment.user_id == user_id,
+        AgentAssignment.level.in_([name for name, lvl in LEVELS.items() if lvl >= need]))
+    return or_(
+        personal,
+        Agent.org_id.in_(managed_orgs),
+        and_(Agent.org_id.in_(sharing_orgs), Agent.id.in_(shared)),
+    )
+
+
+async def approval_for_managers(db: AsyncSession, user_id: str, agent: Agent) -> bool:
+    """Whether an approval in *user_id*'s run of *agent* waits for its
+    managers: they set what needs approving; someone who may only use the
+    agent doesn't approve their own run (docs/ORG_PLAN.md F7)."""
+    if agent.org_id is None:
+        return False
+    return await access_to(db, user_id, agent) < Access.MANAGE
+
+
+async def managers_of(db: AsyncSession, agent: Agent) -> list[str]:
+    """Who manages *agent*: its owner (personal); else its organization's
+    owner and admins, and those it is shared with at manage (not viewers)."""
+    if agent.org_id is None:
+        return [agent.user_id]
+    members = select(OrgMember.user_id).join(Organization, Organization.id == OrgMember.org_id).where(
+        OrgMember.org_id == agent.org_id, Organization.is_active.is_(True))
+    by_role = (await db.execute(members.where(OrgMember.role.in_(ORG_MANAGERS)))).scalars().all()
+    by_share = (await db.execute(select(AgentAssignment.user_id).where(
+        AgentAssignment.agent_id == agent.id, AgentAssignment.level == "manage",
+        AgentAssignment.user_id.in_(members.where(OrgMember.role == "member"))))).scalars().all()
+    return list(dict.fromkeys([*by_role, *by_share]))
+
+
+async def can_run_unattended(db: AsyncSession, user_id: str, agent: Agent) -> bool:
+    """Whether a schedule, webhook or widget of *user_id* may still run *agent*
+    — nobody is signed in to ask: they need AUTOMATE on it, now."""
+    return await access_to(db, user_id, agent) >= Access.AUTOMATE
 
 
 async def plan_of(db: AsyncSession, agent: Agent, user) -> str:
@@ -51,14 +137,36 @@ async def plan_of(db: AsyncSession, agent: Agent, user) -> str:
     return user.tier
 
 
-async def owns_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
-    """Whether *user_id* owns the organization *agent* belongs to — they see,
-    pause and delete what members run it with (never run it as them)."""
+async def manages_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
+    """Whether *user_id* is the owner or an admin of the organization *agent*
+    belongs to — they see, pause and delete what members run it with (never
+    run it as them)."""
     if not agent.org_id:
         return False
-    return (await db.execute(select(OrgMember.id).where(
-        OrgMember.org_id == agent.org_id, OrgMember.user_id == user_id, OrgMember.role == "owner",
-    ))).scalar_one_or_none() is not None
+    return await org_role(db, user_id, agent.org_id) in ORG_MANAGERS
+
+
+async def stop_unattended(db: AsyncSession, user_id: str, agent_ids, why: str) -> None:
+    """Someone can no longer run these agents unattended (their share was
+    lowered or taken back, or they became a viewer): their schedules on them
+    pause, their webhooks and widgets turn off — now, not when they next fire.
+    *agent_ids*: a list or a select of agent ids. The caller commits."""
+    from sqlalchemy import update
+    from app.core import widgets
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.agent_webhook import AgentWebhook
+    from app.models.agent_widget import AgentWidget
+    from app.workers.schedule_runner import PAUSED_ACCESS
+    await db.execute(update(AgentSchedule).where(
+        AgentSchedule.user_id == user_id, AgentSchedule.is_active.is_(True), AgentSchedule.agent_id.in_(agent_ids),
+    ).values(is_active=False, next_run_at=None, paused_reason=PAUSED_ACCESS, paused_detail=why[:500]))
+    await db.execute(update(AgentWebhook).where(
+        AgentWebhook.user_id == user_id, AgentWebhook.is_active.is_(True), AgentWebhook.agent_id.in_(agent_ids),
+    ).values(is_active=False))
+    keys = (await db.execute(update(AgentWidget).where(
+        AgentWidget.user_id == user_id, AgentWidget.is_active.is_(True), AgentWidget.agent_id.in_(agent_ids),
+    ).values(is_active=False).returning(AgentWidget.widget_key))).scalars().all()
+    await widgets.forget_public_view(*keys)
 
 
 async def stop_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> None:

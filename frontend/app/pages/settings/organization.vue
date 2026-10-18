@@ -24,10 +24,12 @@ const myOrgs = computed(() => myOrgsData.value?.data ?? [])
 const hasAnyOrg = computed(() => myOrgs.value.length > 0)
 const currentUserId = computed(() => userData.value?.data?.id ?? '')
 const isOwner = computed(() => org.value?.owner_id === currentUserId.value)
+// Owner and admins invite and manage people (backend core/permissions).
+const { role: myRole, isManager } = useOrgRole()
 
 const { data: membersData, isLoading: membersLoading } = useOrgMembersQuery(hasActiveOrg)
 const { data: invitationsData, isLoading: invitationsLoading } = useOrgInvitationsQuery(
-  computed(() => hasActiveOrg.value && isOwner.value)
+  computed(() => hasActiveOrg.value && isManager.value)
 )
 
 const members = computed(() => membersData.value?.data ?? [])
@@ -138,7 +140,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
                 :members="members"
                 :loading="membersLoading"
                 :current-user-id="currentUserId"
-                :is-owner="isOwner"
+                :my-role="(myRole as OrgRole | null)"
                 @remove="onRemoveMember"
                 @change-role="onChangeRole"
               />
@@ -146,7 +148,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
 
             <!-- Right: Invitations + Actions -->
             <div class="lg:col-span-2 space-y-5">
-              <template v-if="isOwner">
+              <template v-if="isManager">
                 <div class="space-y-3">
                   <h3 class="text-sm font-semibold">
                     Invite Member

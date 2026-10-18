@@ -3,6 +3,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core.agent_access import Access
 from app.core.database import get_db
 from app.models.notification_setting import NotificationSetting
 from app.models.user import User
@@ -23,7 +24,7 @@ async def get_notification_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
 
     result = await db.execute(
         select(NotificationSetting).where(
@@ -62,7 +63,7 @@ async def update_notification_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
 
     result = await db.execute(
         select(NotificationSetting).where(

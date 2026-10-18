@@ -445,14 +445,21 @@ async def _pause(
         created = (await db.execute(
             select(ApprovalRequest.id).where(ApprovalRequest.id == request_id))).scalar_one_or_none() is None
         notification: Notification | None = None
+        for_managers = False
         if created:
+            from app.core.agent_access import approval_for_managers
+            # Someone who only uses the agent doesn't approve its approval step (docs/ORG_PLAN.md F7).
+            for_managers = await approval_for_managers(db, run.user_id, agent)
             db.add(ApprovalRequest(
                 id=request_id, run_id=run.id, user_id=run.user_id, agent_id=agent.id, step=request["step"],
                 tool_name=APPROVAL_TOOL, tool_input=tool_input, timeout_seconds=request["timeout_seconds"],
+                for_managers=for_managers,
             ))
             notification = Notification(
-                user_id=run.user_id, agent_id=agent.id, run_id=run.id, event="approval_needed",
-                title=f"Approval needed: {agent.name}", body=message[:500],
+                user_id=run.user_id, agent_id=agent.id, run_id=run.id,
+                event="approval_waiting" if for_managers else "approval_needed",
+                title=f"{'Waiting for approval' if for_managers else 'Approval needed'}: {agent.name}",
+                body=message[:500],
             )
             db.add(notification)
         await db.execute(
@@ -476,11 +483,15 @@ async def _pause(
             "approval_id": request_id, "step": request["step"], "tool": APPROVAL_TOOL,
             "input": {}, "timeout_seconds": request["timeout_seconds"],
         })
-        await tasks._notify_approval_needed(
-            db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
-            approval_id=request_id, tool_name=APPROVAL_TOOL, notification_id=notification.id,
-            title=notification.title, body=message[:200],
-        )
+        if for_managers:
+            await tasks._notify_managers(db, run, agent, approval_id=request_id, tool_name=APPROVAL_TOOL,
+                                         title=f"Approval needed: {agent.name}", body=message[:200])
+        else:
+            await tasks._notify_approval_needed(
+                db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
+                approval_id=request_id, tool_name=APPROVAL_TOOL, notification_id=notification.id,
+                title=notification.title, body=message[:200],
+            )
 
 
 # ── Housekeeping ─────────────────────────────────────────────

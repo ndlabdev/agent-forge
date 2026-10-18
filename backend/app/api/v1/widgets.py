@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
 from app.core import widgets
-from app.core.agent_access import can_use_agent, plan_of
+from app.core.agent_access import Access, can_run_unattended, plan_of
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import MAX_EXTRA_TIMEOUT_SECONDS, TIMEOUT_SECONDS
 from app.core.llm_router import get_concurrent_limit
@@ -84,7 +84,7 @@ async def get_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _find_widget(agent_id, current_user.id, db)
     if not widget:
         return {"status": "success", "data": None}
@@ -98,7 +98,7 @@ async def create_or_update_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     await _require_paid(db, agent, current_user)
     visitor_tools = _check_visitor_tools(agent, body.visitor_tools)
 
@@ -132,7 +132,7 @@ async def update_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     if body.allowed_domains is not None:
@@ -160,7 +160,7 @@ async def delete_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     key = widget.widget_key
@@ -176,7 +176,7 @@ async def regenerate_widget_key(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     old_key = widget.widget_key
@@ -198,7 +198,7 @@ async def list_widget_conversations(
 ) -> dict:
     """The conversations visitors had with this agent's widget, latest first.
     Each one is read (and deleted) like any chat: /chat/sessions/{id}."""
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user)
+    await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     from app.models.chat import ChatSession
     stmt = (select(ChatSession.id, ChatSession.title, ChatSession.message_count,
                    ChatSession.last_message_at, ChatSession.created_at)
@@ -280,7 +280,7 @@ async def widget_chat(
     if row is None:
         raise not_found
     widget, agent, owner = row
-    if not await can_use_agent(db, owner.id, agent):
+    if not await can_run_unattended(db, owner.id, agent):
         raise not_found
 
     # SEC-H13: per-owner cap across all IPs, on top of the per-IP one.

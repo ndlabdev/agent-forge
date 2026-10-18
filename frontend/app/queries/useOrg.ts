@@ -1,3 +1,4 @@
+import type { AgentShareLevel, OrgRole } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentOut } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
@@ -109,8 +110,8 @@ export function useInviteMemberMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (email: string) =>
-      api<MessageResponse>('/orgs/invitations', { method: 'POST', body: { email } }),
+    mutationFn: (data: { email: string, role: OrgRole }) =>
+      api<MessageResponse>('/orgs/invitations', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
     }
@@ -168,10 +169,10 @@ export function useAssignAgentMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (data: { agentId: string, userId: string }) =>
+    mutationFn: (data: { agentId: string, userId: string, level: AgentShareLevel }) =>
       api<MessageResponse>(`/orgs/agents/${data.agentId}/assign`, {
         method: 'POST',
-        body: { user_id: data.userId }
+        body: { user_id: data.userId, level: data.level }
       }),
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.assignments(variables.agentId) })

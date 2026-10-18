@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_single_step_agent, require_scope
 from app.core import embeddings, memory
+from app.core.agent_access import Access, access_to
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
@@ -35,8 +36,10 @@ router = APIRouter()
 Kind = Literal["note", "legacy", "person"]
 
 
-async def _agent(agent_id: str, user: User, db: AsyncSession) -> Agent:
-    return await get_single_step_agent(agent_id, user.id, db, user=user)
+async def _agent(agent_id: str, user: User, db: AsyncSession, need: Access = Access.MANAGE) -> Agent:
+    """Notes (read by everyone's runs) are for those who manage the agent;
+    what it remembers about you, anyone who may use it (core/agent_access)."""
+    return await get_single_step_agent(agent_id, user.id, db, user=user, need=need)
 
 
 async def _writing(user: User) -> None:
@@ -110,7 +113,7 @@ async def list_memories(
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db, need=Access.USE if kind == "person" else Access.MANAGE)
 
     where = [AgentMemory.agent_id == agent_id, AgentMemory.kind == kind]
     if kind == "person":
@@ -244,12 +247,15 @@ async def delete_memory(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await _writing(current_user)
-    agent = await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db, need=Access.USE)
     which = [AgentMemory.id == memory_id, AgentMemory.agent_id == agent.id]
-    # Notes and saved runs as before; facts only about themselves.
+    # Notes and saved runs for those who manage it; facts only about themselves.
     only = _people_seen(agent, current_user)
-    which.append(or_(AgentMemory.kind.in_(("note", "legacy")),
-                     and_(AgentMemory.kind == "person", AgentMemory.subject_key == only)))
+    mine = and_(AgentMemory.kind == "person", AgentMemory.subject_key == only)
+    if await access_to(db, current_user.id, agent) >= Access.MANAGE:
+        which.append(or_(AgentMemory.kind.in_(("note", "legacy")), mine))
+    else:
+        which.append(mine)
     gone = (await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).scalar_one_or_none()
     if not gone:
         raise _not_found()
@@ -264,7 +270,7 @@ async def clear_memories(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await _writing(current_user)
-    agent = await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db, need=Access.USE if kind == "person" else Access.MANAGE)
     which = [AgentMemory.agent_id == agent.id, AgentMemory.kind == kind]
     if kind == "person":  # only what it knows about you
         which.append(AgentMemory.subject_key == _people_seen(agent, current_user))
@@ -283,7 +289,7 @@ async def list_people(
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db, need=Access.USE)
     you = memory.subject_of_signed_in(agent.id, current_user.id)
     query = (
         select(AgentMemory.subject_key, func.max(AgentMemory.subject_label).label("subject_label"),
@@ -316,7 +322,7 @@ async def forget_person(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     await _writing(current_user)
-    agent = await _agent(agent_id, current_user, db)
+    agent = await _agent(agent_id, current_user, db, need=Access.USE)
     if subject != _people_seen(agent, current_user):
         raise _not_found()
     gone = (await db.execute(delete(AgentMemory).where(

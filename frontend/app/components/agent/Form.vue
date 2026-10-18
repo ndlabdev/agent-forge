@@ -30,7 +30,9 @@ function onTest() {
 
 const { data: userData } = useUserQuery()
 const isInOrg = computed(() => !!userData.value?.data?.active_org_id)
-const { org } = useOrgRole()
+const { org, role: orgRole } = useOrgRole()
+// A viewer only uses shared agents: they don't make the organization's (backend core/permissions).
+const canMakeOrgAgent = computed(() => isInOrg.value && orgRole.value !== 'viewer')
 
 const form = reactive<AgentForm>({
   name: props.initial?.name ?? '',
@@ -160,7 +162,7 @@ const { modelOptions } = useAIModelMaps()
     </div>
 
     <UFormField
-      v-if="isInOrg && !isEdit"
+      v-if="canMakeOrgAgent && !isEdit"
       label="Whose agent"
       name="org_agent"
       :description="form.org_agent

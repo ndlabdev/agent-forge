@@ -4,9 +4,5 @@ from pydantic import BaseModel, Field
 
 
 class RoleAssign(BaseModel):
-    role: Literal["admin", "editor", "viewer"] = Field(..., description="New role for the member")
-
-
-class RoleInfo(BaseModel):
-    name: str
-    permissions: list[str]
+    # Never "owner": ownership is handed over, not given (core/permissions).
+    role: Literal["admin", "member", "viewer"] = Field(..., description="New role for the member")

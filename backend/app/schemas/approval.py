@@ -45,6 +45,10 @@ class ApprovalRequestOut(BaseModel):
     comment: str | None = None
     timeout_seconds: int
     created_at: datetime
+    # The run is of someone who may only use the agent: its managers decide.
+    for_managers: bool = False
+    # Whether you may decide it (set by the API).
+    can_decide: bool = True
 
     model_config = {"from_attributes": True}
 

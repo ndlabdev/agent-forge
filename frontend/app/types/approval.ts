@@ -12,6 +12,10 @@ export interface ApprovalRequest {
   decided_at: string | null
   timeout_seconds: number
   created_at: string
+  /** The run is of someone who only uses the agent: its managers decide. */
+  for_managers?: boolean
+  /** Whether you may decide it. */
+  can_decide?: boolean
 }
 
 /** One approval with the context needed to decide it (GET /approvals/:id). */

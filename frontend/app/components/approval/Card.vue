@@ -97,9 +97,22 @@ function onReject() {
       <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto">{{ JSON.stringify(approval.tool_input, null, 2) }}</pre>
     </div>
 
+    <!-- Someone who only uses the agent: its managers decide -->
+    <p
+      v-if="approval.status === 'pending' && approval.can_decide === false"
+      class="flex items-center gap-1.5 text-xs text-muted"
+      data-testid="approval-waiting-managers"
+    >
+      <UIcon
+        name="i-lucide-hourglass"
+        class="size-3.5"
+      />
+      Waiting for the agent's managers to decide — the run goes on once they do.
+    </p>
+
     <!-- Actions (only for pending) -->
     <div
-      v-if="approval.status === 'pending'"
+      v-else-if="approval.status === 'pending'"
       class="flex items-center gap-2"
     >
       <template v-if="!rejecting">

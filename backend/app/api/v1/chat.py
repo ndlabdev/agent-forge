@@ -19,6 +19,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
+from app.core.agent_access import Access
 from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
@@ -111,7 +112,7 @@ async def create_session(
     current_user: User = Depends(require_scope("chat:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
     session = ChatSession(
         agent_id=agent.id,
         user_id=current_user.id,
@@ -136,7 +137,7 @@ async def list_sessions(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Verify agent ownership
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
 
     stmt = (
         select(ChatSession)

@@ -1,4 +1,4 @@
-import type { OrgRole } from '~/types/role'
+import type { AgentShareLevel, OrgRole } from '~/types/role'
 
 export interface OrgOut {
   id: string
@@ -16,7 +16,8 @@ export interface OrgOut {
 
 export interface OrgMemberOut {
   user_id: string
-  email: string
+  /** Only the owner and admins see others' (null otherwise). */
+  email: string | null
   name: string | null
   role: OrgRole
   joined_at: string | null
@@ -48,5 +49,9 @@ export interface AgentAssignmentOut {
   user_id: string
   email: string
   name: string | null
+  /** Their role in the organization. */
+  role: string
+  /** How far it is shared with them (backend core/agent_access). */
+  level: AgentShareLevel
   assigned_at: string | null
 }

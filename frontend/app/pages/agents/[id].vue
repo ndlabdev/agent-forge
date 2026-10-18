@@ -93,24 +93,24 @@ const NAV_GROUPS = [
 ] as const
 
 const allNavItems = [
-  { label: 'Run', value: 'run', group: 'use', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
-  { label: 'Chat', value: 'chat', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
-  { label: 'Batch', value: 'batch', group: 'use', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' },
+  { label: 'Run', value: 'run', minAccess: 'use', group: 'use', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
+  { label: 'Chat', value: 'chat', minAccess: 'use', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
+  { label: 'Batch', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' },
   { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
   { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
   { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
   { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
-  { label: 'Memory', value: 'memory', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'Notes the agent always knows, and what it remembers about each person.' },
+  { label: 'Memory', value: 'memory', minAccess: 'use', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'Notes the agent always knows, and what it remembers about each person.' },
   { label: 'Evals', value: 'evals', group: 'improve', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
   { label: 'Optimize', value: 'optimize', group: 'improve', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Learn a better system prompt from thumbs-down answers and failing evals — tested before you apply it.', minTier: 'pro' },
-  { label: 'Schedules', value: 'schedules', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
-  { label: 'Webhooks', value: 'webhooks', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
-  { label: 'Widget', value: 'widget', group: 'automate', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
+  { label: 'Schedules', value: 'schedules', minAccess: 'automate', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
+  { label: 'Webhooks', value: 'webhooks', minAccess: 'automate', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
+  { label: 'Widget', value: 'widget', minAccess: 'automate', group: 'automate', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
   { label: 'Connect', value: 'connect', group: 'automate', icon: 'i-lucide-plug', title: 'Connect', description: 'Call this agent from MCP clients (Claude Code, Cursor, VS Code…) and other agents over A2A.', minTier: 'pro' },
   { label: 'Team', value: 'team', group: 'automate', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
-  { label: 'Monitoring', value: 'monitoring', group: 'monitor', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
-  { label: 'Alerts', value: 'notifications', group: 'monitor', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' }
+  { label: 'Monitoring', value: 'monitoring', minAccess: 'use', group: 'monitor', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
+  { label: 'Alerts', value: 'notifications', minAccess: 'use', group: 'monitor', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' }
 ] as const
 
 // An agent with steps has no prompt, model, tools or memory of its own — its
@@ -118,7 +118,18 @@ const allNavItems = [
 const isMultiStep = computed(() => !!agent.value?.pipeline?.length)
 const SINGLE_STEP_ONLY = new Set(['config', 'knowledge', 'examples', 'memory', 'optimize'])
 
+// Your access to this agent (the server's, GET /agents/{id}): a tab that
+// doesn't say otherwise needs manage — the same strictest default as the server.
+const ACCESS_ORDER: Record<string, number> = { use: 1, automate: 2, manage: 3 }
+const myAccess = computed(() => agent.value?.access ?? 'use')
+const canManage = computed(() => myAccess.value === 'manage')
+const { isManager: isOrgManager } = useOrgRole()
+// Exporting hands its prompt outside: an organization's agent, only its owner and admins.
+const canExport = computed(() => canManage.value && (!agent.value?.org_id || isOrgManager.value))
+
 const navItems = computed(() => allNavItems.filter((item) => {
+  const need = 'minAccess' in item ? item.minAccess : 'manage'
+  if ((ACCESS_ORDER[myAccess.value] ?? 0) < (ACCESS_ORDER[need] ?? 3)) return false
   if (item.value === 'steps') return isMultiStep.value
   if (isMultiStep.value && SINGLE_STEP_ONLY.has(item.value)) return false
   if (!('minTier' in item)) return true
@@ -217,7 +228,7 @@ const agentStats = computed(() =>
 
           <template #right>
             <UButton
-              v-if="agent"
+              v-if="agent && canExport"
               icon="i-lucide-download"
               color="neutral"
               variant="ghost"
@@ -225,7 +236,7 @@ const agentStats = computed(() =>
               @click="onExport"
             />
             <UButton
-              v-if="agent"
+              v-if="agent && canManage"
               icon="i-lucide-trash-2"
               color="error"
               variant="ghost"
@@ -378,7 +389,14 @@ const agentStats = computed(() =>
 
                 <KeepAlive>
                   <AgentMemoriesList
-                    v-if="activeTab === 'memory'"
+                    v-if="activeTab === 'memory' && canManage"
+                    :agent-id="agentId"
+                  />
+                </KeepAlive>
+                <KeepAlive>
+                  <!-- Someone who uses it: only what it remembers about them. -->
+                  <AgentMemoryPeople
+                    v-if="activeTab === 'memory' && !canManage"
                     :agent-id="agentId"
                   />
                 </KeepAlive>

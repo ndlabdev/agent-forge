@@ -23,7 +23,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_access import own_agents
+from app.core.agent_access import Access, accessible_agents
 from app.config import get_settings
 from app.models.agent import Agent
 from app.models.chat import ChatMessage, ChatSession
@@ -123,7 +123,7 @@ async def exposed_agents(db: AsyncSession, caller: Caller, protocol: str, agent_
     order: the owner's own active agents opened to that protocol, narrowed to
     the key's agent list."""
     query = select(Agent).where(
-        own_agents(caller.user.id), Agent.is_active.is_(True),
+        accessible_agents(caller.user.id, Access.USE), Agent.is_active.is_(True),
         Agent.interop[protocol].as_boolean().is_(True),
     ).order_by(Agent.created_at, Agent.id)
     if agent_id:

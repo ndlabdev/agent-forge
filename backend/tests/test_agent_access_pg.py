@@ -73,21 +73,22 @@ async def test_leaving_and_coming_back_gives_it_back(w):
     assert (await w.client.get(f"/api/v1/agents/{made}")).status_code == 200
 
 
-async def test_the_own_agents_rule(w):
-    """The SQL rule itself: personal, or an active organization's you are in."""
+async def test_the_accessible_agents_rule(w):
+    """The SQL rule itself (core/agent_access.accessible_agents): personal, or
+    an active organization's you have access to — a share, or owner/admin."""
     from sqlalchemy import select, update
-    from app.core.agent_access import own_agents
+    from app.core.agent_access import Access, accessible_agents
     from app.models.agent import Agent
     from app.models.organization import Organization
     org = await w.org(0, [1])
-    personal, in_org = await w.agent(owner=1), await w.agent(owner=1, org_id=org)
+    personal, in_org = await w.agent(owner=1), await w.agent(owner=1, org_id=org)  # made: managed
     other_org = await w.org(2, [])
     elsewhere = await w.agent(owner=1, org_id=other_org)  # made in an organization they were never in
 
-    async def mine() -> set[str]:
+    async def mine(need: Access = Access.USE) -> set[str]:
         async with w.factory() as db:
-            return set((await db.execute(select(Agent.id).where(own_agents(w.users[1].id)))).scalars())
-    assert {personal, in_org} <= await mine() and elsewhere not in await mine()
+            return set((await db.execute(select(Agent.id).where(accessible_agents(w.users[1].id, need)))).scalars())
+    assert {personal, in_org} <= await mine(Access.MANAGE) and elsewhere not in await mine()
     async with w.factory() as db:  # the organization is closed
         await db.execute(update(Organization).where(Organization.id == org).values(is_active=False))
         await db.commit()

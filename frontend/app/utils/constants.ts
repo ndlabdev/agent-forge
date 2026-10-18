@@ -2,7 +2,7 @@ import type { BadgeColor } from '~/types/ui'
 import type { PlatformKeyScope } from '~/types/platform-key'
 import type { BatchRun, BatchItemStatus } from '~/types/batch-run'
 import type { ApprovalStatus } from '~/types/approval'
-import type { OrgRole } from '~/types/role'
+import type { AgentShareLevel, OrgRole } from '~/types/role'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -67,28 +67,32 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   success: 'Completed',
   error: 'Failed',
   timeout: 'Timed out',
-  approval_needed: 'Approval'
+  approval_needed: 'Approval',
+  approval_waiting: 'Waiting'
 }
 
 export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   success: 'success',
   error: 'error',
   timeout: 'warning',
-  approval_needed: 'warning'
+  approval_needed: 'warning',
+  approval_waiting: 'neutral'
 }
 
 export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
   success: 'i-lucide-circle-check',
   error: 'i-lucide-circle-x',
   timeout: 'i-lucide-clock',
-  approval_needed: 'i-lucide-shield-alert'
+  approval_needed: 'i-lucide-shield-alert',
+  approval_waiting: 'i-lucide-hourglass'
 }
 
 export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
   success: 'text-emerald-500 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-900/30',
   error: 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
   timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30',
-  approval_needed: 'text-orange-500 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30'
+  approval_needed: 'text-orange-500 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30',
+  approval_waiting: 'text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/50'
 }
 
 // ── Run Status ──────────────────────────────────────────────
@@ -865,21 +869,32 @@ export const APPROVAL_TIMEOUT_OPTIONS = [
 
 // ── Roles ──────────────────────────────────────────────────
 
+// Must match backend app/core/permissions.py (GET /orgs/roles says what each may do).
 export const ROLE_LABELS: Record<OrgRole, string> = {
   owner: 'Owner',
   admin: 'Admin',
-  editor: 'Editor',
+  member: 'Member',
   viewer: 'Viewer'
 }
 
-export const ASSIGNABLE_ROLES: OrgRole[] = ['admin', 'editor', 'viewer']
+export const ASSIGNABLE_ROLES: OrgRole[] = ['admin', 'member', 'viewer']
+
+// Higher may invite to, change and remove lower.
+export const ROLE_RANK: Record<OrgRole, number> = { viewer: 0, member: 1, admin: 2, owner: 3 }
 
 export const ROLE_BADGE_COLORS: Record<OrgRole, BadgeColor> = {
   owner: 'primary',
   admin: 'info',
-  editor: 'success',
+  member: 'success',
   viewer: 'neutral'
 }
+
+// How far an agent is shared (backend core/agent_access).
+export const SHARE_LEVELS: { value: AgentShareLevel, label: string, description: string }[] = [
+  { value: 'use', label: 'Use', description: 'Run it and chat with it' },
+  { value: 'automate', label: 'Use + automate', description: 'Also schedules, webhooks, widgets and batches on the organization\'s credits' },
+  { value: 'manage', label: 'Manage', description: 'Also change its settings, share it, decide its approvals' }
+]
 
 // ── Deep Research ──────────────────────────────────────────
 // Must match backend app/core/research/profiles.py and RESEARCH_DEPTHS_* settings.

@@ -4,10 +4,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, select, func, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.agent_access import Access, accessible_agents
 from app.core.database import get_db
 from app.core.redis_client import get_redis
 from app.models.agent import Agent
@@ -27,6 +28,41 @@ router = APIRouter()
 _VALID_STATUS_FILTERS = {"pending", "approved", "rejected", "expired", "all"}
 
 
+def _managed(user_id: str):
+    """Agents the person manages (core/agent_access)."""
+    return select(Agent.id).where(Agent.is_active.is_(True), accessible_agents(user_id, Access.MANAGE))
+
+
+def _decidable(user_id: str):
+    """Requests the person decides: those of their own runs — unless the run's
+    agent is managed by others (for_managers) — and those for_managers on an
+    agent they manage (docs/ORG_PLAN.md F7)."""
+    return or_(
+        and_(ApprovalRequest.user_id == user_id, ApprovalRequest.for_managers.is_(False)),
+        and_(ApprovalRequest.for_managers.is_(True), ApprovalRequest.agent_id.in_(_managed(user_id))),
+    )
+
+
+def _visible(user_id: str):
+    """What the person sees: what they decide, and their own runs' requests
+    waiting for the agent's managers."""
+    return or_(ApprovalRequest.user_id == user_id, _decidable(user_id))
+
+
+async def _out(db: AsyncSession, user_id: str, approvals: list[ApprovalRequest]) -> list[dict]:
+    """With whether the person may decide each (one query for the managed ones)."""
+    waiting = {a.agent_id for a in approvals if a.for_managers}
+    managed = set()
+    if waiting:
+        managed = set((await db.execute(_managed(user_id).where(Agent.id.in_(waiting)))).scalars().all())
+    out = []
+    for a in approvals:
+        data = ApprovalRequestOut.model_validate(a).model_dump()
+        data["can_decide"] = (a.agent_id in managed) if a.for_managers else a.user_id == user_id
+        out.append(data)
+    return out
+
+
 @router.get("", summary="List approval requests", response_model=ApprovalRequestListResponse)
 async def list_approvals(
     current_user: User = Depends(get_current_user),
@@ -34,7 +70,7 @@ async def list_approvals(
     status_filter: Literal["pending", "approved", "rejected", "expired", "all"] = "pending",
     run_id: str | None = Query(default=None, max_length=64),
 ) -> dict:
-    query = select(ApprovalRequest).where(ApprovalRequest.user_id == current_user.id)
+    query = select(ApprovalRequest).where(_visible(current_user.id))
     if run_id:
         query = query.where(ApprovalRequest.run_id == run_id)
     if status_filter != "all":
@@ -44,10 +80,7 @@ async def list_approvals(
     result = await db.execute(query)
     approvals = result.scalars().all()
 
-    return {
-        "status": "success",
-        "data": [ApprovalRequestOut.model_validate(a).model_dump() for a in approvals],
-    }
+    return {"status": "success", "data": await _out(db, current_user.id, list(approvals))}
 
 
 @router.get("/count", summary="Count pending approvals")
@@ -56,9 +89,10 @@ async def count_pending_approvals(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
+        # Waiting for you: what you decide.
         select(func.count()).select_from(ApprovalRequest).where(
             and_(
-                ApprovalRequest.user_id == current_user.id,
+                _decidable(current_user.id),
                 ApprovalRequest.status == ApprovalStatus.PENDING,
             )
         )
@@ -81,7 +115,7 @@ async def get_approval(
             .outerjoin(Run, Run.id == ApprovalRequest.run_id)
             .where(
                 ApprovalRequest.id == approval_id,
-                ApprovalRequest.user_id == current_user.id,
+                _visible(current_user.id),
             )
         )
     ).one_or_none()
@@ -92,7 +126,7 @@ async def get_approval(
         )
     approval, agent_name, run_task, run_status = row
     detail = ApprovalDetailOut(
-        **ApprovalRequestOut.model_validate(approval).model_dump(),
+        **(await _out(db, current_user.id, [approval]))[0],
         agent_name=agent_name,
         run_task=(run_task or "")[:2000] or None,
         run_status=run_status,
@@ -112,7 +146,7 @@ async def decide_approval(
         select(ApprovalRequest).where(
             and_(
                 ApprovalRequest.id == approval_id,
-                ApprovalRequest.user_id == current_user.id,
+                _visible(current_user.id),
             )
         )
     )
@@ -122,6 +156,10 @@ async def decide_approval(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "APPROVAL_NOT_FOUND", "message": "Approval request not found"},
         )
+    if not (await _out(db, current_user.id, [approval]))[0]["can_decide"]:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "MANAGERS_DECIDE",
+            "message": "This waits for the agent's managers: you can use the agent, they decide its approvals"})
 
     if approval.status != ApprovalStatus.PENDING:
         raise HTTPException(

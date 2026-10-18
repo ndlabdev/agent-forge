@@ -120,9 +120,8 @@ async def get_interop(agent_id: str, request: Request, current_user: User = Depe
 @config_router.put("/{agent_id}/interop", summary="Open an agent to MCP / A2A callers")
 async def put_interop(agent_id: str, body: InteropUpdate, request: Request,
                       current_user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)) -> dict:
+    # Opening it to MCP / A2A callers is a change to the agent: MANAGE (core/agent_access).
     agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user)
-    if agent.user_id != current_user.id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "NOT_OWNER", "message": "Only the agent's owner can do this"})
     if (body.mcp or body.a2a) and await plan_of(db, agent, current_user) == "free":
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             {"code": "PLAN", "message": "MCP / A2A access requires a Pro or Business plan."})

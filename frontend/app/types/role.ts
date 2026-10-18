@@ -1,12 +1,10 @@
-export type OrgRole = 'owner' | 'admin' | 'editor' | 'viewer'
+export type OrgRole = 'owner' | 'admin' | 'member' | 'viewer'
 
-export interface RoleInfo {
-  name: OrgRole
-  permissions: string[]
-  is_default: boolean
-}
+export type AgentShareLevel = 'use' | 'automate' | 'manage'
 
-export interface PermissionsData {
-  roles: RoleInfo[]
-  all_permissions: string[]
+/** GET /orgs/roles — the table the server enforces (backend core/permissions). */
+export interface RolesData {
+  roles: { name: OrgRole, capabilities: string[] }[]
+  assignable: OrgRole[]
+  levels: { name: AgentShareLevel, capabilities: string[] }[]
 }

@@ -10,6 +10,7 @@ from sqlalchemy import and_, select, func, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core.agent_access import Access
 from app.core import batch_table, run_cost
 from app.core.database import get_db
 from app.core.llm_router import get_models
@@ -33,7 +34,7 @@ batch_router = APIRouter()
 
 async def _get_preflight_context(agent_id: str, current_user: User, db: AsyncSession, sample_task: str = "sample") -> dict:
     """Shared preflight: get agent, org tier, model, credit cost, BYOK status."""
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     db_models = await get_models(db)
     org = None

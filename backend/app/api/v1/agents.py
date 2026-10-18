@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
-from app.core.agent_access import own_agents
+from app.core.agent_access import Access, accessible_agents
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
@@ -22,6 +22,19 @@ from app.utils.query_helpers import escape_like
 from app.core.org_scope import Scope
 
 router = APIRouter()
+
+
+async def _require_org_manager(db: AsyncSession, org_id: str | None, user_id: str, what: str) -> None:
+    """For an organization's agent, publishing it to the marketplace or
+    exporting it — handing its prompt outside — is its owner's and admins'
+    call (docs/ORG_PLAN.md §7.4). A personal agent: its owner's, as before."""
+    if not org_id:
+        return
+    from app.core.agent_access import ORG_MANAGERS, org_role
+    if await org_role(db, user_id, org_id) not in ORG_MANAGERS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ROLE_REQUIRED", "need": "admin",
+            "message": f"Only the organization's owner or an admin can {what}"})
 
 
 async def _validate_tools(tools: list[str], scope: Scope) -> None:
@@ -166,27 +179,12 @@ async def list_agents(
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Build visibility filter: personal agents + org agents (if in org)
+    # Your personal agents, and those of the organization you have selected
+    # that you have access to (core/agent_access: owner/admin all of them,
+    # anyone else those shared with them).
     org_data = await get_active_org(current_user, db)
-    if org_data:
-        member, org = org_data
-        if member.role == "owner":
-            # Owner sees personal + all org agents
-            base_filter = and_(
-                Agent.is_active == True,  # noqa: E712
-                or_(own_agents(current_user.id), Agent.org_id == org.id),
-            )
-        else:
-            # Member sees personal + assigned org agents
-            assigned_ids = select(AgentAssignment.agent_id).where(
-                and_(AgentAssignment.user_id == current_user.id, AgentAssignment.org_id == org.id)
-            )
-            base_filter = and_(
-                Agent.is_active == True,  # noqa: E712
-                or_(own_agents(current_user.id), Agent.id.in_(assigned_ids)),
-            )
-    else:
-        base_filter = and_(own_agents(current_user.id), Agent.is_active == True)  # noqa: E712
+    in_view = or_(Agent.org_id.is_(None), Agent.org_id == org_data[1].id) if org_data else Agent.org_id.is_(None)
+    base_filter = and_(Agent.is_active.is_(True), accessible_agents(current_user.id, Access.USE), in_view)
 
     query = (
         select(Agent)
@@ -249,6 +247,7 @@ async def create_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     org_id = None
+    member = None
     if body.org_agent:
         org_data = await get_active_org(current_user, db)
         if not org_data:
@@ -256,8 +255,16 @@ async def create_agent(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
             )
-        _, org = org_data
+        member, org = org_data
+        # A viewer only uses agents shared with them (docs/ORG_PLAN.md §7.2).
+        if member.role == "viewer":
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ROLE_REQUIRED", "need": "member",
+                "message": "Viewers can't make the organization's agents — ask an owner or admin for the member role"})
         org_id = org.id
+
+    if body.is_public:
+        await _require_org_manager(db, org_id, current_user.id, "publish its agents to the marketplace")
 
     # Validate tools against what a run of this agent may use
     if body.tools:
@@ -284,6 +291,10 @@ async def create_agent(
         guardrails=body.guardrails.model_dump() if body.guardrails else None,
     )
     db.add(agent)
+    if org_id and member is not None and member.role == "member":
+        # Its maker manages it — as a share an admin can take back (core/agent_access).
+        await db.flush()
+        db.add(AgentAssignment(org_id=org_id, agent_id=agent.id, user_id=current_user.id, level="manage"))
     await db.commit()
     await db.refresh(agent)
 
@@ -340,11 +351,18 @@ async def get_agent(
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
     response = await _agent_response_named(db, agent)
     # What its Pro tabs go by — the same plan the server checks them against.
-    from app.core.agent_access import plan_of
-    response["data"]["plan"] = await plan_of(db, agent, current_user)
+    from app.core.agent_access import access_to, level_name, plan_of
+    data = response["data"]
+    data["plan"] = await plan_of(db, agent, current_user)
+    access = await access_to(db, current_user.id, agent)
+    data["access"] = level_name(access)
+    if access < Access.MANAGE:
+        # Someone who may use it sees what it is and does, not how it is made:
+        # its prompt and settings are the organization's (docs/ORG_PLAN.md §7.4).
+        data.update(system_prompt="", prompt_template_values=None, guardrails=None, collaboration_config=None)
     return response
 
 
@@ -356,6 +374,8 @@ async def update_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    if "is_public" in body.model_fields_set and body.is_public != agent.is_public:
+        await _require_org_manager(db, agent.org_id, current_user.id, "publish its agents to the marketplace")
 
     if agent.pipeline and _SINGLE_STEP_SETTINGS & body.model_fields_set:
         raise HTTPException(
@@ -412,7 +432,7 @@ async def update_agent(
                 select(Agent.id, Agent.approval_config, Agent.pipeline).where(
                     Agent.id.in_(cfg.allowed_agent_ids),
                     Agent.is_active.is_(True),
-                    own_agents(current_user.id),
+                    accessible_agents(current_user.id, Access.MANAGE),
                 )
             )
         ).all()
@@ -560,6 +580,7 @@ async def export_agent(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
+    await _require_org_manager(db, agent.org_id, current_user.id, "export its agents")
     if agent.pipeline:
         # With the agents its steps run, under keys that mean nothing outside the file.
         step_agents = await agent_bundle.load_step_agents(db, agent)

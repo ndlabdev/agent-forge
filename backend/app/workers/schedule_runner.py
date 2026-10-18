@@ -7,7 +7,7 @@ went; a schedule that fails MAX_FAILURES_IN_A_ROW times in a row pauses itself
 and says why, once.
 
 A schedule runs only while the person who made it may still use its agent
-(`can_use_agent`): someone who left the organization, or lost the agent, no
+(`can_run_unattended`): someone who left the organization, or lost the agent, no
 longer runs it on the organization's credits.
 """
 
@@ -26,7 +26,7 @@ from croniter import croniter
 from sqlalchemy import exists, func, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_access import can_use_agent
+from app.core.agent_access import can_run_unattended
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.notification import Notification
@@ -98,7 +98,7 @@ def next_run_after(cron_expression: str, tz_name: str, after: datetime | None = 
     return croniter(cron_expression, start).get_next(datetime).astimezone(timezone.utc)
 
 
-# ── Who may run it (core/agent_access.can_use_agent) ─────────
+# ── Who may run it (core/agent_access.can_run_unattended) ─────────
 
 
 async def pause_for_org_exit(db: AsyncSession, org_id: str, user_id: str) -> int:
@@ -242,7 +242,7 @@ async def process_due() -> int:
 async def _hand_out(db: AsyncSession, schedule: AgentSchedule, user: User, agent: Agent,
                     now: datetime) -> str | None:
     """One due schedule: a run, a skip or a pause. The caller commits."""
-    if not await can_use_agent(db, schedule.user_id, agent):
+    if not await can_run_unattended(db, schedule.user_id, agent):
         _pause(schedule, PAUSED_ACCESS, "You no longer have access to this agent.")
         _notify(db, schedule, agent, f"Schedule '{_label(schedule, agent.name)}' paused",
                 "It stopped because you no longer have access to the agent.")

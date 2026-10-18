@@ -8,7 +8,7 @@ from sqlalchemy import and_, func, select, text, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_owned_agent, require_scope
-from app.core.agent_access import owns_org_of
+from app.core.agent_access import Access, manages_org_of
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, run_rate_limit
 from app.models.agent import Agent
@@ -60,7 +60,7 @@ async def _get_owned_schedule(
     whose = AgentSchedule.user_id == user_id
     if org_owner_too:
         agent = (await db.execute(select(Agent).where(Agent.id == agent_id))).scalar_one_or_none()
-        if agent is not None and await owns_org_of(db, agent, user_id):
+        if agent is not None and await manages_org_of(db, agent, user_id):
             whose = true()
     result = await db.execute(
         select(AgentSchedule).where(
@@ -88,10 +88,10 @@ async def list_schedules(
     current_user: User = Depends(require_scope("schedules:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     # Your own schedules; an organization's owner sees everyone's on its agents.
-    if await owns_org_of(db, agent, current_user.id):
+    if await manages_org_of(db, agent, current_user.id):
         base = AgentSchedule.agent_id == agent_id
     else:
         base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
@@ -136,7 +136,7 @@ async def preview_schedule(
     """The next three times (in the schedule's time zone and UTC) and the task
     as its next run would get it. The cron is checked as when it is saved."""
     await check_rate_limit(f"rl:schedule_preview:{current_user.id}", limit=120, window_seconds=60)
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
     from app.workers.schedule_runner import last_success_at, render_task
     tz = zoneinfo.ZoneInfo(body.timezone)
     it = croniter(body.cron_expression, datetime.now(tz))
@@ -188,7 +188,7 @@ async def create_schedule(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _limit_writes(current_user.id)
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     # Counted under a lock: two creates at once can't both pass the limits.
     await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"schedules:{current_user.id}"})
@@ -258,7 +258,7 @@ async def reorder_schedules(
     current_user: User = Depends(require_scope("schedules:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db)
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     base = and_(AgentSchedule.agent_id == agent_id, AgentSchedule.user_id == current_user.id)
     result = await db.execute(select(AgentSchedule).where(base))
@@ -356,9 +356,9 @@ async def toggle_schedule(
         if schedule.user_id != current_user.id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, {
                 "code": "NOT_YOUR_SCHEDULE", "message": "Only the person who made this schedule can resume it"})
-        from app.core.agent_access import can_use_agent
+        from app.core.agent_access import can_run_unattended
         agent = (await db.execute(select(Agent).where(Agent.id == agent_id, Agent.is_active.is_(True)))).scalar_one_or_none()
-        if agent is None or not await can_use_agent(db, schedule.user_id, agent):
+        if agent is None or not await can_run_unattended(db, schedule.user_id, agent):
             raise HTTPException(status.HTTP_403_FORBIDDEN, {
                 "code": "NO_ACCESS", "message": "You no longer have access to this agent"})
         schedule.is_active = True

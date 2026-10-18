@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, func, case, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.agent_access import own_agents
+from app.core.agent_access import Access, accessible_agents
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit
@@ -86,7 +86,7 @@ async def create_rule(
     agent_name = None
     if body.agent_id:
         agent_result = await db.execute(
-            select(Agent).where(Agent.id == body.agent_id, own_agents(current_user.id))
+            select(Agent).where(Agent.id == body.agent_id, accessible_agents(current_user.id, Access.USE))
         )
         agent = agent_result.scalar_one_or_none()
         if not agent:

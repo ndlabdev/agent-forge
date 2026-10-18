@@ -528,13 +528,13 @@ class AgentEngine:
                 tool_allowlist is None or "delegate_to_agent" in tool_allowlist):
             allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
             roster_rows = []
-            from app.core.agent_access import own_agents
+            from app.core.agent_access import Access, accessible_agents
             if allowed_ids:
                 roster_rows = (
                     await db.execute(
                         select(Agent.id, Agent.name, Agent.description).where(
                             Agent.id.in_(allowed_ids),
-                            own_agents(run.user_id),  # the run's owner's agents only (L1)
+                            accessible_agents(run.user_id, Access.MANAGE),  # agents the run's owner manages
                             Agent.is_active.is_(True),
                         )
                     )
@@ -1207,6 +1207,7 @@ class AgentEngine:
 
             # Use separate session to avoid committing unrelated ORM state from engine
             async with AsyncSessionFactory() as approval_db:
+                from app.core.agent_access import approval_for_managers
                 approval = ApprovalRequest(
                     run_id=run.id,
                     user_id=run.user_id,
@@ -1215,28 +1216,40 @@ class AgentEngine:
                     tool_name=tool_name,
                     tool_input=_sanitize_tool_input(tool_input),
                     timeout_seconds=timeout,
+                    # Someone who only uses the agent doesn't approve their own run.
+                    for_managers=await approval_for_managers(approval_db, run.user_id, agent),
                 )
                 approval_db.add(approval)
-                notification = Notification(
-                    user_id=run.user_id,
-                    agent_id=agent.id,
-                    run_id=run.id,
-                    event="approval_needed",
-                    title=f"Approval needed: {tool_name}",
-                    body=f"Agent '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.",
-                )
+                if approval.for_managers:
+                    notification = Notification(
+                        user_id=run.user_id, agent_id=agent.id, run_id=run.id, event="approval_waiting",
+                        title=f"Waiting for approval: {tool_name}",
+                        body=f"'{agent.name}' wants to call '{tool_name}'. Its managers decide; the run goes on once they do.",
+                    )
+                else:
+                    notification = Notification(
+                        user_id=run.user_id,
+                        agent_id=agent.id,
+                        run_id=run.id,
+                        event="approval_needed",
+                        title=f"Approval needed: {tool_name}",
+                        body=f"Agent '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.",
+                    )
                 approval_db.add(notification)
                 await approval_db.commit()
                 await approval_db.refresh(approval)
                 approval_id = approval.id
 
                 # Bell + Web Push (lazy import: workers.tasks imports this module).
-                from app.workers.tasks import _notify_approval_needed
-                await _notify_approval_needed(
-                    approval_db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
-                    approval_id=approval_id, tool_name=tool_name,
-                    notification_id=notification.id,
-                )
+                from app.workers.tasks import _notify_approval_needed, _notify_managers
+                if approval.for_managers:
+                    await _notify_managers(approval_db, run, agent, approval_id=approval_id, tool_name=tool_name)
+                else:
+                    await _notify_approval_needed(
+                        approval_db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
+                        approval_id=approval_id, tool_name=tool_name,
+                        notification_id=notification.id,
+                    )
 
             await emit_fn("approval_needed", {
                 "approval_id": approval_id,

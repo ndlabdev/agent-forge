@@ -1,76 +1,63 @@
-"""Role-Based Access Control (RBAC) — permission constants and role definitions."""
+"""Organization roles — what each one may do, as the server enforces it
+(docs/ORG_PLAN.md §7.2, §7.4).
 
-# ── Individual Permissions ────────────────────────────────────
+This table is the one source: the endpoints check against it
+(core/agent_access for agents, api/v1/orgs for the organization), and
+GET /orgs/roles hands it to the app, which shows it as it is. Nothing here
+is aspirational — a line is only added once the server enforces it.
+"""
 
-AGENTS_CREATE = "agents.create"
-AGENTS_EDIT = "agents.edit"
-AGENTS_DELETE = "agents.delete"
-AGENTS_RUN = "agents.run"
-RUNS_VIEW = "runs.view"
-BILLING_MANAGE = "billing.manage"
-MEMBERS_MANAGE = "members.manage"
-MEMBERS_INVITE = "members.invite"
-SETTINGS_MANAGE = "settings.manage"
-KNOWLEDGE_MANAGE = "knowledge.manage"
-PROMPTS_CREATE = "prompts.create"
-PROMPTS_EDIT = "prompts.edit"
-PROMPTS_DELETE = "prompts.delete"
-PROMPTS_PUBLISH = "prompts.publish"
-
-ALL_PERMISSIONS = frozenset({
-    AGENTS_CREATE, AGENTS_EDIT, AGENTS_DELETE, AGENTS_RUN,
-    RUNS_VIEW, BILLING_MANAGE, MEMBERS_MANAGE, MEMBERS_INVITE,
-    SETTINGS_MANAGE, KNOWLEDGE_MANAGE,
-    PROMPTS_CREATE, PROMPTS_EDIT, PROMPTS_DELETE, PROMPTS_PUBLISH,
-})
-
-# ── Role Definitions ──────────────────────────────────────────
+from __future__ import annotations
 
 ROLE_OWNER = "owner"
 ROLE_ADMIN = "admin"
-ROLE_EDITOR = "editor"
+ROLE_MEMBER = "member"
 ROLE_VIEWER = "viewer"
 
-VALID_ROLES = frozenset({ROLE_OWNER, ROLE_ADMIN, ROLE_EDITOR, ROLE_VIEWER})
+ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER, ROLE_VIEWER)
+# The owner is never given, only handed over (ownership transfer).
+ASSIGNABLE_ROLES = (ROLE_ADMIN, ROLE_MEMBER, ROLE_VIEWER)
 
-# Assignable roles (owner cannot be assigned, only transferred)
-ASSIGNABLE_ROLES = frozenset({ROLE_ADMIN, ROLE_EDITOR, ROLE_VIEWER})
+# Higher may act on lower: invite to, change, remove.
+ROLE_RANK: dict[str, int] = {ROLE_VIEWER: 0, ROLE_MEMBER: 1, ROLE_ADMIN: 2, ROLE_OWNER: 3}
 
-# ── Role → Permission Mapping ─────────────────────────────────
-
-ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
-    ROLE_OWNER: ALL_PERMISSIONS,
-    ROLE_ADMIN: frozenset({
-        AGENTS_CREATE, AGENTS_EDIT, AGENTS_DELETE, AGENTS_RUN,
-        RUNS_VIEW, MEMBERS_INVITE, SETTINGS_MANAGE,
-        KNOWLEDGE_MANAGE,
-        PROMPTS_CREATE, PROMPTS_EDIT, PROMPTS_DELETE, PROMPTS_PUBLISH,
-    }),
-    ROLE_EDITOR: frozenset({
-        AGENTS_CREATE, AGENTS_EDIT, AGENTS_RUN,
-        RUNS_VIEW, KNOWLEDGE_MANAGE,
-        PROMPTS_CREATE, PROMPTS_EDIT,
-    }),
-    ROLE_VIEWER: frozenset({
-        RUNS_VIEW,
-    }),
+# What each role may do — in words the app shows as they are.
+ROLE_CAPABILITIES: dict[str, list[str]] = {
+    ROLE_OWNER: [
+        "Everything an admin can do",
+        "Billing: plan, credits, payment",
+        "Make others admins",
+        "Delete the organization",
+    ],
+    ROLE_ADMIN: [
+        "Manage every agent of the organization: settings, sharing, deleting",
+        "Publish its agents to the marketplace, export them",
+        "Add and change its secrets, custom tools and MCP servers",
+        "Invite people as members or viewers; change and remove members and viewers",
+        "Decide approvals on its agents",
+        "See everyone's runs and analytics on its agents",
+    ],
+    ROLE_MEMBER: [
+        "Make the organization's agents (and manage the ones they make)",
+        "Use the agents shared with them, at the level they are shared",
+        "Use the organization's secrets, custom tools and MCP servers in its agents",
+    ],
+    ROLE_VIEWER: [
+        "Use (run, chat) the agents shared with them",
+        "No schedules, webhooks or widgets; no making or changing agents",
+    ],
 }
 
-# ── Role Hierarchy (higher = more power) ──────────────────────
-
-ROLE_HIERARCHY: dict[str, int] = {
-    ROLE_VIEWER: 0,
-    ROLE_EDITOR: 1,
-    ROLE_ADMIN: 2,
-    ROLE_OWNER: 3,
+# Agent share levels (core/agent_access.Access), for the same page.
+LEVEL_CAPABILITIES: dict[str, list[str]] = {
+    "use": ["See what it does, run it, chat with it", "Your own runs, results and analytics"],
+    "automate": ["Also your schedules, webhooks, widgets and batches on it (they use the organization's credits)"],
+    "manage": ["Also its settings, versions, examples, notes, knowledge, evals",
+               "Share it and change how far it is shared", "Decide approvals on it; see everyone's runs on it",
+               "Delete it"],
 }
 
 
-def has_permission(role: str, permission: str) -> bool:
-    """Check if a role has a specific permission."""
-    return permission in ROLE_PERMISSIONS.get(role, frozenset())
-
-
-def can_manage_role(actor_role: str, target_role: str) -> bool:
-    """Check if actor can manage (change/remove) a member with target_role."""
-    return ROLE_HIERARCHY.get(actor_role, -1) > ROLE_HIERARCHY.get(target_role, -1)
+def outranks(actor_role: str | None, target_role: str | None) -> bool:
+    """Whether someone of *actor_role* may act on (invite to, change, remove) *target_role*."""
+    return ROLE_RANK.get(actor_role or "", -1) > ROLE_RANK.get(target_role or "", 99)

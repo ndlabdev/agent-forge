@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import type { AgentShareLevel } from '~/types/role'
 import { useAgentAssignmentsQuery, useOrgMembersQuery, useAssignAgentMutation, useUnassignAgentMutation, useCurrentOrgQuery } from '~/queries/useOrg'
+import { ROLE_LABELS, SHARE_LEVELS } from '~/utils/constants'
 import { getErrorMessage } from '~/utils/error'
 
+// Who has access to this agent, and how far — shown to those who manage it
+// (the tab needs manage; the server checks the same: backend core/agent_access).
 const props = defineProps<{
   agentId: string
 }>()
@@ -18,30 +22,43 @@ const { data: membersData } = useOrgMembersQuery(hasOrg)
 const assignments = computed(() => assignmentsData.value?.data ?? [])
 const members = computed(() => membersData.value?.data ?? [])
 
-const _ownerId = computed(() => orgData.value?.data?.owner_id)
-const assignedUserIds = computed(() => new Set(assignments.value.map(a => a.user_id)))
-const unassignedMembers = computed(() =>
-  members.value.filter(m => m.role !== 'owner' && !assignedUserIds.value.has(m.user_id))
+// The owner and admins manage every agent: listed, not shared with.
+const managersByRole = computed(() => members.value.filter(m => m.role === 'owner' || m.role === 'admin'))
+const sharedIds = computed(() => new Set(assignments.value.map(a => a.user_id)))
+const notYetShared = computed(() =>
+  members.value.filter(m => m.role !== 'owner' && m.role !== 'admin' && !sharedIds.value.has(m.user_id))
 )
+
+// A viewer can only be given use.
+function levelsFor(role: string) {
+  return SHARE_LEVELS.filter(level => role !== 'viewer' || level.value === 'use')
+    .map(level => ({ value: level.value, label: level.label, description: level.description }))
+}
+
+const newLevel = reactive<Record<string, AgentShareLevel>>({})
 
 const { mutateAsync: assign, isPending: assigning } = useAssignAgentMutation()
 const { mutateAsync: unassign } = useUnassignAgentMutation()
 
-async function onAssign(userId: string) {
+async function share(userId: string, level: AgentShareLevel, name: string) {
   try {
-    await assign({ agentId: props.agentId, userId })
-    toast.add({ title: 'Member assigned', color: 'success' })
+    await assign({ agentId: props.agentId, userId, level })
+    toast.add({ title: `${name}: ${SHARE_LEVELS.find(l => l.value === level)?.label}`, color: 'success' })
   } catch (err: unknown) {
-    toast.add({ title: 'Failed to assign', description: getErrorMessage(err), color: 'error' })
+    toast.add({ title: 'Could not share', description: getErrorMessage(err), color: 'error' })
   }
 }
 
-async function onUnassign(userId: string) {
+async function stopSharing(userId: string, name: string) {
   try {
     await unassign({ agentId: props.agentId, userId })
-    toast.add({ title: 'Member unassigned', color: 'success' })
+    toast.add({
+      title: `No longer shared with ${name}`,
+      description: 'Their schedules, webhooks and widgets on it stopped.',
+      color: 'success'
+    })
   } catch (err: unknown) {
-    toast.add({ title: 'Failed to unassign', description: getErrorMessage(err), color: 'error' })
+    toast.add({ title: 'Could not stop sharing', description: getErrorMessage(err), color: 'error' })
   }
 }
 </script>
@@ -75,66 +92,30 @@ async function onUnassign(userId: string) {
     />
   </div>
 
-  <!-- Has org -->
   <div
     v-else
     class="space-y-6"
+    data-testid="team-tab"
   >
-    <!-- Add members -->
-    <div
-      v-if="unassignedMembers.length > 0"
-      class="space-y-3"
-    >
-      <h3 class="text-sm font-semibold">
-        Add Team Members
-      </h3>
-      <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
-        <div
-          v-for="member in unassignedMembers"
-          :key="member.user_id"
-          class="flex items-center gap-3 px-4 py-3"
-        >
-          <div class="flex items-center justify-center size-9 rounded-full bg-muted/60 shrink-0">
-            <UIcon
-              name="i-lucide-user"
-              class="size-4 text-muted"
-            />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium truncate">
-              {{ member.name || member.email }}
-            </p>
-            <p class="text-xs text-muted truncate">
-              {{ member.email }}
-            </p>
-          </div>
-          <UButton
-            icon="i-lucide-plus"
-            color="primary"
-            variant="ghost"
-            size="xs"
-            :loading="assigning"
-            @click="onAssign(member.user_id)"
-          />
-        </div>
+    <!-- What each level means -->
+    <div class="rounded-xl border border-default bg-muted/20 p-4 space-y-1.5">
+      <p class="text-sm font-semibold">
+        How far it is shared
+      </p>
+      <div
+        v-for="level in SHARE_LEVELS"
+        :key="level.value"
+        class="text-xs text-muted"
+      >
+        <span class="font-medium text-default">{{ level.label }}</span> — {{ level.description }}
       </div>
     </div>
 
-    <!-- Assigned members -->
+    <!-- Who has access -->
     <div class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold">
-          Assigned Members
-        </h3>
-        <UBadge
-          v-if="!isLoading"
-          color="neutral"
-          size="sm"
-        >
-          {{ assignments.length }}
-        </UBadge>
-      </div>
-
+      <h3 class="text-sm font-semibold">
+        Who has access
+      </h3>
       <div
         v-if="isLoading"
         class="space-y-2"
@@ -145,49 +126,108 @@ async function onUnassign(userId: string) {
           class="h-14 rounded-xl"
         />
       </div>
-
-      <div
-        v-else-if="assignments.length === 0"
-        class="text-center py-8"
-      >
-        <UIcon
-          name="i-lucide-users"
-          class="size-8 text-muted mx-auto"
-        />
-        <p class="text-sm text-muted mt-2">
-          No members assigned to this agent
-        </p>
-      </div>
-
       <div
         v-else
         class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden"
       >
         <div
-          v-for="assignment in assignments"
-          :key="assignment.user_id"
+          v-for="m in managersByRole"
+          :key="m.user_id"
           class="flex items-center gap-3 px-4 py-3"
         >
-          <div class="flex items-center justify-center size-9 rounded-full bg-emerald-100 dark:bg-emerald-900/30 shrink-0">
-            <UIcon
-              name="i-lucide-user-check"
-              class="size-4 text-emerald-500"
-            />
-          </div>
+          <UIcon
+            name="i-lucide-shield"
+            class="size-4 text-muted shrink-0"
+          />
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium truncate">
-              {{ assignment.name || assignment.email }}
+              {{ m.name || m.email || 'Member' }}
             </p>
-            <p class="text-xs text-muted truncate">
-              {{ assignment.email }}
+            <p class="text-xs text-muted">
+              {{ ROLE_LABELS[m.role as keyof typeof ROLE_LABELS] ?? m.role }} — manages every agent of the organization
             </p>
           </div>
-          <UButton
-            icon="i-lucide-x"
-            color="error"
-            variant="ghost"
+        </div>
+        <div
+          v-for="a in assignments"
+          :key="a.user_id"
+          class="flex items-center gap-3 px-4 py-3"
+          :data-testid="`share-${a.user_id}`"
+        >
+          <UIcon
+            name="i-lucide-user-check"
+            class="size-4 text-emerald-500 shrink-0"
+          />
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium truncate">
+              {{ a.name || a.email }}
+            </p>
+            <p class="text-xs text-muted">
+              {{ ROLE_LABELS[a.role as keyof typeof ROLE_LABELS] ?? a.role }}
+            </p>
+          </div>
+          <USelect
+            :model-value="a.level"
+            :items="levelsFor(a.role)"
             size="xs"
-            @click="onUnassign(assignment.user_id)"
+            class="w-40"
+            :aria-label="`Access of ${a.name || a.email}`"
+            @update:model-value="(v: AgentShareLevel) => v !== a.level && share(a.user_id, v, a.name || a.email)"
+          />
+          <UTooltip text="Stop sharing">
+            <UButton
+              icon="i-lucide-x"
+              color="error"
+              variant="ghost"
+              size="xs"
+              :aria-label="`Stop sharing with ${a.name || a.email}`"
+              @click="stopSharing(a.user_id, a.name || a.email)"
+            />
+          </UTooltip>
+        </div>
+      </div>
+    </div>
+
+    <!-- Share with -->
+    <div
+      v-if="notYetShared.length > 0"
+      class="space-y-3"
+    >
+      <h3 class="text-sm font-semibold">
+        Share with
+      </h3>
+      <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
+        <div
+          v-for="member in notYetShared"
+          :key="member.user_id"
+          class="flex items-center gap-3 px-4 py-3"
+        >
+          <UIcon
+            name="i-lucide-user"
+            class="size-4 text-muted shrink-0"
+          />
+          <div class="flex-1 min-w-0">
+            <p class="text-sm font-medium truncate">
+              {{ member.name || member.email || 'Member' }}
+            </p>
+            <p class="text-xs text-muted">
+              {{ ROLE_LABELS[member.role as keyof typeof ROLE_LABELS] ?? member.role }}
+            </p>
+          </div>
+          <USelect
+            :model-value="newLevel[member.user_id] ?? 'use'"
+            :items="levelsFor(member.role)"
+            size="xs"
+            class="w-40"
+            :aria-label="`Level for ${member.name || member.email}`"
+            @update:model-value="(v: AgentShareLevel) => newLevel[member.user_id] = v"
+          />
+          <UButton
+            label="Share"
+            icon="i-lucide-plus"
+            size="xs"
+            :loading="assigning"
+            @click="share(member.user_id, newLevel[member.user_id] ?? 'use', member.name || member.email || 'Member')"
           />
         </div>
       </div>

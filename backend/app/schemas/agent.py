@@ -114,6 +114,8 @@ class AgentOut(BaseModel):
     # The plan this agent's features go by for the caller (core/agent_access.plan_of):
     # its organization's while active, else the caller's own. Set by GET /agents/{id}.
     plan: str | None = None
+    # Your access to it (core/agent_access): use / automate / manage. Set by GET /agents/{id}.
+    access: str | None = None
     name: str
     description: str | None
     system_prompt: str

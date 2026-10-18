@@ -7,6 +7,7 @@ from sqlalchemy import case, cast, func, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
+from app.core.agent_access import Access
 from app.core.database import get_db
 from app.core.rate_limit import export_rate_limit
 from app.models.agent import Agent
@@ -404,11 +405,15 @@ async def get_agent_analytics(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # Verify agent ownership (org-aware — handles personal + org agents)
-    await get_owned_agent(agent_id, current_user.id, db)
+    # Everyone's runs for those who manage it; otherwise your own (core/agent_access).
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
+    from app.core.agent_access import access_to
+    everyone = await access_to(db, current_user.id, agent) >= Access.MANAGE
 
     period, since, _until = _validated_period(period)
     filters = [Run.agent_id == agent_id, Run.created_at >= since]
+    if not everyone:
+        filters.append(Run.user_id == current_user.id)
 
     # Aggregates
     agg_query = select(

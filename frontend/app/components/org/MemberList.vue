@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import type { OrgMemberOut } from '~/types/org'
 import type { OrgRole } from '~/types/role'
-import { ASSIGNABLE_ROLES, ROLE_LABELS, ROLE_BADGE_COLORS } from '~/utils/constants'
+import { ASSIGNABLE_ROLES, ROLE_LABELS, ROLE_BADGE_COLORS, ROLE_RANK } from '~/utils/constants'
 
-defineProps<{
+const props = defineProps<{
   members: OrgMemberOut[]
   loading: boolean
   currentUserId: string
-  isOwner: boolean
+  /** Your role: you change and remove only those below you, to roles below yours (backend core/permissions). */
+  myRole: OrgRole | null
 }>()
+
+const myRank = computed(() => (props.myRole ? ROLE_RANK[props.myRole] : -1))
+function canActOn(member: OrgMemberOut) {
+  return member.user_id !== props.currentUserId && myRank.value > ROLE_RANK[member.role]
+}
 
 defineEmits<{
   remove: [userId: string]
@@ -16,7 +22,7 @@ defineEmits<{
 }>()
 
 function getInitials(member: OrgMemberOut) {
-  const name = member.name || member.email
+  const name = member.name || member.email || '?'
   return name.slice(0, 2).toUpperCase()
 }
 
@@ -38,7 +44,9 @@ function formatJoined(date: string | null) {
   return new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r] }))
+const roleOptions = computed(() => ASSIGNABLE_ROLES
+  .filter(r => ROLE_RANK[r] < myRank.value)
+  .map(r => ({ value: r, label: ROLE_LABELS[r] })))
 </script>
 
 <template>
@@ -105,7 +113,7 @@ const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r]
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-1.5">
           <p class="text-sm font-medium truncate">
-            {{ member.name || member.email.split('@')[0] }}
+            {{ member.name || member.email?.split('@')[0] || 'Member' }}
           </p>
           <span
             v-if="member.user_id === currentUserId"
@@ -114,7 +122,10 @@ const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r]
             you
           </span>
         </div>
-        <p class="text-xs text-muted truncate mt-0.5">
+        <p
+          v-if="member.email"
+          class="text-xs text-muted truncate mt-0.5"
+        >
           {{ member.email }}
         </p>
       </div>
@@ -126,7 +137,7 @@ const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r]
 
       <!-- Role: dropdown for owner viewing non-owners, badge for everyone else -->
       <USelect
-        v-if="isOwner && member.role !== 'owner' && member.user_id !== currentUserId"
+        v-if="canActOn(member)"
         :model-value="member.role"
         :items="roleOptions"
         size="xs"
@@ -140,12 +151,12 @@ const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r]
         size="xs"
         class="shrink-0 capitalize"
       >
-        {{ member.role }}
+        {{ ROLE_LABELS[member.role] ?? member.role }}
       </UBadge>
 
       <!-- Remove button -->
       <UButton
-        v-if="isOwner && member.user_id !== currentUserId"
+        v-if="canActOn(member)"
         icon="i-lucide-user-minus"
         color="error"
         variant="ghost"
@@ -154,7 +165,7 @@ const roleOptions = ASSIGNABLE_ROLES.map(r => ({ value: r, label: ROLE_LABELS[r]
         @click="$emit('remove', member.user_id)"
       />
       <div
-        v-else-if="!isOwner || member.user_id === currentUserId"
+        v-else
         class="w-7 shrink-0"
       />
     </div>
