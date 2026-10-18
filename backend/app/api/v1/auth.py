@@ -480,6 +480,7 @@ async def _oauth_upsert_user(
     avatar_url: str | None,
     _retry: int = 0,
 ) -> User:
+    email = email.lower()  # one account per address, whatever the provider's case
     # 1. Returning user — match by oauth_accounts(provider, provider_id)
     result = await db.execute(
         select(User)

@@ -1,16 +1,22 @@
-from pydantic import BaseModel, EmailStr, Field
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, EmailStr, Field
 
 _PASSWORD_FIELD = Field(..., min_length=8, max_length=128)
 
+# An email address is one account whatever its letters' case: kept and looked
+# up in lower case (users.email has a CHECK for it).
+Email = Annotated[EmailStr, AfterValidator(str.lower)]
+
 
 class RegisterRequest(BaseModel):
-    email: EmailStr
+    email: Email
     password: str = _PASSWORD_FIELD
     name: str | None = Field(default=None, max_length=200)
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: Email
     password: str = Field(..., min_length=1, max_length=128)
 
 
@@ -23,7 +29,7 @@ class VerifyEmailRequest(BaseModel):
 
 
 class ForgotPasswordRequest(BaseModel):
-    email: EmailStr
+    email: Email
 
 
 class ResetPasswordRequest(BaseModel):

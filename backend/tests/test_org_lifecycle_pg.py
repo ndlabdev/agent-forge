@@ -72,8 +72,8 @@ async def test_an_invitation_reaches_its_person_and_its_link_lets_them_join(w):
         stored = (await db.execute(select(OrgInvitation.token).where(OrgInvitation.id == sent["id"]))).scalar_one()
     assert stored == hashlib.sha256(token.encode()).hexdigest() and token not in stored
 
-    # They signed up with the address in other letters' case: it is theirs.
-    lan = await _person(w, address.replace("Lan", "LAN"))
+    # Invited in other letters' case than their account's (kept in lower case): it is theirs.
+    lan = await _person(w, address.lower())
     w.as_user(lan)
     seen = (await w.client.get(f"/api/v1/orgs/invitations/by-link/{token}")).json()["data"]
     assert (seen["org_name"], seen["role"], seen["invited_by_name"], seen["for_you"]) == ("o", "viewer", "u0", True)
@@ -228,22 +228,28 @@ async def test_the_migration_hashes_as_the_app_does(w):
 
 
 async def test_two_accepting_at_once_only_one_joins(w):
-    """Two accounts whose addresses differ only in case both match an
-    invitation: if both accept at the same moment, only the first joins."""
+    """The same person accepts twice at the same moment (a double click, two
+    tabs): the second, which had read the invitation as pending and found them
+    not yet a member, doesn't add them a second time."""
     from fastapi import HTTPException
+    from sqlalchemy import delete
     from app.api.v1 import orgs
     from app.models.org_invitation import OrgInvitation
-    await w.org(0, [])
-    local = uuid.uuid4().hex[:8]
-    sent = (await _invite(w, 0, f"{local}@example.com")).json()["data"]
-    first, second = await _person(w, f"{local}@example.com"), await _person(w, f"{local.upper()}@example.com")
+    from app.models.org_member import OrgMember
+    org = await w.org(0, [])
+    address = f"{uuid.uuid4().hex[:8]}@example.com"
+    sent = (await _invite(w, 0, address)).json()["data"]
+    me = await _person(w, address)
     async with w.factory() as db:
         seen_by_second = await db.get(OrgInvitation, sent["id"])  # read before the first accepts
-    w.as_user(first)
+    w.as_user(me)
     assert (await w.client.post(f"/api/v1/orgs/invitations/{_token(sent['link'])}/accept")).status_code == 200
+    async with w.factory() as db:  # as the second saw it: not yet a member
+        await db.execute(delete(OrgMember).where(OrgMember.org_id == org, OrgMember.user_id == w.users[me].id))
+        await db.commit()
     async with w.factory() as db:
         with pytest.raises(HTTPException) as caught:
-            await orgs._join(db, seen_by_second, await db.merge(w.users[second]))
+            await orgs._join(db, seen_by_second, await db.merge(w.users[me]))
     assert caught.value.status_code == 404
 
 

@@ -371,7 +371,7 @@ Ghi chú O3a: môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao d
 |---|---|---|---|---|
 | L1 | **Admin xem chat của người khác** trên agent tổ chức | §7.4 D, quyết định §11.5 | — | **xong (O3f)**: người quản lý agent đọc chat của mọi người ("Everyone's conversations"), chỉ đọc; đổi tên, xoá, viết tiếp vẫn của người đó |
 | L2 | **Form tạo API key:** danh sách agent lấy theo tổ chức đang chọn và chỉ trang đầu (20 agent) | lỗi giao diện của O3e (+ giới hạn 20 có từ trước) | — | **xong (O3f)**: `/agents?space=` (cá nhân hoặc một tổ chức của mình), tìm kiếm phía server |
-| L3 | **Đăng ký và đăng nhập so email đúng từng chữ:** `Lan@x.com` và `lan@x.com` đăng ký được thành **hai tài khoản**; đăng nhập phải gõ đúng hoa thường [code `auth.py` register/login] | ngoài plan tổ chức (luồng xác thực) | không thuộc phạm vi Org; đụng đăng nhập của mọi người dùng, cần kiểm dữ liệu trước (dev: 0 email có chữ hoa) | việc riêng, **cần bạn đồng ý** |
+| L3 | **Email phân biệt hoa thường khi đăng ký và đăng nhập** | ngoài plan tổ chức | — | **xong**: đăng ký, đăng nhập, quên mật khẩu, OAuth dùng email chữ thường; `CHECK (email = lower(email))` trong DB; migration dừng lại và nêu tên nếu có tài khoản trùng (dev: 0) |
 | L4 | **Kiểm tra trên trình duyệt** O0–O3 theo từng vai trò | cổng O2, §10 | tạo token đăng nhập cho tài khoản chính bị chặn | khi có cách đăng nhập |
 | L5 | Prompt template của tổ chức: member/viewer tạo, sửa được (§7.4 C ghi ❌) | §9.1 | đã gắn O4 | **O4** |
 | L6 | Step của agent nhiều bước chỉ nhận agent cùng người tạo | §9.1 | đã gắn O4 | **O4** |

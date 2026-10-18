@@ -11,6 +11,8 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("credits >= 0", name="ck_users_credits_non_negative"),
+        # One account per address, whatever its letters' case (schemas/auth.Email).
+        CheckConstraint("email = lower(email)", name="ck_users_email_lower"),
         Index(
             "ix_users_oauth_provider",
             "oauth_provider",
