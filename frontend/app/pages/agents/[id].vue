@@ -400,8 +400,9 @@ const agentStats = computed(() =>
                     :agent-id="agentId"
                   />
                 </KeepAlive>
+                <!-- Someone who uses it: only what it remembers about them.
+                     (Outside KeepAlive: it takes exactly one child, and a comment counts.) -->
                 <KeepAlive>
-                  <!-- Someone who uses it: only what it remembers about them. -->
                   <AgentMemoryPeople
                     v-if="activeTab === 'memory' && !canManage"
                     :agent-id="agentId"
