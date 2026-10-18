@@ -363,7 +363,18 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | **O3d** | Run và chat trên agent tổ chức (F23): một quy tắc `core/run_access` — run của mình khi còn quyền trên agent (đã rời, bị thu hồi: không thấy nữa), và run của mọi người trên agent mình Manage (chi tiết, trace, tree, export, file, artifact; danh sách: "Everyone's runs" khi lọc theo agent mình quản lý; tên người chạy, không email). Chấm điểm, chạy lại vẫn chỉ run của mình. Owner của tổ chức thấy *ai* và *bao nhiêu* sự thật, xoá khi người đó yêu cầu, không đọc; người đó được báo. Chưa làm: admin xem chat của người khác | xong |
 | **O3e** | API key một không gian (`core/key_scope`): cá nhân (mặc định, mọi key cũ) hoặc một tổ chức, chọn khi tạo; chỉ thấy và chạy agent của không gian đó, tổ chức đang chọn trên web không ảnh hưởng; rời tổ chức thì key của nó ngừng (401 `KEY_ORG_LEFT`); gói của key tổ chức theo gói tổ chức. **Kèm sửa lỗ hổng có từ trước:** giới hạn `agent_ids` của key chỉ được kiểm ở MCP/A2A, REST API bỏ qua — giờ kiểm ở cùng một chỗ cho cả hai | xong |
 
-Ghi chú O3a: đăng nhập và đăng ký vẫn so email đúng từng chữ (ngoài phạm vi); lời mời thì không. Môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
+Ghi chú O3a: môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
+
+### 9.3 Còn lại sau O3 — mỗi mục một chỗ trong plan
+
+| # | Việc | Nguồn | Vì sao chưa làm | Làm ở |
+|---|---|---|---|---|
+| L1 | **Admin xem chat của người khác** trên agent tổ chức (run thì đã xem được ở O3d) | §7.4 D, quyết định §11.5 | O3d chỉ làm phần ẩn chat khỏi người đã rời; phần admin xem bị bỏ lại mà **không gắn phase** (thiếu sót) | **O3f** (ngay sau O3) |
+| L2 | **Tạo API key cho một tổ chức không phải tổ chức đang chọn:** danh sách agent để giới hạn bị trống (form lấy agent của tổ chức đang chọn) [code] | lỗi giao diện của O3e | phát hiện khi viết O3e, chưa sửa | **O3f** |
+| L3 | **Đăng ký và đăng nhập so email đúng từng chữ:** `Lan@x.com` và `lan@x.com` đăng ký được thành **hai tài khoản**; đăng nhập phải gõ đúng hoa thường [code `auth.py` register/login] | ngoài plan tổ chức (luồng xác thực) | không thuộc phạm vi Org; đụng đăng nhập của mọi người dùng, cần kiểm dữ liệu trước (dev: 0 email có chữ hoa) | việc riêng, **cần bạn đồng ý** |
+| L4 | **Kiểm tra trên trình duyệt** O0–O3 theo từng vai trò | cổng O2, §10 | tạo token đăng nhập cho tài khoản chính bị chặn | khi có cách đăng nhập |
+| L5 | Prompt template của tổ chức: member/viewer tạo, sửa được (§7.4 C ghi ❌) | §9.1 | đã gắn O4 | **O4** |
+| L6 | Step của agent nhiều bước chỉ nhận agent cùng người tạo | §9.1 | đã gắn O4 | **O4** |
 
 ## 10. Kiểm thử
 
