@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
 from app.core.agent_access import Access, accessible_agents
-from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
+from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope, selected_org_id
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
 from app.models.agent import Agent
@@ -408,8 +408,8 @@ async def update_agent(
         from app.models.prompt_template import PromptTemplate
         from sqlalchemy import or_ as _or
         conds = [PromptTemplate.user_id == current_user.id]
-        if current_user.active_org_id:
-            conds.append(PromptTemplate.org_id == current_user.active_org_id)
+        if selected_org_id(current_user):
+            conds.append(PromptTemplate.org_id == selected_org_id(current_user))
         ok = (
             await db.execute(
                 select(PromptTemplate.id).where(

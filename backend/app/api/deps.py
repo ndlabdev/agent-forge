@@ -9,7 +9,8 @@ from fastapi.security import APIKeyHeader, HTTPBearer, HTTPAuthorizationCredenti
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, select, update
 
-from app.core.agent_access import Access, access_to, level_name
+from app.core import key_scope
+from app.core.agent_access import Access, access_to, level_name, org_role
 from app.core.database import AsyncSessionFactory, get_db
 from app.models.agent import Agent
 from app.models.org_member import OrgMember
@@ -70,6 +71,7 @@ async def _authenticate_jwt(credentials: HTTPAuthorizationCredentials, db: Async
             detail={"code": "USER_NOT_FOUND", "message": "User not found or inactive"},
         )
 
+    key_scope.bind(None)  # a web session: no key scope
     return user
 
 
@@ -131,8 +133,25 @@ async def get_owned_agent(agent_id: str, user_id: str, db: AsyncSession, user: U
     return agent
 
 
+def selected_org_id(user: User) -> str | None:
+    """The organization a request works in: an API key's own (or none, a
+    personal key — core/key_scope); in the app, the one selected."""
+    scope = key_scope.current()
+    return scope.org_id if scope is not None else user.active_org_id
+
+
 async def get_active_org(user: User, db: AsyncSession) -> tuple[OrgMember, Organization] | None:
-    """Return (OrgMember, Organization) for the user's active org, or None."""
+    """Return (OrgMember, Organization) for the organization the request works
+    in (selected_org_id), or None."""
+    scope = key_scope.current()
+    if scope is not None:
+        if not scope.org_id:
+            return None
+        row = (await db.execute(
+            select(OrgMember, Organization).join(Organization, OrgMember.org_id == Organization.id).where(
+                OrgMember.user_id == user.id, OrgMember.org_id == scope.org_id, Organization.is_active.is_(True),
+            ))).one_or_none()
+        return (row[0], row[1]) if row else None
     if not user.active_org_id:
         return None
 
@@ -285,6 +304,15 @@ async def _authenticate_api_key(api_key: str, request: Request, db: AsyncSession
             logger.warning("Failed to bump API key usage for key=%s", key_id, exc_info=True)
 
     asyncio.ensure_future(_bump_usage())
+
+    # A key of an organization works while its owner is in it (core/key_scope).
+    if key_row.org_id and await org_role(db, user.id, key_row.org_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "KEY_ORG_LEFT", "message": "This API key belongs to an organization you are no longer in"},
+        )
+    key_scope.bind(key_scope.KeyScope(
+        org_id=key_row.org_id, agent_ids=tuple(key_row.agent_ids) if key_row.agent_ids is not None else None))
 
     # Attach scopes, key ID, and user tier to request state
     request.state.api_key_scopes = key_row.scopes

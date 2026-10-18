@@ -21,8 +21,10 @@ class PlatformKeyCreate(BaseModel):
     # Up to every valid scope: the key dialog selects them all by default.
     scopes: list[ScopeStr] = Field(..., min_length=1, max_length=len(VALID_SCOPES))
     expires_in_days: int | None = Field(None, ge=1, le=365)
-    # MCP / A2A: limit the key to these agents (None = every agent opened to MCP / A2A).
+    # Limit the key to these agents — over the API and MCP / A2A (None = every agent of its space).
     agent_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(None, max_length=50)
+    # Whose agents it reaches: an organization you are in; none: your personal agents (core/key_scope).
+    org_id: str | None = Field(None, min_length=1, max_length=50)
 
     @field_validator("scopes")
     @classmethod
@@ -39,6 +41,9 @@ class PlatformKeyOut(BaseModel):
     key_prefix: str
     scopes: list[str]
     agent_ids: list[str] | None = None
+    # Its space: an organization's agents (with its name), or none: personal.
+    org_id: str | None = None
+    org_name: str | None = None
     is_active: bool
     request_count: int = 0
     error_count: int = 0

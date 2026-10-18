@@ -24,6 +24,9 @@ class PlatformApiKey(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # The organization whose agents it reaches; none: its owner's personal agents (core/key_scope).
+    org_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     hashed_key: Mapped[str] = mapped_column(String(64), nullable=False)

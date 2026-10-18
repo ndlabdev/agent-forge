@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, selected_org_id
 from app.core.database import get_db, get_read_db
 from app.core.rate_limit import prompt_clone_rate_limit
 from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
@@ -227,8 +227,8 @@ async def clone_marketplace_prompt(
                             PromptTemplate.user_id == current_user.id,
                             PromptTemplate.org_id.is_(None),
                         ),
-                        PromptTemplate.org_id == current_user.active_org_id,
-                    ) if current_user.active_org_id else and_(
+                        PromptTemplate.org_id == selected_org_id(current_user),
+                    ) if selected_org_id(current_user) else and_(
                         PromptTemplate.user_id == current_user.id,
                         PromptTemplate.org_id.is_(None),
                     ),
@@ -247,7 +247,7 @@ async def clone_marketplace_prompt(
 
     clone = PromptTemplate(
         user_id=current_user.id,
-        org_id=current_user.active_org_id,
+        org_id=selected_org_id(current_user),
         name=candidate,
         description=source.description,
         category=source.category,

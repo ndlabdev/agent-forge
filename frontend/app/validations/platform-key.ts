@@ -19,7 +19,9 @@ export const platformKeySchema = v.object({
     v.minValue(1, 'Must be at least 1 day'),
     v.maxValue(365, 'Must be at most 365 days')
   ))),
-  // MCP / A2A: null = every agent opened to MCP / A2A
+  // Whose agents it reaches: an organization's; null = your personal agents (backend core/key_scope)
+  org_id: v.optional(v.nullable(v.string())),
+  // Over the API and MCP / A2A: null = every agent of its space
   agent_ids: v.optional(v.nullable(v.pipe(
     v.array(v.string()),
     v.minLength(1, 'Pick at least one agent'),

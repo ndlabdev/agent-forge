@@ -636,3 +636,88 @@ async def test_the_organizations_owner_forgets_someone_on_request_without_readin
         assert not (await db.execute(select(AgentMemory).where(AgentMemory.agent_id == agent))).scalars().all()
         told = (await db.execute(select(Notification.title).where(Notification.user_id == w.users[2].id))).scalars().all()
     assert len(told) == 1 and "forgot what it knew about you" in told[0]
+
+
+# ── API keys of one space (O3e) ──────────────────────────────
+
+
+@pytest.fixture()
+def real_keys(w, monkeypatch):
+    """Requests with X-API-Key go through the real key check (not the test sign-in)."""
+    from app.api import deps
+    from app.core import key_scope
+    app = w.client._transport.app
+    app.dependency_overrides.pop(deps.get_current_user_or_api_key, None)
+    monkeypatch.setattr(deps, "AsyncSessionFactory", w.factory)
+    yield
+    key_scope.bind(None)
+
+
+async def _key(w: World, who: int, org_id: str | None = None, agent_ids: list[str] | None = None) -> Any:
+    w.as_user(who)
+    return await w.client.post("/api/v1/platform-keys", json={
+        "name": "k", "scopes": ["agents:read", "runs:read"], "org_id": org_id, "agent_ids": agent_ids})
+
+
+async def _with(w: World, key: str, method: str, url: str, **kw: Any) -> Any:
+    from app.core import key_scope
+    try:
+        return await w.client.request(method, url, headers={"X-API-Key": key}, **kw)
+    finally:
+        key_scope.bind(None)  # what a web request does when it signs in
+
+
+async def test_a_key_reaches_only_its_space_whatever_is_selected_in_the_app(w, real_keys):
+    from app.models.user import User
+    org = await w.org(0, [])
+    org_agent, mine = await w.agent(owner=0, org_id=org), await w.agent(owner=0)
+    personal = (await _key(w, 0)).json()["data"]
+    of_org = (await _key(w, 0, org_id=org)).json()["data"]
+    assert (personal["org_id"], of_org["org_id"], of_org["org_name"]) == (None, org, "o")
+    for selected in (org, None):  # what is selected in the app plays no part
+        async with w.factory() as db:
+            await db.execute(update(User).where(User.id == w.users[0].id).values(active_org_id=selected))
+            await db.commit()
+        listed = {a["id"] for a in (await _with(w, personal["plain_key"], "GET", "/api/v1/agents")).json()["data"]}
+        assert mine in listed and org_agent not in listed
+        listed = {a["id"] for a in (await _with(w, of_org["plain_key"], "GET", "/api/v1/agents")).json()["data"]}
+        assert org_agent in listed and mine not in listed
+    assert (await _with(w, personal["plain_key"], "GET", f"/api/v1/agents/{org_agent}")).status_code == 404
+    assert (await _with(w, of_org["plain_key"], "GET", f"/api/v1/agents/{mine}")).status_code == 404
+    assert (await _with(w, of_org["plain_key"], "GET", f"/api/v1/agents/{org_agent}")).status_code == 200
+
+
+async def test_a_key_limited_to_agents_reaches_only_those_over_the_api_too(w, real_keys):
+    a, b = await w.agent(owner=0), await w.agent(owner=0)
+    key = (await _key(w, 0, agent_ids=[a])).json()["data"]["plain_key"]
+    assert (await _with(w, key, "GET", f"/api/v1/agents/{a}")).status_code == 200
+    assert (await _with(w, key, "GET", f"/api/v1/agents/{b}")).status_code == 404
+    listed = {x["id"] for x in (await _with(w, key, "GET", "/api/v1/agents")).json()["data"]}
+    assert listed == {a}
+
+
+async def test_a_key_of_an_organization_stops_when_you_leave_it(w, real_keys):
+    org = await w.org(0, [1])
+    key = (await _key(w, 1, org_id=org)).json()["data"]["plain_key"]
+    assert (await _with(w, key, "GET", "/api/v1/agents")).status_code == 200
+    w.as_user(1)
+    assert (await w.client.post("/api/v1/orgs/leave")).status_code == 200
+    r = await _with(w, key, "GET", "/api/v1/agents")
+    assert (r.status_code, r.json()["error"]["code"] if "error" in r.json() else r.json()["detail"]["code"]) == (
+        401, "KEY_ORG_LEFT")
+
+
+async def test_making_a_key_of_an_organization(w, real_keys):
+    from app.models.organization import Organization
+    org = await w.org(0, [])
+    other = await w.org(1, [])
+    mine = await w.agent(owner=0)
+    assert (await _key(w, 0, org_id=other)).status_code == 404  # not one of yours
+    assert (await _key(w, 0, org_id=org, agent_ids=[mine])).status_code == 404  # not of its space
+    async with w.factory() as db:
+        await db.execute(update(Organization).where(Organization.id == org).values(tier="free"))
+        await db.commit()
+    assert (await _key(w, 0, org_id=org)).status_code == 403  # goes by the organization's plan
+    w.as_user(0)
+    keys = (await w.client.get("/api/v1/platform-keys")).json()["data"]
+    assert keys == []

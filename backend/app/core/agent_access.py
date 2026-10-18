@@ -25,6 +25,7 @@ from enum import IntEnum
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import key_scope
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_member import OrgMember
@@ -62,8 +63,9 @@ def cap(role: str, level: Access) -> Access:
 
 
 async def access_to(db: AsyncSession, user_id: str, agent: Agent) -> Access:
-    """The person's level of access to *agent* (see the module docstring)."""
-    if not agent.is_active:
+    """The person's level of access to *agent* (see the module docstring) —
+    none outside the scope of the API key the request was made with (core/key_scope)."""
+    if not agent.is_active or not key_scope.allows(agent):
         return Access.NONE
     if agent.org_id is None:
         return Access.MANAGE if agent.user_id == user_id else Access.NONE
@@ -157,11 +159,11 @@ def accessible_agents(user_id: str, need: Access = Access.USE) -> ColumnElement[
     shared = select(AgentAssignment.agent_id).where(
         AgentAssignment.user_id == user_id,
         AgentAssignment.level.in_([name for name, lvl in LEVELS.items() if lvl >= need]))
-    return or_(
+    return and_(key_scope.agents_sql(), or_(
         personal,
         Agent.org_id.in_(managed_orgs),
         and_(Agent.org_id.in_(sharing_orgs), Agent.id.in_(shared)),
-    )
+    ))
 
 
 async def approval_for_managers(db: AsyncSession, user_id: str, agent: Agent) -> bool:

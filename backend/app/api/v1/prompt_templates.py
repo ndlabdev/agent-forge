@@ -11,7 +11,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, selected_org_id
 from app.core.database import get_db
 from app.core.rate_limit import (
     prompt_create_rate_limit,
@@ -55,8 +55,8 @@ SLUG_RANDOM_SUFFIX_BYTES = 4
 
 def _visibility_filter(user: User):
     conditions = [PromptTemplate.user_id == user.id]
-    if user.active_org_id:
-        conditions.append(PromptTemplate.org_id == user.active_org_id)
+    if selected_org_id(user):
+        conditions.append(PromptTemplate.org_id == selected_org_id(user))
     return or_(*conditions)
 
 
@@ -184,7 +184,7 @@ async def create_template(
 
     template = PromptTemplate(
         user_id=current_user.id,
-        org_id=current_user.active_org_id,
+        org_id=selected_org_id(current_user),
         name=body.name,
         description=body.description,
         category=body.category,
@@ -212,7 +212,7 @@ async def create_template(
 
     logger.info(
         "prompt_created user=%s template=%s org=%s",
-        current_user.id, template.id, current_user.active_org_id,
+        current_user.id, template.id, selected_org_id(current_user),
     )
     return {"status": "success", "data": await _detail_payload(template, db)}
 

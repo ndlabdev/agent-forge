@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { platformKeySchema, type PlatformKeyForm } from '~/validations/platform-key'
 import { useAgentsQuery } from '~/queries/useAgents'
+import { useMyOrgsQuery } from '~/queries/useOrg'
 
 defineProps<{
   open: boolean
@@ -16,13 +17,27 @@ const state = reactive<PlatformKeyForm>({
   name: '',
   scopes: [...VALID_SCOPES],
   expires_in_days: null,
-  agent_ids: null
+  agent_ids: null,
+  org_id: null
 })
 
-// MCP / A2A: all agents opened to them, or only some
+// Its space: your personal agents (the default), or one organization's — it
+// reaches nothing else, whichever organization is selected in the app.
+const { data: myOrgs } = useMyOrgsQuery()
+const spaceItems = computed(() => [
+  { label: 'Personal — your own agents', value: '' },
+  ...(myOrgs.value?.data ?? []).map(o => ({ label: `${o.name} — its agents`, value: o.id }))
+])
+watch(() => state.org_id, () => {
+  if (state.agent_ids) state.agent_ids = []
+})
+
+// All the agents of its space, or only some
 const { data: agentPages } = useAgentsQuery()
 const agentItems = computed(() =>
-  (agentPages.value?.pages ?? []).flatMap(p => p.data ?? []).map(a => ({ label: a.name, value: a.id }))
+  (agentPages.value?.pages ?? []).flatMap(p => p.data ?? [])
+    .filter(a => (a.org_id ?? null) === (state.org_id || null))
+    .map(a => ({ label: a.name, value: a.id }))
 )
 const limitAgents = ref(false)
 watch(limitAgents, (on) => {
@@ -39,7 +54,7 @@ const expirationOptions = [
 ]
 
 function onSubmit() {
-  emit('submit', { ...state })
+  emit('submit', { ...state, org_id: state.org_id || null })
 }
 
 function resetForm() {
@@ -47,6 +62,7 @@ function resetForm() {
   state.scopes = [...VALID_SCOPES]
   state.expires_in_days = null
   state.agent_ids = null
+  state.org_id = null
   limitAgents.value = false
 }
 </script>
@@ -124,6 +140,21 @@ function resetForm() {
         </UFormField>
 
         <UFormField
+          v-if="spaceItems.length > 1"
+          label="Reaches"
+          name="org_id"
+          description="An organization's key runs only its agents, on its credits — and stops working if you leave it."
+        >
+          <USelect
+            :model-value="state.org_id ?? ''"
+            :items="spaceItems"
+            value-key="value"
+            class="w-full"
+            @update:model-value="(v: string) => state.org_id = v || null"
+          />
+        </UFormField>
+
+        <UFormField
           label="Expiration"
           name="expires_in_days"
         >
@@ -136,15 +167,15 @@ function resetForm() {
         </UFormField>
 
         <UFormField
-          label="Agents (MCP / A2A)"
+          label="Agents"
           name="agent_ids"
-          description="Which agents this key can call from MCP clients and other agents."
+          description="Which agents this key can reach — over the API, from MCP clients and from other agents."
         >
           <div class="space-y-2">
             <URadioGroup
               :model-value="limitAgents ? 'some' : 'all'"
               :items="[
-                { label: 'Every agent opened to MCP / A2A', value: 'all' },
+                { label: 'Every agent of it (over MCP / A2A: those opened to them)', value: 'all' },
                 { label: 'Only these agents', value: 'some' }
               ]"
               @update:model-value="v => limitAgents = v === 'some'"

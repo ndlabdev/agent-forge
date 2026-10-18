@@ -57,6 +57,15 @@ const isExpired = computed(() =>
           {{ scope }}
         </UBadge>
         <UBadge
+          :color="platformKey.org_id ? 'warning' : 'neutral'"
+          variant="outline"
+          size="xs"
+          :icon="platformKey.org_id ? 'i-lucide-building-2' : 'i-lucide-user'"
+          data-testid="key-space"
+        >
+          {{ platformKey.org_id ? `${platformKey.org_name ?? 'Organization'}'s agents` : 'Personal agents' }}
+        </UBadge>
+        <UBadge
           v-if="platformKey.agent_ids?.length"
           color="info"
           variant="subtle"

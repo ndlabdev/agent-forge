@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, get_owned_agent, selected_org_id
 from app.api.v1.agents import _agent_response_named, _settle_approval, _validate_pipeline
 from app.core import agent_history
 from app.schemas.pipeline import has_approval_step
@@ -218,8 +218,8 @@ async def _drop_what_is_gone(db: AsyncSession, agent: Agent, restored: dict, use
     template_id = restored.get("prompt_template_id")
     if template_id and template_id != agent.prompt_template_id:
         mine = [PromptTemplate.user_id == user.id]
-        if user.active_org_id:
-            mine.append(PromptTemplate.org_id == user.active_org_id)
+        if selected_org_id(user):
+            mine.append(PromptTemplate.org_id == selected_org_id(user))
         found = (await db.execute(
             select(PromptTemplate.id).where(
                 PromptTemplate.id == template_id, PromptTemplate.is_active.is_(True), or_(*mine)).limit(1)
