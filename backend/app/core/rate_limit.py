@@ -218,6 +218,13 @@ async def invite_rate_limit(
     await check_rate_limit(f"rl:org_invite:{current_user.id}", limit=10, window_seconds=3600)
 
 
+async def org_transfer_rate_limit(
+    current_user: User = Depends(get_current_user),
+) -> None:
+    """Handing an organization over checks a password: few tries."""
+    await check_rate_limit(f"rl:org_transfer:{current_user.id}", limit=5, window_seconds=900)
+
+
 async def accept_invitation_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:

@@ -27,6 +27,7 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
         "Everything an admin can do",
         "Billing: plan, credits, payment",
         "Make others admins",
+        "Hand the organization over to an admin",
         "Delete the organization",
     ],
     ROLE_ADMIN: [

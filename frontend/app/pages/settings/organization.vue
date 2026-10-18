@@ -58,6 +58,7 @@ async function onChangeRole(userId: string, role: OrgRole) {
 
 const showLeaveModal = ref(false)
 const showDeleteModal = ref(false)
+const showTransferModal = ref(false)
 const showCreateModal = ref(false)
 
 const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
@@ -226,6 +227,16 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
 
                 <UButton
                   v-if="isOwner"
+                  color="warning"
+                  variant="ghost"
+                  icon="i-lucide-crown"
+                  label="Transfer ownership"
+                  class="w-full justify-start px-4 py-3.5 h-auto"
+                  @click="showTransferModal = true"
+                />
+
+                <UButton
+                  v-if="isOwner"
                   color="error"
                   variant="ghost"
                   icon="i-lucide-trash-2"
@@ -262,6 +273,12 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
       <OrgCreateModal v-model:open="showCreateModal" />
       <OrgLeaveModal v-model:open="showLeaveModal" />
       <OrgDeleteModal v-model:open="showDeleteModal" />
+      <OrgTransferModal
+        v-if="org"
+        v-model:open="showTransferModal"
+        :org="org"
+        :members="members"
+      />
     </template>
   </UDashboardPanel>
 </template>

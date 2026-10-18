@@ -258,3 +258,121 @@ async def test_someone_already_in_is_not_invited_again_whatever_the_case(w):
     r = await _invite(w, 0, f"{local.upper()}@Example.com")
     assert (r.status_code, r.json()["error"]["code"] if "error" in r.json() else r.json()["detail"]["code"]) == (
         409, "ALREADY_MEMBER")
+
+
+# ── Handing an organization over (F21) ───────────────────────
+
+
+async def _make(w: World, org: str, who: int, role: str) -> None:
+    from app.models.org_member import OrgMember
+    async with w.factory() as db:
+        await db.execute(update(OrgMember).where(OrgMember.org_id == org, OrgMember.user_id == w.users[who].id)
+                         .values(role=role))
+        await db.commit()
+
+
+async def _transfer(w: World, who: int, to: int, confirmation: str = "o", password: str | None = None) -> Any:
+    w.as_user(who)
+    return await w.client.post("/api/v1/orgs/transfer", json={
+        "user_id": w.users[to].id, "confirmation": confirmation, "password": password})
+
+
+async def test_the_owner_hands_the_organization_over_to_an_admin_and_stays_as_one(w):
+    from app.models.notification import Notification
+    from app.models.org_member import OrgMember
+    from app.models.organization import Organization
+    org = await w.org(0, [1, 2])
+    await _make(w, org, 1, "admin")
+    r = await _transfer(w, 0, 1)
+    assert r.status_code == 200, r.text
+    async with w.factory() as db:
+        assert (await db.get(Organization, org)).owner_id == w.users[1].id
+        roles = dict((await db.execute(select(OrgMember.user_id, OrgMember.role).where(OrgMember.org_id == org))).all())
+        told = (await db.execute(select(Notification.title).where(Notification.user_id == w.users[1].id))).scalars().all()
+    assert (roles[w.users[0].id], roles[w.users[1].id], roles[w.users[2].id]) == ("admin", "owner", "member")
+    assert told == ["You now own o"]
+    # The new owner does what only an owner does; the one before can't any more.
+    assert (await _transfer(w, 0, 1)).status_code == 403
+    w.as_user(1)
+    assert (await w.client.get("/api/v1/orgs/current")).json()["data"]["role"] == "owner"
+    # And the one before may now leave.
+    w.as_user(0)
+    assert (await w.client.post("/api/v1/orgs/leave")).status_code == 200
+
+
+async def test_only_to_an_admin_of_it(w):
+    org = await w.org(0, [1])
+    r = await _transfer(w, 0, 1)  # a member
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "ADMIN_REQUIRED")
+    r = await _transfer(w, 0, 2)  # not in it
+    assert (r.status_code, r.json()["detail"]["code"]) == (404, "MEMBER_NOT_FOUND")
+    await _make(w, org, 1, "admin")
+    assert (await _transfer(w, 1, 1)).status_code == 403  # an admin can't take it
+
+
+async def test_confirmed_by_its_name_and_the_password(w):
+    from app.models.user import User
+    from app.utils.security import hash_password
+    org = await w.org(0, [1])
+    await _make(w, org, 1, "admin")
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(password_hash=hash_password("right-pass-1")))
+        await db.commit()
+    w.users[0].password_hash = hash_password("right-pass-1")
+    r = await _transfer(w, 0, 1, confirmation="O", password="right-pass-1")
+    assert r.json()["detail"]["code"] == "CONFIRMATION_MISMATCH"
+    r = await _transfer(w, 0, 1, password="wrong")
+    assert r.json()["detail"]["code"] == "INVALID_PASSWORD"
+    r = await _transfer(w, 0, 1)
+    assert r.json()["detail"]["code"] == "INVALID_PASSWORD"
+    assert (await _transfer(w, 0, 1, password="right-pass-1")).status_code == 200
+
+
+async def test_its_invoices_go_to_the_new_owner(w, monkeypatch):
+    import stripe
+    from app.api.v1 import orgs
+    from app.models.organization import Organization
+    org = await w.org(0, [1])
+    await _make(w, org, 1, "admin")
+    customer = f"cus_{uuid.uuid4().hex[:12]}"
+    async with w.factory() as db:
+        await db.execute(update(Organization).where(Organization.id == org).values(stripe_customer_id=customer))
+        await db.commit()
+    calls = []
+    monkeypatch.setattr(stripe.Customer, "modify", lambda cid, **kw: calls.append((cid, kw["email"])))
+    settings = orgs.get_settings()
+    monkeypatch.setattr(settings, "STRIPE_SECRET_KEY", "sk_test_x")
+    assert (await _transfer(w, 0, 1)).status_code == 200
+    assert calls == [(customer, w.users[1].email)]
+
+
+async def test_the_roles_table_says_the_owner_hands_it_over(w):
+    w.as_user(0)
+    roles = {r["name"]: r["capabilities"] for r in (await w.client.get("/api/v1/orgs/roles")).json()["data"]["roles"]}
+    assert "Hand the organization over to an admin" in roles["owner"]
+
+
+async def test_two_hand_overs_at_once_make_one_owner(w):
+    """The owner sends two at the same moment: the second finds it no longer theirs."""
+    from fastapi import HTTPException
+    from app.api.v1 import orgs
+    from app.models.org_member import OrgMember
+    from app.models.organization import Organization
+    from app.schemas.org import TransferOwnershipRequest
+    org = await w.org(0, [1, 2])
+    await _make(w, org, 1, "admin")
+    await _make(w, org, 2, "admin")
+    async with w.factory() as db:  # what the second one saw: still the owner
+        owner = await db.merge(w.users[0])
+        seen = (owner, (await db.execute(select(OrgMember).where(
+            OrgMember.org_id == org, OrgMember.user_id == owner.id))).scalar_one(), await db.get(Organization, org))
+    assert (await _transfer(w, 0, 1)).status_code == 200
+    async with w.factory() as db:
+        with pytest.raises(HTTPException) as caught:
+            await orgs.transfer_ownership(TransferOwnershipRequest(user_id=w.users[2].id, confirmation="o"),
+                                          seen, db, None)
+    assert caught.value.status_code == 403
+    async with w.factory() as db:
+        owners = (await db.execute(select(OrgMember.user_id).where(
+            OrgMember.org_id == org, OrgMember.role == "owner"))).scalars().all()
+    assert owners == [w.users[1].id]

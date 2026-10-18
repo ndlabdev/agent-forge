@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import html
 import logging
@@ -14,7 +15,7 @@ from app.core.database import get_db
 from app.core.agent_access import LEVELS, Access, access_to, cap, org_role, stop_unattended
 from app.core.permissions import ASSIGNABLE_ROLES, LEVEL_CAPABILITIES, ROLE_CAPABILITIES, ROLES, outranks
 from app.utils.activity import record_activity
-from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit, org_create_rate_limit
+from app.core.rate_limit import accept_invitation_rate_limit, invite_rate_limit, org_transfer_rate_limit, org_create_rate_limit
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
 from app.models.org_invitation import OrgInvitation
@@ -25,9 +26,11 @@ from app.models.user import User
 from app.schemas.role import RoleAssign
 from app.config import get_settings
 from app.utils.email import send_email
+from app.utils.security import verify_password
 from app.schemas.org import (
     AssignRequest,
     InviteRequest,
+    TransferOwnershipRequest,
     OrgCreate,
     OrgInvitationOut,
     OrgMemberOut,
@@ -588,7 +591,7 @@ async def leave_org(
     if member.role == "owner":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "OWNER_CANNOT_LEAVE", "message": "Owner cannot leave. Delete the org instead."},
+            detail={"code": "OWNER_CANNOT_LEAVE", "message": "The owner can't leave: hand the organization over to an admin first (Transfer ownership), or delete it."},
         )
 
     await db.execute(
@@ -610,6 +613,68 @@ async def leave_org(
 
 
 # ── Delete org ───────────────────────────────────────────────
+
+
+@router.post("/transfer", summary="Hand the organization over to one of its admins", response_model=MessageResponse)
+async def transfer_ownership(
+    body: TransferOwnershipRequest,
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(org_transfer_rate_limit),
+) -> dict:
+    """The owner hands the organization over (docs/ORG_PLAN.md F21): to one of
+    its admins — someone trusted with it already — who becomes its owner (its
+    billing, its deletion); the one who handed it over stays, as an admin.
+    Confirmed by typing its name, and the password of an account that has one."""
+    current_user, _, org = owner_data
+    if body.confirmation.strip() != org.name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "CONFIRMATION_MISMATCH", "message": "Type the organization's name exactly to confirm"})
+    if current_user.password_hash:
+        if not body.password or not await asyncio.to_thread(verify_password, body.password, current_user.password_hash):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_PASSWORD", "message": "Password is incorrect"})
+
+    # One hand-over at a time, by its owner of the moment.
+    locked = (await db.execute(select(Organization).where(
+        Organization.id == org.id, Organization.is_active.is_(True)).with_for_update())).scalar_one_or_none()
+    if locked is None or locked.owner_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "NOT_OWNER", "message": "Only the organization owner can perform this action"})
+    target = (await db.execute(select(OrgMember, User).join(User, User.id == OrgMember.user_id).where(
+        OrgMember.org_id == org.id, OrgMember.user_id == body.user_id, User.is_active.is_(True)))).one_or_none()
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "MEMBER_NOT_FOUND", "message": "User is not a member of this organization"})
+    member, new_owner = target
+    if member.role != "admin":
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "ADMIN_REQUIRED", "message": "Hand it over to an admin: make them an admin first"})
+
+    me = (await db.execute(select(OrgMember).where(
+        OrgMember.org_id == org.id, OrgMember.user_id == current_user.id))).scalar_one()
+    locked.owner_id, member.role, me.role = new_owner.id, "owner", "admin"
+    _tell(db, new_owner.id, current_user.id, f"You now own {org.name}",
+          f"{_named_first(current_user)} handed it over to you: its billing and its deletion are yours. "
+          "They stay in it as an admin.")
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id, event_type="org.ownership_transferred", target_type="member",
+        target_id=new_owner.id, target_name=_named(new_owner),
+        summary=f"handed the organization over to {_named(new_owner)}",
+    )
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "org_ownership_transferred", details=f"org={org.id} to={new_owner.id}")
+    await db.commit()
+    logger.info("org_ownership_transferred org=%s from=%s to=%s", org.id, current_user.id, new_owner.id)
+
+    # Its invoices go to its new owner. (Its billing works without: logged if Stripe can't be told.)
+    if locked.stripe_customer_id and get_settings().STRIPE_SECRET_KEY:
+        import stripe
+        try:
+            await asyncio.to_thread(stripe.Customer.modify, locked.stripe_customer_id,
+                                    api_key=get_settings().STRIPE_SECRET_KEY, email=new_owner.email,
+                                    metadata={"org_id": org.id, "owner_id": new_owner.id})
+        except stripe.StripeError as exc:
+            logger.warning("org_transfer_stripe_email_failed org=%s error=%s", org.id, type(exc).__name__)
+    return {"status": "success", "message": f"{_named_first(new_owner)} now owns {org.name}"}
 
 
 @router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Delete organization (soft delete)")

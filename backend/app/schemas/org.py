@@ -42,6 +42,15 @@ class InviteRequest(BaseModel):
     role: Literal["admin", "member", "viewer"] = "member"
 
 
+class TransferOwnershipRequest(BaseModel):
+    """Hand the organization over to one of its admins."""
+    user_id: str = Field(..., min_length=1, max_length=50)
+    # Typed by hand: the organization's name.
+    confirmation: str = Field(..., min_length=1, max_length=200)
+    # Required for an account with a password.
+    password: str | None = Field(default=None, max_length=128)
+
+
 class OrgInvitationOut(BaseModel):
     id: str
     email: str

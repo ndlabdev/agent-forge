@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -358,7 +358,7 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | Bước | Việc | Trạng thái |
 |---|---|---|
 | **O3a** | Lời mời (F19): gửi email, link copy được (chỉ hiện một lần, chỉ lưu hash), gửi lại (link mới, link cũ hết hiệu lực), thu hồi (chỉ lời mời dưới vai trò của mình), trang mở link cho biết tổ chức, vai trò, người mời; "Invitations for you" (chỉ khi email đã xác minh), chấp nhận / từ chối; email so không phân biệt hoa thường; thông báo trong app; nhật ký không ghi email | xong |
-| O3b | Chuyển quyền sở hữu (F21) | |
+| **O3b** | Chuyển quyền sở hữu (F21): chỉ owner, chỉ cho một admin; xác nhận bằng tên tổ chức và mật khẩu; owner cũ thành admin; email khách hàng Stripe chuyển sang owner mới; hai lệnh cùng lúc vẫn chỉ ra một owner | xong |
 | O3c | Xoá tổ chức: huỷ Stripe, cảnh báo credit (F22) | |
 | O3d | Run trên agent tổ chức: ẩn khỏi người đã rời; người có Manage xem run của người khác (F23); owner xoá sự thật về một người khi được yêu cầu | |
 | O3e | API key gắn tổ chức | |

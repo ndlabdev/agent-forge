@@ -226,6 +226,21 @@ export function useLeaveOrgMutation() {
   })
 }
 
+/** Hand the organization over to one of its admins (you stay, as an admin). */
+export function useTransferOwnershipMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (data: { userId: string, confirmation: string, password: string | null }) =>
+      api<MessageResponse>('/orgs/transfer', {
+        method: 'POST',
+        body: { user_id: data.userId, confirmation: data.confirmation, password: data.password }
+      }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
 export function useDeleteOrgMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
