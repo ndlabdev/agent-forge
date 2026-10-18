@@ -1,6 +1,6 @@
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
-import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentOut } from '~/types/org'
+import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
@@ -51,7 +51,7 @@ export function useAgentAssignmentsQuery(agentId: Ref<string>, enabled?: Ref<boo
 
   return useQuery({
     queryKey: computed(() => queryKeys.org.assignments(agentId.value)),
-    queryFn: () => api<ApiResponse<AgentAssignmentOut[]>>(`/orgs/agents/${agentId.value}/assignments`),
+    queryFn: () => api<AgentAssignmentsResponse>(`/orgs/agents/${agentId.value}/assignments`),
     enabled
   })
 }

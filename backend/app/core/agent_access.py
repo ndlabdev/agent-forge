@@ -100,14 +100,15 @@ async def access_detail(db: AsyncSession, user_id: str, agent: Agent) -> dict:
         return out
     from app.models.user import User
     row = (await db.execute(
-        select(AgentAssignment.level, AgentAssignment.assigned_at, User.name, User.email)
+        select(AgentAssignment.level, AgentAssignment.assigned_at, User.name)
         .outerjoin(User, User.id == AgentAssignment.shared_by)
         .where(AgentAssignment.agent_id == agent.id, AgentAssignment.user_id == user_id,
                AgentAssignment.org_id == agent.org_id))).one_or_none()
     if row is None:
         return out
     level = cap(role, LEVELS.get(row.level, Access.NONE))
-    out.update(access=level_name(level), via="share", shared_by=row.name or row.email,
+    # Who shared it, by name: email addresses are for the owner and admins (§11.6).
+    out.update(access=level_name(level), via="share", shared_by=row.name,
                shared_at=row.assigned_at.isoformat() if row.assigned_at else None)
     return out
 

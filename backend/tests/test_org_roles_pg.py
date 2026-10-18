@@ -229,9 +229,10 @@ async def test_only_an_organizations_own_agent_is_shared(w, team):
     other_org = await w.org(6, [])
     elsewhere = await w.agent(owner=6, org_id=other_org)
     w.as_user(OWNER)
-    for agent_id in (personal, elsewhere):
-        r = await w.client.post(f"/api/v1/orgs/agents/{agent_id}/assign", json={"user_id": w.users[USER].id})
-        assert r.status_code == 404
+    r = await w.client.post(f"/api/v1/orgs/agents/{personal}/assign", json={"user_id": w.users[USER].id})
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "PERSONAL_AGENT")  # theirs, but only theirs
+    r = await w.client.post(f"/api/v1/orgs/agents/{elsewhere}/assign", json={"user_id": w.users[USER].id})
+    assert r.status_code == 404  # another organization's: not told it exists
     assert org
 
 
@@ -498,3 +499,107 @@ async def test_who_has_access_says_who_shared(w, team):
     w.as_user(MANAGER)
     rows = (await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")).json()["data"]
     assert {r["user_id"]: r["shared_by"] for r in rows}[w.users[USER].id] == "u0"
+
+
+async def _select(w: World, who: int, org_id: str | None) -> None:
+    """What *who* has selected in the app (it plays no part in what they may do)."""
+    from app.models.user import User
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[who].id).values(active_org_id=org_id))
+        await db.commit()
+    w.users[who].active_org_id = org_id
+
+
+async def test_sharing_goes_by_the_agents_organization_not_the_one_selected(w, team):
+    org, agent = team
+    other = await w.org(MANAGER, [])  # the manager's own organization, now selected
+    await _select(w, MANAGER, other)
+    await _select(w, OWNER, None)  # the owner: their personal space
+    for who in (MANAGER, OWNER):
+        w.as_user(who)
+        r = await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")
+        assert r.status_code == 200, r.text
+        # The people to share with are the agent's organization's.
+        assert len(r.json()["members"]) == 6
+    w.as_user(MANAGER)
+    r = await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[USER].id, "level": "automate"})
+    assert r.status_code == 201, r.text
+    assert (await w.client.delete(f"/api/v1/orgs/agents/{agent}/assign/{w.users[USER].id}")).status_code == 204
+    # Someone of the selected organization isn't one of the agent's.
+    r = await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[OUTSIDER].id, "level": "use"})
+    assert r.status_code == 404
+    assert org
+
+
+async def test_who_has_access_shows_emails_only_to_owners_and_admins(w, team):
+    _, agent = team
+    w.as_user(MANAGER)  # manages the agent, a member of the organization
+    body = (await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")).json()
+    assert all(r["email"] is None for r in body["data"])
+    assert [m["email"] for m in body["members"] if m["email"]] == [w.users[MANAGER].email]  # only their own
+    w.as_user(ADMIN)
+    body = (await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")).json()
+    assert all(r["email"] for r in body["data"]) and all(m["email"] for m in body["members"])
+
+
+async def test_who_shared_is_named_never_by_email(w, team):
+    """The one who shared has no name: someone it is shared with doesn't get their email."""
+    from app.models.user import User
+    _, agent = team
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[OWNER].id).values(name=None))
+        await db.commit()
+    w.users[OWNER].name = None
+    w.as_user(USER)
+    d = (await w.client.get(f"/api/v1/agents/{agent}")).json()["data"]
+    assert d["shared_by"] is None
+    w.as_user(MANAGER)
+    rows = (await w.client.get(f"/api/v1/orgs/agents/{agent}/assignments")).json()["data"]
+    assert all(r["shared_by"] is None for r in rows)
+    # Nor do the activity log (everyone in the organization reads it) or what people are told.
+    w.as_user(OWNER)
+    await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[USER].id, "level": "automate"})
+    w.as_user(USER)
+    email = w.users[OWNER].email.lower()
+    log = (await w.client.get("/api/v1/org-activities")).text.lower()
+    assert email not in log
+    from app.models.notification import Notification
+    async with w.factory() as db:
+        told = (await db.execute(select(Notification.body).where(Notification.user_id == w.users[USER].id))).scalars().all()
+    assert told and not any(email in b.lower() for b in told)
+
+
+async def test_an_approval_says_whose_run_it_is(w, team):
+    from app.models.approval_request import ApprovalRequest
+    from app.models.run import Run
+    _, agent = team
+    async with w.factory() as db:
+        run = Run(agent_id=agent, user_id=w.users[USER].id, task="t", status="waiting_approval")
+        db.add(run)
+        await db.flush()
+        db.add(ApprovalRequest(run_id=run.id, agent_id=agent, user_id=w.users[USER].id, step=1, tool_name="x",
+                               tool_input={}, for_managers=True))
+        await db.commit()
+    w.as_user(MANAGER)
+    [a] = (await w.client.get("/api/v1/approvals")).json()["data"]
+    assert (a["can_decide"], a["is_yours"], a["requested_by"]) == (True, False, w.users[USER].name)
+    w.as_user(USER)
+    [a] = (await w.client.get("/api/v1/approvals")).json()["data"]
+    assert (a["can_decide"], a["is_yours"], a["requested_by"]) == (False, True, None)
+
+
+async def test_the_tool_list_is_of_the_agents_organization_when_asked(w, team):
+    from app.models.custom_tool import CustomTool
+    org, _ = team
+    async with w.factory() as db:
+        db.add(CustomTool(user_id=w.users[OWNER].id, org_id=org, name="org_tool", display_name="Org tool",
+                          description="d", url_template="https://example.com/x"))
+        await db.commit()
+    await _select(w, MANAGER, None)
+    w.as_user(MANAGER)
+    names = {t["name"] for t in (await w.client.get("/api/v1/tools")).json()["data"]}
+    assert "org_tool" not in names  # their personal space is selected
+    names = {t["name"] for t in (await w.client.get("/api/v1/tools", params={"org_id": org})).json()["data"]}
+    assert "org_tool" in names
+    w.as_user(OUTSIDER)
+    assert (await w.client.get("/api/v1/tools", params={"org_id": org})).status_code == 404

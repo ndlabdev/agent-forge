@@ -55,10 +55,16 @@ async def _out(db: AsyncSession, user_id: str, approvals: list[ApprovalRequest])
     managed = set()
     if waiting:
         managed = set((await db.execute(_managed(user_id).where(Agent.id.in_(waiting)))).scalars().all())
+    others = {a.user_id for a in approvals if a.user_id != user_id}
+    names: dict[str, str | None] = {}
+    if others:
+        names = dict((await db.execute(select(User.id, User.name).where(User.id.in_(others)))).all())
     out = []
     for a in approvals:
         data = ApprovalRequestOut.model_validate(a).model_dump()
         data["can_decide"] = (a.agent_id in managed) if a.for_managers else a.user_id == user_id
+        data["is_yours"] = a.user_id == user_id
+        data["requested_by"] = None if data["is_yours"] else (names.get(a.user_id) or "a member")
         out.append(data)
     return out
 

@@ -1,26 +1,26 @@
 <script setup lang="ts">
 import type { AgentShareLevel } from '~/types/role'
-import { useAgentAssignmentsQuery, useOrgMembersQuery, useAssignAgentMutation, useUnassignAgentMutation, useCurrentOrgQuery } from '~/queries/useOrg'
+import { useAgentAssignmentsQuery, useAssignAgentMutation, useUnassignAgentMutation } from '~/queries/useOrg'
 import { ROLE_LABELS, SHARE_LEVELS } from '~/utils/constants'
 import { getErrorMessage } from '~/utils/error'
 
 // Who has access to this agent, and how far — shown to those who manage it
 // (the tab needs manage; the server checks the same: backend core/agent_access).
+// The people are of the agent's organization, whichever one is selected in the app.
 const props = defineProps<{
   agentId: string
+  /** The agent's organization; none for a personal agent, which is only its owner's. */
+  orgId: string | null
 }>()
 
 const toast = useToast()
 const agentIdRef = computed(() => props.agentId)
+const isOrgAgent = computed(() => !!props.orgId)
 
-const { data: orgData } = useCurrentOrgQuery()
-const hasOrg = computed(() => !!orgData.value?.data)
-
-const { data: assignmentsData, isLoading } = useAgentAssignmentsQuery(agentIdRef, hasOrg)
-const { data: membersData } = useOrgMembersQuery(hasOrg)
+const { data: assignmentsData, isLoading } = useAgentAssignmentsQuery(agentIdRef, isOrgAgent)
 
 const assignments = computed(() => assignmentsData.value?.data ?? [])
-const members = computed(() => membersData.value?.data ?? [])
+const members = computed(() => assignmentsData.value?.members ?? [])
 
 // The owner and admins manage every agent: listed, not shared with.
 const managersByRole = computed(() => members.value.filter(m => m.role === 'owner' || m.role === 'admin'))
@@ -28,6 +28,10 @@ const sharedIds = computed(() => new Set(assignments.value.map(a => a.user_id)))
 const notYetShared = computed(() =>
   members.value.filter(m => m.role !== 'owner' && m.role !== 'admin' && !sharedIds.value.has(m.user_id))
 )
+
+function nameOf(person: { name: string | null, email: string | null }): string {
+  return person.name || person.email || 'A member'
+}
 
 // A viewer can only be given use.
 function levelsFor(role: string) {
@@ -64,10 +68,11 @@ async function stopSharing(userId: string, name: string) {
 </script>
 
 <template>
-  <!-- No org -->
+  <!-- A personal agent: only yours -->
   <div
-    v-if="!hasOrg"
+    v-if="!isOrgAgent"
     class="text-center py-12"
+    data-testid="team-tab-personal"
   >
     <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50 mx-auto">
       <UIcon
@@ -76,14 +81,15 @@ async function stopSharing(userId: string, name: string) {
       />
     </div>
     <p class="text-sm font-medium mt-3">
-      No organization
+      A personal agent
     </p>
-    <p class="text-sm text-muted mt-1">
-      Create or join an organization to share agents with your team.
+    <p class="text-sm text-muted mt-1 max-w-md mx-auto">
+      Only you use it, and it uses only your own secrets and tools. To share an agent with your team,
+      make a new one with the organization selected, and set "Whose agent" to the organization.
     </p>
     <UButton
       to="/settings/organization"
-      label="Set up Organization"
+      label="Organization settings"
       icon="i-lucide-building-2"
       variant="outline"
       color="neutral"
@@ -141,7 +147,7 @@ async function stopSharing(userId: string, name: string) {
           />
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium truncate">
-              {{ m.name || m.email || 'Member' }}
+              {{ nameOf(m) }}
             </p>
             <p class="text-xs text-muted">
               {{ ROLE_LABELS[m.role as keyof typeof ROLE_LABELS] ?? m.role }} — manages every agent of the organization
@@ -160,7 +166,7 @@ async function stopSharing(userId: string, name: string) {
           />
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium truncate">
-              {{ a.name || a.email }}
+              {{ nameOf(a) }}
             </p>
             <p class="text-xs text-muted">
               {{ ROLE_LABELS[a.role as keyof typeof ROLE_LABELS] ?? a.role }}<template v-if="a.shared_by">
@@ -173,8 +179,8 @@ async function stopSharing(userId: string, name: string) {
             :items="levelsFor(a.role)"
             size="xs"
             class="w-40"
-            :aria-label="`Access of ${a.name || a.email}`"
-            @update:model-value="(v: AgentShareLevel) => v !== a.level && share(a.user_id, v, a.name || a.email)"
+            :aria-label="`Access of ${nameOf(a)}`"
+            @update:model-value="(v: AgentShareLevel) => v !== a.level && share(a.user_id, v, nameOf(a))"
           />
           <UTooltip text="Stop sharing">
             <UButton
@@ -182,8 +188,8 @@ async function stopSharing(userId: string, name: string) {
               color="error"
               variant="ghost"
               size="xs"
-              :aria-label="`Stop sharing with ${a.name || a.email}`"
-              @click="stopSharing(a.user_id, a.name || a.email)"
+              :aria-label="`Stop sharing with ${nameOf(a)}`"
+              @click="stopSharing(a.user_id, nameOf(a))"
             />
           </UTooltip>
         </div>
@@ -210,7 +216,7 @@ async function stopSharing(userId: string, name: string) {
           />
           <div class="flex-1 min-w-0">
             <p class="text-sm font-medium truncate">
-              {{ member.name || member.email || 'Member' }}
+              {{ nameOf(member) }}
             </p>
             <p class="text-xs text-muted">
               {{ ROLE_LABELS[member.role as keyof typeof ROLE_LABELS] ?? member.role }}
@@ -221,7 +227,7 @@ async function stopSharing(userId: string, name: string) {
             :items="levelsFor(member.role)"
             size="xs"
             class="w-40"
-            :aria-label="`Level for ${member.name || member.email}`"
+            :aria-label="`Level for ${nameOf(member)}`"
             @update:model-value="(v: AgentShareLevel) => newLevel[member.user_id] = v"
           />
           <UButton
@@ -229,7 +235,7 @@ async function stopSharing(userId: string, name: string) {
             icon="i-lucide-plus"
             size="xs"
             :loading="assigning"
-            @click="share(member.user_id, newLevel[member.user_id] ?? 'use', member.name || member.email || 'Member')"
+            @click="share(member.user_id, newLevel[member.user_id] ?? 'use', nameOf(member))"
           />
         </div>
       </div>

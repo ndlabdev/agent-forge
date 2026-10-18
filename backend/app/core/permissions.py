@@ -35,7 +35,7 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
         "Add and change its secrets, custom tools and MCP servers",
         "Invite people as members or viewers; change and remove members and viewers",
         "Decide approvals on its agents",
-        "See everyone's runs and analytics on its agents",
+        "See the analytics of everyone's runs on its agents (each person sees their own runs)",
     ],
     ROLE_MEMBER: [
         "Make the organization's agents (and manage the ones they make)",
@@ -53,7 +53,7 @@ LEVEL_CAPABILITIES: dict[str, list[str]] = {
     "use": ["See what it does, run it, chat with it", "Your own runs, results and analytics"],
     "automate": ["Also your schedules, webhooks, widgets and batches on it (they use the organization's credits)"],
     "manage": ["Also its settings, versions, examples, notes, knowledge, evals",
-               "Share it and change how far it is shared", "Decide approvals on it; see everyone's runs on it",
+               "Share it and change how far it is shared", "Decide approvals on it; see the analytics of everyone's runs on it",
                "Delete it"],
 }
 

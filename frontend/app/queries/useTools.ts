@@ -6,12 +6,18 @@ interface ToolListResponse {
   data: ToolOut[]
 }
 
-export function useActiveToolsQuery() {
+/** Built-in tools and yours — and the custom / MCP tools of *orgId* (an
+ *  agent's organization, when editing one) or else of the organization
+ *  selected in the app. */
+export function useActiveToolsQuery(orgId?: MaybeRefOrGetter<string | null | undefined>) {
   const { api } = useApi()
 
   return useQuery({
-    queryKey: queryKeys.tools.active,
-    queryFn: () => api<ToolListResponse>('/tools'),
+    queryKey: computed(() => [...queryKeys.tools.active, toValue(orgId) ?? null]),
+    queryFn: () => {
+      const org = toValue(orgId)
+      return api<ToolListResponse>('/tools', org ? { query: { org_id: org } } : {})
+    },
     staleTime: 5 * 60_000
   })
 }

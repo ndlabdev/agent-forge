@@ -198,7 +198,15 @@ async function decide(action: 'approve' | 'reject') {
             </p>
           </div>
 
+          <p
+            v-if="approval.is_yours === false"
+            class="text-xs text-muted"
+            data-testid="approval-requested-by"
+          >
+            In {{ approval.requested_by || 'a member' }}'s run — you decide as one who manages the agent; the run itself stays theirs.
+          </p>
           <UButton
+            v-else
             :to="`/runs/${approval.run_id}`"
             color="neutral"
             variant="ghost"

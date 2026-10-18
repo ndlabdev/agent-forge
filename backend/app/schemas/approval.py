@@ -49,6 +49,10 @@ class ApprovalRequestOut(BaseModel):
     for_managers: bool = False
     # Whether you may decide it (set by the API).
     can_decide: bool = True
+    # Whether the run is yours (only then can you open it), and, when it isn't,
+    # whose it is — by name (set by the API).
+    is_yours: bool = True
+    requested_by: str | None = None
 
     model_config = {"from_attributes": True}
 

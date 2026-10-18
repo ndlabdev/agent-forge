@@ -16,6 +16,10 @@ export interface ApprovalRequest {
   for_managers?: boolean
   /** Whether you may decide it. */
   can_decide?: boolean
+  /** Whether the run is yours — only then can you open it. */
+  is_yours?: boolean
+  /** Whose run it is, by name, when it isn't yours. */
+  requested_by?: string | null
 }
 
 /** One approval with the context needed to decide it (GET /approvals/:id). */

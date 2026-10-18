@@ -3,8 +3,8 @@
  * Every component that needs tool labels or option lists
  * should use this composable instead of hardcoded AVAILABLE_TOOLS.
  */
-export function useToolMaps() {
-  const { data } = useActiveToolsQuery()
+export function useToolMaps(orgId?: MaybeRefOrGetter<string | null | undefined>) {
+  const { data } = useActiveToolsQuery(orgId)
 
   const tools = computed(() => data.value?.data ?? [])
 

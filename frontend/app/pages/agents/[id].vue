@@ -123,9 +123,9 @@ const SINGLE_STEP_ONLY = new Set(['config', 'knowledge', 'examples', 'memory', '
 const ACCESS_ORDER: Record<string, number> = { use: 1, automate: 2, manage: 3 }
 const myAccess = computed(() => agent.value?.access ?? 'use')
 const canManage = computed(() => myAccess.value === 'manage')
-const { isManager: isOrgManager } = useOrgRole()
-// Exporting hands its prompt outside: an organization's agent, only its owner and admins.
-const canExport = computed(() => canManage.value && (!agent.value?.org_id || isOrgManager.value))
+// Exporting hands its prompt outside: an organization's agent, only its owner and admins
+// (the server says why you have access: "role" is being one of them, in the agent's organization).
+const canExport = computed(() => canManage.value && (!agent.value?.org_id || agent.value.access_via === 'role'))
 
 const navItems = computed(() => allNavItems.filter((item) => {
   const need = 'minAccess' in item ? item.minAccess : 'manage'
@@ -469,6 +469,7 @@ const agentStats = computed(() =>
                   <AgentTeamTab
                     v-if="activeTab === 'team'"
                     :agent-id="agentId"
+                    :org-id="agent.org_id"
                   />
                 </KeepAlive>
 

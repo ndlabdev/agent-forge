@@ -49,7 +49,7 @@ const form = reactive<AgentForm>({
 // Whose tools it may use: the organization's for its agent, else yours (backend core/org_scope).
 // (An existing agent: whose it is. A new one: what you chose.)
 const toolScope = computed<'personal' | 'org'>(() => (props.initial?.org_id || form.org_agent) ? 'org' : 'personal')
-const { tools: catalogue } = useToolMaps()
+const { tools: catalogue } = useToolMaps(() => props.initial?.org_id)
 const toast = useToast()
 // Switching whose agent it is (when making one) drops the custom / MCP tools it can no longer use.
 watch(toolScope, (scope) => {
@@ -129,7 +129,8 @@ const { modelOptions } = useAIModelMaps()
       <AgentToolPicker
         v-model="form.tools"
         :scope="toolScope"
-        :org-name="org?.name"
+        :org-id="props.initial?.org_id"
+        :org-name="!props.initial?.org_id || props.initial.org_id === org?.id ? org?.name : null"
       />
     </UFormField>
 

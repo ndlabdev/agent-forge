@@ -1,6 +1,6 @@
 """Public tool listing endpoint for agent creation UI."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,9 @@ router = APIRouter()
 
 @router.get("")
 async def list_active_tools(
+    org_id: str | None = Query(default=None, max_length=50, description=(
+        "Whose tools besides yours: this organization's (you must be in it) — the one an agent being "
+        "edited belongs to. Default: the organization selected in the app.")),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -39,8 +42,12 @@ async def list_active_tools(
     data = [ToolOut.model_validate(row) for row in rows]
 
     # Custom tools (personal + org) — select only needed columns
-    org_data = await get_active_org(current_user, db)
-    org_id = org_data[1].id if org_data else None
+    if org_id:
+        if await org_scope.org_role(db, current_user.id, org_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "ORG_NOT_FOUND", "message": "Organization not found"})
+    else:
+        org_data = await get_active_org(current_user, db)
+        org_id = org_data[1].id if org_data else None
     ct_filter = and_(CustomTool.is_active.is_(True), org_scope.visible(CustomTool, current_user.id, org_id))
 
     custom_result = await db.execute(

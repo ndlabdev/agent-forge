@@ -485,21 +485,19 @@ async def create_run_with_files(
     return _run_response(run)
 
 
-async def _load_user_secret_values(db: AsyncSession, user_id: str) -> set[str]:
-    """Decrypt all of a user's (and active org's) secrets so callers can redact
-    them from outgoing debug traces. Returns plaintext values — keep in
+async def _load_user_secret_values(db: AsyncSession, user_id: str, agent_org_id: str | None) -> set[str]:
+    """Decrypt the secrets a run could have used so callers can redact them
+    from outgoing debug traces: the user's own, and those of the organization
+    owning the run's agent — the run's scope (core/org_scope), never the
+    organization selected in the app. Returns plaintext values — keep in
     function scope only. See PRODUCTION_AUDIT SEC-H4."""
     from app.models.secret import Secret
-    from app.models.user import User as _User
     from app.utils.crypto import decrypt_api_key_async
     from sqlalchemy import or_
 
-    org_row = await db.execute(select(_User.active_org_id).where(_User.id == user_id))
-    active_org_id = org_row.scalar_one_or_none()
-
     scope = [Secret.user_id == user_id]
-    if active_org_id:
-        scope.append(Secret.org_id == active_org_id)
+    if agent_org_id:
+        scope.append(Secret.org_id == agent_org_id)
 
     result = await db.execute(
         select(Secret.encrypted_value).where(
@@ -543,7 +541,8 @@ async def get_run_trace(
     # SEC-H4: load the user's secret values and redact them from any debug
     # string before returning. Tool inputs are otherwise echoed verbatim,
     # including resolved {{SECRET_NAME}} values inside Bearer headers.
-    secret_values = await _load_user_secret_values(db, current_user.id)
+    agent_org_id = (await db.execute(select(Agent.org_id).where(Agent.id == run.agent_id))).scalar_one_or_none()
+    secret_values = await _load_user_secret_values(db, current_user.id, agent_org_id)
 
     def _redact(value):
         if isinstance(value, str):

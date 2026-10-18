@@ -11,10 +11,12 @@ const props = defineProps<{
   /** Whose agent this is: an organization's agent uses its custom / MCP
    *  tools, a personal agent yours (backend core/org_scope). */
   scope: 'personal' | 'org'
+  /** The organization of the agent being edited (its tools, whichever one is selected in the app). */
+  orgId?: string | null
   orgName?: string | null
 }>()
 
-const { tools: allTools } = useToolMaps()
+const { tools: allTools } = useToolMaps(() => props.orgId)
 // Built-in tools: any agent. Custom and MCP tools: only those of the agent's scope.
 const tools = computed(() => allTools.value.filter(tool => !tool.scope || tool.scope === props.scope))
 

@@ -362,3 +362,25 @@ async def test_the_app_is_told_your_role(w):
     w.as_user(0)
     assert (await w.client.get("/api/v1/orgs/current")).json()["data"]["role"] == "owner"
     assert org and uuid
+
+
+async def test_a_debug_trace_hides_the_secrets_of_its_agents_organization_whatever_is_selected(w):
+    """The trace of an organization's agent's run hides that organization's
+    secrets even when the person has their personal space selected in the app."""
+    from app.models.run import Run
+    from app.models.user import User
+    org = await w.org(0, [1])
+    await _secret(w, 0, "KEY", "org-secret-value", org)
+    agent = await w.agent(owner=1, org_id=org)
+    async with w.factory() as db:
+        run = Run(agent_id=agent, user_id=w.users[1].id, task="t", status="success", debug_mode=True,
+                  steps=[{"step": 1, "output": "ok", "tool_calls": [],
+                          "debug": {"request": "Authorization: Bearer org-secret-value"}}])
+        db.add(run)
+        await db.execute(update(User).where(User.id == w.users[1].id).values(active_org_id=None))
+        await db.commit()
+        run_id = run.id
+    w.as_user(1)
+    r = await w.client.get(f"/api/v1/runs/{run_id}/trace")
+    assert r.status_code == 200
+    assert "org-secret-value" not in r.text and "[REDACTED_SECRET]" in r.text

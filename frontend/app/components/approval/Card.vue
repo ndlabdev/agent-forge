@@ -97,6 +97,13 @@ function onReject() {
       <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto">{{ JSON.stringify(approval.tool_input, null, 2) }}</pre>
     </div>
 
+    <p
+      v-if="approval.is_yours === false"
+      class="text-xs text-muted"
+    >
+      In {{ approval.requested_by || 'a member' }}'s run
+    </p>
+
     <!-- Someone who only uses the agent: its managers decide -->
     <p
       v-if="approval.status === 'pending' && approval.can_decide === false"

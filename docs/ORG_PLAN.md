@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · O3 tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3 tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -332,6 +332,26 @@ Mỗi phase: test tự động (gồm test ma trận) → thử ngược (mutati
 Tổng: **khoảng 11–12 ngày**.
 - O0 phải làm trước tiên: nó đóng các đường rò rỉ dữ liệu và secret, kể cả từ người đã rời.
 - O1 và O2 nên làm liền nhau, để quyền mới và giao diện giải thích nó ra cùng lúc.
+
+### 9.1 Rà soát sau O2 (2026-10-18)
+
+Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **Đã sửa** (mỗi chỗ một test, đảo ngược thì test thất bại):
+
+| # | Lệch so với plan | Nguyên tắc | Sửa |
+|---|---|---|---|
+| R1 | Debug trace che secret theo **tổ chức đang chọn**: member chạy agent tổ chức ở chế độ cá nhân thì **thấy giá trị secret của tổ chức** trong trace | 2, 4 (RC2 còn sót ở O0) | che theo tổ chức của agent của run |
+| R2 | Chia sẻ agent (`assign`, `unassign`, `assignments`) lấy tổ chức đang chọn: người quản lý ở chế độ khác thì tab Team lỗi | 2 | lấy tổ chức của agent; danh sách người để chia sẻ cũng của tổ chức đó |
+| R3 | Tab Team của agent **cá nhân** liệt kê thành viên và nút Share, bấm thì lỗi (tài khoản chính: 123 agent) | 5 | giải thích "agent cá nhân chỉ của bạn" |
+| R4 | Email lọt tới member: "Ai có quyền", "chia sẻ bởi", nhật ký hoạt động, thông báo | §11.6 | chỉ owner/admin thấy email; nơi khác dùng tên ("a member" nếu không có tên). Mục nhật ký **cũ** giữ nguyên |
+| R5 | Bảng quyền ghi "xem run của mọi người", server chưa làm (chỉ analytics) | 5 ("không hứa điều chưa thực thi") | sửa câu chữ; xem run của người khác chuyển sang O3 (F23) |
+| R6 | Người quản lý duyệt yêu cầu của người khác: không biết của ai; nút "Open run" ra 404 | 5 | hiện "trong run của X", ẩn nút khi run không phải của mình |
+| R7 | Nút Export và danh sách tool khi sửa agent dựa vào tổ chức đang chọn | 2 | Export theo `access_via`; `GET /tools?org_id=` (phải là thành viên) theo tổ chức của agent |
+| R8 | Comment trong `<KeepAlive>` làm hỏng trang agent | — | `35c56fb`; đã quét toàn bộ, không còn chỗ nào |
+
+**Còn thiếu, chưa thuộc phase nào — đề xuất đưa vào:**
+- **O3:** owner xoá (không đọc) sự thật về một người khi người đó yêu cầu (§7.4 B); xem run của người khác cho người có Manage (cùng F23).
+- **O4:** prompt template của tổ chức: hiện member/viewer tạo và sửa được (§7.4 C ghi ❌), quyền vẫn theo người tạo; step của agent nhiều bước chỉ nhận agent **cùng người tạo** (an toàn nhưng là dấu vết RC3: admin không ghép được agent của các người khác nhau).
+- Kiểm tra trên trình duyệt từng vai trò (cổng O2) vẫn chờ cách đăng nhập (§10).
 
 ## 10. Kiểm thử
 

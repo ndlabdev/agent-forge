@@ -47,7 +47,8 @@ export interface OrgWithRoleOut {
 
 export interface AgentAssignmentOut {
   user_id: string
-  email: string
+  /** Only to the organization's owner and admins. */
+  email: string | null
   name: string | null
   /** Their role in the organization. */
   role: string
@@ -56,4 +57,20 @@ export interface AgentAssignmentOut {
   /** Who shared it (or last changed how far). */
   shared_by: string | null
   assigned_at: string | null
+}
+
+/** Someone of the agent's organization (GET /orgs/agents/:id/assignments). */
+export interface AgentOrgMember {
+  user_id: string
+  role: string
+  name: string | null
+  /** Only to the organization's owner and admins. */
+  email: string | null
+}
+
+export interface AgentAssignmentsResponse {
+  status: string
+  data: AgentAssignmentOut[]
+  /** Everyone of the agent's organization — whichever one is selected in the app. */
+  members: AgentOrgMember[]
 }
