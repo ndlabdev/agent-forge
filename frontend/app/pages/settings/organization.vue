@@ -95,14 +95,22 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
         <USkeleton class="h-40 rounded-xl" />
       </div>
 
-      <!-- No orgs at all → full-page create form -->
-      <OrgCreateForm v-else-if="!hasAnyOrg" />
+      <!-- No orgs at all → invitations for you, and the create form -->
+      <div
+        v-else-if="!hasAnyOrg"
+        class="space-y-6"
+      >
+        <OrgInvitationsForYou class="max-w-4xl" />
+        <OrgCreateForm />
+      </div>
 
       <!-- Has org(s) → switcher + management -->
       <div
         v-else
         class="max-w-4xl space-y-6"
       >
+        <OrgInvitationsForYou />
+
         <!-- Org Switcher -->
         <div class="space-y-2">
           <h2 class="text-xs font-semibold uppercase tracking-wider text-muted px-1">
@@ -153,7 +161,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
               <template v-if="isManager">
                 <div class="space-y-3">
                   <h3 class="text-sm font-semibold">
-                    Invite Member
+                    Invite someone
                   </h3>
                   <OrgInviteForm />
                 </div>

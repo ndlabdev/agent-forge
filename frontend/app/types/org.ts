@@ -28,8 +28,28 @@ export interface OrgInvitationOut {
   email: string
   role: string
   invited_by: string | null
+  /** Who invited, by name. */
+  invited_by_name: string | null
   expires_at: string
   created_at: string
+}
+
+/** An invitation just made or sent again: its link, shown this once (only a hash is kept). */
+export interface InvitationSent extends OrgInvitationOut {
+  link: string
+  /** Whether it went out by email (not when email isn't set up). */
+  emailed: boolean
+}
+
+/** An invitation to you (GET /orgs/invitations/mine), or opened by its link. */
+export interface InvitationForYou {
+  id: string
+  org_name: string
+  role: string
+  invited_by_name: string | null
+  expires_at: string
+  /** Opened by its link: whether it is to your email address (only then can you accept). */
+  for_you: boolean
 }
 
 export interface OrgWithRoleOut {

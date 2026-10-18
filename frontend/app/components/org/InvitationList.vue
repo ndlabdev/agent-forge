@@ -1,10 +1,45 @@
 <script setup lang="ts">
-import type { OrgInvitationOut } from '~/types/org'
+import type { InvitationSent, OrgInvitationOut } from '~/types/org'
+import type { OrgRole } from '~/types/role'
+import { useResendInvitationMutation, useRevokeInvitationMutation } from '~/queries/useOrg'
+import { ROLE_LABELS, ROLE_RANK } from '~/utils/constants'
+import { getErrorMessage } from '~/utils/error'
 
 defineProps<{
   invitations: OrgInvitationOut[]
   loading: boolean
 }>()
+
+const toast = useToast()
+const { role: myRole } = useOrgRole()
+const { mutateAsync: resend, isPending: resending } = useResendInvitationMutation()
+const { mutateAsync: revoke } = useRevokeInvitationMutation()
+// The new link of one sent again: shown this once.
+const sent = ref<InvitationSent | null>(null)
+
+// Only below your own role (backend core/permissions): an admin doesn't change an invitation as admin.
+function canActOn(role: string) {
+  return (ROLE_RANK[(myRole.value ?? 'viewer') as OrgRole] ?? 0) > (ROLE_RANK[role as OrgRole] ?? 99)
+}
+
+async function onResend(inv: OrgInvitationOut) {
+  try {
+    sent.value = (await resend(inv.id)).data
+    toast.add({ title: sent.value.emailed ? 'Sent again' : 'New link made', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not send it again', description: getErrorMessage(err), color: 'error' })
+  }
+}
+
+async function onRevoke(inv: OrgInvitationOut) {
+  try {
+    await revoke(inv.id)
+    if (sent.value?.id === inv.id) sent.value = null
+    toast.add({ title: `Invitation to ${inv.email} taken back`, color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Could not take it back', description: getErrorMessage(err), color: 'error' })
+  }
+}
 
 function daysUntilExpiry(expiresAt: string) {
   const diff = new Date(expiresAt).getTime() - Date.now()
@@ -77,10 +112,37 @@ function isExpiringSoon(expiresAt: string) {
           {{ inv.email }}
         </p>
         <p class="text-xs text-muted mt-0.5">
-          {{ daysUntilExpiry(inv.expires_at) }}
+          {{ ROLE_LABELS[inv.role as keyof typeof ROLE_LABELS] ?? inv.role }}
+          · {{ daysUntilExpiry(inv.expires_at) }}<template v-if="inv.invited_by_name">
+            · by {{ inv.invited_by_name }}
+          </template>
         </p>
       </div>
+      <template v-if="canActOn(inv.role)">
+        <UTooltip text="Send again (a new link)">
+          <UButton
+            icon="i-lucide-refresh-cw"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            :loading="resending"
+            :aria-label="`Send the invitation to ${inv.email} again`"
+            @click="onResend(inv)"
+          />
+        </UTooltip>
+        <UTooltip text="Take back">
+          <UButton
+            icon="i-lucide-x"
+            color="error"
+            variant="ghost"
+            size="xs"
+            :aria-label="`Take back the invitation to ${inv.email}`"
+            @click="onRevoke(inv)"
+          />
+        </UTooltip>
+      </template>
       <UBadge
+        v-else
         :color="isExpiringSoon(inv.expires_at) ? 'warning' : 'info'"
         variant="subtle"
         size="xs"
@@ -90,4 +152,10 @@ function isExpiringSoon(expiresAt: string) {
       </UBadge>
     </div>
   </div>
+  <OrgInvitationLink
+    v-if="sent"
+    :sent="sent"
+    class="mt-3"
+    @close="sent = null"
+  />
 </template>

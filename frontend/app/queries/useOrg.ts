@@ -1,6 +1,6 @@
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
-import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse } from '~/types/org'
+import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
@@ -68,6 +68,7 @@ function resetOrgQueries(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: queryKeys.org.mine })
   queryClient.invalidateQueries({ queryKey: queryKeys.org.members })
   queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+  queryClient.invalidateQueries({ queryKey: queryKeys.org.myInvitations })
   queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
   queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
 }
@@ -111,9 +112,81 @@ export function useInviteMemberMutation() {
 
   return useMutation({
     mutationFn: (data: { email: string, role: OrgRole }) =>
-      api<MessageResponse>('/orgs/invitations', { method: 'POST', body: data }),
+      api<ApiResponse<InvitationSent>>('/orgs/invitations', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+    }
+  })
+}
+
+/** A new link for a pending invitation (the old one stops working). */
+export function useResendInvitationMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      api<ApiResponse<InvitationSent>>(`/orgs/invitations/${invitationId}/resend`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+    }
+  })
+}
+
+export function useRevokeInvitationMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      api<undefined>(`/orgs/invitations/${invitationId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
+    }
+  })
+}
+
+/** Invitations to your (verified) email address — whichever organization you are in. */
+export function useMyInvitationsQuery() {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.myInvitations,
+    queryFn: () => api<ApiResponse<InvitationForYou[]>>('/orgs/invitations/mine')
+  })
+}
+
+/** What an invitation link is for. */
+export function useInvitationByLinkQuery(token: Ref<string>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.org.invitationByLink(token.value)),
+    queryFn: () => api<ApiResponse<InvitationForYou>>(`/orgs/invitations/by-link/${token.value}`),
+    retry: false
+  })
+}
+
+export function useAcceptMyInvitationMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      api<MessageResponse>(`/orgs/invitations/mine/${invitationId}/accept`, { method: 'POST' }),
+    onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+export function useDeclineMyInvitationMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (invitationId: string) =>
+      api<undefined>(`/orgs/invitations/mine/${invitationId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.org.myInvitations })
     }
   })
 }

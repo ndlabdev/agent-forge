@@ -95,6 +95,8 @@ export const queryKeys = {
     members: ['org', 'members'] as const,
     roles: ['org', 'roles'] as const,
     invitations: ['org', 'invitations'] as const,
+    myInvitations: ['invitations', 'mine'] as const,
+    invitationByLink: (token: string) => ['invitations', 'link', token] as const,
     assignments: (agentId: string) => ['org', 'assignments', agentId] as const,
     subscription: ['org', 'subscription'] as const
   },

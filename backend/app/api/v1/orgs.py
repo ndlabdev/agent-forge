@@ -1,10 +1,12 @@
+import hashlib
+import html
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import and_, delete, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import aliased
 
 from app.api.deps import get_active_org, get_current_user, require_org_manager, require_org_member, require_org_owner
@@ -21,6 +23,8 @@ from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.role import RoleAssign
+from app.config import get_settings
+from app.utils.email import send_email
 from app.schemas.org import (
     AssignRequest,
     InviteRequest,
@@ -31,6 +35,9 @@ from app.schemas.org import (
     OrgWithRoleOut,
 )
 from app.schemas.responses import (
+    InvitationForYouListResponse,
+    InvitationForYouResponse,
+    InvitationSentResponse,
     MessageResponse,
     OrgInvitationListResponse,
     OrgMemberListResponse,
@@ -204,9 +211,48 @@ async def get_current_org(
 
 
 # ── Invitations ──────────────────────────────────────────────
+# An invitation is to an email address, at a role chosen by whoever invites
+# (below their own). Its link is sent by email and shown once to copy; only a
+# hash of its token is kept (docs/ORG_PLAN.md F19). Whoever has the link and
+# signs in with that address joins; so does whoever signs in with it, verified,
+# from "Invitations for you".
+
+_INVITE_DAYS = 7
 
 
-@router.post("/invitations", status_code=status.HTTP_201_CREATED, summary="Invite a member by email", response_model=MessageResponse)
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _pending():
+    return and_(OrgInvitation.accepted_at.is_(None), OrgInvitation.expires_at > datetime.now(timezone.utc))
+
+
+async def _send_invitation(db: AsyncSession, invitation: OrgInvitation, org: Organization, inviter: User) -> dict:
+    """Give *invitation* a new token, valid for a week from now, commit, and
+    send its link to its email address. Returns it as InvitationSent."""
+    token = secrets.token_urlsafe(32)
+    invitation.token = _token_hash(token)
+    invitation.expires_at = datetime.now(timezone.utc) + timedelta(days=_INVITE_DAYS)
+    await db.commit()
+    await db.refresh(invitation)
+    link = f"{get_settings().FRONTEND_URL}/invitations/{token}"
+    who, where = html.escape(_named_first(inviter)), html.escape(org.name)
+    emailed = await send_email(
+        to=invitation.email,
+        subject=f"{_named_first(inviter)} invited you to {org.name} on AgentForge",
+        html=(f"<h2>Join {where} on AgentForge</h2>"
+              f"<p>{who} invited you to join {where} as {html.escape(invitation.role)}.</p>"
+              f'<p><a href="{html.escape(link)}">Accept the invitation</a></p>'
+              f"<p>Sign in (or sign up) with this email address to accept. "
+              f"The link expires in {_INVITE_DAYS} days.</p>"
+              f"<p>If you weren't expecting it, you can ignore this email.</p>"),
+    )
+    out = OrgInvitationOut.model_validate(invitation).model_dump()
+    return {**out, "invited_by_name": inviter.name, "link": link, "emailed": emailed}
+
+
+@router.post("/invitations", status_code=status.HTTP_201_CREATED, summary="Invite someone by email", response_model=InvitationSentResponse)
 async def invite_member(
     body: InviteRequest,
     manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
@@ -219,53 +265,34 @@ async def invite_member(
         raise HTTPException(status.HTTP_403_FORBIDDEN, {
             "code": "ROLE_REQUIRED", "need": "owner",
             "message": f"Only someone above {body.role} can invite one"})
+    email = body.email.lower()
 
-    # Check if email is already a member of this org
-    existing_user = await db.execute(select(User).where(User.email == body.email))
-    user = existing_user.scalar_one_or_none()
-    if user:
-        member_check = await db.execute(
-            select(OrgMember.id).where(and_(OrgMember.org_id == org.id, OrgMember.user_id == user.id))
-        )
-        if member_check.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "ALREADY_MEMBER", "message": "This user is already a member"},
-            )
+    member = (await db.execute(select(OrgMember.id).join(User, User.id == OrgMember.user_id).where(
+        OrgMember.org_id == org.id, func.lower(User.email) == email))).scalar_one_or_none()
+    if member:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "ALREADY_MEMBER", "message": "This user is already a member"})
+    pending = (await db.execute(select(OrgInvitation.id).where(
+        OrgInvitation.org_id == org.id, OrgInvitation.email == email, _pending()))).scalar_one_or_none()
+    if pending:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "INVITE_PENDING", "message": "An invitation is already pending for this email — send it again from the list"})
 
-    # Check for existing pending invitation
-    pending_check = await db.execute(
-        select(OrgInvitation.id).where(
-            and_(
-                OrgInvitation.org_id == org.id,
-                OrgInvitation.email == body.email,
-                OrgInvitation.accepted_at.is_(None),
-                OrgInvitation.expires_at > datetime.now(timezone.utc),
-            )
-        )
-    )
-    if pending_check.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "INVITE_PENDING", "message": "An invitation is already pending for this email"},
-        )
-
-    invitation = OrgInvitation(
-        org_id=org.id,
-        email=body.email,
-        role=body.role,
-        token=secrets.token_urlsafe(48),
-        invited_by=current_user.id,
-        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
-    )
+    invitation = OrgInvitation(org_id=org.id, email=email, role=body.role, token=_token_hash(secrets.token_urlsafe(32)),
+                               invited_by=current_user.id, expires_at=datetime.now(timezone.utc))
     db.add(invitation)
     await record_activity(
         db, org_id=org.id, actor_id=current_user.id, event_type="member.invited", target_type="invitation",
-        target_id=None, target_name=body.email, summary=f"invited {body.email} as {body.role}",
+        target_id=None, target_name=body.role, summary=f"invited someone as {body.role}",
     )
-    await db.commit()
-
-    return {"status": "success", "message": "Invitation sent"}
+    # Someone with an account at that address (verified) is also told in the app.
+    invitee = (await db.execute(select(User.id).where(
+        func.lower(User.email) == email, User.is_active.is_(True), User.is_verified.is_(True)))).scalar_one_or_none()
+    if invitee:
+        _tell(db, invitee, current_user.id, f"{_named_first(current_user)} invited you to {org.name}",
+              f"As {body.role}. Accept or decline it under Settings → Organization → Invitations for you.")
+    data = await _send_invitation(db, invitation, org, current_user)
+    logger.info("org_invited org=%s by=%s role=%s emailed=%s", org.id, current_user.id, body.role, data["emailed"])
+    return {"status": "success", "data": data}
 
 
 @router.get("/invitations", summary="List pending invitations", response_model=OrgInvitationListResponse)
@@ -274,90 +301,173 @@ async def list_invitations(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     _, _, org = manager
-    result = await db.execute(
-        select(OrgInvitation).where(
-            and_(
-                OrgInvitation.org_id == org.id,
-                OrgInvitation.accepted_at.is_(None),
-                OrgInvitation.expires_at > datetime.now(timezone.utc),
-            )
-        ).order_by(OrgInvitation.created_at.desc())
-        .limit(100)
-    )
-    invitations = result.scalars().all()
+    rows = (await db.execute(
+        select(OrgInvitation, User.name).outerjoin(User, User.id == OrgInvitation.invited_by)
+        .where(OrgInvitation.org_id == org.id, _pending())
+        .order_by(OrgInvitation.created_at.desc()).limit(100)
+    )).all()
     return {
         "status": "success",
-        "data": [OrgInvitationOut.model_validate(i).model_dump() for i in invitations],
+        "data": [{**OrgInvitationOut.model_validate(i).model_dump(), "invited_by_name": name} for i, name in rows],
     }
 
 
-@router.post("/invitations/{token}/accept", summary="Accept an invitation", response_model=MessageResponse)
+async def _managed_invitation(db: AsyncSession, invitation_id: str, org: Organization, actor: OrgMember) -> OrgInvitation:
+    """A pending invitation of *org* to a role below *actor*'s — theirs to send again or take back."""
+    invitation = (await db.execute(select(OrgInvitation).where(
+        OrgInvitation.id == invitation_id, OrgInvitation.org_id == org.id, _pending()))).scalar_one_or_none()
+    if invitation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"})
+    if not outranks(actor.role, invitation.role):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ROLE_REQUIRED", "need": "owner", "message": f"Only someone above {invitation.role} can change this invitation"})
+    return invitation
+
+
+@router.post("/invitations/{invitation_id}/resend", summary="Send an invitation again (a new link)", response_model=InvitationSentResponse)
+async def resend_invitation(
+    invitation_id: str,
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(invite_rate_limit),
+) -> dict:
+    """A new link, valid for another week; the one sent before stops working."""
+    current_user, actor, org = manager
+    invitation = await _managed_invitation(db, invitation_id, org, actor)
+    return {"status": "success", "data": await _send_invitation(db, invitation, org, current_user)}
+
+
+@router.delete("/invitations/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Take back an invitation")
+async def revoke_invitation(
+    invitation_id: str,
+    manager: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    current_user, actor, org = manager
+    invitation = await _managed_invitation(db, invitation_id, org, actor)
+    await db.delete(invitation)
+    await record_activity(
+        db, org_id=org.id, actor_id=current_user.id, event_type="member.invite_revoked", target_type="invitation",
+        target_id=None, target_name=invitation.role, summary=f"took back an invitation as {invitation.role}",
+    )
+    await db.commit()
+
+
+def _for_you(invitation: OrgInvitation, org_name: str, inviter_name: str | None, user: User) -> dict:
+    return {"id": invitation.id, "org_name": org_name, "role": invitation.role, "invited_by_name": inviter_name,
+            "expires_at": invitation.expires_at, "for_you": invitation.email == user.email.lower()}
+
+
+def _invitations_query():
+    inviter = aliased(User)
+    return (select(OrgInvitation, Organization.name, inviter.name)
+            .join(Organization, and_(Organization.id == OrgInvitation.org_id, Organization.is_active.is_(True)))
+            .outerjoin(inviter, inviter.id == OrgInvitation.invited_by)
+            .where(_pending()))
+
+
+@router.get("/invitations/mine", summary="Invitations for you", response_model=InvitationForYouListResponse)
+async def my_invitations(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Pending invitations to your email address — once it is verified (anyone
+    can sign up with an address; only its owner verifies it)."""
+    if not current_user.is_verified:
+        return {"status": "success", "data": []}
+    rows = (await db.execute(_invitations_query().where(OrgInvitation.email == current_user.email.lower())
+                             .order_by(OrgInvitation.created_at.desc()).limit(50))).all()
+    return {"status": "success", "data": [_for_you(i, org, by, current_user) for i, org, by in rows]}
+
+
+@router.get("/invitations/by-link/{token}", summary="What an invitation link is for", response_model=InvitationForYouResponse)
+async def invitation_by_link(
+    token: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(accept_invitation_rate_limit),
+) -> dict:
+    row = (await db.execute(_invitations_query().where(OrgInvitation.token == _token_hash(token)))).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"})
+    invitation, org, by = row
+    return {"status": "success", "data": _for_you(invitation, org, by, current_user)}
+
+
+async def _join(db: AsyncSession, invitation: OrgInvitation, user: User) -> None:
+    """*user* joins by *invitation* (to their email address)."""
+    if invitation.email != user.email.lower():
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "EMAIL_MISMATCH",
+            "message": "This invitation is to another email address — sign in with that one to accept it"})
+    already = (await db.execute(select(OrgMember.id).where(
+        OrgMember.org_id == invitation.org_id, OrgMember.user_id == user.id))).scalar_one_or_none()
+    if already:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "ALREADY_MEMBER", "message": "You are already a member of this organization"})
+    # One acceptance: a second at the same moment finds it accepted.
+    accepted = (await db.execute(update(OrgInvitation).where(OrgInvitation.id == invitation.id, _pending())
+                                 .values(accepted_at=datetime.now(timezone.utc)).returning(OrgInvitation.id))).scalar_one_or_none()
+    if accepted is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"})
+    db.add(OrgMember(org_id=invitation.org_id, user_id=user.id, role=invitation.role,
+                     invited_at=invitation.created_at, joined_at=datetime.now(timezone.utc)))
+    user.active_org_id = invitation.org_id  # see the organization you just joined
+    await record_activity(
+        db, org_id=invitation.org_id, actor_id=user.id, event_type="member.joined", target_type="member",
+        target_id=user.id, target_name=_named(user), summary=f"{_named_first(user)} joined as {invitation.role}",
+    )
+    await db.commit()
+
+
+@router.post("/invitations/{token}/accept", summary="Accept an invitation by its link", response_model=MessageResponse)
 async def accept_invitation(
     token: str,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(accept_invitation_rate_limit),
 ) -> dict:
-    result = await db.execute(
-        select(OrgInvitation).where(
-            and_(
-                OrgInvitation.token == token,
-                OrgInvitation.accepted_at.is_(None),
-                OrgInvitation.expires_at > datetime.now(timezone.utc),
-            )
-        )
-    )
-    invitation = result.scalar_one_or_none()
+    invitation = (await db.execute(select(OrgInvitation).where(
+        OrgInvitation.token == _token_hash(token), _pending()))).scalar_one_or_none()
     if not invitation:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"},
-        )
-
-    # Verify email matches
-    if current_user.email != invitation.email:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "EMAIL_MISMATCH", "message": "This invitation was sent to a different email address"},
-        )
-
-    # Check if already a member of this specific org
-    existing_member = await db.execute(
-        select(OrgMember.id).where(
-            and_(OrgMember.org_id == invitation.org_id, OrgMember.user_id == current_user.id)
-        )
-    )
-    if existing_member.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "ALREADY_MEMBER", "message": "You are already a member of this organization"},
-        )
-
-    invitation.accepted_at = datetime.now(timezone.utc)
-
-    member = OrgMember(
-        org_id=invitation.org_id,
-        user_id=current_user.id,
-        role=invitation.role,
-        invited_at=invitation.created_at,
-        joined_at=datetime.now(timezone.utc),
-    )
-    db.add(member)
-
-    # Auto-switch to the joined org
-    current_user.active_org_id = invitation.org_id
-
-    await db.commit()
-
-    await record_activity(
-        db, org_id=invitation.org_id, actor_id=current_user.id,
-        event_type="member.joined", target_type="member",
-        target_id=current_user.id, target_name=_named(current_user),
-        summary=f"{_named_first(current_user)} joined the organization",
-    )
-    await db.commit()
-
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"})
+    await _join(db, invitation, current_user)
     return {"status": "success", "message": "You have joined the organization"}
+
+
+async def _mine(db: AsyncSession, invitation_id: str, user: User) -> OrgInvitation:
+    invitation = (await db.execute(select(OrgInvitation).where(
+        OrgInvitation.id == invitation_id, OrgInvitation.email == user.email.lower(), _pending()))).scalar_one_or_none()
+    if invitation is None or not user.is_verified:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "INVITE_NOT_FOUND", "message": "Invitation not found or expired"})
+    return invitation
+
+
+@router.post("/invitations/mine/{invitation_id}/accept", summary="Accept an invitation for you", response_model=MessageResponse)
+async def accept_my_invitation(
+    invitation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(accept_invitation_rate_limit),
+) -> dict:
+    await _join(db, await _mine(db, invitation_id, current_user), current_user)
+    return {"status": "success", "message": "You have joined the organization"}
+
+
+@router.delete("/invitations/mine/{invitation_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Decline an invitation for you")
+async def decline_my_invitation(
+    invitation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    invitation = await _mine(db, invitation_id, current_user)
+    await db.delete(invitation)
+    await record_activity(
+        db, org_id=invitation.org_id, actor_id=current_user.id, event_type="member.invite_declined",
+        target_type="invitation", target_id=None, target_name=invitation.role,
+        summary=f"{_named_first(current_user)} declined an invitation as {invitation.role}",
+    )
+    await db.commit()
 
 
 # ── Members ──────────────────────────────────────────────────
@@ -568,9 +678,8 @@ def _named(user: User | None) -> str:
 
 
 def _named_first(user: User | None) -> str:
-    """_named, to begin a sentence with."""
-    name = _named(user)
-    return name[:1].upper() + name[1:]
+    """_named, to begin a sentence with (a name is left as its person wrote it)."""
+    return (user.name if user else None) or "A member"
 
 
 def _tell(db: AsyncSession, user_id: str, actor_id: str, title: str, body: str, agent_id: str | None = None) -> None:

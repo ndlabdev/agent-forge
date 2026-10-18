@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3 tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -352,6 +352,18 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 - **O3:** owner xoá (không đọc) sự thật về một người khi người đó yêu cầu (§7.4 B); xem run của người khác cho người có Manage (cùng F23).
 - **O4:** prompt template của tổ chức: hiện member/viewer tạo và sửa được (§7.4 C ghi ❌), quyền vẫn theo người tạo; step của agent nhiều bước chỉ nhận agent **cùng người tạo** (an toàn nhưng là dấu vết RC3: admin không ghép được agent của các người khác nhau).
 - Kiểm tra trên trình duyệt từng vai trò (cổng O2) vẫn chờ cách đăng nhập (§10).
+
+### 9.2 O3 — chia nhỏ
+
+| Bước | Việc | Trạng thái |
+|---|---|---|
+| **O3a** | Lời mời (F19): gửi email, link copy được (chỉ hiện một lần, chỉ lưu hash), gửi lại (link mới, link cũ hết hiệu lực), thu hồi (chỉ lời mời dưới vai trò của mình), trang mở link cho biết tổ chức, vai trò, người mời; "Invitations for you" (chỉ khi email đã xác minh), chấp nhận / từ chối; email so không phân biệt hoa thường; thông báo trong app; nhật ký không ghi email | xong |
+| O3b | Chuyển quyền sở hữu (F21) | |
+| O3c | Xoá tổ chức: huỷ Stripe, cảnh báo credit (F22) | |
+| O3d | Run trên agent tổ chức: ẩn khỏi người đã rời; người có Manage xem run của người khác (F23); owner xoá sự thật về một người khi được yêu cầu | |
+| O3e | API key gắn tổ chức | |
+
+Ghi chú O3a: đăng nhập và đăng ký vẫn so email đúng từng chữ (ngoài phạm vi); lời mời thì không. Môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
 
 ## 10. Kiểm thử
 

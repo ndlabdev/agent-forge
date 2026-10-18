@@ -47,10 +47,30 @@ class OrgInvitationOut(BaseModel):
     email: str
     role: str
     invited_by: str | None = None
+    # Who invited, by name (set by the API).
+    invited_by_name: str | None = None
     expires_at: datetime | None = None
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class InvitationSent(OrgInvitationOut):
+    """An invitation just made (or sent again): its link — shown this once,
+    never stored — and whether it went out by email."""
+    link: str
+    emailed: bool
+
+
+class InvitationForYou(BaseModel):
+    """An invitation to the signed-in person (or opened by its link)."""
+    id: str
+    org_name: str
+    role: str
+    invited_by_name: str | None = None
+    expires_at: datetime
+    # Opened by its link: whether it is to your email address (only then can you accept it).
+    for_you: bool = True
 
 
 class OrgWithRoleOut(BaseModel):
