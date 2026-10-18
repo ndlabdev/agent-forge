@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_single_step_agent, require_scope
 from app.core import embeddings, memory
-from app.core.agent_access import Access, access_to
+from app.core.agent_access import Access, access_to, org_role
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
@@ -52,6 +52,25 @@ def _people_seen(agent: Agent, user: User) -> str:
     (an organization's agent talks to many colleagues: docs/ORG_PLAN.md F16).
     A personal agent only ever talks to its owner, so nothing changes there."""
     return memory.subject_of_signed_in(agent.id, user.id)
+
+
+async def _erases_anyone(db: AsyncSession, agent: Agent, user: User) -> bool:
+    """The owner of the agent's organization forgets what it keeps about
+    anyone, when that person asks — without reading it (docs/ORG_PLAN.md §7.4 B)."""
+    return bool(agent.org_id) and await org_role(db, user.id, agent.org_id) == "owner"
+
+
+async def _tell_forgotten(db: AsyncSession, agent: Agent, subject: str, owner: User) -> None:
+    """The person whose facts the owner deleted is told (if they are in the organization)."""
+    from app.models.notification import Notification
+    from app.models.org_member import OrgMember
+    members = (await db.execute(select(OrgMember.user_id).where(OrgMember.org_id == agent.org_id))).scalars().all()
+    person = next((m for m in members if memory.subject_of_signed_in(agent.id, m) == subject), None)
+    if person and person != owner.id:
+        db.add(Notification(user_id=person, agent_id=agent.id, event="access_changed",
+                            title=f"{agent.name} forgot what it knew about you"[:200],
+                            body=f"{owner.name or 'The organization owner'} deleted it, as asked. "
+                                 "Nobody read it."[:500]))
 
 
 def _not_found() -> HTTPException:
@@ -299,7 +318,8 @@ async def list_people(
         .group_by(AgentMemory.subject_key)
         .order_by(func.max(AgentMemory.updated_at).desc(), AgentMemory.subject_key)
     )
-    query = query.where(AgentMemory.subject_key == _people_seen(agent, current_user))
+    if not await _erases_anyone(db, agent, current_user):
+        query = query.where(AgentMemory.subject_key == _people_seen(agent, current_user))
     try:
         offset = max(0, int(cursor)) if cursor else 0
     except ValueError:
@@ -309,7 +329,8 @@ async def list_people(
         "status": "success",
         "data": [PersonOut(subject_key=r.subject_key, subject_label=r.subject_label, facts=r.facts,
                            last_used_at=r.last_used_at, updated_at=r.updated_at,
-                           is_you=r.subject_key == you).model_dump() for r in rows[:limit]],
+                           is_you=r.subject_key == you, can_read=r.subject_key == you).model_dump()
+                 for r in rows[:limit]],
         "meta": {"next_cursor": str(offset + limit) if len(rows) > limit else None},
     }
 
@@ -323,7 +344,8 @@ async def forget_person(
 ) -> None:
     await _writing(current_user)
     agent = await _agent(agent_id, current_user, db, need=Access.USE)
-    if subject != _people_seen(agent, current_user):
+    yours = subject == _people_seen(agent, current_user)
+    if not yours and not await _erases_anyone(db, agent, current_user):
         raise _not_found()
     gone = (await db.execute(delete(AgentMemory).where(
         AgentMemory.agent_id == agent.id, AgentMemory.kind == "person", AgentMemory.subject_key == subject,
@@ -332,6 +354,8 @@ async def forget_person(
         raise _not_found()
     from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "agent_memory_person_forgotten",
-                       details=f"agent={agent.id} facts={len(gone)}")
+                       details=f"agent={agent.id} facts={len(gone)}" + ("" if yours else " by=org_owner"))
+    if not yours:
+        await _tell_forgotten(db, agent, subject, current_user)
     await db.commit()
     logger.info("memory_person_forgotten agent=%s facts=%d user=%s", agent.id, len(gone), current_user.id)

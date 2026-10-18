@@ -507,3 +507,132 @@ async def test_only_its_owner_deletes_it(w):
     assert (await _delete(w, 1)).status_code == 403
     async with w.factory() as db:
         assert (await db.get(Organization, org)).is_active is True
+
+
+# ── Whose runs someone sees (F23) ────────────────────────────
+
+
+async def _run_of(w: World, agent: str, who: int, with_artifact: bool = False) -> str:
+    from app.models.artifact import Artifact
+    from app.models.run import Run
+    async with w.factory() as db:
+        run = Run(agent_id=agent, user_id=w.users[who].id, task=f"task of {who}", status="success", result="r")
+        db.add(run)
+        await db.flush()
+        if with_artifact:
+            db.add(Artifact(root_id=str(uuid.uuid4()), run_id=run.id, user_id=w.users[who].id, agent_id=agent,
+                            type="chart", title="t", spec={}))
+        await db.commit()
+        return run.id
+
+
+async def _sees(w: World, who: int, run_id: str) -> bool:
+    w.as_user(who)
+    return (await w.client.get(f"/api/v1/runs/{run_id}")).status_code == 200
+
+
+async def test_who_left_no_longer_sees_what_they_ran_on_its_agents_its_admins_do(w):
+    org = await w.org(0, [1])
+    agent = await w.agent(owner=0, org_id=org)
+    await w.assign(org, agent, 1)
+    mine = await w.agent(owner=1)  # their personal agent
+    on_org, on_mine = await _run_of(w, agent, 1, with_artifact=True), await _run_of(w, mine, 1)
+    assert await _sees(w, 1, on_org) and await _sees(w, 1, on_mine)
+    w.as_user(1)
+    assert (await w.client.post("/api/v1/orgs/leave")).status_code == 200
+    assert not await _sees(w, 1, on_org)  # the organization's
+    assert await _sees(w, 1, on_mine)  # theirs
+    listed = {r["id"] for r in (await w.client.get("/api/v1/runs")).json()["data"]}
+    assert on_mine in listed and on_org not in listed
+    assert (await w.client.get("/api/v1/artifacts", params={"run_id": on_org})).json()["data"] == []
+    # Its owner still sees it, and whose it was.
+    w.as_user(0)
+    d = (await w.client.get(f"/api/v1/runs/{on_org}")).json()["data"]
+    assert d["run_by"] == "u1"
+    assert len((await w.client.get("/api/v1/artifacts", params={"run_id": on_org})).json()["data"]) == 1
+
+
+async def test_whoever_manages_an_agent_sees_everyones_runs_on_it_others_only_their_own(w):
+    from app.models.agent_assignment import AgentAssignment
+    org = await w.org(0, [1, 2])
+    agent = await w.agent(owner=0, org_id=org)
+    async with w.factory() as db:
+        db.add_all([AgentAssignment(org_id=org, agent_id=agent, user_id=w.users[1].id, level="manage"),
+                    AgentAssignment(org_id=org, agent_id=agent, user_id=w.users[2].id, level="use")])
+        await db.commit()
+    theirs = await _run_of(w, agent, 2)
+    owners = await _run_of(w, agent, 0)
+    assert await _sees(w, 1, theirs) and await _sees(w, 1, owners)  # manages it
+    assert not await _sees(w, 2, owners) and await _sees(w, 2, theirs)  # uses it
+    w.as_user(1)
+    everyone = (await w.client.get("/api/v1/runs", params={"agent_id": agent, "everyone": True})).json()["data"]
+    assert {r["id"] for r in everyone} == {theirs, owners}
+    assert {r["run_by"] for r in everyone} == {"u2", "u0"}
+    assert (await w.client.get("/api/v1/runs", params={"agent_id": agent})).json()["data"] == []  # their own: none
+    w.as_user(2)
+    r = await w.client.get("/api/v1/runs", params={"agent_id": agent, "everyone": True})
+    assert r.status_code == 403
+    # Seeing isn't changing: one who manages it doesn't rate or rerun another's run.
+    w.as_user(1)
+    assert (await w.client.patch(f"/api/v1/runs/{theirs}/rating", json={"rating": 1})).status_code == 404
+    assert (await w.client.post(f"/api/v1/runs/{theirs}/rerun")).status_code == 404
+
+
+async def test_a_share_taken_back_hides_what_they_ran_on_it(w):
+    org = await w.org(0, [1])
+    agent = await w.agent(owner=0, org_id=org)
+    await w.assign(org, agent, 1)
+    run = await _run_of(w, agent, 1)
+    assert await _sees(w, 1, run)
+    w.as_user(0)
+    assert (await w.client.delete(f"/api/v1/orgs/agents/{agent}/assign/{w.users[1].id}")).status_code == 204
+    assert not await _sees(w, 1, run)
+
+
+async def test_who_left_no_longer_reads_their_chats_on_its_agents(w):
+    from app.models.chat import ChatSession
+    org = await w.org(0, [1])
+    agent = await w.agent(owner=0, org_id=org)
+    await w.assign(org, agent, 1)
+    async with w.factory() as db:
+        session = ChatSession(agent_id=agent, user_id=w.users[1].id, title="c")
+        db.add(session)
+        await db.commit()
+        session_id = session.id
+    w.as_user(1)
+    assert (await w.client.get(f"/api/v1/chat/sessions/{session_id}")).status_code == 200
+    assert (await w.client.post("/api/v1/orgs/leave")).status_code == 200
+    assert (await w.client.get(f"/api/v1/chat/sessions/{session_id}")).status_code == 404
+
+
+async def test_the_organizations_owner_forgets_someone_on_request_without_reading_it(w, monkeypatch):
+    from app.api.v1 import memories
+    from app.core import memory
+    from app.models.agent_memory import AgentMemory
+    from app.models.notification import Notification
+
+    async def no_limit(*_a: Any, **_kw: Any) -> None:
+        return None
+    monkeypatch.setattr(memories, "check_rate_limit", no_limit)
+    org = await w.org(0, [1, 2])
+    await _make(w, org, 1, "admin")
+    agent = await w.agent(owner=0, org_id=org)
+    member_key = memory.subject_of_signed_in(agent, w.users[2].id)
+    async with w.factory() as db:
+        db.add(AgentMemory(agent_id=agent, content="Member's salary is 5000", kind="person", subject_key=member_key,
+                           subject_label="u2", source="run", memory_type="person"))
+        await db.commit()
+    w.as_user(0)
+    people = (await w.client.get(f"/api/v1/agents/{agent}/memories/people")).json()["data"]
+    assert [(p["subject_key"], p["facts"], p["can_read"]) for p in people] == [(member_key, 1, False)]
+    r = await w.client.get(f"/api/v1/agents/{agent}/memories", params={"kind": "person", "subject": member_key})
+    assert r.status_code == 404 and "salary" not in r.text  # never read
+    w.as_user(1)  # an admin: neither sees nor forgets others
+    assert (await w.client.get(f"/api/v1/agents/{agent}/memories/people")).json()["data"] == []
+    assert (await w.client.delete(f"/api/v1/agents/{agent}/memories/people/{member_key}")).status_code == 404
+    w.as_user(0)
+    assert (await w.client.delete(f"/api/v1/agents/{agent}/memories/people/{member_key}")).status_code == 204
+    async with w.factory() as db:
+        assert not (await db.execute(select(AgentMemory).where(AgentMemory.agent_id == agent))).scalars().all()
+        told = (await db.execute(select(Notification.title).where(Notification.user_id == w.users[2].id))).scalars().all()
+    assert len(told) == 1 and "forgot what it knew about you" in told[0]

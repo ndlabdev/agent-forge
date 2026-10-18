@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
 from app.core.agent_access import Access
+from app.core.run_access import own_runs
 from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
@@ -59,7 +60,9 @@ def _auto_title(content: str) -> str:
 
 async def _get_owned_session(session_id: str, user_id: str, db: AsyncSession) -> ChatSession:
     result = await db.execute(
-        select(ChatSession).where(and_(ChatSession.id == session_id, ChatSession.user_id == user_id))
+        # Yours, on an agent you still have access to (core/run_access): an
+        # organization's chats stay its own once you leave it.
+        select(ChatSession).where(and_(ChatSession.id == session_id, own_runs(user_id, ChatSession)))
     )
     session = result.scalar_one_or_none()
     if not session:
@@ -380,7 +383,7 @@ async def send_message(
     if body.attachments_run_id:
         att_result = await db.execute(
             select(Run.attachments).where(
-                and_(Run.id == body.attachments_run_id, Run.user_id == current_user.id)
+                and_(Run.id == body.attachments_run_id, own_runs(current_user.id))
             )
         )
         attachments = att_result.scalar_one_or_none()
@@ -579,7 +582,7 @@ async def chat_session_ws(
             .where(
                 and_(
                     Run.id == run_id,
-                    Run.user_id == user_id,
+                    own_runs(user_id),
                     ChatMessage.session_id == session_id,
                 )
             )

@@ -28,6 +28,7 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       const { from, to } = resolveDatePreset(f.datePreset)
       const params = new URLSearchParams({ limit: '20' })
       if (f.agent) params.set('agent_id', f.agent)
+      if (f.agent && f.everyone) params.set('everyone', 'true')
       if (f.schedule) params.set('schedule_id', f.schedule)
       if (f.status) params.set('status', f.status)
       if (f.model) params.set('model', f.model)

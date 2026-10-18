@@ -108,13 +108,20 @@ async function onConfirm() {
             name="i-lucide-user-round"
             class="size-4 text-muted shrink-0"
           />
+          <!-- Someone else (you own its organization): who and how many, to forget on request — never what -->
           <button
             type="button"
             class="flex-1 min-w-0 text-left text-sm"
+            :disabled="p.can_read === false"
+            :class="p.can_read === false && 'cursor-default'"
             @click="open = open === p.subject_key ? null : p.subject_key"
           >
             <span class="font-medium">{{ who(p) }}</span>
             <span class="text-xs text-muted"> · {{ p.facts }} fact{{ p.facts === 1 ? '' : 's' }} · {{ p.last_used_at ? `used ${formatTimeAgo(p.last_used_at)}` : `saved ${formatTimeAgo(p.updated_at)}` }}</span>
+            <span
+              v-if="p.can_read === false"
+              class="text-xs text-muted"
+            > · private to them — you can only forget it, when they ask</span>
           </button>
           <UButton
             size="xs"

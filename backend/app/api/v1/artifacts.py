@@ -9,13 +9,16 @@ API's origin.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_scope
 from app.core.database import get_db
+from app.core.agent_access import Access
+from app.core.run_access import agents_with, own_runs, visible_runs
 from app.models.artifact import Artifact
 from app.models.chat import ChatMessage, ChatSession
+from app.models.run import Run
 from app.models.user import User
 
 router = APIRouter()
@@ -36,6 +39,14 @@ def _not_found() -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, detail={"code": "ARTIFACT_NOT_FOUND", "message": "Artifact not found"})
 
 
+def _visible(user_id: str):
+    """Artifacts of the runs *user_id* sees (core/run_access) — one lookup of
+    its run per artifact; one with no run: theirs, on an agent they still use."""
+    run_seen = exists().where(Run.id == Artifact.run_id, visible_runs(user_id))
+    return or_(run_seen, and_(Artifact.run_id.is_(None), Artifact.user_id == user_id,
+                              Artifact.agent_id.in_(agents_with(user_id, Access.USE))))
+
+
 @router.get("", summary="Artifacts of a run or a chat (latest version of each)")
 async def list_artifacts(
     run_id: str | None = Query(None),
@@ -48,7 +59,7 @@ async def list_artifacts(
                             detail={"code": "VALIDATION_ERROR", "message": "Give run_id or session_id"})
     if session_id:
         owned = (await db.execute(select(ChatSession.id).where(
-            ChatSession.id == session_id, ChatSession.user_id == current_user.id))).scalar_one_or_none()
+            ChatSession.id == session_id, own_runs(current_user.id, ChatSession)))).scalar_one_or_none()
         if not owned:
             return {"data": []}
         run_ids = select(ChatMessage.run_id).where(ChatMessage.session_id == session_id,
@@ -59,14 +70,14 @@ async def list_artifacts(
     # Every version an owned run made; an artifact appears once (latest version),
     # under the run that made its first version so it stays in place in a chat.
     rows = (await db.execute(
-        select(Artifact).where(where, Artifact.user_id == current_user.id)
+        select(Artifact).where(where, _visible(current_user.id))
         .order_by(Artifact.created_at).limit(_MAX_LIST)
     )).scalars().all()
     roots = list(dict.fromkeys(a.root_id for a in rows))
     if not roots:
         return {"data": []}
     every = (await db.execute(
-        select(Artifact).where(Artifact.root_id.in_(roots), Artifact.user_id == current_user.id)
+        select(Artifact).where(Artifact.root_id.in_(roots), _visible(current_user.id))
         .order_by(Artifact.version)
     )).scalars().all()
     first = {a.root_id: a for a in reversed(every)}
@@ -87,11 +98,11 @@ async def get_artifact(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     a = (await db.execute(select(Artifact).where(
-        Artifact.id == artifact_id, Artifact.user_id == current_user.id))).scalar_one_or_none()
+        Artifact.id == artifact_id, _visible(current_user.id)))).scalar_one_or_none()
     if not a:
         raise _not_found()
     versions = (await db.execute(select(Artifact.id, Artifact.version, Artifact.created_at).where(
-        Artifact.root_id == a.root_id, Artifact.user_id == current_user.id).order_by(Artifact.version))).all()
+        Artifact.root_id == a.root_id, _visible(current_user.id)).order_by(Artifact.version))).all()
     data = _out(a, versions[-1].version if versions else None)
     data["versions"] = [{"id": v.id, "version": v.version,
                          "created_at": v.created_at.isoformat() if v.created_at else None} for v in versions]

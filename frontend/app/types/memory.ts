@@ -30,6 +30,8 @@ export interface RememberedPerson {
   updated_at: string
   /** The person looking at the list. */
   is_you: boolean
+  /** Whether you may read the facts (only your own; the organization's owner sees who, to forget on request). */
+  can_read?: boolean
 }
 
 // Limits — synced with backend/app/core/memory.py

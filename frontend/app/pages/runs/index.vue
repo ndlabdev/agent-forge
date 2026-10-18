@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
 import { useRunsQuery } from '~/queries/useRuns'
+import { useAgentQuery } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
@@ -13,6 +14,18 @@ watch(() => route.query.schedule, (schedule) => {
 function showAllRuns() {
   navigateTo({ path: '/runs', query: {} })
 }
+
+// An agent you manage: you may see everyone's runs on it (backend core/run_access).
+const selectedAgent = computed(() => filters.value.agent ?? '')
+const { data: selectedAgentData } = useAgentQuery(selectedAgent, computed(() => !!selectedAgent.value))
+const managesSelected = computed(() => selectedAgentData.value?.data?.access === 'manage')
+watch(managesSelected, (manages) => {
+  if (!manages && filters.value.everyone) filters.value = { ...filters.value, everyone: undefined }
+})
+const everyone = computed({
+  get: () => !!filters.value.everyone,
+  set: (on: boolean) => { filters.value = { ...filters.value, everyone: on || undefined } }
+})
 
 const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
 const showRunModal = ref(false)
@@ -161,6 +174,15 @@ const compareUrl = computed(() =>
             v-model="filters"
             :status-options="statusOptions"
           />
+          <div
+            v-if="managesSelected"
+            class="flex items-center gap-2 text-sm"
+            data-testid="runs-everyone"
+          >
+            <USwitch v-model="everyone" />
+            <span>Everyone's runs on this agent</span>
+            <span class="text-xs text-muted">— you manage it</span>
+          </div>
 
           <!-- Compare mode hint -->
           <div

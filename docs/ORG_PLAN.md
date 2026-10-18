@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3d tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3d xong (run thuộc tổ chức) · O3e tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -360,7 +360,7 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | **O3a** | Lời mời (F19): gửi email, link copy được (chỉ hiện một lần, chỉ lưu hash), gửi lại (link mới, link cũ hết hiệu lực), thu hồi (chỉ lời mời dưới vai trò của mình), trang mở link cho biết tổ chức, vai trò, người mời; "Invitations for you" (chỉ khi email đã xác minh), chấp nhận / từ chối; email so không phân biệt hoa thường; thông báo trong app; nhật ký không ghi email | xong |
 | **O3b** | Chuyển quyền sở hữu (F21): chỉ owner, chỉ cho một admin; xác nhận bằng tên tổ chức và mật khẩu; owner cũ thành admin; email khách hàng Stripe chuyển sang owner mới; hai lệnh cùng lúc vẫn chỉ ra một owner | xong |
 | **O3c** | Xoá tổ chức (F22): xem trước (credit sẽ mất, gói đang trả, số người, agent, lịch chạy/webhook/widget, lời mời); xác nhận bằng tên và mật khẩu; huỷ subscription Stripe trước — Stripe không huỷ được thì không xoá; dừng mọi thứ chạy nền trên agent của tổ chức; thu hồi lời mời; báo cho mọi người | xong |
-| O3d | Run trên agent tổ chức: ẩn khỏi người đã rời; người có Manage xem run của người khác (F23); owner xoá sự thật về một người khi được yêu cầu | |
+| **O3d** | Run và chat trên agent tổ chức (F23): một quy tắc `core/run_access` — run của mình khi còn quyền trên agent (đã rời, bị thu hồi: không thấy nữa), và run của mọi người trên agent mình Manage (chi tiết, trace, tree, export, file, artifact; danh sách: "Everyone's runs" khi lọc theo agent mình quản lý; tên người chạy, không email). Chấm điểm, chạy lại vẫn chỉ run của mình. Owner của tổ chức thấy *ai* và *bao nhiêu* sự thật, xoá khi người đó yêu cầu, không đọc; người đó được báo. Chưa làm: admin xem chat của người khác | xong |
 | O3e | API key gắn tổ chức | |
 
 Ghi chú O3a: đăng nhập và đăng ký vẫn so email đúng từng chữ (ngoài phạm vi); lời mời thì không. Môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".

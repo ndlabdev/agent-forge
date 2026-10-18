@@ -90,6 +90,16 @@ function handleClick(e: MouseEvent) {
           />
           {{ run.agent_name }}
         </span>
+        <span
+          v-if="run.run_by"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-900/30 font-medium"
+        >
+          <UIcon
+            name="i-lucide-user"
+            class="w-3 h-3"
+          />
+          {{ run.run_by }}
+        </span>
         <span class="truncate">{{ timeAgo }}</span>
         <template v-if="run.duration_ms">
           <span class="text-gray-300 dark:text-gray-600">&middot;</span>

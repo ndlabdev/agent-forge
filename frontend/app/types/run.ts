@@ -169,6 +169,8 @@ export interface RetrievalUsage {
 }
 
 export interface RunOut {
+  /** Whose run, by name, when it isn't yours (you manage its agent). */
+  run_by?: string | null
   id: string
   agent_id: string
   agent_name: string | null
@@ -222,6 +224,8 @@ export interface RunFilters {
   schedule?: string
   model?: string
   datePreset?: string
+  /** With an agent you manage: everyone's runs on it, not only yours. */
+  everyone?: boolean
 }
 
 export interface RunTreeNode {

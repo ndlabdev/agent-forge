@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_current_user
 from app.config import get_settings
 from app.core.database import get_db
+from app.core.run_access import visible_runs
 from app.models.run import Run
 from app.models.user import User
 from app.utils.storage import generate_download_url, get_storage, LocalStorageBackend
@@ -46,10 +47,10 @@ async def get_file(
             detail={"code": "INVALID_PATH", "message": "Invalid file path"},
         )
 
-    # Verify user owns this run
+    # A run they see (core/run_access): their own, or on an agent they manage
     result = await db.execute(
         select(Run.user_id).where(
-            and_(Run.id == run_id, Run.user_id == current_user.id)
+            and_(Run.id == run_id, visible_runs(current_user.id))
         )
     )
     if result.scalar_one_or_none() is None:

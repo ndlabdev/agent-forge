@@ -205,8 +205,9 @@ async function decide(action: 'approve' | 'reject') {
           >
             In {{ approval.requested_by || 'a member' }}'s run — you decide as one who manages the agent; the run itself stays theirs.
           </p>
+          <!-- Their run opens for those who manage its agent (backend core/run_access) -->
           <UButton
-            v-else
+            v-if="approval.is_yours !== false || canDecide"
             :to="`/runs/${approval.run_id}`"
             color="neutral"
             variant="ghost"

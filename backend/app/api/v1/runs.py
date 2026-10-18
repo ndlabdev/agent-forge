@@ -15,6 +15,7 @@ from sqlalchemy import func, select, and_, or_, exists as sa_exists
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
+from app.core.run_access import own_runs, visible_runs
 from app.core.agent_access import Access
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit
 from app.core import memory
@@ -49,6 +50,16 @@ runs_router = APIRouter()
 
 _VALID_RUN_STATUSES = RunStatus.ALL
 _DONE_STATUSES = RunStatus.TERMINAL
+
+
+async def _names_of_others(db: AsyncSession, user_ids: set[str], me: str) -> dict[str, str]:
+    """{user id: name} for the runs of others among *user_ids* — by name, never
+    by email address (docs/ORG_PLAN.md §11.6)."""
+    others = user_ids - {me}
+    if not others:
+        return {}
+    rows = (await db.execute(select(User.id, User.name).where(User.id.in_(others)))).all()
+    return {uid: name or "a member" for uid, name in rows}
 
 
 def _run_response(run: Run, agent_name: str | None = None) -> dict:
@@ -523,7 +534,7 @@ async def get_run_trace(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
-        select(Run).where(and_(Run.id == run_id, Run.user_id == current_user.id))
+        select(Run).where(and_(Run.id == run_id, visible_runs(current_user.id)))
     )
     run = result.scalar_one_or_none()
     if not run:
@@ -542,7 +553,8 @@ async def get_run_trace(
     # string before returning. Tool inputs are otherwise echoed verbatim,
     # including resolved {{SECRET_NAME}} values inside Bearer headers.
     agent_org_id = (await db.execute(select(Agent.org_id).where(Agent.id == run.agent_id))).scalar_one_or_none()
-    secret_values = await _load_user_secret_values(db, current_user.id, agent_org_id)
+    # What the run could have used: its own person's secrets (whoever is looking).
+    secret_values = await _load_user_secret_values(db, run.user_id, agent_org_id)
 
     def _redact(value):
         if isinstance(value, str):
@@ -599,7 +611,7 @@ async def get_run_tree(
     run = (
         await db.execute(
             select(Run.id, Run.root_run_id).where(
-                and_(Run.id == run_id, Run.user_id == current_user.id)
+                and_(Run.id == run_id, visible_runs(current_user.id))
             )
         )
     ).first()
@@ -621,7 +633,7 @@ async def get_run_tree(
             .outerjoin(Agent, Run.agent_id == Agent.id)
             .where(
                 and_(
-                    Run.user_id == current_user.id,
+                    visible_runs(current_user.id),
                     or_(Run.root_run_id == root_id, Run.id == root_id),
                 )
             )
@@ -665,7 +677,7 @@ async def rerun(
     _: None = Depends(run_rate_limit),
 ) -> dict:
     result = await db.execute(
-        select(Run).where(and_(Run.id == run_id, Run.user_id == current_user.id))
+        select(Run).where(and_(Run.id == run_id, own_runs(current_user.id)))
     )
     original = result.scalar_one_or_none()
     if not original:
@@ -753,10 +765,20 @@ async def list_runs(
     date_to: str | None = Query(default=None, max_length=30),
     include_evals: bool = Query(default=False, description="Also list the runs eval suites made"),
     schedule_id: str | None = Query(default=None, max_length=50, description="Only the runs of this schedule"),
+    everyone: bool = Query(default=False, description=(
+        "With agent_id: everyone's runs on it — for those who manage it (core/run_access)")),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    base_filter = Run.user_id == current_user.id
+    # Your runs, on agents you still have access to; with everyone, on an agent
+    # you manage: everyone's.
+    base_filter = own_runs(current_user.id)
+    if everyone:
+        if not agent_id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+                "code": "AGENT_REQUIRED", "message": "everyone needs an agent_id"})
+        await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE)
+        base_filter = Run.agent_id == agent_id
 
     # Shared filters (applied to both counts and main query)
     shared_filters = []
@@ -846,10 +868,12 @@ async def list_runs(
     items = rows[:limit]
     next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
+    names = await _names_of_others(db, {run.user_id for run, _ in items}, current_user.id)
     data = []
     for run, agent_name in items:
         d = RunListOut.model_validate(run).model_dump()
         d["agent_name"] = agent_name
+        d["run_by"] = names.get(run.user_id)
         data.append(d)
 
     return {
@@ -872,7 +896,7 @@ async def get_run(
     result = await db.execute(
         select(Run, Agent.name.label("agent_name"))
         .outerjoin(Agent, Run.agent_id == Agent.id)
-        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
+        .where(and_(Run.id == run_id, visible_runs(current_user.id)))
     )
     row = result.one_or_none()
     if not row:
@@ -890,6 +914,7 @@ async def get_run(
             (await db.execute(select(sa_exists().where(Run.parent_run_id == run.id)))).scalar()
         )
     resp = _run_response(run, agent_name)
+    resp["data"]["run_by"] = (await _names_of_others(db, {run.user_id}, current_user.id)).get(run.user_id)
     resp["data"]["is_tree_node"] = is_tree_node
     if run.mode == "pipeline" and run.pipeline:
         resp["data"].update(await _pipeline_detail(db, run))
@@ -960,7 +985,7 @@ async def update_run_rating(
     result = await db.execute(
         select(Run, Agent.name.label("agent_name"))
         .outerjoin(Agent, Run.agent_id == Agent.id)
-        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
+        .where(and_(Run.id == run_id, own_runs(current_user.id)))
     )
     row = result.one_or_none()
     if not row:
@@ -1076,7 +1101,7 @@ async def export_run(
     result = await db.execute(
         select(Run, Agent.name.label("agent_name"))
         .outerjoin(Agent, Run.agent_id == Agent.id)
-        .where(and_(Run.id == run_id, Run.user_id == current_user.id))
+        .where(and_(Run.id == run_id, visible_runs(current_user.id)))
     )
     row = result.one_or_none()
     if not row:
@@ -1310,7 +1335,7 @@ async def run_ws(
             return
 
         result = await db.execute(
-            select(Run).where(and_(Run.id == run_id, Run.user_id == user_id))
+            select(Run).where(and_(Run.id == run_id, visible_runs(user_id)))
         )
         run = result.scalar_one_or_none()
         if not run:

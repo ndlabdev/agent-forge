@@ -39,6 +39,9 @@ class PersonOut(BaseModel):
     updated_at: datetime
     # The person looking is this one.
     is_you: bool = False
+    # Whether the one looking may read the facts: only about themselves. (The
+    # owner of the agent's organization sees who and how many, to forget on request.)
+    can_read: bool = False
 
 
 class MemoryListResponse(BaseModel):

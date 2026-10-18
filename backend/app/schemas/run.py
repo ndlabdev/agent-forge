@@ -69,6 +69,8 @@ class RunAttachment(BaseModel):
 class RunOut(BaseModel):
     id: str
     agent_id: str
+    # Whose run, by name, when it isn't yours (one who manages its agent sees everyone's).
+    run_by: str | None = None
     agent_name: str | None = None
     task: str
     status: str
@@ -116,6 +118,8 @@ class RunListOut(BaseModel):
 
     id: str
     agent_id: str
+    # Whose run, by name, when it isn't yours (one who manages its agent sees everyone's).
+    run_by: str | None = None
     agent_name: str | None = None
     task: str
     status: str

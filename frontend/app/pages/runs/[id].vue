@@ -50,8 +50,11 @@ const { exportRun } = useExportRun()
 const toast = useToast()
 const exporting = ref(false)
 
+// Someone else's run (you manage its agent): you see it; rating, running it
+// again or keeping it as an example stay theirs.
+const isTheirs = computed(() => !!run.value?.run_by)
 const canRerun = computed(() =>
-  run.value && (run.value.status === 'error' || run.value.status === 'timeout')
+  run.value && !isTheirs.value && (run.value.status === 'error' || run.value.status === 'timeout')
 )
 const rerunMutation = useRerunMutation()
 
@@ -177,8 +180,18 @@ const exportItems = computed(() => [
       >
         <RunDetailHeader :run="run" />
 
+        <UAlert
+          v-if="isTheirs"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-user"
+          :title="`${run.run_by}'s run`"
+          description="You see it because you manage this agent. Rating it or running it again is theirs to do."
+          data-testid="run-by-someone-else"
+        />
+
         <div
-          v-if="!isActiveRun"
+          v-if="!isActiveRun && !isTheirs"
           class="flex items-center gap-2"
         >
           <span class="text-sm text-muted">Rate this run:</span>
