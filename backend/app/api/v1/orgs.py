@@ -29,6 +29,7 @@ from app.utils.email import send_email
 from app.utils.security import verify_password
 from app.schemas.org import (
     AssignRequest,
+    DeleteOrgRequest,
     InviteRequest,
     TransferOwnershipRequest,
     OrgCreate,
@@ -38,6 +39,7 @@ from app.schemas.org import (
     OrgWithRoleOut,
 )
 from app.schemas.responses import (
+    DeletePreviewResponse,
     InvitationForYouListResponse,
     InvitationForYouResponse,
     InvitationSentResponse,
@@ -615,6 +617,17 @@ async def leave_org(
 # ── Delete org ───────────────────────────────────────────────
 
 
+async def _confirm(user: User, org: Organization, confirmation: str, password: str | None) -> None:
+    """What only its owner does, and can't undo, is confirmed: its name typed
+    by hand, and the password of an account that has one."""
+    if confirmation.strip() != org.name:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "CONFIRMATION_MISMATCH", "message": "Type the organization's name exactly to confirm"})
+    if user.password_hash:
+        if not password or not await asyncio.to_thread(verify_password, password, user.password_hash):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_PASSWORD", "message": "Password is incorrect"})
+
+
 @router.post("/transfer", summary="Hand the organization over to one of its admins", response_model=MessageResponse)
 async def transfer_ownership(
     body: TransferOwnershipRequest,
@@ -627,12 +640,7 @@ async def transfer_ownership(
     billing, its deletion); the one who handed it over stays, as an admin.
     Confirmed by typing its name, and the password of an account that has one."""
     current_user, _, org = owner_data
-    if body.confirmation.strip() != org.name:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
-            "code": "CONFIRMATION_MISMATCH", "message": "Type the organization's name exactly to confirm"})
-    if current_user.password_hash:
-        if not body.password or not await asyncio.to_thread(verify_password, body.password, current_user.password_hash):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_PASSWORD", "message": "Password is incorrect"})
+    await _confirm(current_user, org, body.confirmation, body.password)
 
     # One hand-over at a time, by its owner of the moment.
     locked = (await db.execute(select(Organization).where(
@@ -677,36 +685,113 @@ async def transfer_ownership(
     return {"status": "success", "message": f"{_named_first(new_owner)} now owns {org.name}"}
 
 
-@router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Delete organization (soft delete)")
-async def delete_org(
+_BILLED = ("active", "trialing", "past_due")  # billing._ENTITLED_SUB_STATUSES
+
+
+async def _unattended_on(db: AsyncSession, agent_ids) -> int:
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.agent_webhook import AgentWebhook
+    from app.models.agent_widget import AgentWidget
+    total = 0
+    for model in (AgentSchedule, AgentWebhook, AgentWidget):
+        total += (await db.execute(select(func.count()).select_from(model).where(
+            model.is_active.is_(True), model.agent_id.in_(agent_ids)))).scalar() or 0
+    return total
+
+
+@router.get("/delete-preview", summary="What deleting the organization ends", response_model=DeletePreviewResponse)
+async def delete_preview(
     owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
     db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For its owner to read before deleting it (docs/ORG_PLAN.md F22)."""
+    _, _, org = owner_data
+    agents = select(Agent.id).where(Agent.org_id == org.id, Agent.is_active.is_(True))
+
+    async def count(query) -> int:
+        return (await db.execute(select(func.count()).select_from(query.subquery()))).scalar() or 0
+    return {"status": "success", "data": {
+        "name": org.name, "credits": org.credits, "tier": org.tier,
+        "subscription_active": bool(org.stripe_subscription_id) and org.subscription_status in _BILLED,
+        "members": await count(select(OrgMember.id).where(OrgMember.org_id == org.id)),
+        "agents": await count(agents),
+        "unattended": await _unattended_on(db, agents),
+        "pending_invitations": await count(select(OrgInvitation.id).where(OrgInvitation.org_id == org.id, _pending())),
+    }}
+
+
+async def _cancel_subscription(org: Organization) -> None:
+    """Stop billing the organization now. Deleting it doesn't go on while it
+    still would be: if Stripe can't be told, nothing is deleted."""
+    if not (org.stripe_subscription_id and org.subscription_status in _BILLED):
+        return
+    key = get_settings().STRIPE_SECRET_KEY
+    if not key:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {
+            "code": "BILLING_UNAVAILABLE", "message": "Its subscription can't be cancelled right now: nothing was deleted. Try again later."})
+    import stripe
+    failed = HTTPException(status.HTTP_502_BAD_GATEWAY, {
+        "code": "BILLING_CANCEL_FAILED", "message": "Its subscription couldn't be cancelled: nothing was deleted. Try again."})
+    try:
+        await asyncio.to_thread(stripe.Subscription.cancel, org.stripe_subscription_id, api_key=key)
+    except stripe.InvalidRequestError as exc:
+        # Already cancelled (a delete that cancelled it but didn't finish), or gone: nothing left to stop.
+        if getattr(exc, "code", None) != "resource_missing":
+            try:
+                live = await asyncio.to_thread(stripe.Subscription.retrieve, org.stripe_subscription_id, api_key=key)
+            except stripe.StripeError:
+                raise failed
+            if live.status != "canceled":
+                raise failed
+    except stripe.StripeError:
+        raise failed
+    org.subscription_status = "canceled"
+    logger.info("org_subscription_cancelled org=%s", org.id)
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT, summary="Delete organization (soft delete)")
+async def delete_org(
+    body: DeleteOrgRequest,
+    owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(org_transfer_rate_limit),
 ) -> None:
+    """Its owner deletes it (docs/ORG_PLAN.md F22), confirmed like a hand-over:
+    its subscription is cancelled first; its agents stop, and what ran them by
+    itself; everyone leaves it and is told. Its remaining credits go with it —
+    the delete preview says how many."""
     current_user, _, org = owner_data
+    await _confirm(current_user, org, body.confirmation, body.password)
+    locked = (await db.execute(select(Organization).where(
+        Organization.id == org.id, Organization.is_active.is_(True)).with_for_update())).scalar_one_or_none()
+    if locked is None or locked.owner_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "NOT_OWNER", "message": "Only the organization owner can perform this action"})
+    await _cancel_subscription(locked)
 
-    # Deactivate all org agents
-    await db.execute(
-        update(Agent).where(Agent.org_id == org.id).values(is_active=False)
-    )
+    agents = select(Agent.id).where(Agent.org_id == org.id)
+    await stop_unattended(db, None, agents, f"{org.name} was deleted.")
+    await db.execute(update(Agent).where(Agent.org_id == org.id).values(is_active=False))
 
-    # Clear active_org_id for all members of this org
-    member_ids_result = await db.execute(
-        select(OrgMember.user_id).where(OrgMember.org_id == org.id)
-    )
-    member_ids = [row[0] for row in member_ids_result.all()]
+    member_ids = (await db.execute(select(OrgMember.user_id).where(OrgMember.org_id == org.id))).scalars().all()
     if member_ids:
-        await db.execute(
-            update(User).where(
-                and_(User.id.in_(member_ids), User.active_org_id == org.id)
-            ).values(active_org_id=None)
-        )
-
-    # Remove all members and assignments
+        await db.execute(update(User).where(User.id.in_(member_ids), User.active_org_id == org.id)
+                         .values(active_org_id=None))
+    for member_id in member_ids:
+        _tell(db, member_id, current_user.id, f"{org.name} was deleted",
+              f"{_named_first(current_user)} deleted it: its agents, secrets and tools are gone, "
+              "and what ran its agents by itself stopped. Your own agents are as they were.")
+    await db.execute(delete(OrgInvitation).where(OrgInvitation.org_id == org.id, OrgInvitation.accepted_at.is_(None)))
     await db.execute(delete(AgentAssignment).where(AgentAssignment.org_id == org.id))
     await db.execute(delete(OrgMember).where(OrgMember.org_id == org.id))
 
-    org.is_active = False
+    credits = locked.credits
+    locked.is_active = False
+    from app.utils.audit import record_audit
+    await record_audit(db, current_user.id, "org_deleted",
+                       details=f"org={org.id} credits_left={credits} subscription={locked.subscription_status}")
     await db.commit()
+    logger.info("org_deleted org=%s by=%s credits_left=%s", org.id, current_user.id, credits)
 
 
 # ── Sharing an agent ─────────────────────────────────────────

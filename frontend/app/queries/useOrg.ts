@@ -1,6 +1,6 @@
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
-import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou } from '~/types/org'
+import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou, DeletePreview } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
@@ -241,13 +241,25 @@ export function useTransferOwnershipMutation() {
   })
 }
 
+/** What deleting the organization ends — read by its owner first. */
+export function useDeletePreviewQuery(enabled: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: queryKeys.org.deletePreview,
+    queryFn: () => api<ApiResponse<DeletePreview>>('/orgs/delete-preview'),
+    enabled,
+    staleTime: 0
+  })
+}
+
 export function useDeleteOrgMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: () =>
-      api<undefined>('/orgs', { method: 'DELETE' }),
+    mutationFn: (data: { confirmation: string, password: string | null }) =>
+      api<undefined>('/orgs', { method: 'DELETE', body: data }),
     onSuccess: () => resetOrgQueries(queryClient)
   })
 }

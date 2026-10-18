@@ -376,3 +376,134 @@ async def test_two_hand_overs_at_once_make_one_owner(w):
         owners = (await db.execute(select(OrgMember.user_id).where(
             OrgMember.org_id == org, OrgMember.role == "owner"))).scalars().all()
     assert owners == [w.users[1].id]
+
+
+# ── Deleting an organization (F22) ───────────────────────────
+
+
+async def _delete(w: World, who: int, confirmation: str = "o", password: str | None = None) -> Any:
+    w.as_user(who)
+    return await w.client.request("DELETE", "/api/v1/orgs", json={"confirmation": confirmation, "password": password})
+
+
+async def _subscribed(w: World, org: str, status: str = "active") -> str:
+    from app.models.organization import Organization
+    sub = f"sub_{uuid.uuid4().hex[:12]}"
+    async with w.factory() as db:
+        await db.execute(update(Organization).where(Organization.id == org).values(
+            stripe_subscription_id=sub, subscription_status=status, tier="business", credits=1234))
+        await db.commit()
+    return sub
+
+
+def _stripe(monkeypatch, cancel=None, retrieve=None) -> list:
+    import stripe
+    from app.api.v1 import orgs
+    calls: list = []
+
+    def do_cancel(sub_id, **_kw):
+        calls.append(sub_id)
+        if cancel:
+            raise cancel
+    monkeypatch.setattr(stripe.Subscription, "cancel", do_cancel)
+    if retrieve is not None:
+        monkeypatch.setattr(stripe.Subscription, "retrieve", lambda *_a, **_kw: retrieve)
+    monkeypatch.setattr(orgs.get_settings(), "STRIPE_SECRET_KEY", "sk_test_x")
+    return calls
+
+
+async def test_the_owner_reads_what_deleting_ends_first(w):
+    from app.models.agent_schedule import AgentSchedule
+    org = await w.org(0, [1])
+    await _subscribed(w, org)
+    agent = await w.agent(owner=0, org_id=org)
+    async with w.factory() as db:
+        db.add(AgentSchedule(agent_id=agent, user_id=w.users[1].id, name="s", cron_expression="0 9 * * *",
+                             task_description="t", is_active=True))
+        await db.commit()
+    await _invite(w, 0, "later@example.com")
+    w.as_user(0)
+    d = (await w.client.get("/api/v1/orgs/delete-preview")).json()["data"]
+    assert (d["credits"], d["subscription_active"], d["members"], d["agents"], d["unattended"], d["pending_invitations"]) \
+        == (1234, True, 2, 1, 1, 1)
+    w.as_user(1)
+    assert (await w.client.get("/api/v1/orgs/delete-preview")).status_code == 403  # the owner's to read
+
+
+async def test_deleting_cancels_its_subscription_and_stops_what_ran_by_itself(w, monkeypatch):
+    from app.models.agent import Agent
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.notification import Notification
+    from app.models.org_invitation import OrgInvitation
+    from app.models.org_member import OrgMember
+    from app.models.organization import Organization
+    org = await w.org(0, [1])
+    sub = await _subscribed(w, org)
+    agent = await w.agent(owner=1, org_id=org)
+    async with w.factory() as db:
+        db.add(AgentSchedule(agent_id=agent, user_id=w.users[1].id, name="s", cron_expression="0 9 * * *",
+                             task_description="t", is_active=True))
+        await db.commit()
+    await _invite(w, 0, "later@example.com")
+    calls = _stripe(monkeypatch)
+    assert (await _delete(w, 0, confirmation="wrong")).json()["detail"]["code"] == "CONFIRMATION_MISMATCH"
+    assert calls == []
+    r = await _delete(w, 0)
+    assert r.status_code == 204, r.text
+    assert calls == [sub]
+    async with w.factory() as db:
+        o = await db.get(Organization, org)
+        assert (o.is_active, o.subscription_status) == (False, "canceled")
+        assert (await db.get(Agent, agent)).is_active is False
+        schedule = (await db.execute(select(AgentSchedule).where(AgentSchedule.agent_id == agent))).scalar_one()
+        assert schedule.is_active is False and schedule.paused_reason
+        assert not (await db.execute(select(OrgMember).where(OrgMember.org_id == org))).scalars().all()
+        assert not (await db.execute(select(OrgInvitation).where(OrgInvitation.org_id == org))).scalars().all()
+        told = (await db.execute(select(Notification.title).where(Notification.user_id == w.users[1].id))).scalars().all()
+    assert told == ["o was deleted"]
+
+
+async def test_nothing_is_deleted_while_it_would_still_be_billed(w, monkeypatch):
+    import stripe
+    from app.models.organization import Organization
+    org = await w.org(0, [])
+    await _subscribed(w, org)
+    _stripe(monkeypatch, cancel=stripe.APIConnectionError("down"))
+    r = await _delete(w, 0)
+    assert (r.status_code, r.json()["detail"]["code"]) == (502, "BILLING_CANCEL_FAILED")
+    async with w.factory() as db:
+        assert (await db.get(Organization, org)).is_active is True
+    # Nor without a way to reach Stripe.
+    from app.api.v1 import orgs
+    monkeypatch.setattr(orgs.get_settings(), "STRIPE_SECRET_KEY", "")
+    assert (await _delete(w, 0)).json()["detail"]["code"] == "BILLING_UNAVAILABLE"
+
+
+async def test_a_subscription_already_cancelled_doesnt_hold_it_back(w, monkeypatch):
+    import stripe
+    from types import SimpleNamespace
+    from app.models.organization import Organization
+    org = await w.org(0, [])
+    await _subscribed(w, org)
+    _stripe(monkeypatch, cancel=stripe.InvalidRequestError("already canceled", "id"),
+            retrieve=SimpleNamespace(status="canceled"))
+    assert (await _delete(w, 0)).status_code == 204
+    async with w.factory() as db:
+        assert (await db.get(Organization, org)).is_active is False
+
+
+async def test_an_unpaid_organization_is_deleted_without_stripe(w):
+    from app.models.organization import Organization
+    org = await w.org(0, [])
+    assert (await _delete(w, 0)).status_code == 204
+    async with w.factory() as db:
+        assert (await db.get(Organization, org)).is_active is False
+
+
+async def test_only_its_owner_deletes_it(w):
+    from app.models.organization import Organization
+    org = await w.org(0, [1])
+    await _make(w, org, 1, "admin")
+    assert (await _delete(w, 1)).status_code == 403
+    async with w.factory() as db:
+        assert (await db.get(Organization, org)).is_active is True

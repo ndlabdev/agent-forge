@@ -51,6 +51,28 @@ class TransferOwnershipRequest(BaseModel):
     password: str | None = Field(default=None, max_length=128)
 
 
+class DeleteOrgRequest(BaseModel):
+    """Deleting the organization, confirmed."""
+    # Typed by hand: the organization's name.
+    confirmation: str = Field(..., min_length=1, max_length=200)
+    # Required for an account with a password.
+    password: str | None = Field(default=None, max_length=128)
+
+
+class DeletePreview(BaseModel):
+    """What deleting the organization ends — for the owner to read first."""
+    name: str
+    credits: int
+    tier: str
+    # A paid plan still billed: deleting cancels it now (no refund of the period).
+    subscription_active: bool
+    members: int
+    agents: int
+    # What runs on its agents by itself: schedules, webhooks, widgets.
+    unattended: int
+    pending_invitations: int
+
+
 class OrgInvitationOut(BaseModel):
     id: str
     email: str

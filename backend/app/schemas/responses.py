@@ -12,7 +12,7 @@ from app.schemas.platform_key import (
     PlatformKeyStatsOut,
 )
 from app.schemas.review import ReviewOut, ReviewSummary
-from app.schemas.org import InvitationForYou, InvitationSent, OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
+from app.schemas.org import DeletePreview, InvitationForYou, InvitationSent, OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
 from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
@@ -468,6 +468,10 @@ class OrgMemberListResponse(SuccessResponse):
 
 class OrgInvitationListResponse(SuccessResponse):
     data: list[OrgInvitationOut]
+
+
+class DeletePreviewResponse(SuccessResponse):
+    data: DeletePreview
 
 
 class InvitationSentResponse(SuccessResponse):

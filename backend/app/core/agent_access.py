@@ -212,25 +212,29 @@ async def manages_org_of(db: AsyncSession, agent: Agent, user_id: str) -> bool:
     return await org_role(db, user_id, agent.org_id) in ORG_MANAGERS
 
 
-async def stop_unattended(db: AsyncSession, user_id: str, agent_ids, why: str) -> None:
+async def stop_unattended(db: AsyncSession, user_id: str | None, agent_ids, why: str) -> None:
     """Someone can no longer run these agents unattended (their share was
     lowered or taken back, or they became a viewer): their schedules on them
     pause, their webhooks and widgets turn off — now, not when they next fire.
+    *user_id* None: everyone's (the organization is deleted).
     *agent_ids*: a list or a select of agent ids. The caller commits."""
-    from sqlalchemy import update
+    from sqlalchemy import true, update
     from app.core import widgets
     from app.models.agent_schedule import AgentSchedule
     from app.models.agent_webhook import AgentWebhook
     from app.models.agent_widget import AgentWidget
     from app.workers.schedule_runner import PAUSED_ACCESS
+
+    def whose(model):
+        return model.user_id == user_id if user_id else true()
     await db.execute(update(AgentSchedule).where(
-        AgentSchedule.user_id == user_id, AgentSchedule.is_active.is_(True), AgentSchedule.agent_id.in_(agent_ids),
+        whose(AgentSchedule), AgentSchedule.is_active.is_(True), AgentSchedule.agent_id.in_(agent_ids),
     ).values(is_active=False, next_run_at=None, paused_reason=PAUSED_ACCESS, paused_detail=why[:500]))
     await db.execute(update(AgentWebhook).where(
-        AgentWebhook.user_id == user_id, AgentWebhook.is_active.is_(True), AgentWebhook.agent_id.in_(agent_ids),
+        whose(AgentWebhook), AgentWebhook.is_active.is_(True), AgentWebhook.agent_id.in_(agent_ids),
     ).values(is_active=False))
     keys = (await db.execute(update(AgentWidget).where(
-        AgentWidget.user_id == user_id, AgentWidget.is_active.is_(True), AgentWidget.agent_id.in_(agent_ids),
+        whose(AgentWidget), AgentWidget.is_active.is_(True), AgentWidget.agent_id.in_(agent_ids),
     ).values(is_active=False).returning(AgentWidget.widget_key))).scalars().all()
     await widgets.forget_public_view(*keys)
 

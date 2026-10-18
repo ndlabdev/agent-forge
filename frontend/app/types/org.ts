@@ -94,3 +94,17 @@ export interface AgentAssignmentsResponse {
   /** Everyone of the agent's organization — whichever one is selected in the app. */
   members: AgentOrgMember[]
 }
+
+/** What deleting the organization ends (GET /orgs/delete-preview, its owner's). */
+export interface DeletePreview {
+  name: string
+  credits: number
+  tier: string
+  /** A paid plan still billed: deleting cancels it now. */
+  subscription_active: boolean
+  members: number
+  agents: number
+  /** Schedules, webhooks and widgets running its agents by themselves. */
+  unattended: number
+  pending_invitations: number
+}
