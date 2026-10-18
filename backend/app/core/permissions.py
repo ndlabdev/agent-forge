@@ -38,11 +38,13 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
         "Invite people as members or viewers; change and remove members and viewers",
         "Decide approvals on its agents",
         "See everyone's runs and analytics on its agents (Runs, filtered by an agent: everyone's)",
+        "See what its credits went on, by person and by agent (Usage)",
     ],
     ROLE_MEMBER: [
         "Make the organization's agents (and manage the ones they make)",
         "Use the agents shared with them, at the level they are shared",
         "Use the organization's secrets, custom tools and MCP servers in its agents",
+        "See what they spent of its credits (Usage)",
     ],
     ROLE_VIEWER: [
         "Use (run, chat) the agents shared with them",

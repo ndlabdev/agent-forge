@@ -192,6 +192,30 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
               <!-- Actions -->
               <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
                 <NuxtLink
+                  to="/settings/organization-usage"
+                  class="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
+                  data-testid="org-usage-link"
+                >
+                  <div class="flex items-center justify-center size-8 rounded-lg bg-sky-100 dark:bg-sky-900/30 shrink-0">
+                    <UIcon
+                      name="i-lucide-chart-column"
+                      class="size-4 text-sky-500"
+                    />
+                  </div>
+                  <div class="flex-1 min-w-0">
+                    <p class="text-sm font-medium">
+                      Usage
+                    </p>
+                    <p class="text-xs text-muted">
+                      {{ isManager ? 'What its credits went on, by person and agent' : 'What you spent of its credits' }}
+                    </p>
+                  </div>
+                  <UIcon
+                    name="i-lucide-chevron-right"
+                    class="size-4 text-muted shrink-0 transition-transform group-hover:translate-x-0.5"
+                  />
+                </NuxtLink>
+                <NuxtLink
                   to="/settings/billing"
                   class="group flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/30"
                 >

@@ -363,6 +363,15 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | **O3d** | Run và chat trên agent tổ chức (F23): một quy tắc `core/run_access` — run của mình khi còn quyền trên agent (đã rời, bị thu hồi: không thấy nữa), và run của mọi người trên agent mình Manage (chi tiết, trace, tree, export, file, artifact; danh sách: "Everyone's runs" khi lọc theo agent mình quản lý; tên người chạy, không email). Chấm điểm, chạy lại vẫn chỉ run của mình. Owner của tổ chức thấy *ai* và *bao nhiêu* sự thật, xoá khi người đó yêu cầu, không đọc; người đó được báo. Chưa làm: admin xem chat của người khác | xong |
 | **O3e** | API key một không gian (`core/key_scope`): cá nhân (mặc định, mọi key cũ) hoặc một tổ chức, chọn khi tạo; chỉ thấy và chạy agent của không gian đó, tổ chức đang chọn trên web không ảnh hưởng; rời tổ chức thì key của nó ngừng (401 `KEY_ORG_LEFT`); gói của key tổ chức theo gói tổ chức. **Kèm sửa lỗ hổng có từ trước:** giới hạn `agent_ids` của key chỉ được kiểm ở MCP/A2A, REST API bỏ qua — giờ kiểm ở cùng một chỗ cho cả hai | xong |
 
+### 9.4 O4 — chia nhỏ
+
+| Bước | Việc | Trạng thái |
+|---|---|---|
+| **O4a** | Trang Usage (Settings → Organization → Usage): chi tiêu của quỹ chung theo người, theo agent, theo ngày; 7/30/90 ngày. Owner/admin thấy của mọi người (có email), người khác chỉ của mình. Quy tắc "đã chi" một chỗ (`core/org_usage`): deduction, usage, reservation; refund dương trừ đi; refund âm (đặt trước đã trả) và nạp tiền không tính. Đã khớp với truy vấn tay trên dữ liệu dev | xong |
+| O4b | Knowledge base của tổ chức chia sẻ thật (F18) | |
+| O4c | Prompt template của tổ chức: dùng — mọi người; tạo, sửa — owner/admin (L5) | |
+| O4d | Step của agent nhiều bước: agent cùng tổ chức, không chỉ cùng người tạo (L6) | |
+
 Ghi chú O3a: môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
 
 ### 9.3 Còn lại sau O3 — mỗi mục một chỗ trong plan

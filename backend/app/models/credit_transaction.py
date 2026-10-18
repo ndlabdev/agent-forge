@@ -11,6 +11,7 @@ class CreditTransaction(Base):
     __table_args__ = (
         Index("idx_credit_transactions_user_created", "user_id", "created_at"),
         Index("idx_credit_transactions_org", "org_id"),
+        Index("idx_credit_transactions_org_created", "org_id", "created_at"),
         Index("idx_credit_transactions_reference", "reference_id", unique=True, postgresql_where="reference_id IS NOT NULL"),
         Index("idx_credit_transactions_user_type_created", "user_id", "type", "created_at"),
         Index("idx_credit_transactions_run", "run_id", postgresql_where=text("run_id IS NOT NULL")),

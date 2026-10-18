@@ -5,7 +5,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.orm import aliased
@@ -989,6 +989,27 @@ async def list_agent_assignments(
         "members": [{"user_id": m.user_id, "role": m.role, "name": m.name,
                      "email": m.email if show_email or m.user_id == current_user.id else None} for m in members],
     }
+
+
+# ── Usage ────────────────────────────────────────────────────
+
+
+@router.get("/usage", summary="What the organization's credits went on")
+async def org_usage(
+    days: int = Query(default=30, ge=1, le=365),
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """By person and by agent (docs/ORG_PLAN.md §7.4 A): its owner and admins
+    see everyone's, anyone else their own; email addresses only to its owner
+    and admins. The numbers are credit_transactions' (core/org_usage)."""
+    from app.core import org_usage as usage_of
+    current_user, me, org = membership
+    everyone = me.role in ("owner", "admin")
+    # Anyone else: only their own transactions are counted — and only their own email shows.
+    data = await usage_of.usage(db, org.id, days, None if everyone else current_user.id)
+    data.update(everyone=everyone, balance=org.credits)
+    return {"status": "success", "data": data}
 
 
 # ── Roles ─────────────────────────────────────────────────────

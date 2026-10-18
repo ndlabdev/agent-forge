@@ -108,3 +108,16 @@ export interface DeletePreview {
   unattended: number
   pending_invitations: number
 }
+
+/** What the organization's credits went on (GET /orgs/usage): from its credit transactions. */
+export interface OrgUsage {
+  days: number
+  total: number
+  /** Its owner and admins: everyone's; anyone else: their own. */
+  everyone: boolean
+  balance: number
+  by_person: { user_id: string, name: string | null, email: string | null, credits: number, charges: number }[]
+  /** agent_id null: not tied to a run (evals, optimizations, older rows). */
+  by_agent: { agent_id: string | null, name: string | null, credits: number, charges: number }[]
+  by_day: { day: string, credits: number }[]
+}

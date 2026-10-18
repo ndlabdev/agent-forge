@@ -1,6 +1,6 @@
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
-import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou, DeletePreview } from '~/types/org'
+import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou, DeletePreview, OrgUsage } from '~/types/org'
 import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
@@ -238,6 +238,17 @@ export function useTransferOwnershipMutation() {
         body: { user_id: data.userId, confirmation: data.confirmation, password: data.password }
       }),
     onSuccess: () => resetOrgQueries(queryClient)
+  })
+}
+
+/** What the organization's credits went on, over the last *days*. */
+export function useOrgUsageQuery(days: Ref<number>, enabled: Ref<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.org.usage(days.value)),
+    queryFn: () => api<ApiResponse<OrgUsage>>('/orgs/usage', { query: { days: days.value } }),
+    enabled
   })
 }
 
