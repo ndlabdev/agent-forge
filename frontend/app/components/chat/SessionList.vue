@@ -10,6 +10,7 @@ import type { ChatSession } from '~/types/chat'
 const props = defineProps<{
   agentId: string
   activeSessionId: string | null
+  canManage?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -18,7 +19,9 @@ const emit = defineEmits<{
 
 const toast = useToast()
 
-const { data: sessionsData, isLoading } = useChatSessionsQuery(() => props.agentId)
+// Everyone's chats on an agent you manage: to read; renaming and deleting stay theirs.
+const everyone = ref(false)
+const { data: sessionsData, isLoading } = useChatSessionsQuery(() => props.agentId, everyone)
 const createMutation = useCreateChatSessionMutation(() => props.agentId)
 const deleteMutation = useDeleteChatSessionMutation()
 const renameMutation = useUpdateChatSessionMutation()
@@ -109,6 +112,17 @@ function openRename(s: ChatSession) {
         icon="i-lucide-search"
         size="sm"
       />
+      <label
+        v-if="canManage"
+        class="flex items-center gap-2 text-xs text-muted"
+        data-testid="chats-everyone"
+      >
+        <USwitch
+          v-model="everyone"
+          size="xs"
+        />
+        Everyone's conversations
+      </label>
     </div>
 
     <div class="flex-1 overflow-y-auto p-2 space-y-1">
@@ -129,6 +143,7 @@ function openRename(s: ChatSession) {
         :key="s.id"
         :session="s"
         :active="s.id === activeSessionId"
+        :read-only="!!s.chat_by"
         @select="emit('select', s.id)"
         @delete="deleteTarget = s"
         @rename="openRename(s)"

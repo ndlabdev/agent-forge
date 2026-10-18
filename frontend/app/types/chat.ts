@@ -7,6 +7,8 @@ export interface ChatSession {
   agent_id: string
   user_id: string
   agent_name?: string | null
+  /** Whose chat, by name, when it isn't yours (you manage its agent: you read it, it stays theirs). */
+  chat_by?: string | null
   title: string
   message_count: number
   total_tokens: number

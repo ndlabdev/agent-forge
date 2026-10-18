@@ -1,6 +1,8 @@
 <script setup lang="ts">
 defineProps<{
   agentId: string
+  /** You manage the agent: you may read everyone's chats with it (backend core/run_access). */
+  canManage?: boolean
 }>()
 
 const activeSessionId = ref<string | null>(null)
@@ -15,6 +17,7 @@ function onSelect(sessionId: string) {
     <!-- Phones: the list or the open conversation, one at a time; md+: side by side. -->
     <ChatSessionList
       :agent-id="agentId"
+      :can-manage="canManage"
       :active-session-id="activeSessionId"
       :class="activeSessionId ? 'hidden md:flex' : 'max-md:w-full max-md:border-r-0'"
       @select="onSelect"

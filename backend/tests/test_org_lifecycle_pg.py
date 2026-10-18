@@ -721,3 +721,58 @@ async def test_making_a_key_of_an_organization(w, real_keys):
     w.as_user(0)
     keys = (await w.client.get("/api/v1/platform-keys")).json()["data"]
     assert keys == []
+
+
+async def test_whoever_manages_an_agent_reads_everyones_chats_on_it_writing_stays_theirs(w):
+    from app.models.agent_assignment import AgentAssignment
+    from app.models.chat import ChatMessage, ChatSession
+    org = await w.org(0, [1, 2])
+    agent = await w.agent(owner=0, org_id=org)
+    async with w.factory() as db:
+        db.add_all([AgentAssignment(org_id=org, agent_id=agent, user_id=w.users[1].id, level="manage"),
+                    AgentAssignment(org_id=org, agent_id=agent, user_id=w.users[2].id, level="use")])
+        session = ChatSession(agent_id=agent, user_id=w.users[2].id, title="theirs")
+        db.add(session)
+        await db.flush()
+        db.add(ChatMessage(session_id=session.id, role="user", content="hello", sequence=1))
+        await db.commit()
+        session_id = session.id
+    for manager in (0, 1):  # the owner (by role), one it is shared with at manage
+        w.as_user(manager)
+        d = (await w.client.get(f"/api/v1/chat/sessions/{session_id}")).json()["data"]
+        assert d["chat_by"] == "u2" and [m["content"] for m in d["messages"]] == ["hello"]
+        assert (await w.client.get(f"/api/v1/chat/sessions/{session_id}/messages")).status_code == 200
+        listed = (await w.client.get(f"/api/v1/agents/{agent}/chat/sessions", params={"everyone": True})).json()["data"]
+        assert [(s["id"], s["chat_by"]) for s in listed] == [(session_id, "u2")]
+        assert (await w.client.get(f"/api/v1/agents/{agent}/chat/sessions")).json()["data"] == []  # their own: none
+        # Reading isn't writing: not renamed, not deleted.
+        assert (await w.client.patch(f"/api/v1/chat/sessions/{session_id}", json={"title": "x"})).status_code == 404
+        assert (await w.client.delete(f"/api/v1/chat/sessions/{session_id}")).status_code == 404
+    w.as_user(2)  # its person: their own, as before
+    d = (await w.client.get(f"/api/v1/chat/sessions/{session_id}")).json()["data"]
+    assert d["chat_by"] is None
+    assert (await w.client.get(f"/api/v1/agents/{agent}/chat/sessions", params={"everyone": True})).status_code == 403
+    # One who only uses it doesn't read another's.
+    async with w.factory() as db:
+        other = ChatSession(agent_id=agent, user_id=w.users[0].id, title="owner's")
+        db.add(other)
+        await db.commit()
+    assert (await w.client.get(f"/api/v1/chat/sessions/{other.id}")).status_code == 404
+
+
+async def test_listing_one_spaces_agents_whatever_is_selected(w):
+    """What the key dialog lists: one space's agents — an organization not selected included."""
+    from app.models.user import User
+    org = await w.org(0, [])
+    other = await w.org(1, [])
+    org_agent, mine = await w.agent(owner=0, org_id=org), await w.agent(owner=0)
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[0].id).values(active_org_id=None))
+        await db.commit()
+    w.users[0].active_org_id = None
+    w.as_user(0)
+    ids = lambda r: {a["id"] for a in r.json()["data"]}  # noqa: E731
+    assert ids(await w.client.get("/api/v1/agents", params={"space": org})) == {org_agent}
+    assert mine in ids(await w.client.get("/api/v1/agents", params={"space": "personal"}))
+    assert org_agent not in ids(await w.client.get("/api/v1/agents", params={"space": "personal"}))
+    assert (await w.client.get("/api/v1/agents", params={"space": other})).status_code == 404  # not one of yours

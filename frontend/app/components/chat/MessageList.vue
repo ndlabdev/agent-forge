@@ -30,7 +30,7 @@ function scheduleScroll(smooth = false) {
 watch(() => props.messages.length, () => scheduleScroll(true))
 watch(
   () => [props.streamingText, props.streamingEvents?.length, props.isStreaming] as const,
-  () => scheduleScroll(false),
+  () => scheduleScroll(false)
 )
 
 onMounted(() => scheduleScroll(false))

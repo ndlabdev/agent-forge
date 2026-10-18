@@ -325,6 +325,7 @@ const agentStats = computed(() =>
                   <ChatPanel
                     v-if="activeTab === 'chat'"
                     :agent-id="agentId"
+                    :can-manage="canManage"
                   />
                 </KeepAlive>
 

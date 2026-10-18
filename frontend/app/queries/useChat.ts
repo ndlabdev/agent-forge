@@ -9,13 +9,15 @@ interface CursorResponse<T> extends ApiResponse<T> {
   next_before_sequence?: number | null
 }
 
-export function useChatSessionsQuery(agentId: MaybeRefOrGetter<string>) {
+/** Your chats with the agent — or, *everyone* on an agent you manage, everyone's. */
+export function useChatSessionsQuery(agentId: MaybeRefOrGetter<string>, everyone: MaybeRefOrGetter<boolean> = false) {
   const { api } = useApi()
   return useInfiniteQuery({
-    queryKey: computed(() => queryKeys.chat.sessions(toValue(agentId))),
+    queryKey: computed(() => [...queryKeys.chat.sessions(toValue(agentId)), toValue(everyone) ? 'everyone' : 'mine']),
     queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
       const params = new URLSearchParams({ limit: '20' })
       if (pageParam) params.set('cursor', pageParam)
+      if (toValue(everyone)) params.set('everyone', 'true')
       return api<CursorResponse<ChatSession[]>>(`/agents/${toValue(agentId)}/chat/sessions?${params}`)
     },
     initialPageParam: undefined as string | undefined,

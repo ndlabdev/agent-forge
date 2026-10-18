@@ -7,7 +7,8 @@
   and admins, whoever it is shared with at manage — they decide its approvals
   and answer for what it does.
 
-What you may change (rate, run again, cancel) stays your own run's.
+What you may change (rate, run again, cancel) stays your own run's. Chats
+go by the same rule (visible_chats): reading, not writing in them.
 """
 
 from __future__ import annotations
@@ -32,3 +33,9 @@ def own_runs(user_id: str, model=Run) -> ColumnElement[bool]:
 def visible_runs(user_id: str) -> ColumnElement[bool]:
     """Runs *user_id* sees: their own (see own_runs), and everyone's on the agents they manage."""
     return or_(own_runs(user_id), Run.agent_id.in_(agents_with(user_id, Access.MANAGE)))
+
+
+def visible_chats(user_id: str) -> ColumnElement[bool]:
+    """Chats *user_id* reads: their own (see own_runs), and everyone's on the agents they manage."""
+    from app.models.chat import ChatSession
+    return or_(own_runs(user_id, ChatSession), ChatSession.agent_id.in_(agents_with(user_id, Access.MANAGE)))

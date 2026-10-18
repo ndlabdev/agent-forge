@@ -14,6 +14,7 @@ export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
       if (f.search) params.set('search', f.search)
       if (f.model) params.set('model', f.model)
       if (f.tool) params.set('tool', f.tool)
+      if (f.space) params.set('space', f.space)
       if (pageParam) params.set('cursor', pageParam)
       return api<ApiResponse<AgentOut[]>>(`/agents?${params}`)
     },

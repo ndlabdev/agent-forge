@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
-from app.core.agent_access import Access, accessible_agents
+from app.core.agent_access import Access, accessible_agents, org_role
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope, selected_org_id
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
@@ -185,14 +185,24 @@ async def list_agents(
     model: str | None = Query(default=None),
     tool: str | None = Query(default=None),
     include_total: bool = Query(default=True, description="Set false to skip total count (faster for large datasets)"),
+    space: str | None = Query(default=None, max_length=50, description=(
+        "Only one space's agents: 'personal', or an organization you are in (its id). "
+        "Default: yours and the selected organization's")),
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # Your personal agents, and those of the organization you have selected
     # that you have access to (core/agent_access: owner/admin all of them,
-    # anyone else those shared with them).
-    org_data = await get_active_org(current_user, db)
-    in_view = or_(Agent.org_id.is_(None), Agent.org_id == org_data[1].id) if org_data else Agent.org_id.is_(None)
+    # anyone else those shared with them) — or one space's.
+    if space == "personal":
+        in_view = Agent.org_id.is_(None)
+    elif space:
+        if await org_role(db, current_user.id, space) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "ORG_NOT_FOUND", "message": "Organization not found"})
+        in_view = Agent.org_id == space
+    else:
+        org_data = await get_active_org(current_user, db)
+        in_view = or_(Agent.org_id.is_(None), Agent.org_id == org_data[1].id) if org_data else Agent.org_id.is_(None)
     base_filter = and_(Agent.is_active.is_(True), accessible_agents(current_user.id, Access.USE), in_view)
 
     query = (

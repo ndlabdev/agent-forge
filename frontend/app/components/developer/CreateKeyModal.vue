@@ -32,13 +32,24 @@ watch(() => state.org_id, () => {
   if (state.agent_ids) state.agent_ids = []
 })
 
-// All the agents of its space, or only some
-const { data: agentPages } = useAgentsQuery()
-const agentItems = computed(() =>
-  (agentPages.value?.pages ?? []).flatMap(p => p.data ?? [])
-    .filter(a => (a.org_id ?? null) === (state.org_id || null))
-    .map(a => ({ label: a.name, value: a.id }))
-)
+// All the agents of its space, or only some — found by name on the server
+// (its space's, whichever organization is selected in the app; not only a first page).
+const agentSearch = ref('')
+const agentSearchDebounced = refDebounced(agentSearch, 250)
+const agentFilters = computed(() => ({ space: state.org_id || 'personal', search: agentSearchDebounced.value || undefined }))
+const { data: agentPages, isFetching: agentsLoading } = useAgentsQuery(agentFilters)
+// The ones picked stay listed (by name) while searching for others.
+const picked = ref(new Map<string, string>())
+const agentItems = computed(() => {
+  const found = (agentPages.value?.pages ?? []).flatMap(p => p.data ?? []).map(a => ({ label: a.name, value: a.id }))
+  const seen = new Set(found.map(a => a.value))
+  const kept = (state.agent_ids ?? []).filter(id => !seen.has(id)).map(id => ({ label: picked.value.get(id) ?? id, value: id }))
+  return [...kept, ...found]
+})
+function onPick(ids: string[]) {
+  for (const item of agentItems.value) if (ids.includes(item.value)) picked.value.set(item.value, item.label)
+  state.agent_ids = ids
+}
 const limitAgents = ref(false)
 watch(limitAgents, (on) => {
   state.agent_ids = on ? [] : null
@@ -188,7 +199,11 @@ function resetForm() {
               multiple
               placeholder="Select agents"
               class="w-full"
-              @update:model-value="(v: string[]) => state.agent_ids = v"
+              :loading="agentsLoading"
+              :search-input="{ placeholder: 'Search agents…' }"
+              ignore-filter
+              @update:search-term="(t: string) => agentSearch = t"
+              @update:model-value="onPick"
             />
           </div>
         </UFormField>

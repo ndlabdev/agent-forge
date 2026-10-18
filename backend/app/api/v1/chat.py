@@ -15,12 +15,12 @@ from secrets import token_hex
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent, require_scope
 from app.core.agent_access import Access
-from app.core.run_access import own_runs
+from app.core.run_access import own_runs, visible_chats
 from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
 from app.core.engine import TIMEOUT_SECONDS
@@ -71,6 +71,26 @@ async def _get_owned_session(session_id: str, user_id: str, db: AsyncSession) ->
             detail={"code": "SESSION_NOT_FOUND", "message": "Chat session not found"},
         )
     return session
+
+
+async def _get_visible_session(session_id: str, user_id: str, db: AsyncSession) -> ChatSession:
+    """A chat to read: yours, or anyone's on an agent you manage (core/run_access).
+    Writing in it, renaming or deleting it stays its own person's (_get_owned_session)."""
+    session = (await db.execute(select(ChatSession).where(
+        ChatSession.id == session_id, visible_chats(user_id)))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"code": "SESSION_NOT_FOUND", "message": "Chat session not found"},
+        )
+    return session
+
+
+async def _chat_by(db: AsyncSession, session: ChatSession, me: str) -> str | None:
+    """Whose chat, by name, when it isn't yours (never by email address)."""
+    if session.user_id == me:
+        return None
+    return (await db.execute(select(User.name).where(User.id == session.user_id))).scalar_one_or_none() or "a member"
 
 
 def _message_out(msg: ChatMessage, ratings: dict[str, tuple] | None = None) -> dict:
@@ -136,15 +156,17 @@ async def list_sessions(
     agent_id: str,
     limit: int = Query(20, ge=1, le=100),
     cursor: str | None = Query(default=None),
+    everyone: bool = Query(default=False, description="Everyone's chats on it — for those who manage it"),
     current_user: User = Depends(require_scope("chat:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    # Verify agent ownership
-    await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
+    # Yours; with everyone, on an agent you manage, everyone's (core/run_access).
+    await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE if everyone else Access.USE)
+    whose = true() if everyone else ChatSession.user_id == current_user.id
 
     stmt = (
         select(ChatSession)
-        .where(and_(ChatSession.agent_id == agent_id, ChatSession.user_id == current_user.id,
+        .where(and_(ChatSession.agent_id == agent_id, whose,
                     ChatSession.origin.is_(None)))  # MCP / A2A conversations stay out of the sidebar
         .order_by(ChatSession.updated_at.desc())
         .limit(limit + 1)
@@ -167,9 +189,16 @@ async def list_sessions(
     sessions = sessions[:limit]
 
     next_cursor = sessions[-1].updated_at.isoformat() if (has_more and sessions) else None
+    others = {s.user_id for s in sessions} - {current_user.id}
+    names = dict((await db.execute(select(User.id, User.name).where(User.id.in_(others)))).all()) if others else {}
+    out = []
+    for s in sessions:
+        item = _session_out(s)
+        item["chat_by"] = (names.get(s.user_id) or "a member") if s.user_id != current_user.id else None
+        out.append(item)
     return {
         "status": "success",
-        "data": [_session_out(s) for s in sessions],
+        "data": out,
         "next_cursor": next_cursor,
     }
 
@@ -184,7 +213,7 @@ async def get_session(
     current_user: User = Depends(require_scope("chat:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    session = await _get_owned_session(session_id, current_user.id, db)
+    session = await _get_visible_session(session_id, current_user.id, db)
     agent_result = await db.execute(select(Agent.name).where(Agent.id == session.agent_id))
     agent_name = agent_result.scalar_one_or_none()
 
@@ -199,6 +228,7 @@ async def get_session(
 
     data = ChatSessionOut.model_validate(session).model_dump()
     data["agent_name"] = agent_name
+    data["chat_by"] = await _chat_by(db, session, current_user.id)
     ratings = await _ratings(db, messages)
     data["messages"] = [_message_out(m, ratings) for m in messages]
     return {"status": "success", "data": data}
@@ -251,7 +281,7 @@ async def list_messages(
     current_user: User = Depends(require_scope("chat:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_session(session_id, current_user.id, db)
+    await _get_visible_session(session_id, current_user.id, db)
 
     stmt = (
         select(ChatMessage)

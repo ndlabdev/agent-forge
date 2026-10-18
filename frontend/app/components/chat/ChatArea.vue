@@ -186,7 +186,18 @@ onBeforeUnmount(() => teardownWs())
       :approval="turnApproval"
     />
 
+    <UAlert
+      v-if="session?.chat_by"
+      color="neutral"
+      variant="subtle"
+      icon="i-lucide-eye"
+      :title="`${session.chat_by}'s conversation`"
+      description="You read it because you manage this agent. Writing in it is theirs to do."
+      class="m-3 w-auto"
+      data-testid="chat-by-someone-else"
+    />
     <ChatInputBar
+      v-else
       :text-only="isMultiStep"
       :tier="sessionAgent?.data?.plan"
       :disabled="isStreaming || sendMutation.isPending.value"

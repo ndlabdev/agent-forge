@@ -51,6 +51,8 @@ export interface AgentFilters {
   search?: string
   model?: string
   tool?: string
+  /** Only one space's agents: 'personal', or an organization's id. */
+  space?: string
 }
 
 export interface AgentUpdate {

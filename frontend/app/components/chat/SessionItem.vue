@@ -5,6 +5,8 @@ import type { ChatSession } from '~/types/chat'
 const props = defineProps<{
   session: ChatSession
   active: boolean
+  /** Someone else's (you manage the agent): no rename or delete. */
+  readOnly?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -40,10 +42,13 @@ const timeAgo = computed(() => {
         {{ session.title }}
       </div>
       <div class="text-[11px] text-muted truncate">
-        {{ session.message_count }} msg · {{ timeAgo }}
+        <template v-if="session.chat_by">
+          {{ session.chat_by }} ·
+        </template>{{ session.message_count }} msg · {{ timeAgo }}
       </div>
     </div>
     <UDropdownMenu
+      v-if="!readOnly"
       :items="[[
         { label: 'Rename', icon: 'i-lucide-pencil', onSelect: () => emit('rename') },
         { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => emit('delete') }
