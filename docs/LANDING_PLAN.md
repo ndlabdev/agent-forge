@@ -408,3 +408,30 @@ Nên chọn **`.com`**. Tránh các đuôi rẻ năm đầu (`.xyz`, `.online`�
 | C | **Your team's AI agents, under control** | Shared agents with roles and budgets, human approval for sensitive actions, and a full trace of every run. | Team, quản trị |
 
 Tôi đề xuất **A**: đúng với điểm mạnh thật của app (duyệt thao tác, guardrails, evals, phân quyền), và nhắm vào nỗi lo lớn nhất khi đưa agent vào dùng thật.
+
+
+### 11.10 Tên mới: danh sách rút gọn (domain `.com` còn trống theo whois Verisign, 2026-10-19)
+
+Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; tạo tài khoản demo và nạp dữ liệu mẫu: **được phép**; trang pháp lý: **làm sau**.
+
+Đã kiểm khoảng 110 tên. Gần như mọi tên ngắn ghép từ một từ tiếng Anh thường đều đã có chủ; các tên có dấu gạch ngang đã bị loại.
+
+| # | Tên | Domain | Ý nghĩa | Ghi chú |
+|---|---|---|---|---|
+| 1 | **Heedpilot** *(đề xuất)* | heedpilot.com | *heed* = chú ý, để tâm + *pilot* = lái: agent tự lái, còn bạn vẫn để mắt tới | Khớp thông điệp A; dễ đọc, dễ đánh vần; tìm trên web không thấy sản phẩm trùng tên |
+| 2 | **Keeltrail** | keeltrail.com | *keel* (sống thuyền: ổn định) + *trail* (dấu vết kiểm toán) | Tìm trên web không thấy trùng |
+| 3 | **Overseerly** | overseerly.com | người giám sát | Tìm trên web không thấy trùng; hơi dài |
+| 4 | Agentheed | agentheed.com | agent + chú ý | Có chữ "agent", rõ đang làm gì |
+| 5 | Pilotheed | pilotheed.com | lái + chú ý | |
+| 6 | Agentbosun | agentbosun.com | *bosun*: người quản đội thuỷ thủ trên tàu | Hình ảnh hay, nhưng ít người biết từ này |
+| 7 | Overseeo | overseeo.com | giám sát (tên tự tạo) | Ngắn, dễ nhớ |
+| 8 | Bosunwise | bosunwise.com | | |
+| 9 | Agenttend | agenttend.com | trông coi agent | Hai chữ *t* đi liền nhau, dễ gõ sai |
+| 10 | Vantro AI | vantroai.com | tên tự tạo | Không gợi nghĩa gì |
+
+**Trước khi mua:**
+1. Kiểm lại domain ngay tại trang nhà đăng ký, vì domain có thể bị người khác mua bất cứ lúc nào.
+2. Tra nhãn hiệu trên **USPTO** (tmsearch.uspto.gov), **WIPO Global Brand Database** và **IP Việt Nam** (nhóm 9 và 42 cho phần mềm).
+3. Kiểm tên tài khoản trên GitHub, X và LinkedIn.
+
+**Đổi tên trong code** là một phase riêng (R0), chỉ làm sau khi chốt tên: logo, `<title>`, manifest, email, tài liệu, chữ trong app. Không đổi tên package hay tên repo nếu không cần thiết.
