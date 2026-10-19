@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
-from app.core.agent_access import Access, accessible_agents, org_role
+from app.core.agent_access import Access, accessible_agents, org_role, step_space
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
@@ -121,7 +121,7 @@ async def _step_of(db: AsyncSession, agent: Agent) -> str | None:
     """The name of a multi-step agent one of whose steps runs *agent*, if any."""
     return (await db.execute(
         select(Agent.name).where(
-            Agent.user_id == agent.user_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+            step_space(agent.user_id, agent.org_id), Agent.is_active.is_(True), Agent.pipeline.is_not(None),
             or_(Agent.pipeline.contains([{"agent_id": agent.id}]),
                 Agent.pipeline.contains([{"branches": [{"agent_id": agent.id}]}])),
         ).limit(1)
@@ -129,19 +129,22 @@ async def _step_of(db: AsyncSession, agent: Agent) -> str | None:
 
 
 async def _validate_pipeline(
-    db: AsyncSession, steps: list[dict], *, owner_id: str, org_id: str | None, agent_id: str | None = None,
+    db: AsyncSession, steps: list[dict], *, owner_id: str, org_id: str | None, editor_id: str,
+    agent_id: str | None = None,
 ) -> None:
-    """A step may name only a single-step agent that belongs with this one:
-    same owner, same organisation (or none), active. (The run checks again —
-    workers/pipeline_runner._steps_allowed — as steps can be reached without
-    passing here.) And an agent some other agent's step runs can't get steps."""
+    """A step may name only a single-step agent that belongs with this one
+    (core/agent_access.step_space: an organization's agent, any of its
+    organization's; a personal one, its owner's own), active — and one whoever
+    sets the steps may use: nobody puts in a step an agent they can't see.
+    (The run checks again — workers/pipeline_runner._steps_allowed — as steps
+    can be reached without passing here.) And an agent some other agent's step
+    runs can't get steps."""
     wanted = {ref["agent_id"] for step in steps for ref in (step, *(step.get("branches") or []))
               if ref.get("agent_id")}
     if wanted:
-        org_matches = Agent.org_id.is_(None) if org_id is None else Agent.org_id == org_id
         found = (await db.execute(
             select(Agent.name, Agent.approval_config).where(
-                Agent.id.in_(wanted), Agent.user_id == owner_id, org_matches,
+                Agent.id.in_(wanted), step_space(owner_id, org_id), accessible_agents(editor_id, Access.USE),
                 Agent.is_active.is_(True), Agent.pipeline.is_(None),
             )
         )).all()
@@ -149,7 +152,8 @@ async def _validate_pipeline(
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "INVALID_STEP_AGENT",
-                        "message": "Each step must use one of your own single-step agents"},
+                        "message": ("Each step must use a single-step agent of this organization that you can use"
+                                    if org_id else "Each step must use one of your own single-step agents")},
             )
         # A step's run has nobody to ask: an agent that waits for its tools to
         # be approved would hold a worker until the request expires.
@@ -164,7 +168,7 @@ async def _validate_pipeline(
     if agent_id:
         used_by = (await db.execute(
             select(Agent.name).where(
-                Agent.user_id == owner_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+                step_space(owner_id, org_id), Agent.is_active.is_(True), Agent.pipeline.is_not(None),
                 or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
                     Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),
             ).limit(1)
@@ -292,7 +296,7 @@ async def create_agent(
 
     pipeline = [step.model_dump(exclude_none=True) for step in body.pipeline] if body.pipeline else None
     if pipeline:
-        await _validate_pipeline(db, pipeline, owner_id=current_user.id, org_id=org_id)
+        await _validate_pipeline(db, pipeline, owner_id=current_user.id, org_id=org_id, editor_id=current_user.id)
 
     agent = Agent(
         user_id=current_user.id,
@@ -358,7 +362,8 @@ async def estimate_steps(
     steps = [step.model_dump(exclude_none=True) for step in body.pipeline or []]
     org_data = await get_active_org(current_user, db) if body.org_agent else None
     org = org_data[1] if org_data else None
-    await _validate_pipeline(db, steps, owner_id=current_user.id, org_id=org.id if org else None)
+    await _validate_pipeline(db, steps, owner_id=current_user.id, org_id=org.id if org else None,
+                             editor_id=current_user.id)
     credits = await run_cost.steps_credits(
         db, steps, owner_id=current_user.id, org_id=org.id if org else None, user_id=current_user.id,
         tier=org.tier if org else current_user.tier, sample_task="", db_models=await get_models(db))
@@ -500,7 +505,7 @@ async def update_agent(
             )
         updates["pipeline"] = [step.model_dump(exclude_none=True) for step in body.pipeline]
         await _validate_pipeline(db, updates["pipeline"], owner_id=agent.user_id, org_id=agent.org_id,
-                                 agent_id=agent.id)
+                                 editor_id=current_user.id, agent_id=agent.id)
     if body.guardrails is not None:
         updates["guardrails"] = body.guardrails.model_dump()  # whole config, defaults filled in
     # Keep what the agent was — only when something it keeps really changes
@@ -560,7 +565,7 @@ async def delete_agent(
     # A step of an agent with steps: that agent's runs would stop working.
     used_by = (await db.execute(
         select(Agent.name).where(
-            Agent.user_id == agent.user_id, Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+            step_space(agent.user_id, agent.org_id), Agent.is_active.is_(True), Agent.pipeline.is_not(None),
             Agent.id != agent_id,
             or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
                 Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),

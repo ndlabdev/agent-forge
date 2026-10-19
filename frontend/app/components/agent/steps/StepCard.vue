@@ -13,6 +13,8 @@ const props = defineProps<{
   open: boolean
   /** What stops this step from being saved, in words. */
   problems: string[]
+  /** Whose agents its steps may run (backend core/agent_access.step_space). */
+  space?: string
 }>()
 
 const emit = defineEmits<{
@@ -208,6 +210,7 @@ function removeBranch(at: number) {
             :default-label="agents[step.agent_id]?.name"
             placeholder="Select an agent"
             single-step-only
+            :space="space"
             class="w-full"
             @select="(id, name, fields) => emit('agent', id, name, fields)"
           />
@@ -272,6 +275,7 @@ function removeBranch(at: number) {
             :default-label="agents[branch.agent_id]?.name"
             placeholder="Select an agent"
             single-step-only
+            :space="space"
             class="w-full"
             @select="(id, name, fields) => emit('agent', id, name, fields)"
           />

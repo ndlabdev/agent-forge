@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3 xong (O3a–O3e: lời mời, chuyển quyền, xoá tổ chức, run thuộc tổ chức, API key một không gian) · O4 tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3 xong (O3a–O3f) · O4 xong (O4a–O4d: Usage, KB, prompt, step) · O5 (tài liệu) tiếp theo.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -370,7 +370,9 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | **O4a** | Trang Usage (Settings → Organization → Usage): chi tiêu của quỹ chung theo người, theo agent, theo ngày; 7/30/90 ngày. Owner/admin thấy của mọi người (có email), người khác chỉ của mình. Quy tắc "đã chi" một chỗ (`core/org_usage`): deduction, usage, reservation; refund dương trừ đi; refund âm (đặt trước đã trả) và nạp tiền không tính. Đã khớp với truy vấn tay trên dữ liệu dev | xong |
 | **O4b** | Knowledge base của tổ chức (F18), theo `core/org_scope` như secret/tool/MCP: tạo mặc định *của tôi*, chỉ owner/admin tạo *của tổ chức*; thành viên thấy và gắn vào agent tổ chức, viewer không thấy; sửa, xoá, thêm/xoá tài liệu: owner/admin. Gắn và lúc chạy theo phạm vi của agent — **đóng rò rỉ**: trước đây member có Manage gắn được KB *cá nhân* vào agent tổ chức cho người khác truy vấn. Gắn sai phạm vi từ trước: không đọc, hiện "Not used". "Make personal" cho KB tạo nhầm. File của một KB nằm một chỗ (thư mục người tạo), trước đây theo người thao tác. Hạn mức KB tổ chức theo gói tổ chức. **Dữ liệu dev:** 2 KB của bạn là KB tổ chức gắn vào 2 agent cá nhân — bấm "Make personal" | xong |
 | **O4c** | Prompt template của tổ chức (L5), theo `core/org_scope`: tạo mặc định *của tôi*; mọi người trong tổ chức (kể cả viewer) thấy và dùng; đổi tên, version mới, publish, xoá: owner/admin. **Sửa lỗ hổng RC3:** người đã rời vẫn sửa được template tổ chức họ tạo. Bản copy từ marketplace luôn là của mình. Một quy tắc `visible_templates` cho thư viện, gắn vào agent và khôi phục version | xong |
-| O4d | Step của agent nhiều bước: agent cùng tổ chức, không chỉ cùng người tạo (L6) | |
+| **O4d** | Step của agent nhiều bước (L6): một quy tắc `step_space` — agent tổ chức chạy bất kỳ agent nào của tổ chức (không còn "cùng người tạo"), agent cá nhân vẫn chỉ agent của mình; người đặt step phải dùng được agent đó; kiểm lại lúc chạy; xoá agent đang là step của agent người khác bị chặn. Giao diện: tạo agent nhiều bước chọn được "của tổ chức" (trước đây luôn cá nhân), ô chọn agent chỉ hiện agent cùng phạm vi | xong |
+
+**Còn lại sau O4:** danh sách agent được phép *ủy quyền* (`collaboration_config.allowed_agent_ids`) vẫn theo "cùng người tạo" — cùng kiểu L6, ngoài phạm vi O4; đề xuất làm theo `step_space`.
 
 Ghi chú O3a: môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
 

@@ -48,10 +48,10 @@ async def steps_credits(
     ids = agent_bundle.step_agent_ids(steps)
     if not ids:
         return 0
-    org_matches = Agent.org_id.is_(None) if org_id is None else Agent.org_id == org_id
+    from app.core.agent_access import step_space
     preferences = dict((await db.execute(
         select(Agent.id, Agent.model_preference).where(
-            Agent.id.in_(ids), Agent.user_id == owner_id, org_matches,
+            Agent.id.in_(ids), step_space(owner_id, org_id),
             Agent.is_active.is_(True), Agent.pipeline.is_(None))
     )).all())
     byok = await _byok_providers(db, user_id)

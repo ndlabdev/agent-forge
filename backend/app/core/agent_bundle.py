@@ -45,10 +45,10 @@ async def load_step_agents(db: AsyncSession, agent: Agent) -> list[Agent] | None
     ids = step_agent_ids(agent.pipeline or [])
     if not ids:
         return []
-    org_matches = Agent.org_id.is_(None) if agent.org_id is None else Agent.org_id == agent.org_id
+    from app.core.agent_access import step_space
     rows = (await db.execute(
         select(Agent).where(
-            Agent.id.in_(ids), Agent.user_id == agent.user_id, org_matches,
+            Agent.id.in_(ids), step_space(agent.user_id, agent.org_id),
             Agent.is_active.is_(True), Agent.pipeline.is_(None),
         )
     )).scalars().all()

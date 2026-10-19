@@ -155,7 +155,7 @@ async def restore_version(
         else:
             # The agents its steps named may be gone, or have steps of their own now.
             await _validate_pipeline(db, restored["pipeline"], owner_id=agent.user_id, org_id=agent.org_id,
-                                     agent_id=agent.id)
+                                     editor_id=current_user.id, agent_id=agent.id)
     else:
         restored["pipeline"] = None
         left_out = await _drop_what_is_gone(db, agent, restored, current_user)

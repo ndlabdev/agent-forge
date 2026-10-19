@@ -337,6 +337,7 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'steps' && agent.pipeline"
                     :key="agent.version"
                     :initial="{ name: agent.name, description: agent.description, steps: agent.pipeline, is_public: agent.is_public }"
+                    :space="agent.org_id ?? 'personal'"
                     name-label="Agent name"
                     submit-label="Save steps"
                     :loading="updateAgent.isPending.value"

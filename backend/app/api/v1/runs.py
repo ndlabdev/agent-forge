@@ -943,13 +943,15 @@ async def _pipeline_detail(db: AsyncSession, run: Run) -> dict:
     )).all()
     agent_ids = {ref["agent_id"] for ref in refs} | {c.agent_id for c in children} | {run.agent_id}
     rows = (await db.execute(
-        select(Agent.id, Agent.name, Agent.user_id).where(Agent.id.in_(agent_ids)))).all()
+        select(Agent.id, Agent.name, Agent.user_id, Agent.org_id).where(Agent.id.in_(agent_ids)))).all()
     names = {row.id: row.name for row in rows}
-    owner = next((row.user_id for row in rows if row.id == run.agent_id), None)
-    theirs = {row.id for row in rows if row.user_id == owner}
+    me = next((row for row in rows if row.id == run.agent_id), None)
+    # Agents that belong with it (core/agent_access.step_space): its organization's, or its owner's own.
+    theirs = {row.id for row in rows if me and (
+        row.org_id == me.org_id if me.org_id else (row.org_id is None and row.user_id == me.user_id))}
     for ref in refs:
-        # Steps saved before "a step runs only its owner's agents" was enforced
-        # may name someone else's agent: its name is not shown.
+        # Steps saved before "a step runs only agents that belong with it" was
+        # enforced may name an agent from elsewhere: its name is not shown.
         ref["agent_name"] = names[ref["agent_id"]] if ref["agent_id"] in theirs else "Unknown agent"
     return {
         "pipeline_view": {

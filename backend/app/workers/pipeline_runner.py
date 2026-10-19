@@ -351,11 +351,11 @@ async def _steps_allowed(agent: Agent, steps: list[dict]) -> bool:
         wanted.update(b["agent_id"] for b in step.get("branches") or [] if b.get("agent_id"))
     if not wanted:
         return True
-    org_matches = Agent.org_id.is_(None) if agent.org_id is None else Agent.org_id == agent.org_id
+    from app.core.agent_access import step_space
     async with _session() as db:
         allowed = (await db.execute(
             select(func.count()).select_from(Agent).where(
-                Agent.id.in_(wanted), Agent.user_id == agent.user_id, org_matches,
+                Agent.id.in_(wanted), step_space(agent.user_id, agent.org_id),
                 Agent.is_active.is_(True), Agent.pipeline.is_(None),
             )
         )).scalar_one()

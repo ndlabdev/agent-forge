@@ -10,6 +10,8 @@ const props = defineProps<{
   defaultLabel?: string
   /** Leave out agents that have steps of their own (a step can't run one). */
   singleStepOnly?: boolean
+  /** Only one space's agents: 'personal', or an organization's id (backend /agents?space=). */
+  space?: string
 }>()
 
 const modelValue = defineModel<string>({ default: '' })
@@ -20,7 +22,8 @@ const searchTerm = ref('')
 const debouncedSearch = refDebounced(searchTerm, 300)
 
 const filters = computed(() => ({
-  ...(debouncedSearch.value ? { search: debouncedSearch.value } : {})
+  ...(debouncedSearch.value ? { search: debouncedSearch.value } : {}),
+  ...(props.space ? { space: props.space } : {})
 }))
 
 const {

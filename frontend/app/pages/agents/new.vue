@@ -33,7 +33,8 @@ async function onCreateWithSteps(data: AgentStepsData) {
       name: data.name,
       description: data.description || undefined,
       is_public: data.is_public,
-      pipeline: data.steps.map(toPayloadStep)
+      pipeline: data.steps.map(toPayloadStep),
+      ...(data.org_agent ? { org_agent: true } : {})
     })
     toast.add({ title: 'Agent created', color: 'success' })
     await navigateTo(`/agents/${res.data.id}`)

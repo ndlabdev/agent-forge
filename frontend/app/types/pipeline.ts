@@ -90,4 +90,6 @@ export interface AgentStepsData {
   description: string
   is_public: boolean
   steps: EditorStep[]
+  /** Making one: the organization's (its steps then run the organization's agents). */
+  org_agent?: boolean
 }

@@ -11,6 +11,8 @@ const props = withDefaults(defineProps<{
   nameLabel?: string
   namePlaceholder?: string
   submitLabel?: string
+  /** An existing agent's space: 'personal' or its organization's id. Making one: chosen in the form. */
+  space?: string
 }>(), {
   nameLabel: 'Agent name',
   namePlaceholder: 'Research & Summarize Pipeline',
@@ -24,7 +26,20 @@ const emit = defineEmits<{
 const form = reactive({
   name: props.initial?.name ?? '',
   description: props.initial?.description ?? '',
-  is_public: props.initial?.is_public ?? false
+  is_public: props.initial?.is_public ?? false,
+  org_agent: false
+})
+// Whose agent it is: an existing one's; making one, yours or (not for a viewer) the
+// organization's — its steps then run the organization's agents (backend step_space).
+const { org, role: orgRole } = useOrgRole()
+const canMakeOrgAgent = computed(() => !props.space && !!org.value && orgRole.value !== 'viewer')
+const space = computed(() => props.space ?? (form.org_agent && org.value ? org.value.id : 'personal'))
+watch(() => form.org_agent, () => {
+  // The agents picked were of the other space: they can't be its steps.
+  for (const step of steps) {
+    if (step.step_type === 'agent') step.agent_id = ''
+    else if (step.step_type === 'parallel') for (const branch of step.branches) branch.agent_id = ''
+  }
 })
 const steps = reactive<EditorStep[]>(props.initial?.steps?.length
   ? props.initial.steps.map(toEditorStep)
@@ -119,7 +134,9 @@ watchDebounced(payloadSteps, async (current) => {
     return
   }
   try {
-    const res = await api<{ data: { credits: number } }>('/agents/steps/estimate', { method: 'POST', body: { pipeline: current } })
+    const res = await api<{ data: { credits: number } }>('/agents/steps/estimate', {
+      method: 'POST', body: { pipeline: current, org_agent: space.value !== 'personal' }
+    })
     if (current === payloadSteps.value) estimate.value = res.data.credits
   } catch {
     estimate.value = null // starting a run still checks the credits
@@ -133,7 +150,10 @@ function onSubmit() {
     if (first) open.add(steps[first.index]!.id)
     return
   }
-  emit('submit', { name: form.name, description: form.description, is_public: form.is_public, steps: [...steps] })
+  emit('submit', {
+    name: form.name, description: form.description, is_public: form.is_public, steps: [...steps],
+    ...(canMakeOrgAgent.value ? { org_agent: form.org_agent } : {})
+  })
 }
 </script>
 
@@ -159,6 +179,20 @@ function onSubmit() {
         :placeholder="namePlaceholder"
         class="w-full"
       />
+    </UFormField>
+
+    <UFormField
+      v-if="canMakeOrgAgent"
+      label="Whose agent"
+      name="org_agent"
+      :description="form.org_agent
+        ? `${org?.name}'s: it runs on the organization's credits, its steps run the organization's agents, and it can be shared.`
+        : 'Yours: its steps run your own agents.'"
+    >
+      <div class="flex items-center gap-3">
+        <USwitch v-model="form.org_agent" />
+        <span class="text-sm">{{ form.org_agent ? org?.name : 'Yours' }}</span>
+      </div>
     </UFormField>
 
     <UFormField
@@ -212,6 +246,7 @@ function onSubmit() {
         :agents="agents"
         :open="open.has(step.id)"
         :problems="problemsAt(index)"
+        :space="space"
         @toggle="toggle(step.id)"
         @move="move(index, $event)"
         @remove="askRemove(index)"

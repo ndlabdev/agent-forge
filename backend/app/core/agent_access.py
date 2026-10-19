@@ -166,6 +166,16 @@ def accessible_agents(user_id: str, need: Access = Access.USE) -> ColumnElement[
     ))
 
 
+def step_space(owner_id: str, org_id: str | None) -> ColumnElement[bool]:
+    """SQL condition on Agent: the agents that may be steps of a multi-step
+    agent of *owner_id* / *org_id* — an organization's agent: any of its
+    organization's (the organization owns them, whoever made them); a personal
+    agent: its owner's own personal ones (docs/ORG_PLAN.md L6)."""
+    if org_id:
+        return Agent.org_id == org_id
+    return and_(Agent.org_id.is_(None), Agent.user_id == owner_id)
+
+
 async def approval_for_managers(db: AsyncSession, user_id: str, agent: Agent) -> bool:
     """Whether an approval in *user_id*'s run of *agent* waits for its
     managers: they set what needs approving; someone who may only use the
