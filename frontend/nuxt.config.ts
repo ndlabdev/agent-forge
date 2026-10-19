@@ -85,7 +85,9 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-15',
 
   nitro: {
-    publicAssets: [{ baseURL: '/vendor', dir: vendorDir, maxAge: 60 * 60 * 24 * 7 }]
+    publicAssets: [{ baseURL: '/vendor', dir: vendorDir, maxAge: 60 * 60 * 24 * 7 }],
+    // Static files ship pre-compressed (brotli, gzip): served as-is when the browser accepts them.
+    compressPublicAssets: { gzip: true, brotli: true }
   },
 
   eslint: {

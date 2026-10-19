@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0 xong (xem §12) · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên), L1 xong (§12) · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -475,3 +475,44 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 **Ghi chú cho L5:**
 - Trang dựng sẵn được phục vụ dạng tĩnh nên **không có header CSP**. Landing không chứa nội dung do người dùng nhập, nhưng nên thêm CSP bằng hash.
 - Nhãn "16 built-in tools" trong bảng giá cần đối chiếu với DB (registry có 20 loại tool); landing không ghi con số này.
+
+
+### R0 — đổi tên sang Heedpilot: xong (2026-10-19, `0676fe7`)
+
+- **App:** tên hiện ở tiêu đề trang, ảnh chia sẻ, logo, app cài trên điện thoại, thông báo đẩy, footer và các đoạn chữ. Tên được gom vào một hằng số: `utils/brand.ts`.
+- **API:**
+  - tiêu đề API và trang docs;
+  - email: tiêu đề, nội dung, người gửi `noreply@heedpilot.com` (phải xác minh domain với Resend khi mua domain);
+  - tên app trong ứng dụng 2FA; tên hiển thị của MCP/A2A; widget;
+  - trang chặn của trình duyệt agent;
+  - User-Agent khi agent đọc web (trước đây ghi `agentforge.dev`, domain của người khác).
+- **Giữ nguyên, có chủ đích:**
+  - `info` của khoá mã hoá token (đổi là không giải mã được token đã cấp);
+  - tên thuộc tính trace `agentforge.*`; URI MCP `ui://agentforge/...`;
+  - header webhook `X-AgentForge-*`, tiền tố key `af_`, tên app Celery, tên service ở `/health`, tên repo và tên container.
+  - Header webhook là hợp đồng API: nên quyết định đổi hay không **trước khi launch**.
+
+### L1 — khung landing: xong (2026-10-19)
+
+- **Hero A, hai cột:**
+  - **hoạt cảnh** `components/landing/HeroDemo.vue`: một run chạy các bước, chờ duyệt (có khung điện thoại bật thông báo), được duyệt, rồi hoàn tất, sau đó lặp lại;
+  - làm bằng HTML/CSS, tự đổi theo sáng/tối; với người tắt hiệu ứng chuyển động thì hiện ngay trạng thái cuối;
+  - tên trong hoạt cảnh là ví dụ, chỉ dùng tool có thật (`web_search`, `database_query`, `email_send`).
+- **Header:** trong suốt ở đầu trang, có nền khi cuộn; nút sáng/tối; menu mobile với vùng bấm ≥ 44px.
+- **Footer:** 3 cột (Product, Account, Legal), gập thành accordion trên mobile.
+- **S13:** dải kêu gọi cuối trang.
+- **Tương phản:** trong các trang marketing, màu primary đậm hơn một nấc (600 ở chế độ sáng) để chữ trắng đạt WCAG AA; app giữ màu của nó.
+- **Hiệu năng:** file tĩnh được nén sẵn lúc build (`nitro.compressPublicAssets`, brotli và gzip).
+  - Trước: Performance mobile 62, LCP 7,9 s. Sau: 97, LCP 2,4 s.
+  - JS của trang còn khoảng 160 KB gzip, trên ngân sách 100 KB đặt ra ở §4, nhưng Lighthouse vẫn 97. Phần lớn là JS dùng chung của app (Nuxt UI, icon); để tối ưu thêm ở L5.
+
+**Lighthouse** (bản build production):
+
+| | Performance | Accessibility | Best practices | SEO | LCP | CLS |
+|---|---|---|---|---|---|---|
+| Mobile | 97 | 100 | 100 | 100 | 2,4 s | 0 |
+| Desktop | 100 | 100 | 100 | 100 | 0,6 s | 0,011 |
+
+**Đã kiểm thêm trên trình duyệt** (stack dev, tài khoản demo `demo@example.com`): đăng ký → `/dashboard` (cookie gợi ý được đặt) → mở `/` thì chuyển sang `/dashboard` → đăng xuất (cookie bị xoá) → mở `/` thì thấy landing → đăng nhập → `/dashboard`. Không có lỗi trang.
+
+**Chưa thử thật:** OAuth Google/GitHub và 2FA (dùng cùng đoạn code chuyển hướng).

@@ -59,39 +59,53 @@ useHead({
 
 <template>
   <div>
-    <!-- S2 Hero -->
+    <!-- S2 Hero: what it is, for whom, why trust it — and the product doing it -->
     <section class="relative overflow-hidden">
       <div
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_50%_at_50%_0%,var(--ui-primary)_0%,transparent_70%)] opacity-15"
+        class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(55%_45%_at_70%_0%,var(--ui-primary)_0%,transparent_70%)] opacity-15"
       />
-      <div class="mx-auto max-w-6xl px-4 pt-16 pb-20 sm:px-6 sm:pt-24 sm:pb-28 text-center">
-        <h1 class="mx-auto max-w-3xl text-4xl font-bold tracking-tight text-balance sm:text-6xl">
-          {{ title }}
-        </h1>
-        <p class="mx-auto mt-6 max-w-2xl text-lg text-muted text-pretty">
-          {{ description }}
-        </p>
-        <div class="mt-10 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center">
-          <UButton
-            to="/register"
-            size="xl"
-            label="Start free — 150 credits, no card"
-            trailing-icon="i-lucide-arrow-right"
-            class="justify-center"
-          />
-          <UButton
-            to="#how-it-works"
-            size="xl"
-            color="neutral"
-            variant="outline"
-            label="See how it works"
-            class="justify-center"
-          />
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(to_right,var(--ui-border)_1px,transparent_1px),linear-gradient(to_bottom,var(--ui-border)_1px,transparent_1px)] bg-[size:48px_48px] opacity-40 [mask-image:radial-gradient(60%_60%_at_50%_0%,black,transparent)]"
+      />
+      <div class="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-12 pb-20 sm:px-6 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:pb-28">
+        <div class="text-center lg:text-left">
+          <p class="inline-flex items-center gap-2 rounded-full border border-default px-3 py-1 text-xs text-muted">
+            <UIcon
+              name="i-lucide-shield-check"
+              class="size-3.5 text-primary"
+            />
+            Human approval built in
+          </p>
+          <h1 class="mt-5 text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl">
+            {{ title }}
+          </h1>
+          <p class="mx-auto mt-6 max-w-xl text-lg text-muted text-pretty lg:mx-0">
+            {{ description }}
+          </p>
+          <div class="mt-9 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center lg:justify-start">
+            <UButton
+              to="/register"
+              size="xl"
+              label="Start free — 150 credits, no card"
+              trailing-icon="i-lucide-arrow-right"
+              class="justify-center"
+            />
+            <UButton
+              to="#how-it-works"
+              size="xl"
+              color="neutral"
+              variant="outline"
+              label="See how it works"
+              class="justify-center"
+            />
+          </div>
+          <p class="mt-6 text-sm text-muted">
+            Works with Claude, GPT and Gemini — or your own API keys.
+          </p>
         </div>
-        <p class="mt-6 text-sm text-muted">
-          Works with Claude, GPT and Gemini — or your own API keys.
-        </p>
+        <LandingHeroDemo />
       </div>
     </section>
 
@@ -149,5 +163,7 @@ useHead({
         </li>
       </ul>
     </section>
+
+    <LandingFinalCta />
   </div>
 </template>
