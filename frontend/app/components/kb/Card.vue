@@ -45,8 +45,11 @@ const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
         </div>
       </div>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+      <!-- Actions: yours; an organization's, for its owner and admins -->
+      <div
+        v-if="kb.can_manage !== false"
+        class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+      >
         <UTooltip
           arrow
           text="Edit"

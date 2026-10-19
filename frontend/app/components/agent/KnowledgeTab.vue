@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import { useAgentKBsQuery, useAssignKBsMutation, useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
+import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   agentId: string
+  /** The agent's organization (none: personal — yours): its runs read only KBs of its scope (backend core/org_scope). */
+  orgId?: string | null
 }>()
+const { data: me } = useUserQuery()
 
 const toast = useToast()
 const showAssignModal = ref(false)
@@ -15,14 +19,19 @@ const assignMutation = useAssignKBsMutation(() => props.agentId)
 
 const assignedKBs = computed(() => agentKBsData.value?.data ?? [])
 const assignedIds = computed(() => assignedKBs.value.map(kb => kb.id))
+// What is kept when one is added or taken off: those its runs read (one of another
+// scope, attached before, goes — the server would refuse it).
+const keptIds = computed(() => assignedKBs.value.filter(kb => kb.in_use !== false).map(kb => kb.id))
 
+// Only KBs of its scope: an organization's agent, its organization's; a personal agent, its owner's own.
 const availableKBs = computed(() =>
-  (allKBsData.value?.data ?? []).filter(kb => !assignedIds.value.includes(kb.id))
+  (allKBsData.value?.data ?? []).filter(kb => !assignedIds.value.includes(kb.id)
+    && (props.orgId ? kb.org_id === props.orgId : !kb.org_id && kb.user_id === me.value?.data?.id))
 )
 
 async function onAssign(kbId: string) {
   try {
-    await assignMutation.mutateAsync({ kb_ids: [...assignedIds.value, kbId] })
+    await assignMutation.mutateAsync({ kb_ids: [...keptIds.value, kbId] })
     toast.add({ title: 'Knowledge base assigned', color: 'success' })
     showAssignModal.value = false
   } catch (err: unknown) {
@@ -34,7 +43,7 @@ async function onAssign(kbId: string) {
 async function onRemove(kbId: string) {
   removingId.value = kbId
   try {
-    await assignMutation.mutateAsync({ kb_ids: assignedIds.value.filter(id => id !== kbId) })
+    await assignMutation.mutateAsync({ kb_ids: keptIds.value.filter(id => id !== kbId) })
     toast.add({ title: 'Knowledge base removed', color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to remove knowledge base.')
@@ -113,6 +122,17 @@ async function onRemove(kbId: string) {
           </NuxtLink>
           <p class="text-xs text-muted mt-0.5">
             {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }} — {{ formatFileSize(kb.total_size_bytes) }}
+            <template v-if="kb.scope === 'org'">
+              · the organization's
+            </template>
+          </p>
+          <p
+            v-if="kb.in_use === false"
+            class="text-xs text-amber-600 dark:text-amber-400 mt-0.5"
+            data-testid="kb-not-in-use"
+          >
+            Not used: it is {{ kb.scope === 'org' ? "an organization's" : "someone's personal" }} knowledge base, and this agent is
+            {{ orgId ? "an organization's" : 'personal' }}. Take it off, or make the KB {{ orgId ? "the organization's" : 'yours' }}.
           </p>
         </div>
         <UButton

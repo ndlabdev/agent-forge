@@ -9,7 +9,6 @@ import re
 import unicodedata
 from typing import Any, Awaitable, Callable
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -41,7 +40,7 @@ async def execute(
     the chat conversation a research turn continues."""
     from app.core.engine import EngineResult
     from app.core.research.llm import build
-    from app.models.agent_knowledge_base import AgentKnowledgeBase
+    from app.core.org_scope import usable_kbs_of
     from app.utils.storage import save_generated_file
 
     settings = get_settings()
@@ -51,7 +50,7 @@ async def execute(
     if options.get("include_kb", True):
         kb_ids = [
             row[0] for row in (
-                await db.execute(select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id))
+                await db.execute(usable_kbs_of(agent))
             ).all()
         ]
 

@@ -5,6 +5,8 @@ import { useDeleteKBDocumentMutation } from '~/queries/useKnowledgeBases'
 const props = defineProps<{
   documents: KBDocumentOut[]
   loading?: boolean
+  /** You may delete documents (yours; an organization's: its owner or an admin). */
+  canManage?: boolean
   kbId: string
 }>()
 
@@ -129,6 +131,7 @@ const fileTypeIcon: Record<string, string> = {
 
       <!-- Delete -->
       <UTooltip
+        v-if="canManage !== false"
         arrow
         text="Delete document"
       >

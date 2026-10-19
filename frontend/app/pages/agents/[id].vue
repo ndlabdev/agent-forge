@@ -385,6 +385,7 @@ const agentStats = computed(() =>
                   <AgentKnowledgeTab
                     v-if="activeTab === 'knowledge'"
                     :agent-id="agentId"
+                    :org-id="agent.org_id"
                   />
                 </KeepAlive>
 

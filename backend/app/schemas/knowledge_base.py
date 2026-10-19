@@ -35,6 +35,8 @@ ALLOWED_DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".csv", ".md", ".docx", ".html", 
 class KBCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
+    # The organization's (its owner or an admin only); by default yours (core/org_scope).
+    share_with_org: bool = False
 
 
 class KBUpdate(BaseModel):
@@ -54,6 +56,9 @@ class KBOut(BaseModel):
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    # "personal" or "org"; whether you may change it (rename, documents, delete) — set by the API.
+    scope: str = "personal"
+    can_manage: bool = True
 
     model_config = {"from_attributes": True}
 

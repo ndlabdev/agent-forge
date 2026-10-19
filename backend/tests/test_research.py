@@ -396,7 +396,7 @@ async def test_execute_returns_engine_result_with_report_file(web, monkeypatch, 
         async def execute(self, *_a, **_k):
             return SimpleNamespace(all=lambda: [])
     run = SimpleNamespace(id="run-1", user_id="user-1", task="Compare", research={"depth": "quick"})
-    result = await research.execute(agent=SimpleNamespace(id="a1"), run=run, model="smart-m",
+    result = await research.execute(agent=SimpleNamespace(id="a1", org_id=None, user_id="user-1"), run=run, model="smart-m",
                                     user_api_key=None, db=_DB())
     assert result.result.startswith("# Báo cáo Đặc biệt") and result.model_used == "smart-m"
     att = result.attachments[0]
@@ -640,7 +640,7 @@ async def test_execute_uses_stored_plan_and_chat_history(web, monkeypatch, tmp_p
     class _DB:
         async def execute(self, *_a, **_k):
             return SimpleNamespace(all=lambda: [])
-    agent = SimpleNamespace(id="a1")
+    agent = SimpleNamespace(id="a1", org_id=None, user_id="user-1")
     # Chat turn without a plan: the conversation reaches the planner.
     run = SimpleNamespace(id="r1", user_id="u1", task="Đào sâu thêm cái này", research={"depth": "quick"})
     await research.execute(agent=agent, run=run, model="m", user_api_key=None, db=_DB(),

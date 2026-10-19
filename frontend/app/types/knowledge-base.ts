@@ -10,6 +10,12 @@ export interface KBOut {
   is_active: boolean
   created_at: string
   updated_at: string
+  /** Yours, or the organization's (backend core/org_scope). */
+  scope?: 'personal' | 'org'
+  /** Whether you may rename it, add or delete documents, delete it. */
+  can_manage?: boolean
+  /** On an agent: whether its runs read it (one of another scope, attached before, isn't). */
+  in_use?: boolean
 }
 
 export interface KBDocumentOut {
@@ -28,6 +34,8 @@ export interface KBDocumentOut {
 export interface KBCreate {
   name: string
   description?: string | null
+  /** The organization's (its owner or an admin only). */
+  share_with_org?: boolean
 }
 
 export interface KBUpdate {

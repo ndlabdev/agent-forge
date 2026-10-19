@@ -98,7 +98,7 @@ def harness(monkeypatch):
 
 
 def _agent(approval_tools=("danger",), timeout=7200):
-    return SimpleNamespace(org_id=None, 
+    return SimpleNamespace(org_id=None, user_id="user-1", 
         id="agent-1", name="Agent", tools=["safe", "danger"], model_preference="auto",
         system_prompt="You are helpful.", prompt_template_id=None,
         collaboration_config=None, max_steps=10, max_budget=10.0,

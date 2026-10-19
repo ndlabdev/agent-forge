@@ -81,6 +81,20 @@ export function useUpdateKBMutation(id: MaybeRefOrGetter<string>) {
   })
 }
 
+/** An organization's KB you made: yours again (its agents stop using it). */
+export function useMakeKBPersonalMutation(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => api<ApiResponse<KBOut>>(`/knowledge-bases/${toValue(id)}/make-personal`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.detail(toValue(id)) })
+    }
+  })
+}
+
 export function useDeleteKBMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()

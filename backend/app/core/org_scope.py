@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, and_, select
+from sqlalchemy import ColumnElement, Select, and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.org_member import OrgMember
@@ -76,3 +76,16 @@ async def can_manage(db: AsyncSession, user_id: str, resource) -> bool:
 async def can_share_with_org(db: AsyncSession, user_id: str, org_id: str | None) -> bool:
     """Whether the person may make a resource the organization's (owner, admin)."""
     return bool(org_id) and await org_role(db, user_id, org_id) in MANAGERS
+
+
+def usable_kbs_of(agent) -> Select:
+    """Ids of the knowledge bases a run of *agent* reads: those attached to it
+    that are of its scope (an organization's agent, its organization's; a
+    personal agent, its owner's own) — an attachment from before this rule, of
+    another scope, is not read (docs/ORG_PLAN.md F18)."""
+    from app.models.agent_knowledge_base import AgentKnowledgeBase
+    from app.models.knowledge_base import KnowledgeBase
+    return (select(AgentKnowledgeBase.kb_id)
+            .join(KnowledgeBase, KnowledgeBase.id == AgentKnowledgeBase.kb_id)
+            .where(AgentKnowledgeBase.agent_id == agent.id, KnowledgeBase.is_active.is_(True),
+                   usable(KnowledgeBase, Scope.of_run(agent.user_id, agent.org_id))))

@@ -7,7 +7,7 @@ definePageMeta({ middleware: 'auth' })
 const toast = useToast()
 const createKB = useCreateKBMutation()
 
-async function onCreate(data: { name: string, description?: string }) {
+async function onCreate(data: { name: string, description?: string, share_with_org?: boolean }) {
   try {
     const result = await createKB.mutateAsync(data)
     toast.add({ title: 'Knowledge base created', color: 'success' })

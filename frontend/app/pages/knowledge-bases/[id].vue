@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import {
   useKnowledgeBaseQuery,
+  useMakeKBPersonalMutation,
   useUpdateKBMutation,
   useKBDocumentsQuery,
   useUploadKBDocumentMutation
 } from '~/queries/useKnowledgeBases'
+import { useUserQuery } from '~/queries/useUser'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -19,12 +21,27 @@ const uploadDoc = useUploadKBDocumentMutation(id)
 
 const kb = computed(() => kbData.value?.data ?? null)
 const documents = computed(() => docsData.value?.data ?? [])
+// An organization's KB: its owner and admins change it; members use it in its agents.
+const canManage = computed(() => kb.value?.can_manage !== false)
+const { data: me } = useUserQuery()
+const madeByYou = computed(() => !!kb.value && kb.value.user_id === me.value?.data?.id)
 
 const activeTab = ref('documents')
-const tabs = [
+const tabs = computed(() => [
   { label: 'Documents', value: 'documents', icon: 'i-lucide-file-text' },
-  { label: 'Settings', value: 'settings', icon: 'i-lucide-settings' }
-]
+  ...(canManage.value ? [{ label: 'Settings', value: 'settings', icon: 'i-lucide-settings' }] : [])
+])
+
+// Made while the organization was selected (before KBs were yours by default): take it back.
+const makePersonal = useMakeKBPersonalMutation(id)
+async function onMakePersonal() {
+  try {
+    await makePersonal.mutateAsync()
+    toast.add({ title: 'Now yours', description: 'The organization\'s agents no longer use it.', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+  }
+}
 
 async function onUpdate(data: { name: string, description?: string }) {
   try {
@@ -93,6 +110,33 @@ async function onUpload(file: File) {
           </UButton>
         </div>
 
+        <UAlert
+          v-if="kb.scope === 'org'"
+          class="mb-4"
+          color="neutral"
+          variant="subtle"
+          icon="i-lucide-building-2"
+          :title="canManage ? 'The organization\'s knowledge base' : 'The organization\'s knowledge base — you use it'"
+          :description="canManage
+            ? 'Its members use it in the organization\'s agents; only its owner and admins add or delete documents.'
+            : 'You can use it in the organization\'s agents. Adding or deleting documents is for its owner and admins.'"
+          data-testid="kb-scope"
+        >
+          <template
+            v-if="canManage && madeByYou"
+            #actions
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              :loading="makePersonal.isPending.value"
+              label="Make personal"
+              @click="onMakePersonal"
+            />
+          </template>
+        </UAlert>
+
         <!-- Tabs -->
         <div class="flex gap-2 mb-6">
           <UButton
@@ -114,6 +158,7 @@ async function onUpload(file: File) {
           class="space-y-5"
         >
           <KbDocumentUpload
+            v-if="canManage"
             :uploading="uploadDoc.isPending.value"
             @upload="onUpload"
           />
@@ -122,11 +167,13 @@ async function onUpload(file: File) {
             :documents="documents"
             :loading="docsLoading"
             :kb-id="id"
+            :can-manage="canManage"
           />
         </div>
 
         <!-- Settings tab -->
         <div
+          v-if="canManage"
           v-show="activeTab === 'settings'"
           class="max-w-2xl"
         >

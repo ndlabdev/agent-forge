@@ -25,8 +25,8 @@ from app.core.run_state import (
     dump_messages,
     load_messages,
 )
+from app.core.org_scope import usable_kbs_of
 from app.models.agent import Agent
-from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.run import Run
 from app.tools.base import Tool
@@ -598,9 +598,7 @@ class AgentEngine:
         else:
             kb_ids = [
                 row[0] for row in (
-                    await db.execute(
-                        select(AgentKnowledgeBase.kb_id).where(AgentKnowledgeBase.agent_id == agent.id)
-                    )
+                    await db.execute(usable_kbs_of(agent))
                 ).all()
             ]
             registry = SourceRegistry()

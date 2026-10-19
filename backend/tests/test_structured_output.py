@@ -202,7 +202,7 @@ def harness(monkeypatch):
 
 
 def _agent(schema=SCHEMA):
-    return SimpleNamespace(org_id=None, 
+    return SimpleNamespace(org_id=None, user_id="user-1", 
         id="agent-1", name="Agent", tools=[], model_preference="auto", system_prompt="Classify reviews.",
         prompt_template_id=None, collaboration_config=None, max_steps=10, max_budget=10.0,
         approval_config=None, output_schema=schema, guardrails=None,

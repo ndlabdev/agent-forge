@@ -368,7 +368,7 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | Bước | Việc | Trạng thái |
 |---|---|---|
 | **O4a** | Trang Usage (Settings → Organization → Usage): chi tiêu của quỹ chung theo người, theo agent, theo ngày; 7/30/90 ngày. Owner/admin thấy của mọi người (có email), người khác chỉ của mình. Quy tắc "đã chi" một chỗ (`core/org_usage`): deduction, usage, reservation; refund dương trừ đi; refund âm (đặt trước đã trả) và nạp tiền không tính. Đã khớp với truy vấn tay trên dữ liệu dev | xong |
-| O4b | Knowledge base của tổ chức chia sẻ thật (F18) | |
+| **O4b** | Knowledge base của tổ chức (F18), theo `core/org_scope` như secret/tool/MCP: tạo mặc định *của tôi*, chỉ owner/admin tạo *của tổ chức*; thành viên thấy và gắn vào agent tổ chức, viewer không thấy; sửa, xoá, thêm/xoá tài liệu: owner/admin. Gắn và lúc chạy theo phạm vi của agent — **đóng rò rỉ**: trước đây member có Manage gắn được KB *cá nhân* vào agent tổ chức cho người khác truy vấn. Gắn sai phạm vi từ trước: không đọc, hiện "Not used". "Make personal" cho KB tạo nhầm. File của một KB nằm một chỗ (thư mục người tạo), trước đây theo người thao tác. Hạn mức KB tổ chức theo gói tổ chức. **Dữ liệu dev:** 2 KB của bạn là KB tổ chức gắn vào 2 agent cá nhân — bấm "Make personal" | xong |
 | O4c | Prompt template của tổ chức: dùng — mọi người; tạo, sửa — owner/admin (L5) | |
 | O4d | Step của agent nhiều bước: agent cùng tổ chức, không chỉ cùng người tạo (L6) | |
 

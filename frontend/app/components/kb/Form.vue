@@ -9,13 +9,16 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submit: [data: { name: string, description?: string }]
+  submit: [data: { name: string, description?: string, share_with_org?: boolean }]
 }>()
 
 const state = reactive({
   name: '',
-  description: ''
+  description: '',
+  share_with_org: false
 })
+// Yours by default; its owner and admins may make it the organization's (backend core/org_scope).
+const { org, isManager } = useOrgRole()
 
 watch(() => props.initial, (val) => {
   if (val) {
@@ -27,7 +30,8 @@ watch(() => props.initial, (val) => {
 function onSubmit() {
   emit('submit', {
     name: state.name,
-    description: state.description || undefined
+    description: state.description || undefined,
+    ...(props.isEdit ? {} : { share_with_org: state.share_with_org })
   })
 }
 </script>
@@ -61,6 +65,20 @@ function onSubmit() {
         :rows="3"
         class="w-full"
       />
+    </UFormField>
+
+    <UFormField
+      v-if="!isEdit && isManager && org"
+      label="Whose"
+      name="share_with_org"
+      :description="state.share_with_org
+        ? `${org.name}'s: its members use it in its agents; only its owner and admins add or delete documents.`
+        : 'Yours: only your own agents use it.'"
+    >
+      <div class="flex items-center gap-3">
+        <USwitch v-model="state.share_with_org" />
+        <span class="text-sm">{{ state.share_with_org ? org.name : 'Yours' }}</span>
+      </div>
     </UFormField>
 
     <div class="flex gap-3 pt-2">

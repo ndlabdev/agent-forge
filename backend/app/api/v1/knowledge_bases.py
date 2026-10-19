@@ -9,11 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_active_org, get_owned_agent, require_scope, get_single_step_agent
+from app.core import org_scope
 from app.core.database import get_db
 from app.core.rate_limit import kb_create_rate_limit, kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
+from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.knowledge_base import (
     AgentKBAssign,
@@ -36,25 +38,59 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _kb_response(kb: KnowledgeBase) -> dict:
-    return {"status": "success", "data": KBOut.model_validate(kb).model_dump()}
+def _kb_out(kb: KnowledgeBase, can_manage: bool) -> dict:
+    return {**KBOut.model_validate(kb).model_dump(), "scope": "org" if kb.org_id else "personal",
+            "can_manage": can_manage}
 
 
-async def _get_owned_kb(kb_id: str, user_id: str, db: AsyncSession) -> KnowledgeBase:
-    """Fetch a KB owned by the user or their active org."""
-    result = await db.execute(
-        select(KnowledgeBase).where(
-            KnowledgeBase.id == kb_id,
-            KnowledgeBase.is_active == True,  # noqa: E712
-        )
-    )
-    kb = result.scalar_one_or_none()
-    if not kb or kb.user_id != user_id:
+def _kb_response(kb: KnowledgeBase, can_manage: bool = True) -> dict:
+    return {"status": "success", "data": _kb_out(kb, can_manage)}
+
+
+async def _visible(db: AsyncSession, user: User):
+    """KBs the person sees (core/org_scope): their own; and their organization's
+    — not a viewer's, who doesn't build agents (docs/ORG_PLAN.md §7.4 C)."""
+    org_data = await get_active_org(user, db)
+    org_id = org_data[1].id if org_data and org_data[0].role != "viewer" else None
+    return org_scope.visible(KnowledgeBase, user.id, org_id)
+
+
+async def _managed_orgs(db: AsyncSession, user_id: str, org_ids: set[str]) -> set[str]:
+    """Of *org_ids*, those where the person is the owner or an admin."""
+    if not org_ids:
+        return set()
+    from app.models.org_member import OrgMember
+    return set((await db.execute(select(OrgMember.org_id).where(
+        OrgMember.user_id == user_id, OrgMember.org_id.in_(org_ids),
+        OrgMember.role.in_(org_scope.MANAGERS)))).scalars().all())
+
+
+async def _limits_of(db: AsyncSession, user: User, org_id: str | None) -> tuple[dict, list]:
+    """The plan's KB limits and the KBs they count: an organization's KBs go by
+    its plan and count together; your own by yours."""
+    if org_id:
+        tier = (await db.execute(select(Organization.tier).where(Organization.id == org_id))).scalar_one_or_none()
+        return KB_TIER_LIMITS.get(tier or "free", KB_TIER_LIMITS["free"]), [KnowledgeBase.org_id == org_id]
+    return (KB_TIER_LIMITS.get(user.tier, KB_TIER_LIMITS["free"]),
+            [KnowledgeBase.user_id == user.id, KnowledgeBase.org_id.is_(None)])
+
+
+async def _get_kb(kb_id: str, user: User, db: AsyncSession, manage: bool) -> tuple[KnowledgeBase, bool]:
+    """A KB the person sees, and whether they may change it; *manage*: they
+    must (your own; an organization's: its owner or an admin — core/org_scope)."""
+    kb = (await db.execute(select(KnowledgeBase).where(
+        KnowledgeBase.id == kb_id, KnowledgeBase.is_active.is_(True), await _visible(db, user)))).scalar_one_or_none()
+    if not kb:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "KB_NOT_FOUND", "message": "Knowledge base not found"},
         )
-    return kb
+    can = await org_scope.can_manage(db, user.id, kb)
+    if manage and not can:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ORG_ADMIN_REQUIRED",
+            "message": "Only the organization's owner or an admin changes its knowledge bases — you can use them in its agents"})
+    return kb, can
 
 
 # ── CRUD ──────────────────────────────────────────────────────
@@ -67,11 +103,22 @@ async def create_kb(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(kb_create_rate_limit),
 ) -> dict:
+    # Yours unless an owner or admin gives it to the organization (never by
+    # which organization happens to be selected: docs/ORG_PLAN.md F18).
+    org_id = None
+    if body.share_with_org:
+        org_data = await get_active_org(current_user, db)
+        if not org_data or not await org_scope.can_share_with_org(db, current_user.id, org_data[1].id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED",
+                "message": "Only the organization's owner or an admin adds knowledge bases to it"})
+        org_id = org_data[1].id
+
     # Check tier limits
-    limits = KB_TIER_LIMITS.get(current_user.tier, KB_TIER_LIMITS["free"])
+    limits, counted = await _limits_of(db, current_user, org_id)
     count_result = await db.execute(
         select(func.count()).select_from(KnowledgeBase).where(
-            KnowledgeBase.user_id == current_user.id,
+            *counted,
             KnowledgeBase.is_active == True,  # noqa: E712
         )
     )
@@ -84,13 +131,6 @@ async def create_kb(
                 "message": f"Your plan allows up to {limits['max_kbs']} knowledge bases",
             },
         )
-
-    # Check for org context
-    org_id = None
-    org_data = await get_active_org(current_user, db)
-    if org_data:
-        _, org = org_data
-        org_id = org.id
 
     kb = KnowledgeBase(
         user_id=current_user.id,
@@ -124,7 +164,7 @@ async def list_kbs(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     base_filter = [
-        KnowledgeBase.user_id == current_user.id,
+        await _visible(db, current_user),
         KnowledgeBase.is_active == True,  # noqa: E712
     ]
 
@@ -171,9 +211,10 @@ async def list_kbs(
     )
     total = total_result.scalar() or 0
 
+    managed = await _managed_orgs(db, current_user.id, {kb.org_id for kb in kbs if kb.org_id})
     return {
         "status": "success",
-        "data": [KBOut.model_validate(kb).model_dump() for kb in kbs],
+        "data": [_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id) for kb in kbs],
         "meta": {"total": total, "next_cursor": next_cursor},
     }
 
@@ -184,8 +225,8 @@ async def get_kb(
     current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    kb = await _get_owned_kb(kb_id, current_user.id, db)
-    return _kb_response(kb)
+    kb, can = await _get_kb(kb_id, current_user, db, manage=False)
+    return _kb_response(kb, can)
 
 
 @router.put("/{kb_id}", summary="Update knowledge base")
@@ -195,7 +236,7 @@ async def update_kb(
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
     update_data = body.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(kb, key, value)
@@ -210,7 +251,7 @@ async def delete_kb(
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
 
     # Soft delete KB
     kb.is_active = False
@@ -231,11 +272,38 @@ async def delete_kb(
 
         # Delete stored files
         settings = get_settings()
-        kb_dir = Path(settings.UPLOAD_DIR) / current_user.id / "kb" / kb_id
+        kb_dir = Path(settings.UPLOAD_DIR) / owner_dir / "kb" / kb_id
         if kb_dir.exists():
             await asyncio.to_thread(shutil.rmtree, str(kb_dir), True)
 
+    owner_dir = kb.user_id  # its files are kept under whoever made it, whoever deletes it
     asyncio.create_task(_cleanup())
+
+
+@router.post("/{kb_id}/make-personal", summary="Move an organization's KB you made back to your own")
+async def make_kb_personal(
+    kb_id: str,
+    current_user: User = Depends(require_scope("kb:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For a KB that became the organization's only because it was made while
+    the organization was selected (before 2026-10-18): the one who made it — as
+    its owner or an admin — takes it back. The organization's agents stop using
+    it (it is taken off them); their own personal agents can have it again."""
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
+    if kb.org_id is None or kb.user_id != current_user.id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "NOT_YOURS_TO_TAKE", "message": "Only an organization's knowledge base you made can become yours"})
+    from app.models.agent import Agent
+    taken_off = (await db.execute(delete(AgentKnowledgeBase).where(
+        AgentKnowledgeBase.kb_id == kb.id,
+        AgentKnowledgeBase.agent_id.in_(select(Agent.id).where(Agent.org_id.is_not(None))),
+    ).returning(AgentKnowledgeBase.agent_id))).scalars().all()
+    kb.org_id = None
+    await db.commit()
+    await db.refresh(kb)
+    logger.info("kb_made_personal user=%s kb=%s taken_off=%d", current_user.id, kb_id, len(taken_off))
+    return _kb_response(kb, True)
 
 
 # ── Documents ─────────────────────────────────────────────────
@@ -249,7 +317,7 @@ async def upload_document(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
-    kb = await _get_owned_kb(kb_id, current_user.id, db)
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
 
     # Validate MIME type. Word / HTML: the extension decides (browsers send an
     # empty or generic type for .docx; a .docx sent as text would be read as text).
@@ -279,13 +347,13 @@ async def upload_document(
             },
         )
 
-    # Check storage limits
-    limits = KB_TIER_LIMITS.get(current_user.tier, KB_TIER_LIMITS["free"])
+    # Check storage limits (an organization's KBs: its plan, all of them together)
+    limits, counted = await _limits_of(db, current_user, kb.org_id)
     max_bytes = limits["max_storage_mb"] * 1024 * 1024
 
     total_result = await db.execute(
         select(func.coalesce(func.sum(KnowledgeBase.total_size_bytes), 0)).where(
-            KnowledgeBase.user_id == current_user.id,
+            *counted,
             KnowledgeBase.is_active == True,  # noqa: E712
         )
     )
@@ -303,7 +371,7 @@ async def upload_document(
     file_id = uuid.uuid4().hex[:12]
     storage_name = f"{file_id}_{safe_name}"
 
-    dir_path = Path(settings.UPLOAD_DIR) / current_user.id / "kb" / kb_id
+    dir_path = Path(settings.UPLOAD_DIR) / kb.user_id / "kb" / kb_id  # one place per KB, whoever adds to it
     await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
     file_path = dir_path / storage_name
 
@@ -356,7 +424,7 @@ async def upload_document(
             },
         )
 
-    relative_path = f"{current_user.id}/kb/{kb_id}/{storage_name}"
+    relative_path = f"{kb.user_id}/kb/{kb_id}/{storage_name}"
 
     doc = KBDocument(
         kb_id=kb_id,
@@ -387,7 +455,7 @@ async def list_documents(
     current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _get_owned_kb(kb_id, current_user.id, db)
+    await _get_kb(kb_id, current_user, db, manage=False)
 
     result = await db.execute(
         select(KBDocument)
@@ -415,7 +483,7 @@ async def delete_document(
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await _get_owned_kb(kb_id, current_user.id, db)
+    await _get_kb(kb_id, current_user, db, manage=True)
 
     result = await db.execute(
         select(KBDocument).where(KBDocument.id == doc_id, KBDocument.kb_id == kb_id)
@@ -474,12 +542,14 @@ async def assign_kbs(
 ) -> dict:
     agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
 
-    # Validate all KB IDs exist and belong to user
+    # Only KBs its runs may use (core/org_scope): an organization's agent, its
+    # organization's; a personal agent, its owner's own — never someone's
+    # personal KB in an agent others run (docs/ORG_PLAN.md F18).
     if body.kb_ids:
         result = await db.execute(
             select(KnowledgeBase.id).where(
                 KnowledgeBase.id.in_(body.kb_ids),
-                KnowledgeBase.user_id == current_user.id,
+                org_scope.usable(KnowledgeBase, org_scope.Scope.of_run(agent.user_id, agent.org_id)),
                 KnowledgeBase.is_active == True,  # noqa: E712
             )
         )
@@ -522,7 +592,7 @@ async def list_agent_kbs(
     current_user: User = Depends(require_scope("kb:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
 
     result = await db.execute(
         select(KnowledgeBase)
@@ -533,8 +603,12 @@ async def list_agent_kbs(
         )
     )
     kbs = result.scalars().all()
+    # Attached before KBs went by the agent's scope, but of another: not read by its runs.
+    in_use = set((await db.execute(org_scope.usable_kbs_of(agent))).scalars().all())
 
+    managed = await _managed_orgs(db, current_user.id, {kb.org_id for kb in kbs if kb.org_id})
     return {
         "status": "success",
-        "data": [KBOut.model_validate(kb).model_dump() for kb in kbs],
+        "data": [{**_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id),
+                  "in_use": kb.id in in_use} for kb in kbs],
     }
