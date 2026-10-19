@@ -12,7 +12,14 @@ RUN bun install --frozen-lockfile
 
 # Build Nuxt
 COPY . .
-ENV NODE_ENV=production
+# The public pages (landing, /pricing, legal, sitemap) are prerendered here, so
+# their canonical links, link-preview images and analytics id are fixed now —
+# pass the production values as build args (docker-compose.prod.yml).
+ARG NUXT_PUBLIC_SITE_URL=http://localhost:3000
+ARG NUXT_PUBLIC_GA_ID=
+ENV NODE_ENV=production \
+    NUXT_PUBLIC_SITE_URL=$NUXT_PUBLIC_SITE_URL \
+    NUXT_PUBLIC_GA_ID=$NUXT_PUBLIC_GA_ID
 RUN bun run build
 
 # ── Runtime stage ─────────────────────────────────────────────

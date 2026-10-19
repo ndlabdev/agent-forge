@@ -2,6 +2,12 @@
 import { copyFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
+// A production build bakes the site's address into the prerendered public
+// pages (canonical, sitemap, link previews): say so when it is still the dev one.
+if (process.env.NODE_ENV === 'production' && !process.env.NUXT_PUBLIC_SITE_URL) {
+  console.warn('[nuxt.config] NUXT_PUBLIC_SITE_URL is not set: the prerendered pages will point to http://localhost:3000')
+}
+
 // Libraries that run inside artifact sandboxes are served from this origin
 // (/vendor/...), never a CDN. Only the one bundle needed is copied, not the
 // package's 80 MB dist.
@@ -66,7 +72,9 @@ export default defineNuxtConfig({
       apiBase: 'http://localhost:8000/api/v1', // overridden by NUXT_PUBLIC_API_BASE env var
       cdnUrl: '', // overridden by NUXT_PUBLIC_CDN_URL env var in production
       // The public site's address — canonical links, sitemap, link previews (NUXT_PUBLIC_SITE_URL).
-      siteUrl: 'http://localhost:3000'
+      siteUrl: 'http://localhost:3000',
+      // Google Analytics 4 measurement id (NUXT_PUBLIC_GA_ID, G-…); empty = no analytics, no banner (utils/analytics).
+      gaId: ''
     }
   },
 

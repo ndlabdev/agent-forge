@@ -29,16 +29,18 @@ export default defineNitroPlugin((nitroApp) => {
     const cdn = originOf(config.app.cdnURL || '')
     const api = originOf(config.public.apiBase || '')
     const apiWs = api ? api.replace(/^http/, 'ws') : ''
+    // Google Analytics, only when configured — it loads after consent, on public pages (utils/analytics)
+    const ga = config.public.gaId ? { script: 'https://www.googletagmanager.com', connect: 'https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com' } : { script: '', connect: '' }
     const policy = [
       `default-src 'self'`,
       // + one fixed inline script Nuxt UI adds on the client (removes its server colour style);
       // 'wasm-unsafe-eval' lets the code highlighter (Shiki) compile WebAssembly — not JS eval
-      `script-src 'self' 'nonce-${nonce}' '${NUXT_UI_COLORS_SCRIPT}' 'wasm-unsafe-eval' ${cdn}`,
+      `script-src 'self' 'nonce-${nonce}' '${NUXT_UI_COLORS_SCRIPT}' 'wasm-unsafe-eval' ${cdn} ${ga.script}`,
       `style-src 'self' 'unsafe-inline' ${cdn}`,
       // https: — avatars (Google / GitHub), images in agent answers; blob: — files fetched with auth
       `img-src 'self' data: blob: https: ${cdn}`,
       `font-src 'self' data: ${cdn}`,
-      `connect-src 'self' ${api} ${apiWs}`,
+      `connect-src 'self' ${api} ${apiWs} ${ga.connect}`,
       `media-src 'self' blob: data:`,
       // + the widget's chat page, for the Widget tab's preview (only that path)
       `frame-src 'self' ${widgetEmbedSource(config.public.apiBase || '')}`,

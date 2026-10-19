@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1, L2, L3 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1–L4 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -592,3 +592,32 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 - Có hỗ trợ qua email hay SLA không (cần kênh liên hệ).
 - Câu "Bought credits don’t expire" phải khớp với Terms ở L4.
 - Nếu bật tracing ra bên thứ ba (LangSmith hay Langfuse) ở production, trang Privacy phải liệt kê.
+
+### L4 — pháp lý và hoàn thiện: xong phần code (2026-10-20)
+
+- **Privacy Policy và Terms of Service:** bản nháp tiếng Anh, viết theo đúng cách app hoạt động.
+  - Đối chiếu với code: dịch vụ nhận dữ liệu (`config.py`), thời gian lưu (audit log 180 ngày, memory 30 hoặc 180 ngày, khách của widget 90 ngày), xoá tài khoản, cookie, cách tính credit trong `billing.py`.
+  - 7 thông tin chỉ chủ sở hữu điền được nằm trong `frontend/app/utils/legal.ts`: pháp nhân, địa chỉ, quốc gia, luật áp dụng, email, chính sách hoàn tiền, ngày hiệu lực.
+  - Chưa điền thì trang hiện `[placeholder]` tô vàng và thông báo "Draft", và giữ `noindex`.
+  - Điền xong: bỏ `noindex` trong `routeRules`, thêm hai trang vào sitemap và robots.
+  - Không phải tư vấn pháp lý: nên nhờ luật sư xem trước khi thu tiền.
+- **GA4 với Consent Mode v2 (basic):**
+  - Không tải gì của Google trước khi người xem bấm Accept; nút Accept và Reject dễ bấm như nhau.
+  - Chỉ đo các trang công khai (`/`, `/pricing`, trang pháp lý, đăng nhập, đăng ký), không đo trong app.
+  - Rút lại đồng ý bằng "Cookie settings" ở footer: gửi consent denied và xoá cookie `_ga`.
+  - CSP chỉ cho phép domain của Google khi có GA id.
+  - Tắt hoàn toàn khi `NUXT_PUBLIC_GA_ID` rỗng: không banner, không link, không request.
+  - Khi gắn GA4: tắt Enhanced measurement → "Page changes based on browser history events"; page view do app gửi.
+  - Code: `utils/analytics.ts`, `plugins/analytics.client.ts`, `composables/useConsent.ts`, `components/ConsentBanner.vue`.
+- **Ảnh OG** 1200×630 cho `/` và `/pricing` (`public/og/`):
+  - vẽ bằng `frontend/scripts/make_og_images.py` (HTML qua Playwright), chạy lại khi đổi chữ;
+  - có `og:image` kèm kích thước và alt, và `twitter:image`.
+- **JSON-LD `Organization`** trên `/`.
+- **Lỗi triển khai có từ L0, đã sửa:** trang prerender ghi cứng `siteUrl` lúc build, nhưng Dockerfile build không có biến này, nên production sẽ có canonical, sitemap và ảnh OG trỏ về `localhost:3000`.
+  - Giờ `NUXT_PUBLIC_SITE_URL` và `NUXT_PUBLIC_GA_ID` là build arg, truyền vào cả lúc build lẫn lúc chạy.
+  - `NUXT_PUBLIC_SITE_URL` mặc định lấy `FRONTEND_URL`; build production sẽ cảnh báo nếu thiếu.
+- **Kiểm tra:**
+  - Build có GA id thử: không gọi Google trước khi chọn; Reject thì không tải; Accept thì tải; page view chỉ cho `/` và `/pricing`; trang app không tải gì; rút đồng ý thì xoá `_ga`; CSP ở `/login` không báo lỗi.
+  - Build mặc định: axe sạch trên `/`, `/privacy`, `/terms`, sáng và tối, ở 1440 px và 390 px.
+  - Lighthouse mobile: `/` đạt 95/100/100/100. `/privacy` đạt SEO 66 vì cố ý để `noindex` khi còn là bản nháp.
+- **Chưa làm được:** Rich Results Test cần URL công khai; chạy sau khi deploy. JSON-LD đã được parse và kiểm tra cấu trúc.

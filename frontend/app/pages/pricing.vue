@@ -23,7 +23,13 @@ useSeoMeta({
   ogUrl: url,
   twitterCard: 'summary_large_image',
   twitterTitle: `${BRAND} pricing`,
-  twitterDescription: description
+  twitterDescription: description,
+  // Drawn by scripts/make_og_images.py
+  ogImage: `${siteUrl}/og/pricing.png`,
+  ogImageWidth: 1200,
+  ogImageHeight: 630,
+  ogImageAlt: `${BRAND} pricing: Free, Pro $${priceOf('pro')} a month, Business $${priceOf('business')} a month`,
+  twitterImage: `${siteUrl}/og/pricing.png`
 })
 
 useHead({

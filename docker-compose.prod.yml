@@ -89,10 +89,17 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      # Baked into the prerendered public pages (frontend/Dockerfile)
+      args:
+        NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-${FRONTEND_URL}}
+        NUXT_PUBLIC_GA_ID: ${NUXT_PUBLIC_GA_ID:-}
     expose:
       - "3000"
     environment:
       NUXT_PUBLIC_API_BASE: ${NUXT_PUBLIC_API_BASE:-/api/v1}
+      # The same at run time: robots.txt, the app pages and their CSP
+      NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-${FRONTEND_URL}}
+      NUXT_PUBLIC_GA_ID: ${NUXT_PUBLIC_GA_ID:-}
     read_only: true
     tmpfs:
       - /tmp

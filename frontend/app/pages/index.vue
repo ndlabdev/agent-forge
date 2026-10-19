@@ -20,7 +20,13 @@ useSeoMeta({
   ogUrl: siteUrl,
   twitterCard: 'summary_large_image',
   twitterTitle: title,
-  twitterDescription: description
+  twitterDescription: description,
+  // Drawn by scripts/make_og_images.py
+  ogImage: `${siteUrl.replace(/\/+$/, '')}/og/home.png`,
+  ogImageWidth: 1200,
+  ogImageHeight: 630,
+  ogImageAlt: `${BRAND}: AI agents you can trust in production — a run waiting for a person to approve an email`,
+  twitterImage: `${siteUrl.replace(/\/+$/, '')}/og/home.png`
 })
 
 useHead({
@@ -33,6 +39,17 @@ useHead({
       key: 'signed-in-redirect',
       tagPosition: 'head',
       innerHTML: `if(document.cookie.split('; ').indexOf('${SESSION_HINT_COOKIE}=1')>-1)location.replace('/dashboard')`
+    },
+    {
+      key: 'ld-organization',
+      type: 'application/ld+json',
+      innerHTML: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'Organization',
+        'name': BRAND,
+        'url': siteUrl,
+        'logo': `${siteUrl.replace(/\/+$/, '')}/icons/icon-512.png`
+      })
     },
     {
       key: 'ld-software',

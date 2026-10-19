@@ -100,5 +100,6 @@ import { BRAND } from '~/utils/brand'
         </div>
       </div>
     </div>
+    <ConsentBanner />
   </div>
 </template>

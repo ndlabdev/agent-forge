@@ -38,6 +38,8 @@ const footer = [
   }
 ]
 
+const { enabled: analyticsEnabled, reopen: openCookieSettings } = useConsent()
+
 const menuOpen = ref(false)
 const route = useRoute()
 watch(() => route.fullPath, () => {
@@ -209,11 +211,20 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
             </div>
           </div>
         </div>
-        <p class="mt-10 text-xs text-muted">
-          © {{ new Date().getFullYear() }} {{ BRAND }}
-        </p>
+        <div class="mt-10 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted">
+          <p>© {{ new Date().getFullYear() }} {{ BRAND }}</p>
+          <button
+            v-if="analyticsEnabled"
+            type="button"
+            class="min-h-11 hover:text-default sm:min-h-0"
+            @click="openCookieSettings"
+          >
+            Cookie settings
+          </button>
+        </div>
       </div>
     </footer>
+    <ConsentBanner />
   </div>
 </template>
 
