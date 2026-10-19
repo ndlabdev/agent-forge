@@ -256,22 +256,20 @@ sequenceDiagram
 
 ## 10. Org-level agents
 
-Setting `org_id` makes an Agent org-owned. Visibility rules live in
-`list_agents` (`backend/app/api/v1/agents.py:54`):
+Setting `org_id` makes an agent the organization's: it runs on its credits
+and plan, and its tools, secrets and knowledge are the organization's. Who may
+do what with it goes by **access levels** — use / automate / manage
+(`backend/app/core/agent_access.py`): its owner and admins manage every agent
+of the organization; anyone else has the level it is shared with them at; a
+viewer at most *use*. Endpoints check with `get_owned_agent(..., need=…)`
+(default: manage); lists use the same rule in SQL and say each agent's
+`access`.
 
-- **Owners** see personal agents + every org-owned agent.
-- **Members** see personal agents + agents they've been explicitly assigned
-  via `agent_assignments` (`backend/app/models/agent_assignment.py:9`).
-
-Assignments are managed under `/orgs/{org_id}/agents/{agent_id}/assignments`
-in `backend/app/api/v1/orgs.py:552` (assign),
-`backend/app/api/v1/orgs.py:573` (unassign), and
-`backend/app/api/v1/orgs.py:589` (list). They cascade-delete with the org,
-agent, or user.
-
-Create an org agent by passing `org_agent: true` to `POST /agents`
-(`backend/app/api/v1/agents.py:139`); the endpoint resolves the user's
-active org and rejects callers not in one.
+Create one with `org_agent: true` on `POST /agents` (not a viewer; a member
+who makes it gets a *manage* share). Share it from its **Team** tab
+(`POST /orgs/agents/{id}/assign {user_id, level}`). Everything else —
+roles, sharing, approvals, runs, memory, API keys — is in
+[`organizations.md`](organizations.md).
 
 ## 11. Soft-delete
 
@@ -342,13 +340,15 @@ scoped accordingly (`backend/app/models/agent.py:12`).
 | GET | `/approvals/count` | Count pending requests. |
 | POST | `/approvals/{id}/decide` | Approve or reject a pending tool call. |
 
-### Org assignments (`backend/app/api/v1/orgs.py`)
+### Sharing an organization's agent (`backend/app/api/v1/orgs.py`)
+
+By whoever manages the agent; the organization is the agent's.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/orgs/{org_id}/agents/{agent_id}/assignments` | List members assigned to an org agent. |
-| POST | `/orgs/{org_id}/agents/{agent_id}/assignments` | Assign a member. |
-| DELETE | `/orgs/{org_id}/agents/{agent_id}/assignments/{user_id}` | Unassign. |
+| GET | `/orgs/agents/{agent_id}/assignments` | Who it is shared with, at what level, by whom — and the organization's members. |
+| POST | `/orgs/agents/{agent_id}/assign` | Share at a level (`use` / `automate` / `manage`), or change it. |
+| DELETE | `/orgs/agents/{agent_id}/assign/{user_id}` | Stop sharing (their unattended runs stop). |
 
 ## 13. End-to-end workflow
 
@@ -371,6 +371,6 @@ flowchart TD
     O --> P[Cloned Agent<br/>is_public=false<br/>owned by cloner]
 ```
 
-The same agent can also be the target of approval gates (§9), an org
-assignment (§10), or a soft-delete (§11) — all of which preserve the
+The same agent can also be the target of approval gates (§9), sharing in
+an organization (§10), or a soft-delete (§11) — all of which preserve the
 versioned history.

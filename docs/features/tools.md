@@ -236,14 +236,18 @@ Both custom tools and MCP servers may need credentials the LLM should never
 see. AgentForge resolves `{{SECRET_NAME}}` placeholders against the user's
 encrypted **secrets vault** (`Secret` model), scoped to:
 
-- the executing user's own secrets, **plus**
-- secrets owned by the user's **active organization**.
+- the run's **scope** — the agent's, never the organization selected in the
+  app (`core/org_scope.usable`, `Scope.of_run`): an organization's agent
+  resolves its organization's secrets; a personal agent, its owner's own.
+  A personal custom tool can't read an organization's secret.
 
-The implementation is `_resolve_secrets` (`custom_tool_executor.py:119-174`).
-The visibility filter is the two-condition `or_` at `:158-160` — this
-replaced an earlier filter that included `Secret.org_id IS NOT NULL`, which
-let any user read **every** org's secrets (PRODUCTION_AUDIT **CRIT-SEC-1**).
-Always go through this helper rather than building ad-hoc queries.
+The implementation is `_resolve_secrets` (`custom_tool_executor.py`); the
+browser tool uses the same rule. (An earlier filter that included
+`Secret.org_id IS NOT NULL` let any user read **every** org's secrets —
+PRODUCTION_AUDIT **CRIT-SEC-1**; one later used the selected organization —
+ORG_PLAN F10.) Always go through `core/org_scope` rather than building ad-hoc
+queries. Who sees and changes an organization's secrets, custom tools and MCP
+servers: [`organizations.md`](organizations.md) §5.
 
 ## 9. Schema overrides from the database
 

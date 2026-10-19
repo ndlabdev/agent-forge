@@ -74,7 +74,10 @@ A step that is **redone** after a rejection is given its earlier answer
 (first 8,000 characters) and the reviewer's note (up to 1,000) after its
 task. A note is kept only with a rejection.
 
-**Which agents a step may name:** the same owner (or organization), active,
+**Which agents a step may name:** one that belongs with this agent
+(`core/agent_access.step_space`: an organization's agent, any agent of its
+organization — whoever made it — that whoever sets the steps may use; a
+personal agent, its owner's own), active,
 single-step, and not set to ask for approval before using its tools
 (`400 STEP_AGENT_NEEDS_APPROVAL` — as a step it has nobody to ask; turning
 that on for an agent that is already a step is refused the same way). A

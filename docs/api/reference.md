@@ -199,7 +199,7 @@ returns `429`. Selected values (defined in
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| GET    | `` | user `agents:read` | List agents (cursor, search, model+tool filter) |
+| GET    | `` | user `agents:read` | List agents (cursor, search, model+tool filter; `space=personal\|<org id>`: one space's); each with your `access` |
 | POST   | `` | user `agents:write` | Create an agent (validates tool names) |
 | GET    | `/{agent_id}` | user `agents:read` | Get agent by ID |
 | PUT    | `/{agent_id}` | user `agents:write` | Update agent; snapshots versioned fields |
@@ -249,7 +249,7 @@ returns `429`. Selected values (defined in
 | POST | `/agents/{agent_id}/run` | user `runs:create` | Start a run (JSON task). Deep Research: `{"task", "mode": "research", "research": {"depth": "quick"\|"standard"\|"deep", "include_kb": true}}` — 403 `RESEARCH_DEPTH_NOT_ALLOWED` (with `allowed`) when the plan doesn't include the depth; 402 when credits < model credits × depth multiplier |
 | POST | `/agents/{agent_id}/research/plan` | user `runs:create` | Draft a Deep Research plan to review: `{task, depth, answers?}` → `{plan: {title, language, objective, subquestions[{question, queries}], clarifications[{question, assumption}]}, limits, credits, model}`. One LLM call; creates no run, holds no credits. Send the (edited) plan back as `research.plan` (+ `research.answers`) on `POST /run` — it is run as is (422 `RESEARCH_PLAN_INVALID` beyond the depth's limits) |
 | POST | `/agents/{agent_id}/run/upload` | user `runs:create` | Start a run with multipart file attachments |
-| GET  | `/runs` | user `runs:read` | List runs (cursor, filters by agent/status/model/date) |
+| GET  | `/runs` | user `runs:read` | List runs (cursor, filters by agent/status/model/date): yours on agents you still use; `everyone=true` with `agent_id` you manage: everyone's, with `run_by` |
 | GET  | `/runs/{run_id}` | user `runs:read` | Get run details |
 | GET  | `/runs/{run_id}/trace` | user | Debug trace (debug-mode runs only; secrets redacted) |
 | POST | `/runs/{run_id}/rerun` | user `runs:create` | Re-run a failed or timed-out run |
@@ -262,7 +262,7 @@ returns `429`. Selected values (defined in
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
 | POST   | `/agents/{agent_id}/chat/sessions` | user `chat:create` | Create a chat session |
-| GET    | `/agents/{agent_id}/chat/sessions` | user `chat:read` | List sessions for an agent (cursor) |
+| GET    | `/agents/{agent_id}/chat/sessions` | user `chat:read` | List sessions for an agent (cursor); `everyone=true` on an agent you manage: everyone's, read-only, with `chat_by` |
 | GET    | `/chat/sessions/{session_id}` | user `chat:read` | Get session detail with most recent messages |
 | PATCH  | `/chat/sessions/{session_id}` | user `chat:update` | Rename a session |
 | DELETE | `/chat/sessions/{session_id}` | user `chat:delete` | Delete a session |
@@ -306,7 +306,7 @@ Learned Examples — successful runs the agent follows on similar tasks.
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| GET | `` | user | List active tools (built-in + user custom + MCP) for UI |
+| GET | `` | user | List active tools (built-in + user custom + MCP) for UI; `org_id`: an organization you are in (the agent being edited) |
 
 ### custom_tools (`/api/v1/custom-tools`)
 
@@ -341,6 +341,7 @@ Learned Examples — successful runs the agent follows on similar tasks.
 | GET    | `/knowledge-bases/{kb_id}` | user `kb:read` | Get KB detail |
 | PUT    | `/knowledge-bases/{kb_id}` | user `kb:write` | Update name/description |
 | DELETE | `/knowledge-bases/{kb_id}` | user `kb:write` | Soft-delete; async cleanup of files+ChromaDB |
+| POST   | `/knowledge-bases/{kb_id}/make-personal` | user `kb:write` | An organization's KB you made: yours again (taken off its agents) |
 | POST   | `/knowledge-bases/{kb_id}/documents` | user `kb:write` | Upload a document (MIME+ext checked, size-capped) |
 | GET    | `/knowledge-bases/{kb_id}/documents` | user `kb:read` | List documents in a KB |
 | DELETE | `/knowledge-bases/{kb_id}/documents/{doc_id}` | user `kb:write` | Delete a document |
@@ -349,25 +350,36 @@ Learned Examples — successful runs the agent follows on similar tasks.
 
 ### orgs (`/api/v1/orgs`)
 
+Roles and rights: [`features/organizations.md`](../features/organizations.md). "Below" = a role below the caller's.
+
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| POST   | `` | user | Create an organization (auto-switch active) |
-| DELETE | `` | org owner | Soft-delete the active org |
-| GET    | `/mine` | user | List orgs the user belongs to (with role) |
-| GET    | `/current` | user | Get active org |
-| POST   | `/{org_id}/switch` | user | Switch active org |
-| POST   | `/deselect` | user | Clear active org (back to personal) |
-| POST   | `/leave` | user | Leave the active org (owner cannot leave) |
-| POST   | `/invitations` | org owner | Invite a user by email |
-| GET    | `/invitations` | org owner | List pending invitations |
-| POST   | `/invitations/{token}/accept` | user | Accept an invitation by token |
-| GET    | `/members` | org owner | List org members |
-| DELETE | `/members/{user_id}` | org owner | Remove a member |
-| GET    | `/roles` | user | List role definitions and the permission catalog |
-| PATCH  | `/members/{user_id}/role` | org owner | Change a member's role |
-| POST   | `/agents/{agent_id}/assign` | org owner | Assign an org-owned agent to a member |
-| DELETE | `/agents/{agent_id}/assign/{user_id}` | org owner | Unassign |
-| GET    | `/agents/{agent_id}/assignments` | org owner | List members assigned to an agent |
+| POST   | `` | user | Create an organization (as its owner; selected) |
+| GET    | `/mine` | user | Organizations the user is in (with role) |
+| GET    | `/current` | member | The selected organization (with your role) |
+| POST   | `/{org_id}/switch` | member | Select it in the app |
+| POST   | `/deselect` | user | Back to personal |
+| GET    | `/roles` | user | The role and share-level table the server enforces |
+| GET    | `/members` | member | Members and roles (emails: owner, admins) |
+| PATCH  | `/members/{user_id}/role` | owner, admin | Change a role — below, to below |
+| DELETE | `/members/{user_id}` | owner, admin | Remove someone below |
+| POST   | `/leave` | member (not owner) | Leave |
+| POST   | `/transfer` | owner | Hand it over to an admin (name + password) |
+| GET    | `/delete-preview` | owner | What deleting ends |
+| DELETE | `` | owner | Delete (name + password; cancels Stripe first) |
+| POST   | `/invitations` | owner, admin | Invite by email at a role below; returns the link once |
+| GET    | `/invitations` | owner, admin | Pending invitations |
+| POST   | `/invitations/{id}/resend` | owner, admin | A new link (the old one stops) |
+| DELETE | `/invitations/{id}` | owner, admin | Take an invitation back |
+| GET    | `/invitations/by-link/{token}` | user | What an invitation link is for |
+| POST   | `/invitations/{token}/accept` | user | Accept by link (its address only) |
+| GET    | `/invitations/mine` | user (verified) | Invitations for you |
+| POST   | `/invitations/mine/{id}/accept` | user (verified) | Accept |
+| DELETE | `/invitations/mine/{id}` | user (verified) | Decline |
+| POST   | `/agents/{agent_id}/assign` | manages the agent | Share at `use` / `automate` / `manage` |
+| DELETE | `/agents/{agent_id}/assign/{user_id}` | manages the agent | Stop sharing |
+| GET    | `/agents/{agent_id}/assignments` | manages the agent | Who it is shared with, and the organization's members |
+| GET    | `/usage?days=` | member | Spending by person, agent, day (everyone's: owner, admins) |
 
 ### notifications (`/api/v1/notifications`)
 
@@ -506,7 +518,7 @@ Public surface (no JWT — widget-key gated, IP rate-limited; see [features/widg
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
 | GET    | `` | user | List platform API keys |
-| POST   | `` | user (paid) | Create a key (plain key returned **once**) |
+| POST   | `` | user (paid) | Create a key (plain key returned **once**); `org_id`: the organization whose agents it reaches (default: personal) |
 | GET    | `/{key_id}/stats` | user | Request / error counters |
 | POST   | `/{key_id}/rotate` | user | Rotate (revokes old, issues new with same name+scopes) |
 | DELETE | `/{key_id}` | user | Revoke a key |

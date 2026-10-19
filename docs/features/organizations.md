@@ -1,327 +1,255 @@
-# Organizations — Multi-Tenant Teams
+# Organizations — teams, roles, sharing
+
+> Rebuilt 2026-10-17 → 10-19 (O0–O4, plan and decisions: [`ORG_PLAN.md`](../ORG_PLAN.md)).
+> Test cases and results: [`organizations-test-cases.md`](organizations-test-cases.md).
 
 ## 1. Purpose
 
-Organizations let multiple users share agents, knowledge bases, custom tools,
-MCP servers, and a billing pool under a single team workspace. Every user
-also has a private **personal** workspace, and the two namespaces never mix:
-a row is owned either by a user (personal) or by an org, and the active
-context determines which slice the API returns.
+An organization lets people work on the same agents, tools, secrets,
+knowledge bases and prompts, on one pool of credits, under one owner who
+pays. Everyone also keeps a **personal** space; the two never mix.
 
-The feature exists so that a small team can centralise spend on one Stripe
-subscription, share carefully tuned agents without re-creating them per
-member, and audit collaborative work through an activity feed — without
-giving up the privacy of each member's own scratch space.
+Three rules hold everywhere:
 
-Source files: `backend/app/api/v1/orgs.py`,
-`backend/app/api/v1/org_activities.py`, `backend/app/api/deps.py`,
-`backend/app/models/organization.py`, `backend/app/models/org_member.py`,
-`backend/app/models/org_invitation.py`,
-`backend/app/models/agent_assignment.py`,
-`backend/app/models/org_activity.py`, `backend/app/core/permissions.py`,
-`backend/app/workers/tasks.py`, `frontend/app/queries/useOrg.ts`,
-`frontend/app/components/org/Switcher.vue`.
+1. **The organization owns its resources.** Who made something is recorded
+   (`user_id`), but rights come from the person's **role** and from how far an
+   agent is **shared** with them — never from having made it. Leaving the
+   organization ends every right on its resources, including what you made.
+2. **The scope is the resource's, not the app's selection.** What a run may
+   use, who may change something, what an API key reaches: all follow the
+   resource's `org_id`. `users.active_org_id` (the organization selected in
+   the app) only decides what lists show and where something new is made.
+3. **Transparent.** The app shows the same permission table the server
+   enforces (`GET /orgs/roles`), each agent says your access and why, and
+   every refusal says what it takes.
 
-## 2. Data model
+## 2. Roles
 
-| Table | Purpose | Key columns |
-| --- | --- | --- |
-| `organizations` | Tenant root | `id`, `name`, `slug` (unique), `tier` (default `business`), `credits`, `owner_id`, `stripe_customer_id`, `stripe_subscription_id`, `subscription_status`, `is_active` |
-| `org_members` | User ↔ org with role | `org_id`, `user_id`, `role`, `invited_at`, `joined_at`. Unique on `(org_id, user_id)` |
-| `org_invitations` | Pending invites | `org_id`, `email`, `role`, `token` (unique 64-char URL-safe), `invited_by`, `expires_at` (now + 7d), `accepted_at` |
-| `agent_assignments` | Grants non-owner members visibility to a specific org agent | `org_id`, `agent_id`, `user_id`. Unique on the triple |
-| `org_activities` | Append-only audit feed | `org_id`, `actor_id`, `event_type`, `target_type`, `target_id`, `target_name`, `summary`, `metadata` (JSONB) |
+`org_members.role`, one of four (CHECK constraint). The table the server
+enforces — and the app shows as it is — is `backend/app/core/permissions.py`.
 
-`organizations.credits` is the team's pooled balance. The check constraint
-`ck_organizations_credits_non_negative` prevents it going below zero even
-under concurrent debits.
+| Role | For | What it adds |
+|---|---|---|
+| **owner** (one) | who answers for it and pays | everything an admin does; billing; making others admins; handing the organization over; deleting it; forgetting what its agents remember about someone, on request |
+| **admin** | who runs the team | manages every agent of the organization; its secrets, custom tools, MCP servers, knowledge bases, prompts; invites and changes people **below admin**; decides approvals; sees everyone's runs, chats and spending |
+| **member** | who builds | makes the organization's agents (and manages those they make); uses agents shared with them at their level; uses its shared resources in its agents |
+| **viewer** | who only uses | uses agents shared with them (at most *use*); its prompts; never makes agents, never runs anything unattended |
 
-## 3. User context model
+Someone may act only on a role **below** their own (`permissions.outranks`):
+an admin invites, changes and removes members and viewers, never admins.
+Email addresses of members are shown only to the owner and admins; everyone
+else sees names ("a member" when there is none) — in lists, "shared by",
+notifications and the activity log.
 
-Every user row has a nullable `users.active_org_id`. The value is the
-single source of truth for which slice of data the API exposes:
+## 3. Access to an agent
 
-- **`active_org_id IS NULL`** — personal mode. List endpoints filter by
-  `row.user_id == current_user.id` and the org_id branch is skipped.
-- **`active_org_id = X`** — org mode. `get_active_org(user, db)` in
-  `app/api/deps.py` resolves the membership row and returns
-  `(OrgMember, Organization)`. Downstream queries union personal-owned
-  rows with rows whose `org_id == X`.
+`core/agent_access.py`. A person's access to an agent is one of
+`NONE < USE < AUTOMATE < MANAGE`:
 
-Two safety nets live in `get_active_org`:
+| Level | Allows |
+|---|---|
+| **use** | see what it does; run it, chat with it, Deep Research; your own runs, results and analytics |
+| **automate** | also your schedules, webhooks, widgets and batches on it (they run on the organization's credits) |
+| **manage** | also its settings, versions, examples, notes, knowledge, evals, optimize, connect; share it; decide its approvals; see everyone's runs and chats on it; delete it |
 
-1. If `active_org_id` points to a deactivated org or a stale membership
-   (e.g. the user was removed), it is silently cleared and the call
-   returns `None`. This prevents users getting stuck in a dead context.
-2. The lookup joins `org_members` and `organizations` in one query, so a
-   request only pays one round-trip to resolve context.
+- A personal agent: its owner manages it, nobody else has access.
+- An organization's agent: its owner and admins manage it; anyone else has
+  the level it is **shared** with them at (`agent_assignments.level`), a
+  viewer never more than *use*; nobody outside the organization has any.
+- A member who makes an agent gets a *manage* share, which an admin can take back.
+- Publishing an organization's agent to the marketplace and exporting it are
+  for its owner and admins only.
+- Below *manage*, the agent's data leaves out its prompt, prompt values,
+  guardrails and delegation settings (its description and tools stay).
 
-Resource accessors honour the same rule. `get_owned_agent` in `deps.py`
-first tries direct ownership; on miss, it falls back to the active org
-and (for non-owner members) checks the `agent_assignments` table before
-returning the agent.
+**One check.** Endpoints call `get_owned_agent(..., need=Access.X)`; the
+default is `MANAGE`, so an endpoint that says nothing gets the strictest
+check. No access: `404 AGENT_NOT_FOUND` (an agent's existence isn't told).
+Some, but too little: `403 ACCESS_REQUIRED {need, have, message}`. Lists use
+the same rule in SQL (`accessible_agents`), in a fixed number of queries.
 
-## 4. Switching context
+**Sharing.** `POST /orgs/agents/{id}/assign {user_id, level}` — by whoever
+manages the agent, in the agent's organization (whichever is selected).
+Lowering a share below *automate*, taking it back, or someone becoming a
+viewer stops their schedules, webhooks and widgets on it at once
+(`stop_unattended`). The person is told (`access_changed` notification).
 
-| Method | Route | Effect |
-| --- | --- | --- |
-| `POST` | `/orgs/{org_id}/switch` | Verifies membership + that the org is active, then sets `users.active_org_id = org_id`. |
-| `POST` | `/orgs/deselect` | Clears `users.active_org_id` (back to personal). |
-| `GET` | `/orgs/current` | Returns the active org or 404 with `NOT_IN_ORG`. |
-| `GET` | `/orgs/mine` | Lists every org the user belongs to, with their role. |
+**Where it comes from.** `GET /agents/{id}` returns `access`, `access_via`
+(`owner` / `role` / `share`), `access_role`, `shared_by`, `shared_at`; the
+agent page shows "Your access: …, shared by …" and hides what you can't do.
 
-Because state lives on the user row (not a cookie), context survives
-across devices and sessions. The frontend (`Switcher.vue`,
-`useOrg.ts → useSwitchOrgMutation`) does no client-side persistence
-beyond invalidating React-Query caches: after a switch it resets
-`org.current` and invalidates `user.me`, `agents.all`, members,
-invitations, and itself. This guarantees the next render reads the new
-scope.
+## 4. Approvals
 
-## 5. Roles
+When someone below *manage* runs an organization's agent and a tool needs
+approval, the request waits for **those who manage the agent**
+(`approval_requests.for_managers`): they are notified, see who asked ("in
+Lan's run") and may open the run. Whoever manages it approves their own runs
+as before.
 
-The codebase ships **four** roles (the spec's owner/member split is the
-minimum subset — see `app/core/permissions.py`):
+## 5. Shared resources
 
-| Role | Hierarchy | Powers |
-| --- | --- | --- |
-| `owner` | 3 | `ALL_PERMISSIONS` — manage members, billing, settings, plus everything below |
-| `admin` | 2 | Create/edit/delete/run agents, view runs, invite members, manage settings/knowledge |
-| `editor` | 1 | Create/edit/run agents, view runs, manage knowledge (no delete/invite/billing) |
-| `viewer` | 0 | View runs only |
+Secrets, custom tools, MCP servers, knowledge bases and prompt templates go
+by one rule, `core/org_scope.py`:
 
-RBAC is enforced through dependency factories in `app/api/deps.py`:
+| | Personal (`org_id` NULL) | The organization's |
+|---|---|---|
+| made by | anyone (the default, whatever is selected) | its owner or an admin, choosing "the organization's" |
+| seen by | its maker | its members (knowledge bases: not viewers; prompts: viewers too) |
+| changed by | its maker | its owner and admins — not whoever made it, nobody who left |
+| used by | its maker's personal agents | the organization's agents only |
 
-- `require_org_owner` — returns `(User, OrgMember, Organization)` only if
-  the active membership has `role == "owner"`. Used on member-management
-  and invitation routes.
-- `require_org_permission("agents.edit")` — fine-grained check via
-  `has_permission(role, perm)` against `ROLE_PERMISSIONS`. Use this
-  instead of role string matching for new endpoints.
-- `can_manage_role(actor, target)` — guards role changes; an actor can
-  only modify a target whose hierarchy rank is strictly lower than their
-  own. This stops admins promoting peers above themselves.
+- **Run time follows the agent** (`Scope.of_run`): an organization's agent
+  uses its organization's tools, secrets, MCP servers and knowledge bases,
+  whichever organization its runner has selected; a personal agent, its
+  owner's own. A personal custom tool can't read an organization's secret.
+- **Knowledge bases** attach to an agent only within its scope; one attached
+  before the rule, of another scope, is not read and shows "Not used". A
+  KB's files stay in its maker's folder whoever adds to it; an organization's
+  KBs count against its plan's limits.
+- **"Make personal"** (secrets, knowledge bases): for one that became the
+  organization's only because it was made while the organization was selected
+  (before 2026-10-17/18), its maker — an owner or admin — takes it back.
+- **Multi-step agents** (`step_space`): an organization's agent may run any
+  of its organization's single-step agents as steps, whoever made them, if
+  whoever sets the steps may use them; a personal one, its owner's own.
+- A copy from the prompt marketplace is always personal.
 
-## 6. Resource ownership
+## 6. Runs and chats
 
-Shared resources (`agents`, `knowledge_bases`, `custom_tools`, `secrets`,
-`mcp_servers`) carry **both** `user_id` (always set, the creator) and an
-optional `org_id` (`SET NULL` on org delete). The visibility predicate
-applied in list endpoints is:
+`core/run_access.py`:
 
-```sql
-row.user_id = :current_user_id
-OR row.org_id = :current_user_active_org_id
-```
+- **Your own runs and chats** — while you still have access to their agent.
+  An organization's runs stay its own: leaving it, or losing the share,
+  hides what you ran on its agents.
+- **Everyone's** — on agents you manage: run detail, trace, tree, export,
+  files, artifacts; in **Runs**, filtered by an agent you manage, "Everyone's
+  runs"; in **Chat**, "Everyone's conversations" (read-only).
+- Rating, running again, writing in a chat, renaming or deleting it stay
+  their own person's. Others are named, never by email.
+- A debug trace hides the secrets the run could have used: its person's and
+  its agent's organization's.
 
-When `active_org_id` is `NULL`, the second clause is dropped and only
-personal rows surface. When set, the user sees the union of their own
-private rows plus everything the active org owns — but only via the
-active context: switching back to personal hides the org rows again,
-which is the "pure isolation" property.
+## 7. Memory
 
-## 7. Agent assignment to members
-
-Org agents are **not** automatically visible to every member. The
-visibility model in `get_owned_agent` is:
-
-- **Owner** — sees every active agent where `agent.org_id == org.id`.
-- **Admin / editor / viewer** — must have a row in `agent_assignments`
-  matching `(org_id, agent_id, user_id)` to access an org agent.
-
-The owner manages this via:
-
-- `POST /orgs/agents/{agent_id}/assign` with `{user_id}` — inserts an
-  assignment after verifying the agent belongs to the owner and the
-  target is a non-owner member.
-- `DELETE /orgs/agents/{agent_id}/assign/{user_id}` — revoke.
-- `GET /orgs/agents/{agent_id}/assignments` — list current grants with
-  email/name.
-
-Removing a member (or a member leaving) cascades a `DELETE FROM
-agent_assignments WHERE org_id = :org AND user_id = :user` before the
-membership row is dropped, so abandoned grants never linger.
+Nobody reads what an agent remembers about someone else — not whoever made
+the agent, not the owner. The organization's **owner** sees who an agent
+remembers things about and how many facts (never the facts), and can forget
+them when that person asks; the person is told.
 
 ## 8. Invitations
 
-Owners create invites with `POST /orgs/invitations { email }`. The
-endpoint:
+- `POST /orgs/invitations {email, role}` — by the owner or an admin, a role
+  below their own. The link is emailed and returned **once** to copy
+  (`emailed: false` when email isn't set up). Only a SHA-256 hash of the
+  token is stored; addresses are kept in lower case.
+- Pending invitations list who invited; **Send again** makes a new link (the
+  old one stops), **Take back** removes it — both only below your role.
+- `GET /orgs/invitations/by-link/{token}` tells the invitee the organization,
+  role and inviter; only the address it was sent to can accept
+  (`EMAIL_MISMATCH`).
+- **Invitations for you** (`/orgs/invitations/mine`): pending invitations to
+  your **verified** address, accept or decline; you are also told in the app.
+- One acceptance even when two arrive at once (a conditional `UPDATE`).
+- The activity log never names the invited address.
 
-1. Rejects if the email already belongs to a member of this org
-   (`ALREADY_MEMBER`).
-2. Rejects if there is an unexpired, unaccepted invite for the same
-   email (`INVITE_PENDING`).
-3. Generates a 48-byte URL-safe token (`secrets.token_urlsafe`) and
-   stores `OrgInvitation` with `expires_at = now + 7 days` and
-   `role = "member"`.
+## 9. Ownership, leaving, deleting
 
-Note: as of the current code in `backend/app/api/v1/orgs.py`, the
-endpoint persists the invitation and returns `"Invitation sent"` but
-does **not** trigger an email send. `app/utils/email.py` exposes
-`send_email()` for Resend, so wiring it in is the obvious follow-up;
-today the token must be surfaced through another channel (e.g. the
-pending-invitations list rendered to the inviter, or a link copy
-action) until that hook lands.
+- **Transfer** (`POST /orgs/transfer`) — the owner hands the organization to
+  one of its **admins**, confirmed by typing its name and, for an account with
+  one, the password. The owner stays as an admin; the new owner is told; the
+  Stripe customer's email becomes theirs. Two hand-overs at once still make
+  one owner (the row is locked and its owner checked again).
+- **Leave** — anyone but the owner (`OWNER_CANNOT_LEAVE`: hand it over first).
+  Leaving or being removed takes away shares and stops what ran on its agents
+  for you; `active_org_id` is cleared.
+- **Delete** (`DELETE /orgs {confirmation, password}`) — the owner reads
+  `GET /orgs/delete-preview` first: credits that will be lost, a paid plan,
+  people, agents, what runs by itself, pending invitations. Deleting cancels
+  the Stripe subscription **first** — if Stripe can't be told, nothing is
+  deleted (`BILLING_CANCEL_FAILED`, `BILLING_UNAVAILABLE`); then its agents
+  stop, schedules pause with a reason, webhooks and widgets turn off, pending
+  invitations go, everyone leaves and is told. The row stays
+  (`is_active = false`) so history still joins.
 
-Acceptance: `POST /orgs/invitations/{token}/accept` (called by the
-invitee while authenticated) validates token freshness, asserts
-`current_user.email == invitation.email` (else `EMAIL_MISMATCH`), marks
-the invitation accepted, inserts an `OrgMember` row, switches the
-recipient's `active_org_id` to the joined org, and writes a
-`member.joined` activity entry.
+## 10. Billing and usage
 
-Rate limits (`accept_invitation_rate_limit`, `invite_rate_limit`,
-`org_create_rate_limit`) are applied via Redis-backed dependencies to
-contain abuse of the email/token surface.
+- An organization's agent runs on its pool (`organizations.credits`) and its
+  plan (`plan_of`), whoever runs it. New organizations start on `free`; the
+  subscription webhook sets the plan.
+- **Usage** (`GET /orgs/usage?days=`, Settings → Organization → Usage): what
+  the pool went on, by person, by agent and by day. Owner and admins see
+  everyone's; anyone else their own. One rule for "spent"
+  (`core/org_usage.py`): deductions, older `usage` rows and reservations
+  still held; a refund with a positive amount is taken off; a refund with a
+  negative amount (a returned reservation) and top-ups are not spending.
+  The numbers reconcile with `credit_transactions`.
 
-## 9. Activity log
+## 11. API keys
 
-`org_activities` is an append-only feed. The helper
-`app/utils/activity.py → record_activity()` is called from any endpoint
-that performs a team-visible mutation (member joined/removed/role
-changed, agents created/deleted in org, runs completed against org
-agents). Each row carries an `actor_id`, an `event_type` slug
-(`member.joined`, `member.removed`, `member.role_changed`,
-`agent.created`, `run.completed`, …), a typed target reference, a
-human-readable `summary`, and optional `metadata` JSONB.
+A platform API key reaches **one space**, chosen when it is made
+(`core/key_scope.py`): its owner's personal agents (the default, and every
+key made before 2026-10-18) or one organization's. It sees and runs only that
+space's agents — and only those listed, if the key lists agents (over the
+REST API as over MCP / A2A) — whatever is selected in the app. An
+organization's key stops when you leave it (`401 KEY_ORG_LEFT`) and goes by
+its plan.
 
-The feed is served at `GET /org-activities` (cursor-paginated, with
-optional `event_type` / `target_type` filters and a first-page total).
-The frontend renders it as the org's activity tab. Only members of the
-active org can read it — the endpoint resolves context through
-`get_active_org` and returns 400 `No active organization` if the user is
-in personal mode.
+## 12. Data
 
-## 10. Billing
+| Table | Columns that matter |
+|---|---|
+| `organizations` | `owner_id`, `tier`, `credits` (≥ 0), `stripe_customer_id`, `stripe_subscription_id`, `subscription_status`, `is_active` |
+| `org_members` | `org_id`, `user_id`, `role` (CHECK owner/admin/member/viewer), unique `(org_id, user_id)` |
+| `agent_assignments` | `org_id`, `agent_id`, `user_id`, `level` (CHECK use/automate/manage), `shared_by`, `assigned_at` |
+| `org_invitations` | `email` (lower case), `role`, `token` (SHA-256 of the link's token), `invited_by`, `expires_at`, `accepted_at` |
+| `approval_requests` | `for_managers` |
+| `platform_api_keys` | `org_id` (the key's space) |
+| `users` | `email` (CHECK lower case), `active_org_id` (what the app shows) |
+| `credit_transactions` | index `(org_id, created_at)` for Usage |
 
-The org's `tier` is independent of every member's personal `users.tier`.
-Tier resolution at run time picks org-vs-personal based on **agent
-ownership**, not user identity:
+## 13. API
 
-```python
-# backend/app/workers/tasks.py
-if agent.org_id:
-    # Load Organization, charge org pool
-    if not org.credits >= credit_cost: → INSUFFICIENT_CREDITS
-    UPDATE organizations SET credits = credits - :cost
-        WHERE id = :org AND credits >= :cost
-    CreditTransaction(user_id=user, org_id=org, …)
-else:
-    # Personal agent → debit user.credits
-    UPDATE users SET credits = credits - :cost
-        WHERE id = :user AND credits >= :cost
-    CreditTransaction(user_id=user, …)
-```
+| Method | Path | Who |
+|---|---|---|
+| POST | `/orgs` | anyone — makes it, as its owner |
+| GET | `/orgs/mine`, `/orgs/current` | anyone / a member (with `role`) |
+| POST | `/orgs/{id}/switch`, `/orgs/deselect` | a member / anyone |
+| GET | `/orgs/roles` | anyone — the enforced table |
+| GET | `/orgs/members` | a member (emails: owner, admins) |
+| PATCH | `/orgs/members/{user_id}/role` | owner, admin — below their own |
+| DELETE | `/orgs/members/{user_id}` | owner, admin — below their own |
+| POST | `/orgs/leave` | anyone but the owner |
+| POST | `/orgs/transfer` | owner |
+| GET | `/orgs/delete-preview` · DELETE `/orgs` | owner |
+| POST · GET | `/orgs/invitations` | owner, admin |
+| POST | `/orgs/invitations/{id}/resend` · DELETE `/orgs/invitations/{id}` | owner, admin — below their own |
+| GET | `/orgs/invitations/by-link/{token}` · POST `/orgs/invitations/{token}/accept` | the invitee |
+| GET | `/orgs/invitations/mine` · POST `…/mine/{id}/accept` · DELETE `…/mine/{id}` | the invitee (verified) |
+| POST · DELETE · GET | `/orgs/agents/{id}/assign`, `/assign/{user_id}`, `/assignments` | who manages the agent |
+| GET | `/orgs/usage` | a member (everyone's: owner, admins) |
+| GET | `/org-activities` | a member |
+| POST · GET | `/billing/org/*` | owner |
 
-Consequences:
+## 14. Code
 
-- A free-tier user running a Business-tier org agent gets the org's
-  rate limits and model access — the engine reads `org.tier` as the
-  effective tier when an org pool funds the run.
-- The monthly personal budget cap (`UsageAlert.monthly_budget_limit`)
-  is skipped for org-funded runs, since the spend doesn't count against
-  the user's own wallet.
-- BYOK (user-supplied provider key) short-circuits both branches: no
-  credits are deducted at all.
-- Org Stripe lives under `/billing/org/*`
-  (`useOrgCheckoutMutation`, `useOrgSubscribeMutation`,
-  `useOrgPortalMutation`), separate from personal billing routes.
+| What | Where |
+|---|---|
+| Access to agents, sharing, stopping unattended runs | `backend/app/core/agent_access.py` |
+| Personal vs organization resources, run scope, KBs of an agent | `backend/app/core/org_scope.py` |
+| Whose runs and chats someone sees | `backend/app/core/run_access.py` |
+| API key scope | `backend/app/core/key_scope.py` |
+| Usage numbers | `backend/app/core/org_usage.py` |
+| The role table | `backend/app/core/permissions.py` |
+| Endpoints | `backend/app/api/v1/orgs.py`, `deps.py` (`get_owned_agent`, `get_active_org`, `selected_org_id`) |
+| App | `frontend/app/pages/settings/organization.vue`, `organization-usage.vue`, `components/org/*`, `components/agent/AccessBanner.vue`, `TeamTab.vue`, `composables/useOrgRole.ts` |
+| Tests | `backend/tests/test_org_*_pg.py`, `test_agent_access_pg.py`, `test_email_case.py` |
 
-## 11. Leaving and deleting
+## 15. Known limits
 
-- `POST /orgs/leave` — removes the active membership, but rejects with
-  `OWNER_CANNOT_LEAVE` if `role == "owner"`. The owner must either
-  promote a successor and have the new owner remove them, or delete the
-  org outright. Leaving also deletes the member's agent assignments
-  and clears their `active_org_id`.
-- `DELETE /orgs` (soft delete, owner-only) — sets the org inactive,
-  deactivates every `Agent` it owned, deletes member and assignment
-  rows, and clears `active_org_id` for any member who had it pointing
-  here. The row is preserved (`is_active = false`) so historical runs,
-  invoices, and activities remain joinable.
-
-## 12. Invite + accept flow
-
-```mermaid
-sequenceDiagram
-    participant Owner
-    participant API as Backend API
-    participant DB as Postgres
-    participant Email as Resend (planned)
-    participant Invitee
-
-    Owner->>API: POST /orgs/invitations {email}
-    API->>API: require_org_owner
-    API->>DB: check no existing member / pending invite
-    API->>DB: INSERT org_invitations (token, expires_at = now+7d)
-    API-->>Owner: 201 "Invitation sent"
-    Note over API,Email: send_email() wiring is the planned next step
-    API--xEmail: send_email(to=email, link=/invite/{token})
-    Email-->>Invitee: inbox link
-
-    Invitee->>API: POST /orgs/invitations/{token}/accept (JWT)
-    API->>DB: SELECT invitation WHERE token, not accepted, not expired
-    API->>API: assert current_user.email == invitation.email
-    API->>DB: UPDATE invitation SET accepted_at = now
-    API->>DB: INSERT org_members (role=member, joined_at=now)
-    API->>DB: UPDATE users SET active_org_id = org.id
-    API->>DB: INSERT org_activities (event_type=member.joined)
-    API-->>Invitee: 200 "You have joined the organization"
-```
-
-## 13. API endpoints
-
-| Method | Path | Auth | Notes |
-| --- | --- | --- | --- |
-| POST | `/orgs` | JWT | Create org, auto-add creator as owner, auto-switch context |
-| GET | `/orgs/mine` | JWT | List user's orgs with role |
-| GET | `/orgs/current` | JWT | Active org or 404 |
-| POST | `/orgs/{org_id}/switch` | JWT | Set `active_org_id` |
-| POST | `/orgs/deselect` | JWT | Clear `active_org_id` |
-| POST | `/orgs/leave` | JWT | Leave active org (owner blocked) |
-| DELETE | `/orgs` | Owner | Soft-delete active org |
-| POST | `/orgs/invitations` | Owner | Create invite (no email sent yet) |
-| GET | `/orgs/invitations` | Owner | List pending invites |
-| POST | `/orgs/invitations/{token}/accept` | JWT | Accept and switch context |
-| GET | `/orgs/members` | Owner | List members |
-| DELETE | `/orgs/members/{user_id}` | Owner | Remove member + assignments |
-| PATCH | `/orgs/members/{user_id}/role` | Owner | Change role (hierarchy-checked) |
-| GET | `/orgs/roles` | JWT | Enumerate roles + permissions |
-| POST | `/orgs/agents/{agent_id}/assign` | Owner | Grant org agent to member |
-| DELETE | `/orgs/agents/{agent_id}/assign/{user_id}` | Owner | Revoke grant |
-| GET | `/orgs/agents/{agent_id}/assignments` | Owner | List grants |
-| GET | `/org-activities` | Member | Cursor-paginated feed |
-| POST | `/billing/org/checkout` | Owner | One-time credit pack for org |
-| POST | `/billing/org/subscribe` | Owner | Org Pro/Business subscription |
-| POST | `/billing/org/portal` | Owner | Stripe customer portal |
-| GET | `/billing/org/subscription` | Owner | Current org subscription |
-
-## 14. Edge cases
-
-- **User in two orgs.** `active_org_id` is single-valued, so the user is
-  always in exactly one context. The org switcher in the sidebar is the
-  only way to flip. There is no "see everything across all orgs" view.
-- **Agent transfer between orgs.** Not supported. Once an `agent.org_id`
-  is set, no endpoint mutates it to a different org. A workaround is to
-  clone the agent inside the destination org.
-- **Org deletion is soft.** Setting `organizations.is_active = false`
-  hides the org from `/orgs/mine` and `get_active_org`. The FK from
-  `agents.org_id` is `SET NULL` on hard delete; members and assignments
-  are removed eagerly inside the delete handler so the listing surfaces
-  stay clean even though the org row remains.
-- **Stale `active_org_id`.** If membership disappears between requests
-  (admin removed the user, org was deleted), `get_active_org` clears
-  the field on the fly so the next call falls back to personal mode
-  rather than failing with a confusing 403.
-- **Concurrent credit drains.** Org credit reservation uses a single
-  `UPDATE … WHERE credits >= :cost RETURNING credits` so two parallel
-  runs can never overdraw. The same pattern guards personal credits.
-- **Email mismatch on accept.** Tokens are bound to an email at issue
-  time; logging in under a different account and pasting the link
-  returns `EMAIL_MISMATCH` instead of silently linking the wrong user.
-- **Last owner.** Owners cannot leave or remove themselves. Demoting
-  through `PATCH /orgs/members/{id}/role` requires the actor to outrank
-  the target, so the last owner has no way to demote themselves and
-  must delete the org. Promoting a second owner first (allowed by
-  `can_manage_role` because owner outranks every assignable role)
-  unlocks the exit.
+- Agents an agent may **delegate** to (`collaboration_config.allowed_agent_ids`)
+  still go by "same maker"; the steps rule (`step_space`) is the proposed fix.
+- A **viewer** still sees the *names* of the organization's secrets, custom
+  tools and MCP servers in those lists (never a secret's value); the plan
+  (§7.4 C) says they shouldn't.
+- Concurrent-run limits are per person, not per organization.
+- Not yet checked in a browser for each role (see the test cases).

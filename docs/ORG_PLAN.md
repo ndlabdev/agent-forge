@@ -1,6 +1,6 @@
 # Tổ chức & Team — phân tích tận gốc và kế hoạch nâng cấp
 
-> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **ĐANG LÀM** — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3 xong (O3a–O3f) · O4 xong (O4a–O4d: Usage, KB, prompt, step) · O5 (tài liệu) tiếp theo.
+> Created: 2026-10-17 · **Bản 2** (bản 1 cùng ngày, xem §0) · Trạng thái: **XONG O0–O5** (còn lại §9.5) — quyết định §11: theo đề xuất (2026-10-17). O0 xong (F9–F16) · O1 xong (F1–F8, F17, F20) · O2 xong (minh bạch) · rà soát sau O2 (§9.1) · O3a xong (lời mời) · O3b xong (chuyển quyền sở hữu) · O3c xong (xoá tổ chức) · O3 xong (O3a–O3f) · O4 xong (O4a–O4d: Usage, KB, prompt, step) · O5 xong (tài liệu: [`features/organizations.md`](features/organizations.md), [`organizations-test-cases.md`](features/organizations-test-cases.md)). Còn lại: §9.5.
 >
 > Ký hiệu bằng chứng: **[thử]** đã tái hiện trên Postgres thật · **[code]** đọc code, chưa chạy · **[dữ liệu]** DB dev.
 
@@ -373,6 +373,16 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | **O4d** | Step của agent nhiều bước (L6): một quy tắc `step_space` — agent tổ chức chạy bất kỳ agent nào của tổ chức (không còn "cùng người tạo"), agent cá nhân vẫn chỉ agent của mình; người đặt step phải dùng được agent đó; kiểm lại lúc chạy; xoá agent đang là step của agent người khác bị chặn. Giao diện: tạo agent nhiều bước chọn được "của tổ chức" (trước đây luôn cá nhân), ô chọn agent chỉ hiện agent cùng phạm vi | xong |
 
 **Còn lại sau O4:** danh sách agent được phép *ủy quyền* (`collaboration_config.allowed_agent_ids`) vẫn theo "cùng người tạo" — cùng kiểu L6, ngoài phạm vi O4; đề xuất làm theo `step_space`.
+
+### 9.5 Còn lại sau O5
+
+| Việc | Ghi chú |
+|---|---|
+| Kiểm trên trình duyệt từng vai trò (cổng O2) | chờ cách đăng nhập (§10) |
+| Viewer thấy *tên* secret, custom tool, MCP của tổ chức (§7.4 C ghi ❌) | phát hiện khi viết tài liệu O5; giá trị secret không lộ |
+| Danh sách agent được ủy quyền vẫn theo "cùng người tạo" | đề xuất theo `step_space` |
+| Lời mời qua email thật, xoá tổ chức trên Stripe test thật | đã kiểm bằng bản giả |
+| Người dùng bấm "Make personal": secret `BANK_PIN`, `QUOTES_PASSWORD`; KB "DR Test · Bảng giá nội bộ", "LangStack · Docs" | không tự chuyển dữ liệu |
 
 Ghi chú O3a: môi trường dev chưa cấu hình `RESEND_API_KEY`, nên giao diện báo "chưa gửi email, hãy copy link".
 

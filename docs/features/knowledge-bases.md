@@ -8,7 +8,7 @@ an agent answer with grounded facts the base model has never seen — internal
 policies, product manuals, meeting notes, scraped CSVs — without bloating
 the prompt with the full corpus.
 
-Knowledge bases are owned by a single user (optionally scoped to an org) and
+Knowledge bases are personal or an organization's (see §8) and
 many-to-many'd to agents, so the same KB can ground multiple agents and an
 agent can blend chunks from several KBs into one query.
 
@@ -317,18 +317,27 @@ at `engine.py:267-269` (REL-1).
 
 ## 8. Per-tenant isolation
 
-KB ownership is enforced at every entry point through `_get_owned_kb`
-([`knowledge_bases.py:40`](../../backend/app/api/v1/knowledge_bases.py)),
-which 404s if `kb.user_id != current_user.id`. List/search queries always
-include `KnowledgeBase.user_id == current_user.id` in the WHERE clause
-([`knowledge_bases.py:124`](../../backend/app/api/v1/knowledge_bases.py)).
-The `org_id` column is populated from the active-org dependency at create
-time but is currently used only for analytics; the visibility filter is
-strictly per-user.
+Since 2026-10-18 (ORG_PLAN O4b) a KB follows `core/org_scope`, like secrets
+and tools:
 
-Attachment validation extends the same check: the M2M `PUT` re-verifies
-every KB ID belongs to the caller before inserting rows, so you cannot
-attach someone else's KB to your own agent.
+- **Personal** (`org_id` NULL, the default) — its maker sees, changes and
+  attaches it to their personal agents.
+- **The organization's** — made by its owner or an admin
+  (`share_with_org: true`); its members (not viewers) see it and attach it to
+  the organization's agents; only its owner and admins rename it, add or
+  delete documents, delete it (`403 ORG_ADMIN_REQUIRED` for others).
+  It counts against the organization's plan limits.
+- Every entry point goes through `_get_kb` (seen? may change?); lists use
+  the same visibility; items carry `scope` and `can_manage`.
+- **Attaching** (`PUT /agents/{id}/knowledge-bases`) accepts only KBs of the
+  agent's scope, and a run reads only those (`org_scope.usable_kbs_of`): a
+  person's own documents never reach an agent others run. One attached
+  before this rule, of another scope, is listed with `in_use: false`.
+- `POST /knowledge-bases/{id}/make-personal` — its maker takes back one that
+  became the organization's only because it was made while the organization
+  was selected; it is taken off the organization's agents.
+- A KB's files live under its maker's folder (`{maker}/kb/{kb_id}/`),
+  whoever uploads or deletes.
 
 On the ChromaDB side, every KB gets its own collection (`kb_{kb_id}`), so
 there is no shared index across tenants. A leaked collection name would

@@ -62,7 +62,8 @@ docs/
 | [billing.md](features/billing.md) | Credit ledger, Stripe checkout & subscriptions, tier limits, BYOK |
 | [widget.md](features/widget.md) | Embed widget: visitors' conversations (browser-held token), what a visitor's run may use, daily caps, framing and the cached look, markdown, language, sources, ratings |
 | [widget-test-cases.md](features/widget-test-cases.md) | Test cases and results for the widget rebuild (2026-10-15/16, main account): automated, mutation and live in a browser |
-| [organizations.md](features/organizations.md) | Multi-tenant orgs, RBAC, invitations, agent assignment |
+| [organizations.md](features/organizations.md) | Organizations: roles, how far an agent is shared, shared resources by scope, approvals, whose runs, invitations, ownership, deleting, usage, API key scope |
+| [organizations-test-cases.md](features/organizations-test-cases.md) | Test cases and results for the Organizations rebuild O0–O4 (2026-10-17/19): automated, mutation, dev data |
 | [alerts.md](features/alerts.md) | Usage alerts, alert rules, alert events |
 | [model-lifecycle.md](features/model-lifecycle.md) | Auto sync provider catalog, daily health check, weekly poll |
 
