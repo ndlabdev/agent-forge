@@ -78,7 +78,7 @@ async function accept() {
           </p>
         </div>
         <UButton
-          to="/"
+          to="/dashboard"
           label="Go to Dashboard"
           icon="i-lucide-home"
           color="neutral"

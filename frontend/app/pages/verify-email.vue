@@ -55,7 +55,7 @@ onMounted(() => {
         Your email has been verified successfully. You now have full access to AgentForge.
       </p>
       <UButton
-        to="/"
+        to="/dashboard"
         color="primary"
         class="mt-2"
       >

@@ -1,137 +1,152 @@
 <script setup lang="ts">
-import { useAgentsQuery } from '~/queries/useAgents'
-import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
-import { useCreditsQuery } from '~/queries/useCredits'
-import { useRunsQuery } from '~/queries/useRuns'
-import { useUserQuery } from '~/queries/useUser'
+import { PLANS } from '~/utils/plans'
+import { SESSION_HINT_COOKIE } from '~/utils/sessionHint'
 
-definePageMeta({ middleware: 'auth' })
+// The landing page — prerendered for search engines and link previews
+// (docs/LANDING_PLAN.md). L0: the frame and the hero; the sections fill in L1–L3.
+definePageMeta({ layout: 'marketing' })
 
-const { data: userData } = useUserQuery()
-const user = computed(() => userData.value?.data)
-const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
-const { data: runsData, isLoading: runsLoading, isError: runsError } = useRunsQuery()
-const { data: credits } = useCreditsQuery()
-const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
+const title = 'AI agents you can trust in production'
+const description = 'Build agents with tools, knowledge and memory, run them on schedules, webhooks or your website — and approve anything risky from your phone.'
+const siteUrl = useRuntimeConfig().public.siteUrl as string
 
-const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
-const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
-const recentRuns = computed(() => runs.value.slice(0, 5))
-const analyticsOverview = computed(() => analyticsData.value?.data)
-
-const greeting = computed(() => {
-  const hour = new Date().getHours()
-  if (hour < 12) return 'Good morning'
-  if (hour < 18) return 'Good afternoon'
-  return 'Good evening'
+useSeoMeta({
+  title,
+  description,
+  ogTitle: title,
+  ogDescription: description,
+  ogType: 'website',
+  ogUrl: siteUrl,
+  twitterCard: 'summary_large_image',
+  twitterTitle: title,
+  twitterDescription: description
 })
 
-const stats = computed(() => [
-  {
-    label: 'Credits',
-    value: credits.value ?? 0,
-    icon: 'i-lucide-coins',
-    color: 'amber' as const
-  },
-  {
-    label: 'Agents',
-    value: agentsData.value?.pages[0]?.meta?.total ?? 0,
-    icon: 'i-lucide-bot',
-    color: 'blue' as const
-  },
-  {
-    label: 'Total Runs',
-    value: analyticsOverview.value?.total_runs ?? 0,
-    icon: 'i-lucide-play-circle',
-    color: 'green' as const
-  },
-  {
-    label: 'Tier',
-    value: user.value?.tier ?? '\u2014',
-    icon: 'i-lucide-award',
-    color: 'violet' as const
-  }
-])
+useHead({
+  // Not "· AgentForge" twice: the brand leads the home page's title.
+  titleTemplate: 'AgentForge — %s',
+  link: [{ rel: 'canonical', href: siteUrl }],
+  script: [
+    // Signed in (utils/sessionHint): straight to the app, before this page is drawn.
+    {
+      key: 'signed-in-redirect',
+      tagPosition: 'head',
+      innerHTML: `if(document.cookie.split('; ').indexOf('${SESSION_HINT_COOKIE}=1')>-1)location.replace('/dashboard')`
+    },
+    {
+      key: 'ld-software',
+      type: 'application/ld+json',
+      innerHTML: JSON.stringify({
+        '@context': 'https://schema.org',
+        '@type': 'SoftwareApplication',
+        'name': 'AgentForge',
+        'applicationCategory': 'BusinessApplication',
+        'operatingSystem': 'Web',
+        'description': description,
+        'url': siteUrl,
+        'offers': PLANS.map(plan => ({
+          '@type': 'Offer',
+          'name': plan.name,
+          'price': plan.price.replace('$', ''),
+          'priceCurrency': 'USD'
+        }))
+      })
+    }
+  ]
+})
 </script>
 
 <template>
-  <UDashboardPanel id="home">
-    <template #header>
-      <UDashboardNavbar>
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-
-        <template #title>
-          <div>
-            <p class="text-xs text-muted font-medium">
-              {{ greeting }},
-            </p>
-            <h1 class="text-lg font-semibold leading-tight">
-              {{ user?.name || 'Welcome back' }}
-            </h1>
-          </div>
-        </template>
-
-        <template #right>
-          <BillingCreditBalance compact />
-          <NotificationBell />
-        </template>
-      </UDashboardNavbar>
-    </template>
-
-    <template #body>
-      <div class="space-y-6">
-        <DashboardStatsGrid :stats="stats" />
-
-        <DashboardQuickActions />
-
-        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div class="lg:col-span-3">
-            <DashboardActivityChart
-              :daily-runs="analyticsOverview?.daily_runs ?? []"
-              :loading="analyticsLoading"
-              :error="analyticsError"
-            />
-          </div>
-
-          <div class="lg:col-span-2">
-            <DashboardStatusOverview
-              :status-counts="analyticsOverview?.status_counts"
-              :total-runs="analyticsOverview?.total_runs ?? 0"
-              :loading="analyticsLoading"
-              :error="analyticsError"
-            />
-          </div>
+  <div>
+    <!-- S2 Hero -->
+    <section class="relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_50%_at_50%_0%,var(--ui-primary)_0%,transparent_70%)] opacity-15"
+      />
+      <div class="mx-auto max-w-6xl px-4 pt-16 pb-20 sm:px-6 sm:pt-24 sm:pb-28 text-center">
+        <h1 class="mx-auto max-w-3xl text-4xl font-bold tracking-tight text-balance sm:text-6xl">
+          {{ title }}
+        </h1>
+        <p class="mx-auto mt-6 max-w-2xl text-lg text-muted text-pretty">
+          {{ description }}
+        </p>
+        <div class="mt-10 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-center">
+          <UButton
+            to="/register"
+            size="xl"
+            label="Start free — 150 credits, no card"
+            trailing-icon="i-lucide-arrow-right"
+            class="justify-center"
+          />
+          <UButton
+            to="#how-it-works"
+            size="xl"
+            color="neutral"
+            variant="outline"
+            label="See how it works"
+            class="justify-center"
+          />
         </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div class="lg:col-span-3">
-            <DashboardRecentRuns
-              :runs="recentRuns"
-              :is-loading="runsLoading"
-              :error="runsError"
-            />
-          </div>
-
-          <div class="lg:col-span-2">
-            <DashboardAgentsList
-              :agents="agents"
-              :is-loading="agentsLoading"
-            />
-          </div>
-        </div>
-
-        <!-- Recent Activity (org users only) -->
-        <div
-          v-if="user?.active_org_id"
-          class="grid grid-cols-1 lg:grid-cols-5 gap-6"
-        >
-          <div class="lg:col-span-3">
-            <DashboardRecentActivity />
-          </div>
-        </div>
+        <p class="mt-6 text-sm text-muted">
+          Works with Claude, GPT and Gemini — or your own API keys.
+        </p>
       </div>
-    </template>
-  </UDashboardPanel>
+    </section>
+
+    <!-- S5 / S6 / S10: filled in L2–L3 -->
+    <section
+      id="features"
+      aria-labelledby="features-title"
+      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
+    >
+      <h2
+        id="features-title"
+        class="text-2xl font-semibold sm:text-3xl"
+      >
+        Everything an agent needs to do real work
+      </h2>
+    </section>
+    <section
+      id="how-it-works"
+      aria-labelledby="how-title"
+      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
+    >
+      <h2
+        id="how-title"
+        class="text-2xl font-semibold sm:text-3xl"
+      >
+        How it works
+      </h2>
+    </section>
+    <section
+      id="pricing"
+      aria-labelledby="pricing-title"
+      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
+    >
+      <h2
+        id="pricing-title"
+        class="text-2xl font-semibold sm:text-3xl"
+      >
+        Simple pricing
+      </h2>
+      <ul class="mt-8 grid gap-4 sm:grid-cols-3">
+        <li
+          v-for="plan in PLANS"
+          :key="plan.key"
+          class="rounded-xl border border-default p-6"
+        >
+          <p class="font-semibold">
+            {{ plan.name }}
+          </p>
+          <p class="mt-2 text-3xl font-bold tabular-nums">
+            {{ plan.price }}<span class="text-base font-normal text-muted">{{ plan.period === 'forever' ? '' : plan.period }}</span>
+          </p>
+          <p class="mt-1 text-sm text-muted">
+            {{ plan.credits }} credits {{ plan.creditsNote }}
+          </p>
+        </li>
+      </ul>
+    </section>
+  </div>
 </template>

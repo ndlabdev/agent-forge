@@ -40,7 +40,7 @@ onMounted(async () => {
     }
 
     accessToken.value = res.data.access_token
-    await navigateTo('/', { replace: true })
+    await navigateTo('/dashboard', { replace: true })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'OAuth login failed. Please try again.')
     toast.add({ title: 'Error', description: msg, color: 'error' })

@@ -3,7 +3,7 @@
   "short_name": "AgentForge",
   "description": "Build, run and supervise AI agents — approve sensitive tool calls from your phone.",
   "id": "/",
-  "start_url": "/",
+  "start_url": "/dashboard",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0f172a",

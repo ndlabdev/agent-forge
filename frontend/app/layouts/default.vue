@@ -40,7 +40,7 @@ function group(label: string, icon: string, children: { label: string, icon: str
 }
 
 const mainLinks: NavigationMenuItem[] = [
-  { label: 'Dashboard', icon: 'i-lucide-house', to: '/', onSelect: close },
+  { label: 'Dashboard', icon: 'i-lucide-house', to: '/dashboard', onSelect: close },
   { label: 'Agents', icon: 'i-lucide-bot', to: '/agents', onSelect: close },
   { label: 'Runs', icon: 'i-lucide-play-circle', to: '/runs', onSelect: close },
   group('Library', 'i-lucide-library', LIBRARY),
@@ -95,7 +95,7 @@ const searchGroups = computed(() => [{
     >
       <template #header="{ collapsed }">
         <NuxtLink
-          to="/"
+          to="/dashboard"
           class="w-full"
         >
           <AppLogo :hide-text="collapsed" />

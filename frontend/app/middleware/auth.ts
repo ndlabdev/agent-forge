@@ -1,4 +1,5 @@
 import { isSessionEnded } from '~/composables/useApi'
+import { setSessionHint } from '~/utils/sessionHint'
 
 const publicPaths = ['/login', '/register']
 
@@ -15,7 +16,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // Only a session that has really ended goes back to /login. A temporary
     // failure (rate limit, server restart, network) keeps the user on the
     // page; its queries retry the refresh when they run.
-    if (isSessionEnded(err)) return navigateTo('/login')
+    if (isSessionEnded(err)) {
+      setSessionHint(false) // the landing page stops sending them here
+      return navigateTo('/login')
+    }
     useToast().add({
       id: 'auth-connection',
       title: 'Connection problem',

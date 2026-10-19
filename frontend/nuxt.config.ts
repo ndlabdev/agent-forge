@@ -33,7 +33,10 @@ export default defineNuxtConfig({
     }
   },
 
-  ssr: false,
+  // Hybrid (docs/LANDING_PLAN.md §2.2): the marketing pages are prerendered —
+  // full HTML for search engines and link previews — and everything else stays
+  // a client-only app, exactly as before.
+  ssr: true,
 
   imports: {
     dirs: ['queries']
@@ -61,8 +64,22 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       apiBase: 'http://localhost:8000/api/v1', // overridden by NUXT_PUBLIC_API_BASE env var
-      cdnUrl: '' // overridden by NUXT_PUBLIC_CDN_URL env var in production
+      cdnUrl: '', // overridden by NUXT_PUBLIC_CDN_URL env var in production
+      // The public site's address — canonical links, sitemap, link previews (NUXT_PUBLIC_SITE_URL).
+      siteUrl: 'http://localhost:3000'
     }
+  },
+
+  // (`ssr: true` said again on each public page: '/**' matches them too, and the
+  // more specific rule wins only for what it sets.)
+  routeRules: {
+    '/': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'index, follow' } },
+    // Drafts until the real text is in (docs/LANDING_PLAN.md §11.6).
+    '/terms': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },
+    '/privacy': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },
+    '/sitemap.xml': { prerender: true },
+    // The app: client-only as before, and out of search results (its shell has no meta of its own).
+    '/**': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } }
   },
 
   compatibilityDate: '2025-01-15',

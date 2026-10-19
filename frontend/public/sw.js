@@ -20,7 +20,7 @@ self.addEventListener('push', (event) => {
     tag: payload.tag || payload.run_id || undefined,
     // Approvals block the run until the user acts — keep them on screen.
     requireInteraction: !!payload.require_interaction,
-    data: { url: payload.url || '/' }
+    data: { url: payload.url || '/dashboard' }
   }
 
   event.waitUntil(self.registration.showNotification(title, options))
@@ -28,7 +28,7 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const url = (event.notification.data && event.notification.data.url) || '/'
+  const url = (event.notification.data && event.notification.data.url) || '/dashboard'
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

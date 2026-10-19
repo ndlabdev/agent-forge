@@ -17,9 +17,9 @@ export default defineNuxtRouteMiddleware(async () => {
     })
 
     if (!res.data.is_admin) {
-      return navigateTo('/')
+      return navigateTo('/dashboard')
     }
   } catch (err: unknown) {
-    return navigateTo(isSessionEnded(err) ? '/login' : '/')
+    return navigateTo(isSessionEnded(err) ? '/login' : '/dashboard')
   }
 })

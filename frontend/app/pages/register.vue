@@ -44,7 +44,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
       name: payload.data.name || undefined
     })
     toast.add({ title: 'Account created', description: 'We sent a verification email to your inbox.', color: 'success' })
-    await navigateTo('/', { replace: true })
+    await navigateTo('/dashboard', { replace: true })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Registration failed. Please try again.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -76,7 +76,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
     <template #footer>
       By signing up, you agree to our
       <ULink
-        to="/"
+        to="/terms"
         class="text-primary font-medium"
       >
         Terms of Service

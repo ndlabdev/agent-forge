@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **KẾ HOẠCH**, chưa có code · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0 xong (xem §12) · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -435,3 +435,43 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 3. Kiểm tên tài khoản trên GitHub, X và LinkedIn.
 
 **Đổi tên trong code** là một phase riêng (R0), chỉ làm sau khi chốt tên: logo, `<title>`, manifest, email, tài liệu, chữ trong app. Không đổi tên package hay tên repo nếu không cần thiết.
+
+
+## 12. Tiến độ
+
+### L0 — nền tảng: xong (2026-10-19)
+
+- **Render lai:** `ssr: true` + `routeRules`. `/`, `/terms`, `/privacy` được dựng sẵn thành HTML lúc build; mọi trang khác `ssr: false`, như trước.
+  - Lỗi gặp khi làm: quy tắc `'/**': { ssr: false }` cũng khớp với `/`, nên `/` ra HTML rỗng. Cách sửa: ghi lại `ssr: true` ở từng trang công khai.
+- **Dashboard dời sang `/dashboard`:**
+  - đổi 15 chỗ (đăng nhập ×3, đăng ký, OAuth, xác minh email, lời mời, sidebar ×2, "Back to App" của trang admin, middleware admin ×2, thông báo đẩy ×2, `start_url` của PWA);
+  - giữ `id` của PWA là `/`, để app đã cài không bị coi là app khác;
+  - trang lỗi vẫn trỏ về `/`.
+- **Cookie gợi ý `af_session`:**
+  - `utils/sessionHint.ts` và plugin `session-hint.client.ts` theo dõi token (đủ cả 9 chỗ ghi token);
+  - middleware `auth` xoá cookie khi phiên hết hạn thật;
+  - script trong `<head>` của `/` chuyển người đã đăng nhập sang `/dashboard`.
+- **Layout `marketing`:**
+  - header dính trên cùng, menu mobile, link "Skip to content", footer;
+  - trang `/` ở dạng khung: hero A và các vùng S5/S6/S10;
+  - `/terms`, `/privacy` là trang tạm, `noindex`.
+- **SEO:**
+  - `useSeoMeta`, `canonical`, OG/Twitter, JSON-LD `SoftwareApplication` với giá lấy từ `utils/plans.ts`;
+  - `robots.txt` và `sitemap.xml` là route của server, dùng `NUXT_PUBLIC_SITE_URL`;
+  - `noindex`: thẻ meta mặc định trong `app.vue` cộng header `X-Robots-Tag` cho cả app.
+- **`utils/plans.ts`:** nguồn giá dùng chung cho billing và landing. Sửa luôn lỗi có sẵn: gói Free ghi "Org roles (Owner/Admin/**Editor**/Viewer)", trong khi vai trò Editor đã bị bỏ từ ORG O1.
+- **Lỗi có sẵn đã sửa:** link "Terms of Service" ở trang đăng nhập và đăng ký trỏ về `/`.
+
+**Đã kiểm:**
+- build production đạt; `curl` thấy nội dung, header và các file tĩnh đều đúng;
+- Playwright: landing không có lỗi console hay hydrate; ở 390px không cuộn ngang; menu mobile đóng/mở được; có cookie gợi ý thì chuyển sang `/dashboard`;
+- typecheck: 0 lỗi; lint: sạch trên các file đã sửa.
+
+**Chưa kiểm được (stack dev đang tắt):**
+- đăng nhập bằng email, OAuth, 2FA, đăng ký, link mời → `/dashboard`;
+- thông báo đẩy; mở PWA đã cài;
+- cookie gợi ý được đặt khi đăng nhập và xoá khi đăng xuất.
+
+**Ghi chú cho L5:**
+- Trang dựng sẵn được phục vụ dạng tĩnh nên **không có header CSP**. Landing không chứa nội dung do người dùng nhập, nhưng nên thêm CSP bằng hash.
+- Nhãn "16 built-in tools" trong bảng giá cần đối chiếu với DB (registry có 20 loại tool); landing không ghi con số này.

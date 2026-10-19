@@ -31,7 +31,7 @@ const mainLinks: NavigationMenuItem[] = [
 const bottomLinks: NavigationMenuItem[] = [{
   label: 'Back to App',
   icon: 'i-lucide-arrow-left',
-  to: '/',
+  to: '/dashboard',
   onSelect: () => { open.value = false }
 }]
 </script>

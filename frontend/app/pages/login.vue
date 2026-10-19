@@ -56,7 +56,7 @@ async function onSubmit(payload: FormSubmitEvent<LoginForm>) {
     if ('requires_2fa' in res.data) {
       sessionToken.value = res.data.session_token
     } else {
-      await navigateTo('/', { replace: true })
+      await navigateTo('/dashboard', { replace: true })
     }
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Login failed. Please check your credentials.')
@@ -68,7 +68,7 @@ async function onSubmit(payload: FormSubmitEvent<LoginForm>) {
 async function onVerifyCode(digits: number[]) {
   try {
     await verify2FA({ session_token: sessionToken.value!, code: digits.join('') })
-    await navigateTo('/', { replace: true })
+    await navigateTo('/dashboard', { replace: true })
   } catch (err: unknown) {
     pinValue.value = []
     const msg = getErrorMessage(err, 'Invalid code. Please try again.')
@@ -79,7 +79,7 @@ async function onVerifyCode(digits: number[]) {
 async function onVerifyBackup(event: FormSubmitEvent<TwoFactorBackupForm>) {
   try {
     await verify2FABackup({ session_token: sessionToken.value!, backup_code: event.data.backup_code })
-    await navigateTo('/', { replace: true })
+    await navigateTo('/dashboard', { replace: true })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Invalid backup code.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -226,7 +226,7 @@ function backToLogin() {
     <template #footer>
       By signing in, you agree to our
       <ULink
-        to="/"
+        to="/terms"
         class="text-primary font-medium"
       >
         Terms of Service
