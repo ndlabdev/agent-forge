@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **KẾ HOẠCH**, chưa có code · chờ các quyết định ở §10.
+> Created: 2026-10-19 · Trạng thái: **KẾ HOẠCH**, chưa có code · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -291,3 +291,120 @@ Tổng: **khoảng 8 ngày**. L0 làm trước vì đụng tới định tuyến
 7. **Domain production** dùng cho canonical, sitemap và ảnh OG (ví dụ `agentforge.io`?).
 8. **Analytics:** Plausible hoặc Umami (tôn trọng quyền riêng tư, không cần banner cookie) *(đề xuất)*, hay GA4 (cần banner đồng ý)?
 9. **Tiêu đề hero và giọng văn:** duyệt bản nháp ở §1, hoặc gửi thông điệp bạn muốn.
+
+
+## 11. Quyết định (2026-10-19) và đề xuất
+
+| # | Quyết định |
+|---|---|
+| 1 | Landing ở `/`, dashboard ở `/dashboard` |
+| 2 | **Chỉ tiếng Anh, luôn luôn.** Không dùng i18n; mọi chữ trên landing và các trang pháp lý viết bằng tiếng Anh |
+| 3 | Chưa có designer: tôi tự làm hình (§11.3) |
+| 4 | Template chụp từ catalog lúc build, không mở API mới |
+| 5 | **Không dùng đánh giá giả** (§11.5) |
+| 6 | Tôi soạn nháp Privacy và Terms (§11.6) |
+| 7 | Cần domain rẻ: xem §11.7. Có vấn đề về tên thương hiệu |
+| 8 | **GA4**, gắn sau. L4 làm sẵn banner xin đồng ý cookie (Consent Mode v2) và chỗ để gắn mã |
+| 9 | Chưa rõ: tôi đề xuất 3 phương án (§11.9) |
+
+### 11.3 Hình ảnh khi không có designer
+
+- **Hero:** hoạt cảnh dựng bằng HTML/CSS theo đúng giao diện app (không phải ảnh): một run chạy từng bước, rồi một yêu cầu duyệt bật lên và được duyệt. Sắc nét ở mọi độ phân giải, tự đổi theo sáng/tối, nhẹ hơn ảnh và video.
+- **Ảnh sản phẩm** (S6, S7): **chụp màn hình thật** của app bằng Playwright:
+  - tài khoản **demo riêng** được tạo bằng chính trang đăng ký, không dùng tài khoản chính của bạn để ảnh không lộ dữ liệu riêng;
+  - nạp dữ liệu mẫu bằng script: vài agent, run, yêu cầu duyệt, eval, tổ chức "Acme Inc" với 4 thành viên;
+  - chụp ở độ phân giải 2× (retina), cả sáng và tối, desktop và mobile;
+  - đặt ảnh vào khung trình duyệt hoặc khung điện thoại dựng bằng CSS, nén sang AVIF/WebP.
+- **Logo:** giữ icon hiện tại (biểu tượng robot trong ô màu primary) cho bản đầu. Có thể làm logo riêng sau khi chốt tên (§11.7).
+- **Minh hoạ:** dùng icon Lucide và hình nền dạng lưới hoặc gradient mờ; không dùng ảnh stock.
+- **Cần bạn cho phép:** tạo tài khoản demo và nạp dữ liệu mẫu vào DB dev.
+
+### 11.5 Không dùng đánh giá giả
+
+- **Pháp lý:** ở Mỹ, quy định của FTC (16 CFR Part 465, có hiệu lực từ tháng 10/2024) cấm đánh giá và lời chứng thực giả, kể cả do AI viết hay gán cho người không có thật; vi phạm có thể bị phạt khoảng 52.000 USD mỗi lần. Luật Việt Nam về quảng cáo và bảo vệ người tiêu dùng cũng cấm thông tin sai lệch.
+- **Uy tín:** developer rất nhanh nhận ra lời khen giả (ảnh stock, tên chung chung). Một lần bị phát hiện là mất niềm tin vào cả sản phẩm.
+- **Thay vào đó:**
+  1. **bỏ S11** cho bản đầu;
+  2. trình bày use case là **"Example: …"**, ghi rõ là ví dụ minh hoạ, kèm chi phí ước tính thật;
+  3. dùng số liệu thật của sản phẩm (17 built-in tools, 3 nhà cung cấp model, MCP/A2A);
+  4. thêm một đoạn ngắn **"Why we built this"**, giọng thật của người làm;
+  5. sau khi deploy, mở **beta / early access**: xin phép người dùng thật cho trích lời, lúc đó mới thêm S11.
+
+### 11.6 Privacy Policy và Terms of Service
+
+**Privacy Policy** cho người dùng biết app thu thập dữ liệu cá nhân gì, dùng để làm gì, gửi cho ai, giữ bao lâu, họ có quyền gì. Đây là yêu cầu bắt buộc của:
+- Google (đăng nhập bằng Google);
+- Stripe;
+- GA4;
+- Luật Bảo vệ dữ liệu cá nhân của Việt Nam (Luật 91/2025/QH15, hiệu lực 01/01/2026, áp dụng cả khi xử lý dữ liệu của công dân Việt Nam từ nước ngoài);
+- GDPR (nếu có người dùng ở EU).
+
+Bản nháp sẽ có:
+1. ai là bên quản lý dữ liệu và cách liên hệ;
+2. dữ liệu thu thập: tài khoản (email, tên, ảnh), hồ sơ OAuth, thanh toán (do Stripe xử lý, app không lưu số thẻ), nội dung người dùng đưa vào (prompt, tài liệu KB, file, tin nhắn chat), dữ liệu sử dụng (run, credit), dữ liệu kỹ thuật (IP, nhật ký);
+3. mục đích sử dụng;
+4. **bên thứ ba nhận dữ liệu:** nhà cung cấp model (Anthropic, OpenAI, Google), Stripe, Resend (email), dịch vụ hosting, GA4; kể cả dịch vụ quan sát nếu người dùng tự bật (Langfuse…);
+5. memory của agent (nhớ thông tin theo từng người) và cách xoá;
+6. cookie: phiên đăng nhập, cookie gợi ý, GA4 (cần người dùng đồng ý);
+7. thời gian lưu giữ, xoá tài khoản (app đã có tính năng này);
+8. quyền của người dùng (xem, sửa, xoá, rút lại đồng ý);
+9. bảo mật;
+10. trẻ em;
+11. chuyển dữ liệu ra nước ngoài;
+12. thay đổi chính sách.
+
+**Terms of Service** là các quy tắc khi dùng dịch vụ. Bản nháp sẽ có:
+1. tài khoản và độ tuổi;
+2. **sử dụng được phép**: không dùng cho việc phạm pháp, spam, tấn công, thu thập dữ liệu trái phép bằng browser agent;
+3. **credit và thanh toán**: gói tháng tự gia hạn, huỷ bất kỳ lúc nào; credit không hoàn lại; credit của tổ chức mất khi xoá tổ chức (đúng với cách app đang làm);
+4. **kết quả của AI**: có thể sai, người dùng tự chịu trách nhiệm về hành động agent thực hiện, kể cả hành động họ đã duyệt;
+5. nội dung của người dùng thuộc về người dùng; app chỉ được dùng nó để vận hành dịch vụ;
+6. agent công khai trên marketplace;
+7. API và giới hạn sử dụng;
+8. tạm ngưng hoặc chấm dứt dịch vụ;
+9. miễn trừ bảo đảm và giới hạn trách nhiệm;
+10. luật áp dụng;
+11. thay đổi điều khoản.
+
+**Bạn cần cung cấp:**
+- tên người hoặc pháp nhân sở hữu app;
+- quốc gia và luật áp dụng;
+- email liên hệ;
+- có hoàn tiền không (ví dụ trong 7 ngày đầu, hay không hoàn).
+
+Bản nháp chỉ là điểm khởi đầu, **không phải tư vấn pháp lý**. Nên nhờ luật sư xem trước khi bắt đầu thu tiền.
+
+### 11.7 Domain và tên thương hiệu
+
+**Vấn đề:** whois ngày 2026-10-19 cho thấy các domain sau **đều đã có chủ**:
+- `agentforge` với đuôi `.com`, `.ai`, `.io`, `.dev` (trỏ về Vercel), `.app` (GoDaddy), `.cloud`, `.sh`;
+- các biến thể `getagentforge.com`, `useagentforge.com`, `tryagentforge.com`, `agentforgehq.com`, `agentforgeapp.com`, `agentforgeai.com`, `agentforgelabs.com`.
+
+Nhiều dự án khác đang dùng chung tên này, và tên rất gần **"Agentforce" của Salesforce**. Hệ quả:
+- khó lên top Google khi người ta tìm đúng tên app;
+- dễ bị nhầm thương hiệu;
+- có rủi ro bị khiếu nại nhãn hiệu khi bắt đầu thu tiền.
+
+**Đề xuất:**
+1. **Đổi tên trước khi mua domain và launch** *(khuyên làm)*. Đổi lúc chưa có người dùng thì gần như không tốn gì; đổi sau khi launch thì tốn kém hơn nhiều. Tôi sẽ đưa 8–10 tên đi kèm domain .com **đã kiểm tra là còn trống**, để bạn chọn.
+2. Nếu vẫn giữ "AgentForge", chọn một domain ghép còn trống (tôi sẽ tìm) và chấp nhận các hạn chế ở trên.
+
+**Nơi mua, giá tham khảo** (cần xem lại giá trên trang của nhà đăng ký trước khi mua):
+- **Cloudflare Registrar**: `.com` khoảng **10,5 USD/năm**, giá gia hạn không tăng, có ẩn thông tin whois miễn phí; bắt buộc dùng DNS của Cloudflare (miễn phí, và vốn nên dùng);
+- **Porkbun**: `.com` khoảng **11 USD/năm**.
+
+Nên chọn **`.com`**. Tránh các đuôi rẻ năm đầu (`.xyz`, `.online`…): giá gia hạn cao, và uy tín đuôi thấp nên email dễ vào spam. `.ai` và `.io` thì đắt (40–80 USD/năm).
+
+### 11.9 Tiêu đề hero và giọng văn
+
+**Giọng văn:** rõ ràng, cụ thể, tự tin nhưng không phóng đại. Nói với developer như một đồng nghiệp: ít tính từ, nhiều việc cụ thể. Không viết "revolutionary", "10x", hay những cam kết không đo được.
+
+**3 phương án:**
+
+| | Tiêu đề (H1) | Câu phụ | Nhấn vào |
+|---|---|---|---|
+| **A** *(đề xuất)* | **AI agents you can trust in production** | Build agents with tools, knowledge and memory, run them on schedules, webhooks or your website — and approve anything risky from your phone. | Tin cậy, kiểm soát: điểm khác biệt rõ nhất |
+| B | **From prompt to production agent in minutes** | Pick a template, connect your tools and data, ship it as a widget, webhook or API. Evals tell you when it gets better — or worse. | Tốc độ, đủ trọn vòng |
+| C | **Your team's AI agents, under control** | Shared agents with roles and budgets, human approval for sensitive actions, and a full trace of every run. | Team, quản trị |
+
+Tôi đề xuất **A**: đúng với điểm mạnh thật của app (duyệt thao tác, guardrails, evals, phân quyền), và nhắm vào nỗi lo lớn nhất khi đưa agent vào dùng thật.
