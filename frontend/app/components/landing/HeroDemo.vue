@@ -116,14 +116,14 @@ const done = computed(() => stage.value >= steps.length + 3)
                 {{ approved ? 'Approved by Maya — from her phone' : 'Wants to send an email to the customer' }}
               </p>
             </div>
-            <p class="mt-1 pl-6 text-xs text-muted">
+            <p class="mt-1 pl-6 text-xs text-toned">
               email_send · to: customer · “We've issued a full refund for order #4821…”
             </p>
             <div
               v-if="!approved"
               class="mt-3 flex gap-2 pl-6"
             >
-              <span class="rounded-md bg-primary px-3 py-1 text-xs font-medium text-white">Approve</span>
+              <span class="rounded-md bg-(--ui-color-primary-600) px-3 py-1 text-xs font-medium text-white">Approve</span>
               <span class="rounded-md border border-default px-3 py-1 text-xs">Reject</span>
             </div>
           </div>
@@ -162,7 +162,7 @@ const done = computed(() => stage.value >= steps.length + 3)
           Support triage wants to send an email
         </p>
         <div class="mt-2 grid grid-cols-2 gap-1">
-          <span class="rounded bg-primary py-1 text-center text-[10px] font-medium text-white">Approve</span>
+          <span class="rounded bg-(--ui-color-primary-600) py-1 text-center text-[10px] font-medium text-white">Approve</span>
           <span class="rounded border border-default py-1 text-center text-[10px]">Reject</span>
         </div>
       </div>

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { useSubscribeMutation } from '~/queries/useBilling'
-import { TIER_CREDITS } from '~/utils/constants'
-import { PLANS, PLAN_KEYS, type PlanKey } from '~/utils/plans'
+import { COMPARE, PLANS, PLAN_KEYS, type PlanKey } from '~/utils/plans'
 
 const props = defineProps<{
   currentTier: string
@@ -38,114 +37,9 @@ function handleSubscribe(key: PlanKey) {
   })
 }
 
-// ── Comparison table ──────────────────────────────────────────
+// ── Comparison table (utils/plans, shared with /pricing) ─────
 
-interface CompareRow {
-  label: string
-  free: string
-  pro: string
-  business: string
-  highlight?: boolean
-}
-
-interface CompareCategory {
-  title: string
-  rows: CompareRow[]
-}
-
-const compareData: CompareCategory[] = [
-  {
-    title: 'Pricing',
-    rows: [
-      { label: 'Monthly price', free: 'Free', pro: '$24', business: '$59', highlight: true },
-      { label: 'Credits', free: `${TIER_CREDITS.free.toLocaleString()} one-time`, pro: `${TIER_CREDITS.pro.toLocaleString()} / month`, business: `${TIER_CREDITS.business.toLocaleString()} / month`, highlight: true },
-      { label: 'Approx. Sonnet runs / day', free: '— (one-time)', pro: '~13', business: '~44' },
-      { label: 'Approx. Flash runs / day', free: '— (one-time)', pro: '~40', business: '~133' }
-    ]
-  },
-  {
-    title: 'AI Models',
-    rows: [
-      { label: 'Gemini 3.5 Flash-Lite', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Claude Sonnet 5.5, Gemini 3.8 Flash, GPT-5.4 Mini', free: '—', pro: '✓', business: '✓' },
-      { label: 'Claude Opus 5.5 + GPT-5.1 reasoning', free: '—', pro: '—', business: '✓' },
-      { label: 'Smart auto model routing', free: '—', pro: '✓', business: '✓' },
-      { label: 'BYOK (bring your own API key)', free: '✓', pro: '✓', business: '✓' }
-    ]
-  },
-  {
-    title: 'Execution',
-    rows: [
-      { label: 'Concurrent runs', free: '3', pro: '10', business: '100' },
-      { label: 'Run rate limit', free: '10/min', pro: '10/min', business: '10/min' },
-      { label: 'Priority queue', free: '—', pro: '✓', business: '✓' },
-      { label: 'Dedicated workers', free: '—', pro: '—', business: '✓' }
-    ]
-  },
-  {
-    title: 'Multi-modal (image attachments)',
-    rows: [
-      { label: 'Images per run', free: '1', pro: '5', business: '10' },
-      { label: 'Max size per image', free: '5 MB', pro: '10 MB', business: '20 MB' },
-      { label: 'PDF / TXT / CSV / MD attachments', free: '✓', pro: '✓', business: '✓' }
-    ]
-  },
-  {
-    title: 'AI image generation',
-    rows: [
-      { label: 'Generated images / day (platform keys)', free: '—', pro: '30', business: '200' },
-      { label: 'Credits per image (low / standard / high)', free: '—', pro: '2 / 3 / —', business: '2 / 3 / 6' },
-      { label: 'High-quality images', free: '—', pro: '—', business: '✓' },
-      { label: 'Unlimited with your own OpenAI / Google key', free: '✓', pro: '✓', business: '✓' }
-    ]
-  },
-  {
-    title: 'Core platform',
-    rows: [
-      { label: 'Chat mode (multi-turn)', free: '✓', pro: '✓', business: '✓' },
-      { label: '16 built-in tools', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Knowledge bases (hybrid search + reranking)', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Cited answers ([S1] sources)', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Learned examples (few-shot from 👍 runs)', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Schedules (cron)', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Multi-step agents', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Approval gating (human-in-loop)', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Debug mode trace', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Re-run failed runs', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Marketplace access', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Org roles (Owner/Admin/Editor/Viewer)', free: '✓', pro: '✓', business: '✓' }
-    ]
-  },
-  {
-    title: 'Power features',
-    rows: [
-      { label: 'Custom HTTP tools', free: '—', pro: '✓', business: '✓' },
-      { label: 'Secrets vault ({{NAME}} resolution)', free: '—', pro: '✓', business: '✓' },
-      { label: 'MCP server integrations', free: '—', pro: '✓', business: '✓' },
-      { label: 'Eval harness (golden tests + LLM judge)', free: '—', pro: '✓', business: '✓' },
-      { label: 'Batch runs (up to 500 tasks)', free: '—', pro: '✓', business: '✓' },
-      { label: 'Embeddable agent widget', free: '—', pro: '✓', business: '✓' },
-      { label: 'Monitoring & alert rules', free: '—', pro: '✓', business: '✓' }
-    ]
-  },
-  {
-    title: 'Developer',
-    rows: [
-      { label: 'REST API with scoped keys', free: '—', pro: '✓', business: '✓' },
-      { label: 'WebSocket streaming', free: '—', pro: '✓', business: '✓' },
-      { label: 'Webhooks & callbacks', free: '—', pro: '✓', business: '✓' },
-      { label: 'Audit logs', free: '—', pro: '—', business: '✓' }
-    ]
-  },
-  {
-    title: 'Support',
-    rows: [
-      { label: 'Community support', free: '✓', pro: '✓', business: '✓' },
-      { label: 'Email support', free: '—', pro: '✓', business: '✓' },
-      { label: 'Priority support (SLA)', free: '—', pro: '—', business: '✓' }
-    ]
-  }
-]
+const compareData = COMPARE
 
 const compareOpen = ref(false)
 
@@ -218,7 +112,7 @@ function cellClass(val: string) {
               variant="subtle"
               size="xs"
             >
-              Popular
+              Recommended
             </UBadge>
           </div>
 

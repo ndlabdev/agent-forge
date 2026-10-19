@@ -1,0 +1,44 @@
+{
+  "_comment": "Plan numbers the pricing pages show. backend/tests/test_pricing_sync.py checks each one against the backend constants that enforce it. Prices are Stripe's and are not in the backend; see docs/PRICING.md.",
+  "free": {
+    "price": 0,
+    "credits": 150,
+    "concurrentRuns": 3,
+    "runsPerMinute": 10,
+    "imagesPerRun": 1,
+    "imageSizeMb": 5,
+    "generatedImagesPerDay": 0,
+    "knowledgeBases": 3,
+    "knowledgeStorageMb": 50,
+    "researchDepths": ["quick"]
+  },
+  "pro": {
+    "price": 24,
+    "credits": 1200,
+    "concurrentRuns": 10,
+    "runsPerMinute": 10,
+    "imagesPerRun": 5,
+    "imageSizeMb": 10,
+    "generatedImagesPerDay": 30,
+    "knowledgeBases": 10,
+    "knowledgeStorageMb": 500,
+    "researchDepths": ["quick", "standard"]
+  },
+  "business": {
+    "price": 59,
+    "credits": 4000,
+    "concurrentRuns": 100,
+    "runsPerMinute": 10,
+    "imagesPerRun": 10,
+    "imageSizeMb": 20,
+    "generatedImagesPerDay": 200,
+    "knowledgeBases": 50,
+    "knowledgeStorageMb": 5000,
+    "researchDepths": ["quick", "standard", "deep"]
+  },
+  "creditPacks": [
+    { "credits": 100, "priceCents": 500 },
+    { "credits": 500, "priceCents": 2200 },
+    { "credits": 1500, "priceCents": 5500 }
+  ]
+}

@@ -28,7 +28,7 @@ import { STEPS } from '~/utils/landing'
           aria-hidden="true"
           class="absolute left-5 top-12 h-[calc(100%-1rem)] w-px bg-default md:left-[calc(50%+2.5rem)] md:top-5 md:h-px md:w-[calc(100%-5rem)]"
         />
-        <span class="relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-white">
+        <span class="relative z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-(--ui-color-primary-600) text-sm font-semibold text-white">
           {{ i + 1 }}
         </span>
         <div>

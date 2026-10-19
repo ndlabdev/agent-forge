@@ -167,11 +167,15 @@ async def model_lifecycle_trigger_rate_limit(
     )
 
 
+# The same on every plan; the pricing pages show it (tests/test_pricing_sync.py).
+RUNS_PER_MINUTE = 10
+
+
 async def run_rate_limit(
     request: Request,
     current_user: User = Depends(get_current_user_or_api_key),
 ) -> None:
-    await check_rate_limit(f"rl:run:{current_user.id}", limit=10, window_seconds=60)
+    await check_rate_limit(f"rl:run:{current_user.id}", limit=RUNS_PER_MINUTE, window_seconds=60)
     # Also apply per-API-key rate limit if authenticated via API key
     await _check_api_key_rate_limit(request)
 

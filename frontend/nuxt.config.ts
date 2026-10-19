@@ -74,6 +74,7 @@ export default defineNuxtConfig({
   // more specific rule wins only for what it sets.)
   routeRules: {
     '/': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'index, follow' } },
+    '/pricing': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'index, follow' } },
     // Drafts until the real text is in (docs/LANDING_PLAN.md §11.6).
     '/terms': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },
     '/privacy': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },

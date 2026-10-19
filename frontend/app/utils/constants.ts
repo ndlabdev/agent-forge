@@ -3,6 +3,7 @@ import type { PlatformKeyScope } from '~/types/platform-key'
 import type { BatchRun, BatchItemStatus } from '~/types/batch-run'
 import type { ApprovalStatus } from '~/types/approval'
 import type { AgentShareLevel, OrgRole } from '~/types/role'
+import PLAN_LIMIT_NUMBERS from '~/utils/plan-limits.json'
 
 export const DATE_FILTER_OPTIONS = [
   { label: 'Today', value: 'today' },
@@ -574,13 +575,13 @@ export const HTTP_METHOD_COLORS: Record<string, string> = {
   DELETE: 'text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40'
 }
 
-// ── Plan credit allowance (single source of truth) ─────────
-// Must match backend PLAN_CONFIG in app/api/v1/billing.py and User.credits
-// default in app/models/user.py. See docs/PRICING.md.
+// ── Plan credit allowance ──────────────────────────────────
+// From utils/plan-limits.json, which tests/test_pricing_sync.py checks against
+// backend PLAN_CONFIG and the User.credits default. See docs/PRICING.md.
 export const TIER_CREDITS: Record<'free' | 'pro' | 'business', number> = {
-  free: 150,
-  pro: 1200,
-  business: 4000
+  free: PLAN_LIMIT_NUMBERS.free.credits,
+  pro: PLAN_LIMIT_NUMBERS.pro.credits,
+  business: PLAN_LIMIT_NUMBERS.business.credits
 }
 
 // ── Rate Limits ────────────────────────────────────────────

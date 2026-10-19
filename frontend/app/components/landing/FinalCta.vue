@@ -7,10 +7,10 @@
     aria-labelledby="final-cta-title"
     class="px-4 py-20 sm:px-6"
   >
-    <div class="relative mx-auto max-w-5xl overflow-hidden rounded-3xl bg-primary px-6 py-14 text-center text-white sm:px-12 sm:py-20">
+    <div class="relative mx-auto max-w-5xl overflow-hidden rounded-3xl bg-(--ui-color-primary-600) px-6 py-14 text-center text-white sm:px-12 sm:py-20">
       <div
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_80%_at_80%_0%,rgba(255,255,255,0.22),transparent)]"
+        class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_80%_at_80%_0%,rgba(255,255,255,0.12),transparent)]"
       />
       <h2
         id="final-cta-title"
@@ -18,7 +18,7 @@
       >
         Put an agent to work today — and stay in control of it
       </h2>
-      <p class="relative mx-auto mt-4 max-w-xl text-white/85 text-pretty">
+      <p class="relative mx-auto mt-4 max-w-xl text-white text-pretty">
         Start with 150 free credits. No credit card. Bring your own API keys if you prefer.
       </p>
       <div class="relative mt-8 flex flex-col items-stretch gap-3 sm:flex-row sm:justify-center">
@@ -29,10 +29,10 @@
           variant="solid"
           label="Start free"
           trailing-icon="i-lucide-arrow-right"
-          class="justify-center bg-white text-primary hover:bg-white/90"
+          class="justify-center bg-white text-(--ui-color-primary-700) hover:bg-white/90"
         />
         <UButton
-          to="/#pricing"
+          to="/pricing"
           size="xl"
           variant="outline"
           label="See pricing"

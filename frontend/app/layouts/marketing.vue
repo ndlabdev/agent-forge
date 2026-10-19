@@ -9,7 +9,7 @@ const nav = [
   { label: 'Features', to: '/#features' },
   { label: 'How it works', to: '/#how-it-works' },
   { label: 'Templates', to: '/#use-cases' },
-  { label: 'Pricing', to: '/#pricing' }
+  { label: 'Pricing', to: '/pricing' }
 ]
 
 const footer = [
@@ -19,7 +19,7 @@ const footer = [
       { label: 'Features', to: '/#features' },
       { label: 'How it works', to: '/#how-it-works' },
       { label: 'Templates', to: '/#use-cases' },
-      { label: 'Pricing', to: '/#pricing' }
+      { label: 'Pricing', to: '/pricing' }
     ]
   },
   {
@@ -60,7 +60,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
   <div class="marketing min-h-dvh flex flex-col bg-default text-default">
     <a
       href="#main"
-      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-white"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-(--ui-color-primary-600) focus:px-3 focus:py-2 focus:text-white"
     >Skip to content</a>
 
     <header

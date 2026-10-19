@@ -6,6 +6,7 @@ export default defineEventHandler((event) => {
   return [
     'User-agent: *',
     'Allow: /$',
+    'Allow: /pricing$',
     'Allow: /terms',
     'Allow: /privacy',
     'Disallow: /',

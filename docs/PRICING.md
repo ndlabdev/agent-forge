@@ -1,10 +1,12 @@
 # Pricing & Credits
 
-> Last revised: 2026-05-12. If you change `PLAN_CONFIG` in
-> [backend/app/api/v1/billing.py](../backend/app/api/v1/billing.py) or the
-> `User.credits` default in [backend/app/models/user.py](../backend/app/models/user.py),
-> update this doc and the comparison table in
-> [Plans.vue](../frontend/app/components/billing/Plans.vue) too.
+> Last revised: 2026-10-20. The numbers the pricing pages show (billing page,
+> landing page, `/pricing`) live in
+> [frontend/app/utils/plan-limits.json](../frontend/app/utils/plan-limits.json);
+> `backend/tests/test_pricing_sync.py` fails when they drift from the backend
+> constants that enforce them. The wording is in
+> [frontend/app/utils/plans.ts](../frontend/app/utils/plans.ts). Change both,
+> and this doc, together.
 
 ## Plan allowances
 
@@ -26,7 +28,7 @@
 
 | Plan | Flash runs / day | Sonnet runs / day | Opus runs / day |
 |---|---|---|---|
-| Free (150 total) | 150 total | 50 total | 30 total |
+| Free (150 total) | 150 total | — (fast models only) | — |
 | Pro (1,200 / mo) | 40 | 13 | 8 |
 | Business (4,000 / mo) | 133 | 44 | 26 |
 
@@ -56,7 +58,7 @@ targets:
 - **Pro**: $0.06 / Sonnet run → "premium fine" zone, comparable to Stack AI
   and Bardeen, while keeping 77% gross margin.
 - **Business**: $0.045 / Sonnet run → comfortable team-scale daily use.
-- **Free**: 150 credits → enough for ~50 Sonnet evaluations before deciding.
+- **Free**: 150 credits → ~150 runs on the fast models (Free can't pick Sonnet or Opus: `llm_router.select_model`).
 
 Aggressive expansion (Pro 2,000 / Business 6,000) was rejected because:
 1. Opus usage shift would push margins to ~50%, risky without brand power.
@@ -126,10 +128,11 @@ are billed separately, by the tool itself (`backend/app/core/image_billing.py`):
 |---|---|
 | Free signup grant | `User.credits` default + alembic migration |
 | Pro/Business monthly | `PLAN_CONFIG` in `billing.py` |
-| UI display | `TIER_ALLOWANCE` in `BalanceCard.vue` + Plans.vue cards + comparison table |
-| Comparison table runs/day | `compareData` in `Plans.vue` |
-| Image credits / daily caps | `IMAGE_GEN_*` settings + Plans.vue (cards + "AI image generation" table) |
+| UI numbers (cards, comparison table, landing, /pricing) | `frontend/app/utils/plan-limits.json` (checked by `tests/test_pricing_sync.py`) |
+| UI wording | `PLANS` and `COMPARE` in `frontend/app/utils/plans.ts` |
+| Image credits / daily caps | `IMAGE_GEN_*` settings + `plan-limits.json` |
+| Model credit costs | `ai_models.credit_cost` + `CREDIT_COSTS` in `plans.ts` (a snapshot, not tested) |
 
-All four must move together. The low-balance warning in `BalanceCard.vue`
+All must move together. The low-balance warning in `BalanceCard.vue`
 is computed at 20% of the per-tier allowance, so it auto-adjusts as long as
-`TIER_ALLOWANCE` is in sync.
+`TIER_CREDITS` (from plan-limits.json) is in sync.

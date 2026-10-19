@@ -193,3 +193,96 @@ export const USE_CASES: (LandingItem & { tools: string[] })[] = [
     tools: ['email_send', 'web_search']
   }
 ]
+
+/** S9 — security, only what the app does today; no certifications it doesn't hold (§11.5). */
+export const SECURITY: LandingItem[] = [
+  {
+    icon: 'i-lucide-lock',
+    title: 'Encrypted keys and secrets',
+    text: 'Your model API keys and the secrets your tools use are encrypted with AES-256-GCM and never shown again.'
+  },
+  {
+    icon: 'i-lucide-smartphone',
+    title: 'Two-factor sign-in',
+    text: 'Authenticator-app codes at sign-in, and one click to sign out of every device.'
+  },
+  {
+    icon: 'i-lucide-scan-eye',
+    title: 'Personal data guardrails',
+    text: 'Emails, phone and card numbers, IDs and secrets are found, then hidden from the model, masked or blocked.'
+  },
+  {
+    icon: 'i-lucide-shield-alert',
+    title: 'Approval before risky actions',
+    text: 'The tools you choose wait for a yes; the browser agent always asks before anything it can’t take back.'
+  },
+  {
+    icon: 'i-lucide-users',
+    title: 'Roles and sharing levels',
+    text: 'Owner, Admin, Member and Viewer, and per-agent access: use, automate or manage.'
+  },
+  {
+    icon: 'i-lucide-scroll-text',
+    title: 'Audit log',
+    text: 'Sign-ins, failed sign-ins, password and API-key changes are logged; team changes go to the organization’s activity feed.'
+  },
+  {
+    icon: 'i-lucide-network',
+    title: 'No reach into private networks',
+    text: 'Tools that fetch from the web refuse internal and private addresses; the browser goes out through a proxy.'
+  },
+  {
+    icon: 'i-lucide-wallet',
+    title: 'Limits on every run',
+    text: 'A step limit and a credit budget per run, and alerts when credits run low or a monthly budget is reached.'
+  }
+]
+
+/** S12 — questions people ask before signing up; also the FAQPage JSON-LD. */
+export const FAQ: { q: string, a: string }[] = [
+  {
+    q: 'What is a credit?',
+    a: 'Credits pay for the model a run uses: 1 credit on a fast model (Gemini 3.5 Flash-Lite, Claude Haiku 4.5, GPT-5.4 Nano), 3 on Claude Sonnet 5.5, Gemini 3.8 Flash or GPT-5.4 Mini, and 5 on Claude Opus 5.5 or GPT-5.1. Generated images and deeper research cost more. If a run fails or times out, its credits come back.'
+  },
+  {
+    q: 'Can I use my own API keys?',
+    a: 'Yes. Add an Anthropic, OpenAI or Google key, and runs on that provider use your key and no model credits. Keys are stored encrypted. The models you can pick still follow your plan.'
+  },
+  {
+    q: 'Is there a free plan?',
+    a: 'Yes. You start with 150 credits, once, and no card. The Free plan has approvals, knowledge bases, schedules, multi-step agents, evals and teams; Pro adds every model, custom tools, MCP servers, the chat widget and the API.'
+  },
+  {
+    q: 'Do you train AI models on my data?',
+    a: 'No. Heedpilot doesn’t use your prompts, documents or results to train AI models. To run your agent, they go to the model provider you use.'
+  },
+  {
+    q: 'Can I cancel at any time?',
+    a: 'Yes, from Billing, through Stripe’s customer portal. When the subscription ends you move to the Free plan and keep the credits you have. Monthly credits you don’t use carry over.'
+  },
+  {
+    q: 'How does it work for a team?',
+    a: 'Create an organization, invite people as Owner, Admin, Member or Viewer, and share agents with them. The organization has its own plan and one pool of credits, with spending shown by person and by agent.'
+  },
+  {
+    q: 'What is MCP?',
+    a: 'The Model Context Protocol is an open standard for connecting AI apps to tools. Your agents can use tools from MCP servers, and Heedpilot is an MCP server itself, so Claude Code, Cursor or VS Code can run your agents (Pro and Business).'
+  },
+  {
+    q: 'What happens when an agent wants to do something risky?',
+    a: 'You choose which tools need approval. The run pauses, you get a notification, and you approve or reject — on your laptop or your phone. Nothing is sent until you do.'
+  }
+]
+
+/** schema.org FAQPage for a list of questions (rich results). */
+export function faqJsonLd(items: { q: string, a: string }[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    'mainEntity': items.map(item => ({
+      '@type': 'Question',
+      'name': item.q,
+      'acceptedAnswer': { '@type': 'Answer', 'text': item.a }
+    }))
+  }
+}

@@ -4,7 +4,7 @@ import { PLANS } from '~/utils/plans'
 import { SESSION_HINT_COOKIE } from '~/utils/sessionHint'
 
 // The landing page — prerendered for search engines and link previews
-// (docs/LANDING_PLAN.md). L0: the frame and the hero; the sections fill in L1–L3.
+// (docs/LANDING_PLAN.md §3: S1–S14, without S11 until there are real reviews).
 definePageMeta({ layout: 'marketing' })
 
 const title = 'AI agents you can trust in production'
@@ -48,7 +48,7 @@ useHead({
         'offers': PLANS.map(plan => ({
           '@type': 'Offer',
           'name': plan.name,
-          'price': plan.price.replace('$', ''),
+          'price': String(plan.priceValue),
           'priceCurrency': 'USD'
         }))
       })
@@ -71,7 +71,7 @@ useHead({
       />
       <div class="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-12 pb-20 sm:px-6 sm:pt-20 lg:grid-cols-[1.05fr_1fr] lg:pb-28">
         <div class="text-center lg:text-left">
-          <p class="inline-flex items-center gap-2 rounded-full border border-default px-3 py-1 text-xs text-muted">
+          <p class="inline-flex items-center gap-2 rounded-full border border-default bg-default px-3 py-1 text-xs text-muted">
             <UIcon
               name="i-lucide-shield-check"
               class="size-3.5 text-primary"
@@ -116,36 +116,9 @@ useHead({
     <LandingDeepDives />
     <LandingUseCases />
 
-    <!-- S10: completed in L3 -->
-    <section
-      id="pricing"
-      aria-labelledby="pricing-title"
-      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
-    >
-      <h2
-        id="pricing-title"
-        class="text-2xl font-semibold sm:text-3xl"
-      >
-        Simple pricing
-      </h2>
-      <ul class="mt-8 grid gap-4 sm:grid-cols-3">
-        <li
-          v-for="plan in PLANS"
-          :key="plan.key"
-          class="rounded-xl border border-default p-6"
-        >
-          <p class="font-semibold">
-            {{ plan.name }}
-          </p>
-          <p class="mt-2 text-3xl font-bold tabular-nums">
-            {{ plan.price }}<span class="text-base font-normal text-muted">{{ plan.period === 'forever' ? '' : plan.period }}</span>
-          </p>
-          <p class="mt-1 text-sm text-muted">
-            {{ plan.credits }} credits {{ plan.creditsNote }}
-          </p>
-        </li>
-      </ul>
-    </section>
+    <LandingSecurity />
+    <LandingPricing />
+    <LandingFaq />
 
     <LandingFinalCta />
   </div>

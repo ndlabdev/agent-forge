@@ -27,7 +27,12 @@ import { USE_CASES } from '~/utils/landing'
           trailing-icon="i-lucide-arrow-right"
         />
       </div>
-      <ul class="-mx-4 mt-12 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+      <!-- Swiped on a phone: focusable, so the keyboard can scroll it too -->
+      <ul
+        tabindex="0"
+        aria-label="Templates"
+        class="-mx-4 mt-12 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3"
+      >
         <li
           v-for="item in USE_CASES"
           :key="item.title"

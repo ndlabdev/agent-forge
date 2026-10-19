@@ -1,6 +1,6 @@
 // The sitemap: the public pages only (docs/LANDING_PLAN.md §5). Add a page
 // here when it goes public (and to routeRules' prerender list).
-const PAGES = ['/']
+const PAGES = ['/', '/pricing']
 
 export default defineEventHandler((event) => {
   const siteUrl = (useRuntimeConfig(event).public.siteUrl as string).replace(/\/+$/, '')

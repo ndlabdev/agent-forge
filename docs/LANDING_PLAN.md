@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1, L2 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1, L2, L3 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -539,3 +539,56 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 
 - Trang dài gấp mấy lần L1, nên LCP mobile nhích từ 2,4 lên 2,5–2,6 s (ngưỡng "tốt" là 2,5 s, đo ở mạng 4G giả lập chậm). Để giảm thêm ở L5: CSS chặn render và ngân sách JS.
 - Không có lỗi hydration, không tràn ngang ở 1440, 768 và 390 px, cả sáng lẫn tối.
+
+### L3 — chuyển đổi: xong (2026-10-20)
+
+- **S9 Security:** 8 điều app làm thật: mã hoá AES-256-GCM, 2FA và đăng xuất mọi thiết bị, guardrail dữ liệu cá nhân, duyệt trước hành động rủi ro, vai trò và mức chia sẻ, audit log, chặn địa chỉ mạng nội bộ, giới hạn mỗi run. Không ghi chứng chỉ nào.
+- **S10 Pricing:** ba thẻ lấy từ `utils/plans.ts`. Thẻ Pro được nhấn mạnh với nhãn "Recommended" (không ghi "Most popular" vì chưa có khách); trên mobile thẻ Pro lên đầu. Có giải thích credit và BYOK, và link "Compare all plans".
+- **S12 FAQ:** 8 câu, dùng `<details>` nên câu trả lời nằm sẵn trong HTML, có JSON-LD `FAQPage`.
+- **Trang `/pricing`** (prerender, có trong sitemap, robots cho phép):
+  - thẻ giá, bảng credit theo model, gói mua thêm credit;
+  - bảng so sánh đầy đủ, gập theo nhóm, có header bảng cho trình đọc màn hình;
+  - FAQ về giá, JSON-LD `BreadcrumbList` và `FAQPage`.
+- **Nav và footer:** mục "Pricing" trỏ tới `/pricing`.
+- **Một nguồn cho con số:** `frontend/app/utils/plan-limits.json` (credit, số run chạy song song, ảnh, knowledge base, độ sâu research, gói credit).
+  - `backend/tests/test_pricing_sync.py` so từng con số với hằng số backend thực thi nó (`PLAN_CONFIG`, mặc định `User.credits`, `TIER_CONCURRENT_LIMITS`, `TIER_IMAGE_LIMITS`, `KB_TIER_LIMITS`, `RESEARCH_DEPTHS_*`, `IMAGE_GEN_DAILY_LIMIT_*`, `CREDIT_PACKS`, `RUNS_PER_MINUTE`).
+  - Đã thử cố ý làm sai 3 con số: test bắt được cả 3.
+  - Giá đô la nằm ở Stripe, backend không có nên không test được.
+  - Bảng so sánh trong trang Billing của app giờ dùng chung `COMPARE`.
+
+**Sửa các lời hứa sai về gói** (trước đây hiện cả trong trang Billing của app):
+- Free ghi "≈ 50 Sonnet runs", nhưng Free chỉ dùng được model nhanh (`select_model`) → "≈ 150 runs on a fast model". Danh sách model của Free có thêm Claude Haiku 4.5 và GPT-5.4 Nano.
+- "Priority queue" (Pro) và "Dedicated workers" (Business): không có trong code (mọi run chung một hàng đợi `agent_runs`) → bỏ.
+- "Community / Email / Priority support (SLA)": chưa có kênh hỗ trợ hay SLA nào → bỏ.
+- Evals và Audit log bị ghi là chỉ có ở gói trả phí, nhưng code không chặn theo gói → đưa vào Free.
+- Opus 5.5 và GPT-5.1 bị ghi là chỉ có ở Business, nhưng code cho Pro chọn mọi model → Pro ✓. Khác biệt thật của Business: auto routing gửi việc khó cho model mạnh nhất.
+- "16 built-in tools" → "20+" (registry có 21).
+- Thêm các dòng có thật: độ sâu Deep Research, giới hạn knowledge base theo gói.
+- Số được in cố định theo `en-US`, để trang prerender và trình duyệt (ví dụ locale vi-VN) không lệch nhau khi hydrate.
+
+**Tương phản (sửa luôn lỗi còn sót từ L1, L2):**
+- Ở chế độ tối, chữ trắng trên nền primary-400 chỉ đạt 2,6:1. Các chỗ chữ trắng trên nền primary (dải CTA cuối trang, nút Approve ở hero, số bước trong How it works, nhãn Recommended, link skip) giờ dùng primary-600 cố định.
+- Chữ trên nền gradient (axe không tự đo được) được đo bằng pixel tối nhất phía sau chữ. Đã sửa:
+  - hiệu ứng sáng của CTA 0,22 → 0,12, chữ phụ của CTA thành trắng đặc;
+  - pill "Human approval built in" có nền riêng (đường lưới của hero làm tụt xuống 4,05:1);
+  - dòng `email_send` ở hero đổi sang `text-toned`.
+- Dải template vuốt ngang trên mobile giờ focus được bằng bàn phím.
+- Kết quả: axe sạch (WCAG 2.2 AA và best-practice) trên `/` và `/pricing`, sáng và tối, 1440/390 px.
+
+**Lighthouse** (bản build production, mobile chạy 3 lần):
+
+| | Performance | Accessibility | Best practices | SEO | LCP |
+|---|---|---|---|---|---|
+| `/` mobile | 95 / 95 / 95 | 100 | 100 | 100 | 2,6–2,7 s |
+| `/` desktop | 100 | 100 | 100 | 100 | 0,6 s |
+| `/pricing` mobile | 98 / 98 / 98 | 100 | 100 | 100 | 2,3 s |
+| `/pricing` desktop | 100 | 100 | 100 | 100 | 0,5 s |
+
+- Không có lỗi hydration, không tràn ngang ở 1440, 768 và 390 px.
+- Trang Billing trong app (tài khoản demo) hiện đúng nội dung mới. Lỗi 404 duy nhất là `/orgs/current`, có từ trước (tài khoản không thuộc tổ chức nào).
+
+**Chờ người dùng quyết:**
+- Opus có nên chỉ dành cho Business không (hiện code cho Pro dùng).
+- Có hỗ trợ qua email hay SLA không (cần kênh liên hệ).
+- Câu "Bought credits don’t expire" phải khớp với Terms ở L4.
+- Nếu bật tracing ra bên thứ ba (LangSmith hay Langfuse) ở production, trang Privacy phải liệt kê.
