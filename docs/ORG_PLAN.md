@@ -379,8 +379,8 @@ Rà lại O0–O2 theo từng ô của §7.4 và từng nguyên tắc §7.1. **�
 | Việc | Ghi chú |
 |---|---|
 | Kiểm trên trình duyệt từng vai trò (cổng O2) | chờ cách đăng nhập (§10) |
-| Viewer thấy *tên* secret, custom tool, MCP của tổ chức (§7.4 C ghi ❌) | phát hiện khi viết tài liệu O5; giá trị secret không lộ |
-| Danh sách agent được ủy quyền vẫn theo "cùng người tạo" | đề xuất theo `step_space` |
+| ~~Viewer thấy tên secret, custom tool, MCP~~ · ~~ủy quyền không theo phạm vi~~ · ~~Auto-Optimize đọc được sau khi mất quyền~~ | **xong** trong lần rà soát sau O5 |
+| Hạn mức và tên trùng của custom tool/MCP *của tổ chức* vẫn theo người tạo | đề xuất theo tổ chức, như secret |
 | Lời mời qua email thật, xoá tổ chức trên Stripe test thật | đã kiểm bằng bản giả |
 | Người dùng bấm "Make personal": secret `BANK_PIN`, `QUOTES_PASSWORD`; KB "DR Test · Bảng giá nội bộ", "LangStack · Docs" | không tự chuyển dữ liệu |
 

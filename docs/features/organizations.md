@@ -112,6 +112,13 @@ by one rule, `core/org_scope.py`:
 - **Multi-step agents** (`step_space`): an organization's agent may run any
   of its organization's single-step agents as steps, whoever made them, if
   whoever sets the steps may use them; a personal one, its owner's own.
+- **Delegation** (`delegable`): the agents a coordinator may hand work to go
+  by the same rule — of its own space, ones whoever sets it up (and whoever
+  runs it) may use; checked on save, on restoring a version, for the run's
+  roster and by the delegate tool. A person's agents never work inside an
+  organization's flow, nor its credits pay for a personal one.
+- **Viewers** don't see the organization's secrets, custom tools, MCP servers
+  or knowledge bases (`org_scope.seen_org`); they only use agents shared with them.
 - A copy from the prompt marketplace is always personal.
 
 ## 6. Runs and chats
@@ -246,10 +253,9 @@ its plan.
 
 ## 15. Known limits
 
-- Agents an agent may **delegate** to (`collaboration_config.allowed_agent_ids`)
-  still go by "same maker"; the steps rule (`step_space`) is the proposed fix.
-- A **viewer** still sees the *names* of the organization's secrets, custom
-  tools and MCP servers in those lists (never a secret's value); the plan
-  (§7.4 C) says they shouldn't.
+- An organization's custom tools and MCP servers count against their
+  maker's plan limit, and their names are unique per maker: two admins can
+  make two of the organization's tools with the same name. (Secrets and
+  knowledge bases already go by the organization.)
 - Concurrent-run limits are per person, not per organization.
 - Not yet checked in a browser for each role (see the test cases).

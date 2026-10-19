@@ -50,6 +50,9 @@ def _out(opt: AgentOptimization, detail: bool = True) -> dict:
 
 
 async def _owned(db: AsyncSession, agent_id: str, opt_id: str, user: User) -> AgentOptimization:
+    """One of your optimizations — while you still manage its agent: it holds
+    the agent's prompt (someone who left, or no longer manages it, doesn't read it)."""
+    await get_single_step_agent(agent_id, user.id, db, user=user)
     opt = (
         await db.execute(
             select(AgentOptimization).where(

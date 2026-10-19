@@ -528,13 +528,14 @@ class AgentEngine:
                 tool_allowlist is None or "delegate_to_agent" in tool_allowlist):
             allowed_ids = agent.collaboration_config.get("allowed_agent_ids", [])
             roster_rows = []
-            from app.core.agent_access import Access, accessible_agents
+            from app.core.agent_access import delegable
             if allowed_ids:
                 roster_rows = (
                     await db.execute(
                         select(Agent.id, Agent.name, Agent.description).where(
                             Agent.id.in_(allowed_ids),
-                            accessible_agents(run.user_id, Access.MANAGE),  # agents the run's owner manages
+                            # Of its own space, and ones whoever runs it may use (as for steps).
+                            delegable(agent.user_id, agent.org_id, run.user_id),
                             Agent.is_active.is_(True),
                         )
                     )

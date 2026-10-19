@@ -176,6 +176,15 @@ def step_space(owner_id: str, org_id: str | None) -> ColumnElement[bool]:
     return and_(Agent.org_id.is_(None), Agent.user_id == owner_id)
 
 
+def delegable(owner_id: str, org_id: str | None, user_id: str) -> ColumnElement[bool]:
+    """SQL condition on Agent: the agents a coordinator of *owner_id* / *org_id*
+    may hand work to, for *user_id* (who sets it up, or who runs it): of its own
+    space, as a step (step_space) — never a person's agents inside an
+    organization's flow, nor the organization's credits for a personal one —
+    and ones *user_id* may use."""
+    return and_(step_space(owner_id, org_id), accessible_agents(user_id, Access.USE))
+
+
 async def approval_for_managers(db: AsyncSession, user_id: str, agent: Agent) -> bool:
     """Whether an approval in *user_id*'s run of *agent* waits for its
     managers: they set what needs approving; someone who may only use the

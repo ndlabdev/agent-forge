@@ -57,6 +57,17 @@ def visible(model, user_id: str, org_id: str | None) -> ColumnElement[bool]:
     return personal if not org_id else (personal | (model.org_id == org_id))
 
 
+def seen_org(org_data) -> str | None:
+    """The organization whose shared resources (secrets, custom tools, MCP
+    servers, knowledge bases) someone sees in their lists: the selected one —
+    not for a viewer, who only uses agents shared with them and never sees
+    what they are built from (docs/ORG_PLAN.md §7.4 C). *org_data*: get_active_org's."""
+    if not org_data:
+        return None
+    member, org = org_data
+    return None if member.role == "viewer" else org.id
+
+
 async def org_role(db: AsyncSession, user_id: str, org_id: str) -> str | None:
     """The person's role in an active organization, or None if they aren't in it."""
     return (await db.execute(

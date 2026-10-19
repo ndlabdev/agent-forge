@@ -9,9 +9,11 @@ const props = defineProps<{ agentId: string }>()
 const toast = useToast()
 const { data: agentData } = useAgentQuery(() => props.agentId)
 const updateAgent = useUpdateAgentMutation(() => props.agentId)
-const { data: agentsData } = useAgentsQuery({})
-
 const agent = computed(() => agentData.value?.data)
+// Agents it may hand work to are of its own space (backend core/agent_access.delegable):
+// an organization's agent, its organization's; a personal one, your own.
+const space = computed(() => agent.value?.org_id ?? 'personal')
+const { data: agentsData } = useAgentsQuery(computed(() => ({ space: space.value })))
 
 const config = reactive<CollaborationConfigForm>({
   enabled: false,
@@ -19,19 +21,14 @@ const config = reactive<CollaborationConfigForm>({
   pattern: 'sequential'
 })
 
-// All of the caller's agents, minus this one (no self-delegation).
-const otherAgents = computed(() =>
-  (agentsData.value?.pages.flatMap(p => p.data) ?? []).filter(a => a.id !== props.agentId)
-)
-
+// Names of the agents it lists (those picked are remembered as they are picked).
+const picked = reactive<Record<string, string>>({})
 function agentName(id: string): string {
-  return otherAgents.value.find(a => a.id === id)?.name ?? id
+  return picked[id] ?? (agentsData.value?.pages.flatMap(p => p.data) ?? []).find(a => a.id === id)?.name ?? id
 }
 
 const newAgentId = ref('')
-const addableAgents = computed(() =>
-  otherAgents.value.filter(a => !config.allowed_agent_ids.includes(a.id))
-)
+const hasOthers = computed(() => (agentsData.value?.pages.flatMap(p => p.data) ?? []).some(a => a.id !== props.agentId))
 
 watch(() => agent.value?.collaboration_config, (cc) => {
   if (cc) {
@@ -43,6 +40,11 @@ watch(() => agent.value?.collaboration_config, (cc) => {
 
 function addAgent() {
   const id = newAgentId.value
+  if (id === props.agentId) {
+    toast.add({ title: 'An agent can\'t hand work to itself', color: 'warning' })
+    newAgentId.value = ''
+    return
+  }
   if (id && !config.allowed_agent_ids.includes(id)) {
     config.allowed_agent_ids.push(id)
     newAgentId.value = ''
@@ -128,12 +130,12 @@ async function onSubmit() {
             </div>
 
             <div class="flex gap-2">
-              <USelect
+              <AgentSelectMenu
                 v-model="newAgentId"
-                :items="addableAgents.map(a => ({ value: a.id, label: a.name }))"
+                :space="space"
                 placeholder="Select an agent..."
                 class="flex-1"
-                size="sm"
+                @select="(id: string, name: string) => picked[id] = name"
               />
               <UButton
                 icon="i-lucide-plus"
@@ -145,10 +147,12 @@ async function onSubmit() {
             </div>
 
             <p
-              v-if="!otherAgents.length"
+              v-if="!hasOthers"
               class="text-xs text-muted"
             >
-              You have no other agents to delegate to. Create another agent first.
+              {{ space === 'personal'
+                ? 'You have no other agents to delegate to. Create another agent first.'
+                : 'No other agent of the organization you can use. An admin can share one with you.' }}
             </p>
             <p
               v-else

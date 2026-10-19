@@ -384,3 +384,32 @@ async def test_a_debug_trace_hides_the_secrets_of_its_agents_organization_whatev
     r = await w.client.get(f"/api/v1/runs/{run_id}/trace")
     assert r.status_code == 200
     assert "org-secret-value" not in r.text and "[REDACTED_SECRET]" in r.text
+
+
+async def test_a_viewer_doesnt_see_what_the_organizations_agents_are_built_from(w, open_limits):
+    """Viewers only use agents shared with them: the organization's secrets,
+    custom tools, MCP servers and knowledge bases aren't listed or opened for
+    them (docs/ORG_PLAN.md §7.4 C) — a member still sees them."""
+    from app.models.mcp_server import McpServer
+    org = await w.org(0, [1, 2])
+    await _role(w, org, 2, "viewer")
+    secret = await _secret(w, 0, "ORG_KEY", "v", org)
+    tool = await _tool(w, 0, "org_tool", org)
+    async with w.factory() as db:
+        server = McpServer(user_id=w.users[0].id, org_id=org, name="org_mcp", url="https://mcp.example.com")
+        db.add(server)
+        await db.commit()
+        server_id = server.id
+
+    async def seen(who: int) -> dict[str, bool]:
+        w.as_user(who)
+        listed = lambda r: {x["id"] for x in r.json()["data"]}  # noqa: E731
+        return {
+            "secret": secret in listed(await w.client.get("/api/v1/secrets")),
+            "tool": tool in listed(await w.client.get("/api/v1/custom-tools")),
+            "mcp": server_id in listed(await w.client.get("/api/v1/mcp-servers")),
+            "tool_opened": (await w.client.get(f"/api/v1/custom-tools/{tool}")).status_code == 200,
+            "mcp_opened": (await w.client.get(f"/api/v1/mcp-servers/{server_id}")).status_code == 200,
+        }
+    assert set((await seen(1)).values()) == {True}  # a member
+    assert set((await seen(2)).values()) == {False}  # a viewer

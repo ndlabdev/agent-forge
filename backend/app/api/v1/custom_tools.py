@@ -45,8 +45,8 @@ def _tool_response(tool: CustomTool, can_manage: bool = True) -> dict:
 
 def _visibility_filter(user: User, org_data: tuple | None):
     """Custom tools the person sees: their personal ones, and those of the
-    organization they are in and have selected (core/org_scope)."""
-    org_id = org_data[1].id if org_data else None
+    organization they are in and have selected — not a viewer (core/org_scope.seen_org)."""
+    org_id = org_scope.seen_org(org_data)
     return and_(CustomTool.is_active.is_(True), org_scope.visible(CustomTool, user.id, org_id))
 
 

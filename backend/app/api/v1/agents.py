@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
-from app.core.agent_access import Access, accessible_agents, org_role, step_space
+from app.core.agent_access import Access, accessible_agents, delegable, org_role, step_space
 from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
@@ -447,16 +447,17 @@ async def update_agent(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"code": "COLLAB_SELF", "message": "An agent cannot delegate to itself"},
             )
-        # L1: personal agents only. The runtime delegate tool verifies
-        # Agent.user_id == run.user_id, so allowing org-shared sub-agents here
-        # would let a config save that then silently fails at run time. Org
-        # collaboration is deferred to L2 (needs run-time org/assignment context).
+        # Like a step's (core/agent_access.step_space): an agent of its own space
+        # — an organization's agent, its organization's; a personal one, its
+        # owner's own — that whoever sets it may use. Never across spaces: a
+        # person's agents (their tools, secrets, knowledge) don't work inside
+        # an organization's flow, nor its credits pay for a personal one.
         rows = (
             await db.execute(
                 select(Agent.id, Agent.approval_config, Agent.pipeline).where(
                     Agent.id.in_(cfg.allowed_agent_ids),
                     Agent.is_active.is_(True),
-                    accessible_agents(current_user.id, Access.MANAGE),
+                    delegable(agent.user_id, agent.org_id, current_user.id),
                 )
             )
         ).all()

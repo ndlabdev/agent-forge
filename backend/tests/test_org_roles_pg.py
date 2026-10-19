@@ -603,3 +603,26 @@ async def test_the_tool_list_is_of_the_agents_organization_when_asked(w, team):
     assert "org_tool" in names
     w.as_user(OUTSIDER)
     assert (await w.client.get("/api/v1/tools", params={"org_id": org})).status_code == 404
+
+
+async def test_an_optimization_holds_the_prompt_only_its_managers_read(w, team):
+    """It carries the agent's prompt: once its maker no longer manages the agent
+    (a share lowered, or they left), they don't read or discard it."""
+    from app.models.agent_optimization import AgentOptimization
+    org, agent = team
+    async with w.factory() as db:
+        opt = AgentOptimization(agent_id=agent, user_id=w.users[MANAGER].id, base_version=1,
+                                base_prompt="The organization's prompt")
+        db.add(opt)
+        await db.commit()
+        opt_id = opt.id
+    url = f"/api/v1/agents/{agent}/optimizations/{opt_id}"
+    assert await _status(w, MANAGER, "GET", url) == 200
+    w.as_user(OWNER)
+    r = await w.client.post(f"/api/v1/orgs/agents/{agent}/assign", json={"user_id": w.users[MANAGER].id, "level": "use"})
+    assert r.status_code == 201
+    w.as_user(MANAGER)
+    r = await w.client.get(url)
+    assert r.status_code == 403 and "organization's prompt" not in r.text
+    assert await _status(w, MANAGER, "POST", f"{url}/discard") == 403
+    assert org

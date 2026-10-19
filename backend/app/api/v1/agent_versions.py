@@ -11,6 +11,7 @@ from app.models.prompt_template import PromptTemplate
 from app.tools.registry import get_active_tool_names
 from app.utils.activity import record_activity
 from app.core.database import get_db
+from app.core.agent_access import delegable
 from app.models.agent import Agent
 from app.models.agent_version import AgentVersion
 from app.models.user import User
@@ -204,7 +205,8 @@ async def _drop_what_is_gone(db: AsyncSession, agent: Agent, restored: dict, use
     if wanted and not agent_history.same(config, agent.collaboration_config):
         rows = (await db.execute(
             select(Agent.id, Agent.approval_config, Agent.pipeline).where(
-                Agent.id.in_(wanted), Agent.is_active.is_(True), Agent.user_id == agent.user_id, Agent.id != agent.id)
+                Agent.id.in_(wanted), Agent.is_active.is_(True), Agent.id != agent.id,
+                delegable(agent.user_id, agent.org_id, user.id))
         )).all()
         usable = {r.id for r in rows
                   if not (r.approval_config or {}).get("enabled") and not has_approval_step(r.pipeline)}

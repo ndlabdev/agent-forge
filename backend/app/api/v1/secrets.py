@@ -28,6 +28,12 @@ async def _org_of(user: User, db: AsyncSession) -> str | None:
     return org_data[1].id if org_data else None
 
 
+async def _org_seen(user: User, db: AsyncSession) -> str | None:
+    """Whose secrets show in the person's lists besides their own: the selected
+    organization's — not to a viewer (core/org_scope.seen_org)."""
+    return org_scope.seen_org(await get_active_org(user, db))
+
+
 async def _out(db: AsyncSession, user: User, secrets: list[Secret]) -> list[dict]:
     """The secrets as the person sees them: whose they are, and whether they
     may change them (one role lookup per organization, not per secret)."""
@@ -49,7 +55,7 @@ async def _out(db: AsyncSession, user: User, secrets: list[Secret]) -> list[dict
 
 
 async def _get_secret_or_404(secret_id: str, user: User, db: AsyncSession) -> Secret:
-    org_id = await _org_of(user, db)
+    org_id = await _org_seen(user, db)
     result = await db.execute(
         select(Secret).where(Secret.id == secret_id, org_scope.visible(Secret, user.id, org_id))
     )
@@ -85,7 +91,7 @@ async def list_secrets(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    org_id = await _org_of(current_user, db)
+    org_id = await _org_seen(current_user, db)
     result = await db.execute(
         select(Secret)
         .where(org_scope.visible(Secret, current_user.id, org_id))

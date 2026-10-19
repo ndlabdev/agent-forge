@@ -50,9 +50,7 @@ def _kb_response(kb: KnowledgeBase, can_manage: bool = True) -> dict:
 async def _visible(db: AsyncSession, user: User):
     """KBs the person sees (core/org_scope): their own; and their organization's
     — not a viewer's, who doesn't build agents (docs/ORG_PLAN.md §7.4 C)."""
-    org_data = await get_active_org(user, db)
-    org_id = org_data[1].id if org_data and org_data[0].role != "viewer" else None
-    return org_scope.visible(KnowledgeBase, user.id, org_id)
+    return org_scope.visible(KnowledgeBase, user.id, org_scope.seen_org(await get_active_org(user, db)))
 
 
 async def _managed_orgs(db: AsyncSession, user_id: str, org_ids: set[str]) -> set[str]:

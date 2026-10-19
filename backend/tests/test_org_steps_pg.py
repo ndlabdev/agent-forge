@@ -93,3 +93,50 @@ async def test_an_agent_another_persons_flow_runs_isnt_deleted_from_under_it(w):
     w.as_user(1)  # who made it, and manages it
     r = await w.client.delete(f"/api/v1/agents/{by_member}")
     assert r.status_code in (400, 409), r.text
+
+
+# ── Handing work to other agents (delegation): the same rule ──
+
+
+async def _collab(w: World, who: int, coordinator: str, targets: list[str]) -> Any:
+    w.as_user(who)
+    return await w.client.put(f"/api/v1/agents/{coordinator}", json={
+        "collaboration_config": {"enabled": True, "allowed_agent_ids": targets}})
+
+
+async def test_a_coordinator_hands_work_only_within_its_space(w):
+    org = await w.org(0, [1])
+    coordinator = await w.agent(owner=0, org_id=org)
+    by_member = await w.agent(owner=1, org_id=org)  # the organization's, made by someone else
+    owners_personal = await w.agent(owner=0)
+    assert (await _collab(w, 0, coordinator, [by_member])).status_code == 200, "its organization's agents"
+    r = await _collab(w, 0, coordinator, [owners_personal])  # a person's agent inside its flow
+    assert r.status_code == 404
+    personal_coordinator = await w.agent(owner=0)
+    r = await _collab(w, 0, personal_coordinator, [by_member])  # the organization's credits for a personal flow
+    assert r.status_code == 404
+
+
+async def test_the_run_and_the_tool_go_by_the_same_rule(w):
+    """delegable() is what the coordinator's roster and the delegate tool check
+    at run time: the coordinator's space, and agents whoever runs it may use."""
+    from sqlalchemy import select
+    from app.core.agent_access import delegable
+    from app.models.agent import Agent
+    org = await w.org(0, [1])
+    coordinator = await w.agent(owner=0, org_id=org)
+    unshared = await w.agent(owner=0, org_id=org)
+    shared = await w.agent(owner=0, org_id=org)
+    await _share(w, org, shared, 1, "use")
+    members_own = await w.agent(owner=1)
+    candidates = [unshared, shared, members_own, coordinator]
+    async with w.factory() as db:
+        for_member = set((await db.execute(select(Agent.id).where(
+            Agent.id.in_(candidates), delegable(w.users[0].id, org, w.users[1].id)))).scalars().all())
+        for_owner = set((await db.execute(select(Agent.id).where(
+            Agent.id.in_(candidates), delegable(w.users[0].id, org, w.users[0].id)))).scalars().all())
+        personal = set((await db.execute(select(Agent.id).where(
+            Agent.id.in_(candidates), delegable(w.users[1].id, None, w.users[1].id)))).scalars().all())
+    assert for_member == {shared}  # a member running it: only what is shared with them, of the organization
+    assert for_owner == {unshared, shared, coordinator}  # never anyone's personal agent
+    assert personal == {members_own}

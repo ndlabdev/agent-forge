@@ -110,7 +110,7 @@ async def list_mcp_servers(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     org_data = await get_active_org(current_user, db)
-    org_id = org_data[1].id if org_data else None
+    org_id = org_scope.seen_org(org_data)  # not a viewer
     base_filter = _visibility_filter(current_user.id, org_id)
 
     query = (
@@ -496,8 +496,7 @@ async def toggle_mcp_tool(
 
 async def _get_owned_server(server_id: str, user: User, db: AsyncSession) -> McpServer:
     """Fetch an MCP server the user has access to."""
-    org_data = await get_active_org(user, db)
-    org_id = org_data[1].id if org_data else None
+    org_id = org_scope.seen_org(await get_active_org(user, db))  # not a viewer
     base_filter = _visibility_filter(user.id, org_id)
 
     result = await db.execute(

@@ -92,6 +92,27 @@ Các lỗi F1–F23 đã được tái hiện trước khi sửa, xem [`ORG_PLAN
 - **Secrets:** bấm "Make personal" cho `BANK_PIN`, `QUOTES_PASSWORD` (agent cá nhân "Browser Agent Demo" đang không dùng được chúng).
 - **Knowledge Bases:** bấm "Make personal" cho "DR Test · Bảng giá nội bộ" và "LangStack · Docs (DOCX + HTML)" (đang gắn vào agent cá nhân và hiện "Not used").
 
+## Rà soát toàn bộ sau O5 (2026-10-19)
+
+Quét cả codebase tìm dấu vết của 6 nguyên nhân gốc (RC1–RC6), không chỉ đọc lại các commit:
+
+| Kiểm | Kết quả |
+|---|---|
+| `active_org_id` còn được đọc ở đâu | chỉ `deps.selected_org_id` và `get_active_org` ✅ |
+| So khớp theo người tạo trên tài nguyên dùng chung | 9 chỗ, đều là hạn mức và kiểm trùng tên, không phải kiểm quyền; nhưng tool/MCP của tổ chức vẫn tính theo người tạo (§Giới hạn) |
+| Mọi route có `{agent_id}` gọi một kiểm quyền (script AST) | 9 route nghi vấn: 8 kiểm qua helper; **1 lỗ thật** 🐞15 |
+| Giao diện quyết định theo tổ chức *đang chọn* cho một agent cụ thể | 12 chỗ dùng `useOrgRole`: đều là form tạo mới hoặc trang của tổ chức ✅ |
+| Typecheck, lint, `KeepAlive`, migration dev, log frontend | 0 lỗi TS; 7 file lint lỗi có từ trước O0; không comment trong `KeepAlive`; dev ở head |
+
+| # | Lỗi tìm thấy khi rà soát | Sửa |
+|---|---|---|
+| 🐞15 | Kết quả Auto-Optimize (chứa prompt của agent) vẫn mở được bởi người đã mất quyền Manage hoặc đã rời tổ chức | `_owned` đòi quyền Manage; test + thử ngược |
+| 🐞16 | Ủy quyền (delegation) không giới hạn theo phạm vi: agent điều phối của tổ chức gọi được agent *cá nhân* của người chạy (tool, secret, KB cá nhân chạy trong luồng tổ chức), và ngược lại | `delegable()` = `step_space` + quyền Use, dùng ở 4 chỗ |
+| 🐞17 | Ô chọn agent để ủy quyền trộn các phạm vi và chỉ có 20 agent đầu | `AgentSelectMenu` theo `space`, tìm kiếm phía server |
+| 🐞18 | Viewer thấy tên secret, custom tool, MCP của tổ chức (§7.4 C ghi ❌) | `org_scope.seen_org` cho cả bốn loại tài nguyên |
+
+Đính chính: ở báo cáo O4 tôi ghi danh sách ủy quyền "vẫn theo cùng người tạo". Thực ra lúc lưu và lúc chạy đã theo quyền Manage từ O1; chỉ đường khôi phục version còn theo người tạo. Vấn đề thật là 🐞16, không giới hạn phạm vi.
+
 ## Chưa làm
 
 | | Việc | Vì sao |
@@ -99,5 +120,4 @@ Các lỗi F1–F23 đã được tái hiện trước khi sửa, xem [`ORG_PLAN
 | ⏸ | Kiểm trên trình duyệt từng vai trò (trang agent, Team, Settings → Organization, Usage, Secrets, KB, prompt, Approvals, Runs/Chat "Everyone's") | Không tạo được token đăng nhập cho tài khoản chính |
 | ⏸ | Gửi lời mời qua email thật | Dev chưa cấu hình `RESEND_API_KEY`; đã kiểm bằng email giả và nhánh "copy link" |
 | ⏸ | Xoá tổ chức trên Stripe test thật | Đã kiểm bằng Stripe giả (huỷ được, lỗi, đã huỷ trước đó) |
-| — | Viewer thấy *tên* secret, custom tool, MCP của tổ chức (plan §7.4 C ghi ❌) | Phát hiện khi viết tài liệu, chưa sửa |
-| — | Danh sách agent được ủy quyền vẫn theo "cùng người tạo" | Ngoài phạm vi O4; đề xuất làm theo `step_space` |
+| — | Hạn mức và tên trùng của custom tool/MCP *của tổ chức* vẫn theo người tạo | Lỗi đúng/sai, không phải bảo mật; đề xuất sửa như secret (theo tổ chức) |
