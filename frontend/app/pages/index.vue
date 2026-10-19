@@ -109,31 +109,14 @@ useHead({
       </div>
     </section>
 
-    <!-- S5 / S6 / S10: filled in L2–L3 -->
-    <section
-      id="features"
-      aria-labelledby="features-title"
-      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
-    >
-      <h2
-        id="features-title"
-        class="text-2xl font-semibold sm:text-3xl"
-      >
-        Everything an agent needs to do real work
-      </h2>
-    </section>
-    <section
-      id="how-it-works"
-      aria-labelledby="how-title"
-      class="mx-auto max-w-6xl px-4 py-16 sm:px-6"
-    >
-      <h2
-        id="how-title"
-        class="text-2xl font-semibold sm:text-3xl"
-      >
-        How it works
-      </h2>
-    </section>
+    <LandingWorksWith />
+    <LandingProblems />
+    <LandingFeatures />
+    <LandingHowItWorks />
+    <LandingDeepDives />
+    <LandingUseCases />
+
+    <!-- S10: completed in L3 -->
     <section
       id="pricing"
       aria-labelledby="pricing-title"

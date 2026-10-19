@@ -55,14 +55,17 @@ const done = computed(() => stage.value >= steps.length + 3)
         <span class="size-2.5 rounded-full bg-amber-400/80" />
         <span class="size-2.5 rounded-full bg-emerald-400/80" />
         <span class="ml-3 truncate text-xs text-muted">Support triage · run #1294</span>
-        <UBadge
-          class="ml-auto"
-          size="sm"
-          variant="subtle"
-          :color="done ? 'success' : waiting ? 'warning' : 'info'"
+        <!-- Badge colours chosen for WCAG AA contrast (4.5:1) in both themes -->
+        <span
+          class="ml-auto inline-flex items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium"
+          :class="done
+            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300'
+            : waiting
+              ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
+              : 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'"
         >
           {{ done ? 'Completed' : waiting ? 'Awaiting approval' : 'Running' }}
-        </UBadge>
+        </span>
       </div>
 
       <div class="space-y-3 p-4 sm:p-5 min-h-[19rem]">
@@ -129,7 +132,7 @@ const done = computed(() => stage.value >= steps.length + 3)
         <Transition name="step">
           <p
             v-if="done"
-            class="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400"
+            class="flex items-center gap-2 text-sm text-emerald-700 dark:text-emerald-300"
           >
             <UIcon
               name="i-lucide-circle-check"

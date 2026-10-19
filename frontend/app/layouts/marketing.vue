@@ -8,6 +8,7 @@ useHead({ meta: [{ name: 'robots', content: 'index, follow', key: 'robots' }] })
 const nav = [
   { label: 'Features', to: '/#features' },
   { label: 'How it works', to: '/#how-it-works' },
+  { label: 'Templates', to: '/#use-cases' },
   { label: 'Pricing', to: '/#pricing' }
 ]
 
@@ -17,6 +18,7 @@ const footer = [
     links: [
       { label: 'Features', to: '/#features' },
       { label: 'How it works', to: '/#how-it-works' },
+      { label: 'Templates', to: '/#use-cases' },
       { label: 'Pricing', to: '/#pricing' }
     ]
   },

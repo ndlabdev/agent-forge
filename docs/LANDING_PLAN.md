@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên), L1 xong (§12) · quyết định đã có (§11); còn chờ: tên thương hiệu và domain (§11.7), cho phép tạo tài khoản demo (§11.3), tiêu đề hero (§11.9).
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1, L2 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -516,3 +516,26 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 **Đã kiểm thêm trên trình duyệt** (stack dev, tài khoản demo `demo@example.com`): đăng ký → `/dashboard` (cookie gợi ý được đặt) → mở `/` thì chuyển sang `/dashboard` → đăng xuất (cookie bị xoá) → mở `/` thì thấy landing → đăng nhập → `/dashboard`. Không có lỗi trang.
 
 **Chưa thử thật:** OAuth Google/GitHub và 2FA (dùng cùng đoạn code chuyển hướng).
+
+### L2 — các section nội dung: xong (2026-10-19)
+
+- **Lời văn ở một chỗ:** `app/utils/landing.ts`. Mỗi câu là việc app làm được hôm nay (đã đối chiếu với code); không có lời chứng thực, chứng nhận hay con số không chứng minh được.
+- **S3 Works with:** biểu tượng Claude, OpenAI, Gemini, MCP, Slack, GitHub, Google Sheets, OpenTelemetry (đều là tích hợp có thật).
+- **S4 Problems:** ba vấn đề và cách giải quyết (duyệt bởi người, evals, đội nhóm).
+- **S5 Features:** lưới bento 9 ô; ba ô rộng trên desktop.
+- **S6 How it works:** Build → Connect → Run & watch.
+- **S7 Deep dives:** Trust, Quality, Teams, Ship. Mỗi phần có một hình minh hoạ bằng HTML/CSS (`components/landing/visual/*`): `role="img"` và `aria-label`, tự đổi theo sáng/tối.
+  - Đoạn code trong hình Ship dùng endpoint thật: `…/widget/embed.js` và `POST /api/v1/webhooks/…/trigger`.
+- **S8 Use cases:** 6 trong 13 template của catalog (bản chụp ngày 2026-10-19), mỗi template ghi tool nó dùng; nút "Start from a template" dẫn tới đăng ký.
+- Nav và footer có thêm mục **Templates** (`/#use-cases`).
+- **Tương phản:** nhãn và chữ màu vàng cam (cảnh báo) trong hình Trust và hoạt cảnh hero ban đầu không đạt 4,5:1. Đã đổi sang tông đậm hơn (amber-800 trên nền amber-100, amber-300 ở chế độ tối). Accessibility từ 96 lên 100; axe không còn lỗi tương phản, kể cả lúc hero đang chờ duyệt.
+
+**Lighthouse** (bản build production, mobile chạy 3 lần):
+
+| | Performance | Accessibility | Best practices | SEO | LCP |
+|---|---|---|---|---|---|
+| Mobile | 96 / 96 / 96 | 100 | 100 | 100 | 2,5–2,6 s |
+| Desktop | 100 | 100 | 100 | 100 | 0,6 s |
+
+- Trang dài gấp mấy lần L1, nên LCP mobile nhích từ 2,4 lên 2,5–2,6 s (ngưỡng "tốt" là 2,5 s, đo ở mạng 4G giả lập chậm). Để giảm thêm ở L5: CSS chặn render và ngân sách JS.
+- Không có lỗi hydration, không tràn ngang ở 1440, 768 và 390 px, cả sáng lẫn tối.
