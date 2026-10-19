@@ -89,7 +89,7 @@ async def _notify_deprecation(provider: str, deactivated: list[str]) -> None:
         # text it must not land as raw HTML in an admin's inbox.
         provider_esc = html.escape(provider)
         lines = "\n".join(f"  - {html.escape(m)}" for m in deactivated)
-        subject = f"[AgentForge] {provider} deprecated {len(deactivated)} model(s)"
+        subject = f"[Heedpilot] {provider} deprecated {len(deactivated)} model(s)"
         body = (
             f"<p>The daily model health check just deactivated the following "
             f"<b>{provider_esc}</b> model(s) because they no longer appear in the "
@@ -103,7 +103,7 @@ async def _notify_deprecation(provider: str, deactivated: list[str]) -> None:
                 "https://api.resend.com/emails",
                 headers={"Authorization": f"Bearer {s.RESEND_API_KEY}"},
                 json={
-                    "from": "AgentForge <noreply@agentforge.io>",
+                    "from": "Heedpilot <noreply@heedpilot.com>",
                     "to": [s.ADMIN_NOTIFICATION_EMAIL],
                     "subject": subject,
                     "html": body,

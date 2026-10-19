@@ -68,7 +68,7 @@ def render_pdf(markdown_text: str, *, title: str, subtitle: str = "") -> bytes:
     pdf.add_font("Body", "I", regular)
     pdf.add_font("Body", "BI", bold or regular)
     pdf.set_title(title[:200])
-    pdf.set_creator("AgentForge")
+    pdf.set_creator("Heedpilot")
     pdf.add_page()
 
     pdf.set_font("Body", "B", 16)

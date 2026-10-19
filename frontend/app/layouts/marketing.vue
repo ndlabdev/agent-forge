@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { BRAND } from '~/utils/brand'
+
 // The public pages (landing, legal): their own header and footer, no app
 // sidebar, indexable (docs/LANDING_PLAN.md §2.5).
 useHead({ meta: [{ name: 'robots', content: 'index, follow', key: 'robots' }] })
@@ -117,7 +119,7 @@ watch(() => route.fullPath, () => {
             Sign in
           </NuxtLink>
         </nav>
-        <p>© {{ new Date().getFullYear() }} AgentForge</p>
+        <p>© {{ new Date().getFullYear() }} {{ BRAND }}</p>
       </div>
     </footer>
   </div>

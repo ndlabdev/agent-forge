@@ -154,10 +154,10 @@ def agent_card(agent: Agent, base: str) -> dict:
             {"url": url, "protocolBinding": "JSONRPC", "protocolVersion": "1.0"},
             {"url": url, "protocolBinding": "JSONRPC", "protocolVersion": "0.3"},
         ],
-        "provider": {"organization": "AgentForge", "url": get_settings().FRONTEND_URL},
+        "provider": {"organization": "Heedpilot", "url": get_settings().FRONTEND_URL},
         "capabilities": {"streaming": True, "pushNotifications": False, "extendedAgentCard": False},
         "securitySchemes": {
-            "bearer": {"httpAuthSecurityScheme": {"scheme": "Bearer", "description": "AgentForge platform API key (af_…)"}},
+            "bearer": {"httpAuthSecurityScheme": {"scheme": "Bearer", "description": "Heedpilot platform API key (af_…)"}},
             "apiKey": {"apiKeySecurityScheme": {"location": "header", "name": "X-API-Key"}},
         },
         "securityRequirements": [{"schemes": {"bearer": {"list": []}}}, {"schemes": {"apiKey": {"list": []}}}],
@@ -167,7 +167,7 @@ def agent_card(agent: Agent, base: str) -> dict:
             "id": common.slug_tool_name(interop.get("tool_name") or agent.name),
             "name": agent.name,
             "description": desc + (" Long research tasks: use streaming or returnImmediately and poll GetTask."),
-            "tags": ["agentforge"],
+            "tags": ["heedpilot"],
             "examples": [],
         }],
         # A2A 0.3 connection fields (read by 0.3 clients; 1.0 clients ignore them)

@@ -52,7 +52,7 @@ onMounted(() => {
         Email verified!
       </h1>
       <p class="text-sm text-muted">
-        Your email has been verified successfully. You now have full access to AgentForge.
+        Your email has been verified successfully. You now have full access to Heedpilot.
       </p>
       <UButton
         to="/dashboard"

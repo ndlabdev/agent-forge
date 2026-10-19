@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { BRAND } from '~/utils/brand'
 import { PLANS } from '~/utils/plans'
 import { SESSION_HINT_COOKIE } from '~/utils/sessionHint'
 
@@ -23,8 +24,8 @@ useSeoMeta({
 })
 
 useHead({
-  // Not "· AgentForge" twice: the brand leads the home page's title.
-  titleTemplate: 'AgentForge — %s',
+  // Not the brand twice: it leads the home page's title.
+  titleTemplate: `${BRAND} — %s`,
   link: [{ rel: 'canonical', href: siteUrl }],
   script: [
     // Signed in (utils/sessionHint): straight to the app, before this page is drawn.
@@ -39,7 +40,7 @@ useHead({
       innerHTML: JSON.stringify({
         '@context': 'https://schema.org',
         '@type': 'SoftwareApplication',
-        'name': 'AgentForge',
+        'name': BRAND,
         'applicationCategory': 'BusinessApplication',
         'operatingSystem': 'Web',
         'description': description,

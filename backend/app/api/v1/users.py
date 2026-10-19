@@ -301,7 +301,7 @@ async def send_test_email(
 
     html = f"""
     <div style="font-family:-apple-system,sans-serif;max-width:500px;margin:0 auto">
-      <h2 style="color:#111827">Test Email from AgentForge</h2>
+      <h2 style="color:#111827">Test Email from Heedpilot</h2>
       <p style="color:#6b7280">This is a test email to confirm that email delivery is working correctly for your account.</p>
       <p style="color:#6b7280">If you received this, your email notifications are properly configured.</p>
       <p style="margin-top:24px">
@@ -313,7 +313,7 @@ async def send_test_email(
     </div>
     """
 
-    await send_email(current_user.email, "AgentForge — Test Email", html)
+    await send_email(current_user.email, "Heedpilot — Test Email", html)
     logger.info("test_email_sent user=%s", current_user.id)
 
     return {"status": "success", "message": "Test email sent"}

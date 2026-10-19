@@ -39,9 +39,9 @@ logger = logging.getLogger(__name__)
 
 MODERN = "2026-07-28"
 LEGACY = ("2025-11-25", "2025-06-18", "2025-03-26")
-SERVER_INFO = {"name": "agentforge", "title": "AgentForge agents", "version": "1.0.0"}
+SERVER_INFO = {"name": "heedpilot", "title": "Heedpilot agents", "version": "1.0.0"}
 INSTRUCTIONS = (
-    "Each tool is an AgentForge agent: send it a task in plain language and it answers, using its own tools "
+    "Each tool is an Heedpilot agent: send it a task in plain language and it answers, using its own tools "
     "and knowledge bases, with cited sources. Pass the conversation_id from an answer to continue that "
     "conversation. Long tasks may return a run_id instead of the answer: call get_run_result with it."
 )

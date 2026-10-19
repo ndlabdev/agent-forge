@@ -42,7 +42,7 @@ const quickStartSteps = [
           </div>
           <div class="flex-1 min-w-0">
             <h1 class="text-xl sm:text-2xl font-bold tracking-tight">
-              AgentForge REST API
+              Heedpilot REST API
             </h1>
             <p class="text-sm sm:text-base text-muted mt-1 leading-relaxed">
               Manage agents — including multi-step ones — and trigger runs programmatically.

@@ -305,7 +305,7 @@ def answer_text(result: dict) -> str:
     if result["status"] == "failed":
         return f"The agent run failed: {result['error'] or 'unknown error'} (run_id: {result['run_id']})"
     if result["status"] == "waiting_approval":
-        return (f"The run is waiting for a human approval in AgentForge ({result['run_url']}). "
+        return (f"The run is waiting for a human approval in Heedpilot ({result['run_url']}). "
                 f"Call get_run_result with run_id {result['run_id']} later.")
     return (f"The agent is still working (run_id: {result['run_id']}). Call the get_run_result tool with this run_id "
             "in a little while to get the answer.")

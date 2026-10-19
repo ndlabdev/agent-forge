@@ -89,5 +89,5 @@ class WidgetPublicConfig(BaseModel):
     """Public config returned to the widget embed (no sensitive data)."""
     agent_name: str
     config: dict
-    # Where "Powered by AgentForge" leads.
+    # Where "Powered by Heedpilot" leads.
     site_url: str = ""

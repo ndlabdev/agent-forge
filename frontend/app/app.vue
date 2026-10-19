@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { BRAND, BRAND_TAGLINE } from '~/utils/brand'
+
 // Global head — gives every page a sensible default title, description, and
 // social meta. Pages can still override via useSeoMeta() in setup.
 // See PRODUCTION_AUDIT FE-6.
 useHead({
   titleTemplate: (titleChunk?: string) =>
-    titleChunk ? `${titleChunk} · AgentForge` : 'AgentForge — AI agent platform',
+    titleChunk ? `${titleChunk} · ${BRAND}` : `${BRAND} — ${BRAND_TAGLINE}`,
   htmlAttrs: { lang: 'en' },
   link: [
     { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
@@ -25,18 +27,18 @@ useHead({
     { name: 'theme-color', content: '#0f172a' },
     { name: 'mobile-web-app-capable', content: 'yes' },
     { name: 'apple-mobile-web-app-capable', content: 'yes' },
-    { name: 'apple-mobile-web-app-title', content: 'AgentForge' },
+    { name: 'apple-mobile-web-app-title', content: BRAND },
     // Open Graph
     { property: 'og:type', content: 'website' },
-    { property: 'og:site_name', content: 'AgentForge' },
-    { property: 'og:title', content: 'AgentForge — AI agent platform' },
+    { property: 'og:site_name', content: BRAND },
+    { property: 'og:title', content: `${BRAND} — ${BRAND_TAGLINE}` },
     {
       property: 'og:description',
       content: 'Build, configure, and run autonomous AI agents.'
     },
     // Twitter
     { name: 'twitter:card', content: 'summary' },
-    { name: 'twitter:title', content: 'AgentForge — AI agent platform' }
+    { name: 'twitter:title', content: `${BRAND} — ${BRAND_TAGLINE}` }
   ]
 })
 </script>

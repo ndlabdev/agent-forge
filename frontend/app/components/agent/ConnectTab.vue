@@ -42,7 +42,7 @@ async function save() {
 // ── connection snippets ──
 const scope = ref<'agent' | 'all'>('agent')
 const mcpUrl = computed(() => settings.value ? (scope.value === 'agent' ? settings.value.urls.mcp_agent : settings.value.urls.mcp_gateway) : '')
-const serverName = computed(() => scope.value === 'agent' ? `agentforge-${settings.value?.effective_tool_name ?? 'agent'}`.replace(/_/g, '-') : 'agentforge')
+const serverName = computed(() => scope.value === 'agent' ? `heedpilot-${settings.value?.effective_tool_name ?? 'agent'}`.replace(/_/g, '-') : 'agentforge')
 const client = ref<'claude' | 'cursor' | 'vscode' | 'curl'>('claude')
 const clients = [
   { label: 'Claude Code', value: 'claude' },

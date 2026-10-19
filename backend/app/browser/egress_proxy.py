@@ -142,7 +142,7 @@ async def handle(client_r: asyncio.StreamReader, client_w: asyncio.StreamWriter)
                 await up_w.drain()
         except Blocked as exc:
             logger.warning("egress_blocked target=%s reason=%s", target[:200], exc)
-            _reply(client_w, "403 Forbidden", f"Blocked by AgentForge: {exc}")
+            _reply(client_w, "403 Forbidden", f"Blocked by Heedpilot: {exc}")
             client_w.close()
             return
         except (ConnectionError, ValueError) as exc:

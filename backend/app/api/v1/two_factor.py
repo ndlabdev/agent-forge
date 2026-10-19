@@ -45,7 +45,7 @@ router = APIRouter()
 settings = get_settings()
 
 _BACKUP_CODE_COUNT = 10
-_APP_NAME = "AgentForge"
+_APP_NAME = "Heedpilot"
 
 
 def _generate_backup_codes(count: int = _BACKUP_CODE_COUNT) -> list[str]:

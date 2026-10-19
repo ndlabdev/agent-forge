@@ -2370,7 +2370,7 @@ async def _send_email_digests() -> None:
                         total = len(runs)
 
                         period = "week" if user.email_digest == "weekly" else "day"
-                        subject = f"AgentForge {period.title()}ly Digest — {total} run{'s' if total != 1 else ''}"
+                        subject = f"Heedpilot {period.title()}ly Digest — {total} run{'s' if total != 1 else ''}"
 
                         # Build HTML email
                         rows = ""
@@ -2528,7 +2528,7 @@ async def _send_reports() -> None:
 
                     period = "Weekly" if freq == "weekly" else "Monthly"
                     success_rate = round(100 * agg.success / agg.total) if agg.total else 0
-                    subject = f"AgentForge {period} Report — {agg.total} run{'s' if agg.total != 1 else ''}, {agg.credits} credits"
+                    subject = f"Heedpilot {period} Report — {agg.total} run{'s' if agg.total != 1 else ''}, {agg.credits} credits"
 
                     agent_rows = "".join(
                         f'<tr>'
@@ -2699,7 +2699,7 @@ async def _evaluate_alert_rules() -> None:
                               </p>
                             </div>
                             """
-                            pending_emails.append((user_email, f"AgentForge Alert: {rule.name}", html))
+                            pending_emails.append((user_email, f"Heedpilot Alert: {rule.name}", html))
 
                         fired += 1
                         logger.info("alert_fired rule=%s metric=%s value=%.2f threshold=%.2f",

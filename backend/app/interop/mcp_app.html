@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AgentForge artifacts</title>
+<title>Heedpilot artifacts</title>
 <style>
   /* Host theme variables (MCP Apps hostContext.styles) win; these are fallbacks. */
   :root {
@@ -374,7 +374,7 @@
     else if (a.type === "diagram") { body.append(diagram(s.code || "")); actions.append(toggle("View source", () => el("pre", {}, s.code || ""))); }
     else if (a.type === "html") body.append(page(s.html || ""));
     if (a.sources && a.sources.length) body.append(el("p", { class: "note" }, "Sources: " + a.sources.join(", ")));
-    if (runUrl) actions.append(el("button", { onclick: () => openLink(runUrl) }, "Open in AgentForge"));
+    if (runUrl) actions.append(el("button", { onclick: () => openLink(runUrl) }, "Open in Heedpilot"));
     body.append(actions);
     const kinds = { chart: "Chart", table: "Table", diagram: "Diagram", document: "Document", html: "Page" };
     const head = el("div", { class: "head" }, el("span", { class: "kind" }, kinds[a.type] || a.type), el("span", { class: "title", title: a.title }, a.title));

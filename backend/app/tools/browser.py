@@ -616,7 +616,7 @@ class BrowserTool(Tool):
                 await _reset(page)  # don't leave an error page / retry pending for the next action
                 reason = await _why_unreachable(url) if "ERR_TUNNEL_CONNECTION_FAILED" in str(exc) else _net_error(str(exc))
                 raise _ActionError(f"Can't open {url[:200]}: {reason}") from None
-            if resp is not None and resp.status == 403 and "Blocked by AgentForge" in (await _safe_text(resp)):
+            if resp is not None and resp.status == 403 and "Blocked by Heedpilot" in (await _safe_text(resp)):
                 raise _ActionError(f"Can't open {url[:200]}: it points to an internal / private address.")
             if resp is not None and resp.status >= 400:
                 return f"Note: the page answered HTTP {resp.status}."

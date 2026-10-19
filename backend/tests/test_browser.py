@@ -88,7 +88,7 @@ async def test_proxy_refuses_internal_targets_over_real_sockets(monkeypatch):
             reply = await _ask(port, raw)
             assert reply.startswith(b"HTTP/1.1 " + status), (raw, reply[:80])
             if status == b"403":
-                assert b"Blocked by AgentForge" in reply
+                assert b"Blocked by Heedpilot" in reply
 
 
 # ── URL rules in the tool ────────────────────────────────────

@@ -10,7 +10,7 @@ from app.tools.base import Tool
 settings = get_settings()
 
 _RESEND_API_URL = "https://api.resend.com/emails"
-_DEFAULT_FROM = "AgentForge <noreply@agentforge.io>"
+_DEFAULT_FROM = "Heedpilot <noreply@heedpilot.com>"
 
 # Max emails per agent run to prevent abuse
 _MAX_EMAILS_PER_RUN = 5

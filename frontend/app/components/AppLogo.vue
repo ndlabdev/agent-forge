@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { BRAND } from '~/utils/brand'
+
 defineProps<{
   size?: 'sm' | 'md' | 'lg'
   variant?: 'default' | 'white'
@@ -36,7 +38,7 @@ const sizeClasses = {
         variant === 'white' ? 'text-white' : 'text-highlighted'
       ]"
     >
-      AgentForge
+      {{ BRAND }}
     </span>
   </div>
 </template>

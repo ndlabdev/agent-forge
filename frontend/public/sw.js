@@ -1,4 +1,4 @@
-/* AgentForge Web Push service worker.
+/* Heedpilot Web Push service worker.
  * Handles incoming push messages and notification clicks. Kept intentionally
  * minimal — no caching/offline behaviour, only push. */
 
@@ -7,10 +7,10 @@ self.addEventListener('push', (event) => {
   try {
     payload = event.data ? event.data.json() : {}
   } catch {
-    payload = { title: 'AgentForge', body: event.data ? event.data.text() : '' }
+    payload = { title: 'Heedpilot', body: event.data ? event.data.text() : '' }
   }
 
-  const title = payload.title || 'AgentForge'
+  const title = payload.title || 'Heedpilot'
   const options = {
     body: payload.body || '',
     icon: '/icons/icon-192.png',

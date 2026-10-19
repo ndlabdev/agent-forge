@@ -72,9 +72,9 @@ async def _send_verification_email(user: User) -> None:
     verify_url = f"{settings.FRONTEND_URL}/verify-email?token={token}"
     await send_email(
         to=user.email,
-        subject="Verify your email — AgentForge",
+        subject="Verify your email — Heedpilot",
         html=(
-            f"<h2>Welcome to AgentForge!</h2>"
+            f"<h2>Welcome to Heedpilot!</h2>"
             f"<p>Click the link below to verify your email address:</p>"
             f'<p><a href="{verify_url}">Verify Email</a></p>'
             f"<p>This link expires in 24 hours.</p>"
@@ -350,7 +350,7 @@ async def forgot_password(
     reset_url = f"{settings.FRONTEND_URL}/reset-password?token={token}"
     await send_email(
         to=user.email,
-        subject="Reset your password — AgentForge",
+        subject="Reset your password — Heedpilot",
         html=(
             f"<h2>Password Reset</h2>"
             f"<p>You requested a password reset. Click the link below to set a new password:</p>"

@@ -72,8 +72,8 @@ def html() -> str:
 
 
 def resource() -> dict:
-    return {"uri": URI, "name": "AgentForge artifacts", "mimeType": MIME_TYPE,
-            "description": "Charts, tables, diagrams, documents and pages made by AgentForge agents.",
+    return {"uri": URI, "name": "Heedpilot artifacts", "mimeType": MIME_TYPE,
+            "description": "Charts, tables, diagrams, documents and pages made by Heedpilot agents.",
             "_meta": {"ui": ui_meta()}}
 
 

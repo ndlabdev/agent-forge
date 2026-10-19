@@ -76,7 +76,7 @@ async function onConfirm() {
       v-if="agent?.memory_people"
       class="text-xs text-muted list-disc pl-5 space-y-0.5"
     >
-      <li>Only people signed in to AgentForge (Run and Chat). Runs from an API key, webhook, widget, schedule, batch or eval remember nothing.</li>
+      <li>Only people signed in to Heedpilot (Run and Chat). Runs from an API key, webhook, widget, schedule, batch or eval remember nothing.</li>
       <li>Up to 3 facts per conversation and 50 per person; nothing that looks like a password, code or card number.</li>
       <li>Once a conversation reads a web page, file or another outside source, nothing more is remembered in it.</li>
       <li>A fact unused for 180 days is deleted. People can ask the agent to forget.</li>

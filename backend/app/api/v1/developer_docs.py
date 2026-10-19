@@ -85,9 +85,9 @@ def _build_developer_spec(app) -> dict:
 
     # Update info
     full_spec["info"] = {
-        "title": "AgentForge Developer API",
+        "title": "Heedpilot Developer API",
         "version": "1.0.0",
-        "description": "REST API for programmatic access to AgentForge. Authenticate with X-API-Key header.",
+        "description": "REST API for programmatic access to Heedpilot. Authenticate with X-API-Key header.",
     }
 
     return full_spec

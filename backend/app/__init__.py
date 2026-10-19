@@ -29,7 +29,7 @@ async def _lifespan(app: FastAPI):
     import app.core.llm_router  # noqa: F401
     import app.tools.registry  # noqa: F401
     start_invalidation_listener()
-    logger.info("AgentForge API started")
+    logger.info("Heedpilot API started")
 
     yield
 
@@ -41,7 +41,7 @@ async def _lifespan(app: FastAPI):
     await engine.dispose()
     if read_engine is not engine:
         await read_engine.dispose()
-    logger.info("AgentForge API shutdown complete")
+    logger.info("Heedpilot API shutdown complete")
 
 
 def create_app() -> FastAPI:
@@ -51,7 +51,7 @@ def create_app() -> FastAPI:
     from app.core.sentry import init_sentry
     init_sentry("api")
     app = FastAPI(
-        title="AgentForge API",
+        title="Heedpilot API",
         description="AI agent platform API — create, configure, and run autonomous agents powered by Claude.",
         version="0.1.0",
         docs_url="/docs" if settings.DEBUG else None,

@@ -172,7 +172,7 @@ class TestMcpLegacy:
         res = r.json()["result"]
         assert r.status_code == 200 and res["protocolVersion"] == "2025-06-18"
         assert res["capabilities"] == {"tools": {"listChanged": False}, "resources": {"listChanged": False}}
-        assert res["serverInfo"]["name"] == "agentforge"
+        assert res["serverInfo"]["name"] == "heedpilot"
         assert "mcp-session-id" not in r.headers and "resultType" not in res
         r = await c.post("/api/v1/mcp", headers=legacy_headers(k, version=None),
                          json=rpc("initialize", {"protocolVersion": "1999-01-01", "capabilities": {}}))
@@ -289,7 +289,7 @@ class TestMcpModern:
         res = (await c.post("/api/v1/mcp", headers=h, json=body)).json()["result"]
         assert res["resultType"] == "complete" and res["supportedVersions"][0] == MODERN
         assert "2025-11-25" in res["supportedVersions"] and res["cacheScope"] == "private" and res["ttlMs"] > 0
-        assert res["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "agentforge"
+        assert res["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "heedpilot"
         body, h = modern("tools/list", key=k)
         res = (await c.post("/api/v1/mcp", headers=h, json=body)).json()["result"]
         assert res["resultType"] == "complete" and res["cacheScope"] == "private" and res["ttlMs"] == 60000

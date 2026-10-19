@@ -39,7 +39,7 @@ async function onToggle(value: boolean) {
         Browser Push
       </h2>
       <p class="text-xs text-muted mt-0.5">
-        Get notified in your browser even when AgentForge isn't open
+        Get notified in your browser even when Heedpilot isn't open
       </p>
     </div>
 

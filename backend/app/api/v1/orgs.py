@@ -245,8 +245,8 @@ async def _send_invitation(db: AsyncSession, invitation: OrgInvitation, org: Org
     who, where = html.escape(_named_first(inviter)), html.escape(org.name)
     emailed = await send_email(
         to=invitation.email,
-        subject=f"{_named_first(inviter)} invited you to {org.name} on AgentForge",
-        html=(f"<h2>Join {where} on AgentForge</h2>"
+        subject=f"{_named_first(inviter)} invited you to {org.name} on Heedpilot",
+        html=(f"<h2>Join {where} on Heedpilot</h2>"
               f"<p>{who} invited you to join {where} as {html.escape(invitation.role)}.</p>"
               f'<p><a href="{html.escape(link)}">Accept the invitation</a></p>'
               f"<p>Sign in (or sign up) with this email address to accept. "

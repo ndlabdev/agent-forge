@@ -1,6 +1,6 @@
 {
-  "name": "AgentForge",
-  "short_name": "AgentForge",
+  "name": "Heedpilot",
+  "short_name": "Heedpilot",
   "description": "Build, run and supervise AI agents — approve sensitive tool calls from your phone.",
   "id": "/",
   "start_url": "/dashboard",

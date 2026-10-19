@@ -143,7 +143,7 @@ class McpClient:
         init_req = _jsonrpc_request("initialize", {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
-            "clientInfo": {"name": "AgentForge", "version": "1.0.0"},
+            "clientInfo": {"name": "Heedpilot", "version": "1.0.0"},
         })
         resp = await self._post(client, self._session_url, init_req)
         resp.raise_for_status()
@@ -163,7 +163,7 @@ class McpClient:
         init_req = _jsonrpc_request("initialize", {
             "protocolVersion": "2025-03-26",
             "capabilities": {},
-            "clientInfo": {"name": "AgentForge", "version": "1.0.0"},
+            "clientInfo": {"name": "Heedpilot", "version": "1.0.0"},
         })
         resp = await self._post(client, self._session_url, init_req)
         resp.raise_for_status()

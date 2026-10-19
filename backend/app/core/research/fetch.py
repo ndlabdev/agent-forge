@@ -26,7 +26,7 @@ _MAX_REDIRECTS = 5
 _MAX_PDF_PAGES = 30
 _NOISE_TAGS = ["script", "style", "noscript", "nav", "footer", "header", "aside", "form"]
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (compatible; AgentForge/1.0; +https://agentforge.dev)",
+    "User-Agent": "Mozilla/5.0 (compatible; Heedpilot/1.0; +https://heedpilot.com)",
     "Accept": "text/html,application/xhtml+xml,application/pdf;q=0.9,text/plain;q=0.8",
     "Accept-Language": "en-US,en;q=0.9,vi;q=0.8",
 }

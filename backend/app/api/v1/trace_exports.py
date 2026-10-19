@@ -115,7 +115,7 @@ async def test_export(
     now = datetime.now(timezone.utc)
     run_id = str(uuid.uuid4())
     fake_run = SimpleNamespace(
-        id=run_id, root_run_id=None, parent_run_id=None, agent_id="test-agent", task="AgentForge test trace",
+        id=run_id, root_run_id=None, parent_run_id=None, agent_id="test-agent", task="Heedpilot test trace",
         result="If you can see this trace, the destination works.", status="success", error_message=None,
         steps=[{"step": 1, "model": "test-model", "stop_reason": "end_turn", "input_tokens": 12, "output_tokens": 9,
                 "latency_ms": 250, "started_at": now.timestamp() * 1000 - 300, "cost": 0, "output": "OK",

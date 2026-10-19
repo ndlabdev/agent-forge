@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 _RESEND_API_URL = "https://api.resend.com/emails"
-_DEFAULT_FROM = "AgentForge <noreply@agentforge.io>"
+_DEFAULT_FROM = "Heedpilot <noreply@heedpilot.com>"
 
 
 async def send_email(to: str, subject: str, html: str) -> bool:

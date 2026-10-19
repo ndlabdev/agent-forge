@@ -1,3 +1,7 @@
+<script setup lang="ts">
+import { BRAND } from '~/utils/brand'
+</script>
+
 <template>
   <div class="min-h-screen flex flex-col lg:flex-row">
     <!-- Left Panel - Branding (desktop only) -->
@@ -61,7 +65,7 @@
         </div>
 
         <p class="text-sm text-blue-200/50">
-          &copy; {{ new Date().getFullYear() }} AgentForge. All rights reserved.
+          &copy; {{ new Date().getFullYear() }} {{ BRAND }}. All rights reserved.
         </p>
       </div>
     </div>
@@ -91,7 +95,7 @@
 
           <!-- Mobile footer -->
           <p class="lg:hidden text-center text-xs text-gray-400 dark:text-gray-600 mt-6">
-            &copy; {{ new Date().getFullYear() }} AgentForge. All rights reserved.
+            &copy; {{ new Date().getFullYear() }} {{ BRAND }}. All rights reserved.
           </p>
         </div>
       </div>

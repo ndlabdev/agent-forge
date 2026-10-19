@@ -291,7 +291,7 @@ async function onSave() {
     />
 
     <p class="text-xs text-muted">
-      Checks run on AgentForge servers, not by another AI service. Detections are recorded on the run page
+      Checks run on Heedpilot servers, not by another AI service. Detections are recorded on the run page
       (kinds and counts only — never the matched text); blocked runs are refunded and logged in the audit log.
     </p>
 

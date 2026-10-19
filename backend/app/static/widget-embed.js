@@ -3,7 +3,7 @@
   if (!script) return;
 
   var key = script.getAttribute('data-widget-key');
-  if (!key) { console.error('[AgentForge] Missing data-widget-key attribute'); return; }
+  if (!key) { console.error('[Heedpilot] Missing data-widget-key attribute'); return; }
 
   var base = script.src.substring(0, script.src.lastIndexOf('/widget/'));
   var baseOrigin = new URL(base).origin;
