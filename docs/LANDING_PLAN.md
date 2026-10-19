@@ -1,0 +1,293 @@
+# Landing page — kế hoạch
+
+> Created: 2026-10-19 · Trạng thái: **KẾ HOẠCH**, chưa có code · chờ các quyết định ở §10.
+>
+> Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
+
+## 0. Hiện trạng (đã kiểm trong code)
+
+| Điều | Hiện tại | Ảnh hưởng tới landing |
+|---|---|---|
+| Cách render | `nuxt.config.ts`: **`ssr: false`** cho toàn app. Mọi trang là SPA, HTML gửi về **rỗng**, JavaScript chạy xong mới có nội dung | **Vấn đề SEO lớn nhất.** Google đọc được SPA nhưng chậm và không chắc chắn; Facebook, Zalo, LinkedIn, X **không chạy JS**, nên link chia sẻ không có ảnh hay mô tả |
+| Trang `/` | Dashboard (`pages/index.vue`), bắt đăng nhập | Phải dời dashboard để nhường `/` cho landing |
+| Trang công khai | Chỉ có `/login`, `/register`, `/forgot-password`, `/verify-email`, `/invitations/*` | Chưa có trang marketing, Privacy, Terms |
+| Về `/` sau khi đăng nhập | `login.vue` (3 chỗ), `register.vue`, `auth/callback.vue` (OAuth), `error.vue`, `admin.ts`, thông báo đẩy (`sw.js`), logo trong sidebar | Phải đổi sang `/dashboard` |
+| PWA | `manifest.webmanifest`: `start_url: "/"` | Đổi thành `/dashboard`, để app cài trên điện thoại mở thẳng dashboard |
+| Service worker | Chỉ xử lý thông báo đẩy, **không cache trang** | Không gây rủi ro hiện landing cũ |
+| Đăng nhập | Access token giữ trong bộ nhớ; refresh token là cookie httpOnly, chỉ gửi tới `/api/v1/auth` | Phía server render `/` **không biết** người xem đã đăng nhập hay chưa (xem §2.3) |
+| Giá | `Plans.vue`, `PLAN_CONFIG`: Free $0 (150 credit một lần) · Pro $24/tháng (1.200) · Business $59/tháng (4.000) | Landing phải lấy giá từ **một nguồn chung**, không gõ lại lần thứ ba |
+| Marketplace | `GET /marketplace` **bắt buộc đăng nhập** | Muốn khoe agent thật trên landing thì cần endpoint công khai mới (quyết định §10.4) |
+| Giao diện | Nuxt UI + Tailwind 4, có dark mode, icon Lucide và Simple Icons (đóng gói sẵn, không gọi ra ngoài) | Dùng lại, cùng ngôn ngữ thiết kế với app |
+| CSP | Meta `frame-src 'self' …` | Ảnh, font, analytics phải tự host hoặc thêm vào CSP |
+
+## 1. Đối tượng và thông điệp
+
+- **Đối tượng chính:** developer và team kỹ thuật muốn đưa AI agent vào việc thật, ví dụ nghiên cứu, hỗ trợ khách hàng, tự động hoá quy trình nội bộ.
+- **Đối tượng phụ:** người quản lý team, quan tâm chi phí, phân quyền và kiểm soát.
+- **Thông điệp chính** (bản nháp, cần duyệt): *"Build AI agents you can trust in production"*. Ý chính: dựng nhanh, chạy được ở mọi nơi (lịch, webhook, widget, API, MCP), và **người vẫn kiểm soát** (duyệt thao tác nguy hiểm từ điện thoại, guardrails, eval, phân quyền team).
+- **Điểm khác biệt có thật trong code** (landing chỉ nói những gì app đã làm được):
+  1. duyệt thao tác nguy hiểm, kể cả trên điện thoại (PWA và thông báo đẩy);
+  2. agent nhiều bước có bước chờ duyệt và chạy tiếp sau sự cố;
+  3. Eval Harness và Auto-Optimize có kiểm thử trước khi áp dụng;
+  4. memory theo từng người;
+  5. Deep Research;
+  6. browser agent;
+  7. tổ chức có vai trò, mức chia sẻ và trang Usage;
+  8. kết nối bằng MCP/A2A, widget nhúng, webhook, lịch chạy;
+  9. dùng được nhiều model (Claude, GPT, Gemini) và BYOK.
+
+## 2. Kiến trúc
+
+### 2.1 Định tuyến (đề xuất)
+
+| URL | Trang | Render |
+|---|---|---|
+| `/` | Landing | **Prerender** (HTML tĩnh lúc build) |
+| `/pricing` | Bảng giá chi tiết và FAQ về credit | Prerender |
+| `/features/[slug]` | Trang chi tiết từng nhóm tính năng (giai đoạn sau, phục vụ SEO dài hạn) | Prerender |
+| `/privacy`, `/terms` | Pháp lý | Prerender |
+| `/login`, `/register`, … | Như hiện tại | SPA (như hiện tại) |
+| `/dashboard` | Dashboard (dời từ `/`) | SPA |
+| mọi trang app khác | Như hiện tại | SPA, `noindex` |
+
+### 2.2 Render lai (hybrid)
+
+Đổi `ssr: false` thành `ssr: true`, và dùng `routeRules` để giữ **toàn bộ app ở chế độ SPA như cũ**:
+
+```ts
+routeRules: {
+  '/': { prerender: true },
+  '/pricing': { prerender: true },
+  '/features/**': { prerender: true },
+  '/privacy': { prerender: true }, '/terms': { prerender: true },
+  // Mọi trang khác: như hôm nay
+  '/**': { ssr: false }
+}
+```
+
+- Landing ra **HTML đầy đủ nội dung** ngay từ request đầu, dễ cache bằng CDN; bot của mạng xã hội đọc được thẻ OG.
+- App không đổi hành vi, vì vẫn là SPA, nên không phải sửa `useApi` hay token.
+- **Rủi ro cần kiểm:**
+  - plugin và composable toàn cục sẽ chạy cả lúc prerender (trên server), nên cái nào dùng `window`, `localStorage` hay Notification phải được chặn chạy phía server;
+  - nuxt-query và các module nặng (charts, mdc) không được nạp vào bundle của landing.
+- Kiểm bằng cách build production, xem HTML nguồn của `/` (`curl`), và chạy lại toàn bộ E2E của app.
+
+### 2.3 Người đã đăng nhập vào `/`
+
+Server không đọc được trạng thái đăng nhập, vì refresh token là cookie httpOnly chỉ gửi tới `/api/v1/auth`. Đề xuất:
+
+- **Cookie gợi ý** `af_session=1`, không chứa bí mật, không phải httpOnly. Đặt khi đăng nhập hoặc refresh thành công, xoá khi đăng xuất. Script nhỏ chạy sớm trên `/` thấy cookie này thì `location.replace('/dashboard')` trước khi vẽ trang (không có cảnh landing nháy lên rồi biến mất).
+- Nếu cookie gợi ý sai (phiên đã hết hạn), dashboard đưa về `/login` như hiện nay, không có rủi ro bảo mật.
+- Header của landing: đã đăng nhập thì nút là **"Open dashboard"**, chưa thì **"Sign in"** và **"Start free"**.
+
+### 2.4 Dời dashboard sang `/dashboard`
+
+Phải sửa tất cả các chỗ ở §0:
+- những nơi điều hướng về `/` sau đăng nhập hoặc khi lỗi;
+- link mặc định của thông báo đẩy và PWA `start_url`;
+- logo trong sidebar.
+
+Giữ `/` làm **trang tĩnh**, và thêm chuyển hướng phía client cho bookmark cũ (đã đăng nhập vào `/` thì sang `/dashboard`).
+
+### 2.5 Thành phần
+
+- `layouts/marketing.vue`: header và footer marketing, không có sidebar app.
+- `components/landing/*`: mỗi section một component, nhận nội dung qua props.
+- `content/landing.ts`: toàn bộ chữ của landing tập trung một chỗ, dễ sửa và dễ dịch.
+- **Giá:** tách `PLANS` khỏi `Plans.vue` thành `utils/plans.ts`, cho trang billing và landing dùng chung.
+- Ảnh: thêm `@nuxt/image` (AVIF/WebP, `srcset`, lazy). Font tự host (Inter hoặc Geist, subset Latin), `font-display: swap`.
+
+## 3. Các section của landing (theo thứ tự)
+
+Mỗi section ghi: mục đích · nội dung · cách hiển thị · trên mobile.
+
+### S1. Header (dính trên cùng)
+- **Mục đích:** điều hướng, luôn thấy nút đăng ký.
+- **Nội dung:** logo · Features · How it works · Use cases · Pricing · Docs (nếu có) · *Sign in* · nút chính **Start free**.
+- **Hiển thị:** trong suốt khi ở đầu trang; khi cuộn thì có nền mờ (`backdrop-blur`) và viền mảnh; link của section đang xem được đánh dấu.
+- **Mobile:** logo và nút *Start free* luôn hiện; menu hamburger mở ngăn kéo toàn màn hình, các mục to (≥ 44px); khoá cuộn trang khi mở.
+
+### S2. Hero
+- **Mục đích:** trong 5 giây nói được sản phẩm làm gì, cho ai, và vì sao tin được.
+- **Nội dung:**
+  - tiêu đề H1 (một câu, ≤ 10 từ) và một câu phụ;
+  - hai nút: **Start free — 150 credits, no card** và *See how it works* (cuộn tới S6);
+  - một dòng tin cậy: "Works with Claude · GPT · Gemini · your own keys".
+- **Hình:** **ảnh hoặc hoạt cảnh của sản phẩm thật**, cụ thể là một run đang chạy: các bước hiện dần, một yêu cầu duyệt bật lên, rồi được duyệt. Làm bằng HTML/CSS (nhẹ, sắc nét, có dark mode), không dùng video nặng. Tắt chuyển động khi người dùng bật `prefers-reduced-motion`.
+- **Mobile:** chữ trên, hình dưới; hình là bản rút gọn (một khung điện thoại đang duyệt yêu cầu, đúng với điểm "duyệt từ điện thoại"); hai nút xếp dọc, rộng hết màn hình.
+
+### S3. Dải "Works with"
+- **Nội dung:** logo các model và kết nối thật: Anthropic, OpenAI, Google Gemini, MCP, Slack/Discord (nếu webhook gửi tới đó), Stripe, Langfuse/OpenTelemetry.
+- **Lưu ý:** chỉ đưa những gì app thật sự hỗ trợ. Logo thương hiệu dùng theo hướng dẫn thương hiệu của từng hãng, dạng "Works with", **không** ngụ ý được họ bảo trợ.
+- **Mobile:** cuộn ngang tự động chậm (marquee) hoặc lưới 3 cột.
+
+### S4. Vấn đề → giải pháp
+- **Mục đích:** chạm đúng nỗi đau của người đọc.
+- **Nội dung:** 3 cặp, ví dụ:
+  - "Agent làm hỏng việc thật khi không ai coi" → duyệt trước khi chạy, guardrails, hạn mức chi tiêu;
+  - "Không biết agent tốt lên hay tệ đi" → Evals và theo dõi theo version;
+  - "Mỗi người một bản, không ai quản" → tổ chức, vai trò, chia sẻ, Usage.
+- **Mobile:** mỗi cặp là một thẻ, xếp dọc.
+
+### S5. Lưới tính năng
+- **Nội dung:** 9 ô, mỗi ô có icon, tiêu đề, một câu mô tả và link "Learn more" (tới `/features/*` khi có):
+  1. Agents & 17 built-in tools (+ custom HTTP tools, MCP)
+  2. Knowledge bases (RAG có trích dẫn nguồn)
+  3. Multi-step agents (song song, điều kiện, bước duyệt)
+  4. Human approvals (cả trên điện thoại)
+  5. Memory (theo từng người)
+  6. Deep Research
+  7. Browser agent
+  8. Evals & Auto-Optimize
+  9. Run anywhere: schedules · webhooks · widget · API · MCP/A2A
+- **Hiển thị:** lưới kiểu *bento*, ô quan trọng to hơn, viền mảnh, sáng nhẹ khi rê chuột.
+- **Mobile:** 1 cột, gọn; có thể gom thành 3 nhóm có tab (Build · Run · Trust).
+
+### S6. Cách hoạt động (3 bước)
+- **Nội dung:** **Build** (chọn template hoặc tự viết prompt, chọn tool và model) → **Connect** (KB, secret, MCP, webhook) → **Run & supervise** (chạy, duyệt, đo bằng eval). Mỗi bước kèm một ảnh nhỏ của màn hình thật.
+- **Mobile:** dòng thời gian dọc.
+
+### S7. Đi sâu (3–4 khối xen kẽ chữ trái/ảnh phải)
+1. **Trust layer:** duyệt thao tác nguy hiểm, guardrails, secret mã hoá, nhật ký kiểm toán.
+2. **Quality:** Evals, so sánh version, Auto-Optimize có kiểm thử trước khi lưu.
+3. **Teams:** vai trò Owner/Admin/Member/Viewer, chia sẻ agent theo mức, Usage theo người và agent, chuyển quyền sở hữu.
+4. **Ship it anywhere:** widget nhúng một dòng `<script>`, webhook, API key theo phạm vi, MCP cho Claude Code và Cursor.
+
+Mỗi khối có 3 gạch đầu dòng lợi ích và một ảnh sản phẩm thật. **Mobile:** ảnh dưới chữ, không xen kẽ.
+
+### S8. Use cases và template
+- **Nội dung:** 6 thẻ use case, ví dụ: research analyst, support bot trên website, phân loại email/ticket, báo cáo định kỳ, theo dõi đối thủ, trợ lý tài liệu nội bộ. Mỗi thẻ: tool dùng, chi phí ước tính một run, nút "Use this template", dẫn tới đăng ký rồi tạo sẵn agent từ template.
+- **Nguồn:** catalog `agent_templates` hiện có, chụp lại lúc build; hoặc endpoint công khai mới (§10.4).
+- **Mobile:** carousel vuốt ngang, có điểm chỉ vị trí.
+
+### S9. Bảo mật và tin cậy
+- **Nội dung, chỉ những gì có thật:**
+  - secret và BYOK mã hoá AES-256-GCM;
+  - 2FA, phiên đăng nhập riêng cho từng thiết bị;
+  - nhật ký kiểm toán;
+  - phân quyền tổ chức;
+  - chặn SSRF cho tool gọi web;
+  - CSP;
+  - dữ liệu cách ly theo không gian cá nhân và tổ chức.
+- **Lưu ý:** **không** ghi SOC 2, GDPR-compliant hay chứng chỉ nào khi chưa có.
+- **Mobile:** lưới 2 cột với icon.
+
+### S10. Bảng giá
+- **Nội dung:** 3 thẻ Free / Pro / Business, lấy từ `utils/plans.ts`. Thẻ Pro được nhấn mạnh ("Most popular" chỉ ghi khi đúng). Credit được giải thích bằng ví dụ dễ hiểu, kiểu "≈ 400 Sonnet runs/tháng", tính từ bảng giá model; có ghi chú BYOK. Link "Compare all features" tới `/pricing`.
+- **Mobile:** thẻ xếp dọc, Pro lên đầu, hoặc vuốt ngang. Bảng so sánh chuyển thành accordion theo nhóm tính năng.
+
+### S11. Đánh giá của khách hàng
+- **Chỉ làm khi có** lời đánh giá thật (tên, vai trò, ảnh có sự đồng ý của họ). **Không dùng nội dung bịa.** Nếu chưa có, bỏ section này; có thể thay bằng số liệu thật, ví dụ số agent trên marketplace (nếu có endpoint).
+
+### S12. FAQ
+- **Nội dung:** 8–10 câu, ví dụ:
+  - credit là gì;
+  - tự dùng API key của mình (BYOK) được không;
+  - dữ liệu của tôi có được dùng để train model không (cần câu trả lời đúng sự thật);
+  - huỷ gói thế nào;
+  - team dùng ra sao;
+  - hỗ trợ model nào;
+  - MCP là gì;
+  - có self-host không.
+- **Hiển thị:** accordion, có schema `FAQPage`.
+- **Mobile:** accordion rộng hết màn hình.
+
+### S13. Kêu gọi cuối trang
+- Dải màu nổi bật: một câu và hai nút (*Start free*, *Talk to us* nếu có kênh liên hệ).
+
+### S14. Footer
+- **Nội dung:**
+  - các cột Product (Features, Pricing, Marketplace, Changelog), Developers (Docs, API, MCP), Company (About, Contact), Legal (Privacy, Terms);
+  - chọn sáng/tối;
+  - mạng xã hội;
+  - © năm.
+- **Mobile:** các cột gập thành accordion.
+
+## 4. UI/UX
+
+- **Thiết kế:** Nuxt UI cùng token màu `primary` của app, để landing và dashboard liền mạch. Thang chữ rõ ràng (H1 48–64px trên desktop, 32–40px trên mobile), chiều rộng chữ ≤ 65 ký tự, khoảng cách section 96–128px trên desktop, 64px trên mobile.
+- **Một hành động chính** trên mỗi màn hình: *Start free*, cùng chữ, cùng màu, cùng chỗ.
+- **Dark mode:** theo hệ thống, có nút chuyển; ảnh sản phẩm có hai bản sáng và tối.
+- **Chuyển động:** nhẹ (fade hoặc trượt ≤ 300ms khi section xuất hiện); không dùng parallax nặng; tôn trọng `prefers-reduced-motion`.
+- **Trợ năng (WCAG 2.2 AA):**
+  - tương phản ≥ 4.5:1;
+  - focus nhìn thấy được;
+  - có link "Skip to content";
+  - landmark đúng (`header`, `main`, `nav`, `footer`);
+  - ảnh có `alt`;
+  - accordion và menu dùng đúng `aria-*`;
+  - dùng được hoàn toàn bằng bàn phím.
+- **Hiệu năng (đo trên mobile 4G):** LCP < 2.5s, CLS < 0.1, INP < 200ms. JS của trang `/` ≤ 100 KB gzip (không nạp nuxt-query, charts, mdc). Ảnh LCP được preload; ảnh khác lazy; font tự host có preload.
+
+## 5. SEO
+
+- **Nội dung trong HTML** nhờ prerender (§2.2). Mỗi trang có **một H1**, các heading theo đúng thứ bậc.
+- **`useSeoMeta`** cho từng trang:
+  - `title` (≤ 60 ký tự), `description` (≤ 155 ký tự);
+  - `og:*`, `twitter:card=summary_large_image`;
+  - `canonical` theo domain production (§10.7).
+- **Ảnh OG** 1200×630 cho `/`, `/pricing` và từng `/features/*`, có thể sinh tự động bằng `nuxt-og-image`.
+- **JSON-LD:**
+  - `Organization` (tên, logo, các mạng xã hội);
+  - `SoftwareApplication` (`applicationCategory: BusinessApplication`, `offers` lấy từ bảng giá);
+  - `FAQPage`;
+  - `BreadcrumbList` cho các trang con.
+- **`sitemap.xml`** chỉ gồm trang marketing; **`robots.txt`** chặn các đường dẫn của app. Mọi trang app gắn `noindex`, và hai trang `/login`, `/register` cũng vậy.
+- **Liên kết nội bộ:** landing → `/features/*` → `/pricing` → `/register`.
+- **Ngôn ngữ:** xem §10.2. Nếu có hai ngôn ngữ, dùng `@nuxtjs/i18n` với `hreflang` và URL `/vi/...`.
+- **Đo:** Google Search Console và Rich Results Test; Lighthouse SEO = 100.
+
+## 6. Mobile
+
+- **Thiết kế từ mobile trước.** Kiểm ở các độ rộng 360, 390, 414, 768, 1024, 1280, 1440px.
+- **Tương tác:** vùng bấm ≥ 44×44px; không có tương tác chỉ dùng được bằng chuột (hover chỉ là trang trí).
+- **Hiển thị:** không cuộn ngang ngoài ý muốn; bảng chuyển thành thẻ hoặc accordion; nút chính có thể dính đáy màn hình sau khi cuộn qua hero (tuỳ chọn, phải đo xem có che nội dung không).
+- **Lighthouse mobile:** Performance ≥ 90, Accessibility ≥ 95, Best practices ≥ 95, SEO = 100.
+
+## 7. Các phase
+
+| Phase | Việc | Ước lượng | Cổng |
+|---|---|---|---|
+| **L0 — nền tảng** | Render lai và `routeRules`; dời dashboard sang `/dashboard` cùng mọi chỗ ở §0; cookie gợi ý và chuyển hướng; `layouts/marketing.vue`; `utils/plans.ts` dùng chung; `useSeoMeta` gốc; sitemap và robots; `noindex` cho app | 1,5 ngày | `curl /` thấy nội dung; toàn bộ E2E của app vẫn qua; đăng nhập (email, OAuth, 2FA) đưa về `/dashboard` |
+| **L1 — khung** | S1 Header, S2 Hero (có hoạt cảnh sản phẩm), S13, S14; dark mode; trợ năng cơ bản | 1,5 ngày | Lighthouse mobile ≥ 90 cho khung |
+| **L2 — nội dung** | S3–S8 | 2 ngày | Duyệt nội dung với bạn (đúng sự thật, đúng giọng) |
+| **L3 — chuyển đổi** | S9, S10, S12 (có JSON-LD); trang `/pricing` | 1 ngày | Giá khớp `PLAN_CONFIG` (có test) |
+| **L4 — pháp lý và hoàn thiện** | `/privacy`, `/terms` (nội dung do bạn cung cấp hoặc duyệt); ảnh OG; template từ catalog; endpoint công khai nếu chọn | 1 ngày | Rich Results Test đạt |
+| **L5 — kiểm thử** | Playwright chụp ở 7 độ rộng; quét axe; Lighthouse CI; kiểm link hỏng; kiểm chia sẻ (Facebook Sharing Debugger, X card) | 1 ngày | Đạt mọi ngưỡng ở §4–§6 |
+
+Tổng: **khoảng 8 ngày**. L0 làm trước vì đụng tới định tuyến và cách render của cả app. Sau L0, mỗi phase làm xong thì commit, kèm ảnh chụp giao diện để bạn duyệt.
+
+## 8. Kiểm thử
+
+- **Render:**
+  - build production, rồi `curl` từng trang marketing: có H1, thẻ meta, JSON-LD;
+  - mỗi trang app trả về `noindex`.
+- **App không bị ảnh hưởng:** toàn bộ E2E và test frontend hiện có. Thử bằng tay:
+  - đăng nhập email, OAuth, 2FA, đăng ký, link mời → đều về `/dashboard`;
+  - bấm thông báo đẩy;
+  - mở PWA đã cài.
+- **Hiển thị:** Playwright chụp ảnh ở 7 độ rộng, cả sáng và tối.
+- **Chất lượng:** Lighthouse CI (mobile, desktop); axe (0 lỗi nghiêm trọng).
+- **Nội dung:** test đối chiếu giá trên landing với `PLAN_CONFIG`; kiểm link hỏng.
+
+## 9. Ảnh hưởng dây chuyền
+
+| Thay đổi | Ảnh hưởng | Cách giữ an toàn |
+|---|---|---|
+| `ssr: true` + `routeRules` | Plugin và composable chạy trên server lúc prerender | Chặn mã chỉ chạy trên trình duyệt; build và chạy E2E đầy đủ |
+| `/` → `/dashboard` | Bookmark, link trong email, thông báo đẩy, PWA, chuyển hướng sau OAuth | Sửa đủ danh sách ở §0; chuyển hướng phía client cho người đã đăng nhập |
+| Cookie gợi ý | Chỉ là gợi ý, không chứa bí mật | Không bao giờ dùng để cấp quyền |
+| Thêm module (`@nuxt/image`, sitemap, og-image, i18n) | Kích thước bundle, CSP | Đo bundle của `/`; tự host mọi tài nguyên |
+| Analytics | Quyền riêng tư, CSP | Chọn công cụ ở §10.8; có banner đồng ý nếu cần |
+
+## 10. Cần bạn quyết định
+
+1. **URL:** landing ở `/`, dashboard ở `/dashboard` *(đề xuất)*? Hay giữ dashboard ở `/` và đặt landing ở `/home` (SEO kém hơn, vì trang gốc của domain là trang mạnh nhất)?
+2. **Ngôn ngữ:** chỉ tiếng Anh *(đề xuất cho bản đầu, khớp với app)*, hay tiếng Anh và tiếng Việt ngay từ đầu?
+3. **Hình ảnh:** ảnh chụp sản phẩm thật, tôi chụp từ dev stack với dữ liệu mẫu, *(đề xuất)*? Hay bạn có designer hoặc bộ nhận diện riêng (logo, màu, minh hoạ)? Hiện logo là icon `bot` của Lucide trên nền màu primary.
+4. **Agent mẫu và template:** chụp catalog lúc build *(đề xuất, không mở API mới)*, hay thêm endpoint công khai `GET /public/featured` (chỉ tên, mô tả, tool, điểm đánh giá; không bao giờ có prompt)?
+5. **Đánh giá và logo khách hàng:** bạn có cái nào thật không? Nếu không, bỏ S11 *(đề xuất)*.
+6. **Privacy và Terms:** bạn cung cấp nội dung, hay tôi soạn bản nháp để bạn hoặc luật sư duyệt? Stripe và Google OAuth đều yêu cầu có hai trang này.
+7. **Domain production** dùng cho canonical, sitemap và ảnh OG (ví dụ `agentforge.io`?).
+8. **Analytics:** Plausible hoặc Umami (tôn trọng quyền riêng tư, không cần banner cookie) *(đề xuất)*, hay GA4 (cần banner đồng ý)?
+9. **Tiêu đề hero và giọng văn:** duyệt bản nháp ở §1, hoặc gửi thông điệp bạn muốn.
