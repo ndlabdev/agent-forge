@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
 from app.core.agent_access import Access, accessible_agents, org_role
-from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope, selected_org_id
+from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
 from app.models.agent import Agent
@@ -416,16 +416,13 @@ async def update_agent(
     # via the use_count counter or trigger spurious cache work.
     if body.prompt_template_id is not None:
         from app.models.prompt_template import PromptTemplate
-        from sqlalchemy import or_ as _or
-        conds = [PromptTemplate.user_id == current_user.id]
-        if selected_org_id(current_user):
-            conds.append(PromptTemplate.org_id == selected_org_id(current_user))
+        from app.api.v1.prompt_templates import visible_templates
         ok = (
             await db.execute(
                 select(PromptTemplate.id).where(
                     PromptTemplate.id == body.prompt_template_id,
                     PromptTemplate.is_active.is_(True),
-                    _or(*conds),
+                    await visible_templates(db, current_user),
                 ).limit(1)
             )
         ).scalar_one_or_none()

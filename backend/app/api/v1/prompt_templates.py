@@ -11,7 +11,9 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, selected_org_id
+from app.api.deps import get_active_org, get_current_user
+from app.core import org_scope
+from app.models.org_member import OrgMember
 from app.core.database import get_db
 from app.core.rate_limit import (
     prompt_create_rate_limit,
@@ -53,25 +55,29 @@ LIST_LIMIT = 100
 SLUG_RANDOM_SUFFIX_BYTES = 4
 
 
-def _visibility_filter(user: User):
-    conditions = [PromptTemplate.user_id == user.id]
-    if selected_org_id(user):
-        conditions.append(PromptTemplate.org_id == selected_org_id(user))
-    return or_(*conditions)
+async def visible_templates(db: AsyncSession, user: User):
+    """Templates the person sees (core/org_scope): their own personal ones and
+    their organization's — not one of an organization they left, even if they
+    made it (docs/ORG_PLAN.md §7.4 C)."""
+    org_data = await get_active_org(user, db)
+    return org_scope.visible(PromptTemplate, user.id, org_data[1].id if org_data else None)
 
 
-def _ownership_filter(user: User):
-    """Only the owner (or anyone in the owning org) may mutate a template."""
-    return _visibility_filter(user)
+async def _require_manage(db: AsyncSession, user: User, template: PromptTemplate) -> None:
+    """Changing it: yours; an organization's, its owner or an admin — everyone in it uses it."""
+    if not await org_scope.can_manage(db, user.id, template):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ORG_ADMIN_REQUIRED",
+            "message": "Only the organization's owner or an admin changes its prompts — you can use them"})
 
 
 async def _get_template_or_404(
-    template_id: str, user: User, db: AsyncSession,
+    template_id: str, user: User, db: AsyncSession, manage: bool = False,
 ) -> PromptTemplate:
     row = await db.execute(
         select(PromptTemplate).where(
             PromptTemplate.id == template_id,
-            _visibility_filter(user),
+            await visible_templates(db, user),
         )
     )
     template = row.scalar_one_or_none()
@@ -80,7 +86,18 @@ async def _get_template_or_404(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not found"},
         )
+    if manage:
+        await _require_manage(db, user, template)
     return template
+
+
+async def _managed_orgs(db: AsyncSession, user_id: str, org_ids: set[str]) -> set[str]:
+    """Of *org_ids*, those where the person is the owner or an admin."""
+    if not org_ids:
+        return set()
+    return set((await db.execute(select(OrgMember.org_id).where(
+        OrgMember.user_id == user_id, OrgMember.org_id.in_(org_ids),
+        OrgMember.role.in_(org_scope.MANAGERS)))).scalars().all())
 
 
 async def _get_version(
@@ -113,10 +130,11 @@ def _slugify(name: str) -> str:
     return f"{cleaned}-{_secrets.token_hex(SLUG_RANDOM_SUFFIX_BYTES)}"
 
 
-async def _detail_payload(template: PromptTemplate, db: AsyncSession) -> dict:
+async def _detail_payload(template: PromptTemplate, db: AsyncSession, user: User) -> dict:
     current = await _get_version(template.id, template.current_version, db)
     return {
         **{c.name: getattr(template, c.name) for c in PromptTemplate.__table__.columns},
+        "can_manage": await org_scope.can_manage(db, user.id, template),
         "current": {c.name: getattr(current, c.name) for c in PromptTemplateVersion.__table__.columns},
     }
 
@@ -133,7 +151,7 @@ async def list_templates(
 ) -> dict:
     query = (
         select(PromptTemplate)
-        .where(_visibility_filter(current_user), PromptTemplate.is_active.is_(True))
+        .where(await visible_templates(db, current_user), PromptTemplate.is_active.is_(True))
         .order_by(PromptTemplate.updated_at.desc())
         .limit(LIST_LIMIT)
     )
@@ -147,10 +165,12 @@ async def list_templates(
         )
 
     rows = (await db.execute(query)).scalars().all()
+    managed = await _managed_orgs(db, current_user.id, {t.org_id for t in rows if t.org_id})
     return {
         "status": "success",
         "data": [
-            {c.name: getattr(t, c.name) for c in PromptTemplate.__table__.columns}
+            {**{c.name: getattr(t, c.name) for c in PromptTemplate.__table__.columns},
+             "can_manage": t.org_id in managed if t.org_id else t.user_id == current_user.id}
             for t in rows
         ],
     }
@@ -168,11 +188,20 @@ async def create_template(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(prompt_create_rate_limit),
 ) -> dict:
+    # Yours unless an owner or admin gives it to the organization (never by
+    # which organization happens to be selected).
+    org_id = None
+    if body.share_with_org:
+        org_data = await get_active_org(current_user, db)
+        if not org_data or not await org_scope.can_share_with_org(db, current_user.id, org_data[1].id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin adds prompts to it"})
+        org_id = org_data[1].id
     name_clash = (
         await db.execute(
             select(PromptTemplate.id).where(
                 PromptTemplate.name == body.name,
-                _visibility_filter(current_user),
+                await visible_templates(db, current_user),
             ).limit(1)
         )
     ).scalar_one_or_none()
@@ -184,7 +213,7 @@ async def create_template(
 
     template = PromptTemplate(
         user_id=current_user.id,
-        org_id=selected_org_id(current_user),
+        org_id=org_id,
         name=body.name,
         description=body.description,
         category=body.category,
@@ -212,9 +241,9 @@ async def create_template(
 
     logger.info(
         "prompt_created user=%s template=%s org=%s",
-        current_user.id, template.id, selected_org_id(current_user),
+        current_user.id, template.id, org_id,
     )
-    return {"status": "success", "data": await _detail_payload(template, db)}
+    return {"status": "success", "data": await _detail_payload(template, db, current_user)}
 
 
 @router.get(
@@ -228,7 +257,7 @@ async def get_template(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     template = await _get_template_or_404(template_id, current_user, db)
-    return {"status": "success", "data": await _detail_payload(template, db)}
+    return {"status": "success", "data": await _detail_payload(template, db, current_user)}
 
 
 @router.patch(
@@ -252,7 +281,7 @@ async def update_template(
             select(PromptTemplate)
             .where(
                 PromptTemplate.id == template_id,
-                _visibility_filter(current_user),
+                await visible_templates(db, current_user),
             )
             .with_for_update()
         )
@@ -263,6 +292,7 @@ async def update_template(
             detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not found"},
         )
     template = locked
+    await _require_manage(db, current_user, template)
 
     if body.name is not None and body.name != template.name:
         clash = (
@@ -270,7 +300,7 @@ async def update_template(
                 select(PromptTemplate.id).where(
                     PromptTemplate.name == body.name,
                     PromptTemplate.id != template_id,
-                    _visibility_filter(current_user),
+                    await visible_templates(db, current_user),
                 ).limit(1)
             )
         ).scalar_one_or_none()
@@ -312,7 +342,7 @@ async def delete_template(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    template = await _get_template_or_404(template_id, current_user, db)
+    template = await _get_template_or_404(template_id, current_user, db, manage=True)
     was_public = template.is_public
     await record_audit(
         db, current_user.id, "prompt.deleted", request=request,
@@ -408,7 +438,7 @@ async def create_version(
             select(PromptTemplate)
             .where(
                 PromptTemplate.id == template_id,
-                _visibility_filter(current_user),
+                await visible_templates(db, current_user),
             )
             .with_for_update()
         )
@@ -418,6 +448,7 @@ async def create_version(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not found"},
         )
+    await _require_manage(db, current_user, locked)
 
     # Guardrail: a published prompt must not start referencing secrets
     if locked.is_public and contains_secret_reference(body.content):
@@ -530,14 +561,9 @@ async def publish_template(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(prompt_publish_rate_limit),
 ) -> dict:
-    template = await _get_template_or_404(template_id, current_user, db)
-    if template.user_id != current_user.id:
-        # Only the original author may publish — org members can read/edit
-        # but flipping a prompt public is an irreversible-feeling action.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "PUBLISH_FORBIDDEN", "message": "Only the prompt author may publish"},
-        )
+    # Publishing puts its prompt before everyone: yours; an organization's, its
+    # owner or an admin (as for its agents: docs/ORG_PLAN.md §7.4 B).
+    template = await _get_template_or_404(template_id, current_user, db, manage=True)
 
     # Block publishing if the active version references secrets
     current = await _get_version(template_id, template.current_version, db)
@@ -605,12 +631,7 @@ async def unpublish_template(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    template = await _get_template_or_404(template_id, current_user, db)
-    if template.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={"code": "PUBLISH_FORBIDDEN", "message": "Only the prompt author may unpublish"},
-        )
+    template = await _get_template_or_404(template_id, current_user, db, manage=True)
     template.is_public = False
     await record_audit(
         db, current_user.id, "prompt.unpublished", request=request,

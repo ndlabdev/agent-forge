@@ -34,7 +34,7 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
     ROLE_ADMIN: [
         "Manage every agent of the organization: settings, sharing, deleting",
         "Publish its agents to the marketplace, export them",
-        "Add and change its secrets, custom tools and MCP servers",
+        "Add and change its secrets, custom tools, MCP servers, knowledge bases and prompts",
         "Invite people as members or viewers; change and remove members and viewers",
         "Decide approvals on its agents",
         "See everyone's runs and analytics on its agents (Runs, filtered by an agent: everyone's)",
@@ -43,11 +43,12 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
     ROLE_MEMBER: [
         "Make the organization's agents (and manage the ones they make)",
         "Use the agents shared with them, at the level they are shared",
-        "Use the organization's secrets, custom tools and MCP servers in its agents",
+        "Use the organization's secrets, custom tools, MCP servers and knowledge bases in its agents, and its prompts",
         "See what they spent of its credits (Usage)",
     ],
     ROLE_VIEWER: [
         "Use (run, chat) the agents shared with them",
+        "Use the organization's prompts",
         "No schedules, webhooks or widgets; no making or changing agents",
     ],
 }

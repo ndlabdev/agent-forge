@@ -37,6 +37,8 @@ const del = useDeletePromptMutation()
 const unpublish = useUnpublishPromptMutation()
 
 const template = computed(() => data.value?.data ?? null)
+// An organization's prompt: everyone in it uses it; its owner and admins change it.
+const canManage = computed(() => template.value?.can_manage !== false)
 const versions = computed(() => versionsQ.data.value?.data ?? [])
 
 // ── Metadata edit mode ──────────────────────────────────────
@@ -174,7 +176,10 @@ function openVersion(_: number) {
               variant="ghost"
               size="xs"
             />
-            <USeparator orientation="vertical" class="h-4" />
+            <USeparator
+              orientation="vertical"
+              class="h-4"
+            />
             <UIcon
               v-if="template"
               :name="template.icon"
@@ -228,7 +233,10 @@ function openVersion(_: number) {
       >
         <!-- Header card -->
         <div class="rounded-xl border border-default bg-default p-5 space-y-4">
-          <div v-if="!editingMeta" class="flex items-start justify-between gap-4">
+          <div
+            v-if="!editingMeta"
+            class="flex items-start justify-between gap-4"
+          >
             <div class="flex items-start gap-3 min-w-0">
               <div class="flex items-center justify-center w-10 h-10 rounded-xl bg-violet-50 dark:bg-violet-950 shrink-0">
                 <UIcon
@@ -251,17 +259,26 @@ function openVersion(_: number) {
                 </p>
                 <div class="flex items-center gap-2 mt-2 text-xs text-muted flex-wrap">
                   <span class="inline-flex items-center gap-1">
-                    <UIcon name="i-lucide-tag" class="w-3 h-3" />
+                    <UIcon
+                      name="i-lucide-tag"
+                      class="w-3 h-3"
+                    />
                     {{ template.category }}
                   </span>
                   <span>·</span>
                   <span class="inline-flex items-center gap-1">
-                    <UIcon name="i-lucide-play" class="w-3 h-3" />
+                    <UIcon
+                      name="i-lucide-play"
+                      class="w-3 h-3"
+                    />
                     {{ template.use_count.toLocaleString() }} runs
                   </span>
                   <span>·</span>
                   <span class="inline-flex items-center gap-1">
-                    <UIcon name="i-lucide-copy" class="w-3 h-3" />
+                    <UIcon
+                      name="i-lucide-copy"
+                      class="w-3 h-3"
+                    />
                     {{ template.clone_count.toLocaleString() }} clones
                   </span>
                   <span>·</span>
@@ -269,7 +286,10 @@ function openVersion(_: number) {
                   <template v-if="template.is_public && template.slug">
                     <span>·</span>
                     <span class="inline-flex items-center gap-1 font-mono">
-                      <UIcon name="i-lucide-link" class="w-3 h-3" />
+                      <UIcon
+                        name="i-lucide-link"
+                        class="w-3 h-3"
+                      />
                       {{ template.slug }}
                     </span>
                   </template>
@@ -299,6 +319,7 @@ function openVersion(_: number) {
                 @click="showPreview = true"
               />
               <UButton
+                v-if="canManage"
                 icon="i-lucide-pencil"
                 variant="ghost"
                 color="neutral"
@@ -307,7 +328,7 @@ function openVersion(_: number) {
                 @click="startEditMeta"
               />
               <UButton
-                v-if="!template.is_public"
+                v-if="canManage && !template.is_public"
                 icon="i-lucide-globe"
                 variant="ghost"
                 color="neutral"
@@ -316,7 +337,7 @@ function openVersion(_: number) {
                 @click="showPublish = true"
               />
               <UButton
-                v-else
+                v-else-if="canManage"
                 icon="i-lucide-globe-lock"
                 variant="ghost"
                 color="neutral"
@@ -325,6 +346,7 @@ function openVersion(_: number) {
                 @click="showUnpublishConfirm = true"
               />
               <UButton
+                v-if="canManage"
                 icon="i-lucide-trash-2"
                 variant="ghost"
                 color="error"
@@ -344,10 +366,20 @@ function openVersion(_: number) {
             @submit="onMetaSubmit"
             @error="focusFirstError"
           >
-            <UFormField label="Name" name="name" required>
-              <UInput v-model="metaForm.name" class="w-full" />
+            <UFormField
+              label="Name"
+              name="name"
+              required
+            >
+              <UInput
+                v-model="metaForm.name"
+                class="w-full"
+              />
             </UFormField>
-            <UFormField label="Description" name="description">
+            <UFormField
+              label="Description"
+              name="description"
+            >
               <UTextarea
                 :model-value="metaForm.description ?? ''"
                 :rows="2"
@@ -356,10 +388,19 @@ function openVersion(_: number) {
               />
             </UFormField>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <UFormField label="Category" name="category">
-                <UInput v-model="metaForm.category" class="w-full" />
+              <UFormField
+                label="Category"
+                name="category"
+              >
+                <UInput
+                  v-model="metaForm.category"
+                  class="w-full"
+                />
               </UFormField>
-              <UFormField label="Icon" name="icon">
+              <UFormField
+                label="Icon"
+                name="icon"
+              >
                 <UInput
                   v-model="metaForm.icon"
                   placeholder="i-lucide-file-text"
@@ -404,7 +445,7 @@ function openVersion(_: number) {
               Current content (v{{ template.current_version }})
             </h2>
             <UButton
-              v-if="!showNewVersion"
+              v-if="!showNewVersion && canManage"
               label="New Version"
               icon="i-lucide-plus"
               size="xs"
@@ -445,7 +486,11 @@ function openVersion(_: number) {
               }"
             />
             <PromptVariableEditor v-model="versionForm.variables" />
-            <UFormField label="Changelog" name="changelog" hint="Optional">
+            <UFormField
+              label="Changelog"
+              name="changelog"
+              hint="Optional"
+            >
               <UInput
                 :model-value="versionForm.changelog ?? ''"
                 placeholder="Why this version?"

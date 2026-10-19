@@ -57,6 +57,8 @@ class PromptTemplateCreate(BaseModel):
     icon: str = Field("i-lucide-file-text", min_length=1, max_length=50)
     tags: list[str] = Field(default_factory=list)
     changelog: str | None = Field(None, max_length=500)
+    # The organization's (its owner or an admin only); by default yours (core/org_scope).
+    share_with_org: bool = False
 
     @field_validator("tags")
     @classmethod
@@ -143,6 +145,10 @@ class PromptTemplateOut(BaseModel):
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Whether you may change it (rename, new versions, publish, delete): yours; an
+    # organization's, its owner and admins (set by the API).
+    can_manage: bool = True
+
     model_config = {"from_attributes": True}
 
 

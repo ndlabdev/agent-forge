@@ -58,9 +58,15 @@ defineEmits<{
         </div>
       </div>
 
-      <!-- Actions -->
-      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <UTooltip arrow text="Edit">
+      <!-- Actions: yours; an organization's, for its owner and admins -->
+      <div
+        v-if="template.can_manage !== false"
+        class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
+      >
+        <UTooltip
+          arrow
+          text="Edit"
+        >
           <UButton
             icon="i-lucide-pencil"
             size="xs"
@@ -83,7 +89,10 @@ defineEmits<{
             @click="template.is_public ? $emit('unpublish') : $emit('publish')"
           />
         </UTooltip>
-        <UTooltip arrow text="Delete">
+        <UTooltip
+          arrow
+          text="Delete"
+        >
           <UButton
             icon="i-lucide-trash-2"
             size="xs"
@@ -117,7 +126,10 @@ defineEmits<{
         :key="tag"
         class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
       >
-        <UIcon name="i-lucide-hash" class="w-2.5 h-2.5" />
+        <UIcon
+          name="i-lucide-hash"
+          class="w-2.5 h-2.5"
+        />
         {{ tag }}
       </span>
       <UTooltip
@@ -136,19 +148,34 @@ defineEmits<{
 
     <!-- Footer stats -->
     <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <UTooltip arrow text="Times used by agents">
+      <UTooltip
+        arrow
+        text="Times used by agents"
+      >
         <span class="flex items-center gap-1">
-          <UIcon name="i-lucide-play" class="w-3.5 h-3.5" />
+          <UIcon
+            name="i-lucide-play"
+            class="w-3.5 h-3.5"
+          />
           {{ template.use_count.toLocaleString() }}
         </span>
       </UTooltip>
-      <UTooltip arrow text="Clones from marketplace">
+      <UTooltip
+        arrow
+        text="Clones from marketplace"
+      >
         <span class="flex items-center gap-1">
-          <UIcon name="i-lucide-copy" class="w-3.5 h-3.5" />
+          <UIcon
+            name="i-lucide-copy"
+            class="w-3.5 h-3.5"
+          />
           {{ template.clone_count.toLocaleString() }}
         </span>
       </UTooltip>
-      <UTooltip arrow :text="`Updated ${formatDateTime(template.updated_at)}`">
+      <UTooltip
+        arrow
+        :text="`Updated ${formatDateTime(template.updated_at)}`"
+      >
         <span class="ml-auto">
           {{ formatTimeAgo(template.updated_at) }}
         </span>

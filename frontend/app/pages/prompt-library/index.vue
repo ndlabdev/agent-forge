@@ -14,6 +14,9 @@ const filters = ref<{ search?: string, category?: string }>({})
 
 const { data, isLoading } = usePromptsQuery(filters)
 const createMutation = useCreatePromptMutation()
+// Yours by default; its owner and admins may make it the organization's (backend core/org_scope).
+const { org, isManager: isOrgManager } = useOrgRole()
+const shareWithOrg = ref(false)
 const deleteMutation = useDeletePromptMutation()
 const unpublishMutation = useUnpublishPromptMutation()
 
@@ -43,6 +46,7 @@ function resetForm() {
   form.tags = []
   form.variables = []
   form.changelog = 'Initial version'
+  shareWithOrg.value = false
 }
 
 async function onSubmit(event: FormSubmitEvent<PromptCreateForm>) {
@@ -55,7 +59,8 @@ async function onSubmit(event: FormSubmitEvent<PromptCreateForm>) {
       category: event.data.category,
       icon: event.data.icon,
       tags: event.data.tags,
-      changelog: event.data.changelog || null
+      changelog: event.data.changelog || null,
+      share_with_org: shareWithOrg.value
     })
     toast.add({ title: 'Prompt created', color: 'success' })
     resetForm()
@@ -215,7 +220,11 @@ function openPublish(t: PromptTemplate) {
               @submit="onSubmit"
               @error="onError"
             >
-              <UFormField label="Name" name="name" required>
+              <UFormField
+                label="Name"
+                name="name"
+                required
+              >
                 <UInput
                   v-model="form.name"
                   placeholder="Research Assistant"
@@ -223,7 +232,10 @@ function openPublish(t: PromptTemplate) {
                 />
               </UFormField>
 
-              <UFormField label="Description" name="description">
+              <UFormField
+                label="Description"
+                name="description"
+              >
                 <UTextarea
                   v-model="form.description"
                   placeholder="What does this prompt do?"
@@ -233,14 +245,20 @@ function openPublish(t: PromptTemplate) {
               </UFormField>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <UFormField label="Category" name="category">
+                <UFormField
+                  label="Category"
+                  name="category"
+                >
                   <UInput
                     v-model="form.category"
                     placeholder="general"
                     class="w-full"
                   />
                 </UFormField>
-                <UFormField label="Icon" name="icon">
+                <UFormField
+                  label="Icon"
+                  name="icon"
+                >
                   <UInput
                     v-model="form.icon"
                     placeholder="i-lucide-file-text"
@@ -274,6 +292,19 @@ function openPublish(t: PromptTemplate) {
               />
 
               <PromptVariableEditor v-model="form.variables" />
+
+              <UFormField
+                v-if="isOrgManager && org"
+                label="Whose"
+                :description="shareWithOrg
+                  ? `${org.name}'s: everyone in it uses it; only its owner and admins change it.`
+                  : 'Yours: only you see and change it.'"
+              >
+                <div class="flex items-center gap-3">
+                  <USwitch v-model="shareWithOrg" />
+                  <span class="text-sm">{{ shareWithOrg ? org.name : 'Yours' }}</span>
+                </div>
+              </UFormField>
 
               <div class="flex justify-end gap-2 pt-3 border-t border-default">
                 <UButton

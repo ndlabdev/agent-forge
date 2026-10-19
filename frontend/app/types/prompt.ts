@@ -23,6 +23,8 @@ export interface PromptTemplate {
   published_at: string | null
   created_at: string
   updated_at: string
+  /** Whether you may change it: yours; an organization's, its owner and admins (everyone in it uses it). */
+  can_manage?: boolean
 }
 
 export interface PromptVersion {
@@ -59,6 +61,8 @@ export interface PromptTemplateCreate {
   icon?: string
   tags?: string[]
   changelog?: string | null
+  /** The organization's (its owner or an admin only). */
+  share_with_org?: boolean
 }
 
 export interface PromptTemplateUpdate {
