@@ -144,7 +144,22 @@ async def public_agent_id(db_session: AsyncSession) -> str:
         },
     )
     await db_session.flush()
+    await _used_by_reviewer(db_session, agent_id)
     return agent_id
+
+
+async def _used_by_reviewer(db_session: AsyncSession, agent_id: str) -> None:
+    """Reviews come from people who used the agent (api/v1/reviews.REVIEW_AFTER_RUNS):
+    the reviewer's clone of it, with that many successful runs."""
+    from app.api.v1.reviews import REVIEW_AFTER_RUNS
+    from app.models.agent import Agent
+    from app.models.run import Run
+    clone = Agent(user_id=USER1_ID, name="Clone", system_prompt="x", source_agent_id=agent_id)
+    db_session.add(clone)
+    await db_session.flush()
+    db_session.add_all(Run(agent_id=clone.id, user_id=USER1_ID, task="t", status="success")
+                       for _ in range(REVIEW_AFTER_RUNS))
+    await db_session.flush()
 
 
 @pytest_asyncio.fixture()
@@ -285,7 +300,7 @@ async def test_create_review(client: AsyncClient, public_agent_id: str):
     assert data["rating"] == 5
     assert data["comment"] == "Excellent agent!"
     assert data["agent_id"] == public_agent_id
-    assert data["user_id"] == USER1_ID
+    assert data["is_mine"] is True and "user_id" not in data
     assert data["reviewer_name"] == "Reviewer"
     assert data["is_edited"] is False
     assert "id" in data
@@ -366,7 +381,7 @@ async def test_get_my_review(client: AsyncClient, public_agent_id: str):
     assert data is not None
     assert data["rating"] == 4
     assert data["comment"] == "Nice!"
-    assert data["user_id"] == USER1_ID
+    assert data["is_mine"] is True and "user_id" not in data
 
 
 @pytest.mark.asyncio

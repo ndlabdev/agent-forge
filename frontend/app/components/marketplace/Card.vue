@@ -17,9 +17,6 @@ const toolLabels = computed(() =>
 )
 const visibleTools = computed(() => toolLabels.value.slice(0, 3))
 const extraToolsText = computed(() => toolLabels.value.slice(3).join(', '))
-// success_rate is already 0–100 (marketplace API returns float(agent.success_rate)).
-const successPercent = computed(() => Math.round(props.agent.success_rate))
-const successColor = computed(() => getSuccessRateColor(successPercent.value))
 </script>
 
 <template>
@@ -156,33 +153,6 @@ const successColor = computed(() => getSuccessRateColor(successPercent.value))
             class="w-3.5 h-3.5"
           />
           {{ formatNumber(agent.clone_count) }}
-        </span>
-      </UTooltip>
-      <UTooltip
-        arrow
-        text="Total runs"
-      >
-        <span class="flex items-center gap-1">
-          <UIcon
-            name="i-lucide-play"
-            class="w-3.5 h-3.5"
-          />
-          {{ formatNumber(agent.total_runs) }}
-        </span>
-      </UTooltip>
-      <UTooltip
-        arrow
-        text="Success rate"
-      >
-        <span
-          class="flex items-center gap-1"
-          :class="successColor"
-        >
-          <UIcon
-            name="i-lucide-check-circle"
-            class="w-3.5 h-3.5"
-          />
-          {{ successPercent }}%
         </span>
       </UTooltip>
       <UTooltip

@@ -163,6 +163,8 @@ IP_ADDRESSES = [
 
 
 async def seed(user_id: str | None = None):
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_extras")
     print("Seeding extras (KB, notifications, schedules, webhooks, versions, audit)...")
 
     async with AsyncSessionFactory() as session:

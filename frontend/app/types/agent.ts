@@ -121,13 +121,13 @@ export interface MarketplaceAgentOut {
   description: string | null
   model_preference: string
   tools: string[]
-  total_runs: number
-  success_rate: number
   clone_count: number
   avg_rating: number
   review_count: number
+  /** A public name ("Long N."), never the account's id or full name. */
   creator_name: string
-  creator_id: string
+  /** The viewer published it. */
+  is_mine: boolean
   /** A multi-step agent: how many steps it has. */
   step_count?: number | null
   created_at: string

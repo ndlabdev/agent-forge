@@ -291,6 +291,8 @@ def _make_multi_step_run(agent: Agent, user_id: str) -> Run:
 
 
 async def seed(user_id: str | None = None):
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_fake_data")
     print("Starting seed...")
 
     async with AsyncSessionFactory() as session:

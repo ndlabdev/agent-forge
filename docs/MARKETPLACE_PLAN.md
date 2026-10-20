@@ -265,3 +265,36 @@ Hai endpoint cũ (`/marketplace`, `/templates`) đổi hướng sang API mới t
   - [CSA — agent skill trust gap](https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-agent-skill-supply-chain-trust-20260625/)
   - [MCP security and agent skills (Obot)](https://obot.ai/blog/mcp-security-agent-skills-supply-chain/)
   - [Agent skills: can you trust what you download?](https://www.evokesecurity.com/blogs/agent-skills-can-you-trust-what-you-download)
+
+## 12. Tiến độ
+
+Bạn đã nhận các đề xuất Q1–Q7 (2026-10-20).
+
+### MK0 — xong (2026-10-20)
+
+- **Clone an toàn** (`core/marketplace_safety.py`):
+  - chỉ giữ tool tài khoản dùng được (cùng phạm vi khi lưu agent); tool bị bỏ được báo trong `meta.left_out`;
+  - mọi tool tác động ra ngoài (`email_send`, `slack_notify`, `http_request`, `google_sheets`, `github`, `s3_upload`, `database_query`, tool tuỳ chỉnh, MCP) bật duyệt sẵn, timeout 1 giờ; giữ thêm duyệt của bản gốc; báo trong `meta.asks_before`;
+  - áp dụng cho agent của từng bước và cho template;
+  - `browser` không nằm trong danh sách vì tự hỏi trước thao tác không đảo ngược được.
+- **Nguồn gốc:** `agents.source_agent_id` (FK `SET NULL`, index một phần), migration `mk0a1s2r3c4e`.
+- **Công khai không còn dữ liệu tài khoản:**
+  - tên hiển thị = tên + chữ cái đầu của họ ("Long N.");
+  - `creator_id`, `user_id` được thay bằng `is_mine`, ở cả agent, đánh giá và prompt;
+  - bỏ `total_runs` và `success_rate` của người đăng.
+- **Đánh giá:** cần 3 run thành công trên bản clone của chính mình; run lỗi và run của eval không tính; trường hợp còn thiếu trả về 403 `USE_FIRST`.
+- **Seed:** `scripts/_guard.py` từ chối chạy khi `APP_ENV` là production; thang `success_rate` đổi về 0–100.
+- **Giao diện:**
+  - toast sau khi clone nói rõ tool nào cần duyệt và tool nào bị bỏ;
+  - thẻ và đầu trang không còn hiện số liệu của người đăng;
+  - ngôi sao chấm điểm là nút bấm được bằng bàn phím, có nhãn.
+- **Kiểm tra:**
+  - 9 test Postgres (`tests/test_marketplace_safety_pg.py`) và test đánh giá cập nhật; toàn bộ 1385 test qua;
+  - 5 đột biến đều bị bắt: tắt duyệt, bỏ lọc tool (2 cách), lộ tên đầy đủ, bỏ cổng đánh giá;
+  - E2E trình duyệt trên tài khoản demo:
+    - danh sách hiện "Test U.", "Long N.", không còn số liệu;
+    - clone Email Campaign Manager → "asks you before using: email_send";
+    - clone Financial Report Analyzer → "Left out: code_interpreter, file_read", rồi chuyển sang trang agent;
+    - đánh giá khi chưa dùng → thông báo `USE_FIRST`;
+    - trang prompt hiện "Bob T.", "Carol L.".
+- **Để lại cho MK1** (trang bị thay bằng Gallery): axe còn báo lỗi của khung ứng dụng và theme, gồm `aria-controls=""` ở accordion sidebar, nút chỉ có icon không có nhãn, link quay lại không có nhãn, độ tương phản `text-muted`/`text-dimmed`. Trang Gallery mới phải sạch axe.

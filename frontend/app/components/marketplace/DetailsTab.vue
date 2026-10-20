@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { MarketplaceAgentOut } from '~/types/agent'
 
-const props = defineProps<{
+defineProps<{
   agent: MarketplaceAgentOut
 }>()
 

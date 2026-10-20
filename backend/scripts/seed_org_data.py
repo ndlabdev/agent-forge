@@ -25,6 +25,8 @@ from app.models import (
 
 
 async def seed():
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_org_data")
     print("Starting org seed...")
 
     async with AsyncSessionFactory() as session:

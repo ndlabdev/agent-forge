@@ -120,6 +120,18 @@ class AgentResponse(SuccessResponse):
     data: AgentOut
 
 
+class CloneMeta(BaseModel):
+    # Tools of the source this account can't use (left out of the copy).
+    left_out: list[str] = []
+    # Tools the copy asks about before using (it acts outside Heedpilot).
+    asks_before: list[str] = []
+
+
+class CloneResponse(SuccessResponse):
+    data: AgentOut
+    meta: CloneMeta
+
+
 class AgentExportResponse(SuccessResponse):
     data: AgentExport
 

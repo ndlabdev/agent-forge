@@ -194,7 +194,8 @@ class MarketplacePromptOut(BaseModel):
     clone_count: int
     use_count: int
     creator_name: str
-    creator_id: str
+    # The viewer published it.
+    is_mine: bool = False
     published_at: datetime | None
     created_at: datetime
     updated_at: datetime

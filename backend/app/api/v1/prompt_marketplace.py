@@ -36,7 +36,8 @@ def _public_filter():
     return and_(PromptTemplate.is_public.is_(True), PromptTemplate.is_active.is_(True))
 
 
-def _marketplace_row(template: PromptTemplate, creator_name: str, creator_id: str) -> dict:
+def _marketplace_row(template: PromptTemplate, creator_name: str | None, creator_id: str, viewer_id: str) -> dict:
+    from app.core.marketplace_safety import public_name
     return MarketplacePromptOut(
         id=template.id,
         name=template.name,
@@ -48,8 +49,8 @@ def _marketplace_row(template: PromptTemplate, creator_name: str, creator_id: st
         current_version=template.current_version,
         clone_count=template.clone_count,
         use_count=template.use_count,
-        creator_name=creator_name,
-        creator_id=creator_id,
+        creator_name=public_name(creator_name),
+        is_mine=creator_id == viewer_id,
         published_at=template.published_at,
         created_at=template.created_at,
         updated_at=template.updated_at,
@@ -68,14 +69,14 @@ async def list_marketplace_prompts(
     category: str | None = Query(None, max_length=50),
     tag: str | None = Query(None, max_length=30),
     include_total: bool = Query(True),
-    current_user: User = Depends(get_current_user),  # noqa: ARG001 — auth gate
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     base = _public_filter()
     query = (
         select(
             PromptTemplate,
-            func.coalesce(User.name, "Anonymous").label("creator_name"),
+            User.name.label("creator_name"),
             User.id.label("creator_id"),
         )
         .join(User, PromptTemplate.user_id == User.id)
@@ -136,7 +137,7 @@ async def list_marketplace_prompts(
         if has_more and items else None
     )
 
-    data = [_marketplace_row(t, name, uid) for t, name, uid in items]
+    data = [_marketplace_row(t, name, uid, current_user.id) for t, name, uid in items]
     return {
         "status": "success",
         "data": data,
@@ -151,14 +152,14 @@ async def list_marketplace_prompts(
 )
 async def get_marketplace_prompt(
     slug: str,
-    current_user: User = Depends(get_current_user),  # noqa: ARG001
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     row = (
         await db.execute(
             select(
                 PromptTemplate,
-                func.coalesce(User.name, "Anonymous").label("creator_name"),
+                User.name.label("creator_name"),
                 User.id.label("creator_id"),
             )
             .join(User, PromptTemplate.user_id == User.id)
@@ -171,7 +172,7 @@ async def get_marketplace_prompt(
             detail={"code": "PROMPT_NOT_FOUND", "message": "Public prompt not found"},
         )
     template, creator_name, creator_id = row
-    return {"status": "success", "data": _marketplace_row(template, creator_name, creator_id)}
+    return {"status": "success", "data": _marketplace_row(template, creator_name, creator_id, current_user.id)}
 
 
 @router.post(

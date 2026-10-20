@@ -6,9 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core.database import get_db
+from app.core.marketplace_safety import public_name
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.review import Review
+from app.models.run import Run, RunStatus
 from app.models.user import User
 from app.schemas.review import ReviewCreate, ReviewOut, ReviewSummary, ReviewUpdate
 from app.utils.pagination import decode_cursor, encode_cursor
@@ -16,10 +18,27 @@ from app.utils.pagination import decode_cursor, encode_cursor
 router = APIRouter()
 
 
-def _review_out(review: Review, reviewer_name: str) -> dict:
+def _review_out(review: Review, reviewer_name: str | None, viewer_id: str) -> dict:
     data = ReviewOut.model_validate(review).model_dump()
-    data["reviewer_name"] = reviewer_name
+    data["reviewer_name"] = public_name(reviewer_name)
+    data["is_mine"] = review.user_id == viewer_id
     return data
+
+
+# A review comes from someone who used the agent: a copy of it (cloned from the
+# marketplace) with this many successful runs of their own (not evals).
+REVIEW_AFTER_RUNS = 3
+
+
+async def _has_used(db: AsyncSession, agent_id: str, user_id: str) -> bool:
+    runs = (await db.execute(
+        select(func.count()).select_from(Run).join(Agent, Run.agent_id == Agent.id).where(
+            Agent.source_agent_id == agent_id, Agent.user_id == user_id,
+            Run.user_id == user_id, Run.status == RunStatus.SUCCESS,
+            Run.origin.is_distinct_from("eval"),
+        )
+    )).scalar() or 0
+    return runs >= REVIEW_AFTER_RUNS
 
 
 _PUBLIC_AGENT_FILTER = and_(Agent.is_public.is_(True), Agent.is_active.is_(True))
@@ -81,7 +100,7 @@ async def list_reviews(
     await _assert_public_agent_exists(agent_id, db)
 
     query = (
-        select(Review, func.coalesce(User.name, "Anonymous").label("reviewer_name"))
+        select(Review, User.name.label("reviewer_name"))
         .join(User, Review.user_id == User.id)
         .where(Review.agent_id == agent_id)
         .order_by(Review.created_at.desc(), Review.id.desc())
@@ -104,7 +123,7 @@ async def list_reviews(
     items = rows[:limit]
     next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
-    data = [_review_out(review, reviewer_name) for review, reviewer_name in items]
+    data = [_review_out(review, reviewer_name, current_user.id) for review, reviewer_name in items]
 
     return {
         "status": "success",
@@ -169,7 +188,7 @@ async def get_my_review(
 
     return {
         "status": "success",
-        "data": _review_out(review, current_user.name or "Anonymous"),
+        "data": _review_out(review, current_user.name, current_user.id),
     }
 
 
@@ -190,6 +209,14 @@ async def create_review(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"code": "SELF_REVIEW", "message": "You cannot review your own agent"},
+        )
+
+    if not await _has_used(db, agent_id, current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"code": "USE_FIRST",
+                    "message": f"Reviews come from people who used the agent: clone it and run it "
+                               f"successfully {REVIEW_AFTER_RUNS} times first."},
         )
 
     # Check for existing review (one per user per agent)
@@ -220,7 +247,7 @@ async def create_review(
 
     return {
         "status": "success",
-        "data": _review_out(review, current_user.name or "Anonymous"),
+        "data": _review_out(review, current_user.name, current_user.id),
     }
 
 
@@ -263,7 +290,7 @@ async def update_review(
 
     return {
         "status": "success",
-        "data": _review_out(review, current_user.name or "Anonymous"),
+        "data": _review_out(review, current_user.name, current_user.id),
     }
 
 

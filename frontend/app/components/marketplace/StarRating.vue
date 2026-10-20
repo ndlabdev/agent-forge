@@ -57,15 +57,36 @@ function getStarClass(star: number) {
   <div
     class="inline-flex items-center"
     :class="[gapClass, { 'cursor-pointer': !readonly }]"
+    :role="readonly ? 'img' : undefined"
+    :aria-label="readonly ? `Rated ${modelValue} out of 5` : undefined"
     @mouseleave="hoverRating = 0"
   >
-    <UIcon
-      v-for="star in 5"
-      :key="star"
-      :name="getStarIcon(star)"
-      :class="[sizeClass, getStarClass(star), { 'transition-all duration-150 hover:scale-110': !readonly }]"
-      @mouseenter="!readonly && (hoverRating = star)"
-      @click="onStarClick(star)"
-    />
+    <template v-if="readonly">
+      <UIcon
+        v-for="star in 5"
+        :key="star"
+        :name="getStarIcon(star)"
+        :class="[sizeClass, getStarClass(star)]"
+      />
+    </template>
+    <template v-else>
+      <button
+        v-for="star in 5"
+        :key="star"
+        type="button"
+        class="inline-flex rounded focus-visible:outline-2 focus-visible:outline-primary"
+        :aria-label="`${star} star${star > 1 ? 's' : ''}`"
+        :aria-pressed="modelValue === star"
+        @mouseenter="hoverRating = star"
+        @focus="hoverRating = star"
+        @blur="hoverRating = 0"
+        @click="onStarClick(star)"
+      >
+        <UIcon
+          :name="getStarIcon(star)"
+          :class="[sizeClass, getStarClass(star), 'transition-all duration-150 hover:scale-110']"
+        />
+      </button>
+    </template>
   </div>
 </template>

@@ -72,13 +72,18 @@ async def clone_template(
             detail={"code": "TEMPLATE_NOT_FOUND", "message": "Template not found"},
         )
 
+    # Only tools this account can use; every tool that acts outside asks first
+    # (core/marketplace_safety, docs/MARKETPLACE_PLAN.md MK0).
+    from app.core.marketplace_safety import available_tools, safe_approval_config, split_tools
+    tools, _left_out = split_tools(template.tools, await available_tools(current_user.id))
     agent = Agent(
         user_id=current_user.id,
         name=template.name,
         description=template.description,
         system_prompt=template.system_prompt,
         model_preference=template.model_preference,
-        tools=template.tools,
+        tools=tools,
+        approval_config=safe_approval_config(tools),
         max_steps=template.max_steps,
         max_budget=float(template.max_budget),
     )

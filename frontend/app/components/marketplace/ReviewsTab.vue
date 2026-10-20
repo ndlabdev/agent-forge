@@ -1,17 +1,13 @@
 <script setup lang="ts">
 import { useMyReviewQuery } from '~/queries/useReviews'
-import { useUserQuery } from '~/queries/useUser'
 
 const props = defineProps<{
   agentId: string
-  creatorId: string
+  isOwnAgent: boolean
 }>()
 
 const { data: myReviewData } = useMyReviewQuery(() => props.agentId)
 const myReview = computed(() => myReviewData.value?.data ?? null)
-
-const { data: userData } = useUserQuery()
-const isOwnAgent = computed(() => userData.value?.data?.id === props.creatorId)
 
 const showReviewModal = ref(false)
 </script>

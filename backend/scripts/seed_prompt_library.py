@@ -697,6 +697,8 @@ async def _upsert(db, *, user: User, org_id: str | None, is_public: bool,
 
 
 async def main() -> None:
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_prompt_library")
     random.seed(42)
     async with AsyncSessionFactory() as db:
         users = await _resolve_users(db)

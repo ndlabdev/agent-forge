@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ReviewOut } from '~/types/review'
 
-const props = defineProps<{
+defineProps<{
   open: boolean
   agentId: string
   existingReview?: ReviewOut | null

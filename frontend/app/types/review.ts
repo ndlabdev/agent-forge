@@ -1,7 +1,8 @@
 export interface ReviewOut {
   id: string
   agent_id: string
-  user_id: string
+  /** The viewer wrote it. */
+  is_mine: boolean
   reviewer_name: string
   rating: number
   comment: string | null

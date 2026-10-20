@@ -103,7 +103,8 @@ export interface MarketplacePrompt {
   clone_count: number
   use_count: number
   creator_name: string
-  creator_id: string
+  /** The viewer published it. */
+  is_mine: boolean
   published_at: string | null
   created_at: string
   updated_at: string

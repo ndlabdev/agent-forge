@@ -32,13 +32,19 @@ export function useMarketplaceAgentQuery(id: MaybeRefOrGetter<string>) {
   })
 }
 
+/** What a clone left out (tools this account can't use) and what it asks before using. */
+export interface CloneMeta {
+  left_out: string[]
+  asks_before: string[]
+}
+
 export function useCloneAgentMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: (agentId: string) =>
-      api<ApiResponse<AgentOut>>(`/marketplace/${agentId}/clone`, { method: 'POST' }),
+      api<ApiResponse<AgentOut> & { meta: CloneMeta }>(`/marketplace/${agentId}/clone`, { method: 'POST' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.marketplace.all })

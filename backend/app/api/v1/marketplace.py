@@ -4,12 +4,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
 from app.core import agent_bundle
+from app.core.marketplace_safety import available_tools, public_name, safe_approval_config, split_tools
 from app.core.database import get_db, get_read_db
 from app.core.rate_limit import check_rate_limit
 from app.models.agent import Agent
 from app.models.user import User
 from app.schemas.agent import AgentOut, MarketplaceAgentOut
-from app.schemas.responses import AgentResponse, MarketplaceAgentResponse, MarketplaceListResponse
+from app.schemas.responses import CloneResponse, MarketplaceAgentResponse, MarketplaceListResponse
 from app.utils.pagination import decode_cursor, encode_cursor
 from app.tools.registry import get_active_tool_names
 from app.utils.query_helpers import escape_like
@@ -22,20 +23,18 @@ _CLONE_FIELDS = [
 router = APIRouter()
 
 
-def _marketplace_agent(agent: Agent, creator_name: str, creator_id: str) -> dict:
+def _marketplace_agent(agent: Agent, creator_name: str | None, viewer_id: str) -> dict:
     data = MarketplaceAgentOut(
         id=agent.id,
         name=agent.name,
         description=agent.description,
         model_preference=agent.model_preference,
         tools=agent.tools,
-        total_runs=agent.total_runs,
-        success_rate=float(agent.success_rate),
         clone_count=agent.clone_count,
         avg_rating=float(agent.avg_rating),
         review_count=agent.review_count,
-        creator_name=creator_name,
-        creator_id=creator_id,
+        creator_name=public_name(creator_name),
+        is_mine=agent.user_id == viewer_id,
         step_count=len(agent.pipeline) if agent.pipeline else None,
         created_at=agent.created_at,
         updated_at=agent.updated_at,
@@ -57,7 +56,7 @@ async def list_marketplace(
     base_filter = and_(Agent.is_public == True, Agent.is_active == True)  # noqa: E712
 
     query = (
-        select(Agent, func.coalesce(User.name, "Anonymous").label("creator_name"), User.id.label("creator_id"))
+        select(Agent, User.name.label("creator_name"))
         .join(User, Agent.user_id == User.id)
         .where(base_filter)
         .order_by(Agent.created_at.desc(), Agent.id.desc())
@@ -112,7 +111,7 @@ async def list_marketplace(
     items = rows[:limit]
     next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
-    data = [_marketplace_agent(agent, creator_name, creator_id) for agent, creator_name, creator_id in items]
+    data = [_marketplace_agent(agent, creator_name, current_user.id) for agent, creator_name in items]
 
     return {
         "status": "success",
@@ -128,7 +127,7 @@ async def get_marketplace_agent(
     db: AsyncSession = Depends(get_read_db),
 ) -> dict:
     result = await db.execute(
-        select(Agent, func.coalesce(User.name, "Anonymous").label("creator_name"), User.id.label("creator_id"))
+        select(Agent, User.name.label("creator_name"))
         .join(User, Agent.user_id == User.id)
         .where(and_(Agent.id == agent_id, Agent.is_public == True, Agent.is_active == True))  # noqa: E712
     )
@@ -139,11 +138,11 @@ async def get_marketplace_agent(
             detail={"code": "AGENT_NOT_FOUND", "message": "Public agent not found"},
         )
 
-    agent, creator_name, creator_id = row
-    return {"status": "success", "data": _marketplace_agent(agent, creator_name, creator_id)}
+    agent, creator_name = row
+    return {"status": "success", "data": _marketplace_agent(agent, creator_name, current_user.id)}
 
 
-@router.post("/{agent_id}/clone", status_code=status.HTTP_201_CREATED, summary="Clone a public agent", response_model=AgentResponse)
+@router.post("/{agent_id}/clone", status_code=status.HTTP_201_CREATED, summary="Clone a public agent", response_model=CloneResponse)
 async def clone_marketplace_agent(
     agent_id: str,
     current_user: User = Depends(get_current_user),
@@ -169,6 +168,19 @@ async def clone_marketplace_agent(
     max_name_len = 200 - len(clone_suffix)
     clone_name = f"{source.name[:max_name_len]}{clone_suffix}"
 
+    # The copy keeps only tools this account can use, and asks before every
+    # tool that acts outside (core/marketplace_safety) — whatever the source did.
+    available = await available_tools(current_user.id)
+    left_out: list[str] = []
+    asks_before: list[str] = []
+
+    def safe_copy(fields: dict) -> dict:
+        kept, dropped = split_tools(fields.get("tools"), available)
+        left_out.extend(t for t in dropped if t not in left_out)
+        approval = safe_approval_config(kept, fields.pop("approval_config", None))
+        asks_before.extend(t for t in (approval or {}).get("tools", []) if t not in asks_before)
+        return {**fields, "tools": kept, "approval_config": approval}
+
     steps = None
     if source.pipeline:
         # Its steps run agents of its owner: the clone gets its own copy of each
@@ -181,8 +193,8 @@ async def clone_marketplace_agent(
                         "message": "This agent can't be cloned right now: one of its steps needs fixing by its owner"},
             )
         copies = {
-            a.id: Agent(user_id=current_user.id, is_public=False,
-                        **{f: getattr(a, f) for f in agent_bundle.STEP_AGENT_FIELDS})
+            a.id: Agent(user_id=current_user.id, is_public=False, **safe_copy(
+                {f: getattr(a, f) for f in (*agent_bundle.STEP_AGENT_FIELDS, "approval_config")}))
             for a in step_agents
         }
         db.add_all(copies.values())
@@ -191,7 +203,8 @@ async def clone_marketplace_agent(
 
     clone = Agent(
         user_id=current_user.id,
-        **{f: getattr(source, f) for f in _CLONE_FIELDS},
+        source_agent_id=source.id,
+        **safe_copy({f: getattr(source, f) for f in (*_CLONE_FIELDS, "approval_config")}),
     )
     clone.name = clone_name
     clone.is_public = False
@@ -210,4 +223,5 @@ async def clone_marketplace_agent(
     return {
         "status": "success",
         "data": AgentOut.model_validate(clone).model_dump(),
+        "meta": {"left_out": left_out, "asks_before": asks_before},
     }

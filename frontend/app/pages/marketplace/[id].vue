@@ -16,7 +16,7 @@ const toast = useToast()
 async function handleClone() {
   try {
     const result = await cloneAgent(agentId.value)
-    toast.add({ title: 'Agent cloned', description: 'The agent has been added to your collection.', color: 'success' })
+    toast.add({ title: 'Agent cloned', description: cloneNotice(result.meta), color: 'success', duration: 9000 })
     await navigateTo(`/agents/${result.data.id}`)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to clone agent.')
@@ -107,7 +107,7 @@ const tabs = [
         <MarketplaceReviewsTab
           v-if="activeTab === 'reviews'"
           :agent-id="agentId"
-          :creator-id="agent.creator_id"
+          :is-own-agent="agent.is_mine"
         />
 
         <MarketplaceDetailsTab

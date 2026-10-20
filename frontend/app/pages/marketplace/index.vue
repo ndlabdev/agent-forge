@@ -25,7 +25,7 @@ async function handleClone(agentId: string) {
   cloningId.value = agentId
   try {
     const result = await cloneAgent(agentId)
-    toast.add({ title: 'Agent cloned', description: 'The agent has been added to your collection.', color: 'success' })
+    toast.add({ title: 'Agent cloned', description: cloneNotice(result.meta), color: 'success', duration: 9000 })
     await navigateTo(`/agents/${result.data.id}`)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to clone agent.')

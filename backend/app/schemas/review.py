@@ -25,10 +25,13 @@ class ReviewUpdate(BaseModel):
 
 
 class ReviewOut(BaseModel):
+    """A review as anyone sees it: a public name, never the account id
+    (docs/MARKETPLACE_PLAN.md MK0)."""
     id: str
     agent_id: str
-    user_id: str
     reviewer_name: str = ""
+    # The viewer wrote it.
+    is_mine: bool = False
     rating: int
     comment: str | None
     is_edited: bool

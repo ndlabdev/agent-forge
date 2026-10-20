@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import type { MarketplaceAgentOut } from '~/types/agent'
 
-const props = defineProps<{
+defineProps<{
   agent: MarketplaceAgentOut
 }>()
 
 const { modelLabels } = useAIModelMaps()
 const { toolLabels: toolLabelMap } = useToolMaps()
-
-// success_rate is already 0–100 (marketplace API returns float(agent.success_rate)).
-const successPercent = computed(() => Math.round(props.agent.success_rate))
 </script>
 
 <template>
@@ -83,7 +80,7 @@ const successPercent = computed(() => Math.round(props.agent.success_rate))
       </p>
 
       <!-- Stats grid -->
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div class="grid grid-cols-2 gap-3">
         <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
           <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950">
             <UIcon
@@ -97,41 +94,6 @@ const successPercent = computed(() => Math.round(props.agent.success_rate))
             </p>
             <p class="text-[11px] text-muted">
               Clones
-            </p>
-          </div>
-        </div>
-        <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
-          <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-violet-50 dark:bg-violet-950">
-            <UIcon
-              name="i-lucide-play"
-              class="w-4 h-4 text-violet-500"
-            />
-          </div>
-          <div>
-            <p class="text-sm font-semibold">
-              {{ formatNumber(agent.total_runs) }}
-            </p>
-            <p class="text-[11px] text-muted">
-              Runs
-            </p>
-          </div>
-        </div>
-        <div class="flex items-center gap-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-800/50">
-          <div class="flex items-center justify-center w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950">
-            <UIcon
-              name="i-lucide-check-circle"
-              class="w-4 h-4 text-emerald-500"
-            />
-          </div>
-          <div>
-            <p
-              class="text-sm font-semibold"
-              :class="getSuccessRateColor(successPercent)"
-            >
-              {{ successPercent }}%
-            </p>
-            <p class="text-[11px] text-muted">
-              Success
             </p>
           </div>
         </div>

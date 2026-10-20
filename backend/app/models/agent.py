@@ -25,6 +25,7 @@ class Agent(Base):
             "ix_agents_prompt_template", "prompt_template_id",
             postgresql_where="prompt_template_id IS NOT NULL",
         ),
+        Index("idx_agents_source", "source_agent_id", postgresql_where="source_agent_id IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -64,6 +65,10 @@ class Agent(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False)
     clone_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # The public agent this one was cloned from — who may review it, and (later)
+    # where its updates come from (docs/MARKETPLACE_PLAN.md).
+    source_agent_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     avg_rating: Mapped[float] = mapped_column(Numeric(3, 2), default=0, server_default="0")
     review_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")

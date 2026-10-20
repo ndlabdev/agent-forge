@@ -222,18 +222,19 @@ class AgentExport(AgentCreate):
 
 
 class MarketplaceAgentOut(BaseModel):
+    """A public agent as anyone sees it: no account ids, no full names, none of
+    the publisher's own run statistics (docs/MARKETPLACE_PLAN.md MK0)."""
     id: str
     name: str
     description: str | None
     model_preference: str
     tools: list[str]
-    total_runs: int
-    success_rate: float
     clone_count: int
     avg_rating: float
     review_count: int
     creator_name: str
-    creator_id: str
+    # The viewer published it (they can't review it).
+    is_mine: bool = False
     # A multi-step agent: how many steps it has (its model and tools are its steps').
     step_count: int | None = None
     created_at: datetime

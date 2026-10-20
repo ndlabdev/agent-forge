@@ -34,7 +34,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["web_search", "web_scrape"],
         "model_preference": "claude-sonnet-5-5",
         "total_runs": 1847,
-        "success_rate": Decimal("0.94"),
+        "success_rate": Decimal("94.00"),
         "clone_count": 234,
     },
     {
@@ -44,7 +44,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read"],
         "model_preference": "claude-opus-5-5",
         "total_runs": 3421,
-        "success_rate": Decimal("0.97"),
+        "success_rate": Decimal("97.00"),
         "clone_count": 567,
     },
     {
@@ -54,7 +54,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["web_search", "email_send"],
         "model_preference": "claude-haiku-4-5-20251001",
         "total_runs": 12453,
-        "success_rate": Decimal("0.91"),
+        "success_rate": Decimal("91.00"),
         "clone_count": 891,
     },
     {
@@ -64,7 +64,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read", "file_create"],
         "model_preference": "claude-sonnet-5-5",
         "total_runs": 956,
-        "success_rate": Decimal("0.89"),
+        "success_rate": Decimal("89.00"),
         "clone_count": 145,
     },
     {
@@ -74,7 +74,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read", "file_create"],
         "model_preference": "claude-sonnet-5-5",
         "total_runs": 634,
-        "success_rate": Decimal("0.96"),
+        "success_rate": Decimal("96.00"),
         "clone_count": 178,
     },
     {
@@ -84,7 +84,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["web_search", "web_scrape", "file_create"],
         "model_preference": "claude-opus-5-5",
         "total_runs": 2103,
-        "success_rate": Decimal("0.92"),
+        "success_rate": Decimal("92.00"),
         "clone_count": 412,
     },
     {
@@ -94,7 +94,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["email_send", "web_search"],
         "model_preference": "claude-haiku-4-5-20251001",
         "total_runs": 5621,
-        "success_rate": Decimal("0.88"),
+        "success_rate": Decimal("88.00"),
         "clone_count": 356,
     },
     {
@@ -104,7 +104,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read", "file_create"],
         "model_preference": "claude-sonnet-5-5",
         "total_runs": 1289,
-        "success_rate": Decimal("0.93"),
+        "success_rate": Decimal("93.00"),
         "clone_count": 267,
     },
     {
@@ -114,7 +114,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["web_search", "file_create"],
         "model_preference": "claude-opus-5-5",
         "total_runs": 823,
-        "success_rate": Decimal("0.95"),
+        "success_rate": Decimal("95.00"),
         "clone_count": 198,
     },
     {
@@ -124,7 +124,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["web_search", "web_scrape"],
         "model_preference": "claude-haiku-4-5-20251001",
         "total_runs": 8934,
-        "success_rate": Decimal("0.90"),
+        "success_rate": Decimal("90.00"),
         "clone_count": 723,
     },
     {
@@ -134,7 +134,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read", "file_create"],
         "model_preference": "claude-sonnet-5-5",
         "total_runs": 2567,
-        "success_rate": Decimal("0.91"),
+        "success_rate": Decimal("91.00"),
         "clone_count": 389,
     },
     {
@@ -144,7 +144,7 @@ MARKETPLACE_AGENTS = [
         "tools": ["code_interpreter", "file_read", "web_search"],
         "model_preference": "claude-opus-5-5",
         "total_runs": 1456,
-        "success_rate": Decimal("0.94"),
+        "success_rate": Decimal("94.00"),
         "clone_count": 234,
     },
 ]
@@ -194,6 +194,8 @@ def random_date_in_range(days_ago: int) -> datetime:
 
 
 async def seed():
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_marketplace")
     print("Seeding marketplace data...")
 
     async with AsyncSessionFactory() as session:

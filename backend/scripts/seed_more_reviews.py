@@ -59,6 +59,8 @@ def random_date(days_ago: int) -> datetime:
 
 
 async def seed():
+    from scripts._guard import refuse_in_production
+    refuse_in_production("seed_more_reviews")
     print("Seeding extra reviews for pagination testing...")
 
     async with AsyncSessionFactory() as session:
