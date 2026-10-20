@@ -167,13 +167,13 @@ export const USE_CASES: (LandingItem & { tools: string[] })[] = [
     icon: 'i-lucide-book-open',
     title: 'Deep Research Agent',
     text: 'Researches any topic across many sources, checks claims and writes a cited report with key takeaways.',
-    tools: ['web_search', 'web_scrape', 'file_create']
+    tools: ['web_search', 'web_scrape']
   },
   {
     icon: 'i-lucide-binoculars',
     title: 'Competitor Analyst',
     text: 'Looks at competitors’ pricing, features and positioning, and writes a comparison with recommendations.',
-    tools: ['web_search', 'web_scrape', 'file_create']
+    tools: ['web_search', 'web_scrape']
   },
   {
     icon: 'i-lucide-clipboard-check',
@@ -185,7 +185,7 @@ export const USE_CASES: (LandingItem & { tools: string[] })[] = [
     icon: 'i-lucide-file-scan',
     title: 'PDF Report Analyzer',
     text: 'Reads research papers, financial or legal PDFs, pulls out the tables and summarizes the findings.',
-    tools: ['pdf_read', 'web_search', 'file_create']
+    tools: ['pdf_read', 'web_search']
   },
   {
     icon: 'i-lucide-github',

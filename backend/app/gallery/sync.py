@@ -3,7 +3,7 @@
 Run at start (scripts/entrypoint.sh → scripts/sync_gallery.py) and safe to run
 again: a listing's card follows its file; a change to what it makes, needs or
 is tested with adds a version — a version is never changed, except to record
-its example; a listing whose file is gone is hidden, never deleted (installs
+its example and its test results; a listing whose file is gone is hidden, never deleted (installs
 point at it).
 """
 
@@ -55,21 +55,25 @@ async def sync_official(db: AsyncSession, listings: tuple[OfficialListing, ...] 
             select(ListingVersion).where(ListingVersion.listing_id == row.id)
             .order_by(ListingVersion.version.desc()).limit(1)
         )).scalar_one_or_none()
-        example = item.example.model_dump(mode="json") if item.example else None
+        example = item.example.model_dump(mode="json", exclude_none=True) if item.example else None
+        tested = item.tested.model_dump(mode="json") if item.tested else None
         digest = item.content_hash()
         if latest is None or latest.content_hash != digest:
             version = (latest.version if latest else 0) + 1
             versioned = item.versioned()
             db.add(ListingVersion(
                 listing_id=row.id, version=version, snapshot=versioned["snapshot"],
-                requirements=versioned["requirements"], evals=versioned["evals"], example=example,
+                requirements=versioned["requirements"], evals=versioned["evals"], example=example, tested=tested,
                 content_hash=digest, changelog=item.changelog,
             ))
             row.current_version = version
             if latest is not None:
                 report.new_versions.append(f"{item.slug}@{version}")
-        elif latest.example != example:
-            latest.example = example  # a newer real run of the same version
+        else:  # a newer real run, or test run, of the same version
+            if latest.example != example:
+                latest.example = example
+            if latest.tested != tested:
+                latest.tested = tested
 
     names = {item.slug for item in listings}
     for slug, row in existing.items():

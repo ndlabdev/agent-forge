@@ -97,7 +97,8 @@ const moreTools = computed(() => props.listing.tools.length - shownTools.value.l
           name="i-lucide-flask-conical"
           class="size-3.5"
         />
-        {{ listing.tests }} test{{ listing.tests === 1 ? '' : 's' }}
+        <template v-if="listing.tested">Tests passed {{ listing.tested.passed }}/{{ listing.tested.total }}</template>
+        <template v-else>{{ listing.tests }} test{{ listing.tests === 1 ? '' : 's' }}</template>
       </span>
       <span
         v-if="listing.used_by > 0"

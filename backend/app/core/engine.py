@@ -175,6 +175,11 @@ _PAST_CONTEXT_POLICY = (
 # instruction alone (inside <knowledge_base>, in the user message) is easy for
 # the model to skip because the guard above frames that block as reference
 # data. Static per agent, so it doesn't disturb the prompt cache.
+def _today_line() -> str:
+    from datetime import UTC, datetime
+    return f"Today's date: {datetime.now(UTC).strftime('%A, %d %B %Y')} (UTC)."
+
+
 _KB_CITATION_POLICY = (
     "This agent has a knowledge base. Passages from it are labelled with source ids "
     "(S1, S2, …), both in <past_context> and in search_knowledge results. Whenever "
@@ -1627,6 +1632,9 @@ class AgentEngine:
             effective_system = base_system_prompt
         if kb_ids:
             effective_system = f"{effective_system}\n\n{_KB_CITATION_POLICY}"
+        # The model doesn't know what day it is: "news from the last 7 days", "the
+        # date of this analysis" need it. Changes once a day, so the prompt cache holds.
+        effective_system = f"{effective_system}\n\n{_today_line()}"
 
         # Build user message — inject file contents if attachments exist
         user_content = run.task

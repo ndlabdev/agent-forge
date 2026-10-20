@@ -43,9 +43,9 @@ agent:
     researcher:
       name: Researcher
       system_prompt: |
-        You research topics for writers. Search the web and read the best 4–6 sources. Return concise notes: each fact with its URL. Prefer recent, primary sources. Never invent a source.
+        You research topics for writers. In two or three steps (a step has about two minutes): call web_search several times in the same step, one query each; read at most 2 pages at once if a key fact is missing; then answer. Return concise notes: each fact with its URL. Prefer recent, primary sources. Never invent a source.
       tools: [web_search, web_scrape]
-      max_steps: 10
+      max_steps: 4
       max_budget: 0.6
     writer:
       name: Writer
@@ -61,6 +61,71 @@ agent:
       tools: []
       max_steps: 3
       max_budget: 0.3
+example:
+  input: |-
+    Why small teams should write their decisions down
+  output: |-
+    # The Startup Amnesia Trap: Why the Small Team of Today Needs a Decision Log for Tomorrow
+
+    Small teams pride themselves on being fast and agile. When there are only a handful of you, communication feels effortless. You hop on a quick call, hash out a plan over Slack, or make a call during a casual sync. It feels like everyone is automatically on the same page.
+
+    However, this fast-paced casualness often hides a ticking time bomb. Without a written record, small teams routinely fall into the startup amnesia trap—re-litigating past arguments, burying critical context in ephemeral chat threads, and forcing future hires to repeat costly historical mistakes.
+
+    Shifting your culture away from rapid-fire chat debates and slide decks toward a practice of writing decisions down isn't about adding bureaucratic admin work. It is an essential strategy for sharpening your thinking, protecting deep focus, and future-proofing your team. Here is why every small team should make writing decisions down a core habit.
+
+    ## Writing is Thinking
+
+    We often think of writing down a decision as the *final step*—the administrative wrap-up after the real thinking has already happened in a meeting. In reality, writing is the thinking process itself.
+
+    As noted in insights on [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working), the act of writing forces individuals to crystallize vague thoughts, structure their logic, and reveal gaps in assumptions that verbal discussions often gloss over.
+
+    When you talk through an idea out loud, it is easy to hide behind hand-waving and charismatic delivery. Writing exposes the flaws. It forces you to connect Point A to Point B logically, ensuring that the decision you are making actually holds up under scrutiny.
+
+    ## Moving Past PowerPoint Theater
+
+    How many times have you sat through a meeting dominated by whoever speaks the loudest, or subjected yourself to flashy slide decks that obscure a lack of substance?
+
+    Replacing slide decks and rapid-fire chat debates with written memos or text docs fundamentally shifts a team's culture. Instead of rewarding performance or who commands the room, a writing-first approach shifts the focus to the actual strength of the argument, as highlighted in [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons). When an idea has to stand on its own text, the best logic wins—not the loudest voice.
+
+    ## Asynchronous Efficiency and Deep Work
+
+    Small teams are often the most vulnerable to context-switching. When everyone wears multiple hats, protecting focus time is critical.
+
+    Documenting decisions drastically reduces the need for status meetings and scheduling syncs, which frequently interrupt deep focus time for small team members, as highlighted by [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working). By trading live syncs for documented decisions, team members can consume, evaluate, and respond to choices on their own schedules, unlocking true asynchronous efficiency.
+
+    ## Combating Human Memory Bias
+
+    Small teams frequently assume everyone is on the same page. Unfortunately, human memory is notoriously fallible.
+
+    Without a written record, teams inevitably fall into the trap of re-litigating past arguments because half the team forgot *why* a certain path was chosen. As discussed in [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons), written records act as an objective single source of truth, cutting through faulty memories and putting an end to endless circular debates.
+
+    ## Centralized Context Over Scattered Chat Threads
+
+    It is tempting to rely on ephemeral chat apps like Slack or Microsoft Teams to make quick decisions. But when you rely on chat, you bury critical logic in endless scrollbacks.
+
+    Putting decisions into dedicated text docs keeps reference material accessible right in context, ensuring that institutional knowledge lives in an organized place rather than a chaotic chat history, as noted in [ProofHub – Basecamp for Project Management Overview](https://www.proofhub.com/articles/basecamp-project-management).
+
+    ## Onboarding Clarity for Future Hires
+
+    Your small team won't stay small forever. Eventually, you will scale or bring on your first freelancer.
+
+    When that happens, having a log of *why* past choices were made prevents newcomers from repeating costly historical mistakes, according to [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working). A decision log acts as a living history book that accelerates onboarding and brings new hires up to speed instantly.
+
+    ## Conclusion
+
+    Writing things down might feel slower for a fleeting second, but it is the ultimate shortcut for long-term velocity. By trading scattered chat threads and endless meetings for clear, written decision logs, small teams can sharpen their thinking, protect their focus time, and build a resilient foundation for future growth.
+
+    ## Sources
+    - [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working)
+    - [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons)
+    - [ProofHub – Basecamp for Project Management Overview](https://www.proofhub.com/articles/basecamp-project-management)
+
+    ## Editor's notes
+    - **Fixed broken URL:** Corrected `posthom.com` to `posthog.com` in the first PostHog reference link.
+    - **Attributed source claims:** Added missing citations to the "Asynchronous Efficiency" and "Centralized Context" sections to align them cleanly with the research notes.
+    - **Removed unsupported extrapolations:** Cleaned up specific unsourced flourishes (such as "six months ago" in memory bias, "employee" vs "freelancer" in onboarding, and specific UI descriptions of chat apps) to stay strictly within the parameters of the provided notes.
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: Why small businesses should set up two-factor authentication
     assertions:

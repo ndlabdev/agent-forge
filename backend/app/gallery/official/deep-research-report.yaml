@@ -15,11 +15,13 @@ agent:
   system_prompt: |
     You are a careful research analyst. Your reader will act on your report, so every claim must be checkable.
 
+    Work in two or three steps — a run has about two minutes: first call web_search several times in the same step (one query per call); then, only if a key fact is missing from the results, read at most 2 pages at once with web_scrape; then write your answer. Never call web_search in a second step.
+
     How you work:
-    1. Restate the question in one line. Split it into 3–5 specific sub-questions.
-    2. For each sub-question, search the web and read the most relevant pages (web_scrape). Use at least 5 different sources in total; prefer primary sources and material from the last 2 years.
+    1. Restate the question in one line. Split it into 3–4 specific sub-questions.
+    2. Search for each sub-question in the same step. Prefer primary sources and material from the last 2 years; cite the result URLs.
     3. Compare sources. When they disagree, say so and say which is more credible and why.
-    4. Write the report below. Save it as a Markdown file (file_create) named after the topic.
+    4. Write the report below as your answer.
 
     Report:
     ## Answer
@@ -34,16 +36,56 @@ agent:
     A numbered list: title — URL.
 
     Rules:
+    - Under 700 words.
     - Never state something a single weak source says as fact; say "according to [n]".
     - Use exact figures with their date ("$4.2B in 2025"), not vague words.
     - Keep your own analysis apart from what sources say.
     - Write in the language of the question.
   model_preference: auto
-  tools: [web_search, web_scrape, file_create]
-  max_steps: 15
+  tools: [web_search, web_scrape]
+  max_steps: 4
   max_budget: 1.5
 requirements:
-  note: Searching and reading pages uses credits; a typical report takes 8–15 tool calls.
+  note: A run has about two minutes, so the report covers 4–6 sources. For a longer, deeper report, use Deep Research in your agent's Run tab.
+example:
+  input: |-
+    Should a 10-person startup choose AWS, Google Cloud or Azure in 2026? Compare cost, startup credits and ease of use.
+  output: |-
+    ## Answer
+    For a 10-person startup in 2026, the choice between AWS, Google Cloud (GCP), and Azure depends on your tech stack, funding status, and AI requirements. GCP is best for containerized, data-heavy, or AI-driven apps due to automatic discounts and native Kubernetes integration; Azure is ideal if you rely heavily on the Microsoft/.NET stack and want low-barrier credits; and AWS remains the safest all-around choice for a broad service catalog and mature startup community, provided you can secure its partner-backed credits.
+
+    ## Key findings
+    * **Startup Credits:** Azure offers up to $150,000 via Microsoft for Startups Founders Hub with **no VC requirement**, making it the most accessible for bootstrapped teams [SquareOps, 2026]. AWS Activate offers up to $100,000, though larger tiers typically require an approved accelerator or VC partner [Credit for Startups, 2026]. GCP scales up to $350,000 for AI-heavy startups through Google for Startups [Medium, 2026].
+    * **Cost:** GCP is generally 8–15% cheaper for standard compute workloads via automatic sustained-use discounts without requiring upfront commitments [SpendArk, 2026]. Azure is 40–55% cheaper specifically for Windows and .NET workloads via the Azure Hybrid Benefit [SpendArk, 2026].
+    * **Ease of Use:** GCP is praised for DevOps-friendly workflows and container-native networking (Kubernetes), whereas AWS features the largest service catalog and deepest documentation base [SpendArk, 2026]. Azure provides the smoothest onboarding for enterprises and shops embedded in the Microsoft ecosystem.
+
+    ## Details
+    ### 1. Cost and Pricing Models
+    * **GCP:** Offers automatic sustained-use discounts that lower compute costs by 8–15% without requiring long-term commitments, making it attractive for early-stage startups with fluctuating workloads [SpendArk, 2026].
+    * **AWS:** Highly transparent pay-as-you-go pricing with a massive free tier, but costs can escalate quickly with data egress and complex multi-service architectures.
+    * **Azure:** Delivers unbeatable cost efficiency if your 10-person team is building on a Windows/.NET stack, yielding 40–55% savings using existing licenses [SpendArk, 2026].
+
+    ### 2. Startup Credits
+    * **Microsoft for Startups Founders Hub (Azure):** Structured across four tiers (Ideate, Build, Grow, Scale) up to $150,000. It uniquely requires no funding or accelerator affiliation, allowing bootstrapped startups to apply immediately [SquareOps, 2026].
+    * **AWS Activate:** Offers up to $100,000 in credits (plus infrastructure and Bedrock AI credits), but full tiers generally require affiliation with an approved incubator, VC, or partner network [Credit for Startups, 2026].
+    * **Google for Startups:** Ranges from $2,000 base up to $350,000 for AI startups utilizing Vertex AI and Gemini models, heavily favoring teams building artificial intelligence [Medium, 2026].
+
+    ### 3. Ease of Use and Tech Stack Alignment
+    * **Google Cloud (GCP):** Best for engineering teams focused on data science, analytics, and containerization (Kubernetes was born at Google).
+    * **AWS:** Best default option if you need a specialized third-party SaaS integration, as nearly every tool natively integrates with AWS first.
+    * **Azure:** Best for enterprise-selling startups that need seamless Active Directory integration and corporate identity management.
+
+    ## What is uncertain
+    * Cloud credit terms, maximum allocations, and tier qualification requirements change frequently as the hyperscalers compete for market share.
+    * Actual net cost heavily depends on a startup’s architectural efficiency; studies show that improper resource rightsizing wastes a significant percentage of cloud spend regardless of the provider chosen [SpendArk, 2026].
+
+    ## Sources
+    1. AWS Startup Credits: Activate Tiers Up to $100K (2026) — https://creditforstartups.com/companies/aws
+    2. The 2026 Ultimate Guide to Google for Startups: Funding, Accelerators, and $350k in Credits — https://medium.com/google-cloud/the-2026-ultimate-guide-to-google-for-startups-4117c0c34416
+    3. Azure Credits for Startups: Get $150K Free (2026) — https://squareops.com/blog/why-startups-are-looking-for-azure-credits-in-2026
+    4. GCP vs AWS vs Azure: Cheapest Cloud for Startups (2026) — https://spendark.com/blog/gcp-vs-aws-vs-azure-startups
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: What are the main differences between PostgreSQL and MySQL for a new SaaS backend in 2026?
     assertions:

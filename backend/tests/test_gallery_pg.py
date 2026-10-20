@@ -98,6 +98,8 @@ async def _tier(w: World, who: int, tier: str) -> None:
     ({"evals": [{"input": "x", "assertions": []}]}, "assertions"),
     ({"requirements": {"secrets": ["lower_case"]}}, "UPPER_SNAKE"),
     ({"surprise": 1}, "extra"),
+    ({"tested": {"passed": 1, "total": 2, "model": "m", "date": "2026-10-20"}}, "number of eval cases"),
+    ({"tested": {"passed": 2, "total": 1, "model": "m", "date": "2026-10-20"}}, "exceed"),
 ])
 def test_a_bad_listing_file_is_refused(over, why):
     from pydantic import ValidationError
@@ -133,6 +135,12 @@ async def test_sync_adds_versions_only_when_what_it_makes_changes(w, tidy):
     async with w.factory() as db:
         card = (await db.execute(select(Listing).where(Listing.slug == slug))).scalar_one()
     assert card.summary == "Turns notes into action items, fast." and card.current_version == 1
+    # Its tests run: recorded on the same version too.
+    tested = {"passed": 1, "total": 1, "model": "m", "date": "2026-10-21"}
+    assert (await _sync(w, _listing(slug, tested=tested,
+                                    example={"input": "i", "output": "o", "model": "m", "date": "2026-10-21"}))
+            ).new_versions == []
+    assert (await w.client.get(f"/api/v1/gallery/{slug}")).json()["data"]["tested"] == tested
     # A new prompt: version 2; version 1 is untouched.
     changed = _spec(slug)
     changed["agent"] = {**changed["agent"], "system_prompt": "You track meetings carefully."}

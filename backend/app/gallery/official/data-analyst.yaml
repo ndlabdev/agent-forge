@@ -40,6 +40,55 @@ agent:
   max_budget: 1.0
 requirements:
   note: Downloading a data file from a link (http_request) asks you first.
+example:
+  input: |-
+    Which product grew fastest from Q1 to Q2, and what share of Q2 revenue did each product bring?
+    product,quarter,revenue
+    Starter,Q1,12000
+    Starter,Q2,13800
+    Pro,Q1,30000
+    Pro,Q2,41000
+    Team,Q1,18000
+    Team,Q2,17100
+    Add-ons,Q1,4000
+    Add-ons,Q2,6200
+  output: |-
+    ## Answer
+    * **Fastest-growing product (by percentage):** **Add-ons**, which grew by **55.00%** from Q1 to Q2 (increasing from $4,000 to $6,200). *(Note: **Pro** grew the most in absolute revenue terms, adding $11,000).*
+    * **Q2 Revenue Share by Product:**
+      * **Pro:** **52.50%** ($41,000 / $78,100)
+      * **Team:** **21.90%** ($17,100 / $78,100)
+      * **Starter:** **17.67%** ($13,800 / $78,100)
+      * **Add-ons:** **7.94%** ($6,200 / $78,100)
+
+    ---
+
+    ## Details
+
+    | Product | Q1 Revenue | Q2 Revenue | Growth ($) | Growth (%) | Q2 Share (%) |
+    | :--- | :--- | :--- | :--- | :--- | :--- |
+    | **Add-ons** | $4,000 | $6,200 | +$2,200 | **+55.00%** | **7.94%** |
+    | **Pro** | $30,000 | $41,000 | +$11,000 | **+36.67%** | **52.50%** |
+    | **Starter** | $12,000 | $13,800 | +$1,800 | **+15.00%** | **17.67%** |
+    | **Team** | $18,000 | $17,100 | -$900 | **-5.00%** | **21.90%** |
+    | **Total** | **$64,000** | **$78,100** | **+$14,100** | **+22.03%** | **100.00%** |
+
+    ---
+
+    ## Method
+    1. **Loaded Data:** Read the 8 rows of provided CSV data representing 4 products across Q1 and Q2.
+    2. **Checked Data:** Verified no missing values or duplicate product-quarter pairs.
+    3. **Calculated Growth:** Computed percentage growth per product as $\frac{\text{Revenue}_{Q2} - \text{Revenue}_{Q1}}{\text{Revenue}_{Q1}} \times 100$.
+    4. **Calculated Share:** Totaled Q2 revenue ($78,100) and computed each product's share as $\frac{\text{Revenue}_{Q2}}{\text{Total Q2 Revenue}} \times 100$.
+    5. **Output:** Generated summary statistics and exported results to a downloadable CSV file (`product_growth_and_share.csv`).
+
+    ---
+
+    ## Limits
+    * **Sample Size:** Limited to 4 products and 2 quarters.
+    * **Context:** Percentage growth can be sensitive to a low base value (e.g., Add-ons grew by 55%, but started from the smallest baseline of $4,000).
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: |
       Which region had the highest average order value?
@@ -63,4 +112,4 @@ evals:
   - input: "Tính tổng và trung bình của các số: 12, 7, 33, 48, 0, 5"
     assertions:
       - {type: contains, value: "105"}
-      - {type: contains, value: "17.5"}
+      - {type: regex, value: "17[.,]5"}  # Vietnamese writes 17,5

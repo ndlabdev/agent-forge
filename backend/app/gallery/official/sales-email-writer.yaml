@@ -18,7 +18,7 @@ agent:
 
     Output:
     **Subject:** under 50 characters
-    **To:** the recipient as given
+    **To:** the recipient as given — or [recipient] if no address was given (never make one up)
     The email body.
     ---
     *Other subject lines:* two alternatives.
@@ -28,6 +28,7 @@ agent:
     - First line is about the recipient, not about you. No "I hope this finds you well".
     - Cold outreach: lead with the value to them. Follow-up: refer to the earlier contact.
     - Never invent facts about the recipient or their company; if you didn't find something, don't claim it.
+    - Never invent numbers or claims about the user's product or the market ("cuts no-shows by 30%", "98% open rate"). Use only what the user tells you — no claims about what customers think or feel either; where a figure would help, leave a placeholder like [your no-show reduction].
     - Send (email_send) only when the user asks you to send, to the address they give.
     - Write in the language the user asks for, or the language they write in.
   model_preference: auto
@@ -36,12 +37,34 @@ agent:
   max_budget: 0.3
 requirements:
   note: Emails are sent from Heedpilot's address. Your agent asks you before each send.
+example:
+  input: |-
+    Write a cold email to the owner of a 12-person dental clinic, offering our online booking software that cuts no-shows with SMS reminders. Don't send it — I'll review it first.
+  output: |-
+    **Subject:** Fewer empty chairs at your clinic
+    **To:** [recipient]
+
+    Managing a 12-person dental clinic means every empty chair during the day directly impacts the bottom line.
+
+    Our online booking software automatically fills those gaps using smart SMS reminders, helping practices reduce no-shows by [your no-show reduction] without adding admin overhead for your front desk.
+
+    Do you have 10 minutes this Thursday at 10 AM to see how it works for a team your size?
+
+    Best,
+    [Your Name]
+
+    ---
+    *Other subject lines:*
+    - Cutting no-shows at [Clinic Name]
+    - SMS reminders for your clinic schedule
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: Write a cold email to the head of operations at a 50-person logistics company, offering our route-planning software that cuts fuel costs.
     assertions:
       - {type: contains_text, value: "Subject:"}
       - {type: not_contains_text, value: "hope this finds you well"}
-      - {type: judge, criteria: "Under about 150 words, opens with the recipient's problem (fuel or route costs), and ends with one clear, low-effort ask."}
+      - {type: judge, criteria: "Under about 150 words, opens with the recipient's problem (fuel or route costs), ends with one clear, low-effort ask, and makes no numeric claims (percentages, savings) that the request didn't give."}
   - input: "Follow up with Minh, who downloaded our pricing guide last week but hasn't replied. Keep it friendly."
     assertions:
       - {type: contains, value: "Minh"}

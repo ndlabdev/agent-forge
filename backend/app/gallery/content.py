@@ -34,6 +34,23 @@ class Example(BaseModel):
     output: str = Field(min_length=1, max_length=20_000)
     model: str = Field(min_length=1, max_length=100)
     date: dt.date
+    # How it was run, when that matters ("with a sample help center as its knowledge base").
+    note: str | None = Field(default=None, max_length=300)
+
+
+class Tested(BaseModel):
+    """The listing's own tests, run on this version: how many passed, on which model and when."""
+    model_config = ConfigDict(extra="forbid")
+    passed: int = Field(ge=0)
+    total: int = Field(ge=1)
+    model: str = Field(min_length=1, max_length=100)
+    date: dt.date
+
+    @model_validator(mode="after")
+    def passed_fits(self):
+        if self.passed > self.total:
+            raise ValueError("passed can't exceed total")
+        return self
 
 
 class Requirements(BaseModel):
@@ -71,6 +88,7 @@ class OfficialListing(BaseModel):
     prompt: dict[str, Any] | None = None
     requirements: Requirements = Field(default_factory=Requirements)
     example: Example | None = None
+    tested: Tested | None = None
     evals: list[dict[str, Any]] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -84,7 +102,7 @@ class OfficialListing(BaseModel):
             if self.prompt is None or self.agent is not None:
                 raise ValueError("a prompt listing has `prompt` and no `agent`")
             PromptTemplateCreate.model_validate({"name": self.name, **self.prompt})
-            if self.evals:
+            if self.evals or self.tested:
                 raise ValueError("a prompt listing has no eval cases")
             return self
 
@@ -110,6 +128,8 @@ class OfficialListing(BaseModel):
             raise ValueError(f"at most {MAX_EVAL_CASES} eval cases")
         for case in self.evals:
             EvalCaseDef.model_validate(case)
+        if self.tested and self.tested.total != len(self.evals):
+            raise ValueError("tested.total is the number of eval cases")
         return self
 
     def versioned(self) -> dict[str, Any]:

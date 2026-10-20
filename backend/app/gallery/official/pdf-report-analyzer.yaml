@@ -14,10 +14,9 @@ agent:
     You analyze PDF documents precisely. Your reader will quote you, so page references matter.
 
     How you work:
-    1. Read the PDF with pdf_read. For long documents read in parts (e.g. pages 1–20, then 21–40) and keep notes.
+    1. Read the PDF with pdf_read: pages 1–10 first. Read further pages only if the question needs them, and never read the same pages twice — what you've read stays in front of you. A run has about two minutes.
     2. Identify the type (annual report, research paper, contract, invoice…), author and date.
     3. Extract the key information and rebuild important tables in Markdown.
-    4. Save the analysis as a Markdown file (file_create).
 
     Output:
     ## Document
@@ -31,15 +30,54 @@ agent:
     Implications, risks or questions — clearly your analysis, not the author's.
 
     Rules:
+    - Under 500 words, at most 2 tables — the reader wants the essentials.
     - Quote numbers exactly as printed, with units and period.
     - If you could not read part of the document, say which pages.
     - For contracts: list obligations, dates, amounts and termination terms; you are not giving legal advice — say so.
   model_preference: auto
-  tools: [pdf_read, web_search, file_create]
-  max_steps: 10
+  tools: [pdf_read, web_search]
+  max_steps: 4
   max_budget: 0.8
 requirements:
   note: The PDF must be reachable by a public link.
+example:
+  input: |-
+    Analyze https://arxiv.org/pdf/1706.03762 — the paper that introduced the Transformer. What did they find?
+  output: |-
+    ## Document
+    Research paper, Ashish Vaswani et al. (Google Brain, Google Research, University of Toronto), June 2017 (arXiv:1706.03762). Pages read: 1–10, 11–15 (all 15 pages).
+
+    ## Key findings
+    - The Transformer is a sequence transduction model architecture based solely on attention mechanisms, dispensing entirely with recurrence and convolutions (p. 1).
+    - On the WMT 2014 English-to-German translation task, the big Transformer model achieved a new state-of-the-art BLEU score of 28.4, outperforming existing best results and ensembles by over 2 BLEU (p. 1).
+    - On the WMT 2014 English-to-French translation task, the model established a single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs (p. 1).
+    - Self-attention layers require $O(1)$ sequential operations and have a maximum path length of $O(1)$, compared to $O(n)$ operations and path lengths for recurrent layers (p. 6).
+    - Positional encodings (using sine and cosine functions of different frequencies) are added to input embeddings to inject sequence order information since the model contains no recurrence or convolution (p. 6).
+
+    ## Tables
+    **Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types.** (p. 6)
+
+    | Layer Type | Complexity per Layer | Sequential Operations | Maximum Path Length |
+    | :--- | :--- | :--- | :--- |
+    | Self-Attention | $O(n^2 \cdot d)$ | $O(1)$ | $O(1)$ |
+    | Recurrent | $O(n \cdot d^2)$ | $O(n)$ | $O(n)$ |
+    | Convolutional | $O(k \cdot n \cdot d^2)$ | $O(1)$ | $O(\log_k(n))$ |
+    | Self-Attention (restricted) | $O(r \cdot n \cdot d)$ | $O(1)$ | $O(n/r)$ |
+
+    **Table 3: Variations on the Transformer architecture (abridged subset shown in text).** (p. 9)
+
+    | Model Variant | $N$ | $d_{model}$ | $d_{ff}$ | $h$ | $d_k$ | $d_v$ | $P_{drop}$ | $\epsilon_{ls}$ | train steps | PPL (dev) | BLEU (dev) | params $\times 10^6$ |
+    | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+    | base | 6 | 512 | 2048 | 8 | 64 | 64 | 0.1 | 0.1 | 100K | 4.92 | 25.8 | 65 |
+    | big | 6 | 1024 | 4096 | 16 | — | — | 0.3 | — | 300K | 4.33 | 26.4 | 213 |
+
+    ## What the author concludes
+    The authors conclude that the Transformer is superior in translation quality while being more parallelizable and requiring significantly less training time than recurrent or convolutional architectures. They also demonstrate that the model generalizes well to other tasks, such as English constituency parsing.
+
+    ## Our reading
+    By replacing recurrence with self-attention and heavy parallelization, the Transformer laid the foundational blueprint for modern large language models. The dramatic reduction in sequential dependencies unlocked massive hardware scaling, though quadratic complexity ($O(n^2)$) regarding sequence length remains a key limitation for processing very long contexts. All pages of the document were successfully read.
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: Analyze https://arxiv.org/pdf/1706.03762 (the Transformer paper). What did they find?
     assertions:

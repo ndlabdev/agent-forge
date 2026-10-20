@@ -73,6 +73,8 @@ class ListingVersion(Base):
     requirements: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default="{}")
     # A real run: input, output, model, date.
     example: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    # Its eval cases run on this version: passed, total, model, date.
+    tested: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     # The eval cases an install comes with (schemas/eval.EvalCaseDef).
     evals: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     content_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)

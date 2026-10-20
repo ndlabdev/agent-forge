@@ -37,6 +37,86 @@ agent:
   tools: [web_search]
   max_steps: 6
   max_budget: 0.5
+example:
+  input: |-
+    function renderComment(c) {
+      const el = document.getElementById('comments')
+      el.innerHTML += '<div class="comment"><b>' + c.author + '</b>: ' + c.text + '</div>'
+    }
+
+    async function loadComments(postId) {
+      const res = await fetch('/api/comments?post=' + postId)
+      const data = await res.json()
+      data.forEach(renderComment)
+    }
+  output: |-
+    **[Critical] Cross-Site Scripting (XSS)** — `renderComment` (line 2-3)
+    Directly concatenating `c.author` and `c.text` into `innerHTML` allows malicious users to execute arbitrary JavaScript (e.g., `<script>...</script>` or `<img src=x onerror=...>`) in the context of any user viewing the comments.
+    ```javascript
+    function renderComment(c) {
+      const el = document.getElementById('comments');
+      const commentDiv = document.createElement('div');
+      commentDiv.className = 'comment';
+
+      const b = document.createElement('b');
+      b.textContent = c.author;
+
+      commentDiv.appendChild(b);
+      commentDiv.appendChild(document.createTextNode(': ' + c.text));
+      el.appendChild(commentDiv);
+    }
+    ```
+
+    **[Warning] DOM Performance / O(N²) Reflow** — `renderComment` & `loadComments` (line 3, line 8)
+    Using `el.innerHTML += ...` inside a `forEach` loop parses and replaces the entire HTML content of `#comments` on every iteration, causing severe performance degradation for large comment lists and destroying existing DOM state/event listeners.
+    ```javascript
+    async function loadComments(postId) {
+      const res = await fetch('/api/comments?post=' + encodeURIComponent(postId))
+      const data = await res.json()
+
+      const el = document.getElementById('comments')
+      el.innerHTML = '' // Clear existing if appropriate
+
+      const fragment = document.createDocumentFragment()
+      data.forEach(c => {
+        // build element and append to fragment instead of directly to DOM
+        const commentDiv = createCommentElement(c)
+        fragment.appendChild(commentDiv)
+      })
+      el.appendChild(fragment)
+    }
+    ```
+
+    **[Warning] Unhandled Network Error** — `loadComments` (line 5-8)
+    If the fetch call fails or the server returns a non-200 status code (or invalid JSON), the unhandled promise rejection will throw an uncaught error in the application.
+    ```javascript
+    async function loadComments(postId) {
+      try {
+        const res = await fetch('/api/comments?post=' + encodeURIComponent(postId))
+        if (!res.ok) throw new Error('Failed to load comments')
+        const data = await res.json()
+        // ... render data
+      } catch (err) {
+        console.error(err);
+        // handle error in UI gracefully
+      }
+    }
+    ```
+
+    ## Fix first
+    1. Fix the XSS vulnerability by avoiding `innerHTML` with raw user input.
+    2. Replace `el.innerHTML +=` inside loops with safe DOM manipulation to prevent O(N²) layout thrashing.
+    3. Add error handling around the `fetch` and JSON parsing pipeline.
+
+    ## Verdict
+    Request changes
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
+tested:
+  passed: 3
+  total: 3
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: |
       def get_user(conn, user_id):

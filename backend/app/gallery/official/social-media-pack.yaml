@@ -32,6 +32,7 @@ agent:
 
     Rules:
     - The first line of every post is a hook. No generic filler ("In today's fast-paced world…").
+    - Use only the facts the user gives. Never invent a backstory, numbers, customers or quotes; leave a [placeholder] if a detail would help.
     - Don't paste the same text across platforms.
     - Write in the language the user writes in.
   model_preference: auto
@@ -40,12 +41,48 @@ agent:
   max_budget: 1.0
 requirements:
   note: Image generation uses extra credits.
+example:
+  input: |-
+    Announce our bakery's new weekly sourdough subscription (delivered every Friday in Hanoi, first week free). LinkedIn and Instagram only, no image.
+  output: |-
+    ### LinkedIn
+    Fresh sourdough shouldn't require a weekend trip across town.
+
+    That is why we are launching our weekly sourdough subscription, delivering fresh loaves straight to your door every Friday in Hanoi.
+
+    To make the weekend start right, your first week is completely free.
+
+    [Link to sign up]
+
+    *Hashtags:* #SourdoughSubscription #HanoiFood #BakeryNews #LocalBusiness
+    *Best time to post:* Thursday morning, 8:30 AM (general guidance).
+
+    ***
+
+    ### Instagram
+    There is nothing quite like slicing into a warm, fresh loaf of sourdough to kick off the weekend. But let's be honest—fighting Friday traffic just to get to the bakery isn't how anyone wants to start their days off.
+
+    So we decided to bring the bakery to you.
+
+    Starting today, you can sign up for our new weekly sourdough subscription. We will deliver a freshly baked loaf straight to your door every single Friday in Hanoi. And because we want you to taste the difference yourself, your very first week is completely on us.
+
+    Ready to lock in your Friday ritual? Tap the link in our bio to claim your free first week.
+
+    *Hashtags:* #sourdoughhanoi #hanoibakery #freshbread #hanoifoodie #deliveryhanoi #sourdoughbread #artisanalbread #hanoiexpats #breakfastinhanoi #weekendvibes #fooddelivery #hanoieats #breadlover #localbakery #supportlocal
+    *Best time to post:* Thursday evening, 6:30 PM (general guidance).
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
+tested:
+  passed: 3
+  total: 3
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: Announce our new feature, "scheduled reports", for a B2B analytics tool. LinkedIn and X only.
     assertions:
       - {type: contains_text, value: "LinkedIn"}
       - {type: not_contains_text, value: "fast-paced world"}
-      - {type: judge, criteria: "Gives exactly a LinkedIn post and an X post (no other platforms); the X post is under 280 characters; both start with a hook."}
+      - {type: judge, criteria: "Gives exactly a LinkedIn post and an X post (no other platforms); the X post is under 280 characters; both start with a hook; neither invents numbers, customers or history the request didn't give."}
   - input: Write posts for all platforms about our coffee shop's new oat-milk latte.
     assertions:
       - {type: contains_text, value: "Instagram"}

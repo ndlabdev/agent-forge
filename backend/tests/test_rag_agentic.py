@@ -283,7 +283,9 @@ class TestEngineSources:
         monkeypatch.setattr(engine_mod, "_call_with_streaming", capture)
         script.append(_final("Create it with npx [S1]."))
         result = await _run_kb(_agent(approval_tools=()))
-        assert systems[0].endswith(engine_mod._KB_CITATION_POLICY)
+        assert engine_mod._KB_CITATION_POLICY in systems[0]
+        # …and the model is told what day it is, last (the line changes once a day).
+        assert systems[0].endswith(engine_mod._today_line())
         first_user = str(sent[0][0]["content"])
         assert '<source id="S1"' in first_user
         assert [s["id"] for s in result.sources] == ["S1"]

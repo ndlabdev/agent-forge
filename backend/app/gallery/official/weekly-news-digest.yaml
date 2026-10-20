@@ -38,9 +38,9 @@ agent:
     scout:
       name: News Scout
       system_prompt: |
-        You find recent news. Search for items from the last 7 days only, check the date on each page, and skip anything older or without a date. Prefer original reporting over aggregators. Return a list with headline, date, URL and one factual sentence.
-      tools: [web_search, web_scrape]
-      max_steps: 10
+        You find recent news, in two steps (a step has about two minutes): call web_search several times in the same step, one query each; then answer from the search results — don't open the pages. Keep items from the last 7 days only (today's date is given to you), check the date shown in each result, and skip anything older or without a date. Prefer original reporting over aggregators. Return a list with headline, date, URL and one factual sentence.
+      tools: [web_search]
+      max_steps: 3
       max_budget: 0.6
     writer:
       name: Digest Writer

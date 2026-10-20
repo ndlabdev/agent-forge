@@ -15,6 +15,12 @@ const toolState = computed(() => Object.fromEntries((checkData.value?.data.tools
 const installs = computed(() => (checkData.value?.data.installs ?? []).filter(i => i.agent_id))
 
 const installing = ref(false)
+
+// A structured (JSON) answer reads best as code.
+const exampleOutput = computed(() => {
+  const out = listing.value?.example?.output.trim() ?? ''
+  return /^[[{]/.test(out) ? `\`\`\`json\n${out}\n\`\`\`` : out
+})
 const showPrompt = ref(false)
 
 function formatDate(value: string) {
@@ -175,16 +181,23 @@ function formatDate(value: string) {
                     {{ listing.example.input }}
                   </p>
                 </div>
-                <div class="max-h-[28rem] overflow-y-auto px-4 py-3">
+                <div
+                  class="max-h-[28rem] overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:outline-primary"
+                  tabindex="0"
+                  role="region"
+                  aria-label="Example answer"
+                >
                   <p class="mb-1 text-xs font-medium uppercase tracking-wide text-toned">
                     Answer
                   </p>
                   <div class="prose prose-sm max-w-none dark:prose-invert">
-                    <MDC :value="listing.example.output" />
+                    <MDC :value="exampleOutput" />
                   </div>
                 </div>
                 <p class="border-t border-default px-4 py-2 text-xs text-toned">
-                  A real run on {{ formatDate(listing.example.date) }} with {{ listing.example.model }}. Answers vary from run to run.
+                  A real run on {{ formatDate(listing.example.date) }} with {{ listing.example.model }}<template v-if="listing.example.note">
+                    , {{ listing.example.note }}
+                  </template>. Answers vary from run to run.
                 </p>
               </div>
               <p
@@ -268,6 +281,8 @@ function formatDate(value: string) {
               <pre
                 v-else
                 id="prompt-text"
+                tabindex="0"
+                aria-label="The full instructions"
                 class="overflow-x-auto whitespace-pre-wrap rounded-xl border border-default bg-elevated/50 p-4 text-xs leading-relaxed text-default"
                 :class="showPrompt ? '' : 'max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]'"
               >{{ isPrompt ? listing.prompt?.content : listing.agent?.system_prompt }}</pre>
@@ -286,6 +301,13 @@ function formatDate(value: string) {
               >
                 Tests it comes with
               </h2>
+              <p
+                v-if="listing.tested"
+                class="mb-2 text-sm text-toned"
+              >
+                Passed {{ listing.tested.passed }} of {{ listing.tested.total }} when we ran them on
+                {{ formatDate(listing.tested.date) }} with {{ listing.tested.model }}. Run them again on your copy after you change it.
+              </p>
               <ul class="space-y-2">
                 <li
                   v-for="(c, i) in listing.evals"

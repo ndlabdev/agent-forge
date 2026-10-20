@@ -66,6 +66,9 @@ Tài khoản demo (Pro), `gemini-3.5-flash-lite`; chi tiết ở `features/pendi
 | G2 | Trang **Điều khoản** vẫn có câu "If you publish an agent to the marketplace…": hiện chưa ai đăng được | Giữ nguyên tới MK4 (khi đăng lại được), hoặc bỏ ngay bây giờ | `frontend/app/pages/terms.vue:79` |
 | G3 | Ô **System Prompt** trong form agent không gắn với nhãn của nó (trình đọc màn hình không đọc được tên ô). Lỗi có từ trước | Sửa nhỏ: gắn `id` của `UFormField` vào textarea | `components/agent/SystemPromptEditor.vue` |
 | G4 | Agent, prompt và đánh giá **từng công khai** trong marketplace cũ: vẫn giữ trong DB, không hiện ở đâu cả (Q3) | Khi MK4 mở, người đăng đăng lại qua trình đăng có quét | — |
+| G5 | **Giới hạn 2 phút cho mỗi run** (`engine.TIMEOUT_SECONDS = 120`) quá ngắn với model đang dùng: `gemini-3.5-flash-lite` mất 20–38 giây mỗi bước (đo ngày 2026-10-20), nên chỉ được khoảng 3–4 bước. Các agent tra cứu nhiều trang bị timeout | Tăng lên 300 giây cho gói Pro/Business (Free giữ 120), hoặc kiểm tra cấu hình "thinking" của Gemini cho nhanh hơn. Tạm thời đã viết các listing để trả lời trong khoảng 3 bước | `core/engine.py` (`TIMEOUT_SECONDS`), `workers/tasks.py` |
+| G6 | **Duyệt hỏi theo từng tool, không theo thao tác:** GitHub Repo Scout chỉ đọc, nhưng vẫn hỏi 4 lần (vì tool `github` cũng ghi được) | Cho phép chỉ hỏi trước các thao tác ghi (`create_issue`…), còn đọc thì không hỏi | `tools/github_tool.py`, cấu hình duyệt |
+| G7 | **Hết quota LLM**: Google hết vào khoảng 16:20 ngày 2026-10-20 (reset sau khoảng 14 giờ), Anthropic hết credit. MK1e còn 4 ví dụ và 13 bộ test chưa chạy. Gói Pro mặc định chọn model Anthropic, nên người dùng Pro trên môi trường này sẽ gặp lỗi | Nạp credit Anthropic, hoặc thêm một provider thứ hai (cũng cần cho Model Advisor). Khi có quota, tôi chạy nốt MK1e | `docs/MARKETPLACE_PLAN.md` §12 MK1e |
 
 ## D. Git
 

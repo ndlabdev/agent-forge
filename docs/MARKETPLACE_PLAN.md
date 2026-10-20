@@ -490,3 +490,41 @@ Phát hiện khi đọc code:
   - form không còn Visibility, tạo agent từ đầu vẫn chạy;
   - Prompt Library dẫn sang Gallery.
 - `agents.source_agent_id` (MK0) hiện không còn dùng: cài từ Gallery được ghi vào `listing_installs`. Giữ cột lại, không xoá migration.
+
+### MK1e — chạy thật trên tài khoản demo (2026-10-20): xong một phần, đang chờ quota LLM
+
+**Cách chạy:**
+- Qua API, với tài khoản demo: cài từ Gallery, chạy ví dụ, chạy bộ test của listing.
+- Model `gemini-3.5-flash-lite`: Anthropic đã hết credit, `gemini-3.8-flash` báo ServerError, `gemini-3.5-flash` bị tắt trong catalog.
+- Duyệt (approval) chỉ cho phép lệnh đọc: `http_request` GET và các lệnh đọc của `github`. Mọi lệnh khác bị từ chối.
+- Đã nạp thêm credit dev cho tài khoản demo (600).
+
+**Kết quả:**
+- **13/17** listing agent có **ví dụ thật**, đều chạy trên đúng phiên bản hiện tại (đã đối chiếu `content_hash` trong DB).
+- **4** listing có **`tested`**: Ticket Triage, Code Reviewer, Meeting Tracker, Social Media — mỗi cái 3/3.
+
+**Xem output rồi sửa nội dung** (mỗi lần sửa tạo phiên bản mới và chạy lại):
+- **Sales Email Writer:** bịa số liệu ("98% open rate", "cuts no-shows by 30%"), bịa địa chỉ email, bịa nhận xét của khách. Giờ dùng `[placeholder]` và `[recipient]`; judge của test cũng kiểm tra điều này.
+- **Social Media Post Pack:** bịa chuyện nền ("we've been testing for a month"). Giờ chỉ dùng thông tin người dùng đưa.
+- **Meeting Action Tracker:** bỏ sót việc không có hạn, mất ngày tương đối, cột priority sai.
+- **Support Reply Drafter:** tự cho rằng khách dùng gói tháng. Giờ nêu từng trường hợp (gói năm hoàn tiền trong 14 ngày, gói tháng thì không).
+- **API Integration Builder:** test bắt được lỗi thật — code nhét key người dùng đưa vào làm giá trị mặc định (`os.getenv(..., "sk-test-123")`). Judge (flash-lite tự chấm chính mình) bỏ qua lỗi này, còn kiểm tra xác định thì bắt được.
+- **Data Analyst:** test quá chặt (`17.5`, trong khi tiếng Việt viết `17,5`), đổi sang regex `17[.,]5`.
+- **Giới hạn 2 phút/run** (`TIMEOUT_SECONDS = 120`), trong khi model mất 20–38 giây mỗi bước. Các listing tra cứu web và PDF được viết lại:
+  - gọi nhiều `web_search` trong cùng một bước, mỗi lần một truy vấn (`web_search` không có tham số `queries`);
+  - đọc tối đa 2 trang, không đọc lại trang đã đọc;
+  - không lưu file (lưu file khiến phải viết hai lần);
+  - giới hạn độ dài câu trả lời.
+  - Landing S8 đã sửa danh sách tool cho khớp.
+- **Engine:** model không biết hôm nay là ngày nào (Repo Scout ghi "March 30, 2025"). Đã thêm dòng `Today's date: …` vào cuối system prompt; dòng này đổi mỗi ngày một lần nên prompt cache vẫn giữ.
+- **Giao diện:**
+  - ví dụ có thể kèm `note` ("with a sample help center…");
+  - `tested` hiện "Tests passed 3/3" trên thẻ, và "Passed 3 of 3 … with gemini-3.5-flash-lite" ở trang chi tiết;
+  - output JSON hiện dưới dạng khối code;
+  - ô ví dụ và ô prompt dùng được bằng bàn phím (axe sạch).
+- Migration `mk1t2e3s4t5d`: thêm cột `listing_versions.tested`. Cũng như ví dụ, cập nhật tại chỗ, không tạo phiên bản mới.
+
+**Còn lại** (quota Google hết lúc khoảng 16:20 ngày 2026-10-20, reset sau khoảng 14 giờ):
+- Chạy lại ví dụ cho Lead Researcher, Content Summarizer, API Integration Builder, Weekly News Digest. Prompt của 4 listing này đã sửa sau khi chạy, nên đã bỏ ví dụ cũ; trang hiện "No recorded run yet".
+- Chạy bộ test cho 13 listing chưa có `tested`, rồi ghi kết quả thật, kể cả khi không đạt.
+- Script nằm trong scratchpad của phiên này: `gx.py`, `gx_support.py`, `gx_evals.py`, `apply_examples.py`, `apply_tested.py`.

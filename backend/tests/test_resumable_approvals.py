@@ -295,7 +295,9 @@ class TestResume:
 
         monkeypatch.setattr(engine_mod, "_call_with_streaming", capture)
         await _start(edited, _run(), resume_state=state, approval_decision=ApprovalStatus.APPROVED)
-        assert captured["system_prompt"] == "You are helpful."
+        # The prompt frozen at the pause (with that day's date line), not the edit.
+        assert captured["system_prompt"].startswith("You are helpful.\n\nToday's date: ")
+        assert "EDITED" not in captured["system_prompt"]
         assert [t.name for t in captured["tools"]] == ["safe", "danger"]
         assert len(tools["danger"].calls) == 1
 

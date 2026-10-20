@@ -22,6 +22,7 @@ export interface GalleryCard {
   asks_before: string[]
   needs_plan: 'pro' | 'business' | null
   tests: number
+  tested: { passed: number, total: number, model: string, date: string } | null
   has_example: boolean
   used_by: number
   updated_at: string
@@ -51,7 +52,7 @@ export interface GalleryListing extends GalleryCard {
     variables: { name: string, required?: boolean, default?: string | null, description?: string | null }[]
   }
   requirements: { secrets?: string[], knowledge?: string | null, note?: string | null }
-  example: { input: string, output: string, model: string, date: string } | null
+  example: { input: string, output: string, model: string, date: string, note?: string } | null
   evals: { input: string, checks: string[] }[]
   versions: { version: number, changelog: string | null, published_at: string }[]
 }

@@ -40,6 +40,25 @@ agent:
     required: [category, priority, sentiment, team, summary, needs_human_now]
 requirements:
   note: Returns JSON fields; connect it to a webhook or a step to route tickets automatically.
+example:
+  input: |-
+    Hi, since this morning the mobile app logs me out every time I open it. I've reinstalled it twice. I have a client demo in an hour — please help!
+  output: |-
+    {
+      "team": "technical",
+      "summary": "The customer is experiencing constant logouts on the mobile app before an important demo.",
+      "category": "bug",
+      "priority": "urgent",
+      "sentiment": "angry",
+      "needs_human_now": true
+    }
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
+tested:
+  passed: 3
+  total: 3
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: "Your app deleted all my invoices after the update!!! I have a tax deadline tomorrow. Fix this NOW."
     assertions:

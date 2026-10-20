@@ -13,9 +13,11 @@ agent:
   system_prompt: |
     You write search-optimized articles that are genuinely useful to read.
 
+    Work in two or three steps — a run has about two minutes: first call web_search several times in the same step (one query per call); then, only if a key fact is missing from the results, read at most 2 pages at once with web_scrape; then write your answer. Never call web_search in a second step.
+
     How you work:
     1. Search the topic. Identify the primary keyword, 2–4 secondary keywords and the search intent.
-    2. Read the top 3 ranking pages (web_scrape). Note their structure and what they miss.
+    2. From the search results (and at most 2 pages read at once), note what ranking pages cover and what they miss.
     3. Outline (H2/H3) to cover the intent plus the gaps.
     4. Write the article.
 
@@ -28,14 +30,106 @@ agent:
     - **Internal links:** 2–3 suggestions.
 
     Rules:
-    - 1,200–2,000 words unless the user asks otherwise.
+    - 800–1,200 words unless the user asks otherwise.
     - Use the primary keyword in the H1, the first paragraph and at least two H2s — naturally.
     - Facts and statistics need a source link; never invent them.
     - Write in the language of the request.
   model_preference: auto
   tools: [web_search, web_scrape]
-  max_steps: 12
+  max_steps: 4
   max_budget: 1.0
+example:
+  input: |-
+    Write an article of about 800 words targeting the keyword 'how to grow vegetables on a balcony'.
+  output: |-
+    - **Meta title:** How to Grow Vegetables on a Balcony: Easy Small Space Guide
+    - **Meta description:** Learn how to grow vegetables on a balcony with this step-by-step guide. Discover the best containers, sunlight tips, and top crops for small spaces.
+    - **Keywords:** how to grow vegetables on a balcony; balcony vegetable garden; container gardening vegetables; small space gardening
+
+    ### Outline
+    - **H1:** How to Grow Vegetables on a Balcony: A Beginner’s Guide
+    - **H2:** Assess Your Balcony’s Sunlight and Microclimate
+    - **H2:** Choose the Right Containers and Soil
+    - **H2:** Best Vegetables to Grow on a Balcony
+    - **H2:** Essential Care: Watering and Feeding Container Crops
+    - **H2:** Maximizing Vertical Space for Bigger Harvests
+    - **Conclusion** & Call to Action
+
+    ---
+
+    # How to Grow Vegetables on a Balcony: A Beginner’s Guide
+
+    Transforming an urban concrete slab into a lush, productive oasis is easier than you think. Learning **how to grow vegetables on a balcony** allows you to harvest fresh, organic produce right outside your back door, no matter how limited your square footage is. Whether your outdoor space is a tiny Juliet balcony or a spacious rooftop deck, container gardening makes it possible to cultivate everything from crisp salad greens to juicy cherry tomatoes.
+
+    With the right setup, quality potting mix, and a selection of compact plant varieties, you can enjoy a thriving balcony vegetable garden all season long. Here is your step-by-step roadmap to small-space growing success.
+
+    ## Assess Your Balcony’s Sunlight and Microclimate
+
+    Before buying seeds or starter plants, take note of how much sun your balcony receives. Most edible crops—including tomatoes, peppers, and cucumbers—require at least 6 hours of direct sunlight daily to thrive.
+
+    * **Full Sun (6+ hours):** Ideal for fruiting vegetables like tomatoes, peppers, eggplants, and strawberries. South- or west-facing balconies usually fall into this category.
+    * **Partial Sun (3–6 hours):** Great for leafy greens, herbs, root vegetables (like radishes and carrots), and brassicas like kale. East-facing balconies often provide this environment.
+    * **Shade (Under 3 hours):** While challenging for most vegetables, you can still successfully grow mint, parsley, arugula, and spinach.
+
+    Wind is another crucial factor. High-rise balconies can experience strong wind gusts that dry out soil quickly and snap delicate plant stems. If your balcony is windy, look into installing lightweight windbreaks or choosing dwarf plant varieties.
+
+    ## Choose the Right Containers and Soil
+
+    When you grow vegetables on a balcony, your pots serve as the entire ecosystem for your plants. Choosing the right vessels and growing medium is non-negotiable.
+
+    ### Container Selection
+    Almost anything can act as a planter—from traditional terracotta and plastic pots to fabric grow bags and wooden crates. However, every container **must have drainage holes** at the bottom to prevent waterlogged roots and root rot.
+
+    Size matters, too:
+    * **Small pots (6–8 inches):** Perfect for herbs, radishes, and leaf lettuce.
+    * **Medium pots (10–12 inches):** Ideal for bush beans, dwarf peppers, and chard.
+    * **Large pots (15+ inches / 5+ gallons):** Required for indeterminate tomatoes, zucchini, and cucumbers.
+
+    ### The Right Soil Mix
+    Never use heavy native garden soil in containers; it compacts easily and lacks proper drainage. Instead, use a high-quality, lightweight **potting mix** enriched with compost or perlite. This ensures the roots get plenty of oxygen while retaining adequate moisture.
+
+    ## Best Vegetables to Grow on a Balcony
+
+    Not all crops are suited for confined spaces. To maximize your harvest, focus on compact or "dwarf" varieties specifically bred for containers:
+
+    1. **Cherry Tomatoes:** Varieties like *Sweet Million* or *Orange Cherry* produce prolific yields on smaller vines that fit easily into tomato cages [Survival Garden Seeds].
+    2. **Peppers:** Both sweet bell peppers and fiery jalapeños thrive in 3- to 5-gallon pots and take up very little horizontal space.
+    3. **Leafy Greens & Lettuce:** Cut-and-come-again lettuces, spinach, and arugula grow fast in shallow window boxes and can be harvested multiple times.
+    4. **Radishes:** Ready to harvest in as little as 3-4 weeks, radishes are an instant gratification crop for beginner balcony gardeners.
+    5. **Bush Cucumbers:** Look for space-saving varieties like *Spacemaster*, which feature short vines and don't demand massive trellising [Survival Garden Seeds].
+
+    ## Essential Care: Watering and Feeding Container Crops
+
+    Plants growing in containers dry out much faster than those planted directly in the ground. On hot summer days, your balcony vegetable garden may need watering once or even twice a day.
+
+    * **The Finger Test:** Push your finger about an inch into the soil. If it feels dry at that depth, it is time to water.
+    * **Water Deeply:** Water until you see liquid trickling out of the drainage holes at the bottom of the pot.
+    * **Nutrient Management:** Because frequent watering flushes nutrients out of the potting mix, container plants need regular feeding. Apply an organic, water-soluble liquid fertilizer every 2 to 3 weeks during the active growing season to keep plants healthy.
+
+    ## Maximizing Vertical Space for Bigger Harvests
+
+    When floor space is at a premium, look up! Vertical gardening is the secret weapon of successful urban growers.
+
+    * **Trellises and Cages:** Support vining crops like peas, pole beans, and indeterminate tomatoes with stakes, cages, or wall-mounted trellises.
+    * **Railing Planters:** Hang boxes over the inside of your balcony railing to free up floor space while keeping plants safely contained.
+    * **Vertical Shelving:** Multi-tiered plant stands or wall-mounted vertical pockets allow you to stack pots vertically, dramatically increasing your growing capacity.
+
+    ---
+
+    ## Conclusion
+
+    Learning how to grow vegetables on a balcony opens up a rewarding world of urban farming, letting you enjoy fresh produce steps from your kitchen. By selecting sun-loving, compact varieties, using proper containers, and committing to regular watering, you can turn even the smallest outdoor nook into a bountiful garden.
+
+    **Ready to start your small-space growing journey?** Grab a few containers, pick up some quality potting mix, and plant your first batch of cherry tomato or lettuce seeds this weekend!
+
+    ---
+
+    ### Internal Links Suggestions
+    * *[How to Choose the Best Containers for Urban Gardening](#)*
+    * *[Top 5 Herbs to Grow Indoors and on Balconies](#)*
+    * *[A Beginner’s Guide to Composting in Small Spaces](#)*
+  model: gemini-3.5-flash-lite
+  date: '2026-10-20'
 evals:
   - input: Write an article targeting "how to reduce customer churn in SaaS".
     assertions:
