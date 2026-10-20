@@ -44,8 +44,7 @@ export const PROBLEMS: { problem: string, answer: string, icon: string }[] = [
  * have been checked: a passing test suite now and a reviewed test-case list
  * (docs/features/*-test-cases.md), re-run on 2026-10-20. Left out until they
  * are: Auto-Optimize (live run pending), the browser agent (cases R2/R5,
- * C1–C6 pending), learned examples (no end-to-end check), knowledge bases
- * (keyword hits dropped on prefetch — see docs/PENDING_DECISIONS.md).
+ * C1–C6 pending), learned examples (no end-to-end check).
  */
 export const FEATURES: (LandingItem & { tags: string[] })[] = [
   {
@@ -90,6 +89,7 @@ export const FEATURES: (LandingItem & { tags: string[] })[] = [
 export const BUILT_IN: { icon: string, label: string }[] = [
   { icon: 'i-lucide-wrench', label: '20+ built-in tools' },
   { icon: 'i-lucide-puzzle', label: 'Your own HTTP tools' },
+  { icon: 'i-lucide-book-open', label: 'Knowledge bases with citations' },
   { icon: 'i-lucide-git-branch', label: 'Multi-step agents' },
   { icon: 'i-lucide-telescope', label: 'Deep Research' },
   { icon: 'i-lucide-brain', label: 'Memory for each person' },
