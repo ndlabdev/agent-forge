@@ -25,6 +25,7 @@ const expanded = ref<string | null>(null)
 const editOpen = ref(false)
 const editedPrompt = ref('')
 const confirmOpen = ref(false)
+const failingCount = computed(() => props.cases.filter(c => c.kind === 'fix').length)
 
 const STRATEGY: Record<string, string> = { minimal: 'Minimal revision', thorough: 'Thorough revision' }
 const OP_COLOR: Record<string, BadgeColor> = { add: 'success', replace: 'info', remove: 'error' }
@@ -91,6 +92,14 @@ function onApply() {
           >
             Recommended
           </UBadge>
+          <UBadge
+            v-else-if="!candidate.rejected"
+            color="neutral"
+            variant="outline"
+            size="xs"
+          >
+            Not recommended
+          </UBadge>
         </div>
         <p class="text-xs text-muted mt-0.5">
           {{ candidate.summary }}
@@ -108,14 +117,16 @@ function onApply() {
         >
           Edit &amp; apply
         </UButton>
+        <!-- Not recommended: a quiet button, and a confirmation that says why -->
         <UButton
           size="xs"
           :color="recommended ? 'primary' : 'neutral'"
+          :variant="recommended ? 'solid' : 'outline'"
           icon="i-lucide-check"
           :loading="applying"
           @click="onApply"
         >
-          Apply
+          {{ recommended ? 'Apply' : 'Apply anyway' }}
         </UButton>
       </div>
     </div>
@@ -377,7 +388,7 @@ function onApply() {
       title="Apply a revision that isn't recommended?"
       :description="(candidate.regressed ?? 0) > 0
         ? `It made ${candidate.regressed} case(s) that worked before worse.`
-        : 'It didn\'t reliably fix the failing cases.'"
+        : `It reliably fixed ${candidate.fixed ?? 0} of ${failingCount} failing case(s).`"
     >
       <template #footer>
         <div class="flex w-full justify-end gap-2">
