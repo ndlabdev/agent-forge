@@ -11,12 +11,12 @@ export type PlanKey = typeof PLAN_KEYS[number]
 export const PLAN_LIMITS = LIMITS
 
 /** A number as the pages print it — fixed to en-US so the prerendered page and the browser agree. */
-export function formatNumber(n: number): string {
+export function formatPlanNumber(n: number): string {
   return n.toLocaleString('en-US')
 }
 
 function storage(mb: number): string {
-  return mb >= 1000 ? `${formatNumber(mb / 1000)} GB` : `${mb} MB`
+  return mb >= 1000 ? `${formatPlanNumber(mb / 1000)} GB` : `${mb} MB`
 }
 
 export interface PlanFeatureItem {
@@ -62,11 +62,11 @@ export const PLANS: Plan[] = [
     period: 'forever',
     icon: 'i-lucide-circle-user',
     highlight: false,
-    credits: formatNumber(free.credits),
+    credits: formatPlanNumber(free.credits),
     creditsNote: 'one-time',
-    creditsHint: `≈ ${formatNumber(free.credits)} runs on a fast model`,
+    creditsHint: `≈ ${formatPlanNumber(free.credits)} runs on a fast model`,
     highlights: [
-      `${formatNumber(free.credits)} credits to start — no card`,
+      `${formatPlanNumber(free.credits)} credits to start — no card`,
       'Fast models: Gemini Flash-Lite, Claude Haiku, GPT Nano',
       'Approvals, knowledge bases, schedules and evals',
       'Teams with roles and a shared credit pool'
@@ -117,11 +117,11 @@ export const PLANS: Plan[] = [
     period: '/mo',
     icon: 'i-lucide-crown',
     highlight: true,
-    credits: formatNumber(pro.credits),
+    credits: formatPlanNumber(pro.credits),
     creditsNote: '/month',
     creditsHint: `~${Math.floor(pro.credits / 30)} fast or ~${Math.floor(pro.credits / 90)} Sonnet runs a day`,
     highlights: [
-      `${formatNumber(pro.credits)} credits every month`,
+      `${formatPlanNumber(pro.credits)} credits every month`,
       'Every model, incl. Claude Opus and Sonnet',
       'Custom tools, MCP servers, batch runs, chat widget',
       'REST API, webhooks and an MCP server'
@@ -174,11 +174,11 @@ export const PLANS: Plan[] = [
     period: '/mo',
     icon: 'i-lucide-gem',
     highlight: false,
-    credits: formatNumber(business.credits),
+    credits: formatPlanNumber(business.credits),
     creditsNote: '/month',
     creditsHint: `~${Math.floor(business.credits / 30)} fast or ~${Math.floor(business.credits / 90)} Sonnet runs a day`,
     highlights: [
-      `${formatNumber(business.credits)} credits every month`,
+      `${formatPlanNumber(business.credits)} credits every month`,
       'Auto routing sends hard tasks to the top model',
       `${business.concurrentRuns} concurrent runs and deep research`,
       `${business.knowledgeBases} knowledge bases · ${storage(business.knowledgeStorageMb)}`
@@ -218,8 +218,8 @@ export const CREDIT_COSTS: { credits: number, models: string, plans: string }[] 
 ]
 
 export const CREDIT_PACKS = LIMITS.creditPacks.map(pack => ({
-  credits: formatNumber(pack.credits),
-  price: `$${formatNumber(pack.priceCents / 100)}`
+  credits: formatPlanNumber(pack.credits),
+  price: `$${formatPlanNumber(pack.priceCents / 100)}`
 }))
 
 // ── Comparison table (billing page and /pricing) ─────────────
@@ -249,7 +249,7 @@ export const COMPARE: CompareCategory[] = [
     title: 'Pricing',
     rows: [
       { label: 'Monthly price', free: 'Free', pro: `$${pro.price}`, business: `$${business.price}`, highlight: true },
-      { label: 'Credits', free: `${formatNumber(free.credits)} one-time`, pro: `${formatNumber(pro.credits)} / month`, business: `${formatNumber(business.credits)} / month`, highlight: true },
+      { label: 'Credits', free: `${formatPlanNumber(free.credits)} one-time`, pro: `${formatPlanNumber(pro.credits)} / month`, business: `${formatPlanNumber(business.credits)} / month`, highlight: true },
       { label: 'Approx. fast-model runs / day', free: '— (one-time)', pro: `~${Math.floor(pro.credits / 30)}`, business: `~${Math.floor(business.credits / 30)}` },
       { label: 'Approx. Sonnet runs / day', free: NO, pro: `~${Math.floor(pro.credits / 90)}`, business: `~${Math.floor(business.credits / 90)}` }
     ]
