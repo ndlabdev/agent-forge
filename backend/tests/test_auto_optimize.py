@@ -766,3 +766,13 @@ def test_user_facing_messages_name_no_server_configuration():
                 continue
             for lit in config_name.findall(code):
                 assert not re.search(r"(_KEY|_MODEL|_PATH|_PROVIDERS|\.env)\b", lit), f"{mod.__name__}: {lit}"
+
+
+def test_prompts_forbid_inventing_business_facts():
+    """Live run 2026-10-20 (B1, B7): with a weak model the optimizer wrote made-up
+    shipping policies into proposals, after the judge decided "facts" itself."""
+    from app.core.optimize import prompts
+    assert "never decide yourself what is true" in prompts.DIAGNOSE
+    assert "NEVER add facts about the business" in prompts.PROPOSE
+    assert "concrete rule" in prompts.PROPOSE
+    assert "don't judge such facts yourself" in prompts.KEEP_CRITERIA

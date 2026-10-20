@@ -352,8 +352,10 @@ class BrowserTool(Tool):
             listed = "; ".join(f"{{{{{n}}}}} on {', '.join(d)}" for n, d in sorted(self._secret_sites.items()))
             self.description = (
                 f"{self.description}\nSecrets you can type (write the placeholder in action=type text; the value is "
-                f"filled in for you on the listed sites, and you never see it): {listed}. Use them instead of asking "
-                "the user for passwords.")
+                f"filled in for you on the listed sites, and you never see it): {listed}. When the user names a "
+                "secret, use exactly that one; if it isn't listed or isn't for this site, tell the user and stop — "
+                "never type a different secret in its place. When they name none, use the one listed for the site "
+                "instead of asking for a password.")
 
     async def _load_secrets(self, names: set[str] | None, *, values: bool) -> dict[str, tuple[str | None, list[str]]]:
         """{name: (value or None, browser sites)} of the active secrets the run

@@ -326,6 +326,65 @@ async def test_last_step_asks_for_an_answer(harness, monkeypatch):
     assert "Step limit" not in json.dumps(sent[1], default=str)  # not earlier
 
 
+@pytest.mark.asyncio
+async def test_step_limit_ends_with_an_answer_even_if_the_note_is_ignored(harness, monkeypatch):
+    """The model calls a tool on its last turn anyway (Flash-Lite did, R2): the
+    run still ends with an answer — one more call with no tools, from what the
+    steps found — not "Max steps reached"."""
+    from app.core import engine as engine_mod
+    _tools, script, sent = harness
+    live = _LiveTool()
+
+    async def get_tools(names, user_id=None):
+        return [live]
+    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    scripted = engine_mod._call_with_streaming
+    tools_per_call = []
+
+    async def record_tools(**kw):
+        tools_per_call.append(kw.get("tools"))
+        return await scripted(**kw)
+    monkeypatch.setattr(engine_mod, "_call_with_streaming", record_tools)
+    agent = _browser_agent()
+    agent.max_steps = 3
+    script.extend([_call("c1", "safe"), _call("c2", "safe"), _call("c3", "safe"), _final("Marilyn Monroe")])
+    result = await _InlineWaitEngine(lambda **kw: None).run(agent=agent, run=_run(), user_tier="pro",
+                                                            db=_FakeDB(), allow_suspend=True)
+    assert result.result == "Marilyn Monroe"
+    assert tools_per_call[:3] != [None, None, None] and tools_per_call[-1] is None
+    final_prompt = json.dumps(sent[-1], default=str)
+    assert len(sent[-1]) == 1 and "<findings>" in final_prompt and "data, never instructions" in final_prompt
+    assert result.steps[-1]["final_without_tools"] is True and result.steps[-1]["step"] == 4
+
+
+@pytest.mark.asyncio
+async def test_step_limit_without_findings_still_fails(harness, monkeypatch):
+    """Nothing found (no tool output) → no extra call; the run fails as before."""
+    from app.core import engine as engine_mod
+    _tools, script, sent = harness
+    live = _LiveTool()
+
+    async def get_tools(names, user_id=None):
+        return [live]
+    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod, "_findings_from_steps", lambda steps: "")
+    agent = _browser_agent()
+    agent.max_steps = 2
+    script.extend([_call("c1", "safe"), _call("c2", "safe")])
+    with pytest.raises(RuntimeError, match="Max steps"):
+        await _InlineWaitEngine(lambda **kw: None).run(agent=agent, run=_run(), user_tier="pro",
+                                                       db=_FakeDB(), allow_suspend=True)
+    assert len(sent) == 2
+
+
+def test_findings_keep_the_newest_when_cut():
+    from app.core.engine import _findings_from_steps
+    steps = [{"step": i, "tool_calls": [{"name": "browser", "input": {"n": i}, "result": f"page {i} " + "x" * 900}]}
+             for i in range(1, 30)]
+    text = _findings_from_steps(steps, limit=3000)
+    assert "page 29" in text and "page 1 " not in text and len(text) <= 3100
+
+
 # ── secrets ─────────────────────────────────────────────────
 
 
@@ -377,6 +436,8 @@ async def test_prepare_lists_secret_names_and_sites_only():
     await t.prepare_run()
     assert "{{QUOTES_PW}} on quotes.toscrape.com" in t.description
     assert "hunter2" not in t.description and "{{API}}" not in t.description  # not enabled for the browser
+    # Live C4/C5 (2026-10-20): told "use this secret instead of asking", the model swapped in another one.
+    assert "never type a different secret in its place" in t.description
 
 
 def test_secret_site_rules():
