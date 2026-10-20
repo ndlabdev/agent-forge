@@ -9,7 +9,7 @@ import { USE_CASES } from '~/utils/landing'
   <section
     id="use-cases"
     aria-labelledby="use-cases-title"
-    class="scroll-mt-20 bg-muted/30 py-20 sm:py-28"
+    class="scroll-mt-20 bg-[radial-gradient(60%_50%_at_50%_0%,rgb(139_92_246/0.10),transparent_70%)] py-20 sm:py-28 dark:bg-[radial-gradient(60%_50%_at_50%_0%,rgb(139_92_246/0.16),transparent_70%)]"
   >
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
       <div class="flex flex-wrap items-end justify-between gap-6">

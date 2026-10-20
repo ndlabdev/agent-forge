@@ -20,7 +20,7 @@ useHead({
   <section
     id="faq"
     aria-labelledby="faq-title"
-    class="scroll-mt-20 py-20 sm:py-28"
+    class="scroll-mt-20 bg-slate-50 py-20 sm:py-28 dark:bg-slate-900/40"
   >
     <div class="mx-auto max-w-3xl px-4 sm:px-6">
       <LandingSectionHeading

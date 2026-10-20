@@ -6,6 +6,8 @@ defineProps<{
   title: string
   lead?: string
   center?: boolean
+  /** On a dark band (Security): light text in both colour modes. */
+  inverted?: boolean
 }>()
 </script>
 
@@ -16,19 +18,22 @@ defineProps<{
   >
     <p
       v-if="eyebrow"
-      class="text-sm font-semibold text-primary"
+      class="text-sm font-semibold"
+      :class="inverted ? 'text-blue-300' : 'text-primary'"
     >
       {{ eyebrow }}
     </p>
     <h2
       :id="id"
       class="mt-2 text-3xl font-bold tracking-tight text-balance sm:text-4xl"
+      :class="inverted && 'text-white'"
     >
       {{ title }}
     </h2>
     <p
       v-if="lead"
-      class="mt-4 text-lg text-muted text-pretty"
+      class="mt-4 text-lg text-pretty"
+      :class="inverted ? 'text-slate-300' : 'text-muted'"
     >
       {{ lead }}
     </p>

@@ -22,7 +22,7 @@ const NOTES = [
     :aria-labelledby="standalone ? undefined : 'pricing-title'"
     :aria-label="standalone ? 'Plans' : undefined"
     class="scroll-mt-20"
-    :class="standalone ? 'pb-12' : 'py-20 sm:py-28'"
+    :class="standalone ? 'pb-12' : 'bg-[radial-gradient(45%_40%_at_50%_55%,rgb(59_130_246/0.10),transparent_70%)] py-20 sm:py-28 dark:bg-[radial-gradient(45%_40%_at_50%_55%,rgb(99_102_241/0.16),transparent_70%)]'"
   >
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
       <LandingSectionHeading

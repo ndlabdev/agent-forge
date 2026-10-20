@@ -77,10 +77,11 @@ useHead({
 <template>
   <div>
     <!-- S2 Hero: what it is, for whom, why trust it — and the product doing it -->
-    <section class="relative overflow-hidden">
+    <!-- Pulled up under the see-through header, so the colour starts at the very top -->
+    <section class="relative -mt-16 overflow-hidden pt-16">
       <div
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(55%_45%_at_70%_0%,var(--ui-primary)_0%,transparent_70%)] opacity-15"
+        class="landing-aurora pointer-events-none absolute inset-0 -z-10"
       />
       <div
         aria-hidden="true"
@@ -95,7 +96,7 @@ useHead({
             />
             Human approval built in
           </p>
-          <h1 class="mt-5 text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl">
+          <h1 class="text-gradient-brand mt-5 text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl">
             {{ title }}
           </h1>
           <p class="mx-auto mt-6 max-w-xl text-lg text-muted text-pretty lg:mx-0">

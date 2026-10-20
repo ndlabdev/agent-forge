@@ -7,10 +7,10 @@
     aria-labelledby="final-cta-title"
     class="px-4 py-20 sm:px-6"
   >
-    <div class="relative mx-auto max-w-5xl overflow-hidden rounded-3xl bg-(--ui-color-primary-600) px-6 py-14 text-center text-white sm:px-12 sm:py-20">
+    <div class="relative mx-auto max-w-5xl overflow-hidden rounded-3xl bg-linear-to-br from-blue-600 via-indigo-600 to-violet-700 px-6 py-14 text-center text-white sm:px-12 sm:py-20">
       <div
         aria-hidden="true"
-        class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_80%_at_80%_0%,rgba(255,255,255,0.12),transparent)]"
+        class="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_80%_at_85%_0%,rgba(255,255,255,0.12),transparent),radial-gradient(45%_70%_at_0%_100%,rgba(76,29,149,0.45),transparent)]"
       />
       <h2
         id="final-cta-title"
@@ -29,7 +29,7 @@
           variant="solid"
           label="Start free"
           trailing-icon="i-lucide-arrow-right"
-          class="justify-center bg-white text-(--ui-color-primary-700) hover:bg-white/90"
+          class="justify-center bg-white text-blue-700 hover:bg-white/90"
         />
         <UButton
           to="/pricing"

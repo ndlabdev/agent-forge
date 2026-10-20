@@ -190,3 +190,35 @@
 .dark .primary-aa {
   --ui-primary: var(--ui-color-primary-400);
 }
+
+/* ── Landing page colour (docs/LANDING_PLAN.md §12, "A + B") ────────── */
+
+/* Soft brand light — blue, violet, cyan — behind the hero. */
+.landing-aurora {
+  background:
+    radial-gradient(40% 60% at 10% 0%, rgb(59 130 246 / 0.26), transparent 70%),
+    radial-gradient(35% 55% at 90% 0%, rgb(139 92 246 / 0.24), transparent 70%),
+    radial-gradient(45% 45% at 65% 95%, rgb(34 211 238 / 0.14), transparent 70%);
+}
+.dark .landing-aurora {
+  background:
+    radial-gradient(40% 60% at 10% 0%, rgb(59 130 246 / 0.30), transparent 70%),
+    radial-gradient(35% 55% at 90% 0%, rgb(139 92 246 / 0.28), transparent 70%),
+    radial-gradient(45% 45% at 65% 95%, rgb(34 211 238 / 0.16), transparent 70%);
+}
+
+/* Headline in brand colours. Every stop keeps ≥ 4.5:1 on the page
+   (slate-900 → blue-700 → violet-700; dark: slate-100 → blue-300 → violet-300). */
+.text-gradient-brand {
+  background-image: linear-gradient(100deg, #0f172b 30%, #1d4ed8 62%, #6d28d9 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.dark .text-gradient-brand {
+  background-image: linear-gradient(100deg, #f1f5f9 30%, #93c5fd 62%, #c4b5fd 95%);
+}
+/* Windows high contrast drops background images: show plain text, not nothing. */
+@media (forced-colors: active) {
+  .text-gradient-brand { background: none; color: CanvasText; }
+}

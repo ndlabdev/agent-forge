@@ -665,3 +665,22 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
 **Chưa làm được:**
 - Lighthouse CI và kiểm tra chia sẻ link (Facebook, X) cần URL công khai.
 - Màu primary của dashboard (blue-500) cũng thiếu tương phản: đây là quyết định của bạn (PENDING_DECISIONS A11).
+
+### Màu nền "A + B" (2026-10-20, người dùng chọn)
+
+Tôi dựng thử 3 hướng trên trang thật (CSS chèn tạm, chụp so sánh sáng/tối): A Aurora, B Bands, C Grid + spotlight. Người dùng chọn **A + B kết hợp**:
+
+- **Hero:** vầng sáng xanh–tím–cyan (`.landing-aurora`), kéo lên dưới header trong suốt; tiêu đề chuyển màu (`.text-gradient-brand`).
+  - Mọi điểm màu của gradient đều ≥ 4,5:1.
+  - Ở chế độ high contrast của Windows, tiêu đề hiện chữ thường.
+- **Nhịp section:**
+  - Features: nền nhạt xanh → tím; icon mỗi ô một màu.
+  - Deep dives và FAQ: dải xám nhạt.
+  - Templates: vầng tím ở đỉnh.
+  - **Security: dải xanh đậm ở cả hai chế độ**; `SectionHeading` có thêm prop `inverted`.
+  - Pricing: vầng sáng sau các thẻ.
+  - CTA cuối: gradient blue-600 → violet-700.
+- **Tương phản:** chữ trên nền gradient được đo bằng pixel tối nhất phía sau chữ.
+  - Đoạn dẫn của Features chỉ đạt 4,43 → làm nền nhạt hơn, lên 4,55.
+  - Các chỗ báo 1,0 là sai số đo (chữ xuống dòng nên khung đo chồng lên chữ khác); đo riêng thì đạt 4,74 / 6,78.
+- **Kết quả:** `check_public_pages.py` đạt hết; Lighthouse mobile `/` 95/100/100/100, `/pricing` 98/100/100/100.
