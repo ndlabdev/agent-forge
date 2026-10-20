@@ -213,19 +213,23 @@ def test_ttft_counts_tool_only_steps(monkeypatch):
 # ── T5: knowledge prefetch gate ──────────────────────────────
 
 
-def _row(i, dist):
+def _row(i, dist, keyword_hit=False):
     return SimpleNamespace(id=f"c{i}", content=f"passage {i}", context=None, kb_id="kb", doc_id="d",
-                           chunk_index=i, filename="f.md", rrf=0.1, keyword_hit=False, dist=dist)
+                           chunk_index=i, filename="f.md", rrf=0.1, keyword_hit=keyword_hit, dist=dist)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("origin, dists, reranked", [
-    ("prefetch", [0.45, 0.5], False),                       # nothing close → gated
-    ("prefetch", [0.25, 0.5], False),                       # ≤ 5 candidates → distance cutoff ("few")
-    ("prefetch", [0.25, 0.3, 0.35, 0.38, 0.4, 0.5], True),  # more candidates than returned → reranked
-    ("tool", [0.45, 0.5], True),                            # the model's own search is never gated
+@pytest.mark.parametrize("origin, dists, reranked, keyword", [
+    ("prefetch", [0.45, 0.5], False, set()),                       # nothing close → gated
+    ("prefetch", [0.25, 0.5], False, set()),                       # ≤ 5 candidates → distance cutoff ("few")
+    ("prefetch", [0.25, 0.3, 0.35, 0.38, 0.4, 0.5], True, set()),  # more candidates than returned → reranked
+    ("tool", [0.45, 0.5], True, set()),                            # the model's own search is never gated
+    # A passage matched by its words (an order number, a code) is never lost to a shortcut:
+    ("prefetch", [0.45, 0.9], True, {1}),                          # nothing close, but a keyword hit → reranked
+    ("prefetch", [0.25, 0.9], True, {1}),                          # few, but the keyword hit is past the cutoff → reranked
+    ("prefetch", [0.25, 0.5], False, {0}),                         # keyword hit within the cutoff → "few" still applies
 ])
-async def test_prefetch_gate(monkeypatch, origin, dists, reranked):
+async def test_prefetch_gate(monkeypatch, origin, dists, reranked, keyword):
     from app.core import kb
     called = []
 
@@ -238,7 +242,7 @@ async def test_prefetch_gate(monkeypatch, origin, dists, reranked):
 
     class _DB:
         async def execute(self, stmt, params=None):
-            return SimpleNamespace(all=lambda: [_row(i, d) for i, d in enumerate(dists)])
+            return SimpleNamespace(all=lambda: [_row(i, d, i in keyword) for i, d in enumerate(dists)])
     monkeypatch.setattr("app.core.rerank.rerank", fake_rerank)
     monkeypatch.setattr(kb, "_named_doc_ids", no_named)
     stats = {}
@@ -248,6 +252,8 @@ async def test_prefetch_gate(monkeypatch, origin, dists, reranked):
         assert hits == [] and stats["rerank"] == "gated"
     if not reranked and min(dists) <= 0.4:
         assert stats["rerank"] == "few" and [h.distance for h in hits] == [0.25]  # 0.5 > the 0.42 cutoff
+    if reranked and keyword:
+        assert any(h.metadata["keyword_hit"] for h in hits)  # the keyword hit came back
 
 
 # ── T6 / T7: event log + replay ─────────────────────────────

@@ -137,6 +137,18 @@ class TestHybridRetrieval:
         hits = await kb.recall_kb(db, [k.id], "chinh sach hoan tien", _vec((0, 1.0)))
         assert hits and hits[0].metadata["keyword_hit"] is True
 
+    async def test_keyword_hit_kept_when_the_reranker_is_unavailable(self, db, monkeypatch):
+        """Prefetch of a small knowledge base, reranker down: the order number
+        is far in meaning but matched by its words, so it still comes back."""
+        from app.core import kb
+        _no_rerank(monkeypatch)
+        k, _ = await _kb_with_doc(db, [
+            ("Order AF-2291 was cancelled by the customer.", _vec((5, 1.0))),
+            ("General ordering guide.", _vec((0, 1.0))),
+        ])
+        hits = await kb.recall_kb(db, [k.id], "what happened to AF-2291", _vec((0, 1.0)))
+        assert "Order AF-2291 was cancelled by the customer." in [h.content for h in hits]
+
     async def test_duplicates_collapsed(self, db, monkeypatch):
         from app.core import kb
         _no_rerank(monkeypatch)
@@ -167,7 +179,9 @@ class TestHybridRetrieval:
             table = {"alpha passage": 0.2, "beta passage": 0.9, "gamma passage": 0.6}
             return [table[p.removeprefix("Document: doc.md\n\n")] for p in passages]
         monkeypatch.setattr(rerank, "rerank", scores)
-        hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)))
+        # The model's own search (origin "tool") is always reranked; prefetch
+        # of a knowledge base this small goes by distance (test_ttft.py).
+        hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)), origin="tool")
         # alpha is nearest by vector but the reranker judges it irrelevant.
         assert [h.content for h in hits] == ["beta passage", "gamma passage"]
         assert hits[0].metadata["relevance"] == 0.9
@@ -179,7 +193,7 @@ class TestHybridRetrieval:
         async def low(query, passages):
             return [0.1] * len(passages)
         monkeypatch.setattr(rerank, "rerank", low)
-        assert await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0))) == []
+        assert await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)), origin="tool") == []
 
     async def test_fallback_distance_cutoff_without_reranker(self, db, monkeypatch):
         from app.core import kb
@@ -229,12 +243,13 @@ class TestHybridRetrieval:
             return [0.2] * len(passages)
         monkeypatch.setattr(rerank, "rerank", low)
 
-        hits = await kb.recall_kb(db, [cv.id], "Học trường nào theo NGUYEN_LONG_DANG.pdf?", _vec((0, 1.0)))
+        hits = await kb.recall_kb(db, [cv.id], "Học trường nào theo NGUYEN_LONG_DANG.pdf?", _vec((0, 1.0)),
+                                  origin="tool")
         assert [h.content for h in hits] == ["Education: Nha Trang University"]
         assert hits[0].metadata["named"] is True
         assert any(p.startswith("Document: NGUYEN_LONG_DANG.pdf") for p in seen)
 
-        assert await kb.recall_kb(db, [cv.id], "which school?", _vec((0, 1.0))) == []
+        assert await kb.recall_kb(db, [cv.id], "which school?", _vec((0, 1.0)), origin="tool") == []
 
     async def test_other_embedding_model_ignored(self, db, monkeypatch):
         from app.core import kb, embeddings

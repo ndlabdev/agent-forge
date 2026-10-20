@@ -273,20 +273,31 @@ async def recall_kb(
     if not candidates:
         return _done([], 0, "skipped")
 
+    # Passages found by their words — an order number, a product code, a
+    # name, words typed without accents — can be far in meaning: embeddings
+    # place such text away from the question. Neither shortcut below may drop
+    # them; when there are any, the reranker decides, as it did before the
+    # shortcuts (tests/test_ttft.py, test_prefetch_gate).
+    keyword_hit = any(r.keyword_hit for r in candidates)
+    keyword_far = any(r.keyword_hit and float(r.dist) > settings.RAG_MAX_VECTOR_DISTANCE for r in candidates)
+
     # Prefetch gate: when no candidate is even close to the question (a
-    # follow-up like "summarize that", a question about something else) and
-    # no document is named, skip the reranker — an LLM call on the path to
-    # the first token — and return nothing. Close candidates are reranked as
-    # before; a search the model asks for itself is never gated.
-    if origin == "prefetch" and not pinned and min(float(r.dist) for r in candidates) > settings.RAG_PREFETCH_GATE_DISTANCE:
+    # follow-up like "summarize that", a question about something else),
+    # no document is named and no passage matched its words, skip the
+    # reranker — an LLM call on the path to the first token — and return
+    # nothing. Close candidates are reranked as before; a search the model
+    # asks for itself is never gated.
+    if (origin == "prefetch" and not pinned and not keyword_hit
+            and min(float(r.dist) for r in candidates) > settings.RAG_PREFETCH_GATE_DISTANCE):
         rag_rerank_total.labels(outcome="gated").inc()
         return _done([], len(candidates), "gated")
 
     # Few candidates (a small knowledge base): no more than prefetch returns
     # anyway, so reranking can't change which passages are chosen — only the
-    # relevance cut, which the distance cutoff below already makes. Saves an
-    # LLM call per message on the path to the first token.
-    if origin == "prefetch" and len(candidates) <= n:
+    # relevance cut, which the distance cutoff below already makes (unless a
+    # passage matched only by its words: see above). Saves an LLM call per
+    # message on the path to the first token.
+    if origin == "prefetch" and len(candidates) <= n and not keyword_far:
         scores = None
         rerank_outcome = "few"
     else:
@@ -297,10 +308,11 @@ async def recall_kb(
         ranked = sorted(zip(candidates, scores), key=lambda pair: pair[1], reverse=True)
         kept = [(r, s) for r, s in ranked if s >= settings.RAG_MIN_RELEVANCE or r.id in pinned]
     else:
-        # No reranker: fall back to semantic distance as the relevance gate.
+        # No reranker: fall back to semantic distance as the relevance gate —
+        # a passage that matched the question's words counts as relevant too.
         kept = [
             (r, None) for r in candidates
-            if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE or r.id in pinned
+            if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE or r.id in pinned or r.keyword_hit
         ]
 
     return _done([
