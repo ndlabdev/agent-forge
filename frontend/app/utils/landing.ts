@@ -39,56 +39,61 @@ export const PROBLEMS: { problem: string, answer: string, icon: string }[] = [
   }
 ]
 
-/** S5 — what an agent can do and where it runs. `wide`: a bigger tile on desktop. */
-export const FEATURES: (LandingItem & { wide?: boolean })[] = [
+/**
+ * S5 — what sets it apart from a chat assistant. Only features that run and
+ * have been checked: a passing test suite now and a reviewed test-case list
+ * (docs/features/*-test-cases.md), re-run on 2026-10-20. Left out until they
+ * are: Auto-Optimize (live run pending), the browser agent (cases R2/R5,
+ * C1–C6 pending), learned examples (no end-to-end check), knowledge bases
+ * (keyword hits dropped on prefetch — see docs/PENDING_DECISIONS.md).
+ */
+export const FEATURES: (LandingItem & { tags: string[] })[] = [
   {
-    icon: 'i-lucide-wrench',
-    title: 'Tools that act',
-    text: 'Search and read the web, call APIs, send email and Slack messages, work with GitHub, Google Sheets and PDFs, run code — or add your own HTTP tools and MCP servers.',
-    wide: true
+    icon: 'i-lucide-calendar-clock',
+    title: 'Runs without you',
+    text: 'On a schedule in your time zone, from a signed webhook, or across a batch of up to 500 tasks. Scheduled results arrive by email; webhook results come back to your system.',
+    tags: ['Schedules', 'Webhooks', 'Batches of 500']
   },
   {
-    icon: 'i-lucide-shield-alert',
-    title: 'Human approval',
-    text: 'Pick the actions that need a yes. The run pauses, you get a notification, and you decide — on your laptop or your phone.'
+    icon: 'i-lucide-shield-check',
+    title: 'Waits for a yes',
+    text: 'Pick the actions that need approval. The run saves its place and frees its worker, then carries on from exactly there — the risky step runs once if approved, never if not.',
+    tags: ['Approval steps', 'Resumes where it stopped']
   },
   {
-    icon: 'i-lucide-book-open',
-    title: 'Knowledge bases',
-    text: 'Answers grounded in your PDFs, docs and pages, with citations to the passages they came from.'
+    icon: 'i-lucide-route',
+    title: 'Any model, cost under control',
+    text: 'Claude, GPT and Gemini in one place. The router picks a model for each task, runs on your own API key use no credits, and every run stops at the budget you set.',
+    tags: ['3 providers', 'Your own keys', 'Per-run budget']
   },
   {
-    icon: 'i-lucide-list-checks',
-    title: 'Multi-step agents',
-    text: 'Chain agents in order or in parallel, run a step only when a condition holds, and put an approval step where a person should decide.',
-    wide: true
+    icon: 'i-lucide-flask-conical',
+    title: 'Proof before every change',
+    text: 'Score each version on your own test cases, with checks and an AI judge. Test a change before you save it, compare versions line by line, and restore an old one in a click.',
+    tags: ['Evals', 'Version history']
   },
   {
-    icon: 'i-lucide-brain',
-    title: 'Memory',
-    text: 'Notes the agent always knows, and what it learns about each person it talks to — which they can see and delete.'
+    icon: 'i-lucide-activity',
+    title: 'Every step on the record',
+    text: 'Each run is traced — model calls, tool calls, tokens and cost — and can stream to Langfuse or any OpenTelemetry backend. Guardrails keep personal data out of the model.',
+    tags: ['Step traces', 'Cost per run', 'OpenTelemetry']
   },
   {
-    icon: 'i-lucide-telescope',
-    title: 'Deep Research',
-    text: 'Plans the question, reads many sources and writes a report with citations — on its own or as a step.'
-  },
-  {
-    icon: 'i-lucide-mouse-pointer-click',
-    title: 'Browser agent',
-    text: 'Clicks, types and reads in a real browser, and asks before anything it can’t take back.'
-  },
-  {
-    icon: 'i-lucide-clipboard-check',
-    title: 'Evals & Auto-Optimize',
-    text: 'Golden test cases scored by assertions and an AI judge, compared across versions.'
-  },
-  {
-    icon: 'i-lucide-rocket',
-    title: 'Run it anywhere',
-    text: 'On a schedule, from a webhook, in batches, as a chat widget on your site, through the REST API, or from Claude Code and Cursor over MCP.',
-    wide: true
+    icon: 'i-lucide-plug-zap',
+    title: 'Plugs into what you use',
+    text: 'Call agents over a REST API with scoped keys, put one on your site as a chat widget, or let Claude Code, Cursor, VS Code and other agents use them over MCP and A2A.',
+    tags: ['REST API', 'Chat widget', 'MCP', 'A2A']
   }
+]
+
+/** S5, under the grid — what any agent needs, built in (checked the same way). */
+export const BUILT_IN: { icon: string, label: string }[] = [
+  { icon: 'i-lucide-wrench', label: '20+ built-in tools' },
+  { icon: 'i-lucide-puzzle', label: 'Your own HTTP tools' },
+  { icon: 'i-lucide-git-branch', label: 'Multi-step agents' },
+  { icon: 'i-lucide-telescope', label: 'Deep Research' },
+  { icon: 'i-lucide-brain', label: 'Memory for each person' },
+  { icon: 'i-lucide-file-chart-column', label: 'Live documents and charts' }
 ]
 
 /** S6 — how it works, in three steps. */

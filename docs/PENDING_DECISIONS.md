@@ -36,6 +36,13 @@
 | C3 | E2E trình duyệt cho tab Widget của chủ agent | Cách đăng nhập (như B3) |
 | C4 | Đăng nhập OAuth (Google, GitHub) và 2FA chạy thật tới `/dashboard` | Key OAuth thật |
 
+## E. Lỗi tìm thấy khi rà soát (chưa sửa, chờ bạn đồng ý)
+
+| # | Lỗi | Bằng chứng | Đề xuất sửa |
+|---|---|---|---|
+| E1 | **Knowledge base bỏ sót đoạn chỉ khớp từ khoá.** Ở bước lấy tài liệu tự động trước khi trả lời (prefetch), khi KB nhỏ hoặc không có đoạn nào gần nghĩa, code bỏ qua reranker và chỉ lọc theo khoảng cách vector. Đoạn khớp mã đơn "AF-2291" hay "chinh sach hoan tien" (gõ không dấu) bị loại. Có từ commit `96e1c77` (2026-10-07, tối ưu tốc độ chat) | 5 test trong `tests/test_kb_hybrid_pg.py` trượt: 2 test lộ ra lỗi này, 3 test đã lỗi thời (giả định luôn rerank) | Đoạn có khớp từ khoá thì không bị chặn ở bước "không có gì gần nghĩa" và được giữ khi lọc theo khoảng cách (khoảng 3 dòng trong `app/core/kb.py`); cập nhật 3 test lỗi thời cho đúng thiết kế hiện tại. Sửa xong thì đưa "Knowledge bases" trở lại phần Features của landing |
+| E2 | **Landing nhắc tới những tính năng chưa kiểm xong:** Auto-Optimize (phần Problems, phần Quality của deep dive) và browser agent ("always asks", ở phần Security và deep dive Trust) | Auto-Optimize còn nhóm B1–B7 cần chạy với LLM thật; browser agent còn R2/R5 và C1–C6 chờ quota | Tạm bỏ hai thứ này khỏi landing cho đến khi kiểm xong, hoặc giữ nguyên (tính năng có thật, có unit test, chỉ chưa chạy thử thật đủ hết) |
+
 ## D. Git
 
 | # | Việc | Ghi chú |
