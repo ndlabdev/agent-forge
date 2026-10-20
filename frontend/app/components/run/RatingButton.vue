@@ -74,6 +74,7 @@ const isLoading = computed(() => updateRating.isPending.value)
         size="xs"
         :loading="isLoading"
         :disabled="disabled"
+        :aria-label="currentRating === RATING_POSITIVE ? 'Remove positive rating' : 'Good response'"
         @click="onRate(RATING_POSITIVE)"
       />
     </UTooltip>
