@@ -1,5 +1,13 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+/* The app's typeface: Quicksand, self-hosted (CSP allows fonts from this
+   origin only) — a variable font, weights 300–700, Latin + Vietnamese
+   subsets, each loaded only when a page uses its characters. */
+@import "@fontsource-variable/quicksand";
+
+@theme {
+  --font-sans: "Quicksand Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+}
 
 /* ── nuxt-charts / unovis tooltip theming ────────────────────────── */
 :root {

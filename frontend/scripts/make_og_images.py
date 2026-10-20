@@ -13,6 +13,7 @@ playwright install chromium`).
 from __future__ import annotations
 
 import asyncio
+import base64
 import html
 import json
 from pathlib import Path
@@ -79,9 +80,15 @@ PAGES = {
     },
 }
 
+# Embedded: a page made with set_content can't load file:// URLs.
+FONT = "data:font/woff2;base64," + base64.b64encode(
+    (ROOT / "node_modules" / "@fontsource-variable" / "quicksand" / "files" / "quicksand-latin-wght-normal.woff2").read_bytes()
+).decode()
+
 CSS = f"""
+@font-face {{ font-family: 'Quicksand Variable'; font-weight: 300 700; src: url({FONT}) format('woff2-variations'); }}
 * {{ box-sizing: border-box; margin: 0; }}
-body {{ width: 1200px; height: 630px; overflow: hidden; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+body {{ width: 1200px; height: 630px; overflow: hidden; font-family: 'Quicksand Variable', system-ui, sans-serif;
   color: #0f172b; background: #fff; position: relative; }}
 .bg {{ position: absolute; inset: 0; background:
   radial-gradient(55% 60% at 85% 0%, rgba(21,93,252,.22), transparent 70%),
@@ -136,6 +143,7 @@ async def main() -> None:
         page = await browser.new_page(viewport={"width": 1200, "height": 630})
         for name, spec in PAGES.items():
             await page.set_content(page_html(spec), wait_until="load", timeout=15000)
+            await page.evaluate("document.fonts.ready")
             await page.screenshot(path=str(OUT / f"{name}.png"), timeout=15000)
             print("wrote", OUT / f"{name}.png")
         await browser.close()
