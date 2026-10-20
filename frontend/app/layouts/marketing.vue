@@ -59,7 +59,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 </script>
 
 <template>
-  <div class="marketing min-h-dvh flex flex-col bg-default text-default">
+  <div class="primary-aa min-h-dvh flex flex-col bg-default text-default">
     <a
       href="#main"
       class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-(--ui-color-primary-600) focus:px-3 focus:py-2 focus:text-white"
@@ -227,14 +227,3 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
     <ConsentBanner />
   </div>
 </template>
-
-<style>
-/* White text on the primary colour must reach WCAG AA (4.5:1) on the public
-   pages: one shade darker in light mode (500 → 600). The app keeps its own. */
-.marketing {
-  --ui-primary: var(--ui-color-primary-600);
-}
-.dark .marketing {
-  --ui-primary: var(--ui-color-primary-400);
-}
-</style>

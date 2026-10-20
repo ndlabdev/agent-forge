@@ -10,7 +10,7 @@ anywhere, injected scripts still **don't run** and can't send data out.
 
 ## The policy (app pages)
 
-Sent by a Nitro plugin on every page render (`render:html`), with **a new nonce per response** added to every
+Built by `buildCsp` (`server/utils/cspPolicy.ts`) and sent by a Nitro plugin on every page render (`render:html`), with **a new nonce per response** added to every
 `<script>` Nuxt emits:
 
 | Directive | Value | Reason |
@@ -24,6 +24,22 @@ Sent by a Nitro plugin on every page render (`render:html`), with **a new nonce 
 | `object-src` / `base-uri` / `form-action` | `'none'` / `'self'` / `'self'` | |
 
 Development sends it as **Report-Only** (Vite / devtools inject their own scripts); a production build **enforces** it.
+
+## The public pages (prerendered)
+
+`/`, `/pricing`, `/privacy` and `/terms` are generated at build time and served as static files, so there is no
+response to carry a per-request nonce. When each page is generated (`nitro.hooks['prerender:generate']` in
+`nuxt.config.ts`), `withMetaCsp` (`server/utils/cspPolicy.ts`):
+
+- drops the nonces left from rendering (fixed in a file, they would be the same for every visitor);
+- hashes every inline script the browser runs (not the JSON / JSON-LD data blocks);
+- writes the policy as the first `<meta>` of `<head>`: **the same policy as the app's**, built by the same `buildCsp`,
+  with hashes in place of the nonce. It has to be the same: a visitor who lands here goes on into the app (sign in,
+  dashboard) without a reload, and this page's policy stays in force.
+
+`frame-ancestors` is ignored in a `<meta>`, so these pages send it as a header (`content-security-policy:
+frame-ancestors 'none'` and `x-frame-options: DENY`, from `routeRules`). `scripts/check_public_pages.py` fails on
+any CSP violation on these pages.
 
 ## What had to change for it
 

@@ -1,11 +1,24 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import { copyFileSync, mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { withMetaCsp } from './server/utils/cspPolicy'
+import { deprioritizeScripts } from './server/utils/prerenderHtml'
 
-// A production build bakes the site's address into the prerendered public
-// pages (canonical, sitemap, link previews): say so when it is still the dev one.
-if (process.env.NODE_ENV === 'production' && !process.env.NUXT_PUBLIC_SITE_URL) {
-  console.warn('[nuxt.config] NUXT_PUBLIC_SITE_URL is not set: the prerendered pages will point to http://localhost:3000')
+// The prerendered public pages: their CSP is a <meta> (nitro hook below), which
+// can't say frame-ancestors — so that one goes as a header, with the robots one.
+const publicPage = (robots: string) => ({
+  prerender: true,
+  ssr: true,
+  headers: { 'x-robots-tag': robots, 'content-security-policy': `frame-ancestors 'none'`, 'x-frame-options': 'DENY' }
+})
+
+// A production build bakes the public config into the prerendered pages — the
+// API address the app calls after "Sign in" and the site's address (canonical,
+// sitemap, link previews): say so when one is still the dev default.
+if (process.env.NODE_ENV === 'production') {
+  for (const name of ['NUXT_PUBLIC_API_BASE', 'NUXT_PUBLIC_SITE_URL']) {
+    if (!process.env[name]) console.warn(`[nuxt.config] ${name} is not set: the prerendered pages will use the development value`)
+  }
 }
 
 // Libraries that run inside artifact sandboxes are served from this origin
@@ -81,11 +94,11 @@ export default defineNuxtConfig({
   // (`ssr: true` said again on each public page: '/**' matches them too, and the
   // more specific rule wins only for what it sets.)
   routeRules: {
-    '/': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'index, follow' } },
-    '/pricing': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'index, follow' } },
-    // Drafts until the real text is in (docs/LANDING_PLAN.md §11.6).
-    '/terms': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },
-    '/privacy': { prerender: true, ssr: true, headers: { 'x-robots-tag': 'noindex, follow' } },
+    '/': publicPage('index, follow'),
+    '/pricing': publicPage('index, follow'),
+    // Drafts until the owner's facts are in (app/utils/legal.ts).
+    '/terms': publicPage('noindex, follow'),
+    '/privacy': publicPage('noindex, follow'),
     '/sitemap.xml': { prerender: true },
     // The app: client-only as before, and out of search results (its shell has no meta of its own).
     '/**': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } }
@@ -96,7 +109,20 @@ export default defineNuxtConfig({
   nitro: {
     publicAssets: [{ baseURL: '/vendor', dir: vendorDir, maxAge: 60 * 60 * 24 * 7 }],
     // Static files ship pre-compressed (brotli, gzip): served as-is when the browser accepts them.
-    compressPublicAssets: { gzip: true, brotli: true }
+    compressPublicAssets: { gzip: true, brotli: true },
+    hooks: {
+      // A prerendered page is a static file — no per-request CSP header — so its
+      // policy goes in a <meta>, with the hashes of its inline scripts (server/utils/cspPolicy);
+      // and its scripts load after the stylesheet (server/utils/prerenderHtml).
+      'prerender:generate'(route) {
+        if (!route.contents || !route.fileName?.endsWith('.html')) return
+        route.contents = withMetaCsp(deprioritizeScripts(route.contents), {
+          apiBase: API_BASE,
+          cdnUrl: process.env.NUXT_PUBLIC_CDN_URL || '',
+          gaId: process.env.NUXT_PUBLIC_GA_ID || ''
+        })
+      }
+    }
   },
 
   eslint: {

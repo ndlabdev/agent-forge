@@ -16,12 +16,3 @@ export function requestOrigin(event: H3Event): string {
   const host = getRequestHeader(event, 'x-forwarded-host')?.split(',')[0]?.trim() || getRequestHost(event)
   return `${proto}://${host}`
 }
-
-/**
- * The widget's chat page on the API (`<apiBase>/widget/embed/`), for the
- * Widget tab's preview — only that path, not the whole API origin. Empty when
- * apiBase is relative (same origin: 'self' covers it).
- */
-export function widgetEmbedSource(apiBase: string): string {
-  return originOf(apiBase) ? `${apiBase.replace(/\/+$/, '')}/widget/embed/` : ''
-}

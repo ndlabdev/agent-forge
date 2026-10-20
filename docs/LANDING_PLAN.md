@@ -1,6 +1,6 @@
 # Landing page — kế hoạch
 
-> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1–L4 xong (§12) · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
+> Created: 2026-10-19 · Trạng thái: **ĐANG LÀM** — L0, R0 (đổi tên Heedpilot), L1–L5 xong (§12); việc chờ chủ sở hữu: docs/PENDING_DECISIONS.md · quyết định đã có (§11); còn chờ: người dùng mua domain heedpilot.com, thông tin pháp lý cho L4.
 >
 > Mục tiêu: một trang giới thiệu sản phẩm ở `/` cho người chưa đăng nhập, để thuyết phục họ đăng ký. Người đã đăng nhập đi thẳng vào dashboard. Yêu cầu: UI/UX tốt, SEO tốt, chạy tốt trên mobile.
 
@@ -621,3 +621,47 @@ Quyết định: **đổi tên** trước khi launch; tiêu đề hero **A**; t�
   - Build mặc định: axe sạch trên `/`, `/privacy`, `/terms`, sáng và tối, ở 1440 px và 390 px.
   - Lighthouse mobile: `/` đạt 95/100/100/100. `/privacy` đạt SEO 66 vì cố ý để `noindex` khi còn là bản nháp.
 - **Chưa làm được:** Rich Results Test cần URL công khai; chạy sau khi deploy. JSON-LD đã được parse và kiểm tra cấu trúc.
+
+### L5 — kiểm thử và hoàn thiện: xong (2026-10-20)
+
+**Lỗi triển khai nghiêm trọng, có từ L0, đã sửa:**
+- Mỗi trang prerender mang theo toàn bộ cấu hình công khai lúc build, kể cả `apiBase`. Dockerfile build không truyền `NUXT_PUBLIC_API_BASE`, nên trang chủ trên production sẽ chứa `http://localhost:8000/api/v1`.
+- Hậu quả: người vào từ landing rồi bấm "Sign in" (chuyển trang không tải lại) sẽ gọi API sai và không đăng nhập được.
+- Giờ mọi biến `NUXT_PUBLIC_*` (API, CDN, địa chỉ site, GA) đều là build arg, giống hệt lúc chạy (`frontend/Dockerfile`, `docker-compose.prod.yml`). Build production cảnh báo khi thiếu.
+
+**CSP cho trang prerender** (trước đây không có):
+- Lúc tạo trang, `withMetaCsp` (`server/utils/cspPolicy.ts`) băm (sha256) các script inline và ghi policy vào `<meta>` đầu `<head>`.
+- Policy này **giống hệt** của app (cùng hàm `buildCsp`), vì người dùng đi tiếp từ landing vào app mà không tải lại trang.
+- `frame-ancestors` và `X-Frame-Options` gửi bằng header (`routeRules`).
+- Đã thử hành trình landing → Sign in → Sign up không tải lại, ở 1440 px và 390 px: meta CSP của landing vẫn còn hiệu lực, **0 vi phạm**, không lỗi.
+- Tài liệu: `docs/features/frontend-csp.md`.
+
+**LCP mobile:**
+- Phần tử LCP là đoạn mô tả ở hero (chữ có sẵn trong HTML). Khi chặn hết JS, LCP còn 1,9 s: tức là 150 KB JS tranh băng thông với CSS.
+- JS chủ yếu là framework (Vue, router, Nuxt, Nuxt UI); `h3` do chính Nuxt kéo vào. Giảm xuống 100 KB thì phải mổ framework, không đáng.
+- Thay vào đó, trên trang prerender, script và modulepreload có `fetchpriority="low"` (`server/utils/prerenderHtml.ts`).
+- Đo trên trình duyệt thật (4G chậm, CPU chậm 4×, trung vị 4 lần): LCP **805 → 690 ms**; trang chạy được JS muộn hơn khoảng 160 ms.
+- Lighthouse (mô phỏng) không mô hình được độ ưu tiên này nên vẫn ra 2,6–2,7 s.
+
+**Script kiểm tra** `frontend/scripts/check_public_pages.py`, chạy trên bản build đang chạy:
+- 7 độ rộng, sáng và tối: không cuộn ngang, không lỗi console hay hydration, không vi phạm CSP;
+- axe (WCAG 2.2 AA và best practice);
+- SEO: một h1, độ dài title và description, canonical tuyệt đối, og:image tải được, JSON-LD parse được;
+- link nội bộ và `#anchor` tồn tại; robots.txt và sitemap khớp với `noindex`.
+- Kết quả: **all checks passed**.
+
+**Trang đăng nhập / đăng ký / quên mật khẩu:**
+- Lời văn khớp với landing; bỏ "Enterprise-grade security", "Lightning-fast" và "visual platform".
+- Logo dẫn về `/`; bỏ dấu cách thừa trước dấu chấm sau link; "Login" đổi thành "Sign in".
+- Tương phản: link và nút primary ở chế độ sáng chỉ đạt 3,5–3,8:1; giờ dùng class chung `primary-aa` (blue-600) như landing; chữ footer trên mobile chuyển sang `text-muted`.
+- axe sạch trên cả 3 trang, sáng và tối, ở 320 / 390 / 1440 px.
+
+**Lỗi do tôi gây ra ở L3, đã sửa** (`bf27afa`):
+- `utils/plans.ts` export `formatNumber`, trùng tên với `utils/formatters.ts`. Nuxt tự import theo tên, nên cả app hiện số đầy đủ ("1,200") thay vì gọn ("1.2K").
+- Đổi tên thành `formatPlanNumber`; đã quét: không còn tên trùng trong `utils/` và `composables/`.
+
+**Lighthouse cuối** (mobile): `/` đạt 95/100/100/100, `/pricing` đạt 99/100/100/100 (LCP 2,1 s).
+
+**Chưa làm được:**
+- Lighthouse CI và kiểm tra chia sẻ link (Facebook, X) cần URL công khai.
+- Màu primary của dashboard (blue-500) cũng thiếu tương phản: đây là quyết định của bạn (PENDING_DECISIONS A11).

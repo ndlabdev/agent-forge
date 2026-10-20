@@ -179,3 +179,14 @@
 .dark .markdown-body hr {
   border-top-color: rgb(51 65 85);
 }
+
+/* White text on the primary colour, and primary links, must reach WCAG AA
+   (4.5:1) on the pages strangers see first — the public pages and sign-in /
+   sign-up (layouts marketing, auth): one shade darker in light mode
+   (500 → 600). The app keeps its own. */
+.primary-aa {
+  --ui-primary: var(--ui-color-primary-600);
+}
+.dark .primary-aa {
+  --ui-primary: var(--ui-color-primary-400);
+}

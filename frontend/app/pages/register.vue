@@ -68,9 +68,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
       <ULink
         to="/login"
         class="text-primary font-medium"
-      >
-        Login
-      </ULink>.
+      >Sign in</ULink>.
     </template>
 
     <template #footer>
@@ -78,9 +76,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
       <ULink
         to="/terms"
         class="text-primary font-medium"
-      >
-        Terms of Service
-      </ULink>.
+      >Terms of Service</ULink>.
     </template>
   </UAuthForm>
 </template>

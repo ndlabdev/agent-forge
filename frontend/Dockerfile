@@ -12,12 +12,17 @@ RUN bun install --frozen-lockfile
 
 # Build Nuxt
 COPY . .
-# The public pages (landing, /pricing, legal, sitemap) are prerendered here, so
-# their canonical links, link-preview images and analytics id are fixed now —
-# pass the production values as build args (docker-compose.prod.yml).
+# The public pages (landing, /pricing, legal, sitemap) are prerendered here,
+# and each carries the whole public config as it is now — the API address the
+# app calls after a visitor clicks "Sign in" included. Pass every NUXT_PUBLIC_*
+# value as a build arg (docker-compose.prod.yml), the same as at run time.
+ARG NUXT_PUBLIC_API_BASE=/api/v1
+ARG NUXT_PUBLIC_CDN_URL=
 ARG NUXT_PUBLIC_SITE_URL=http://localhost:3000
 ARG NUXT_PUBLIC_GA_ID=
 ENV NODE_ENV=production \
+    NUXT_PUBLIC_API_BASE=$NUXT_PUBLIC_API_BASE \
+    NUXT_PUBLIC_CDN_URL=$NUXT_PUBLIC_CDN_URL \
     NUXT_PUBLIC_SITE_URL=$NUXT_PUBLIC_SITE_URL \
     NUXT_PUBLIC_GA_ID=$NUXT_PUBLIC_GA_ID
 RUN bun run build

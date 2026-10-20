@@ -15,6 +15,7 @@
 | A7 | **"Bought credits don't expire"** (FAQ, Terms): đúng với code hiện tại. Bạn có muốn giữ cam kết này không? | Giữ: đơn giản và tạo thiện cảm | `utils/landing.ts` (FAQ), `pages/terms.vue` |
 | A8 | **Tracing ra bên thứ ba ở production** (LangSmith, Langfuse do bạn bật): có bật không? | Không bật LangSmith ở production (nó gửi toàn bộ run). Nếu bật, phải liệt kê trong Privacy | `LANGGRAPH_LANGSMITH_TRACING` (mặc định tắt) |
 | A9 | **Đổi tên header webhook** `X-AgentForge-*` thành `X-Heedpilot-*` trước khi ra mắt? Đây là tên kỹ thuật mà khách sẽ viết code dựa vào | Đổi trước khi ra mắt, vì sau đó đổi sẽ làm hỏng tích hợp của khách | Backend gửi webhook và tài liệu webhook |
+| A11 | **Màu xanh chính của dashboard** (blue-500) quá nhạt cho chữ trắng và link: chỉ đạt 3,5–3,8:1, dưới chuẩn WCAG AA 4,5:1. Trang công khai và trang đăng nhập/đăng ký đã dùng blue-600 (class `primary-aa`) | Dùng blue-600 cho cả app: một dòng CSS, màu đậm hơn một chút | `app/assets/css/main.css` (`.primary-aa`): áp lên `<body>` hoặc layout `default` |
 | A10 | Chạy **Rich Results Test**, **Facebook Sharing Debugger** và **X card** | Làm sau khi deploy, vì cần URL công khai | — |
 
 ## B. Tổ chức (Organizations)

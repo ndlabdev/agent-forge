@@ -208,9 +208,7 @@ function backToLogin() {
       <ULink
         to="/register"
         class="text-primary font-medium"
-      >
-        Sign up
-      </ULink>.
+      >Sign up</ULink>.
     </template>
 
     <template #password-hint>
@@ -228,9 +226,7 @@ function backToLogin() {
       <ULink
         to="/terms"
         class="text-primary font-medium"
-      >
-        Terms of Service
-      </ULink>.
+      >Terms of Service</ULink>.
     </template>
   </UAuthForm>
 </template>

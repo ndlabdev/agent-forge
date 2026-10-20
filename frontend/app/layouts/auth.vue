@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { BRAND } from '~/utils/brand'
+
+// Sign-in and sign-up: the same promises as the landing page, nothing it can't back.
+const POINTS = [
+  { icon: 'i-lucide-shield-check', text: 'Risky actions wait for your approval' },
+  { icon: 'i-lucide-lock', text: 'API keys and secrets encrypted (AES-256-GCM)' },
+  { icon: 'i-lucide-wrench', text: '20+ tools, MCP servers and your own APIs' }
+]
 </script>
 
 <template>
-  <div class="min-h-screen flex flex-col lg:flex-row">
+  <div class="primary-aa min-h-screen flex flex-col lg:flex-row">
     <!-- Left Panel - Branding (desktop only) -->
     <div class="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-linear-to-br from-blue-600 via-blue-700 to-indigo-800 dark:from-blue-900 dark:via-indigo-950 dark:to-slate-950">
       <!-- Decorative circles -->
@@ -19,52 +26,44 @@ import { BRAND } from '~/utils/brand'
 
       <!-- Content -->
       <div class="relative z-10 flex flex-col justify-between p-12 text-white w-full">
-        <AppLogo
-          size="md"
-          variant="white"
-        />
+        <NuxtLink
+          to="/"
+          :aria-label="`${BRAND} home`"
+          class="self-start"
+        >
+          <AppLogo
+            size="md"
+            variant="white"
+          />
+        </NuxtLink>
 
         <div class="space-y-6">
           <h1 class="text-4xl xl:text-5xl font-bold leading-tight">
-            Build intelligent agents<br>
-            <span class="text-blue-200">that work for you.</span>
+            AI agents you can trust<br>
+            <span class="text-blue-200">in production.</span>
           </h1>
-          <p class="text-lg text-blue-100/80 max-w-md leading-relaxed">
-            Design, deploy, and manage AI-powered agents with a powerful visual platform.
+          <p class="text-lg text-blue-100/90 max-w-md leading-relaxed">
+            Build agents with tools, knowledge and memory — and approve anything risky from your phone.
           </p>
 
-          <div class="flex flex-col gap-4 pt-4">
-            <div class="flex items-center gap-3">
+          <ul class="flex flex-col gap-4 pt-4">
+            <li
+              v-for="point in POINTS"
+              :key="point.text"
+              class="flex items-center gap-3"
+            >
               <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
                 <UIcon
-                  name="i-lucide-zap"
+                  :name="point.icon"
                   class="w-4 h-4 text-blue-200"
                 />
               </div>
-              <span class="text-sm text-blue-100/90">Lightning-fast agent execution</span>
-            </div>
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
-                <UIcon
-                  name="i-lucide-shield-check"
-                  class="w-4 h-4 text-blue-200"
-                />
-              </div>
-              <span class="text-sm text-blue-100/90">Enterprise-grade security</span>
-            </div>
-            <div class="flex items-center gap-3">
-              <div class="w-8 h-8 rounded-lg bg-white/10 flex items-center justify-center shrink-0">
-                <UIcon
-                  name="i-lucide-blocks"
-                  class="w-4 h-4 text-blue-200"
-                />
-              </div>
-              <span class="text-sm text-blue-100/90">Modular tool & plugin system</span>
-            </div>
-          </div>
+              <span class="text-sm text-blue-100/90">{{ point.text }}</span>
+            </li>
+          </ul>
         </div>
 
-        <p class="text-sm text-blue-200/50">
+        <p class="text-sm text-blue-100/80">
           &copy; {{ new Date().getFullYear() }} {{ BRAND }}. All rights reserved.
         </p>
       </div>
@@ -77,10 +76,15 @@ import { BRAND } from '~/utils/brand'
         <div class="absolute -top-16 -right-16 w-48 h-48 bg-white/10 rounded-full blur-2xl" />
         <div class="absolute bottom-0 left-0 w-32 h-32 bg-indigo-500/20 rounded-full blur-2xl" />
         <div class="relative z-10 flex flex-col items-center gap-3">
-          <AppLogo
-            size="lg"
-            variant="white"
-          />
+          <NuxtLink
+            to="/"
+            :aria-label="`${BRAND} home`"
+          >
+            <AppLogo
+              size="lg"
+              variant="white"
+            />
+          </NuxtLink>
         </div>
       </div>
 
@@ -94,7 +98,7 @@ import { BRAND } from '~/utils/brand'
           </UPageCard>
 
           <!-- Mobile footer -->
-          <p class="lg:hidden text-center text-xs text-gray-400 dark:text-gray-600 mt-6">
+          <p class="lg:hidden text-center text-xs text-muted mt-6">
             &copy; {{ new Date().getFullYear() }} {{ BRAND }}. All rights reserved.
           </p>
         </div>
