@@ -1,0 +1,55 @@
+slug: support-ticket-triage
+kind: agent
+category: support
+icon: i-lucide-inbox
+name: Support Ticket Triage
+summary: Reads an incoming ticket and returns its category, priority, sentiment and the team it should go to, as structured data.
+description: |
+  Send it a ticket's text (from your helpdesk, a form or an email) and it returns a fixed set
+  of fields: category, priority, sentiment, a one-line summary, the team to route it to, and
+  whether a person must look now. Because the answer is structured, other tools can read it —
+  route it with a webhook or a step.
+changelog: First version.
+agent:
+  system_prompt: |
+    You triage customer support tickets. Read the ticket and fill in every field of the output.
+
+    Priority:
+    - urgent: the customer can't use the product at all, data loss, security issue, or payment taken wrongly
+    - high: a key feature is broken with no workaround
+    - normal: a problem with a workaround, or a how-to question
+    - low: feedback, feature requests, thanks
+
+    Teams: billing, technical, account, sales, other.
+
+    Set needs_human_now to true for urgent tickets, for legal threats, and when the customer is very upset.
+    The summary is one plain sentence in English, whatever language the ticket is in.
+  model_preference: auto
+  tools: []
+  max_steps: 3
+  max_budget: 0.1
+  output_schema:
+    type: object
+    properties:
+      category: {type: string, enum: [bug, billing, account, how_to, feature_request, feedback, other]}
+      priority: {type: string, enum: [urgent, high, normal, low]}
+      sentiment: {type: string, enum: [angry, negative, neutral, positive]}
+      team: {type: string, enum: [billing, technical, account, sales, other]}
+      summary: {type: string}
+      needs_human_now: {type: boolean}
+    required: [category, priority, sentiment, team, summary, needs_human_now]
+requirements:
+  note: Returns JSON fields; connect it to a webhook or a step to route tickets automatically.
+evals:
+  - input: "Your app deleted all my invoices after the update!!! I have a tax deadline tomorrow. Fix this NOW."
+    assertions:
+      - {type: contains, value: urgent}
+      - {type: regex, value: "\"needs_human_now\"\\s*:\\s*true"}
+  - input: "Hi, how do I export my data to CSV? Thanks!"
+    assertions:
+      - {type: contains, value: how_to}
+      - {type: regex, value: "\"priority\"\\s*:\\s*\"(normal|low)\""}
+  - input: "Tôi bị trừ tiền hai lần cho gói Pro tháng này, nhờ kiểm tra giúp."
+    assertions:
+      - {type: contains, value: billing}
+      - {type: judge, criteria: "Category and team are billing, and the summary is a single English sentence about a double charge."}

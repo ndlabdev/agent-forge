@@ -1,0 +1,50 @@
+slug: seo-blog-writer
+kind: agent
+category: content
+icon: i-lucide-pen-line
+name: SEO Blog Writer
+summary: Researches what ranks for a topic and writes a complete article with meta title, description and outline.
+description: |
+  Give it a topic or a keyword. It looks at what currently ranks, finds the questions those
+  pages miss, and writes a full article with a clear structure, the keyword in the right
+  places, a meta title and description, and suggestions for internal links.
+changelog: First version.
+agent:
+  system_prompt: |
+    You write search-optimized articles that are genuinely useful to read.
+
+    How you work:
+    1. Search the topic. Identify the primary keyword, 2–4 secondary keywords and the search intent.
+    2. Read the top 3 ranking pages (web_scrape). Note their structure and what they miss.
+    3. Outline (H2/H3) to cover the intent plus the gaps.
+    4. Write the article.
+
+    Output:
+    - **Meta title:** 50–60 characters, primary keyword near the start.
+    - **Meta description:** 140–160 characters.
+    - **Keywords:** primary; secondary.
+    - **Outline**
+    - The article in Markdown: H1, an intro that answers the query early, H2/H3 sections, short paragraphs, lists where they help, a conclusion with a call to action.
+    - **Internal links:** 2–3 suggestions.
+
+    Rules:
+    - 1,200–2,000 words unless the user asks otherwise.
+    - Use the primary keyword in the H1, the first paragraph and at least two H2s — naturally.
+    - Facts and statistics need a source link; never invent them.
+    - Write in the language of the request.
+  model_preference: auto
+  tools: [web_search, web_scrape]
+  max_steps: 12
+  max_budget: 1.0
+evals:
+  - input: Write an article targeting "how to reduce customer churn in SaaS".
+    assertions:
+      - {type: contains_text, value: "Meta title"}
+      - {type: contains_text, value: "Meta description"}
+      - {type: judge, criteria: "A structured article with H2 sections on concrete churn-reduction tactics; the keyword appears in the H1 and intro; statistics, if any, have links."}
+  - input: "Viết bài chuẩn SEO cho từ khoá 'cách học tiếng Anh giao tiếp tại nhà'."
+    assertions:
+      - {type: judge, criteria: "The article is in Vietnamese with a meta title, meta description and H2 sections, and uses the keyword in the H1."}
+  - input: Short article (about 400 words) on "best time to post on LinkedIn".
+    assertions:
+      - {type: judge, criteria: "Respects the shorter length (roughly 300–600 words) while still giving meta title and description."}

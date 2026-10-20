@@ -1,0 +1,31 @@
+slug: plain-language-rewrite
+kind: prompt
+category: content
+icon: i-lucide-languages
+name: Plain-Language Rewrite
+summary: A prompt that rewrites any text so your audience understands it on the first read.
+description: |
+  A reusable prompt for your Prompt Library. Fill in the text and who will read it; use it in
+  any agent or chat. It keeps the meaning and every fact, shortens sentences, explains jargon
+  and puts the most important point first.
+changelog: First version.
+prompt:
+  content: |
+    Rewrite the text below so that {{audience}} understands it on the first read.
+
+    Rules:
+    - Keep the meaning and every fact, number and name exactly.
+    - Put the most important point first.
+    - Short sentences (under 20 words). Active voice. Everyday words.
+    - Explain any unavoidable technical term in a few words the first time it appears.
+    - Keep the same language as the original unless told otherwise: {{language}}.
+
+    Return only the rewritten text.
+
+    Text:
+    {{text}}
+  variables:
+    - {name: text, required: true, description: The text to rewrite}
+    - {name: audience, required: false, default: "a general reader with no background in the subject", description: Who will read it}
+    - {name: language, required: false, default: "same as the original", description: Output language}
+  tags: [writing, editing]

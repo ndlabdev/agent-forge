@@ -1,0 +1,31 @@
+slug: product-description
+kind: prompt
+category: sales
+icon: i-lucide-tag
+name: Product Description
+summary: A prompt that turns product facts into a description that sells — without claims you can't back up.
+description: |
+  A reusable prompt for your Prompt Library. Give it the product, its features and the buyer;
+  it writes a headline, a short description that leads with the benefit, and a bullet list of
+  features — using only the facts you provide.
+changelog: First version.
+prompt:
+  content: |
+    Write a product description for {{product}}, aimed at {{buyer}}.
+
+    Facts you may use (use nothing else):
+    {{features}}
+
+    Format:
+    1. A headline under 10 words that states the main benefit.
+    2. A 2–3 sentence description: the problem, how the product solves it, who it's for.
+    3. 4–6 bullets: feature → what it means for the buyer.
+    4. One closing line with a call to action.
+
+    Tone: {{tone}}. No superlatives you can't prove ("best", "#1"), no invented numbers or reviews.
+  variables:
+    - {name: product, required: true, description: Product name and what it is}
+    - {name: features, required: true, description: The facts and features to use}
+    - {name: buyer, required: false, default: "a busy customer comparing options", description: Who buys it}
+    - {name: tone, required: false, default: "clear and friendly", description: Tone of voice}
+  tags: [sales, copywriting]

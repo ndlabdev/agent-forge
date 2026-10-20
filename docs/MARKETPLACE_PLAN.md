@@ -391,3 +391,28 @@ Phát hiện khi đọc code:
   - 24 test Postgres (`tests/test_gallery_pg.py`); toàn bộ 1409 test qua;
   - 5 đột biến đều bị bắt: bỏ duyệt mặc định, bỏ lọc tool, sửa phiên bản tại chỗ, đếm cả run eval, hiện listing ẩn;
   - migration lùi rồi tiến lại được.
+
+### MK1b — xong (2026-10-20): 20 listing Official
+
+| Danh mục | Listing |
+|---|---|
+| research | Deep Research Report, Competitor Analysis, Content Summarizer |
+| sales | Sales Email Writer, Lead Researcher, prompt **Product Description** |
+| support | Support Reply Drafter (cần knowledge base), Support Ticket Triage (trả JSON theo `output_schema`) |
+| operations | Meeting Action Tracker, **Weekly News Digest** (nhiều bước: tìm tin → viết → gửi email, gửi thì hỏi trước) |
+| engineering | Code Reviewer, GitHub Repo Scout, API Integration Builder, prompt **Bug Report from Notes** |
+| content | Social Media Post Pack, SEO Blog Writer, **Research → Write → Edit** (nhiều bước), prompt **Plain-Language Rewrite** |
+| data | PDF Report Analyzer, Data Analyst |
+
+- Nâng cấp từ 13 template cũ. Data Transformer gộp vào Data Analyst. Có thêm:
+  - 2 listing support, 1 listing sales;
+  - 2 agent nhiều bước;
+  - 3 prompt.
+- Mỗi prompt đều có:
+  - các bước làm việc;
+  - định dạng đầu ra cố định;
+  - quy tắc trung thực: không bịa nguồn, giá hay chính sách;
+  - quy tắc gửi: chỉ gửi khi được yêu cầu.
+- Mỗi agent có 1–3 case eval: kiểm tra xác định (`contains_text`, `regex`) và một case `judge`. Có case tiếng Việt, và case "từ chối đúng" (thông tin riêng tư, khoá API, kho hay file không tồn tại).
+- Chưa có ví dụ thật: MK1e sẽ chạy và ghi lại. Bạn xem lại nội dung (Q7).
+- `tests/test_gallery_content.py` chạy không cần DB: file hợp lệ, slug duy nhất, đủ 7 danh mục, hash ổn định, icon có trong Lucide.

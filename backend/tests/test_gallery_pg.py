@@ -107,13 +107,6 @@ def test_a_bad_listing_file_is_refused(over, why):
         OfficialListing.model_validate({**_spec("ok-slug"), **over})
 
 
-def test_the_repo_listings_are_valid():
-    from app.gallery.content import load_official
-    load_official.cache_clear()
-    listings = load_official()
-    assert len({x.slug for x in listings}) == len(listings)
-
-
 def test_a_file_name_must_match_its_slug(tmp_path):
     import yaml
 

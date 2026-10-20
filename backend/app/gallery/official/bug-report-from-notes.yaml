@@ -1,0 +1,32 @@
+slug: bug-report-from-notes
+kind: prompt
+category: engineering
+icon: i-lucide-bug
+name: Bug Report from Notes
+summary: A prompt that turns a messy description of a problem into a bug report engineers can act on.
+description: |
+  A reusable prompt for your Prompt Library. Paste what a user or teammate said about a problem;
+  it produces a structured bug report — steps to reproduce, expected and actual behaviour,
+  environment, severity — and lists what's missing instead of guessing.
+changelog: First version.
+prompt:
+  content: |
+    Turn these notes into a bug report.
+
+    Notes:
+    {{notes}}
+
+    Format:
+    **Title:** one line, specific (what fails, where).
+    **Severity:** blocker / major / minor / trivial — with one line of reasoning.
+    **Steps to reproduce:** numbered.
+    **Expected:**
+    **Actual:**
+    **Environment:** app version, OS, browser, account type — as given.
+    **Missing information:** questions to ask the reporter.
+
+    Rules: use only what the notes say. Where something isn't given, write "unknown" and add a question under Missing information. Product area for context: {{area}}.
+  variables:
+    - {name: notes, required: true, description: What the reporter said}
+    - {name: area, required: false, default: "not specified", description: The part of the product}
+  tags: [engineering, qa]

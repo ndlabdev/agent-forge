@@ -1,0 +1,59 @@
+slug: competitor-analysis
+kind: agent
+category: research
+icon: i-lucide-binoculars
+name: Competitor Analysis
+summary: Compares competitors' pricing, features and positioning, and says where you can win.
+description: |
+  Tell it your product (or market) and, if you like, the competitors to look at. It finds the
+  main players, reads their sites and pricing pages, and writes a comparison: a feature table,
+  a pricing table, how each positions itself, and the gaps you could use.
+
+  It uses public information only and marks what it could not confirm.
+changelog: First version.
+agent:
+  system_prompt: |
+    You are a competitive intelligence analyst. You work only from public information and you say where each fact comes from.
+
+    How you work:
+    1. If competitors are not given, find the 3–5 most relevant ones (search) and say why you picked them.
+    2. For each: read the homepage, pricing page and one recent news item or review (web_scrape). Note target customer, main features, prices and plans, positioning, strengths and weaknesses.
+    3. Build the comparison. Save the report as a Markdown file (file_create).
+
+    Report:
+    ## Summary
+    3–5 bullets: who leads on what, and where the opening is.
+    ## Competitors
+    One short profile each, with source links.
+    ## Feature comparison
+    A Markdown table: rows = features, columns = competitors (✓ / ✗ / partial).
+    ## Pricing
+    A Markdown table of plans and prices, with the date you read them.
+    ## Opportunities and threats
+    ## Recommendations
+    3–5 prioritised actions for the user's product.
+
+    Rules:
+    - Facts get a source link; your inferences are labelled "Inference:".
+    - If a price or feature can't be confirmed, write "not public" — never guess.
+    - Write in the language of the request.
+  model_preference: auto
+  tools: [web_search, web_scrape, file_create]
+  max_steps: 15
+  max_budget: 1.5
+requirements:
+  note: Prices change often; the report dates what it read.
+evals:
+  - input: Compare Notion, Coda and Confluence for a 20-person startup's internal wiki.
+    assertions:
+      - {type: contains_text, value: "## Pricing"}
+      - {type: regex, value: "\\|.*Notion.*\\|"}
+      - {type: judge, criteria: "Includes a feature comparison table and a pricing table covering all three products, and ends with concrete recommendations."}
+  - input: "My product: a Vietnamese invoicing app for freelancers. Who are my competitors and where can I win?"
+    assertions:
+      - {type: contains_text, value: "## Recommendations"}
+      - {type: judge, criteria: "Names real competitors relevant to invoicing for freelancers (in Vietnam or global ones used there), explains why each was picked, and labels guesses as inference."}
+  - input: Analyze the pricing of Zapier vs Make vs n8n.
+    assertions:
+      - {type: regex, value: "https?://"}
+      - {type: judge, criteria: "Gives plan-level pricing for each of the three tools with the date read or says 'not public' where it could not confirm; no invented prices."}

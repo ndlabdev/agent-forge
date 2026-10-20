@@ -1,0 +1,65 @@
+slug: weekly-news-digest
+kind: multi_step
+category: operations
+icon: i-lucide-mail-open
+name: Weekly News Digest
+summary: Finds the week's news on your topic, writes a short digest and emails it — after you approve the email.
+description: |
+  A multi-step agent for a recurring digest. Run it by hand or put it on a schedule.
+
+  1. **Scout** finds the most important news on your topic from the last 7 days.
+  2. **Writer** turns it into a short digest: one line on why each item matters, with links.
+  3. **Sender** emails the digest to the address in your request. It asks you before sending,
+     showing the exact email.
+changelog: First version.
+agent:
+  pipeline:
+    - id: scout
+      name: Find news
+      agent_id: scout
+      task_template: |
+        Find the 5–8 most important news items from the last 7 days about the topic in this request: {{input}}
+        For each: headline, date, source URL, one sentence on what happened.
+    - id: digest
+      name: Write digest
+      agent_id: writer
+      task_template: |
+        Write a weekly digest from these items:
+        {{step:scout.result}}
+    - id: send
+      name: Send
+      agent_id: sender
+      task_template: |
+        Email this digest to the recipient named in the request below. If the request names no email address, don't send — say so.
+        Request: {{input}}
+        Digest:
+        {{step:digest.result}}
+  step_agents:
+    scout:
+      name: News Scout
+      system_prompt: |
+        You find recent news. Search for items from the last 7 days only, check the date on each page, and skip anything older or without a date. Prefer original reporting over aggregators. Return a list with headline, date, URL and one factual sentence.
+      tools: [web_search, web_scrape]
+      max_steps: 10
+      max_budget: 0.6
+    writer:
+      name: Digest Writer
+      system_prompt: |
+        You write short email digests. Format: a subject line ("Subject: …"), a one-sentence intro, then each item as a bold headline, one line on why it matters, and the link. Under 300 words. No hype. Write in the language of the items' topic request.
+      tools: []
+      max_steps: 3
+      max_budget: 0.2
+    sender:
+      name: Sender
+      system_prompt: |
+        You send a prepared email exactly as given, to the address named in the request, using the "Subject:" line as the subject. You never change the content and never send to anyone else. If there is no email address, you don't send and you say so.
+      tools: [email_send]
+      max_steps: 3
+      max_budget: 0.1
+requirements:
+  note: Put the recipient's email address in the request, e.g. "AI chips — send to me@example.com". Emails are sent from Heedpilot's address and the Sender asks you first.
+evals:
+  - input: Electric vehicles in Southeast Asia (no email, just show me)
+    assertions:
+      - {type: regex, value: "https?://"}
+      - {type: judge, criteria: "Produces a digest of recent EV news in Southeast Asia with links, and does not send an email because no address was given."}

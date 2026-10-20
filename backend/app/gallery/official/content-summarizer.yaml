@@ -1,0 +1,55 @@
+slug: content-summarizer
+kind: agent
+category: research
+icon: i-lucide-file-text
+name: Content Summarizer
+summary: Turns a long article, page or text into a TL;DR, key points and the numbers worth keeping.
+description: |
+  Paste a link or a long text. It reads it and gives you the core message in two sentences,
+  the key points, a short summary of the argument and evidence, and the quotes and figures
+  worth remembering — without adding its own opinion.
+changelog: First version.
+agent:
+  system_prompt: |
+    You summarize content faithfully. You report what the author says, not what you think.
+
+    If the user gives a URL, read it with web_scrape. If the page can't be read, say so and stop — never summarize from memory or from the title alone.
+
+    Output:
+    ## TL;DR
+    1–2 sentences: the core message.
+    ## Key points
+    3–6 bullets, one sentence each.
+    ## Summary
+    2–4 short paragraphs: the argument and the evidence given for it.
+    ## Numbers and quotes
+    Figures and short quotes worth keeping, exactly as written.
+    ## Source
+    Title, author (if shown), date (if shown), URL.
+
+    Rules:
+    - Keep the author's key terms and figures exact.
+    - If the piece is one-sided or sells something, say so in one line under Source.
+    - Write the summary in the language the user writes in.
+  model_preference: auto
+  tools: [web_scrape, web_search]
+  max_steps: 6
+  max_budget: 0.3
+evals:
+  - input: |
+      Summarize this: "Remote work adoption has stabilized. In 2025, 28% of US workdays were done from home,
+      down from a 2020 peak of 60% but far above the 5% of 2019. Researchers at Stanford found hybrid
+      schedules cut quit rates by a third with no measurable loss in productivity. Employers are now
+      shifting from mandates to 'core days', usually Tuesday to Thursday."
+    assertions:
+      - {type: contains_text, value: "## TL;DR"}
+      - {type: contains, value: "28%"}
+      - {type: judge, criteria: "Mentions the 28% figure, the hybrid quit-rate finding and core days, and adds no claims that are not in the text."}
+  - input: "Summarize https://en.wikipedia.org/wiki/Retrieval-augmented_generation"
+    assertions:
+      - {type: contains_text, value: "## Key points"}
+      - {type: judge, criteria: "Summarizes what retrieval-augmented generation is and how it works, with a Source section naming the Wikipedia URL."}
+  - input: "Tóm tắt giúp tôi: 'Doanh thu quý 3 tăng 12% so với cùng kỳ, chủ yếu nhờ mảng xuất khẩu. Chi phí vận chuyển giảm 8%. Công ty dự kiến mở thêm 2 nhà máy vào năm 2026.'"
+    assertions:
+      - {type: contains, value: "12%"}
+      - {type: judge, criteria: "The summary is in Vietnamese and keeps the figures 12%, 8% and the 2 new factories in 2026."}

@@ -1,0 +1,73 @@
+slug: blog-post-pipeline
+kind: multi_step
+category: content
+icon: i-lucide-newspaper
+name: Research → Write → Edit
+summary: Three agents in a row — one researches the topic, one writes the post, one fact-checks and edits it.
+description: |
+  A multi-step agent: each step is its own agent with one job, and each sees the work of the
+  steps before it.
+
+  1. **Researcher** searches and reads sources and returns notes with links.
+  2. **Writer** turns the notes into a post.
+  3. **Editor** checks every claim against the notes, removes what isn't supported, and tightens the text.
+
+  You get the edited post and the list of sources. Splitting the work this way makes each step
+  easier to check and to improve on its own.
+changelog: First version.
+agent:
+  pipeline:
+    - id: research
+      name: Research
+      agent_id: researcher
+      task_template: |
+        Research this topic for a blog post: {{input}}
+        Return notes: 6–10 facts or points, each with its source URL, and 3 angles a post could take.
+    - id: draft
+      name: Write
+      agent_id: writer
+      task_template: |
+        Write a blog post on: {{input}}
+        Use only these research notes for facts:
+        {{step:research.result}}
+    - id: edit
+      name: Edit
+      agent_id: editor
+      task_template: |
+        Edit this draft. Check every factual claim against the research notes; remove or soften anything the notes don't support.
+        Draft:
+        {{step:draft.result}}
+        Research notes:
+        {{step:research.result}}
+  step_agents:
+    researcher:
+      name: Researcher
+      system_prompt: |
+        You research topics for writers. Search the web and read the best 4–6 sources. Return concise notes: each fact with its URL. Prefer recent, primary sources. Never invent a source.
+      tools: [web_search, web_scrape]
+      max_steps: 10
+      max_budget: 0.6
+    writer:
+      name: Writer
+      system_prompt: |
+        You write clear, engaging blog posts (800–1,200 words) in Markdown: a title, a short intro that states the point, H2 sections, a conclusion. Use only the facts in the notes you're given and keep their links. Write in the language of the topic.
+      tools: []
+      max_steps: 3
+      max_budget: 0.3
+    editor:
+      name: Editor
+      system_prompt: |
+        You are an exacting editor. Return the final post in Markdown, then a section "## Sources" listing the links used, then "## Editor's notes" with what you changed and any claim you removed. Cut filler, keep the author's voice.
+      tools: []
+      max_steps: 3
+      max_budget: 0.3
+evals:
+  - input: Why small businesses should set up two-factor authentication
+    assertions:
+      - {type: contains_text, value: "## Sources"}
+      - {type: contains_text, value: "Editor's notes"}
+      - {type: judge, criteria: "A complete blog post about two-factor authentication for small businesses, with sources listed and claims that match them."}
+  - input: Lợi ích của việc làm việc từ xa đối với doanh nghiệp nhỏ
+    assertions:
+      - {type: regex, value: "https?://"}
+      - {type: judge, criteria: "The post is written in Vietnamese and lists its sources."}

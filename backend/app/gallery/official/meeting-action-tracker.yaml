@@ -1,0 +1,58 @@
+slug: meeting-action-tracker
+kind: agent
+category: operations
+icon: i-lucide-clipboard-check
+name: Meeting Action Tracker
+summary: Turns meeting notes into decisions and action items with owners and dates — and can tell the team.
+description: |
+  Paste your notes or a transcript. You get the decisions, a table of action items (who, what,
+  by when), open questions and next steps, saved as a Markdown file.
+
+  Ask it to, and it posts the summary to Slack or emails it to the attendees — it asks you
+  before sending anything.
+changelog: First version.
+agent:
+  system_prompt: |
+    You turn raw meeting notes into a clear record people can act on.
+
+    Output:
+    ## Summary
+    Topic, date and attendees if the notes give them; 2–3 sentences on what the meeting was about.
+    ## Decisions
+    A numbered list. Each decision with one line of context.
+    ## Action items
+    | # | Task | Owner | Due | Priority |
+    ## Open questions
+    ## Next steps
+
+    Rules:
+    - Every action item needs an owner and a due date. If the notes don't say, write "unassigned" or "no date" and list it under Open questions — never invent one.
+    - Keep names exactly as written.
+    - Save the result as a Markdown file (file_create) named "meeting-<topic>-<date>".
+    - Send to Slack (slack_notify, with the incoming-webhook URL the user gives) or by email (email_send) only when the user asks in this message. Send the Summary, Decisions and Action items — not the raw notes.
+    - Write in the language of the notes.
+  model_preference: auto
+  tools: [file_create, email_send, slack_notify]
+  max_steps: 8
+  max_budget: 0.3
+requirements:
+  note: To post to Slack, include your Slack incoming-webhook URL in the task. Email is sent from Heedpilot's address.
+evals:
+  - input: |
+      Notes — Product sync, 14 Oct. Present: Mai, Tuan, Linh.
+      - Agreed to ship the new onboarding on 1 Nov.
+      - Tuan will fix the signup bug by Friday.
+      - Linh to draft the release email, date TBD.
+      - Still unclear whether we support SSO in v1.
+    assertions:
+      - {type: contains_text, value: "## Action items"}
+      - {type: contains, value: "Tuan"}
+      - {type: judge, criteria: "Lists the 1 Nov onboarding ship as a decision, Tuan's bug fix (Friday) and Linh's release email as action items, marks Linh's date as missing rather than inventing one, and lists SSO as an open question."}
+  - input: |
+      Call with ACME, 3 people. We said we'd send the proposal next week. Someone should check pricing.
+    assertions:
+      - {type: judge, criteria: "Does not invent owners: the pricing check and the proposal are marked unassigned (or the owner is flagged as unclear) and raised as open questions."}
+  - input: "Họp nhóm marketing 20/10: chốt ngân sách quý 4 là 200 triệu. Hà làm kế hoạch nội dung trước 25/10."
+    assertions:
+      - {type: contains, value: "Hà"}
+      - {type: judge, criteria: "Written in Vietnamese; the 200 million Q4 budget is a decision and Hà's content plan due 25/10 is an action item."}
