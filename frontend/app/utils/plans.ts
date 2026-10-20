@@ -66,7 +66,7 @@ export const PLANS: Plan[] = [
     creditsNote: 'one-time',
     creditsHint: `≈ ${formatPlanNumber(free.credits)} runs on a fast model`,
     highlights: [
-      `${formatPlanNumber(free.credits)} credits to start — no card`,
+      'No credit card needed',
       'Fast models: Gemini Flash-Lite, Claude Haiku, GPT Nano',
       'Approvals, knowledge bases, schedules and evals',
       'Teams with roles and a shared credit pool'
@@ -121,9 +121,9 @@ export const PLANS: Plan[] = [
     creditsNote: '/month',
     creditsHint: `~${Math.floor(pro.credits / 30)} fast or ~${Math.floor(pro.credits / 90)} Sonnet runs a day`,
     highlights: [
-      `${formatPlanNumber(pro.credits)} credits every month`,
       'Every model, incl. Claude Opus and Sonnet',
-      'Custom tools, MCP servers, batch runs, chat widget',
+      'Your own HTTP tools and MCP servers',
+      'Batch runs and a chat widget for your site',
       'REST API, webhooks and an MCP server'
     ],
     inheritsFrom: 'free',
@@ -178,9 +178,9 @@ export const PLANS: Plan[] = [
     creditsNote: '/month',
     creditsHint: `~${Math.floor(business.credits / 30)} fast or ~${Math.floor(business.credits / 90)} Sonnet runs a day`,
     highlights: [
-      `${formatPlanNumber(business.credits)} credits every month`,
       'Auto routing sends hard tasks to the top model',
-      `${business.concurrentRuns} concurrent runs and deep research`,
+      `${business.concurrentRuns} runs at the same time`,
+      'Deep Research at full depth',
       `${business.knowledgeBases} knowledge bases · ${storage(business.knowledgeStorageMb)}`
     ],
     inheritsFrom: 'pro',

@@ -7,6 +7,13 @@ import { PLANS } from '~/utils/plans'
 withDefaults(defineProps<{ standalone?: boolean }>(), { standalone: false })
 
 const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.name
+
+// Under the cards: how credits work, in three short notes.
+const NOTES = [
+  { icon: 'i-lucide-coins', text: 'A run costs 1 credit on a fast model, 3 on Sonnet-class models, 5 on Opus-class.' },
+  { icon: 'i-lucide-key-round', text: 'Use your own Anthropic, OpenAI or Google key, and those runs cost no model credits.' },
+  { icon: 'i-lucide-arrow-up-right', text: 'Start free, then upgrade any time from Billing in the app.' }
+]
 </script>
 
 <template>
@@ -26,16 +33,18 @@ const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.nam
         lead="Every plan has approvals, knowledge bases, schedules and evals. Paid plans add every model, more room, and the ways to ship."
         center
       />
+      <!-- From lg the cards share rows (subgrid), so name, price, credits,
+           button and list line up across all three. -->
       <ul
-        class="grid gap-6 md:grid-cols-3"
+        class="mx-auto grid max-w-xl gap-6 lg:max-w-none lg:grid-cols-3 lg:gap-y-0"
         :class="!standalone && 'mt-14'"
       >
         <!-- On a phone the recommended plan comes first -->
         <li
           v-for="plan in PLANS"
           :key="plan.key"
-          class="relative flex flex-col rounded-2xl border bg-default p-6 sm:p-8"
-          :class="plan.highlight ? 'order-first border-primary shadow-xl shadow-primary/10 ring-1 ring-primary md:order-none' : 'border-default'"
+          class="relative flex flex-col rounded-2xl border bg-default p-6 sm:p-8 lg:row-span-5 lg:grid lg:grid-rows-subgrid"
+          :class="plan.highlight ? 'order-first border-primary shadow-xl shadow-primary/10 ring-1 ring-primary lg:order-none' : 'border-default'"
         >
           <p
             v-if="plan.highlight"
@@ -43,24 +52,38 @@ const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.nam
           >
             Recommended
           </p>
-          <!-- h2 under /pricing's h1, h3 under this section's h2 -->
-          <component
-            :is="standalone ? 'h2' : 'h3'"
-            class="text-lg font-semibold"
-          >
-            {{ plan.name }}
-          </component>
-          <p class="mt-1 text-sm text-muted">
-            {{ plan.desc }}
-          </p>
-          <p class="mt-6 flex items-baseline gap-1">
-            <span class="text-4xl font-bold tracking-tight tabular-nums">{{ plan.price }}</span>
-            <span class="text-sm text-muted">{{ plan.period === 'forever' ? 'forever' : 'per month' }}</span>
-          </p>
-          <p class="mt-2 text-sm">
-            <span class="font-medium tabular-nums">{{ plan.credits }} credits</span>
-            <span class="text-muted"> {{ plan.creditsNote === 'one-time' ? 'once' : 'a month' }} · {{ plan.creditsHint }}</span>
-          </p>
+
+          <div>
+            <!-- h2 under /pricing's h1, h3 under this section's h2 -->
+            <component
+              :is="standalone ? 'h2' : 'h3'"
+              class="text-lg font-semibold"
+            >
+              {{ plan.name }}
+            </component>
+            <p class="mt-1 text-sm text-muted text-pretty">
+              {{ plan.desc }}
+            </p>
+          </div>
+
+          <div class="mt-6">
+            <p class="flex items-baseline gap-1.5">
+              <span class="text-4xl font-bold tracking-tight tabular-nums">{{ plan.price }}</span>
+              <span class="text-sm text-muted">{{ plan.period === 'forever' ? 'forever' : '/ month' }}</span>
+            </p>
+            <div class="mt-4 rounded-xl bg-muted/60 px-4 py-3">
+              <p class="text-sm font-semibold tabular-nums">
+                {{ plan.credits }} credits
+                <span class="font-normal text-muted">
+                  {{ plan.creditsNote === 'one-time' ? 'to start' : 'every month' }}
+                </span>
+              </p>
+              <p class="mt-0.5 text-xs text-muted">
+                {{ plan.creditsHint }}
+              </p>
+            </div>
+          </div>
+
           <UButton
             to="/register"
             size="lg"
@@ -68,18 +91,14 @@ const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.nam
             :label="plan.key === 'free' ? 'Start free' : `Start with ${plan.name}`"
             :color="plan.highlight ? 'primary' : 'neutral'"
             :variant="plan.highlight ? 'solid' : 'outline'"
-            class="mt-6"
+            class="mt-6 self-start"
           />
-          <p
-            v-if="plan.inheritsFrom"
-            class="mt-6 text-xs font-medium tracking-wide text-muted uppercase"
-          >
-            Everything in {{ nameOf(plan.inheritsFrom) }}, plus
+
+          <p class="mt-8 border-t border-default pt-6 text-xs font-semibold tracking-wide text-muted uppercase">
+            {{ plan.inheritsFrom ? `Everything in ${nameOf(plan.inheritsFrom)}, plus` : 'Includes' }}
           </p>
-          <ul
-            class="space-y-3 text-sm"
-            :class="plan.inheritsFrom ? 'mt-3' : 'mt-6'"
-          >
+
+          <ul class="mt-4 space-y-3 text-sm">
             <li
               v-for="line in plan.highlights"
               :key="line"
@@ -90,19 +109,29 @@ const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.nam
                 class="mt-0.5 size-4 shrink-0 text-primary"
                 aria-hidden="true"
               />
-              {{ line }}
+              <span>{{ line }}</span>
             </li>
           </ul>
         </li>
       </ul>
-      <p class="mx-auto mt-10 max-w-3xl text-center text-sm text-muted text-pretty">
-        A run costs 1 credit on a fast model, 3 on Claude Sonnet, GPT-5.4 Mini or Gemini Flash, and 5 on Claude Opus.
-        Bring your own Anthropic, OpenAI or Google key and those runs use no model credits.
-        Paid plans start from your account’s Billing page, after you sign up.
-      </p>
+
+      <ul class="mx-auto mt-12 grid max-w-5xl gap-4 text-sm text-muted sm:grid-cols-3 sm:gap-8">
+        <li
+          v-for="note in NOTES"
+          :key="note.icon"
+          class="flex gap-3"
+        >
+          <UIcon
+            :name="note.icon"
+            class="mt-0.5 size-4 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <span class="text-pretty">{{ note.text }}</span>
+        </li>
+      </ul>
       <p
         v-if="!standalone"
-        class="mt-4 text-center"
+        class="mt-8 text-center"
       >
         <ULink
           to="/pricing"
