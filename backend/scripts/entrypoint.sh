@@ -15,6 +15,13 @@ if [ "${AUTO_MIGRATE:-1}" = "1" ]; then
 	alembic upgrade head
 fi
 
+# The official Gallery listings follow their files (app/gallery/official). A
+# bad file is reported and the server still starts, with the listings as they were.
+if [ "${GALLERY_SYNC:-1}" = "1" ]; then
+	echo "[entrypoint] syncing the Gallery"
+	python -m scripts.sync_gallery || echo "[entrypoint] WARNING: Gallery sync failed — listings unchanged"
+fi
+
 # Multi-worker metrics (prometheus_client multiprocess mode): start from an
 # empty directory so samples of processes from a previous start don't linger.
 if [ -n "${PROMETHEUS_MULTIPROC_DIR:-}" ]; then

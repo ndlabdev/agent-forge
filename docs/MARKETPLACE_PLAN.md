@@ -298,3 +298,96 @@ Bạn đã nhận các đề xuất Q1–Q7 (2026-10-20).
     - đánh giá khi chưa dùng → thông báo `USE_FIRST`;
     - trang prompt hiện "Bob T.", "Carol L.".
 - **Để lại cho MK1** (trang bị thay bằng Gallery): axe còn báo lỗi của khung ứng dụng và theme, gồm `aria-controls=""` ở accordion sidebar, nút chỉ có icon không có nhãn, link quay lại không có nhãn, độ tương phản `text-muted`/`text-dimmed`. Trang Gallery mới phải sạch axe.
+
+### MK1 — thiết kế chi tiết (2026-10-20)
+
+Phát hiện khi đọc code:
+- 13 template **chỉ có trong DB dev**: không file nào trong repo tạo chúng, nên production sẽ không có template nào.
+- Secret chỉ dùng cho custom tool và `browser` (`{{NAME}}`).
+- Model theo gói đã do router lo (gói Free tự rơi về model miễn phí).
+- Tạo bộ eval cần gói Pro hoặc Business.
+
+**Nội dung Official nằm trong repo:**
+- Mỗi listing là một file `backend/app/gallery/official/<slug>.yaml`, xem lại được qua git.
+- `app/gallery/sync.py` đồng bộ idempotent vào DB:
+  - giữ một advisory lock;
+  - nội dung đổi thì thêm phiên bản mới; không bao giờ sửa phiên bản đã có;
+  - file bị xoá thì listing chuyển sang `hidden`.
+- `entrypoint.sh` chạy sync sau migration (`GALLERY_SYNC=1`).
+- Agent nhiều bước dùng đúng định dạng `AgentExport` (`step_agents` và `pipeline`).
+
+**Bảng mới:**
+- `listings`: slug duy nhất, kind, source, status, category, name, summary, description, icon, `current_version`, `search_tsv`. Cột `search_tsv` sinh ra từ `f_unaccent` và chỉ có trong migration, giống `kb_chunks`.
+- `listing_versions`: snapshot, requirements, example, evals, `content_hash`, changelog; duy nhất theo (listing, version).
+- `listing_installs`: listing, version, user, org, agent hoặc prompt.
+- `listing_reports` và đánh giá theo listing để sang MK4.
+
+**API `/gallery`:**
+- `GET /gallery` và `GET /gallery/{slug}` công khai, có giới hạn theo IP.
+- `GET /gallery/{slug}/check` (cần đăng nhập): tình trạng từng tool với tài khoản (`ok`, `needs_plan`, `unavailable`), secret đã có hay chưa, cần knowledge base không, bộ eval có kèm được không, bạn đã cài bản nào.
+- `POST /gallery/{slug}/install`:
+  - body: tên, `ask_before` (mặc định là các tool tác động ra ngoài), `add_tests`, `org_agent`;
+  - tạo agent (cả agent của các bước), bộ eval (gói trả phí), ghi `listing_installs`;
+  - loại prompt thì chép vào Prompt Library;
+  - knowledge base được gắn sau đó qua endpoint sẵn có.
+
+**"Used by":**
+- Số người khác nhau đã chạy thành công bản cài trong 30 ngày (không tính eval).
+- Chỉ hiện khi từ 1 trở lên.
+- Sắp xếp "Popular" theo số này, rồi theo tên.
+
+**Gỡ:**
+- `/marketplace` (agent): danh sách, chi tiết, clone, đánh giá.
+- `/marketplace/prompts`, `/templates`.
+- Công tắc Public trong form agent và nút đăng prompt.
+- Dữ liệu cũ (`is_public`, `reviews`, `agent_templates`) **giữ nguyên trong DB**; chỉ không còn hiện.
+- Route giao diện cũ chuyển hướng sang `/gallery`.
+- `core/marketplace_safety` được dùng lại cho cài đặt.
+
+**Giao diện:**
+- `/gallery`: tìm kiếm, loại, danh mục, sắp xếp.
+- `/gallery/[slug]`:
+  - làm gì;
+  - ví dụ thật (ngày, model);
+  - cần chuẩn bị gì, kèm tình trạng với tài khoản;
+  - bước nào hỏi trước;
+  - prompt đầy đủ, các bước;
+  - bộ test;
+  - phiên bản.
+- Trình cài đặt 3 bước: Kiểm tra → Thiết lập → Xong.
+- `agents/new` dùng listing Official thay cho template.
+- Sidebar "Gallery".
+- Trang mới phải sạch axe.
+
+**Chia nhỏ** (mỗi phần đều test rồi mới sang phần sau):
+- MK1a: dữ liệu, sync, API;
+- MK1b: nội dung khoảng 20 listing (13 agent nâng cấp, thêm support, sales, nhiều bước và prompt);
+- MK1c: giao diện Gallery và trình cài đặt;
+- MK1d: gỡ phần cũ;
+- MK1e: chạy thật từng ví dụ và bộ test trên tài khoản demo, ghi output thật vào file.
+
+### MK1a — xong (2026-10-20)
+
+- `models/listing.py` và migration `mk1g2a3l4l5e`; `search_tsv` sinh bằng `f_unaccent`, có index GIN.
+- `app/gallery/content.py` kiểm từng file:
+  - slug phải trùng tên file;
+  - chỉ tool có sẵn;
+  - `ask_before` thuộc tool của agent;
+  - eval hợp lệ;
+  - multi-step phải mang `step_agents`;
+  - không nhận khoá lạ.
+- `app/gallery/sync.py`:
+  - giữ advisory lock;
+  - chỉ thêm phiên bản khi nội dung đổi;
+  - ví dụ thật cập nhật tại chỗ;
+  - listing mất file thì bị ẩn.
+- `scripts/sync_gallery.py` chạy trong `entrypoint.sh`; sync lỗi vẫn khởi động.
+- `PyYAML` được ghim (vốn đã có qua langchain-core).
+- `api/v1/gallery.py`:
+  - duyệt công khai (giới hạn 120 lần/phút theo IP), tìm theo đầu từ, không dấu;
+  - `check` và `install` cần đăng nhập. Install lấy phiên bản hiện tại, chỉ giữ tool dùng được với gói, mặc định hỏi trước tool tác động ra ngoài cộng với `ask_before` của listing, người cài tự chọn được; agent nhiều bước tạo đủ agent cho từng bước; tạo bộ eval với gói trả phí; vào tổ chức theo vai trò; prompt vào Library.
+- `agents.new_agent_org` được tách ra để dùng chung.
+- **Kiểm tra:**
+  - 24 test Postgres (`tests/test_gallery_pg.py`); toàn bộ 1409 test qua;
+  - 5 đột biến đều bị bắt: bỏ duyệt mặc định, bỏ lọc tool, sửa phiên bản tại chỗ, đếm cả run eval, hiện listing ẩn;
+  - migration lùi rồi tiến lại được.

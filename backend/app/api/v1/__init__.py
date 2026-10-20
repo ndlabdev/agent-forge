@@ -8,7 +8,7 @@ from app.api.v1 import (
     two_factor, mcp_servers, alert_rules, developer_docs,
     secrets, trace_exports, widgets, batch_runs, approvals, chat,
     prompt_templates, prompt_marketplace, eval_harness, optimizations, interop,
-    artifacts,
+    artifacts, gallery,
 )
 
 router = APIRouter()
@@ -40,6 +40,7 @@ router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhoo
 # router so they win the route match.
 router.include_router(prompt_marketplace.router, prefix="/marketplace/prompts", tags=["prompts"])
 router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
+router.include_router(gallery.router, prefix="/gallery", tags=["gallery"])
 router.include_router(reviews.router, prefix="/marketplace", tags=["reviews"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
 router.include_router(audit_logs.router, prefix="/audit-logs", tags=["audit-logs"])

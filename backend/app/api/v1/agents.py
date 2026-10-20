@@ -8,6 +8,7 @@ from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
 from app.models.agent import Agent
 from app.models.agent_assignment import AgentAssignment
+from app.models.org_member import OrgMember
 from app.models.user import User
 from app.schemas.pipeline import has_approval_step
 from app.core import agent_bundle
@@ -264,28 +265,33 @@ async def list_agents(
     }
 
 
+async def new_agent_org(db: AsyncSession, user: User, org_agent: bool) -> tuple[str | None, OrgMember | None]:
+    """Where a new agent goes: (its organization's id, the maker's membership),
+    or (None, None) for a personal one."""
+    if not org_agent:
+        return None, None
+    org_data = await get_active_org(user, db)
+    if not org_data:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
+        )
+    member, org = org_data
+    # A viewer only uses agents shared with them (docs/ORG_PLAN.md §7.2).
+    if member.role == "viewer":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ROLE_REQUIRED", "need": "member",
+            "message": "Viewers can't make the organization's agents — ask an owner or admin for the member role"})
+    return org.id, member
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create a new agent", response_model=AgentResponse)
 async def create_agent(
     body: AgentCreate,
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    org_id = None
-    member = None
-    if body.org_agent:
-        org_data = await get_active_org(current_user, db)
-        if not org_data:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
-            )
-        member, org = org_data
-        # A viewer only uses agents shared with them (docs/ORG_PLAN.md §7.2).
-        if member.role == "viewer":
-            raise HTTPException(status.HTTP_403_FORBIDDEN, {
-                "code": "ROLE_REQUIRED", "need": "member",
-                "message": "Viewers can't make the organization's agents — ask an owner or admin for the member role"})
-        org_id = org.id
+    org_id, member = await new_agent_org(db, current_user, body.org_agent)
 
     if body.is_public:
         await _require_org_manager(db, org_id, current_user.id, "publish its agents to the marketplace")
