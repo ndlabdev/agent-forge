@@ -58,6 +58,15 @@ Tài khoản demo (Pro), `gemini-3.5-flash-lite`; chi tiết ở `features/pendi
 
 Đã đạt khi chạy thật: R5, C1, C2 (phần chữ), C3, C6; ví dụ tự học (run 2 tự kết thúc bằng câu chỉ ví dụ có); B6; B7 (chống injection).
 
+## G. Gallery (thay Marketplace, 2026-10-20)
+
+| # | Việc | Đề xuất | Ở đâu |
+|---|---|---|---|
+| G1 | **Duyệt nội dung 20 listing Official**: prompt, mô tả, test (Q7) | Đọc từng file; MK1e sẽ ghi thêm ví dụ thật | `backend/app/gallery/official/*.yaml`, trang `/gallery` |
+| G2 | Trang **Điều khoản** vẫn có câu "If you publish an agent to the marketplace…": hiện chưa ai đăng được | Giữ nguyên tới MK4 (khi đăng lại được), hoặc bỏ ngay bây giờ | `frontend/app/pages/terms.vue:79` |
+| G3 | Ô **System Prompt** trong form agent không gắn với nhãn của nó (trình đọc màn hình không đọc được tên ô). Lỗi có từ trước | Sửa nhỏ: gắn `id` của `UFormField` vào textarea | `components/agent/SystemPromptEditor.vue` |
+| G4 | Agent, prompt và đánh giá **từng công khai** trong marketplace cũ: vẫn giữ trong DB, không hiện ở đâu cả (Q3) | Khi MK4 mở, người đăng đăng lại qua trình đăng có quét | — |
+
 ## D. Git
 
 | # | Việc | Ghi chú |

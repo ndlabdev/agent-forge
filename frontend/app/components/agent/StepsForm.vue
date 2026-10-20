@@ -207,17 +207,6 @@ function onSubmit() {
       />
     </UFormField>
 
-    <UFormField
-      label="Visibility"
-      name="is_public"
-      :help="form.is_public ? 'Listed in the Marketplace. Anyone who clones it also gets a copy of each agent its steps use — their prompts and settings included.' : undefined"
-    >
-      <div class="flex items-center gap-3">
-        <USwitch v-model="form.is_public" />
-        <span class="text-sm">{{ form.is_public ? 'Public' : 'Private' }}</span>
-      </div>
-    </UFormField>
-
     <div class="space-y-3">
       <div class="flex items-end justify-between gap-3">
         <div>

@@ -439,36 +439,6 @@ class AdminKnowledgeBaseUpdate(BaseModel):
     is_active: bool | None = None
 
 
-# ── Marketplace / Review Management ─────────────────────────
-
-
-class ReviewSortField(str, Enum):
-    """Sortable fields for admin review list."""
-
-    RATING = "rating"
-    CREATED_AT = "created_at"
-
-
-class AdminReviewOut(BaseModel):
-    """Review item in admin review list."""
-
-    id: str
-    agent_id: str
-    agent_name: str
-    user_id: str
-    user_email: str
-    rating: int
-    comment: str | None = None
-    is_edited: bool = False
-    created_at: datetime
-
-
-class AdminReviewDetail(AdminReviewOut):
-    """Extended review detail for admin view."""
-
-    updated_at: datetime | None = None
-
-
 # ── Custom Tool Management ──────────────────────────────────
 
 

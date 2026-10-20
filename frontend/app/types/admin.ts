@@ -371,12 +371,6 @@ export interface AdminKBListParams { search?: string, is_active?: boolean, owner
 export interface AdminKBDetail extends AdminKBOut { org_id: string | null, updated_at: string | null }
 export interface AdminKBUpdate { is_active?: boolean }
 
-// ── Marketplace (Reviews) ─────────────────────────────
-export interface AdminReviewOut { id: string, agent_id: string, agent_name: string, user_id: string, user_email: string, rating: number, comment: string | null, created_at: string }
-export type ReviewSortField = 'rating' | 'created_at'
-export interface AdminReviewListParams { search?: string, rating?: number, agent_id?: string, user_id?: string, sort_by?: ReviewSortField, sort_order?: SortOrder, page?: number, limit?: number }
-export interface AdminReviewDetail extends AdminReviewOut { is_edited: boolean, updated_at: string | null }
-
 // ── Custom Tools ──────────────────────────────────────
 export interface AdminCustomToolOut { id: string, name: string, display_name: string, description: string, http_method: string, auth_type: string | null, is_active: boolean, owner_email: string, user_id: string, created_at: string }
 export type CustomToolSortField = 'name' | 'created_at'

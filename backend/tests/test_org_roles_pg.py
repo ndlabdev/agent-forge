@@ -116,13 +116,12 @@ async def test_manage_level_actions(w, team):
     assert got == _expect((OWNER, ADMIN, MANAGER, AUTOMATOR, USER, VIEWER), 200)
 
 
-async def test_publishing_and_exporting_are_the_owners_and_admins(w, team):
+async def test_exporting_is_the_owners_and_admins_and_nobody_publishes(w, team):
     _, agent = team
     got = {who: await _status(w, who, "GET", f"/api/v1/agents/{agent}/export") for who in ALL}
     assert got == _expect((OWNER, ADMIN), 200)
-    r_status = await _status(w, MANAGER, "PUT", f"/api/v1/agents/{agent}", json={"is_public": True})
-    assert r_status == 403  # manages it, but handing its prompt outside is the owner's and admins' call
-    assert await _status(w, ADMIN, "PUT", f"/api/v1/agents/{agent}", json={"is_public": True}) == 200
+    # The old marketplace is gone (docs/MARKETPLACE_PLAN.md MK1): not even an admin publishes.
+    assert await _status(w, ADMIN, "PUT", f"/api/v1/agents/{agent}", json={"is_public": True}) == 400
 
 
 async def test_who_may_only_use_it_sees_what_it_does_not_how_it_is_made(w, team):
@@ -189,10 +188,10 @@ async def test_a_member_makes_an_organizations_agent_and_manages_it_a_viewer_can
     assert org
 
 
-async def test_a_member_cant_publish_a_new_organizations_agent(w, team):
+async def test_a_new_agent_is_never_published(w, team):
     w.as_user(MANAGER)
     r = await w.client.post("/api/v1/agents", json={"name": "P", "system_prompt": "s", "org_agent": True, "is_public": True})
-    assert r.status_code == 403
+    assert r.status_code == 201 and r.json()["data"]["is_public"] is False
 
 
 # ── Sharing ──────────────────────────────────────────────────

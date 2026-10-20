@@ -67,9 +67,6 @@ export const queryKeys = {
     unread: ['notifications', 'unread'] as const,
     settings: (agentId: string) => ['notifications', 'settings', agentId] as const
   },
-  templates: {
-    all: ['templates'] as const
-  },
   agentVersions: {
     byAgent: (agentId: string) => ['agent-versions', agentId] as const,
     diff: (agentId: string, version: number) => ['agent-versions', agentId, version, 'diff'] as const
@@ -83,17 +80,6 @@ export const queryKeys = {
     list: (filters: object) => ['gallery', 'list', filters] as const,
     detail: (slug: string) => ['gallery', 'detail', slug] as const,
     check: (slug: string, orgAgent: boolean) => ['gallery', 'check', slug, orgAgent] as const
-  },
-  marketplace: {
-    all: ['marketplace'] as const,
-    filtered: (filters: object) => ['marketplace', filters] as const,
-    detail: (id: string) => ['marketplace', id] as const
-  },
-  reviews: {
-    all: ['reviews'] as const,
-    byAgent: (agentId: string) => ['reviews', agentId] as const,
-    summary: (agentId: string) => ['reviews', agentId, 'summary'] as const,
-    mine: (agentId: string) => ['reviews', agentId, 'mine'] as const
   },
   org: {
     mine: ['org', 'mine'] as const,
@@ -143,8 +129,6 @@ export const queryKeys = {
     aiModelDetail: (id: string) => ['admin', 'ai-models', id] as const,
     knowledgeBases: (filters: object) => ['admin', 'knowledge-bases', filters] as const,
     kbDetail: (id: string) => ['admin', 'knowledge-bases', id] as const,
-    reviews: (filters: object) => ['admin', 'reviews', filters] as const,
-    reviewDetail: (id: string) => ['admin', 'reviews', id] as const,
     customTools: (filters: object) => ['admin', 'custom-tools', filters] as const,
     customToolDetail: (id: string) => ['admin', 'custom-tools', id] as const,
     mcpServers: (filters: object) => ['admin', 'mcp-servers', filters] as const,
@@ -201,9 +185,5 @@ export const queryKeys = {
     filtered: (filters: object) => ['prompts', filters] as const,
     detail: (id: string) => ['prompts', id] as const,
     versions: (id: string) => ['prompts', id, 'versions'] as const
-  },
-  promptMarketplace: {
-    list: (filters: object) => ['prompt-marketplace', filters] as const,
-    detail: (slug: string) => ['prompt-marketplace', slug] as const
   }
 }

@@ -33,7 +33,7 @@ ROLE_CAPABILITIES: dict[str, list[str]] = {
     ],
     ROLE_ADMIN: [
         "Manage every agent of the organization: settings, sharing, deleting",
-        "Publish its agents to the marketplace, export them",
+        "Export its agents",
         "Add and change its secrets, custom tools, MCP servers, knowledge bases and prompts",
         "Invite people as members or viewers; change and remove members and viewers",
         "Decide approvals on its agents",

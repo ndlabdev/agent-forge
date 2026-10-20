@@ -293,9 +293,6 @@ async def create_agent(
 ) -> dict:
     org_id, member = await new_agent_org(db, current_user, body.org_agent)
 
-    if body.is_public:
-        await _require_org_manager(db, org_id, current_user.id, "publish its agents to the marketplace")
-
     # Validate tools against what a run of this agent may use
     if body.tools:
         await _validate_tools(body.tools, Scope(current_user.id, org_id))
@@ -316,7 +313,8 @@ async def create_agent(
         tools=body.tools,
         max_steps=body.max_steps,
         max_budget=body.max_budget,
-        is_public=body.is_public,
+        # Publishing is closed until community listings (docs/MARKETPLACE_PLAN.md MK4): always private.
+        is_public=False,
         output_schema=body.output_schema,
         guardrails=body.guardrails.model_dump() if body.guardrails else None,
     )
@@ -408,7 +406,12 @@ async def update_agent(
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db)
     if "is_public" in body.model_fields_set and body.is_public != agent.is_public:
-        await _require_org_manager(db, agent.org_id, current_user.id, "publish its agents to the marketplace")
+        if body.is_public:
+            # The old public marketplace is gone; the Gallery takes community listings later (MK4).
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+                "code": "PUBLISHING_CLOSED",
+                "message": "Publishing agents isn't open yet — the Gallery has Heedpilot's own listings for now"})
+        await _require_org_manager(db, agent.org_id, current_user.id, "take its agents off the old marketplace")
 
     if agent.pipeline and _SINGLE_STEP_SETTINGS & body.model_fields_set:
         raise HTTPException(

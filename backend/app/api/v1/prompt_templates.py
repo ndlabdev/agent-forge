@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import logging
-import secrets as _secrets
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
@@ -17,7 +15,6 @@ from app.models.org_member import OrgMember
 from app.core.database import get_db
 from app.core.rate_limit import (
     prompt_create_rate_limit,
-    prompt_publish_rate_limit,
     prompt_render_rate_limit,
     prompt_version_rate_limit,
 )
@@ -25,14 +22,12 @@ from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
 from app.models.user import User
 from app.utils.audit import record_audit
 from app.schemas.prompt_template import (
-    PromptPublishRequest,
     PromptRenderRequest,
     PromptTemplateCreate,
     PromptTemplateUpdate,
     PromptVersionCreate,
 )
 from app.schemas.responses import (
-    MessageResponse,
     PromptRenderResponse,
     PromptTemplateDetailResponse,
     PromptTemplateListResponse,
@@ -52,7 +47,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 LIST_LIMIT = 100
-SLUG_RANDOM_SUFFIX_BYTES = 4
 
 
 async def visible_templates(db: AsyncSession, user: User):
@@ -120,14 +114,6 @@ async def _get_version(
             detail={"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"},
         )
     return row
-
-
-def _slugify(name: str) -> str:
-    """Conservative ASCII slug — lowercase, hyphenated, alnum-only."""
-    import re
-    cleaned = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
-    cleaned = cleaned[:100] or "prompt"
-    return f"{cleaned}-{_secrets.token_hex(SLUG_RANDOM_SUFFIX_BYTES)}"
 
 
 async def _detail_payload(template: PromptTemplate, db: AsyncSession, user: User) -> dict:
@@ -343,7 +329,6 @@ async def delete_template(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     template = await _get_template_or_404(template_id, current_user, db, manage=True)
-    was_public = template.is_public
     await record_audit(
         db, current_user.id, "prompt.deleted", request=request,
         details=f"template_id={template_id} name={template.name!r}",
@@ -357,8 +342,6 @@ async def delete_template(
     from app.core.response_cache import cache_invalidate
     await cache_invalidate(f"prompt:current:{template_id}")
     await cache_invalidate(f"prompt:content:{template_id}:*")
-    if was_public:
-        await cache_invalidate("prompt_marketplace:count:*")
     logger.info("prompt_deleted user=%s template=%s", current_user.id, template_id)
 
 
@@ -543,102 +526,3 @@ async def render_template(
             "estimated_tokens": estimate_tokens(rendered),
         },
     }
-
-
-# ── Publish / Unpublish ──────────────────────────────────────
-
-
-@router.post(
-    "/{template_id}/publish",
-    summary="Publish prompt to marketplace (allocates slug)",
-    response_model=PromptTemplateResponse,
-)
-async def publish_template(
-    template_id: str,
-    body: PromptPublishRequest,
-    request: Request,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(prompt_publish_rate_limit),
-) -> dict:
-    # Publishing puts its prompt before everyone: yours; an organization's, its
-    # owner or an admin (as for its agents: docs/ORG_PLAN.md §7.4 B).
-    template = await _get_template_or_404(template_id, current_user, db, manage=True)
-
-    # Block publishing if the active version references secrets
-    current = await _get_version(template_id, template.current_version, db)
-    if contains_secret_reference(current.content):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "SECRET_REFERENCE_IN_PUBLIC",
-                "message": "Cannot publish: current version references {{SECRET_*}}",
-            },
-        )
-
-    desired_slug = body.slug or _slugify(template.name)
-    template.slug = desired_slug
-    template.is_public = True
-    template.published_at = datetime.now(timezone.utc)
-
-    try:
-        await db.commit()
-    except IntegrityError as exc:
-        await db.rollback()
-        if "uq_prompts_slug" in str(exc.orig or exc):
-            # Retry once with a random suffix; if user picked a slug, surface conflict.
-            if body.slug:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail={"code": "SLUG_TAKEN", "message": "Slug already in use"},
-                ) from exc
-            template.slug = _slugify(template.name)
-            template.is_public = True
-            template.published_at = datetime.now(timezone.utc)
-            await db.commit()
-        else:
-            raise
-
-    await db.refresh(template)
-    await record_audit(
-        db, current_user.id, "prompt.published", request=request,
-        details=f"template_id={template_id} slug={template.slug}",
-    )
-    await db.commit()
-    # Marketplace count cache (60s TTL) hides newly-published prompts from
-    # the listing until expiry. Invalidate so authors see their prompt land
-    # immediately after publish.
-    from app.core.response_cache import cache_invalidate
-    await cache_invalidate("prompt_marketplace:count:*")
-    logger.info(
-        "prompt_published user=%s template=%s slug=%s",
-        current_user.id, template_id, template.slug,
-    )
-    return {
-        "status": "success",
-        "data": {c.name: getattr(template, c.name) for c in PromptTemplate.__table__.columns},
-    }
-
-
-@router.post(
-    "/{template_id}/unpublish",
-    summary="Unpublish prompt from marketplace",
-    response_model=MessageResponse,
-)
-async def unpublish_template(
-    template_id: str,
-    request: Request,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    template = await _get_template_or_404(template_id, current_user, db, manage=True)
-    template.is_public = False
-    await record_audit(
-        db, current_user.id, "prompt.unpublished", request=request,
-        details=f"template_id={template_id}",
-    )
-    await db.commit()
-    from app.core.response_cache import cache_invalidate
-    await cache_invalidate("prompt_marketplace:count:*")
-    logger.info("prompt_unpublished user=%s template=%s", current_user.id, template_id)
-    return {"status": "success", "message": "Unpublished"}

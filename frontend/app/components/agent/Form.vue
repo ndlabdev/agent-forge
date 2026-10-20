@@ -176,16 +176,6 @@ const { modelOptions } = useAIModelMaps()
       </div>
     </UFormField>
 
-    <UFormField
-      label="Visibility"
-      name="is_public"
-    >
-      <div class="flex items-center gap-3">
-        <USwitch v-model="form.is_public" />
-        <span class="text-sm">{{ form.is_public ? 'Public' : 'Private' }}</span>
-      </div>
-    </UFormField>
-
     <div class="flex justify-end gap-3 pt-2">
       <UButton
         color="neutral"

@@ -67,14 +67,6 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
           >
             {{ agent.access === 'manage' ? 'Organization' : `Shared · ${SHARE_LEVELS.find(l => l.value === agent.access)?.label ?? 'Use'}` }}
           </UBadge>
-          <UBadge
-            v-if="agent.is_public"
-            size="xs"
-            color="info"
-            variant="subtle"
-          >
-            Public
-          </UBadge>
         </div>
       </div>
 

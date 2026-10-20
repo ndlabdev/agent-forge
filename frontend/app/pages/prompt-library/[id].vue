@@ -5,8 +5,7 @@ import {
   usePromptVersionsQuery,
   useUpdatePromptMutation,
   useCreatePromptVersionMutation,
-  useDeletePromptMutation,
-  useUnpublishPromptMutation
+  useDeletePromptMutation
 } from '~/queries/usePromptTemplates'
 import { promptUpdateSchema, promptVersionCreateSchema } from '~/validations/prompt'
 import type { PromptVariable } from '~/types/prompt'
@@ -34,7 +33,6 @@ const versionsQ = usePromptVersionsQuery(id)
 const update = useUpdatePromptMutation()
 const newVersion = useCreatePromptVersionMutation()
 const del = useDeletePromptMutation()
-const unpublish = useUnpublishPromptMutation()
 
 const template = computed(() => data.value?.data ?? null)
 // An organization's prompt: everyone in it uses it; its owner and admins change it.
@@ -127,11 +125,9 @@ async function onVersionSubmit(event: FormSubmitEvent<typeof versionForm>) {
   }
 }
 
-// ── Preview / Publish / Delete ──────────────────────────────
+// ── Preview / Delete ────────────────────────────────────────
 const showPreview = ref(false)
-const showPublish = ref(false)
 const showDeleteConfirm = ref(false)
-const showUnpublishConfirm = ref(false)
 
 async function confirmDelete() {
   try {
@@ -141,17 +137,6 @@ async function confirmDelete() {
   } catch (err) {
     toast.add({ title: 'Delete failed', description: getErrorMessage(err, ''), color: 'error' })
     showDeleteConfirm.value = false
-  }
-}
-
-async function confirmUnpublish() {
-  try {
-    await unpublish.mutateAsync(id.value)
-    toast.add({ title: 'Unpublished', color: 'success' })
-  } catch (err) {
-    toast.add({ title: 'Unpublish failed', description: getErrorMessage(err, ''), color: 'error' })
-  } finally {
-    showUnpublishConfirm.value = false
   }
 }
 
@@ -195,14 +180,6 @@ function openVersion(_: number) {
               size="xs"
             >
               v{{ template.current_version }}
-            </UBadge>
-            <UBadge
-              v-if="template?.is_public"
-              color="success"
-              variant="subtle"
-              size="xs"
-            >
-              Public
             </UBadge>
           </div>
         </template>
@@ -273,26 +250,18 @@ function openVersion(_: number) {
                     />
                     {{ template.use_count.toLocaleString() }} runs
                   </span>
-                  <span>·</span>
-                  <span class="inline-flex items-center gap-1">
-                    <UIcon
-                      name="i-lucide-copy"
-                      class="w-3 h-3"
-                    />
-                    {{ template.clone_count.toLocaleString() }} clones
-                  </span>
-                  <span>·</span>
-                  <span>Updated {{ formatShortDate(template.updated_at) }}</span>
-                  <template v-if="template.is_public && template.slug">
+                  <template v-if="template.clone_count > 0">
                     <span>·</span>
-                    <span class="inline-flex items-center gap-1 font-mono">
+                    <span class="inline-flex items-center gap-1">
                       <UIcon
-                        name="i-lucide-link"
+                        name="i-lucide-copy"
                         class="w-3 h-3"
                       />
-                      {{ template.slug }}
+                      {{ template.clone_count.toLocaleString() }} copies made from the old marketplace
                     </span>
                   </template>
+                  <span>·</span>
+                  <span>Updated {{ formatShortDate(template.updated_at) }}</span>
                 </div>
                 <div
                   v-if="template.tags.length"
@@ -326,24 +295,6 @@ function openVersion(_: number) {
                 size="sm"
                 aria-label="Edit metadata"
                 @click="startEditMeta"
-              />
-              <UButton
-                v-if="canManage && !template.is_public"
-                icon="i-lucide-globe"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                aria-label="Publish to marketplace"
-                @click="showPublish = true"
-              />
-              <UButton
-                v-else-if="canManage"
-                icon="i-lucide-globe-lock"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                aria-label="Unpublish from marketplace"
-                @click="showUnpublishConfirm = true"
               />
               <UButton
                 v-if="canManage"
@@ -531,13 +482,6 @@ function openVersion(_: number) {
         :variables="template.current.variables"
       />
 
-      <PromptPublishModal
-        v-if="template"
-        v-model:open="showPublish"
-        :template-id="template.id"
-        :template-name="template.name"
-      />
-
       <CommonConfirmModal
         :open="showDeleteConfirm"
         :title="`Delete “${template?.name}”?`"
@@ -547,17 +491,6 @@ function openVersion(_: number) {
         :loading="del.isPending.value"
         @close="showDeleteConfirm = false"
         @confirm="confirmDelete"
-      />
-
-      <CommonConfirmModal
-        :open="showUnpublishConfirm"
-        :title="`Unpublish “${template?.name}”?`"
-        description="Removes from marketplace. Existing clones keep their copies."
-        confirm-label="Unpublish"
-        confirm-color="warning"
-        :loading="unpublish.isPending.value"
-        @close="showUnpublishConfirm = false"
-        @confirm="confirmUnpublish"
       />
     </template>
   </UDashboardPanel>

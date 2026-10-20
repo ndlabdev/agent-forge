@@ -20,7 +20,7 @@ useHead({
     { name: 'viewport', content: 'width=device-width, initial-scale=1' },
     {
       name: 'description',
-      content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, multi-step agents, and a marketplace of templates.'
+      content: 'Build, configure, and run autonomous AI agents. Multi-model, multi-turn chat, multi-step agents, and a Gallery of tested ready-made agents.'
     },
     // The app's pages stay out of search results; the marketing layout opens its own.
     { name: 'robots', content: 'noindex, nofollow', key: 'robots' },

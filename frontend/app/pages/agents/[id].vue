@@ -214,14 +214,6 @@ const agentStats = computed(() =>
                 >
                   Organization
                 </UBadge>
-                <UBadge
-                  v-if="agent.is_public"
-                  color="success"
-                  variant="subtle"
-                  size="xs"
-                >
-                  Public
-                </UBadge>
               </template>
             </div>
           </template>

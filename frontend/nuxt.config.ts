@@ -100,6 +100,9 @@ export default defineNuxtConfig({
     '/terms': publicPage('noindex, follow'),
     '/privacy': publicPage('noindex, follow'),
     '/sitemap.xml': { prerender: true },
+    // The old marketplace became the Gallery (docs/MARKETPLACE_PLAN.md MK1).
+    '/marketplace': { redirect: { to: '/gallery', statusCode: 301 } },
+    '/marketplace/**': { redirect: { to: '/gallery', statusCode: 301 } },
     // The app: client-only as before, and out of search results (its shell has no meta of its own).
     '/**': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } }
   },

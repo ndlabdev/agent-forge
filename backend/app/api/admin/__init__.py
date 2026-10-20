@@ -2,7 +2,7 @@ from fastapi import APIRouter
 
 from app.api.admin import (
     analytics, users, agents, runs, orgs, billing, audit_logs, tools, ai_models,
-    knowledge_bases, marketplace, custom_tools,
+    knowledge_bases, custom_tools,
     mcp_servers, schedules, webhooks, alert_rules, platform_keys,
     chat,
 )
@@ -19,7 +19,6 @@ router.include_router(audit_logs.router, prefix="/audit-logs", tags=["admin-audi
 router.include_router(tools.router, prefix="/tools", tags=["admin-tools"])
 router.include_router(ai_models.router, prefix="/ai-models", tags=["admin-ai-models"])
 router.include_router(knowledge_bases.router, prefix="/knowledge-bases", tags=["admin-knowledge-bases"])
-router.include_router(marketplace.router, prefix="/marketplace", tags=["admin-marketplace"])
 router.include_router(custom_tools.router, prefix="/custom-tools", tags=["admin-custom-tools"])
 router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["admin-mcp-servers"])
 router.include_router(schedules.router, prefix="/schedules", tags=["admin-schedules"])

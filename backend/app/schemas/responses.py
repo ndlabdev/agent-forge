@@ -5,16 +5,14 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from app.schemas.audit_log import AuditLogOut
-from app.schemas.agent import AgentExport, AgentOut, MarketplaceAgentOut
+from app.schemas.agent import AgentExport, AgentOut
 from app.schemas.platform_key import (
     PlatformKeyCreated,
     PlatformKeyOut,
     PlatformKeyStatsOut,
 )
-from app.schemas.review import ReviewOut, ReviewSummary
 from app.schemas.org import DeletePreview, InvitationForYou, InvitationSent, OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut
 from app.schemas.agent_version import AgentVersionDiff, AgentVersionOut, AgentVersionSummary
-from app.schemas.agent_template import AgentTemplateOut
 from app.schemas.analytics import (
     AgentAnalyticsData,
     AnalyticsOverview,
@@ -26,7 +24,6 @@ from app.schemas.analytics import (
 from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
 from app.schemas.prompt_template import (
-    MarketplacePromptOut,
     PromptRenderOut,
     PromptTemplateDetail,
     PromptTemplateOut,
@@ -120,18 +117,6 @@ class AgentResponse(SuccessResponse):
     data: AgentOut
 
 
-class CloneMeta(BaseModel):
-    # Tools of the source this account can't use (left out of the copy).
-    left_out: list[str] = []
-    # Tools the copy asks about before using (it acts outside Heedpilot).
-    asks_before: list[str] = []
-
-
-class CloneResponse(SuccessResponse):
-    data: AgentOut
-    meta: CloneMeta
-
-
 class AgentExportResponse(SuccessResponse):
     data: AgentExport
 
@@ -144,43 +129,6 @@ class AgentListMeta(BaseModel):
 class AgentListResponse(SuccessResponse):
     data: list[AgentOut]
     meta: AgentListMeta
-
-
-# ── Marketplace ───────────────────────────────────────────────
-
-
-class MarketplaceAgentResponse(SuccessResponse):
-    data: MarketplaceAgentOut
-
-
-class MarketplaceListMeta(BaseModel):
-    next_cursor: str | None
-    total: int | None = None
-
-
-class MarketplaceListResponse(SuccessResponse):
-    data: list[MarketplaceAgentOut]
-    meta: MarketplaceListMeta
-
-
-# ── Reviews ──────────────────────────────────────────────────
-
-
-class ReviewResponse(SuccessResponse):
-    data: ReviewOut
-
-
-class ReviewListMeta(BaseModel):
-    next_cursor: str | None
-
-
-class ReviewListResponse(SuccessResponse):
-    data: list[ReviewOut]
-    meta: ReviewListMeta
-
-
-class ReviewSummaryResponse(SuccessResponse):
-    data: ReviewSummary
 
 
 # ── Agent Versions ────────────────────────────────────────────
@@ -389,13 +337,6 @@ class UnreadCountResponse(SuccessResponse):
     data: dict  # {"count": int}
 
 
-# ── Agent Templates ──────────────────────────────────────────
-
-
-class AgentTemplateListResponse(SuccessResponse):
-    data: list[AgentTemplateOut]
-
-
 # ── Prompt Library ───────────────────────────────────────────
 
 
@@ -421,15 +362,6 @@ class PromptVersionListResponse(SuccessResponse):
 
 class PromptRenderResponse(SuccessResponse):
     data: PromptRenderOut
-
-
-class MarketplacePromptResponse(SuccessResponse):
-    data: MarketplacePromptOut
-
-
-class MarketplacePromptListResponse(SuccessResponse):
-    data: list[MarketplacePromptOut]
-    meta: dict
 
 
 # ── Webhooks ────────────────────────────────────────────────────

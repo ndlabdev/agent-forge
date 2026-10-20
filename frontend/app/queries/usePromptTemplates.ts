@@ -109,34 +109,3 @@ export function useRenderPromptMutation() {
       api<ApiResponse<PromptRenderResult>>(`/prompt-templates/${id}/render`, { method: 'POST', body: data })
   })
 }
-
-// ── Publish / Unpublish ─────────────────────────────────────
-
-export function usePublishPromptMutation() {
-  const { api } = useApi()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, slug }: { id: string, slug?: string | null }) =>
-      api<ApiResponse<PromptTemplate>>(`/prompt-templates/${id}/publish`, {
-        method: 'POST',
-        body: { slug: slug ?? null }
-      }),
-    onSuccess: (_, { id }) => {
-      qc.invalidateQueries({ queryKey: queryKeys.prompts.detail(id) })
-      qc.invalidateQueries({ queryKey: queryKeys.prompts.all })
-    }
-  })
-}
-
-export function useUnpublishPromptMutation() {
-  const { api } = useApi()
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (id: string) =>
-      api<MessageResponse>(`/prompt-templates/${id}/unpublish`, { method: 'POST' }),
-    onSuccess: (_, id) => {
-      qc.invalidateQueries({ queryKey: queryKeys.prompts.detail(id) })
-      qc.invalidateQueries({ queryKey: queryKeys.prompts.all })
-    }
-  })
-}

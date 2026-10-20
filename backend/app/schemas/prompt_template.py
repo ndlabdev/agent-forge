@@ -123,10 +123,6 @@ class PromptRenderRequest(BaseModel):
         return v
 
 
-class PromptPublishRequest(BaseModel):
-    slug: str | None = Field(None, min_length=4, max_length=120, pattern=r"^[a-z0-9][a-z0-9-]*$")
-
-
 class PromptTemplateOut(BaseModel):
     id: str
     user_id: str
@@ -180,25 +176,6 @@ class PromptRenderOut(BaseModel):
     rendered: str
     version: int
     estimated_tokens: int
-
-
-class MarketplacePromptOut(BaseModel):
-    id: str
-    name: str
-    slug: str
-    description: str | None
-    category: str
-    icon: str
-    tags: list[str]
-    current_version: int
-    clone_count: int
-    use_count: int
-    creator_name: str
-    # The viewer published it.
-    is_mine: bool = False
-    published_at: datetime | None
-    created_at: datetime
-    updated_at: datetime
 
 
 class PromptTemplateDetail(PromptTemplateOut):

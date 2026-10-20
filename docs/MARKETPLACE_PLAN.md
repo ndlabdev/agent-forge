@@ -455,3 +455,38 @@ Phát hiện khi đọc code:
   - axe: trang Gallery không còn lỗi của riêng nó. Các lỗi còn lại thuộc khung ứng dụng: accordion sidebar, nút đóng banner xác minh email, avatar.
   - Mobile 390px không cuộn ngang.
 - **Còn lại của khung ứng dụng** (ngoài phạm vi): nút primary trong app dùng blue-500, chữ trắng chỉ đạt 3.76:1. Đề xuất đổi toàn app sang blue-600 (ghi vào PENDING_DECISIONS).
+
+### MK1d — xong (2026-10-20): gỡ phần cũ
+
+**Đã gỡ:**
+- **Backend:**
+  - các API `/marketplace` (danh sách, chi tiết, clone, đánh giá), `/marketplace/prompts`, `/templates`;
+  - admin `/admin/marketplace` (duyệt đánh giá);
+  - endpoint publish và unpublish của prompt;
+  - các schema và rate limit đi kèm.
+- **Frontend:**
+  - các trang `marketplace/*` và `admin/marketplace`, components `marketplace/*`, `TemplateGallery`, `PublishModal`;
+  - queries Marketplace, Reviews, Templates, PromptMarketplace;
+  - công tắc Visibility trong form agent và form nhiều bước;
+  - nhãn "Public" của agent và prompt.
+
+**Đóng việc đăng:**
+- Tạo hoặc import agent: luôn riêng tư.
+- Bật công khai: lỗi 400 `PUBLISHING_CLOSED`. Tắt thì vẫn được.
+- Dữ liệu cũ (`is_public`, `reviews`, `agent_templates`, `clone_count`) giữ nguyên trong DB và không hiện ở đâu (Q3). Admin vẫn lọc được theo `is_public`.
+
+**Chuyển hướng và liên kết:**
+- `/marketplace` và `/marketplace/**` chuyển 301 sang `/gallery`.
+- Prompt Library có nút "Gallery" (`/gallery?kind=prompt`).
+
+**Kiểm tra:**
+- `tests/test_publishing_closed_pg.py`: route cũ trả 404/405; agent không bao giờ được đăng; tắt công khai vẫn được.
+- `tests/test_marketplace_safety.py`: chạy không cần DB.
+- Viết lại test khôi phục phiên bản (không còn tầm thường); sửa test vai trò trong tổ chức.
+- Toàn bộ 1405 test qua.
+- Trình duyệt:
+  - link cũ chuyển về `/gallery`;
+  - sidebar không còn Marketplace;
+  - form không còn Visibility, tạo agent từ đầu vẫn chạy;
+  - Prompt Library dẫn sang Gallery.
+- `agents.source_agent_id` (MK0) hiện không còn dùng: cài từ Gallery được ghi vào `listing_installs`. Giữ cột lại, không xoá migration.

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FormErrorEvent, FormSubmitEvent } from '@nuxt/ui'
-import { usePromptsQuery, useCreatePromptMutation, useDeletePromptMutation, useUnpublishPromptMutation } from '~/queries/usePromptTemplates'
+import { usePromptsQuery, useCreatePromptMutation, useDeletePromptMutation } from '~/queries/usePromptTemplates'
 import { promptCreateSchema, type PromptCreateForm } from '~/validations/prompt'
 import type { PromptTemplate, PromptVariable } from '~/types/prompt'
 import { getErrorMessage } from '~/utils/error'
@@ -18,7 +18,6 @@ const createMutation = useCreatePromptMutation()
 const { org, isManager: isOrgManager } = useOrgRole()
 const shareWithOrg = ref(false)
 const deleteMutation = useDeletePromptMutation()
-const unpublishMutation = useUnpublishPromptMutation()
 
 const templates = computed<PromptTemplate[]>(() => data.value?.data ?? [])
 const total = computed(() => templates.value.length)
@@ -85,9 +84,8 @@ function onError(event: FormErrorEvent) {
   }
 }
 
-// ── Delete / unpublish ──────────────────────────────────────
+// ── Delete ─────────────────────────────────────────────────
 const pendingDelete = ref<PromptTemplate | null>(null)
-const pendingUnpublish = ref<PromptTemplate | null>(null)
 
 async function confirmDelete() {
   if (!pendingDelete.value) return
@@ -100,25 +98,6 @@ async function confirmDelete() {
     pendingDelete.value = null
   }
 }
-
-async function confirmUnpublish() {
-  if (!pendingUnpublish.value) return
-  try {
-    await unpublishMutation.mutateAsync(pendingUnpublish.value.id)
-    toast.add({ title: 'Unpublished', color: 'success' })
-  } catch (err) {
-    toast.add({ title: 'Unpublish failed', description: getErrorMessage(err, ''), color: 'error' })
-  } finally {
-    pendingUnpublish.value = null
-  }
-}
-
-const showPublishModal = ref(false)
-const publishTarget = ref<PromptTemplate | null>(null)
-function openPublish(t: PromptTemplate) {
-  publishTarget.value = t
-  showPublishModal.value = true
-}
 </script>
 
 <template>
@@ -130,13 +109,13 @@ function openPublish(t: PromptTemplate) {
         </template>
         <template #right>
           <UButton
-            to="/marketplace/prompts"
-            icon="i-lucide-store"
+            to="/gallery?kind=prompt"
+            icon="i-lucide-layout-grid"
             color="neutral"
             variant="outline"
             size="sm"
           >
-            Marketplace
+            Gallery
           </UButton>
           <UButton
             v-if="!showForm"
@@ -171,10 +150,10 @@ function openPublish(t: PromptTemplate) {
           v-else-if="total === 0 && !hasFilters && !showForm"
           icon="i-lucide-file-text"
           title="No prompts yet"
-          description="Create a reusable prompt template with variables and version history, or browse public ones."
+          description="Create a reusable prompt template with variables and version history, or add one from the Gallery."
           :actions="[
             { label: 'New Prompt', icon: 'i-lucide-plus', onClick: () => { showForm = true } },
-            { label: 'Browse Marketplace', to: '/marketplace/prompts', icon: 'i-lucide-store', variant: 'outline' as const, color: 'neutral' as const }
+            { label: 'Browse the Gallery', to: '/gallery?kind=prompt', icon: 'i-lucide-layout-grid', variant: 'outline' as const, color: 'neutral' as const }
           ]"
         />
 
@@ -341,8 +320,6 @@ function openPublish(t: PromptTemplate) {
               :template="t"
               @edit="router.push(`/prompt-library/${t.id}`)"
               @delete="pendingDelete = t"
-              @publish="openPublish(t)"
-              @unpublish="pendingUnpublish = t"
             />
           </div>
 
@@ -371,15 +348,6 @@ function openPublish(t: PromptTemplate) {
         </template>
       </div>
 
-      <!-- Publish modal -->
-      <PromptPublishModal
-        v-if="publishTarget"
-        v-model:open="showPublishModal"
-        :template-id="publishTarget.id"
-        :template-name="publishTarget.name"
-        @published="(slug) => { toast.add({ title: `Published as ${slug}`, color: 'success' }) }"
-      />
-
       <!-- Delete confirm -->
       <CommonConfirmModal
         :open="!!pendingDelete"
@@ -390,18 +358,6 @@ function openPublish(t: PromptTemplate) {
         :loading="deleteMutation.isPending.value"
         @close="pendingDelete = null"
         @confirm="confirmDelete"
-      />
-
-      <!-- Unpublish confirm -->
-      <CommonConfirmModal
-        :open="!!pendingUnpublish"
-        :title="`Unpublish &ldquo;${pendingUnpublish?.name}&rdquo;?`"
-        description="Removes it from the public marketplace. Existing clones keep their copies."
-        confirm-label="Unpublish"
-        confirm-color="warning"
-        :loading="unpublishMutation.isPending.value"
-        @close="pendingUnpublish = null"
-        @confirm="confirmUnpublish"
       />
     </template>
   </UDashboardPanel>

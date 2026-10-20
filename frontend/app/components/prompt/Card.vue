@@ -8,8 +8,6 @@ defineProps<{
 defineEmits<{
   edit: []
   delete: []
-  publish: []
-  unpublish: []
 }>()
 </script>
 
@@ -47,14 +45,6 @@ defineEmits<{
           >
             Organization
           </UBadge>
-          <UBadge
-            v-if="template.is_public"
-            size="xs"
-            color="success"
-            variant="subtle"
-          >
-            Public
-          </UBadge>
         </div>
       </div>
 
@@ -74,19 +64,6 @@ defineEmits<{
             variant="ghost"
             aria-label="Edit prompt"
             @click="$emit('edit')"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
-          :text="template.is_public ? 'Unpublish' : 'Publish to marketplace'"
-        >
-          <UButton
-            :icon="template.is_public ? 'i-lucide-globe-lock' : 'i-lucide-globe'"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :aria-label="template.is_public ? 'Unpublish prompt' : 'Publish prompt'"
-            @click="template.is_public ? $emit('unpublish') : $emit('publish')"
           />
         </UTooltip>
         <UTooltip
@@ -161,8 +138,9 @@ defineEmits<{
         </span>
       </UTooltip>
       <UTooltip
+        v-if="template.clone_count > 0"
         arrow
-        text="Clones from marketplace"
+        text="Copies made from the old marketplace"
       >
         <span class="flex items-center gap-1">
           <UIcon

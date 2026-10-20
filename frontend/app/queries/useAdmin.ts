@@ -33,9 +33,6 @@ import type {
   AdminKBDetail,
   AdminKBListParams,
   AdminKBUpdate,
-  AdminReviewOut,
-  AdminReviewDetail,
-  AdminReviewListParams,
   AdminCustomToolOut,
   AdminCustomToolDetail,
   AdminCustomToolListParams,
@@ -569,55 +566,6 @@ export function useAdminModerateKBMutation() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'knowledge-bases'] })
-    }
-  })
-}
-
-// ── Marketplace (Reviews) ─────────────────────────────────────
-
-interface ReviewListResponse {
-  status: string
-  data: AdminReviewOut[]
-  meta: PaginationMeta
-}
-
-export function useAdminReviewsQuery(params: MaybeRefOrGetter<AdminReviewListParams> = {}) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.reviews(toValue(params))),
-    queryFn: () =>
-      api<ReviewListResponse>('/admin/marketplace', {
-        params: { ...toValue(params) }
-      }),
-    staleTime: 30_000,
-    placeholderData: keepPreviousData
-  })
-}
-
-export function useAdminReviewDetailQuery(reviewId: MaybeRefOrGetter<string>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.admin.reviewDetail(toValue(reviewId))),
-    queryFn: () =>
-      api<ApiResponse<AdminReviewDetail>>(`/admin/marketplace/${toValue(reviewId)}`),
-    staleTime: 30_000,
-    enabled: computed(() => !!toValue(reviewId))
-  })
-}
-
-export function useAdminDeleteReviewMutation() {
-  const { api } = useApi()
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (reviewId: string) =>
-      api<MessageResponse>(`/admin/marketplace/${reviewId}`, {
-        method: 'DELETE'
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin', 'reviews'] })
     }
   })
 }

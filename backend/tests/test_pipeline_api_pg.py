@@ -327,49 +327,6 @@ async def test_run_detail_shows_the_steps_and_the_runs_they_made(api):
     assert (await api.client.get(f"/api/v1/runs/{run.id}")).status_code == 404
 
 
-async def test_public_agent_with_steps_is_cloned_with_its_step_agents(api, monkeypatch):
-    from app.api.v1 import marketplace
-    from app.models.agent import Agent
-
-    async def no_limit(*_a: Any, **_kw: Any) -> None:
-        return None
-
-    monkeypatch.setattr(marketplace, "check_rate_limit", no_limit)  # needs Redis
-    writer = await api.agent("Writer", system_prompt="write well")
-    multi = (await api.multi("Flow", [_step(1, writer["id"]), _step(2, writer["id"], "again {{step_1.result}}")])).json()["data"]
-    api.as_user(1)
-    assert (await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")).status_code == 404  # private
-    api.as_user(0)
-    assert (await api.client.put(f"/api/v1/agents/{multi['id']}", json={"is_public": True})).status_code == 200
-
-    api.as_user(1)
-    listed = (await api.client.get(f"/api/v1/marketplace/{multi['id']}")).json()["data"]
-    assert listed["step_count"] == 2 and "pipeline" not in listed and "system_prompt" not in listed
-    r = await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")
-    assert r.status_code == 201, r.text
-    clone = r.json()["data"]
-    refs = {s["agent_id"] for s in clone["pipeline"]}
-    assert clone["name"] == "Flow (Clone)" and clone["is_public"] is False and len(refs) == 1 and writer["id"] not in refs
-    async with api.factory() as db:
-        copy = (await db.execute(select(Agent).where(Agent.id.in_(refs)))).scalar_one()
-        source = (await db.execute(select(Agent).where(Agent.id == multi["id"]))).scalar_one()
-    assert (copy.user_id, copy.system_prompt, copy.is_public, copy.pipeline) == (api.users[1].id, "write well", False, None)
-    assert source.clone_count == 1
-    # The clone is the cloner's own: its steps pass the same checks as any they save.
-    r = await api.client.put(f"/api/v1/agents/{clone['id']}", json={"pipeline": clone["pipeline"][:1]})
-    assert r.status_code == 200, r.text
-
-    # While a step of the original needs fixing, it can't be cloned (and nothing half-made is left).
-    async with api.factory() as db:
-        await db.execute(update(Agent).where(Agent.id == writer["id"]).values(is_active=False))
-        await db.commit()
-        before = (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar()
-    r = await api.client.post(f"/api/v1/marketplace/{multi['id']}/clone")
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "CLONE_UNAVAILABLE"
-    async with api.factory() as db:
-        assert (await db.execute(select(func.count()).select_from(Agent).where(Agent.user_id == api.users[1].id))).scalar() == before
-
-
 async def test_run_detail_gives_a_preview_of_long_step_results(api):
     from app.models.run import Run
     writer = await api.agent("Writer")
@@ -736,18 +693,32 @@ async def test_a_version_is_kept_only_when_something_changes(api):
 
 
 async def test_restoring_a_version_never_publishes_the_agent(api):
+    from sqlalchemy import select, update
+
+    from app.models.agent import Agent
     agent = await api.agent("Helper")
+
+    async def published(value: bool) -> None:  # as the old marketplace left it
+        async with api.factory() as db:
+            await db.execute(update(Agent).where(Agent.id == agent["id"]).values(is_public=value))
+            await db.commit()
     put = lambda body: api.client.put(f"/api/v1/agents/{agent['id']}", json=body)  # noqa: E731
-    await put({"is_public": True})                                  # v1 kept: private
-    await put({"is_public": False, "system_prompt": "now private"})   # v2 kept: public
-    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/2/restore")
+    await published(True)
+    await put({"is_public": False, "system_prompt": "now private"})   # v1 kept: public
+    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/1/restore")
     data = r.json()["data"]
     assert r.status_code == 200 and data["system_prompt"] == "s" and data["is_public"] is False
 
-    # …and never takes it out of the marketplace behind the owner's back.
-    await put({"is_public": True})
-    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/1/restore")
-    assert r.json()["data"]["is_public"] is True
+    # …and never takes it off behind the owner's back: restoring a version
+    # kept while it was private leaves it as it is now.
+    from app.models.agent_version import AgentVersion
+    async with api.factory() as db:
+        kept = {v.version: v.is_public for v in (await db.execute(
+            select(AgentVersion).where(AgentVersion.agent_id == agent["id"]))).scalars()}
+    private = max(n for n, public in kept.items() if not public)
+    await published(True)
+    r = await api.client.post(f"/api/v1/agents/{agent['id']}/versions/{private}/restore")
+    assert r.status_code == 200 and r.json()["data"]["is_public"] is True
 
 
 async def test_restoring_the_steps_answers_with_their_agents_named(api):

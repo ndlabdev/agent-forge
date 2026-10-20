@@ -219,25 +219,3 @@ class AgentExport(AgentCreate):
                 if ref.agent_id and ref.agent_id not in carried:
                     raise ValueError(f"step {step.step_number} names an agent that is not in step_agents")
         return self
-
-
-class MarketplaceAgentOut(BaseModel):
-    """A public agent as anyone sees it: no account ids, no full names, none of
-    the publisher's own run statistics (docs/MARKETPLACE_PLAN.md MK0)."""
-    id: str
-    name: str
-    description: str | None
-    model_preference: str
-    tools: list[str]
-    clone_count: int
-    avg_rating: float
-    review_count: int
-    creator_name: str
-    # The viewer published it (they can't review it).
-    is_mine: bool = False
-    # A multi-step agent: how many steps it has (its model and tools are its steps').
-    step_count: int | None = None
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}

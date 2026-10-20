@@ -3,11 +3,11 @@ from fastapi import APIRouter
 from app.api.v1 import (
     audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
     memories, examples, schedules, notification_settings, notifications, push,
-    agent_templates, agent_versions, webhooks, marketplace, reviews,
+    agent_versions, webhooks,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, developer_docs,
     secrets, trace_exports, widgets, batch_runs, approvals, chat,
-    prompt_templates, prompt_marketplace, eval_harness, optimizations, interop,
+    prompt_templates, eval_harness, optimizations, interop,
     artifacts, gallery,
 )
 
@@ -33,15 +33,9 @@ router.include_router(schedules.router, prefix="/agents", tags=["schedules"])
 router.include_router(notification_settings.router, prefix="/agents", tags=["notification-settings"])
 router.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
 router.include_router(push.router, prefix="/push", tags=["push"])
-router.include_router(agent_templates.router, prefix="/templates", tags=["templates"])
 router.include_router(webhooks.management_router, prefix="/agents", tags=["webhooks"])
 router.include_router(webhooks.trigger_router, prefix="/webhooks", tags=["webhooks"])
-# Register specific marketplace subpaths BEFORE the generic /marketplace/{id}
-# router so they win the route match.
-router.include_router(prompt_marketplace.router, prefix="/marketplace/prompts", tags=["prompts"])
-router.include_router(marketplace.router, prefix="/marketplace", tags=["marketplace"])
 router.include_router(gallery.router, prefix="/gallery", tags=["gallery"])
-router.include_router(reviews.router, prefix="/marketplace", tags=["reviews"])
 router.include_router(orgs.router, prefix="/orgs", tags=["orgs"])
 router.include_router(audit_logs.router, prefix="/audit-logs", tags=["audit-logs"])
 router.include_router(custom_tools.router, prefix="/custom-tools", tags=["custom-tools"])
