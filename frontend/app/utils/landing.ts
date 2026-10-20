@@ -43,8 +43,9 @@ export const PROBLEMS: { problem: string, answer: string, icon: string }[] = [
  * S5 — what sets it apart from a chat assistant. Only features that run and
  * have been checked: a passing test suite now and a reviewed test-case list
  * (docs/features/*-test-cases.md), re-run on 2026-10-20. Left out until they
- * are: Auto-Optimize (live run pending), the browser agent (cases R2/R5,
- * C1–C6 pending), learned examples (no end-to-end check).
+ * are: Auto-Optimize and the browser agent (live runs on 2026-10-20 found
+ * issues — docs/PENDING_DECISIONS.md E3–E6). Learned examples passed their
+ * live check that day.
  */
 export const FEATURES: (LandingItem & { tags: string[] })[] = [
   {
@@ -93,6 +94,7 @@ export const BUILT_IN: { icon: string, label: string }[] = [
   { icon: 'i-lucide-git-branch', label: 'Multi-step agents' },
   { icon: 'i-lucide-telescope', label: 'Deep Research' },
   { icon: 'i-lucide-brain', label: 'Memory for each person' },
+  { icon: 'i-lucide-graduation-cap', label: 'Learns from your 👍 runs' },
   { icon: 'i-lucide-file-chart-column', label: 'Live documents and charts' }
 ]
 

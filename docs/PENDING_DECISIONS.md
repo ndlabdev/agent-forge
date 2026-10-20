@@ -43,6 +43,21 @@
 | ~~E1~~ | **Đã sửa (2026-10-20)** — xem dòng dưới. ~~**Knowledge base bỏ sót đoạn chỉ khớp từ khoá.**~~ Ở bước lấy tài liệu tự động trước khi trả lời (prefetch), khi KB nhỏ hoặc không có đoạn nào gần nghĩa, code bỏ qua reranker và chỉ lọc theo khoảng cách vector. Đoạn khớp mã đơn "AF-2291" hay "chinh sach hoan tien" (gõ không dấu) bị loại. Có từ commit `96e1c77` (2026-10-07, tối ưu tốc độ chat) | 5 test trong `tests/test_kb_hybrid_pg.py` trượt: 2 test lộ ra lỗi này, 3 test đã lỗi thời (giả định luôn rerank) | Đoạn có khớp từ khoá thì không bị chặn ở bước "không có gì gần nghĩa" và được giữ khi lọc theo khoảng cách (khoảng 3 dòng trong `app/core/kb.py`); cập nhật 3 test lỗi thời cho đúng thiết kế hiện tại. Sửa xong thì đưa "Knowledge bases" trở lại phần Features của landing |
 | E2 | **Landing nhắc tới những tính năng chưa kiểm xong:** Auto-Optimize (phần Problems, phần Quality của deep dive) và browser agent ("always asks", ở phần Security và deep dive Trust) | Auto-Optimize còn nhóm B1–B7 cần chạy với LLM thật; browser agent còn R2/R5 và C1–C6 chờ quota | Tạm bỏ hai thứ này khỏi landing cho đến khi kiểm xong, hoặc giữ nguyên (tính năng có thật, có unit test, chỉ chưa chạy thử thật đủ hết) |
 
+## F. Lỗi tìm thấy khi chạy thật các tính năng chưa kiểm xong (2026-10-20)
+
+Tài khoản demo (Pro), `gemini-3.5-flash-lite`; chi tiết ở `features/pending-llm-tests.md` và `features/auto-optimize-test-plan.md`.
+
+| # | Lỗi | Mức | Đề xuất sửa |
+|---|---|---|---|
+| E3 | **Run trình duyệt dài kết thúc bằng lỗi "Max steps reached".** Cách sửa F15b chỉ *dặn* model ở lượt cuối; Flash-Lite bỏ qua lời dặn và vẫn gọi tool (R2: đã thấy đáp án ở bước 8 nhưng không trả lời) | Cao (người dùng nhận lỗi thay vì câu trả lời) | Khi chạm giới hạn bước mà chưa có câu trả lời: gọi model thêm **một lần không có tool**, kèm tóm tắt những gì đã thu thập → luôn có câu trả lời (`core/engine.py`) |
+| E4 | **Model tự đổi sang secret khác.** Người dùng bảo dùng `{{BANK_PIN}}` (sai trang) hoặc một secret không tồn tại, model tự dùng `{{QUOTES_PASSWORD}}` (C4, C5). An toàn vẫn giữ: không gõ sai trang, không lộ giá trị, vẫn phải duyệt | Trung bình | Thêm vào mô tả tool browser: "chỉ dùng secret người dùng nêu; không dùng được thì nói rõ, không thay bằng secret khác"; chạy lại C4, C5 |
+| E5 | **Auto-Optimize chèn sự thật kinh doanh bịa vào prompt đề xuất** (B1, B7: chính sách giao hàng Canada, mỗi lần một kiểu). Giám khảo cũng tự bịa cái gì là đúng | Cao nếu bấm Apply | Optimizer và giám khảo: không thêm thông tin thực tế không có trong prompt hiện tại hoặc lời góp ý; thiếu kiến thức thì chỉ đưa vào gợi ý "knowledge". Kiểm tra lại với một model mạnh hơn (`OPTIMIZER_MODEL`) khi có credit |
+| E6 | **Nút Apply trông như nhau** dù không có bản sửa nào được khuyến nghị (bản sửa fixed 0) | Trung bình | Bản sửa không được khuyến nghị: nút phụ, nhãn "Not recommended", hộp xác nhận nêu "fixes 0 of 3" |
+| E7 | Trang run không cho biết agent đã học theo ví dụ nào (`examples_used` có trong dữ liệu nhưng không hiển thị) | Thấp | Thêm dòng "Followed N learned examples" ở trang run |
+| E8 | Đổi URL từ `#examples` sang `#run` trên cùng trang agent thì tab không đổi theo | Thấp | `useTabHash` lắng nghe `hashchange` |
+
+Đã đạt khi chạy thật: R5, C1, C2 (phần chữ), C3, C6; ví dụ tự học (run 2 tự kết thúc bằng câu chỉ ví dụ có); B6; B7 (chống injection).
+
 ## D. Git
 
 | # | Việc | Ghi chú |
