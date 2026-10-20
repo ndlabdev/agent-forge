@@ -257,7 +257,7 @@ export const FAQ: { q: string, a: string }[] = [
   },
   {
     q: 'Is there a free plan?',
-    a: 'Yes. You start with 150 credits, once, and no card. The Free plan has approvals, knowledge bases, schedules, multi-step agents, evals and teams; Pro adds every model, the browser agent, custom tools, MCP servers, the chat widget and the API.'
+    a: 'Yes. You start with 150 credits, once, and no card. The Free plan has approvals, knowledge bases, schedules, multi-step agents and teams; Pro adds every model, evals, the browser agent, custom tools, MCP servers, the chat widget and the API.'
   },
   {
     q: 'Do you train AI models on my data?',

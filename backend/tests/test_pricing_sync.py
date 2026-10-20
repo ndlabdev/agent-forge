@@ -62,6 +62,13 @@ def test_browser_agent_plans(tier):
     assert LIMITS[tier]["browserAgent"] == (tier in allowed)
 
 
+@pytest.mark.parametrize("tier", TIERS)
+def test_evals_plans(tier):
+    # eval_harness._require_paid refuses Free; the plans that may run evals at once are the rest.
+    from app.api.v1.eval_harness import EVALS_AT_ONCE
+    assert LIMITS[tier]["evals"] == (tier in EVALS_AT_ONCE)
+
+
 def test_credit_packs_match_checkout():
     assert [(p["credits"], p["priceCents"]) for p in LIMITS["creditPacks"]] == [
         (credits, cents) for credits, cents, _ in CREDIT_PACKS.values()

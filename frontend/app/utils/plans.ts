@@ -68,7 +68,7 @@ export const PLANS: Plan[] = [
     highlights: [
       'No credit card needed',
       'Fast models: Gemini Flash-Lite, Claude Haiku, GPT Nano',
-      'Approvals, knowledge bases, schedules and evals',
+      'Approvals, knowledge bases and schedules',
       'Teams with roles and a shared credit pool'
     ],
     inheritsFrom: null,
@@ -98,7 +98,6 @@ export const PLANS: Plan[] = [
           { icon: 'i-lucide-graduation-cap', label: 'Learned examples from your best runs', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-clock', label: 'Schedules & multi-step agents', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-shield-check', label: 'Approval gating (human-in-loop)', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-clipboard-check', label: 'Evals (golden tests + AI judge)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-key-round', label: 'Encrypted secrets vault', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-bug', label: 'Debug mode trace', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-store', label: 'Marketplace access', iconClass: 'text-cyan-500' },
@@ -147,6 +146,7 @@ export const PLANS: Plan[] = [
         title: 'Power features',
         items: [
           { icon: 'i-lucide-mouse-pointer-click', label: 'Browser agent: acts on real websites', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-clipboard-check', label: 'Evals: test cases, AI judge, test before saving', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
@@ -301,7 +301,6 @@ export const COMPARE: CompareCategory[] = [
       all('Multi-step agents'),
       all('Approval gating (human-in-loop)'),
       all('Guardrails for personal data'),
-      all('Evals (golden tests + AI judge)'),
       all('Encrypted secrets vault'),
       all('Debug mode trace'),
       all('Re-run failed runs'),
@@ -314,6 +313,7 @@ export const COMPARE: CompareCategory[] = [
     title: 'Power features',
     rows: [
       perTier('Browser agent', t => t.browserAgent ? YES : NO),
+      perTier('Evals (golden tests + AI judge)', t => t.evals ? YES : NO),
       paid('Custom HTTP tools'),
       paid('MCP server integrations'),
       paid('Batch runs (up to 500 tasks)'),

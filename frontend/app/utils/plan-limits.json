@@ -13,7 +13,8 @@
     "researchDepths": [
       "quick"
     ],
-    "browserAgent": false
+    "browserAgent": false,
+    "evals": false
   },
   "pro": {
     "price": 24,
@@ -29,7 +30,8 @@
       "quick",
       "standard"
     ],
-    "browserAgent": true
+    "browserAgent": true,
+    "evals": true
   },
   "business": {
     "price": 59,
@@ -46,7 +48,8 @@
       "standard",
       "deep"
     ],
-    "browserAgent": true
+    "browserAgent": true,
+    "evals": true
   },
   "creditPacks": [
     {

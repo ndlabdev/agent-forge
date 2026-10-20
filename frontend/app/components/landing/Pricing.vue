@@ -30,7 +30,7 @@ const NOTES = [
         id="pricing-title"
         eyebrow="Pricing"
         title="Start free. Upgrade when it goes to work."
-        lead="Every plan has approvals, knowledge bases, schedules and evals. Paid plans add every model, more room, and the ways to ship."
+        lead="Every plan has approvals, knowledge bases and schedules. Paid plans add every model, evals, more room, and the ways to ship."
         center
       />
       <!-- From lg the cards share rows (subgrid), so name, price, credits,

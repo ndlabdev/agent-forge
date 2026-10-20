@@ -62,7 +62,7 @@ const TIERS = ['free', 'pro', 'business'] as const
         Start free. Upgrade when it goes to work.
       </h1>
       <p class="mt-5 text-lg text-muted text-pretty">
-        Every plan has approvals, knowledge bases, schedules and evals. Paid plans add every model, more room, and the ways to ship.
+        Every plan has approvals, knowledge bases and schedules. Paid plans add every model, evals, more room, and the ways to ship.
       </p>
     </header>
 
