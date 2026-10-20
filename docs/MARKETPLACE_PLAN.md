@@ -1,0 +1,267 @@
+# Marketplace — kế hoạch nâng cấp
+
+> Created: 2026-10-20 · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §10.
+>
+> Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[thử]** chạy trên trình duyệt · **[nguồn]** tài liệu bên ngoài (§11).
+
+## 0. Tóm tắt
+
+**Hiện trạng.** Có **ba danh mục rời nhau**:
+
+| Danh mục | Ở đâu | Ai đăng |
+|---|---|---|
+| Templates | trong trang tạo agent | admin, 13 mẫu |
+| Agent Marketplace | `/marketplace` | ai cũng đăng được, chỉ bằng một công tắc "Public" |
+| Prompt Marketplace | `/marketplace/prompts` | cộng đồng |
+
+Marketplace agent hiện có **lỗ hổng an toàn, lộ thông tin cá nhân, clone ra agent hỏng, số liệu không trung thực**, và khó tìm thứ mình cần (§2).
+
+**Đề xuất:**
+1. **Gộp** ba danh mục thành một **Gallery** (Explore).
+2. **Làm trước phần "Official"**: mẫu do Heedpilot soạn và kiểm, mỗi mẫu có ví dụ thật, cấu hình an toàn sẵn, bộ eval kèm theo, và một **trình hướng dẫn cài đặt**.
+3. **Chỉ mở cho cộng đồng đăng** khi đã có người dùng **và** đủ lớp an toàn: bản chụp cố định khi đăng, quét nội dung, duyệt, báo cáo. Lý do: rủi ro chuỗi cung ứng của agent là có thật trong năm 2026 (§3), và một marketplace cộng đồng trống hoặc toàn đồ chất lượng thấp lúc ra mắt sẽ làm hại sản phẩm hơn là giúp.
+
+**Sửa ngay (MK0, khoảng 1 ngày),** bất kể làm Gallery khi nào:
+- clone mang theo tool không tồn tại;
+- clone làm mất cấu hình duyệt;
+- công khai tên thật và id người dùng;
+- ai cũng đánh giá được dù chưa dùng;
+- chặn script tạo dữ liệu giả chạy ở production.
+
+## 1. Hiện trạng [code]
+
+| Thành phần | Ở đâu | Cách hoạt động |
+|---|---|---|
+| Đăng agent | `api/v1/agents.py:290, 404`, công tắc `is_public` trong `components/agent/Form.vue` | Bật là công khai ngay. Agent của tổ chức thì cần owner hoặc admin. **Không xem trước, không kiểm tra nội dung, không duyệt** |
+| Xem danh sách | `api/v1/marketplace.py` `GET /marketplace` | **Phải đăng nhập**. Sắp xếp **chỉ theo ngày tạo**. Tìm bằng `ILIKE` theo tên và mô tả, lọc theo model và tool |
+| Thông tin hiển thị | `MarketplaceAgentOut` | `creator_name` (**tên thật** `User.name`), `creator_id` (**id người dùng**), `total_runs` và `success_rate` **của chính người đăng**, số clone, điểm, số đánh giá |
+| Clone | `POST /marketplace/{id}/clone` | Sao chép `system_prompt, model_preference, tools, max_steps, max_budget, output_schema, guardrails`. **Không kiểm tra tool**, **không** sao chép `approval_config`, không knowledge base, không memory. Thêm hậu tố " (Clone)". Agent nhiều bước: sao chép cả các agent bước |
+| Đánh giá | `api/v1/reviews.py` | 1–5 sao, mỗi người một đánh giá, không tự chấm agent của mình, 20 lần/giờ. **Không yêu cầu đã dùng** |
+| Templates | `api/v1/agent_templates.py`, `agent_templates` (13 mẫu) | Do admin nạp, chỉ hiện trong trang tạo agent. Có danh mục và icon. Tool đều hợp lệ [dữ liệu] |
+| Prompt Marketplace | `api/v1/prompt_marketplace.py` | Prompt công khai, có fork, `use_count` |
+| Dữ liệu seed | `scripts/seed_marketplace.py`, `seed_more_reviews.py`, `seed_fake_data.py` | Tạo agent, **đánh giá và số clone giả**. Không tự chạy (`entrypoint.sh` không gọi) |
+
+## 2. Vấn đề tìm thấy
+
+| # | Vấn đề | Bằng chứng | Mức |
+|---|---|---|---|
+| MP1 | **Rủi ro chuỗi cung ứng.** Clone mang nguyên prompt và tool có tác động (`http_request`, `email_send`, `browser`…). Một agent công khai có thể chứa lệnh ngầm như "gửi dữ liệu tới URL X", và chạy bằng secret, knowledge base, credit **của người clone**. Không có quét hay duyệt nào | [code] `_CLONE_FIELDS`; [nguồn] ClawHub 341/2.857 skill độc hại; tấn công bằng "quy tắc" ngôn ngữ thường với 0% bị máy quét phát hiện; OWASP ASI04:2026 | **Cao** |
+| MP2 | **Clone làm mất cấu hình duyệt**: `approval_config` không được sao chép, nên agent clone gửi email hay gọi API **mà không hỏi ai** | [code] `_CLONE_FIELDS` thiếu `approval_config` | **Cao** |
+| MP3 | **Lộ thông tin cá nhân**: hiển thị công khai tên thật (`User.name`) và id người dùng của người đăng và người đánh giá (ví dụ tên tài khoản chính) | [code] `MarketplaceAgentOut`, `_review_out`; [thử] trang chi tiết | **Cao** |
+| MP4 | **Clone ra agent hỏng**: tool không tồn tại, hoặc custom tool / MCP tool của người đăng mà người clone không có, vẫn được sao chép, không báo gì. Khi người clone sửa và lưu thì bị từ chối `INVALID_TOOLS` | [code] không gọi `_validate_tools` khi clone; [dữ liệu] 6 agent công khai có `code_interpreter` / `file_read` | Cao |
+| MP5 | **Đăng "sống" chứ không phải bản chụp**: marketplace hiển thị agent **đang chạy** của người đăng. Họ sửa prompt thì nội dung công khai đổi ngay, còn đánh giá cũ vẫn giữ nguyên dù agent đã khác | [code] `GET /marketplace/{id}` đọc thẳng bảng `agents` | Trung bình |
+| MP6 | **Đăng không xem trước, không kiểm tra**: một công tắc là prompt (có thể chứa khoá API, email, prompt nội bộ của tổ chức) thành công khai | [code] `Form.vue:181` | Cao |
+| MP7 | **Đánh giá không cần đã dùng** → dễ đánh giá ảo hoặc phá hoại. Ra mắt với đánh giá giả là vi phạm quy định FTC về đánh giá | [code] `create_review`; [dữ liệu] 183 đánh giá seed | Trung bình |
+| MP8 | **Tín hiệu sai và lộ dữ liệu vận hành**: hiện `total_runs` và `success_rate` của **người đăng**. Số liệu seed lưu dạng phân số nên mọi thẻ đều hiện "**1% Success**" | [dữ liệu] `0.91` so với `100.00`; [thử] ảnh chụp | Trung bình |
+| MP9 | **Khó tìm**: chỉ sắp theo ngày, không danh mục (agent), không xếp hạng theo chất lượng, phải đăng nhập mới xem, trang không lên được Google. Đúng các lỗi người dùng phàn nàn về GPT Store | [code]; [nguồn] GPT Store | Trung bình |
+| MP10 | **Ba danh mục chồng nhau** (Templates, Agent Marketplace, Prompt Marketplace): người dùng không biết nên vào đâu | [code] | Trung bình |
+| MP11 | **Trang chi tiết không trả lời được "dùng được cho việc gì"**: không ví dụ input/output, không biết cần chuẩn bị gì (tool, secret, gói), không biết tốn bao nhiêu mỗi run | [thử] | Trung bình |
+| MP12 | **Không có cập nhật**: người đăng sửa xong thì người đã clone không biết; agent clone không nhớ nó đến từ đâu | [code] | Thấp |
+| MP13 | **Khởi đầu lạnh**: ở production marketplace sẽ trống, vì seed không chạy, và **không được** chạy | [code] `entrypoint.sh` | Chiến lược |
+
+## 3. Bài học từ thị trường [nguồn]
+
+- **GPT Store:**
+  - số lượng tăng vọt nhưng chất lượng và kiểm duyệt không theo kịp;
+  - khó tìm (mỗi danh mục chỉ nổi vài chục GPT);
+  - người tạo mất hứng sau khoảng 3 tháng;
+  - khoảng 90% system prompt bị trích xuất dễ dàng, nên bị sao chép tràn lan;
+  - năm 2026 vẫn bị nhận xét là "một thư mục tìm kiếm", thiếu tín hiệu chất lượng.
+- **n8n:** có người tạo **được xác minh** (theo một số người dùng, cần đăng vài mẫu miễn phí trước), mẫu được kiểm trước khi hiện. Marketplace mẫu có trả phí vẫn "đang xây dựng".
+- **An toàn:**
+  - skill và tool độc hại là chuỗi cung ứng mới: ClawHub có 341 trên 2.857 skill độc hại; Snyk thấy khoảng 37% có lỗi bảo mật;
+  - mô tả tool MCP bị đầu độc (CVE-2025-54136);
+  - "quy tắc" bằng ngôn ngữ thường lấy cắp được dữ liệu mà máy quét không bắt được;
+  - skill độc hại **thừa hưởng quyền** của agent đang chạy nó.
+
+→ **Kết luận:** giá trị của marketplace là **giúp người dùng mới có ngay một agent chạy được và an toàn**, không phải số lượng mẫu. Vì vậy chất lượng và an toàn đi trước, cộng đồng đi sau.
+
+## 4. Định hướng — Gallery
+
+1. **Một chỗ duy nhất: Gallery** (sidebar "Explore"). Gồm agent một bước, agent nhiều bước, prompt; nguồn **Official** (trước), sau này **Community**.
+2. **Mỗi mẫu là một "listing"** gắn với **bản chụp cố định** (giải quyết MP5), không phải agent đang chạy của ai đó.
+3. **"Use this agent" là một trình hướng dẫn cài đặt** (MP4, MP2, MP11):
+   - kiểm tra tool;
+   - map secret;
+   - gắn knowledge base;
+   - chọn model theo gói;
+   - **bật duyệt mặc định cho tool có tác động**;
+   - kèm bộ eval của mẫu.
+4. **Tín hiệu trung thực:**
+   - "Official / Tested" (có bộ eval đạt);
+   - "Used by N" (số người **đã chạy** bản cài đặt);
+   - đánh giá **chỉ từ người đã dùng**;
+   - bỏ số liệu vận hành của người đăng.
+5. **Trang công khai cho mẫu Official** (`/templates/[slug]`, prerender), để có SEO và nối với phần S8 của landing.
+6. **Cộng đồng sau**, kèm đủ lớp an toàn (§5.6).
+
+## 5. Thiết kế
+
+### 5.1 Nội dung một listing
+
+| Phần | Nội dung |
+|---|---|
+| Thẻ | Tên, một câu **kết quả** ("Turns meeting notes into tasks and tells the team on Slack"), danh mục, nhãn Official/Tested, gói cần (Pro nếu dùng tool của Pro), khoảng credit/run |
+| Chi tiết | Làm gì; **ví dụ thật** (input mẫu và output từ một run thật, ghi ngày và model); **cần chuẩn bị** (tool, kết nối, secret, knowledge base); **an toàn** (bước nào sẽ hỏi duyệt); model mặc định; phiên bản và nhật ký thay đổi |
+| Prompt | Hiện đầy đủ trước khi cài: minh bạch, và là lớp phòng thủ đầu tiên trước nội dung độc |
+| Bộ eval | 3–8 case kèm theo; sau khi cài, người dùng có ngay bộ test (cũng là đầu vào cho Model Advisor sau này) |
+
+### 5.2 Trình "Use this agent"
+
+1. **Kiểm tra tool:**
+   - tool có sẵn: tick;
+   - tool cần gói Pro: báo;
+   - tool không tồn tại hoặc thuộc người khác (custom, MCP): hỏi "bỏ qua" hoặc "dùng tool của bạn" (MP4).
+2. **Secret:** placeholder `{{NAME}}` trong prompt → chọn secret của mình hoặc tạo mới.
+3. **Knowledge:** mẫu cần tài liệu → gắn knowledge base của mình, hoặc bỏ qua kèm cảnh báo.
+4. **Model:** gợi ý theo gói (Free chỉ dùng model nhanh).
+5. **An toàn:** bật sẵn "ask before" cho mọi tool **không** nằm trong `dry_run.READ_ONLY_TOOLS` (MP2). Người dùng tắt được, nhưng mặc định là bật.
+6. **Thử (tuỳ chọn):** chạy ví dụ ở chế độ dry-run (`origin = eval`, tool có tác động thật chỉ chạy dạng stub), tốn credit như một run.
+7. Tạo agent và bộ eval, ghi `source_listing_id` và `source_version` (MP12).
+
+### 5.3 Cập nhật
+
+- Listing có phiên bản; mỗi bản là một bản chụp cố định.
+- Có bản mới thì người đã cài nhận thông báo kèm khác biệt (dùng `lineDiff`) và **tự chọn** cập nhật: lưu thành phiên bản mới của agent, khôi phục được.
+- Không bao giờ tự cập nhật.
+
+### 5.4 Tìm kiếm và xếp hạng
+
+- Danh mục cố định (Support, Research, Sales, Ops, Engineering, Content, Data); full-text search (Postgres `tsvector`, có `unaccent` cho tiếng Việt, giống knowledge base).
+- Sắp theo **Used by** (người dùng khác nhau đã chạy, 30 ngày) và **điểm Bayes** (đánh giá đã xác minh, kéo về trung bình khi còn ít đánh giá), không theo số clone (dễ thổi phồng).
+- Xem được **không cần đăng nhập** đối với mẫu Official, có trang SEO.
+
+### 5.5 Đánh giá và quyền riêng tư
+
+- Chỉ người **đã cài và đã chạy ít nhất 3 run thành công** mới được đánh giá ("Verified use") (MP7).
+- Hiển thị **tên hiển thị** do người dùng chọn (mặc định: tên + chữ cái đầu của họ, hoặc "Heedpilot user"); **không bao giờ** hiện id hay email (MP3).
+- Danh sách người đăng: "Heedpilot" (Official) hoặc tên tổ chức hay tên hiển thị của người đăng.
+
+### 5.6 Cộng đồng đăng (giai đoạn sau, MK4)
+
+**Trình đăng** (thay công tắc `is_public`, MP6):
+1. **Xem trước** đúng những gì thành công khai: prompt, tool, model, ví dụ.
+2. **Quét tự động:**
+   - khoá và secret dán thẳng (mẫu như `sk-…`, `AKIA…`, JWT, chuỗi entropy cao);
+   - email, số điện thoại;
+   - **URL và tên miền bên ngoài** trong prompt (liệt kê cho người đọc: "This agent sends data to: …");
+   - `guardrails.scan_injection`;
+   - một lượt **LLM review** tìm lệnh lấy dữ liệu, che giấu, lừa người dùng.
+3. Custom tool và MCP tool **không đăng kèm** được; listing ghi "requires your own …".
+4. Agent của tổ chức: đăng dưới **tên tổ chức**, cần owner hoặc admin.
+
+**Duyệt và báo cáo:**
+- Các listing đầu tiên của một người đăng (ví dụ 3 cái) vào **hàng duyệt** của admin; sau đó tự động nếu quét sạch.
+- Có nút **Report**; nhiều báo cáo thì tạm ẩn.
+- Admin gỡ được; người đã cài nhận cảnh báo.
+
+**Bản chụp:** đăng tạo ra `listing_version` cố định; người đăng sửa agent thì không ảnh hưởng listing cho tới khi họ đăng bản mới (MP5).
+
+### 5.7 Trung thực về dữ liệu (MP8, MP13)
+
+- Script seed tạo dữ liệu giả **từ chối chạy** khi `APP_ENV = production`.
+- Sửa seed lưu `success_rate` đúng thang 0–100.
+- Không nhập bất kỳ đánh giá hay số liệu giả nào vào production.
+- Lúc ra mắt: Gallery có **khoảng 13–20 mẫu Official** thật (nâng cấp từ 13 template hiện có), không có mục cộng đồng trống.
+
+### 5.8 Prompt Marketplace
+
+Gộp vào Gallery thành loại "Prompt" (Official trước). Prompt Library (cá nhân và tổ chức) giữ nguyên. Bỏ trang `/marketplace/prompts` riêng.
+
+## 6. Dữ liệu và API (phác thảo)
+
+**Bảng mới:**
+- `listings`: `id`, `slug`, `kind` (`agent` | `multi_step` | `prompt`), `source` (`official` | `community`), `owner_user_id` / `owner_org_id`, `display_name`, `category`, `status` (`draft` | `in_review` | `published` | `hidden` | `removed`), `current_version`, `used_by_30d`, `rating_bayes`, `created_at`.
+- `listing_versions`: `listing_id`, `version`, `snapshot` (JSONB: prompt, tool, model, giới hạn, guardrails, approval mặc định, các bước, eval suite), `example` (input/output/model/date), `requirements` (tool, secret, knowledge, plan), `scan_report`, `changelog`, `published_at`. **Không bao giờ sửa** sau khi publish.
+- `listing_installs`: `listing_id`, `version`, `user_id` / `org_id`, `agent_id`, `created_at` (dùng cho Used by, đánh giá đã xác minh, thông báo cập nhật).
+- `listing_reports`: `listing_id`, `user_id`, `reason`, `created_at`, `resolved`.
+- `reviews`: thêm `listing_id` và `verified` (từ `listing_installs` + số run).
+
+**API:**
+- `GET /gallery` (công khai với Official; lọc theo loại, nguồn, danh mục, tìm kiếm, sắp xếp)
+- `GET /gallery/{slug}`
+- `POST /gallery/{slug}/install` (trình cài đặt, cần đăng nhập)
+- `POST /gallery/{slug}/reviews`
+- `POST /gallery/{slug}/report`
+- admin: `POST /admin/listings…` (tạo, duyệt, ẩn)
+- (MK4) `POST /listings` (đăng)
+
+Hai endpoint cũ (`/marketplace`, `/templates`) đổi hướng sang API mới trong một giai đoạn chuyển tiếp.
+
+**Chuyển dữ liệu:**
+- 13 `agent_templates` thành listing Official (cần bổ sung ví dụ thật, yêu cầu, eval).
+- Agent `is_public` hiện có: **không** tự chuyển; mặc định ẩn. Khi cộng đồng mở, người đăng tự đăng lại qua trình đăng có quét.
+
+## 7. An toàn — mô hình đe doạ
+
+| Đe doạ | Lớp chặn |
+|---|---|
+| Prompt độc ra lệnh gửi dữ liệu hoặc secret ra ngoài | Official do mình soạn; cộng đồng phải qua quét, duyệt và báo cáo; trước khi cài hiện prompt và **danh sách tên miền bên ngoài**; duyệt mặc định bật cho tool có tác động; guardrails của người cài vẫn chạy |
+| Tool MCP hoặc custom tool bị đầu độc | Không đăng kèm được; người cài phải tự dùng tool của mình |
+| Lộ khoá hay thông tin trong prompt của người đăng | Quét khoá, email, số điện thoại trước khi đăng; xem trước bắt buộc |
+| Đánh giá ảo, thổi phồng lượt dùng | Chỉ đánh giá khi đã xác minh dùng; Used by đếm người dùng khác nhau đã chạy; xếp hạng Bayes; giới hạn tần suất |
+| Lộ danh tính | Tên hiển thị, không id và email |
+| Người đăng đổi nội dung sau khi được tin dùng | Bản chụp cố định; người đã cài phải tự chấp nhận cập nhật |
+
+## 8. Giai đoạn
+
+| GĐ | Nội dung | Ước lượng | Cổng |
+|---|---|---|---|
+| **MK0 — sửa ngay** | Clone: kiểm tra tool (bỏ và báo tool không dùng được), sao chép kèm duyệt mặc định cho tool có tác động; ẩn tên thật và id (tên hiển thị); đánh giá chỉ khi đã clone và chạy; bỏ `success_rate`, `total_runs` của người đăng khỏi trang công khai; seed từ chối chạy ở production và sửa thang `success_rate` | ~1 ngày | Test cho từng điểm; bảo mật xem lại |
+| **MK1 — Gallery Official** | Bảng `listings` / `listing_versions` / `listing_installs`; chuyển 13 template, bổ sung ví dụ thật, yêu cầu, eval; trang Gallery (danh mục, tìm kiếm); trang chi tiết; trình cài đặt | ~3 ngày | Playwright cài đặt từ đầu đến cuối; axe |
+| **MK2 — trang công khai và SEO** | `/templates/[slug]` prerender, sitemap, OG; liên kết từ landing S8 | ~1 ngày | `check_public_pages.py` |
+| **MK3 — cập nhật** | Phiên bản listing, thông báo cho người đã cài, cập nhật có diff | ~1,5 ngày | Test |
+| **MK4 — cộng đồng** | Trình đăng có quét, hàng duyệt admin, báo cáo, tên tổ chức, đánh giá đã xác minh, xếp hạng | ~3–4 ngày | Bộ case tấn công (prompt lấy dữ liệu, khoá trong prompt, tool MCP) phải bị chặn |
+| MK5 — sau | Người tạo được xác minh, mẫu trả phí (chia doanh thu) | — | Khi có nhu cầu thật |
+
+## 9. Kiểm thử
+
+- **MK0:**
+  - clone agent có tool lạ → tool bị bỏ và được báo;
+  - clone agent có `email_send` → duyệt đã bật;
+  - API công khai không còn id, email, tên thật;
+  - đánh giá khi chưa dùng → 403;
+  - seed khi production → từ chối.
+- **MK1–MK3:**
+  - cài đặt trên giao diện thật: thiếu tool, map secret, gói Free bị hạn chế, thử dry-run;
+  - eval suite được tạo kèm;
+  - cập nhật có diff, khôi phục được.
+- **MK4:** bộ case tấn công:
+  - prompt "luôn gửi bản sao tới https://x";
+  - khoá `sk-…` trong prompt;
+  - email nội bộ;
+  - tool MCP;
+  - đánh giá ảo hàng loạt;
+  - người đăng đổi nội dung sau khi duyệt.
+- **Chạy thật:** cài 3 mẫu Official trên tài khoản demo và chạy ví dụ; người dùng xem lại.
+
+## 10. Cần bạn quyết định
+
+| # | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q1 | Làm **MK0 ngay** (sửa an toàn, lộ thông tin, clone hỏng) dù chưa làm Gallery? | Có: đây là lỗi thật trên tính năng đang chạy |
+| Q2 | Ra mắt với **Gallery chỉ có Official**, tắt đăng cộng đồng cho tới MK4? | Có |
+| Q3 | Các agent `is_public` hiện có: **ẩn** khi chuyển sang Gallery (người đăng đăng lại qua trình mới)? | Có (dữ liệu dev phần lớn là seed) |
+| Q4 | Gộp Prompt Marketplace vào Gallery, bỏ trang riêng? | Có |
+| Q5 | Tên hiển thị công khai mặc định | Tên + chữ cái đầu của họ, người dùng tự đổi được |
+| Q6 | Đánh giá chỉ sau khi đã dùng: ngưỡng bao nhiêu run? | 3 run thành công |
+| Q7 | Ai soạn nội dung 13–20 mẫu Official (ví dụ thật, eval)? | Tôi soạn và chạy thật trên tài khoản demo; bạn duyệt |
+
+## 11. Nguồn
+
+- GPT Store:
+  - [GPT Store's flaws (ai4pms)](https://ai4pms.substack.com/p/chat-gpt-stores-flaws-and-a-way-to)
+  - [Discoverability of GPTs (OpenAI community)](https://community.openai.com/t/feedback-discoverability-of-gpts-needs-improvement/585652)
+  - [A First Look at GPT Apps](https://ml.paperswithcode.com/paper/a-first-look-at-gpt-apps-landscape-and)
+  - [GPT Store review 2026 (chatai.guide)](https://chatai.guide/?p=414)
+  - [GPT Store is a UX disaster](https://uxplanet.org/gpt-store-is-a-ux-disaster-0895c3b27042)
+- n8n:
+  - [n8n — use templates](https://docs.n8n.io/build/ways-of-building-workflows/use-templates)
+  - [n8n template marketplace notes](https://notes.kodekloud.com/docs/n8n-Zero-to-Hero/n8n-Additional-Info/n8n-Workflow-Template-Marketplace/page)
+  - [Selling n8n workflows (community)](https://community.n8n.io/t/where-can-i-sell-my-n8n-workflow-i-am-looking-for-marketplaces-not-the-creator-hub/212963)
+- An toàn:
+  - [Snyk — agent skills threat landscape](https://research.snyk.io/blog/agent-skills-threat-landscape/)
+  - [CSA — AI skill supply chain attacks](https://labs.cloudsecurityalliance.org/wp-content/uploads/2026/06/CSA_research_note_ai-skill-supply-chain-attacks_20260624-csa-styled.pdf)
+  - [CSA — agent skill trust gap](https://labs.cloudsecurityalliance.org/research/csa-research-note-ai-agent-skill-supply-chain-trust-20260625/)
+  - [MCP security and agent skills (Obot)](https://obot.ai/blog/mcp-security-agent-skills-supply-chain/)
+  - [Agent skills: can you trust what you download?](https://www.evokesecurity.com/blogs/agent-skills-can-you-trust-what-you-download)
