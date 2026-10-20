@@ -92,7 +92,7 @@ export const PLANS: Plan[] = [
         title: 'Core features',
         items: [
           { icon: 'i-lucide-message-square-text', label: 'Chat mode (multi-turn)', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-wrench', label: '20+ built-in tools, incl. a browser agent', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-wrench', label: '20+ built-in tools', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-book-open', label: `Knowledge bases with cited answers (${free.knowledgeBases} · ${storage(free.knowledgeStorageMb)})`, iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-telescope', label: 'Deep Research (quick)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-graduation-cap', label: 'Learned examples from your best runs', iconClass: 'text-cyan-500' },
@@ -123,7 +123,7 @@ export const PLANS: Plan[] = [
     highlights: [
       'Every model, incl. Claude Opus and Sonnet',
       'Your own HTTP tools and MCP servers',
-      'Batch runs and a chat widget for your site',
+      'A browser agent, batch runs, a chat widget',
       'REST API, webhooks and an MCP server'
     ],
     inheritsFrom: 'free',
@@ -146,6 +146,7 @@ export const PLANS: Plan[] = [
       {
         title: 'Power features',
         items: [
+          { icon: 'i-lucide-mouse-pointer-click', label: 'Browser agent: acts on real websites', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
@@ -293,7 +294,7 @@ export const COMPARE: CompareCategory[] = [
     title: 'Core platform',
     rows: [
       all('Chat mode (multi-turn)'),
-      all('20+ built-in tools, incl. a browser agent'),
+      all('20+ built-in tools'),
       perTier('Knowledge bases (hybrid search + cited answers)', t => `${t.knowledgeBases} · ${storage(t.knowledgeStorageMb)}`),
       all('Learned examples (few-shot from 👍 runs)'),
       all('Schedules (cron)'),
@@ -312,6 +313,7 @@ export const COMPARE: CompareCategory[] = [
   {
     title: 'Power features',
     rows: [
+      perTier('Browser agent', t => t.browserAgent ? YES : NO),
       paid('Custom HTTP tools'),
       paid('MCP server integrations'),
       paid('Batch runs (up to 500 tasks)'),

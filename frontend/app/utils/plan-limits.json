@@ -10,7 +10,10 @@
     "generatedImagesPerDay": 0,
     "knowledgeBases": 3,
     "knowledgeStorageMb": 50,
-    "researchDepths": ["quick"]
+    "researchDepths": [
+      "quick"
+    ],
+    "browserAgent": false
   },
   "pro": {
     "price": 24,
@@ -22,7 +25,11 @@
     "generatedImagesPerDay": 30,
     "knowledgeBases": 10,
     "knowledgeStorageMb": 500,
-    "researchDepths": ["quick", "standard"]
+    "researchDepths": [
+      "quick",
+      "standard"
+    ],
+    "browserAgent": true
   },
   "business": {
     "price": 59,
@@ -34,11 +41,25 @@
     "generatedImagesPerDay": 200,
     "knowledgeBases": 50,
     "knowledgeStorageMb": 5000,
-    "researchDepths": ["quick", "standard", "deep"]
+    "researchDepths": [
+      "quick",
+      "standard",
+      "deep"
+    ],
+    "browserAgent": true
   },
   "creditPacks": [
-    { "credits": 100, "priceCents": 500 },
-    { "credits": 500, "priceCents": 2200 },
-    { "credits": 1500, "priceCents": 5500 }
+    {
+      "credits": 100,
+      "priceCents": 500
+    },
+    {
+      "credits": 500,
+      "priceCents": 2200
+    },
+    {
+      "credits": 1500,
+      "priceCents": 5500
+    }
   ]
 }

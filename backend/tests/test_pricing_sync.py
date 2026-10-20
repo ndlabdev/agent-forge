@@ -56,6 +56,12 @@ def test_knowledge_and_research_limits(tier):
     assert plan["researchDepths"] == depths
 
 
+@pytest.mark.parametrize("tier", TIERS)
+def test_browser_agent_plans(tier):
+    allowed = [t.strip() for t in _default("BROWSER_TIERS").split(",")]
+    assert LIMITS[tier]["browserAgent"] == (tier in allowed)
+
+
 def test_credit_packs_match_checkout():
     assert [(p["credits"], p["priceCents"]) for p in LIMITS["creditPacks"]] == [
         (credits, cents) for credits, cents, _ in CREDIT_PACKS.values()
