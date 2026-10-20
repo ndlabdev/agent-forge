@@ -44,7 +44,7 @@ const mainLinks: NavigationMenuItem[] = [
   { label: 'Agents', icon: 'i-lucide-bot', to: '/agents', onSelect: close },
   { label: 'Runs', icon: 'i-lucide-play-circle', to: '/runs', onSelect: close },
   group('Library', 'i-lucide-library', LIBRARY),
-  { label: 'Marketplace', icon: 'i-lucide-store', to: '/marketplace', onSelect: close },
+  { label: 'Gallery', icon: 'i-lucide-layout-grid', to: '/gallery', onSelect: close },
   group('Insights', 'i-lucide-chart-line', INSIGHTS),
   { label: 'Developers', icon: 'i-lucide-terminal', to: '/developers', onSelect: close }
 ]

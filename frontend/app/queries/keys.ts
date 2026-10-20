@@ -78,6 +78,12 @@ export const queryKeys = {
     byAgent: (agentId: string) => ['webhooks', agentId] as const,
     deliveries: (agentId: string) => ['webhooks', agentId, 'deliveries'] as const
   },
+  gallery: {
+    all: ['gallery'] as const,
+    list: (filters: object) => ['gallery', 'list', filters] as const,
+    detail: (slug: string) => ['gallery', 'detail', slug] as const,
+    check: (slug: string, orgAgent: boolean) => ['gallery', 'check', slug, orgAgent] as const
+  },
   marketplace: {
     all: ['marketplace'] as const,
     filtered: (filters: object) => ['marketplace', filters] as const,

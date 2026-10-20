@@ -416,3 +416,42 @@ Phát hiện khi đọc code:
 - Mỗi agent có 1–3 case eval: kiểm tra xác định (`contains_text`, `regex`) và một case `judge`. Có case tiếng Việt, và case "từ chối đúng" (thông tin riêng tư, khoá API, kho hay file không tồn tại).
 - Chưa có ví dụ thật: MK1e sẽ chạy và ghi lại. Bạn xem lại nội dung (Q7).
 - `tests/test_gallery_content.py` chạy không cần DB: file hợp lệ, slug duy nhất, đủ 7 danh mục, hash ổn định, icon có trong Lucide.
+
+### MK1c — xong (2026-10-20): giao diện Gallery và trình cài đặt
+
+- `/gallery`:
+  - tìm kiếm có debounce, chọn loại, danh mục kèm số lượng, sắp xếp;
+  - bộ lọc nằm trên URL;
+  - thẻ hiện Official, loại, tool, "Asks before…", số test, "Used by" (khi ≥ 1), nhãn Pro;
+  - thẻ prompt ghi "Goes into your Prompt Library".
+- `/gallery/[slug]`:
+  - làm gì;
+  - ví dụ thật, ghi ngày và model (hiện chưa có: chờ MK1e);
+  - các bước, với agent nhiều bước;
+  - prompt đầy đủ;
+  - test kèm theo;
+  - "What it needs", kèm tình trạng với tài khoản của bạn;
+  - Safety;
+  - Settings;
+  - phiên bản.
+- **Trình cài đặt** (`GalleryInstallModal`):
+  1. **Kiểm tra:** tool có / cần Pro / không có, secret còn thiếu (kèm link), knowledge base, các bản đã cài.
+  2. **Thiết lập:**
+     - tên;
+     - của bạn hay của tổ chức;
+     - "Ask me before it uses": mặc định bật cho tool tác động ra ngoài;
+     - chọn knowledge base đúng phạm vi;
+     - thêm test (với gói Free: tắt, kèm lý do).
+  3. **Xong:**
+     - tóm tắt kết quả;
+     - nút "Try it" mở agent với ô task đã điền sẵn từ ví dụ (vẫn phải tự bấm Run).
+- `agents/new` hiện 6 listing kèm "See all", thay cho grid template. Sidebar "Marketplace" đổi thành "Gallery".
+- Chữ và nút trên Gallery dùng `.primary-aa` (blue-600 ở chế độ sáng) để đạt tỉ lệ tương phản 4.5:1.
+- **Kiểm tra trên trình duyệt, tài khoản demo, thao tác thật:**
+  - 20 thẻ hiện đủ; tìm "meeting", lọc Support, tab Prompts đều đúng;
+  - Meeting Action Tracker: bước 1 hiện 3 tool; bước 2 email và slack đã tick sẵn; cài xong có 3 test; "Try it" điền sẵn task;
+  - Weekly News Digest: hiện đủ 3 bước, hỏi trước khi gửi email;
+  - 2 prompt hiện trong Prompt Library. Đã sửa lỗi cache chưa được làm mới.
+  - axe: trang Gallery không còn lỗi của riêng nó. Các lỗi còn lại thuộc khung ứng dụng: accordion sidebar, nút đóng banner xác minh email, avatar.
+  - Mobile 390px không cuộn ngang.
+- **Còn lại của khung ứng dụng** (ngoài phạm vi): nút primary trong app dùng blue-500, chữ trắng chỉ đạt 3.76:1. Đề xuất đổi toàn app sang blue-600 (ghi vào PENDING_DECISIONS).

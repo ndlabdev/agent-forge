@@ -3,8 +3,8 @@ import type { AgentForm } from '~/validations/agent'
 import type { AgentStepsData } from '~/types/pipeline'
 import { toPayloadStep } from '~/utils/pipelineRefs'
 import { STEP_RECIPES, type StepRecipe } from '~/utils/stepRecipes'
-import type { AgentTemplateOut } from '~/types/agent-template'
 import { useCreateAgentMutation } from '~/queries/useAgents'
+import { useGalleryQuery } from '~/queries/useGallery'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -13,7 +13,10 @@ const createAgent = useCreateAgentMutation()
 
 const route = useRoute()
 
-const selectedTemplate = ref<AgentTemplateOut | null>(null)
+// Ready-made agents to start from (docs/MARKETPLACE_PLAN.md MK1).
+const { data: galleryData, isLoading: galleryLoading } = useGalleryQuery({ kind: 'agent' })
+const picks = computed(() => (galleryData.value?.data ?? []).slice(0, 6))
+
 const showForm = ref(route.query.scratch === '1')
 // An agent with steps: other agents run one after another instead of one prompt.
 const withSteps = ref(route.query.steps === '1')
@@ -22,7 +25,6 @@ const withSteps = ref(route.query.steps === '1')
 const recipe = ref<StepRecipe | 'blank' | null>(null)
 
 function onStartWithSteps() {
-  selectedTemplate.value = null
   withSteps.value = true
   recipe.value = null
 }
@@ -44,18 +46,11 @@ async function onCreateWithSteps(data: AgentStepsData) {
   }
 }
 
-function onSelectTemplate(template: AgentTemplateOut) {
-  selectedTemplate.value = template
-  showForm.value = true
-}
-
 function onStartFromScratch() {
-  selectedTemplate.value = null
   showForm.value = true
 }
 
-function onBackToTemplates() {
-  selectedTemplate.value = null
+function onBackToStart() {
   showForm.value = false
   // From the steps form, back is to the recipes; from the recipes, to the start.
   if (withSteps.value && recipe.value) {
@@ -97,7 +92,7 @@ async function onCreate(data: AgentForm) {
             variant="ghost"
             size="sm"
             class="mb-4"
-            @click="onBackToTemplates"
+            @click="onBackToStart"
           >
             Back
           </UButton>
@@ -154,9 +149,46 @@ async function onCreate(data: AgentForm) {
           />
         </template>
 
-        <!-- Template Gallery -->
+        <!-- Start from the Gallery -->
         <template v-else-if="!showForm">
-          <AgentTemplateGallery @select="onSelectTemplate" />
+          <div class="mb-4 flex items-end justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-semibold text-highlighted">
+                Start from the Gallery
+              </h2>
+              <p class="mt-1 text-sm text-toned">
+                Tested agents you install as your own copy — or build one yourself below.
+              </p>
+            </div>
+            <UButton
+              to="/gallery"
+              color="neutral"
+              variant="link"
+              trailing-icon="i-lucide-arrow-right"
+            >
+              See all
+            </UButton>
+          </div>
+          <div
+            v-if="galleryLoading"
+            class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+          >
+            <USkeleton
+              v-for="i in 4"
+              :key="i"
+              class="h-48 rounded-2xl"
+            />
+          </div>
+          <div
+            v-else
+            class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+          >
+            <GalleryCard
+              v-for="listing in picks"
+              :key="listing.slug"
+              :listing="listing"
+            />
+          </div>
 
           <div class="mt-6 pt-6 border-t border-default">
             <UButton
@@ -188,14 +220,12 @@ async function onCreate(data: AgentForm) {
             variant="ghost"
             size="sm"
             class="mb-4"
-            @click="onBackToTemplates"
+            @click="onBackToStart"
           >
-            Back to templates
+            Back
           </UButton>
 
           <AgentForm
-            :key="selectedTemplate?.id ?? 'scratch'"
-            :initial="selectedTemplate ?? undefined"
             :loading="createAgent.isPending.value"
             @submit="onCreate"
           />

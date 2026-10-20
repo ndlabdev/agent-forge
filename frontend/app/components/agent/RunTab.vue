@@ -14,7 +14,9 @@ const { data: agentData } = useAgentQuery(() => props.agentId)
 const isMultiStep = computed(() => !!agentData.value?.data?.pipeline?.length)
 const { data: credits } = useCreditsQuery()
 const { plan: userTier } = useAgentPlan(() => props.agentId)
-const task = ref('')
+// Prefilled from a link (the Gallery's "Try it"); it still waits for Run.
+const route = useRoute()
+const task = ref(typeof route.query.task === 'string' ? route.query.task.slice(0, 10_000) : '')
 const files = ref<File[]>([])
 const debugMode = ref(false)
 
