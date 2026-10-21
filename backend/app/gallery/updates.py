@@ -4,7 +4,9 @@ A listing's new version never changes anyone's agent by itself. Its
 installers are told; each one sees what would change — and what they changed
 themselves since installing — and chooses. Updating a single-step agent keeps
 its current settings as an agent version first (restorable from History); a
-multi-step agent or a prompt gets the new version as a new copy instead.
+multi-step agent gets the new version as a new copy instead. A prompt gets it
+as a draft in the installer's Prompt Library (offer_prompt_updates): they
+compare it with their live version and release it — or not.
 """
 
 from __future__ import annotations
@@ -191,8 +193,76 @@ async def apply(db: AsyncSession, install: ListingInstall, listing: Listing, use
             "left_out": [t for t, s in states.items() if s != "ok"], "asks_before": asked}
 
 
+async def offer_prompt_updates(db: AsyncSession, listing: Listing) -> int:
+    """A prompt listing's current version, for each install of an older one:
+    a draft in the installer's prompt (never released — their agents don't
+    change), and a notification. Skipped when the prompt is gone, turned off or
+    no longer theirs; when it already has that text (the install just catches
+    up); and, until a later sync, when it has its maximum of open drafts.
+    docs/PROMPT_LIBRARY_PLAN.md PL5. The caller commits. Returns drafts made."""
+    from html import escape
+
+    from sqlalchemy import func
+
+    from app.api.v1.prompt_templates import MAX_DRAFTS
+    from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
+    from app.schemas.prompt_template import PromptTemplateCreate
+    from app.services.prompt_render import content_hash, estimate_tokens
+    from app.services.prompt_resolver import DISCARDED, DRAFT
+
+    if listing.kind != ListingKind.PROMPT or listing.status != ListingStatus.PUBLISHED:
+        return 0
+    new = await _version(db, listing.id, listing.current_version)
+    if new is None:
+        return 0
+    rows = (await db.execute(
+        select(ListingInstall, PromptTemplate)
+        .join(PromptTemplate, PromptTemplate.id == ListingInstall.prompt_template_id)
+        .where(ListingInstall.listing_id == listing.id, ListingInstall.version < new.version,
+               PromptTemplate.is_active.is_(True), PromptTemplate.org_id.is_(None),
+               PromptTemplate.user_id == ListingInstall.user_id)
+        .with_for_update(of=PromptTemplate)
+    )).all()
+    if not rows:
+        return 0
+    spec = PromptTemplateCreate.model_validate({"name": listing.name[:200] or "x", **new.snapshot})
+    variables = [v.model_dump() for v in spec.variables]
+    digest = content_hash(spec.content, variables)
+    made = 0
+    for install, template in rows:
+        has_it = (await db.execute(select(PromptTemplateVersion.id).where(
+            PromptTemplateVersion.template_id == template.id, PromptTemplateVersion.content_hash == digest,
+            PromptTemplateVersion.status != DISCARDED).limit(1))).scalar_one_or_none()
+        if has_it:
+            install.version = new.version
+            continue
+        drafts = (await db.execute(select(func.count()).select_from(PromptTemplateVersion).where(
+            PromptTemplateVersion.template_id == template.id, PromptTemplateVersion.status == DRAFT))).scalar_one()
+        if drafts >= MAX_DRAFTS:
+            continue  # offered again at a later sync, once they release or discard one
+        newest = (await db.execute(select(func.max(PromptTemplateVersion.version)).where(
+            PromptTemplateVersion.template_id == template.id))).scalar_one() or 0
+        db.add(PromptTemplateVersion(
+            template_id=template.id, version=newest + 1, content=spec.content, variables=variables,
+            estimated_tokens=estimate_tokens(spec.content), content_hash=digest, status=DRAFT,
+            changelog=f"From the Gallery ({listing.slug} v{new.version}): {new.changelog or 'a new version'}"[:500],
+            created_by=None))
+        template.updated_at = func.now()
+        install.version = new.version
+        db.add(Notification(
+            user_id=install.user_id, event="gallery_update",
+            title=f"Update for your prompt {escape(template.name[:80])}: {escape(listing.name[:60])} version {new.version}"[:200],
+            body=(f"It's draft v{newest + 1} in your Prompt Library — compare it with your live version and release "
+                  "it when you're ready. Nothing changed for your agents.")[:500]))
+        made += 1
+    return made
+
+
 async def notify_installers(db: AsyncSession, listing: Listing, version: int, changelog: str | None) -> int:
-    """Tell everyone with an agent from an older version of *listing* (in-app)."""
+    """Tell everyone with an agent from an older version of *listing* (in-app);
+    a prompt's installers get the new version as a draft (offer_prompt_updates)."""
+    if listing.kind == ListingKind.PROMPT:
+        return await offer_prompt_updates(db, listing)
     rows = (await db.execute(
         select(ListingInstall.user_id, ListingInstall.agent_id, Agent.name)
         .join(Agent, and_(Agent.id == ListingInstall.agent_id, Agent.is_active.is_(True)))

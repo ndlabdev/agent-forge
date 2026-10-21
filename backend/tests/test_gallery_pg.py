@@ -30,6 +30,10 @@ def open_limits(w, monkeypatch):
         return None
     monkeypatch.setattr(gallery, "check_rate_limit", no_limit)
     w.client._transport.app.dependency_overrides[gallery.gallery_rate_limit] = lambda: None
+    from app.core import rate_limit
+    for name in dir(rate_limit):  # the Prompt Library's too (they need Redis)
+        if name.endswith("_rate_limit"):
+            w.client._transport.app.dependency_overrides[getattr(rate_limit, name)] = lambda: None
     monkeypatch.setattr(database, "AsyncSessionFactory", w.factory)
 
 
@@ -615,3 +619,126 @@ async def test_running_an_agent_someone_else_installed_doesnt_make_a_reviewer(w,
         await w.finished_run(agent["id"], OTHER)
     w.as_user(OTHER)
     assert (await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 5})).status_code == 403
+
+
+# ── a prompt's new version: a draft in the installer's Library (PROMPT_LIBRARY_PLAN PL5) ──
+
+def _prompt_listing(slug: str, content: str, changelog: str = "First version."):
+    return _listing(slug, kind="prompt", agent=None, evals=[], changelog=changelog,
+                    prompt={"content": content, "variables": [{"name": "text", "required": True}]})
+
+
+async def _versions(w: World, template_id: str) -> list[tuple[int, str, str]]:
+    from app.models.prompt_template import PromptTemplateVersion
+    async with w.factory() as db:
+        return [(v.version, v.status, v.content) for v in (await db.execute(
+            select(PromptTemplateVersion).where(PromptTemplateVersion.template_id == template_id)
+            .order_by(PromptTemplateVersion.version))).scalars()]
+
+
+async def _notes(w: World, who: int) -> list[str]:
+    from app.models.notification import Notification
+    async with w.factory() as db:
+        return list((await db.execute(select(Notification.body).where(
+            Notification.user_id == w.users[who].id, Notification.event == "gallery_update"))).scalars())
+
+
+async def test_a_prompts_new_version_arrives_as_a_draft_never_released(w, tidy):
+    from app.models.prompt_template import PromptTemplate
+    slug = _slug(tidy)
+    await _sync(w, _prompt_listing(slug, "Summarize {{text}}."))
+    w.as_user(ME)
+    pid = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]["prompt_template_id"]
+    report = await _sync(w, _prompt_listing(slug, "Summarize {{text}} in three bullets.", "Bullets."))
+    assert report.notified == 1
+    assert await _versions(w, pid) == [(1, "released", "Summarize {{text}}."),
+                                       (2, "draft", "Summarize {{text}} in three bullets.")]
+    from app.models.listing import ListingInstall
+    async with w.factory() as db:
+        assert (await db.get(PromptTemplate, pid)).current_version == 1  # nothing released
+        assert (await db.execute(select(ListingInstall.version).where(
+            ListingInstall.prompt_template_id == pid))).scalar_one() == 2  # offered: it's up to date
+    assert any("draft v2" in n for n in await _notes(w, ME))
+    # once is enough: the next sync offers nothing more
+    assert (await _sync(w, _prompt_listing(slug, "Summarize {{text}} in three bullets.", "Bullets."))).notified == 0
+    assert len(await _versions(w, pid)) == 2
+
+
+async def test_an_install_still_behind_gets_the_draft_at_the_next_sync(w, tidy):
+    """Installs from before prompt drafts (or offered while full): the next sync brings them up."""
+    from app.models.listing import ListingInstall
+    slug = _slug(tidy)
+    await _sync(w, _prompt_listing(slug, "A {{text}}"))
+    w.as_user(ME)
+    pid = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]["prompt_template_id"]
+    await _sync(w, _prompt_listing(slug, "B {{text}}", "B."))
+    async with w.factory() as db:  # as if it had been installed before, and v2 never offered
+        from app.models.prompt_template import PromptTemplateVersion
+        await db.execute(delete(PromptTemplateVersion).where(PromptTemplateVersion.template_id == pid,
+                                                             PromptTemplateVersion.version == 2))
+        await db.execute(update(ListingInstall).where(ListingInstall.prompt_template_id == pid).values(version=1))
+        await db.commit()
+    assert (await _sync(w, _prompt_listing(slug, "B {{text}}", "B."))).notified == 1
+    assert [v[:2] for v in await _versions(w, pid)] == [(1, "released"), (2, "draft")]
+
+
+async def test_no_draft_when_the_prompt_already_has_that_text_or_is_not_theirs(w, tidy):
+    from app.models.listing import ListingInstall
+    from app.models.prompt_template import PromptTemplate
+    slug, slug2 = _slug(tidy), _slug(tidy, "u")
+    await _sync(w, _prompt_listing(slug, "One {{text}}"), _prompt_listing(slug2, "Two {{text}}"))
+    w.as_user(ME)
+    mine = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]["prompt_template_id"]
+    gone = (await w.client.post(f"/api/v1/gallery/{slug2}/install", json={})).json()["data"]["prompt_template_id"]
+    # they already wrote the new text themselves
+    r = await w.client.post(f"/api/v1/prompt-templates/{mine}/versions", json={
+        "content": "One {{text}}, better.", "variables": [{"name": "text", "required": True}], "release": True})
+    assert r.status_code == 201
+    async with w.factory() as db:  # and the other prompt is turned off
+        await db.execute(update(PromptTemplate).where(PromptTemplate.id == gone).values(is_active=False))
+        await db.commit()
+    report = await _sync(w, _prompt_listing(slug, "One {{text}}, better.", "Better."),
+                         _prompt_listing(slug2, "Two {{text}}, better.", "Better."))
+    assert report.notified == 0
+    assert len(await _versions(w, mine)) == 2 and len(await _versions(w, gone)) == 1
+    async with w.factory() as db:  # the install of the first caught up (nothing to offer); the other waits
+        versions = dict((await db.execute(select(ListingInstall.prompt_template_id, ListingInstall.version)
+                                           .where(ListingInstall.prompt_template_id.in_([mine, gone])))).all())
+    assert versions == {mine: 2, gone: 1}
+
+
+async def test_a_prompt_with_its_maximum_of_drafts_is_offered_later(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _prompt_listing(slug, "X {{text}}"))
+    w.as_user(ME)
+    pid = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]["prompt_template_id"]
+    for i in range(3):
+        await w.client.post(f"/api/v1/prompt-templates/{pid}/versions",
+                            json={"content": f"mine {i} {{{{text}}}}", "variables": [{"name": "text"}]})
+    assert (await _sync(w, _prompt_listing(slug, "X2 {{text}}", "Two."))).notified == 0
+    await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/4")  # one discarded
+    assert (await _sync(w, _prompt_listing(slug, "X2 {{text}}", "Two."))).notified == 1
+    assert (await _versions(w, pid))[-1][1:] == ("draft", "X2 {{text}}")
+
+
+async def test_one_offer_brings_the_install_up_to_date(w, tidy):
+    """As the community and admin paths call it (notify_installers): once."""
+    from app.gallery.updates import notify_installers
+    from app.models.listing import Listing, ListingInstall, ListingVersion
+    slug = _slug(tidy)
+    await _sync(w, _prompt_listing(slug, "P {{text}}"))
+    w.as_user(ME)
+    pid = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]["prompt_template_id"]
+    async with w.factory() as db:
+        listing = (await db.execute(select(Listing).where(Listing.slug == slug))).scalar_one()
+        v1 = (await db.execute(select(ListingVersion).where(ListingVersion.listing_id == listing.id))).scalar_one()
+        db.add(ListingVersion(listing_id=listing.id, version=2, content_hash="x" * 64, changelog="Two.",
+                              snapshot={**v1.snapshot, "content": "P2 {{text}}"}, requirements=v1.requirements,
+                              evals=[]))
+        listing.current_version = 2
+        await db.flush()
+        assert await notify_installers(db, listing, 2, "Two.") == 1
+        await db.commit()
+        assert (await db.execute(select(ListingInstall.version).where(
+            ListingInstall.prompt_template_id == pid))).scalar_one() == 2
+    assert (await _versions(w, pid))[-1][1:] == ("draft", "P2 {{text}}")

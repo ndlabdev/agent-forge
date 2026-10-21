@@ -16,7 +16,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.gallery.content import OfficialListing, load_official
-from app.models.listing import Listing, ListingStatus, ListingVersion
+from app.models.listing import ListingKind, Listing, ListingStatus, ListingVersion
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +79,14 @@ async def sync_official(db: AsyncSession, listings: tuple[OfficialListing, ...] 
                 latest.example = example
             if latest.tested != tested:
                 latest.tested = tested
+
+    # Prompt installs still behind (a version from before prompts got drafts,
+    # or one offered while they had too many drafts) get it now.
+    await db.flush()
+    from app.gallery.updates import offer_prompt_updates
+    for row in existing.values():
+        if row.kind == ListingKind.PROMPT:
+            report.notified += await offer_prompt_updates(db, row)
 
     names = {item.slug for item in listings}
     for slug, row in existing.items():

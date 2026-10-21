@@ -922,3 +922,28 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
 - axe sạch.
 
 **Để lại cho PL5 (chờ bạn quyết):** khối dùng chung (Q4), API render cho ứng dụng ngoài (Q5), Auto-Optimize cho prompt dùng chung, prompt Official đã cài nhận bản mới thành nháp.
+
+### PL5 — mục 4 xong (2026-10-21): prompt từ Gallery nhận bản mới thành nháp
+
+**Lỗ hổng trước đây:** `notify_installers` và `pending()` chỉ lấy những lượt cài là agent (join `Agent`), nên người đã cài một **prompt** từ Gallery không bao giờ biết có bản mới. Trên dev, tài khoản demo có 2 prompt Official vẫn ở v1, trong khi listing đã lên v2 (bản viết lại theo chuẩn ngày 2026-10-21).
+
+**Đã làm** (`gallery/updates.offer_prompt_updates`):
+- Khi listing prompt có phiên bản mới, mỗi lượt cài cũ hơn được thêm **một nháp** vào prompt của người cài.
+  - Ghi chú phiên bản: "From the Gallery (slug vN): …".
+  - Không bao giờ tự phát hành, nên agent không đổi.
+  - Kèm thông báo "Update for your prompt …: … version N", nói rõ nháp là vN trong Prompt Library.
+- **Bỏ qua khi:**
+  - prompt đã xoá, đã tắt, hoặc không còn là của người cài;
+  - prompt đã có đúng văn bản đó (lượt cài chỉ cần ghi lên phiên bản mới);
+  - prompt đã đủ 3 nháp (sẽ đề nghị lại ở lần đồng bộ sau).
+- Dùng cho cả ba nơi báo bản mới: đồng bộ Official, Gallery cộng đồng, admin duyệt.
+- **Mỗi lần `sync_gallery`** còn bù cho những lượt cài đang chậm. Trên dev, 2 prompt của demo đã nhận nháp.
+
+**Kiểm thử:**
+- `test_gallery_pg.py`: thêm 5 test (41 test).
+- Toàn bộ backend: 1510 qua.
+- Đột biến 6/6 bị bắt (phát hành thay vì để nháp, không kiểm văn bản trùng, bỏ giới hạn nháp, đề nghị cho prompt đã tắt, không ghi phiên bản lượt cài, không bù khi đồng bộ).
+- E2E bằng tài khoản demo (`scratchpad/pl5_e2e.py`): thông báo → thẻ ghi "Live v1 · 1 draft" → dòng thời gian ghi nguồn Gallery → Compare → ReleaseModal ("nothing changes for anyone") → Live v2.
+- Nháp của "Plain-Language Rewrite" được giữ lại để bạn xem.
+
+**PL5 còn lại** (khối dùng chung, API render, Auto-Optimize cho prompt dùng chung): để sau, theo đánh giá ngày 2026-10-21.
