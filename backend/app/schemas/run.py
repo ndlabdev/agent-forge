@@ -108,6 +108,11 @@ class RunOut(BaseModel):
     child_runs: list[dict[str, Any]] | None = None
     # Run detail only: the run is part of a tree of runs (it has a parent or children).
     is_tree_node: bool | None = None
+    # The Prompt Library prompt (and version) its instructions came from; the
+    # prompt's name only on the run's page, for someone who sees the prompt.
+    prompt_template_id: str | None = None
+    prompt_version: int | None = None
+    prompt_name: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

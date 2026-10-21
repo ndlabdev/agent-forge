@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
 from app.core import org_scope
+from app.models.agent import Agent
 from app.models.org_member import OrgMember
 from app.core.database import get_db
 from app.core.rate_limit import (
@@ -28,6 +29,7 @@ from app.schemas.prompt_template import (
     PromptVersionCreate,
 )
 from app.schemas.responses import (
+    PromptReleaseResponse,
     PromptRenderResponse,
     PromptTemplateDetailResponse,
     PromptTemplateListResponse,
@@ -35,6 +37,7 @@ from app.schemas.responses import (
     PromptVersionListResponse,
     PromptVersionResponse,
 )
+from app.services.prompt_resolver import DRAFT, RELEASED
 from app.services.prompt_render import (
     PromptRenderError,
     content_hash,
@@ -47,6 +50,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 LIST_LIMIT = 100
+# Open drafts one prompt may have at once.
+MAX_DRAFTS = 3
+# Agents whose managers hear of a release (the rest still change; they see it in the app).
+RELEASE_NOTIFY_AGENTS = 200
 
 
 async def visible_templates(db: AsyncSession, user: User):
@@ -114,6 +121,40 @@ async def _get_version(
             detail={"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"},
         )
     return row
+
+
+async def check_agent_link(
+    db: AsyncSession, user: User, agent, template_id: str, pinned: int | None, values: dict | None,
+) -> None:
+    """Refuse a link the agent's runs couldn't use (they would stop): a prompt
+    *user* doesn't see (404), or not of the agent's scope (core/org_scope.
+    usable_prompts), a pinned version that isn't released, values that don't
+    render it (422). docs/PROMPT_LIBRARY_PLAN.md §7.2."""
+    row = (await db.execute(
+        select(PromptTemplate.name, PromptTemplate.current_version,
+               org_scope.usable_prompts(agent.user_id, agent.org_id).label("usable"))
+        .where(PromptTemplate.id == template_id, PromptTemplate.is_active.is_(True),
+               await visible_templates(db, user))
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {
+            "code": "PROMPT_NOT_FOUND", "message": "Prompt template not accessible"})
+    if not row.usable:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "PROMPT_OUT_OF_SCOPE",
+            "message": "An organization's agent uses its organization's prompts; a personal agent, "
+                       "its owner's own or those of an organization they're in"})
+    version = pinned if pinned is not None else row.current_version
+    from app.services.prompt_resolver import released_version
+    found = await released_version(db, template_id, version)
+    if found is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "PROMPT_VERSION_NOT_RELEASED", "message": f"Version {version} of “{row.name}” isn't released"})
+    try:
+        render_prompt(found[0], found[1], values or {})
+    except PromptRenderError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "PROMPT_VARIABLES_INVALID", "message": exc.message, "variable": exc.variable}) from exc
 
 
 async def _detail_payload(template: PromptTemplate, db: AsyncSession, user: User) -> dict:
@@ -207,13 +248,14 @@ async def create_template(
         tags=body.tags,
         current_version=1,
     )
+    variables = [v.model_dump() for v in body.variables]
     version = PromptTemplateVersion(
         template_id=None,  # set after flush
         version=1,
         content=body.content,
-        variables=[v.model_dump() for v in body.variables],
+        variables=variables,
         estimated_tokens=estimate_tokens(body.content),
-        content_hash=content_hash(body.content),
+        content_hash=content_hash(body.content, variables),
         changelog=body.changelog,
         created_by=current_user.id,
     )
@@ -307,10 +349,6 @@ async def update_template(
     await db.commit()
     await db.refresh(template)
 
-    # Invalidate header cache so engine picks up new metadata immediately
-    from app.core.response_cache import cache_invalidate
-    await cache_invalidate(f"prompt:current:{template.id}")
-
     return {
         "status": "success",
         "data": {c.name: getattr(template, c.name) for c in PromptTemplate.__table__.columns},
@@ -325,24 +363,37 @@ async def update_template(
 async def delete_template(
     template_id: str,
     request: Request,
+    detach: bool = Query(False, description="Agents using it get its text as their own instructions first"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     template = await _get_template_or_404(template_id, current_user, db, manage=True)
+    # Agents using it would otherwise quietly fall back to whatever text they
+    # had before they were linked: refuse, or detach them (they keep its text).
+    from app.services import prompt_links
+    in_use = (await db.execute(
+        select(func.count()).select_from(Agent).where(prompt_links.linked(template_id)))).scalar_one()
+    if in_use and not detach:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "PROMPT_IN_USE", "agents": in_use,
+            "message": f"{in_use} agent{'s use' if in_use > 1 else ' uses'} this prompt. Deleting it from its "
+                       "page gives them its text as their own instructions, so they keep working"})
+    if in_use > prompt_links.MAX_DETACH:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "PROMPT_IN_USE", "agents": in_use,
+            "message": f"More than {prompt_links.MAX_DETACH} agents use this prompt; turn it off instead"})
+    detached = await prompt_links.detach_all_for_delete(db, template, current_user.id) if in_use else 0
     await record_audit(
         db, current_user.id, "prompt.deleted", request=request,
-        details=f"template_id={template_id} name={template.name!r}",
+        details=f"template_id={template_id} name={template.name!r} detached={detached}",
     )
     await db.delete(template)
     await db.commit()
-    # Engine resolver caches both current_version (5min) and immutable
-    # content keys (24h). Without explicit invalidation, an agent run started
-    # within the cache window would still resolve the deleted template's
-    # content. Wildcard scan covers every cached version for this id.
+    # Cached version texts of a deleted prompt are never read again (the
+    # resolver checks the prompt in the database first); drop them anyway.
     from app.core.response_cache import cache_invalidate
-    await cache_invalidate(f"prompt:current:{template_id}")
     await cache_invalidate(f"prompt:content:{template_id}:*")
-    logger.info("prompt_deleted user=%s template=%s", current_user.id, template_id)
+    logger.info("prompt_deleted user=%s template=%s detached=%d", current_user.id, template_id, detached)
 
 
 # ── Versions ─────────────────────────────────────────────────
@@ -373,6 +424,7 @@ async def list_versions(
             {
                 "id": v.id,
                 "version": v.version,
+                "status": v.status,
                 "estimated_tokens": v.estimated_tokens,
                 "changelog": v.changelog,
                 "created_by": v.created_by,
@@ -402,36 +454,43 @@ async def get_version(
     }
 
 
-@router.post(
-    "/{template_id}/versions",
-    status_code=status.HTTP_201_CREATED,
-    summary="Create a new version (bumps current_version)",
-    response_model=PromptVersionResponse,
-)
-async def create_version(
-    template_id: str,
-    body: PromptVersionCreate,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(prompt_version_rate_limit),
-) -> dict:
-    # Lock the template row to serialize concurrent version bumps.
-    locked = (
-        await db.execute(
-            select(PromptTemplate)
-            .where(
-                PromptTemplate.id == template_id,
-                await visible_templates(db, current_user),
-            )
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
+async def _lock_managed(template_id: str, user: User, db: AsyncSession) -> PromptTemplate:
+    """The template, row-locked (versions and releases of one prompt happen
+    one at a time), if *user* manages it."""
+    locked = (await db.execute(
+        select(PromptTemplate)
+        .where(PromptTemplate.id == template_id, await visible_templates(db, user))
+        .with_for_update()
+    )).scalar_one_or_none()
     if not locked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not found"},
         )
-    await _require_manage(db, current_user, locked)
+    await _require_manage(db, user, locked)
+    return locked
+
+
+def _version_data(v: PromptTemplateVersion) -> dict:
+    return {c.name: getattr(v, c.name) for c in PromptTemplateVersion.__table__.columns}
+
+
+@router.post(
+    "/{template_id}/versions",
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a new version — released (live) at once, or a draft",
+    response_model=PromptVersionResponse,
+)
+async def create_version(
+    template_id: str,
+    body: PromptVersionCreate,
+    request: Request,
+    force: bool = Query(False, description="Release even if agents that follow it would stop"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(prompt_version_rate_limit),
+) -> dict:
+    locked = await _lock_managed(template_id, current_user, db)
 
     # Guardrail: a published prompt must not start referencing secrets
     if locked.is_public and contains_secret_reference(body.content):
@@ -443,33 +502,58 @@ async def create_version(
             },
         )
 
-    next_version = locked.current_version + 1
+    variables = [v.model_dump() for v in body.variables]
+    digest = content_hash(body.content, variables)
+    # Nothing changed: the same text and variables as a version it has. Going
+    # back to an earlier one is releasing it, not a copy of it.
+    same = (await db.execute(
+        select(PromptTemplateVersion.version, PromptTemplateVersion.status).where(
+            PromptTemplateVersion.template_id == template_id, PromptTemplateVersion.content_hash == digest)
+        .order_by(PromptTemplateVersion.version.desc()).limit(1)
+    )).one_or_none()
+    if same is not None:
+        hint = ("it's the live version" if same.version == locked.current_version
+                else f"release v{same.version} instead" if same.status == RELEASED
+                else f"it's the draft v{same.version}")
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "DUPLICATE_CONTENT", "version": same.version,
+            "message": f"Same text and variables as v{same.version} — {hint}"})
+    if not body.release:
+        drafts = (await db.execute(select(func.count()).select_from(PromptTemplateVersion).where(
+            PromptTemplateVersion.template_id == template_id, PromptTemplateVersion.status == DRAFT))).scalar_one()
+        if drafts >= MAX_DRAFTS:
+            raise HTTPException(status.HTTP_409_CONFLICT, {
+                "code": "TOO_MANY_DRAFTS",
+                "message": f"This prompt has {drafts} drafts — release or delete one first"})
+
+    # Numbers follow the newest version, not the live one (an older one may be live).
+    newest = (await db.execute(select(func.max(PromptTemplateVersion.version)).where(
+        PromptTemplateVersion.template_id == template_id))).scalar_one() or 0
+    next_version = newest + 1
     new_version = PromptTemplateVersion(
         template_id=template_id,
         version=next_version,
         content=body.content,
-        variables=[v.model_dump() for v in body.variables],
+        variables=variables,
         estimated_tokens=estimate_tokens(body.content),
-        content_hash=content_hash(body.content),
+        content_hash=digest,
         changelog=body.changelog,
+        status=RELEASED if body.release else DRAFT,
         created_by=current_user.id,
     )
     db.add(new_version)
-    locked.current_version = next_version
+    previous = locked.current_version
+    if body.release:
+        if not force:
+            await _refuse_if_agents_stop(db, template_id, body.content, variables)
+        locked.current_version = next_version
+        await _after_release(db, request, current_user, locked, previous, next_version)
 
     try:
         await db.commit()
     except IntegrityError as exc:
         await db.rollback()
         msg = str(exc.orig) if exc.orig else str(exc)
-        if "uq_prompt_versions_template_hash" in msg:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={
-                    "code": "DUPLICATE_CONTENT",
-                    "message": "Content identical to an existing version of this template",
-                },
-            ) from exc
         if "uq_prompt_versions_template_version" in msg:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -477,19 +561,97 @@ async def create_version(
             ) from exc
         raise
 
-    # Invalidate the "current version" cache; immutable content keys stay valid.
-    from app.core.response_cache import cache_invalidate
-    await cache_invalidate(f"prompt:current:{template_id}")
-
     await db.refresh(new_version)
     logger.info(
-        "prompt_version_created user=%s template=%s version=%s",
-        current_user.id, template_id, next_version,
+        "prompt_version_created user=%s template=%s version=%s release=%s",
+        current_user.id, template_id, next_version, body.release,
     )
-    return {
-        "status": "success",
-        "data": {c.name: getattr(new_version, c.name) for c in PromptTemplateVersion.__table__.columns},
-    }
+    return {"status": "success", "data": _version_data(new_version)}
+
+
+@router.post(
+    "/{template_id}/versions/{version}/release",
+    summary="Make a version live (an earlier one: roll back)",
+    response_model=PromptReleaseResponse,
+)
+async def release_version(
+    template_id: str,
+    version: int,
+    request: Request,
+    force: bool = Query(False, description="Release even if agents that follow it would stop"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(prompt_version_rate_limit),
+) -> dict:
+    locked = await _lock_managed(template_id, current_user, db)
+    row = await _get_version(template_id, version, db)
+    previous = locked.current_version
+    if version == previous:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "ALREADY_LIVE", "message": f"v{version} is already the live version"})
+    if not force:
+        await _refuse_if_agents_stop(db, template_id, row.content, row.variables)
+    row.status = RELEASED
+    locked.current_version = version
+    told = await _after_release(db, request, current_user, locked, previous, version)
+    await db.commit()
+    logger.info("prompt_released user=%s template=%s from=%s to=%s", current_user.id, template_id, previous, version)
+    return {"status": "success", "data": {"version": version, "previous_version": previous, "agents_told": told}}
+
+
+async def _refuse_if_agents_stop(
+    db: AsyncSession, template_id: str, content: str, variables: list[dict],
+) -> None:
+    """409 when agents that follow the live version couldn't run this text
+    with their values (a new required variable, a variable gone) — their runs
+    would stop. Released anyway with ``force``."""
+    from app.services import prompt_links
+    rows = (await db.execute(
+        select(Agent.prompt_template_values).where(
+            prompt_links.linked(template_id), Agent.prompt_version_pinned.is_(None))
+        .limit(prompt_links.MAX_DETACH))).scalars().all()
+    stopped, why = 0, None
+    for values in rows:
+        try:
+            render_prompt(content, variables, values or {})
+        except PromptRenderError as exc:
+            stopped += 1
+            why = why or exc
+    if stopped:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "RELEASE_WOULD_STOP_AGENTS", "agents": stopped, "variable": why.variable,
+            "message": f"{stopped} agent{'s' if stopped > 1 else ''} that follow{'' if stopped > 1 else 's'} the live "
+                       f"version would stop: {why.message}. Give the variable a default, or release anyway"})
+
+
+async def _after_release(
+    db: AsyncSession, request: Request, user: User, template: PromptTemplate, previous: int, version: int,
+) -> int:
+    """Audit a new live version, and tell who manages each agent that follows
+    the live version (not pinned) — except *user*. Returns how many were told."""
+    await record_audit(db, user.id, "prompt.released", request=request,
+                       details=f"template_id={template.id} from=v{previous} to=v{version}")
+    from html import escape
+
+    from app.core.agent_access import managers_of_many
+    from app.models.notification import Notification
+    from app.services import prompt_links
+    following = (await db.execute(
+        select(Agent).where(prompt_links.linked(template.id), Agent.prompt_version_pinned.is_(None))
+        .limit(RELEASE_NOTIFY_AGENTS))).scalars().all()
+    managers = await managers_of_many(db, list(following))
+    told: set[str] = set()
+    for agent in following:
+        for user_id in managers.get(agent.id, []):
+            if user_id == user.id:
+                continue
+            told.add(user_id)
+            db.add(Notification(
+                user_id=user_id, agent_id=agent.id, event="prompt_released",
+                title=f"Prompt “{escape(template.name[:80])}” is now v{version}"[:200],
+                body=(f"{escape(agent.name[:80])} follows its live version and uses v{version} "
+                      f"from its next run (it was v{previous}).")[:500]))
+    return len(told)
 
 
 # ── Render (preview) ─────────────────────────────────────────
@@ -507,8 +669,8 @@ async def render_template(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(prompt_render_rate_limit),
 ) -> dict:
-    await _get_template_or_404(template_id, current_user, db)
-    version_row = await _get_version(template_id, body.version, db)
+    template = await _get_template_or_404(template_id, current_user, db)
+    version_row = await _get_version(template_id, body.version or template.current_version, db)
 
     try:
         rendered = render_prompt(version_row.content, version_row.variables, body.values)

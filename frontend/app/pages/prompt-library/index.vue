@@ -3,7 +3,7 @@ import type { FormErrorEvent, FormSubmitEvent } from '@nuxt/ui'
 import { usePromptsQuery, useCreatePromptMutation, useDeletePromptMutation } from '~/queries/usePromptTemplates'
 import { promptCreateSchema, type PromptCreateForm } from '~/validations/prompt'
 import type { PromptTemplate, PromptVariable } from '~/types/prompt'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -90,10 +90,18 @@ const pendingDelete = ref<PromptTemplate | null>(null)
 async function confirmDelete() {
   if (!pendingDelete.value) return
   try {
-    await deleteMutation.mutateAsync(pendingDelete.value.id)
+    await deleteMutation.mutateAsync({ id: pendingDelete.value.id })
     toast.add({ title: 'Deleted', color: 'success' })
   } catch (err) {
-    toast.add({ title: 'Delete failed', description: getErrorMessage(err, ''), color: 'error' })
+    const target = pendingDelete.value.id
+    toast.add({
+      title: getErrorCode(err) === 'PROMPT_IN_USE' ? 'Agents use this prompt' : 'Delete failed',
+      description: getErrorMessage(err, ''),
+      color: 'error',
+      actions: getErrorCode(err) === 'PROMPT_IN_USE'
+        ? [{ label: 'Open it', color: 'neutral', variant: 'outline', onClick: () => { navigateTo(`/prompt-library/${target}`) } }]
+        : undefined
+    })
   } finally {
     pendingDelete.value = null
   }

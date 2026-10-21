@@ -25,10 +25,12 @@ _CHARS_PER_TOKEN = 4
 class PromptRenderError(Exception):
     """Raised when render input fails validation."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(self, code: str, message: str, variable: str | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        # The variable it is about, when one (missing, too long).
+        self.variable = variable
 
 
 def render_prompt(
@@ -69,6 +71,7 @@ def render_prompt(
             raise PromptRenderError(
                 "MISSING_REQUIRED_VARIABLE",
                 f"Missing required variable: {name}",
+                variable=name,
             )
         else:
             val = ""
@@ -76,6 +79,7 @@ def render_prompt(
             raise PromptRenderError(
                 "VALUE_TOO_LONG",
                 f"Variable '{name}' value exceeds {_MAX_VAR_VALUE_LEN} chars",
+                variable=name,
             )
         resolved[name] = val
 
@@ -104,10 +108,14 @@ def estimate_tokens(content: str) -> int:
     return len(content) // _CHARS_PER_TOKEN + 1
 
 
-def content_hash(content: str) -> str:
-    """SHA-256 hex digest of UTF-8 content, used for version dedupe."""
+def content_hash(content: str, variables: list[dict[str, Any]] | None = None) -> str:
+    """SHA-256 of a version: its text and its variables — so a change to the
+    variables alone (a new default, a field made required) is a new version."""
     import hashlib
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()
+    import json
+    payload = content if not variables else content + "\x00" + json.dumps(
+        variables, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def contains_secret_reference(content: str) -> bool:

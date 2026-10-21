@@ -6,6 +6,7 @@ import type {
   PromptVersion,
   PromptVersionCreate,
   PromptVersionSummary,
+  PromptRelease,
   PromptRenderRequest,
   PromptRenderResult
 } from '~/types/prompt'
@@ -67,8 +68,10 @@ export function useDeletePromptMutation() {
   const { api } = useApi()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) =>
-      api<MessageResponse>(`/prompt-templates/${id}`, { method: 'DELETE' }),
+    // detach: agents that use it get its text as their own instructions first
+    // (without it, a prompt in use is refused: 409 PROMPT_IN_USE).
+    mutationFn: ({ id, detach = false }: { id: string, detach?: boolean }) =>
+      api<MessageResponse>(`/prompt-templates/${id}`, { method: 'DELETE', query: detach ? { detach: true } : {} }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: queryKeys.prompts.all })
     }
@@ -94,6 +97,24 @@ export function useCreatePromptVersionMutation() {
     mutationFn: ({ id, data }: { id: string, data: PromptVersionCreate }) =>
       api<ApiResponse<PromptVersion>>(`/prompt-templates/${id}/versions`, { method: 'POST', body: data }),
     onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.prompts.detail(id) })
+      qc.invalidateQueries({ queryKey: queryKeys.prompts.versions(id) })
+    }
+  })
+}
+
+/** Make a version live — an earlier one: roll back. */
+export function useReleasePromptVersionMutation() {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    // force: release even if agents that follow it would stop (409 RELEASE_WOULD_STOP_AGENTS without it).
+    mutationFn: ({ id, version, force = false }: { id: string, version: number, force?: boolean }) =>
+      api<ApiResponse<PromptRelease>>(`/prompt-templates/${id}/versions/${version}/release`, {
+        method: 'POST', query: force ? { force: true } : {}
+      }),
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.prompts.all })
       qc.invalidateQueries({ queryKey: queryKeys.prompts.detail(id) })
       qc.invalidateQueries({ queryKey: queryKeys.prompts.versions(id) })
     }

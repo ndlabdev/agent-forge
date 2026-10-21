@@ -60,6 +60,9 @@ class Run(Base):
         Index("idx_runs_parent", "parent_run_id", postgresql_where="parent_run_id IS NOT NULL"),
         Index("idx_runs_batch", "batch_id", postgresql_where="batch_id IS NOT NULL"),
         Index("idx_runs_root", "root_run_id", "created_at", postgresql_where="root_run_id IS NOT NULL"),
+        # A prompt's usage: its runs by version (docs/PROMPT_LIBRARY_PLAN.md §7.4).
+        Index("idx_runs_prompt", "prompt_template_id", "created_at",
+              postgresql_where="prompt_template_id IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -123,4 +126,9 @@ class Run(Base):
     # Who this run talks to, for memory about that person (core/memory.subject_key):
     # only a person signed in to the web app; NULL otherwise — then nothing is remembered.
     memory_subject: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # The Prompt Library prompt and version the agent's instructions came from
+    # (NULL: its own). Set when the run starts.
+    prompt_template_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("prompt_templates.id", ondelete="SET NULL"), nullable=True)
+    prompt_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

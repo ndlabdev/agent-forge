@@ -208,6 +208,37 @@ async def managers_of(db: AsyncSession, agent: Agent) -> list[str]:
     return list(dict.fromkeys([*by_role, *by_share]))
 
 
+async def managers_of_many(db: AsyncSession, agents: list[Agent]) -> dict[str, list[str]]:
+    """managers_of for many agents at once (by agent id): one query per
+    organization and one for the shares, not two per agent."""
+    out: dict[str, list[str]] = {a.id: [a.user_id] for a in agents if a.org_id is None}
+    in_orgs = [a for a in agents if a.org_id is not None]
+    if not in_orgs:
+        return out
+    org_ids = {a.org_id for a in in_orgs}
+    rows = (await db.execute(
+        select(OrgMember.org_id, OrgMember.user_id, OrgMember.role)
+        .join(Organization, Organization.id == OrgMember.org_id)
+        .where(OrgMember.org_id.in_(org_ids), Organization.is_active.is_(True),
+               OrgMember.role.in_([*ORG_MANAGERS, "member"]))
+    )).all()
+    by_role: dict[str, list[str]] = {}
+    members: dict[str, set[str]] = {}
+    for org_id, user_id, role in rows:
+        if role in ORG_MANAGERS:
+            by_role.setdefault(org_id, []).append(user_id)
+        else:
+            members.setdefault(org_id, set()).add(user_id)
+    shares: dict[str, list[str]] = {}
+    for agent_id, user_id in (await db.execute(select(AgentAssignment.agent_id, AgentAssignment.user_id).where(
+            AgentAssignment.agent_id.in_([a.id for a in in_orgs]), AgentAssignment.level == "manage"))).all():
+        shares.setdefault(agent_id, []).append(user_id)
+    for a in in_orgs:
+        shared = [u for u in shares.get(a.id, []) if u in members.get(a.org_id, set())]
+        out[a.id] = list(dict.fromkeys([*by_role.get(a.org_id, []), *shared]))
+    return out
+
+
 async def can_run_unattended(db: AsyncSession, user_id: str, agent: Agent) -> bool:
     """Whether a schedule, webhook or widget of *user_id* may still run *agent*
     — nobody is signed in to ask: they need AUTOMATE on it, now."""

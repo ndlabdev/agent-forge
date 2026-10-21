@@ -212,6 +212,11 @@ export interface RunOut {
   /** …and the runs its steps made, oldest first. */
   child_runs?: StepRun[] | null
   is_tree_node?: boolean
+  /** The Prompt Library prompt (and version) its instructions came from;
+   * the name only when you see that prompt. */
+  prompt_template_id?: string | null
+  prompt_version?: number | null
+  prompt_name?: string | null
   created_at: string
   started_at?: string | null
   completed_at: string | null

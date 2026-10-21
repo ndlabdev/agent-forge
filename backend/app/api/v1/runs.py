@@ -916,6 +916,12 @@ async def get_run(
     resp = _run_response(run, agent_name)
     resp["data"]["run_by"] = (await _names_of_others(db, {run.user_id}, current_user.id)).get(run.user_id)
     resp["data"]["is_tree_node"] = is_tree_node
+    if run.prompt_template_id:
+        from app.api.v1.prompt_templates import visible_templates
+        from app.models.prompt_template import PromptTemplate
+        resp["data"]["prompt_name"] = (await db.execute(select(PromptTemplate.name).where(
+            PromptTemplate.id == run.prompt_template_id, await visible_templates(db, current_user)))
+        ).scalar_one_or_none()
     if run.mode == "pipeline" and run.pipeline:
         resp["data"].update(await _pipeline_detail(db, run))
     return resp

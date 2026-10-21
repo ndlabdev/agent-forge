@@ -73,7 +73,10 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   access_changed: 'Access',
   gallery_update: 'Update',
   gallery_review: 'Gallery',
-  gallery_removed: 'Removed'
+  gallery_removed: 'Removed',
+  prompt_released: 'Prompt',
+  prompt_unavailable: 'Prompt',
+  prompt_detached: 'Prompt'
 }
 
 export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
@@ -85,7 +88,10 @@ export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   access_changed: 'info',
   gallery_update: 'info',
   gallery_review: 'info',
-  gallery_removed: 'warning'
+  gallery_removed: 'warning',
+  prompt_released: 'info',
+  prompt_unavailable: 'error',
+  prompt_detached: 'warning'
 }
 
 export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
@@ -97,7 +103,10 @@ export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
   access_changed: 'i-lucide-key-round',
   gallery_update: 'i-lucide-arrow-up-circle',
   gallery_review: 'i-lucide-layout-grid',
-  gallery_removed: 'i-lucide-triangle-alert'
+  gallery_removed: 'i-lucide-triangle-alert',
+  prompt_released: 'i-lucide-scroll-text',
+  prompt_unavailable: 'i-lucide-circle-x',
+  prompt_detached: 'i-lucide-unlink'
 }
 
 export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
@@ -109,7 +118,10 @@ export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
   access_changed: 'text-sky-500 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30',
   gallery_update: 'text-violet-600 dark:text-violet-400 bg-violet-100 dark:bg-violet-900/30',
   gallery_review: 'text-violet-600 dark:text-violet-400 bg-violet-100 dark:bg-violet-900/30',
-  gallery_removed: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30'
+  gallery_removed: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30',
+  prompt_released: 'text-violet-600 dark:text-violet-400 bg-violet-100 dark:bg-violet-900/30',
+  prompt_unavailable: 'text-red-500 dark:text-red-400 bg-red-100 dark:bg-red-900/30',
+  prompt_detached: 'text-amber-600 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30'
 }
 
 // ── Run Status ──────────────────────────────────────────────

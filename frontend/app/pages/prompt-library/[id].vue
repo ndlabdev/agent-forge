@@ -5,11 +5,12 @@ import {
   usePromptVersionsQuery,
   useUpdatePromptMutation,
   useCreatePromptVersionMutation,
-  useDeletePromptMutation
+  useDeletePromptMutation,
+  useReleasePromptVersionMutation
 } from '~/queries/usePromptTemplates'
 import { promptUpdateSchema, promptVersionCreateSchema } from '~/validations/prompt'
 import type { PromptVariable } from '~/types/prompt'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 import { formatShortDate } from '~/utils/formatters'
 
 function focusFirstError(event: FormErrorEvent) {
@@ -33,6 +34,7 @@ const versionsQ = usePromptVersionsQuery(id)
 const update = useUpdatePromptMutation()
 const newVersion = useCreatePromptVersionMutation()
 const del = useDeletePromptMutation()
+const release = useReleasePromptVersionMutation()
 
 const template = computed(() => data.value?.data ?? null)
 // An organization's prompt: everyone in it uses it; its owner and admins change it.
@@ -104,23 +106,27 @@ function startNewVersion() {
   showNewVersion.value = true
 }
 
-async function onVersionSubmit(event: FormSubmitEvent<typeof versionForm>) {
+async function onVersionSubmit(event: FormSubmitEvent<typeof versionForm>, release = true) {
+  const data = {
+    content: event.data.content,
+    variables: event.data.variables,
+    changelog: event.data.changelog || null,
+    release
+  }
   try {
-    await newVersion.mutateAsync({
-      id: id.value,
-      data: {
-        content: event.data.content,
-        variables: event.data.variables,
-        changelog: event.data.changelog || null
-      }
-    })
-    toast.add({ title: 'New version created', color: 'success' })
+    await newVersion.mutateAsync({ id: id.value, data })
+    toast.add({ title: release ? 'New version is live' : 'Saved as a draft', color: 'success' })
     showNewVersion.value = false
   } catch (err) {
+    // It would stop agents that follow the live version: keep it as a draft instead.
+    const stops = getErrorCode(err) === 'RELEASE_WOULD_STOP_AGENTS'
     toast.add({
-      title: 'Version create failed',
+      title: stops ? 'Not released' : 'Version create failed',
       description: getErrorMessage(err, ''),
-      color: 'error'
+      color: 'error',
+      actions: stops
+        ? [{ label: 'Save as a draft', color: 'neutral', variant: 'outline', onClick: () => { onVersionSubmit(event, false) } }]
+        : undefined
     })
   }
 }
@@ -130,19 +136,62 @@ const showPreview = ref(false)
 const showDeleteConfirm = ref(false)
 const publishing = ref(false)
 
+// Agents use it: deleting gives each its text as their own instructions.
+const inUse = ref<number | null>(null)
+
 async function confirmDelete() {
   try {
-    await del.mutateAsync(id.value)
-    toast.add({ title: 'Deleted', color: 'success' })
+    await del.mutateAsync({ id: id.value, detach: inUse.value !== null })
+    toast.add({
+      title: 'Deleted',
+      description: inUse.value ? `${inUse.value} agent${inUse.value > 1 ? 's' : ''} now ha${inUse.value > 1 ? 've' : 's'} its text as their own instructions.` : undefined,
+      color: 'success'
+    })
     router.push('/prompt-library')
   } catch (err) {
+    if (getErrorCode(err) === 'PROMPT_IN_USE' && inUse.value === null) {
+      inUse.value = Number((err as { data?: { detail?: { agents?: number } } })?.data?.detail?.agents) || 1
+      return
+    }
     toast.add({ title: 'Delete failed', description: getErrorMessage(err, ''), color: 'error' })
     showDeleteConfirm.value = false
   }
 }
 
-function openVersion(_: number) {
-  // Future: open VersionDiff modal. For now nothing.
+function closeDelete() {
+  showDeleteConfirm.value = false
+  inUse.value = null
+}
+
+// ── Release (an earlier version: roll back) ────────────────
+const toRelease = ref<number | null>(null)
+// Releasing it would stop agents that follow the live version: the API's
+// reason, and the version — asked again before releasing anyway.
+const wouldStop = ref<{ version: number, message: string } | null>(null)
+
+async function confirmRelease(version: number, undo = false, force = false) {
+  try {
+    const res = await release.mutateAsync({ id: id.value, version, force })
+    toRelease.value = null
+    wouldStop.value = null
+    const { previous_version: previous } = res.data
+    toast.add({
+      title: `v${version} is live`,
+      description: undo ? undefined : 'Agents that follow the live version use it from their next run.',
+      color: 'success',
+      actions: undo
+        ? undefined
+        : [{ label: `Undo (back to v${previous})`, color: 'neutral', variant: 'outline', onClick: () => { confirmRelease(previous, true) } }]
+    })
+  } catch (err) {
+    toRelease.value = null
+    if (getErrorCode(err) === 'RELEASE_WOULD_STOP_AGENTS' && !force) {
+      wouldStop.value = { version, message: getErrorMessage(err, '') }
+      return
+    }
+    wouldStop.value = null
+    toast.add({ title: 'Release failed', description: getErrorMessage(err, ''), color: 'error' })
+  }
 }
 </script>
 
@@ -161,6 +210,7 @@ function openVersion(_: number) {
               color="neutral"
               variant="ghost"
               size="xs"
+              aria-label="Back to the Prompt Library"
             />
             <USeparator
               orientation="vertical"
@@ -178,9 +228,9 @@ function openVersion(_: number) {
               v-if="template"
               color="neutral"
               variant="subtle"
-              size="xs"
+              size="md"
             >
-              v{{ template.current_version }}
+              Live v{{ template.current_version }}
             </UBadge>
           </div>
         </template>
@@ -207,7 +257,7 @@ function openVersion(_: number) {
 
       <div
         v-else
-        class="max-w-4xl mx-auto space-y-5"
+        class="primary-aa max-w-4xl mx-auto space-y-5"
       >
         <!-- Header card -->
         <div class="rounded-xl border border-default bg-default p-5 space-y-4">
@@ -403,7 +453,7 @@ function openVersion(_: number) {
         <div class="rounded-xl border border-default bg-default p-5 space-y-3">
           <div class="flex items-center justify-between">
             <h2 class="text-base font-semibold">
-              Current content (v{{ template.current_version }})
+              Live version (v{{ template.current_version }})
             </h2>
             <UButton
               v-if="!showNewVersion && canManage"
@@ -480,7 +530,9 @@ function openVersion(_: number) {
         <PromptVersionList
           :versions="versions"
           :current-version="template.current_version"
-          @open="openVersion"
+          :can-release="canManage"
+          :releasing="release.isPending.value ? toRelease : null"
+          @release="(v: number) => toRelease = v"
         />
       </div>
 
@@ -503,12 +555,41 @@ function openVersion(_: number) {
       <CommonConfirmModal
         :open="showDeleteConfirm"
         :title="`Delete “${template?.name}”?`"
-        description="Permanently removes the prompt and all its versions. Cannot be undone."
-        confirm-label="Delete"
+        :description="inUse === null
+          ? 'Permanently removes the prompt and all its versions. Cannot be undone.'
+          : `${inUse} agent${inUse > 1 ? 's use' : ' uses'} this prompt. Deleting it gives ${inUse > 1 ? 'each of them' : 'it'} the prompt's text as ${inUse > 1 ? 'their' : 'its'} own instructions, so ${inUse > 1 ? 'they keep' : 'it keeps'} working as before. Anyone else who manages ${inUse > 1 ? 'them' : 'it'} is told.`"
+        :confirm-label="inUse === null ? 'Delete' : 'Detach and delete'"
         confirm-color="error"
         :loading="del.isPending.value"
-        @close="showDeleteConfirm = false"
+        @close="closeDelete"
         @confirm="confirmDelete"
+      />
+
+      <CommonConfirmModal
+        :open="toRelease !== null"
+        :title="`Make v${toRelease} the live version?`"
+        :description="toRelease !== null && toRelease < (template?.current_version ?? 0)
+          ? `Rolls back from v${template?.current_version}. Agents that follow the live version use v${toRelease} from their next run; agents pinned to a version don't change.`
+          : `Agents that follow the live version use v${toRelease} from their next run; agents pinned to a version don't change.`"
+        subtitle="You can release another version at any time"
+        confirm-label="Release"
+        confirm-color="primary"
+        icon="i-lucide-rocket"
+        :loading="release.isPending.value"
+        @close="toRelease = null"
+        @confirm="toRelease !== null && confirmRelease(toRelease)"
+      />
+
+      <CommonConfirmModal
+        :open="wouldStop !== null"
+        :title="`Release v${wouldStop?.version} anyway?`"
+        :description="wouldStop?.message ?? ''"
+        subtitle="Their runs stop, with this reason, until their values are filled in"
+        confirm-label="Release anyway"
+        confirm-color="error"
+        :loading="release.isPending.value"
+        @close="wouldStop = null"
+        @confirm="wouldStop && confirmRelease(wouldStop.version, false, true)"
       />
     </template>
   </UDashboardPanel>

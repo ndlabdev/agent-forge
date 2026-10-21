@@ -495,10 +495,11 @@ async def _install_prompt(db: AsyncSession, user: User, listing: Listing, versio
                               current_version=1, is_public=False)
     db.add(template)
     await db.flush()
+    variables = [v.model_dump() for v in spec.variables]
     db.add(PromptTemplateVersion(
         template_id=template.id, version=1, content=spec.content,
-        variables=[v.model_dump() for v in spec.variables], estimated_tokens=estimate_tokens(spec.content),
-        content_hash=content_hash(spec.content), changelog=f"From the Gallery: {listing.slug} v{version.version}",
+        variables=variables, estimated_tokens=estimate_tokens(spec.content),
+        content_hash=content_hash(spec.content, variables), changelog=f"From the Gallery: {listing.slug} v{version.version}",
         created_by=user.id,
     ))
     db.add(ListingInstall(listing_id=listing.id, version=version.version, user_id=user.id,

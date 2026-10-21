@@ -105,12 +105,10 @@ class PromptTemplateVersion(Base):
             "ix_prompt_versions_template_created",
             "template_id", "created_at",
         ),
-        # Dedupe identical content (block accidental no-op version bumps)
-        Index(
-            "uq_prompt_versions_template_hash",
-            "template_id", "content_hash",
-            unique=True,
-        ),
+        # Finding a version with the same text and variables (an unchanged
+        # draft is refused in the API). Not unique: going back to an earlier
+        # text is a release of that version, and a draft may repeat one.
+        Index("ix_prompt_versions_template_hash", "template_id", "content_hash"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -121,5 +119,10 @@ class PromptTemplateVersion(Base):
     estimated_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     content_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
     changelog: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "draft" until released; agents that follow the prompt run its live
+    # version (PromptTemplate.current_version), which is always "released".
+    # A released version never goes back to draft, so an agent pinned to one
+    # always finds it.
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="released")
     created_by: Mapped[str | None] = mapped_column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)

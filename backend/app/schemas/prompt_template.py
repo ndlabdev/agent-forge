@@ -101,6 +101,9 @@ class PromptVersionCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=MAX_CONTENT_BYTES)
     variables: list[PromptVariable] = Field(default_factory=list, max_length=MAX_VARIABLES)
     changelog: str | None = Field(None, max_length=500)
+    # True: live at once for every agent that follows the prompt. False: a
+    # draft, released later (POST …/versions/{n}/release).
+    release: bool = True
 
     @field_validator("variables")
     @classmethod
@@ -156,6 +159,8 @@ class PromptVersionOut(BaseModel):
     variables: list[PromptVariable]
     estimated_tokens: int
     changelog: str | None
+    # "released" or "draft".
+    status: str = "released"
     created_by: str | None
     created_at: datetime
     model_config = {"from_attributes": True}
@@ -165,11 +170,20 @@ class PromptVersionSummary(BaseModel):
     """Lightweight version row for history listings (omits content body)."""
     id: str
     version: int
+    status: str = "released"
     estimated_tokens: int
     changelog: str | None
     created_by: str | None
     created_at: datetime
     model_config = {"from_attributes": True}
+
+
+class PromptReleaseOut(BaseModel):
+    version: int
+    # The version that was live before (release it to undo).
+    previous_version: int
+    # People told about it (who manage agents that follow the live version).
+    agents_told: int
 
 
 class PromptRenderOut(BaseModel):

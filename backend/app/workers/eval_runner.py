@@ -118,6 +118,10 @@ def apply_draft(db: AsyncSession, agent: Agent, draft: dict) -> None:
         if field in draft:
             value = draft[field]
             setattr(agent, field, Decimal(str(value)) if field == "max_budget" else value)
+    # Draft instructions are what's being tested: they replace a linked
+    # Prompt Library prompt for this run (which would otherwise be used).
+    if draft.get("system_prompt"):
+        agent.prompt_template_id = None
 
 
 # ── Comparing with the baseline ──────────────────────────────

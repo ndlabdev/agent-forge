@@ -5,10 +5,13 @@ import { formatShortDate } from '~/utils/formatters'
 defineProps<{
   versions: PromptVersionSummary[]
   currentVersion: number
+  /** Whether you may release a version (who manages the prompt). */
+  canRelease?: boolean
+  releasing?: number | null
 }>()
 
 defineEmits<{
-  open: [version: number]
+  release: [version: number]
 }>()
 </script>
 
@@ -18,30 +21,42 @@ defineEmits<{
       <h2 class="text-base font-semibold">
         Version history
       </h2>
-      <span class="text-xs text-muted">
+      <span class="text-xs text-toned">
         {{ versions.length }} version{{ versions.length !== 1 ? 's' : '' }}
       </span>
     </div>
     <div
       v-if="!versions.length"
-      class="p-6 text-center text-sm text-muted"
+      class="p-6 text-center text-sm text-toned"
     >
       No versions yet.
     </div>
-    <ul v-else class="divide-y divide-default">
+    <ul
+      v-else
+      class="divide-y divide-default"
+    >
       <li
         v-for="v in versions"
         :key="v.id"
-        class="flex items-center justify-between px-4 py-2.5 hover:bg-elevated/30 cursor-pointer"
-        @click="$emit('open', v.version)"
+        class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-4 py-2.5"
       >
-        <div class="flex items-center gap-3 min-w-0">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="text-sm font-semibold tabular-nums">v{{ v.version }}</span>
           <UBadge
-            :color="v.version === currentVersion ? 'success' : 'neutral'"
-            variant="subtle"
-            size="xs"
+            v-if="v.version === currentVersion"
+            color="success"
+            variant="outline"
+            size="md"
           >
-            v{{ v.version }}
+            Live
+          </UBadge>
+          <UBadge
+            v-else-if="v.status === 'draft'"
+            color="warning"
+            variant="outline"
+            size="md"
+          >
+            Draft
           </UBadge>
           <span
             v-if="v.changelog"
@@ -51,14 +66,24 @@ defineEmits<{
           </span>
           <span
             v-else
-            class="text-sm text-muted italic"
+            class="text-sm text-toned italic"
           >
             (no changelog)
           </span>
         </div>
-        <div class="flex items-center gap-3 text-xs text-muted shrink-0">
+        <div class="flex items-center gap-3 text-xs text-toned shrink-0">
           <span>~{{ v.estimated_tokens.toLocaleString() }} tokens</span>
           <span>{{ formatShortDate(v.created_at) }}</span>
+          <UButton
+            v-if="canRelease && v.version !== currentVersion"
+            :label="v.status === 'draft' ? 'Release' : 'Release this'"
+            :aria-label="`Make v${v.version} the live version`"
+            icon="i-lucide-rocket"
+            size="xs"
+            variant="outline"
+            :loading="releasing === v.version"
+            @click="$emit('release', v.version)"
+          />
         </div>
       </li>
     </ul>

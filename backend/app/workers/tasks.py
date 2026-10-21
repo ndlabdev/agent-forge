@@ -353,6 +353,23 @@ async def _execute_inner(
             if draft:
                 eval_runner.apply_draft(db, agent, draft)
 
+        # Its Prompt Library prompt, when it has one: checked on every run, and
+        # the run stops with the reason rather than run other instructions
+        # (services/prompt_resolver). Not for Deep Research (it doesn't use the
+        # agent's instructions) nor a resumed run (they're in its snapshot).
+        instructions: str | None = None
+        if not resume and run.mode != "research":
+            from app.services import prompt_resolver
+            try:
+                resolved = await prompt_resolver.for_agent(db, agent)
+            except prompt_resolver.PromptUnavailable as exc:
+                await _prompt_unavailable(db, run, agent, exc)
+                await emit("done", {"status": "error", "result": f"PROMPT_UNAVAILABLE: {exc.message}"})
+                return
+            if resolved is not None:
+                instructions = resolved.text
+                run.prompt_template_id, run.prompt_version = resolved.template_id, resolved.version
+
         # A website visitor's run (or one made under it): the tools it may have.
         tool_allowlist = None
         if run.origin == WIDGET_ORIGIN:
@@ -442,6 +459,7 @@ async def _execute_inner(
                     # effects return a stub, nothing waits for approval.
                     dry_run_tools=run.origin == EVAL_ORIGIN,
                     tool_allowlist=tool_allowlist,
+                    instructions=instructions,
                 )
 
             # Model credits for the run (none with BYOK) + credits charged per
@@ -1124,6 +1142,27 @@ async def _bump_prompt_template_use(template_id: str | None) -> None:
             await bg_db.commit()
     except Exception:
         logger.debug("prompt_use_count_bump_failed template=%s", template_id, exc_info=True)
+
+
+async def _prompt_unavailable(db: AsyncSession, run: Run, agent: Agent, exc) -> None:
+    """Fail *run*: its agent's Prompt Library prompt can't be used. Who manages
+    the agent hears of it — once a day per agent, however many runs fail."""
+    from datetime import timedelta
+    from html import escape
+
+    from app.core.agent_access import managers_of
+    logger.warning("prompt_unavailable run=%s agent=%s reason=%s", run.id, agent.id, exc.reason)
+    told = (await db.execute(select(Notification.id).where(
+        Notification.agent_id == agent.id, Notification.event == "prompt_unavailable",
+        Notification.created_at > datetime.now(timezone.utc) - timedelta(days=1)).limit(1))).scalar_one_or_none()
+    if told is None:
+        for user_id in await managers_of(db, agent):
+            db.add(Notification(
+                user_id=user_id, agent_id=agent.id, run_id=run.id, event="prompt_unavailable",
+                title=f"{escape(agent.name[:80])} can't run: its prompt isn't available"[:200],
+                body=(f"{escape(exc.message)}. Its runs stop until you link another prompt or detach it "
+                      "(the agent's Config tab).")[:500]))
+    await _fail(db, run, "PROMPT_UNAVAILABLE", exc.message)
 
 
 async def _fail(db: AsyncSession, run: Run, code: str, message: str) -> None:

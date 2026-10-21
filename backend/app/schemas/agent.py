@@ -107,6 +107,19 @@ class AgentUpdate(BaseModel):
     def valid_output_schema(cls, v: dict | None) -> dict | None:
         return _check_output_schema(v)
 
+    @field_validator("prompt_template_values")
+    @classmethod
+    def cap_prompt_values(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        from app.schemas.prompt_template import MAX_VAR_VALUE_LEN, MAX_VARIABLES
+        if v is None:
+            return None
+        if len(v) > MAX_VARIABLES:
+            raise ValueError(f"Too many values (max {MAX_VARIABLES})")
+        for name, val in v.items():
+            if len(name) > 50 or len(val) > MAX_VAR_VALUE_LEN:
+                raise ValueError(f"Value of '{name[:50]}' is too long (max {MAX_VAR_VALUE_LEN} characters)")
+        return v
+
 
 class AgentOut(BaseModel):
     id: str

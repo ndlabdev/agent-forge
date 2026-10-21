@@ -17,6 +17,8 @@ const ORIGINS: Record<string, { label: string, title: string, icon: string }> = 
 const { modelLabels } = useAIModelMaps()
 
 const showFullTask = ref(false)
+// The prompt's pill links to it — for someone who sees it (the API names it then).
+const linkTag = resolveComponent('NuxtLink')
 const isLongTask = computed(() => (props.run.task?.length ?? 0) > 240 || (props.run.task?.split('\n').length ?? 0) > 3)
 
 const modelLabel = computed(() => {
@@ -108,6 +110,21 @@ const metaItems = computed(() => {
             />
             {{ ORIGINS[run.origin]!.label }}
           </span>
+          <!-- Where its instructions came from: a Prompt Library prompt's version. -->
+          <component
+            :is="run.prompt_name ? linkTag : 'span'"
+            v-if="run.prompt_version"
+            :to="run.prompt_name ? `/prompt-library/${run.prompt_template_id}` : undefined"
+            class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/40 text-violet-800 dark:text-violet-200 text-xs font-medium"
+            :class="{ 'hover:underline': run.prompt_name }"
+            data-testid="run-prompt"
+          >
+            <UIcon
+              name="i-lucide-scroll-text"
+              class="w-3 h-3"
+            />
+            Instructions: {{ run.prompt_name || 'Prompt Library' }} · v{{ run.prompt_version }}
+          </component>
         </div>
 
         <!-- Long tasks (pasted text, URLs with no spaces) wrap anywhere and fold to 3 lines. -->

@@ -7,7 +7,6 @@ from app.api.v1.agents import _agent_response_named, _settle_approval, _validate
 from app.core import agent_history
 from app.schemas.pipeline import has_approval_step
 from app.core.rate_limit import check_rate_limit
-from app.models.prompt_template import PromptTemplate
 from app.tools.registry import get_active_tool_names
 from app.utils.activity import record_activity
 from app.core.database import get_db
@@ -217,17 +216,18 @@ async def _drop_what_is_gone(db: AsyncSession, agent: Agent, restored: dict, use
             n = len(wanted) - len(kept)
             left_out.append(f"{n} agent{'s' if n > 1 else ''} it handed work to can no longer be used for that.")
 
+    # Its Prompt Library link as the version had it — if its runs could still
+    # use it (prompt of the agent's scope, released version, values that fit).
     template_id = restored.get("prompt_template_id")
-    if template_id and template_id != agent.prompt_template_id:
-        from app.api.v1.prompt_templates import visible_templates
-        found = (await db.execute(
-            select(PromptTemplate.id).where(
-                PromptTemplate.id == template_id, PromptTemplate.is_active.is_(True),
-                await visible_templates(db, user)).limit(1)
-        )).scalar_one_or_none()
-        if not found:
+    if template_id:
+        from app.api.v1.prompt_templates import check_agent_link
+        try:
+            await check_agent_link(db, user, agent, template_id, restored.get("prompt_version_pinned"),
+                                   restored.get("prompt_template_values"))
+        except HTTPException:
             restored.update(prompt_template_id=None, prompt_version_pinned=None, prompt_template_values=None)
-            left_out.append("The Prompt Library template it used is no longer available; the prompt text of that version is used instead.")
+            left_out.append("The Prompt Library prompt it used can't be used by it any more; "
+                            "the prompt text of that version is used instead.")
 
     return left_out
 

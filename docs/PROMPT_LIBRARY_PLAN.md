@@ -1,6 +1,6 @@
 # Prompt Library — kế hoạch cải tiến (chức năng + UI/UX)
 
-> Created: 2026-10-21 · Bản 2 (chi tiết, kèm thiết kế UI/UX) · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §13.
+> Created: 2026-10-21 · Bản 2 (chi tiết, kèm thiết kế UI/UX) · Trạng thái: **đang triển khai** — Q1–Q9 đã chốt ngày 2026-10-21 (đồng ý hết); tiến độ ở §16.
 >
 > Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[UI]** thử và chụp màn hình trên trình duyệt (tài khoản demo, 1440px và 390px, axe) · **[nguồn]** tài liệu bên ngoài (§15).
 
@@ -647,6 +647,8 @@ Mỗi giai đoạn: làm → test Postgres + đột biến → E2E thao tác th�
 
 ## 13. Cần bạn quyết định
 
+> **Đã chốt ngày 2026-10-21: đồng ý tất cả đề xuất dưới đây.**
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Prompt liên kết không dùng được lúc chạy: **dừng run và báo**, hay fallback sang prompt riêng của agent? | **Dừng và báo** |
@@ -697,3 +699,55 @@ Mỗi giai đoạn: làm → test Postgres + đột biến → E2E thao tác th�
   - [Evaluate prompts in the console](https://www.anthropic.com/news/evaluate-prompts)
   - [Prompt templates and variables](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/prompt-templates-and-variables)
   - [Prompt improver](https://platform.claude.com/docs/fr/build-with-claude/prompt-engineering/prompt-improver)
+
+## 16. Tiến độ
+
+### PL0 — xong (2026-10-21)
+
+**Đã làm:**
+- **Phạm vi** (`core/org_scope.usable_prompts`):
+  - agent của tổ chức chỉ dùng prompt của tổ chức đó;
+  - agent cá nhân dùng prompt của chủ agent, hoặc của tổ chức mà chủ agent đang ở trong (không tính vai trò viewer).
+  - Kiểm khi liên kết (`check_agent_link`, áp cho cả khôi phục phiên bản agent) và **kiểm lại ở mỗi run**.
+- **Lúc chạy** (`services/prompt_resolver.for_agent`, gọi trong `workers/tasks.py` trước khi giữ credit):
+  - prompt không dùng được → run dừng với `PROMPT_UNAVAILABLE` kèm lý do, **không gọi model**;
+  - người quản lý agent được báo, mỗi agent tối đa một lần mỗi ngày;
+  - engine bỏ hẳn nhánh fallback âm thầm và nhận `instructions` đã render sẵn.
+- **Run ghi lại** `prompt_template_id` và `prompt_version`; trang run hiện "Instructions: <prompt> · vN".
+- **Phiên bản:**
+  - có `status` (draft / released); `POST /versions` nhận `release` (mặc định `true` cho tới PL3);
+  - endpoint `POST …/versions/{n}/release` dùng cho cả phát hành lẫn quay lại; có audit, và thông báo cho người quản lý các agent theo Live (trừ người phát hành);
+  - số phiên bản tăng theo bản lớn nhất;
+  - hash tính cả biến, nên đổi riêng biến cũng tạo được phiên bản;
+  - trùng nội dung → 409, kèm số phiên bản nên phát hành lại;
+  - tối đa 3 nháp;
+  - **phát hành một bản làm agent theo Live dừng** (biến bắt buộc mới, biến đã bỏ) → 409 `RELEASE_WOULD_STOP_AGENTS`, kèm số agent và tên biến. Phải thêm `force` mới phát hành được. UI hỏi "Release anyway", còn khi lưu phiên bản mới thì gợi ý "Save as a draft". (Không có trong kế hoạch; tôi thêm vì đây là cách dễ nhất để vô tình làm dừng mọi agent.)
+- **Bản eval có `system_prompt`** dùng nháp đó thay cho prompt đang liên kết.
+- **UI tối thiểu:**
+  - liên kết 2 bước (chọn prompt → điền giá trị → liên kết), lỗi biến hiện ngay tại ô;
+  - "Release this" kèm hộp xác nhận và Undo;
+  - xoá prompt đang dùng mở hộp "Detach and delete";
+  - nhãn Live / Draft;
+  - sửa câu chữ sai "instead of (or alongside)".
+
+**Khác với kế hoạch: xoá một prompt đang được dùng.** Kế hoạch ghi là agent sẽ "dừng chạy". Nhưng FK `agents.prompt_template_id` là `ON DELETE SET NULL`, nên nếu xoá thẳng, agent sẽ âm thầm quay về prompt cũ của chính nó. Cách đã làm:
+- `DELETE` trả **409 `PROMPT_IN_USE`**;
+- `?detach=true` chép văn bản đã render vào từng agent (có lưu phiên bản agent, có báo người quản lý), rồi mới xoá.
+
+Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt (`is_active=false`) thì vẫn làm agent dừng, kèm lý do.
+
+**Kiểm thử:**
+- `tests/test_prompt_release_pg.py`: 25 test.
+- Toàn bộ backend: 1467 qua.
+- Đột biến: 18/18 bị bắt (phạm vi lúc liên kết và lúc chạy, viewer, không fallback, kiểm biến, quyền phát hành, nháp không chạy, ghim nháp, xoá khi đang dùng, eval nháp, báo một lần mỗi ngày, không báo người phát hành, hash có biến, đánh số, khôi phục, ba trường hợp của "phát hành làm agent dừng").
+- E2E trên trình duyệt bằng tài khoản demo (`scratchpad/pl0_e2e.py`, `pl0_e2e2.py`).
+- axe sạch ở thẻ liên kết, hộp phát hành và trang prompt (chỉ còn lỗi `list` của vùng toast Nuxt UI, có từ trước).
+- 390px không cuộn ngang.
+
+**Chờ quota LLM:** PX1–PX2 trong `docs/features/pending-llm-tests.md` §4.
+
+**Để lại cho các giai đoạn sau:**
+- Bộ đếm `use_count` vẫn tăng; sẽ gỡ ở PL4 (Q6).
+- "Current" của Evals so với system prompt riêng của agent liên kết (PL4).
+- Chuyển một agent cá nhân sang tổ chức thì liên kết ngoài phạm vi sẽ làm run dừng, kèm lý do; chưa có cảnh báo lúc chuyển (PL2).
+

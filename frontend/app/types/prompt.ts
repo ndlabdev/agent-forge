@@ -35,13 +35,18 @@ export interface PromptVersion {
   variables: PromptVariable[]
   estimated_tokens: number
   changelog: string | null
+  status: PromptVersionStatus
   created_by: string | null
   created_at: string
 }
 
+/** draft: not used by any agent until released. released: live now, or was. */
+export type PromptVersionStatus = 'draft' | 'released'
+
 export interface PromptVersionSummary {
   id: string
   version: number
+  status: PromptVersionStatus
   estimated_tokens: number
   changelog: string | null
   created_by: string | null
@@ -78,11 +83,20 @@ export interface PromptVersionCreate {
   content: string
   variables: PromptVariable[]
   changelog?: string | null
+  /** true (default): live at once; false: a draft. */
+  release?: boolean
 }
 
 export interface PromptRenderRequest {
   values: Record<string, string>
   version?: number
+}
+
+export interface PromptRelease {
+  version: number
+  /** The version that was live before — release it to undo. */
+  previous_version: number
+  agents_told: number
 }
 
 export interface PromptRenderResult {

@@ -424,27 +424,18 @@ async def update_agent(
     if body.tools is not None:
         await _validate_tools(body.tools, Scope(current_user.id, agent.org_id))
 
-    # Validate prompt template access — caller must see the template through
-    # the same visibility filter used by the prompt-library API. Without this
-    # check a user could link an arbitrary template_id and snoop usage stats
-    # via the use_count counter or trigger spurious cache work.
-    if body.prompt_template_id is not None:
-        from app.models.prompt_template import PromptTemplate
-        from app.api.v1.prompt_templates import visible_templates
-        ok = (
-            await db.execute(
-                select(PromptTemplate.id).where(
-                    PromptTemplate.id == body.prompt_template_id,
-                    PromptTemplate.is_active.is_(True),
-                    await visible_templates(db, current_user),
-                ).limit(1)
-            )
-        ).scalar_one_or_none()
-        if not ok:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail={"code": "PROMPT_NOT_FOUND", "message": "Prompt template not accessible"},
-            )
+    # A Prompt Library prompt its runs can use: one the editor sees, of the
+    # agent's scope, a released version, values that fill it in — checked
+    # when any of the three changes (a run would stop otherwise).
+    link_fields = {"prompt_template_id", "prompt_version_pinned", "prompt_template_values"}
+    if link_fields & body.model_fields_set:
+        def _after(field: str):
+            return getattr(body, field) if field in body.model_fields_set else getattr(agent, field)
+        template_id = _after("prompt_template_id")
+        if template_id:
+            from app.api.v1.prompt_templates import check_agent_link
+            await check_agent_link(db, current_user, agent, template_id,
+                                   _after("prompt_version_pinned"), _after("prompt_template_values"))
 
     # Validate collaboration targets — a coordinator may only delegate to agents
     # the caller can access, never itself, and (L1) never to an approval-gated

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, Select, and_, select
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.org_member import OrgMember
@@ -87,6 +87,24 @@ async def can_manage(db: AsyncSession, user_id: str, resource) -> bool:
 async def can_share_with_org(db: AsyncSession, user_id: str, org_id: str | None) -> bool:
     """Whether the person may make a resource the organization's (owner, admin)."""
     return bool(org_id) and await org_role(db, user_id, org_id) in MANAGERS
+
+
+def usable_prompts(owner_id: str, org_id: str | None) -> ColumnElement[bool]:
+    """SQL condition on PromptTemplate: the Prompt Library prompts an agent of
+    *owner_id* / *org_id* may use — checked when it is linked and again on
+    every run. An organization's agent: its organization's only, never
+    someone's personal prompt (like knowledge, F18). A personal agent: its
+    owner's own, or one of an organization its owner is in (not as a viewer) —
+    so a prompt stops working for them the day they leave."""
+    from app.models.prompt_template import PromptTemplate
+    if org_id:
+        return PromptTemplate.org_id == org_id
+    member_of = (select(OrgMember.org_id)
+                 .join(Organization, Organization.id == OrgMember.org_id)
+                 .where(OrgMember.user_id == owner_id, OrgMember.role != "viewer",
+                        Organization.is_active.is_(True)))
+    return or_(and_(PromptTemplate.user_id == owner_id, PromptTemplate.org_id.is_(None)),
+               PromptTemplate.org_id.in_(member_of))
 
 
 def usable_kbs_of(agent) -> Select:

@@ -497,6 +497,7 @@ class AgentEngine:
         approval_decision: str | None = None,
         dry_run_tools: bool = False,
         tool_allowlist: frozenset[str] | None = None,
+        instructions: str | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -516,6 +517,8 @@ class AgentEngine:
         tool_allowlist: the only tools the run may have (by name) — a website
             visitor's run (core/widgets.py). Others are removed, not stubbed;
             None: the agent's tools as configured.
+        instructions: the agent's instructions from its Prompt Library prompt,
+            already rendered (services/prompt_resolver); None: its own system_prompt.
         Raises: TimeoutError, RuntimeError, EngineSuspended
         """
         resuming = resume_state is not None
@@ -739,12 +742,12 @@ class AgentEngine:
             if guard is not None and guard.pseudo is not None:
                 # Label the agent's own prompt first, so its values get the
                 # same labels on every run (the prompt cache stays warm).
-                guard.pseudo.hide(agent.system_prompt or "")
+                guard.pseudo.hide((instructions if instructions is not None else agent.system_prompt) or "")
                 context_run = _RunView(run, guard.hide_text(run.task))
             effective_system, past_context, memories, examples_used, retrieval, messages = await self._build_initial_context(
                 agent=agent, run=context_run, db=db, user_tier=user_tier, history=history,
                 model=model, tool_count=len(tools), kb_ids=kb_ids, registry=registry,
-                replay=dry_run_tools,
+                replay=dry_run_tools, instructions=instructions,
             )
             steps = []
             generated_attachments = []
@@ -1497,6 +1500,7 @@ class AgentEngine:
         kb_ids: list[str],
         registry: SourceRegistry,
         replay: bool = False,
+        instructions: str | None = None,
     ) -> tuple[str, str, list, list, list[dict], list[dict]]:
         """Build the system prompt and opening conversation for a new run.
 
@@ -1568,42 +1572,10 @@ class AgentEngine:
         kb_context = format_sources(kb_sources)
         retrieval = [kb.trace_entry("prefetch", run.task, kb_stats, kb_chunks, kb_sources)] if kb_stats else []
 
-        # Resolve the base system prompt: prompt-library template if linked,
-        # otherwise the agent's inline `system_prompt`. Render errors are
-        # surfaced as RuntimeError so the run fails fast with a clear message
-        # instead of feeding malformed prompt text to the LLM.
-        base_system_prompt = agent.system_prompt
-        if getattr(agent, "prompt_template_id", None):
-            from app.services import prompt_render, prompt_resolver
-            try:
-                with run_timing.phase("prompt_template"):
-                    content, var_schema, resolved_version = await prompt_resolver.resolve(
-                    agent.prompt_template_id,
-                    agent.prompt_version_pinned,
-                    db,
-                )
-                base_system_prompt = prompt_render.render_prompt(
-                    content,
-                    var_schema,
-                    agent.prompt_template_values or {},
-                )
-                logger.info(
-                    "prompt_template_resolved run=%s template=%s version=%s",
-                    run.id, agent.prompt_template_id, resolved_version,
-                )
-            except prompt_render.PromptRenderError as exc:
-                raise RuntimeError(
-                    f"Prompt template render failed: {exc.code}: {exc.message}"
-                ) from exc
-            except prompt_resolver.PromptResolveError as exc:
-                logger.warning(
-                    "prompt_template_resolve_failed run=%s template=%s err=%s — falling back to agent.system_prompt",
-                    run.id, agent.prompt_template_id, exc,
-                )
-                # Fallback keeps the run alive when the template is deleted
-                # or temporarily unreachable; the inline system_prompt is the
-                # snapshot from link time and stays a safe default.
-                base_system_prompt = agent.system_prompt
+        # The agent's instructions: its Prompt Library prompt, rendered by the
+        # caller before the run started (services/prompt_resolver — a prompt
+        # that can't be used stops the run there), else its own.
+        base_system_prompt = instructions if instructions is not None else agent.system_prompt
 
         # Memory/KB context is recalled per task, so it is delivered in the
         # current user message — NOT the system prompt. That keeps the system
