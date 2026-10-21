@@ -40,3 +40,16 @@ Secrets on the main account: `QUOTES_PASSWORD` (sites: quotes.toscrape.com), `BA
 - Flash-Lite sometimes picks the wrong element; if a case fails on a wrong click, resend once and note it.
 - "AI provider quota is used up" in the chat = quota still not reset (wait, or change the agent's model in Configuration).
 - Logging into the app from scripts no longer signs you out elsewhere (refresh tokens are per session now).
+
+## 3. Gallery — MK1e còn lại (thêm ngày 2026-10-20, khi hết quota)
+
+Chạy trên **tài khoản demo**, model `gemini-3.5-flash-lite` (Pro "auto" chọn Anthropic, mà Anthropic hết credit). Kết quả ghi vào file listing (`backend/app/gallery/official/<slug>.yaml`): `example:` và `tested:`. Rồi chạy `python -m scripts.sync_gallery`.
+
+| # | Việc | Cần đạt | Kết quả |
+|---|---|---|---|
+| GX1 | Ví dụ thật cho **Lead Researcher** (input: "Brief me on Canva before a call. We sell a translation API for product teams.") | Xong trong 2 phút, dưới 400 từ, tin tức có ngày và link | |
+| GX2 | Ví dụ thật cho **Content Summarizer** (`Summarize https://en.wikipedia.org/wiki/Four-day_workweek`) | Dưới 350 từ, giữ đúng con số | |
+| GX3 | Ví dụ thật cho **API Integration Builder** (Frankfurter USD→EUR) | Gọi GET (duyệt khi được hỏi); không ghi key vào code | |
+| GX4 | Ví dụ thật cho **Weekly News Digest** ("Open-source AI models — no email, just show me the digest.") | Tin trong 7 ngày gần nhất, không gửi email | |
+| GX5 | Chạy bộ test (tab Evals → "Gallery tests") của **13 listing** chưa có `tested`: Data Analyst, Lead Researcher, Content Summarizer, API Builder, Weekly News Digest, Research → Write → Edit, GitHub Repo Scout, Sales Email Writer, Support Reply Drafter, SEO Blog Writer, PDF Report Analyzer, Competitor Analysis, Deep Research Report | Ghi đúng kết quả thật (kể cả khi không đạt); case nào hỏng vì test sai thì sửa test, rồi chạy lại | |
+| GX6 | Cài bằng trình cài đặt trên giao diện một listing **multi-step** rồi bấm **Run** thật (Weekly News Digest, có email) → duyệt bước gửi | Sender hỏi trước khi gửi; email đúng nội dung digest | |

@@ -16,11 +16,8 @@ const installs = computed(() => (checkData.value?.data.installs ?? []).filter(i 
 
 const installing = ref(false)
 
-// A structured (JSON) answer reads best as code.
-const exampleOutput = computed(() => {
-  const out = listing.value?.example?.output.trim() ?? ''
-  return /^[[{]/.test(out) ? `\`\`\`json\n${out}\n\`\`\`` : out
-})
+const exampleJson = computed(() => isJsonOutput(listing.value?.example?.output ?? ''))
+const exampleOutput = computed(() => demoteHeadings(listing.value?.example?.output ?? ''))
 const showPrompt = ref(false)
 
 function formatDate(value: string) {
@@ -182,7 +179,7 @@ function formatDate(value: string) {
                   </p>
                 </div>
                 <div
-                  class="max-h-[28rem] overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:outline-primary"
+                  class="example-scroll max-h-[28rem] overflow-y-auto px-4 py-3 focus-visible:outline-2 focus-visible:outline-primary"
                   tabindex="0"
                   role="region"
                   aria-label="Example answer"
@@ -190,7 +187,14 @@ function formatDate(value: string) {
                   <p class="mb-1 text-xs font-medium uppercase tracking-wide text-toned">
                     Answer
                   </p>
-                  <div class="prose prose-sm max-w-none dark:prose-invert">
+                  <pre
+                    v-if="exampleJson"
+                    class="whitespace-pre-wrap text-sm text-default"
+                  >{{ listing.example.output.trim() }}</pre>
+                  <div
+                    v-else
+                    class="prose prose-sm max-w-none dark:prose-invert"
+                  >
                     <MDC :value="exampleOutput" />
                   </div>
                 </div>

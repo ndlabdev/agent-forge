@@ -161,44 +161,11 @@ export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: s
   }
 ]
 
-/** S8 — templates from the catalog (agent_templates, as of 2026-10-19), picked for the page. */
-export const USE_CASES: (LandingItem & { tools: string[] })[] = [
-  {
-    icon: 'i-lucide-book-open',
-    title: 'Deep Research Agent',
-    text: 'Researches any topic across many sources, checks claims and writes a cited report with key takeaways.',
-    tools: ['web_search', 'web_scrape']
-  },
-  {
-    icon: 'i-lucide-binoculars',
-    title: 'Competitor Analyst',
-    text: 'Looks at competitors’ pricing, features and positioning, and writes a comparison with recommendations.',
-    tools: ['web_search', 'web_scrape']
-  },
-  {
-    icon: 'i-lucide-clipboard-check',
-    title: 'Meeting Action Tracker',
-    text: 'Turns meeting notes into action items, decisions and follow-ups — and tells the team on Slack and by email.',
-    tools: ['slack_notify', 'email_send', 'file_create']
-  },
-  {
-    icon: 'i-lucide-file-scan',
-    title: 'PDF Report Analyzer',
-    text: 'Reads research papers, financial or legal PDFs, pulls out the tables and summarizes the findings.',
-    tools: ['pdf_read', 'web_search']
-  },
-  {
-    icon: 'i-lucide-github',
-    title: 'GitHub Repo Scout',
-    text: 'Sizes up a repository — structure, open issues, pull-request activity, docs — before you adopt it.',
-    tools: ['github', 'web_search']
-  },
-  {
-    icon: 'i-lucide-mail',
-    title: 'Email Composer',
-    text: 'Drafts outreach, follow-ups and newsletters in the right tone, and can send them — after your approval, if you ask for it.',
-    tools: ['email_send', 'web_search']
-  }
+/** S8 — official Gallery listings, picked for the page; their text comes from
+ * the listings themselves (utils/galleryPublic), each links to its page. */
+export const USE_CASE_SLUGS = [
+  'deep-research-report', 'competitor-analysis', 'meeting-action-tracker',
+  'pdf-report-analyzer', 'support-reply-drafter', 'sales-email-writer'
 ]
 
 /** S9 — security, only what the app does today; no certifications it doesn't hold (§11.5). */

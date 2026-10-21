@@ -230,3 +230,16 @@
 @media (forced-colors: active) {
   .text-gradient-brand { background: none; color: CanvasText; }
 }
+
+/* An example answer scrolls in one box (focusable, tabindex=0): the wrappers
+   Markdown puts around wide tables don't scroll on their own inside it, so
+   keyboard users never meet a scroll area they can't reach (axe). */
+.example-scroll .overflow-x-auto {
+  overflow-x: visible;
+}
+
+/* …and its code is plain text: the highlighter's lighter tokens (comments,
+   punctuation) fall below 4.5:1 on the light background. */
+.example-scroll pre code span {
+  color: inherit !important;
+}

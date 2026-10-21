@@ -8,6 +8,7 @@ definePageMeta({ layout: 'auth' })
 const { mutateAsync: register, isPending: loading } = useRegisterMutation()
 const toast = useToast()
 const config = useRuntimeConfig()
+const route = useRoute()
 
 const providers = [{
   label: 'Google',
@@ -44,7 +45,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
       name: payload.data.name || undefined
     })
     toast.add({ title: 'Account created', description: 'We sent a verification email to your inbox.', color: 'success' })
-    await navigateTo('/dashboard', { replace: true })
+    await navigateTo(safeNext(route.query.next), { replace: true })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Registration failed. Please try again.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -66,7 +67,7 @@ async function onSubmit(payload: FormSubmitEvent<RegisterForm>) {
     <template #description>
       Already have an account?
       <ULink
-        to="/login"
+        :to="{ path: '/login', query: route.query.next ? { next: route.query.next } : {} }"
         class="text-primary font-medium"
       >Sign in</ULink>.
     </template>

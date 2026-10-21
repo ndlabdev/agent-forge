@@ -18,7 +18,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
     // page; its queries retry the refresh when they run.
     if (isSessionEnded(err)) {
       setSessionHint(false) // the landing page stops sending them here
-      return navigateTo('/login')
+      return navigateTo({ path: '/login', query: to.fullPath !== '/' ? { next: to.fullPath } : {} })
     }
     useToast().add({
       id: 'auth-connection',

@@ -20,11 +20,14 @@ import argparse
 import asyncio
 import json
 import sys
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from playwright.async_api import Page, async_playwright
 
-PAGES = ["/", "/pricing", "/privacy", "/terms"]
+TEMPLATES = [l["slug"] for l in json.loads(
+    (Path(__file__).resolve().parents[1] / "app" / "utils" / "gallery-official.json").read_text())]
+PAGES = ["/", "/pricing", "/privacy", "/terms", "/templates", *[f"/templates/{s}" for s in TEMPLATES]]
 WIDTHS = [320, 375, 390, 768, 1024, 1280, 1440]
 AXE = "https://cdnjs.cloudflare.com/ajax/libs/axe-core/4.10.2/axe.min.js"
 TIMEOUT = 30_000
@@ -147,11 +150,16 @@ async def check_links(base: str, pages: dict[str, dict], request) -> None:
 async def check_robots(base: str, pages: dict[str, dict], request) -> None:
     sitemap = await (await request.get(base + "/sitemap.xml", timeout=TIMEOUT)).text()
     robots = await (await request.get(base + "/robots.txt", timeout=TIMEOUT)).text()
-    allowed_paths = {line.split(":", 1)[1].strip().rstrip("$") for line in robots.splitlines() if line.startswith("Allow:")}
+    # robots.txt rules: "/pricing$" allows that path only; "/templates" allows it and everything under it.
+    rules = [line.split(":", 1)[1].strip() for line in robots.splitlines() if line.startswith("Allow:")]
+
+    def is_allowed(path: str) -> bool:
+        return any(path == rule[:-1] if rule.endswith("$") else path.startswith(rule) for rule in rules)
+
     for path, info in pages.items():
         indexed = "noindex" not in info["robots"]
         in_sitemap = f"{path}</loc>" in sitemap
-        allowed = path in allowed_paths
+        allowed = is_allowed(path)
         if indexed and not (in_sitemap and allowed):
             fail(f"{path} robots", f"indexable but sitemap={in_sitemap} robots-allow={allowed}")
         if not indexed and in_sitemap:

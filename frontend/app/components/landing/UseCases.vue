@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { USE_CASES } from '~/utils/landing'
+import { USE_CASE_SLUGS } from '~/utils/landing'
+import { publicListing } from '~/utils/galleryPublic'
 
-// S8: ready-made agents from the template catalog — a grid on desktop, a row
-// to swipe on a phone (utils/landing).
+// S8: official Gallery listings — a grid on desktop, a row to swipe on a
+// phone; each opens its public page (/templates/<slug>).
+const USE_CASES = USE_CASE_SLUGS.map(slug => publicListing(slug)!).filter(Boolean)
 </script>
 
 <template>
@@ -17,11 +19,11 @@ import { USE_CASES } from '~/utils/landing'
           id="use-cases-title"
           eyebrow="Templates"
           title="Start from an agent that already works"
-          lead="Pick a template, give it your context, and run it in minutes — then make it yours."
+          lead="Written by us, each with a real example run you can read. Install one, give it your context, then make it yours."
         />
         <UButton
-          to="/register"
-          label="Start from a template"
+          to="/templates"
+          label="See all templates"
           color="neutral"
           variant="outline"
           trailing-icon="i-lucide-arrow-right"
@@ -35,8 +37,8 @@ import { USE_CASES } from '~/utils/landing'
       >
         <li
           v-for="item in USE_CASES"
-          :key="item.title"
-          class="flex w-[82%] shrink-0 snap-start flex-col rounded-2xl border border-default bg-default p-6 sm:w-auto"
+          :key="item.slug"
+          class="relative flex w-[82%] shrink-0 snap-start flex-col rounded-2xl border border-default bg-default p-6 transition hover:border-primary/60 sm:w-auto"
         >
           <div class="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <UIcon
@@ -46,10 +48,13 @@ import { USE_CASES } from '~/utils/landing'
             />
           </div>
           <h3 class="mt-4 font-semibold">
-            {{ item.title }}
+            <NuxtLink
+              :to="`/templates/${item.slug}`"
+              class="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-primary"
+            >{{ item.name }}</NuxtLink>
           </h3>
           <p class="mt-2 flex-1 text-sm text-muted text-pretty">
-            {{ item.text }}
+            {{ item.summary }}
           </p>
           <ul
             class="mt-4 flex flex-wrap gap-1.5"

@@ -528,3 +528,45 @@ Phát hiện khi đọc code:
 - Chạy lại ví dụ cho Lead Researcher, Content Summarizer, API Integration Builder, Weekly News Digest. Prompt của 4 listing này đã sửa sau khi chạy, nên đã bỏ ví dụ cũ; trang hiện "No recorded run yet".
 - Chạy bộ test cho 13 listing chưa có `tested`, rồi ghi kết quả thật, kể cả khi không đạt.
 - Script nằm trong scratchpad của phiên này: `gx.py`, `gx_support.py`, `gx_evals.py`, `apply_examples.py`, `apply_tested.py`.
+
+### MK2 — xong (2026-10-21): trang công khai và SEO
+
+**Dữ liệu:**
+- `backend/scripts/export_gallery.py` xuất các listing Official ra `frontend/app/utils/gallery-official.json`. File này được commit; trang prerender đọc file, không gọi API khi build.
+- `tests/test_gallery_content.py` báo lỗi nếu JSON không khớp với YAML (cùng cách làm như `plan-limits.json`).
+
+**Trang mới:**
+- `/templates`: theo danh mục, có JSON-LD `BreadcrumbList` và `ItemList`.
+- `/templates/<slug>`:
+  - làm gì;
+  - một lần chạy thật;
+  - các bước;
+  - cần gì;
+  - an toàn;
+  - test (kèm `tested` nếu có);
+  - nút "Use this agent".
+- Cả hai được prerender, có canonical, OG và robots `index, follow`. Thêm vào `sitemap.xml` và `robots.txt` (`Allow: /templates`).
+
+**"Use this agent":**
+- Người chưa đăng nhập: `/register?next=/gallery/<slug>`. Người đã đăng nhập (theo cookie gợi ý): thẳng `/gallery/<slug>`.
+- Login và register giờ nhận `?next=`, đi qua `safeNext`: chỉ chấp nhận đường dẫn nội bộ; từ chối `//`, `/\`, khoảng trắng và URL ngoài.
+- Middleware `auth` mang `next` khi chuyển về `/login`.
+
+**Landing S8:**
+- Lấy 6 listing từ JSON; tên, mô tả và tool đúng với listing.
+- Mỗi thẻ dẫn tới `/templates/<slug>`, nút "See all templates".
+- Câu chữ chỉ nói điều đúng: "written by us, each with a real example run". Cả 6 listing đều có ví dụ. Không nói "tested" vì nhiều listing chưa có kết quả test.
+
+**Hiển thị ví dụ:**
+- Đổi cấp heading để trang chỉ có một h1 và không nhảy cấp; bỏ qua code block.
+- JSON hiện dạng văn bản thường.
+- Code trong ví dụ không tô màu, vì màu nhạt không đạt 4.5:1.
+- Bảng rộng cuộn trong ô ví dụ, ô này dùng được bằng bàn phím.
+
+**Kiểm tra:**
+- `check_public_pages.py` trên bản build production: 25 trang, 7 độ rộng, sáng và tối, axe WCAG 2.2 AA, SEO, link, robots và sitemap — `all checks passed`. Đã sửa checker để hiểu luật tiền tố của robots.txt.
+- E2E trên dev:
+  - trang template → Register (giữ `next`) → Sign in → vào đúng `/gallery/meeting-action-tracker`;
+  - đã đăng nhập thì nút dẫn thẳng vào app;
+  - `next=//evil.example` → `/dashboard`;
+  - landing có 6 link `/templates/…`.

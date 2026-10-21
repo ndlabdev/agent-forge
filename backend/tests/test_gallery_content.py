@@ -49,3 +49,9 @@ def test_icons_exist(listings):
     names = set(data["icons"]) | set(data.get("aliases", {}))
     missing = [x.icon for x in listings if x.icon.removeprefix("i-lucide-") not in names]
     assert missing == []
+
+
+def test_the_public_pages_json_is_up_to_date():
+    """frontend/app/utils/gallery-official.json is what the /templates pages show."""
+    from scripts.export_gallery import OUT, render
+    assert OUT.read_text(encoding="utf-8") == render(), "run: python -m scripts.export_gallery"

@@ -1,5 +1,5 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { withMetaCsp } from './server/utils/cspPolicy'
 import { deprioritizeScripts } from './server/utils/prerenderHtml'
@@ -11,6 +11,12 @@ const publicPage = (robots: string) => ({
   ssr: true,
   headers: { 'x-robots-tag': robots, 'content-security-policy': `frame-ancestors 'none'`, 'x-frame-options': 'DENY' }
 })
+
+// The official Gallery listings with a public page each (/templates/<slug>,
+// docs/MARKETPLACE_PLAN.md MK2) — exported by backend/scripts/export_gallery.py.
+const TEMPLATE_SLUGS: string[] = (JSON.parse(readFileSync(
+  fileURLToPath(new URL('./app/utils/gallery-official.json', import.meta.url)), 'utf8')) as { slug: string }[])
+  .map(listing => listing.slug)
 
 // A production build bakes the public config into the prerendered pages — the
 // API address the app calls after "Sign in" and the site's address (canonical,
@@ -99,6 +105,8 @@ export default defineNuxtConfig({
     // Drafts until the owner's facts are in (app/utils/legal.ts).
     '/terms': publicPage('noindex, follow'),
     '/privacy': publicPage('noindex, follow'),
+    '/templates': publicPage('index, follow'),
+    '/templates/**': publicPage('index, follow'),
     '/sitemap.xml': { prerender: true },
     // The old marketplace became the Gallery (docs/MARKETPLACE_PLAN.md MK1).
     '/marketplace': { redirect: { to: '/gallery', statusCode: 301 } },
@@ -110,6 +118,8 @@ export default defineNuxtConfig({
   compatibilityDate: '2025-01-15',
 
   nitro: {
+    // Every template page, even one no page links to yet.
+    prerender: { routes: TEMPLATE_SLUGS.map(slug => `/templates/${slug}`) },
     publicAssets: [{ baseURL: '/vendor', dir: vendorDir, maxAge: 60 * 60 * 24 * 7 }],
     // Static files ship pre-compressed (brotli, gzip): served as-is when the browser accepts them.
     compressPublicAssets: { gzip: true, brotli: true },

@@ -1,6 +1,8 @@
-// The sitemap: the public pages only (docs/LANDING_PLAN.md §5). Add a page
-// here when it goes public (and to routeRules' prerender list).
-const PAGES = ['/', '/pricing']
+// The sitemap: the public pages only (docs/LANDING_PLAN.md §5), with every
+// template page (MK2). Add a page here when it goes public (and to routeRules).
+import listings from '../../app/utils/gallery-official.json'
+
+const PAGES = ['/', '/pricing', '/templates', ...(listings as { slug: string }[]).map(l => `/templates/${l.slug}`)]
 
 export default defineEventHandler((event) => {
   const siteUrl = (useRuntimeConfig(event).public.siteUrl as string).replace(/\/+$/, '')

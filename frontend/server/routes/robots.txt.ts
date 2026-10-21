@@ -9,6 +9,7 @@ export default defineEventHandler((event) => {
     'Allow: /pricing$',
     'Allow: /terms',
     'Allow: /privacy',
+    'Allow: /templates',
     'Disallow: /',
     '',
     `Sitemap: ${siteUrl}/sitemap.xml`,

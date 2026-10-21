@@ -68,7 +68,7 @@ function clearFilters() {
             Start from something that works
           </h2>
           <p class="max-w-2xl text-sm text-toned">
-            Agents and prompts written and tested by Heedpilot. Installing one makes your own copy — it asks
+            Agents and prompts written by Heedpilot and tried on real runs. Installing one makes your own copy — it asks
             you before anything that acts outside, and you can change everything.
           </p>
         </div>
