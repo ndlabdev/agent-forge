@@ -20,9 +20,9 @@ const render = useRenderPromptMutation()
 
 watch(open, (v) => {
   if (!v) return
-  // Seed inputs from declared defaults each time the modal opens
+  // Seed inputs with each variable's example (a choice: its default) each time it opens.
   formState.values = Object.fromEntries(
-    props.variables.map(p => [p.name, p.default ?? ''])
+    props.variables.map(p => [p.name, p.type === 'choice' ? (p.default ?? '') : (p.example ?? '')])
   )
   rendered.value = ''
   error.value = null
@@ -35,7 +35,8 @@ async function onSubmit() {
   try {
     const r = await render.mutateAsync({
       id: props.templateId,
-      data: { values: formState.values, version: props.version }
+      // An empty field uses the variable's default.
+      data: { values: Object.fromEntries(Object.entries(formState.values).filter(([, v]) => v !== '')), version: props.version }
     })
     rendered.value = r.data.rendered
     tokens.value = r.data.estimated_tokens
@@ -83,11 +84,9 @@ async function onSubmit() {
             >
               <span class="text-xs">{{ v.description }}</span>
             </template>
-            <UInput
+            <PromptValueInput
               v-model="formState.values[v.name]"
-              :placeholder="v.default || ''"
-              size="sm"
-              class="w-full"
+              :variable="v"
             />
           </UFormField>
         </div>

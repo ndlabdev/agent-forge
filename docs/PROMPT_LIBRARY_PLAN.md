@@ -870,3 +870,30 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
   - Edit draft → Save and release → ReleaseModal nêu tên agent → Live v3 → Discard v2.
 - axe sạch ở trang tạo (tab Checks), trang Edit và ReleaseModal.
 - 390px không cuộn ngang.
+
+### PL4a — xong (2026-10-21)
+
+**Đã làm:**
+- **Biến có kiểu** (§7.6): `type` = text | long_text | choice, `options` (2–20 lựa chọn khác nhau), `example`.
+  - Giá trị mặc định của một choice phải nằm trong `options`.
+  - Biến không phải choice thì `options` bị bỏ.
+  - Render kiểm giá trị của choice (`VALUE_NOT_AN_OPTION`, kèm tên biến).
+  - Phiên bản cũ không có `type` được coi là text.
+- **Khác kế hoạch:** text vẫn nhận tối đa 5.000 ký tự (kế hoạch ghi 500), để không làm hỏng giá trị đã có của các agent.
+- **Hash được chuẩn hoá** (bỏ khoá có giá trị `None`, bỏ `type` khi là "text"): cùng một văn bản và biến cho cùng một hash, dù được lưu trước hay sau khi có kiểu biến. Migration `pl4d2r3o4p5l` tính lại hash cho mọi phiên bản.
+- **UI:**
+  - mỗi biến là một thẻ: Name, Kind, Options (nhập dạng tag), Default (là ô chọn khi biến là choice), Example, Description, Required;
+  - component `ValueInput` hiện ô nhập theo kiểu: một dòng, ô văn bản dài, hoặc ô chọn. Dùng ở thẻ liên kết của agent, Preview của Workbench và "Preview with values" (điền sẵn bằng ví dụ).
+- **Dọn tàn dư (Q6):**
+  - bỏ các cột `slug`, `is_public`, `clone_count`, `use_count`, `published_at` cùng 4 index công khai;
+  - bỏ bộ đếm `use_count` sau mỗi run;
+  - bỏ kiểm tra `SECRET_REFERENCE_IN_PUBLIC`;
+  - bỏ type `MarketplacePrompt` ở frontend;
+  - script `seed_prompt_library.py` được sửa theo schema mới.
+
+**Kiểm thử:**
+- Toàn bộ backend: 1500 qua.
+- Đột biến 4/4 bị bắt (render không kiểm choice, choice chỉ có một lựa chọn, default nằm ngoài lựa chọn, hash giữ khoá `None`).
+- E2E bằng tài khoản demo (`scratchpad/pl4a_e2e.py`): tạo prompt có biến Choice (friendly/formal) và Long text (có ví dụ) → Preview dùng giá trị ví dụ → liên kết agent bằng ô chọn và ô văn bản dài → giá trị lưu đúng.
+- Choice chỉ có một lựa chọn thì lỗi hiện ngay tại ô Options.
+- axe sạch.

@@ -232,14 +232,13 @@ defineExpose({
           :key="v.name"
           :label="v.name"
           :required="v.required"
-          :help="v.description || (v.default ? `Empty: “${v.default}”` : undefined)"
+          :help="v.description || (v.default ? `Empty: “${v.default}”` : v.example ? `For example: ${v.example}` : undefined)"
           :error="fieldError?.name === v.name ? fieldError.message : undefined"
           :ui="{ label: 'font-mono' }"
         >
-          <UInput
+          <PromptValueInput
             v-model="values[v.name]"
-            :placeholder="v.default || ''"
-            class="w-full"
+            :variable="v"
           />
         </UFormField>
       </div>

@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -25,6 +25,24 @@ class PromptVariable(BaseModel):
     required: bool = False
     default: str | None = Field(None, max_length=MAX_VAR_VALUE_LEN)
     description: str | None = Field(None, max_length=200)
+    # text: one line; long_text: a block of text; choice: one of `options`
+    # (docs/PROMPT_LIBRARY_PLAN.md §7.6). A version saved before types is text.
+    type: Literal["text", "long_text", "choice"] = "text"
+    options: list[Annotated[str, Field(min_length=1, max_length=100)]] | None = Field(None, max_length=20)
+    # A sample value: the preview uses it, and the agent's form suggests it.
+    example: str | None = Field(None, max_length=500)
+
+    @model_validator(mode="after")
+    def choice_has_options(self) -> "PromptVariable":
+        if self.type == "choice":
+            opts = self.options or []
+            if len(opts) < 2 or len(set(opts)) != len(opts):
+                raise ValueError(f"'{self.name}': a choice needs 2–20 different options")
+            if self.default is not None and self.default not in opts:
+                raise ValueError(f"'{self.name}': the default must be one of its options")
+        elif self.options:
+            self.options = None  # only a choice has options
+        return self
 
     @field_validator("name")
     @classmethod
@@ -139,17 +157,12 @@ class PromptTemplateOut(BaseModel):
     user_id: str
     org_id: str | None
     name: str
-    slug: str | None
     description: str | None
     category: str
     icon: str
     tags: list[str]
     current_version: int
-    is_public: bool
     is_active: bool
-    clone_count: int
-    use_count: int
-    published_at: datetime | None
     created_at: datetime
     updated_at: datetime
     # Whether you may change it (rename, new versions, publish, delete): yours; an

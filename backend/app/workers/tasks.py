@@ -487,7 +487,6 @@ async def _execute_inner(
             run.completed_at = datetime.now(timezone.utc)
 
             agent_stats_success = True
-            await _bump_prompt_template_use(getattr(agent, "prompt_template_id", None))
 
             # Confirm credit reservation on success
             if credit_txn:
@@ -1119,29 +1118,6 @@ async def _record_agent_stats(agent_id: str, success: bool) -> None:
             await stats_db.commit()
     except Exception:
         logger.warning("agent_stats_update_failed agent=%s", agent_id, exc_info=True)
-
-
-async def _bump_prompt_template_use(template_id: str | None) -> None:
-    """Fire-and-forget counter bump on prompt_templates.use_count.
-
-    Runs in its own session so failures here never roll back the run-level
-    commit that just finished. Counter drift under heavy concurrency is
-    acceptable — this is for marketplace ranking, not billing.
-    """
-    if not template_id:
-        return
-    try:
-        from app.core.database import AsyncSessionFactory
-        from app.models.prompt_template import PromptTemplate
-        async with AsyncSessionFactory() as bg_db:
-            await bg_db.execute(
-                update(PromptTemplate)
-                .where(PromptTemplate.id == template_id)
-                .values(use_count=PromptTemplate.use_count + 1)
-            )
-            await bg_db.commit()
-    except Exception:
-        logger.debug("prompt_use_count_bump_failed template=%s", template_id, exc_info=True)
 
 
 async def _prompt_unavailable(db: AsyncSession, run: Run, agent: Agent, exc) -> None:

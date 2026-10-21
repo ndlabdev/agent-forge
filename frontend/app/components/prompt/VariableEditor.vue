@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { PromptVariable } from '~/types/prompt'
+import type { PromptVariable, PromptVariableType } from '~/types/prompt'
 import { promptVariableSchema } from '~/validations/prompt'
 
 const variables = defineModel<PromptVariable[]>({ required: true })
@@ -7,8 +7,26 @@ const variables = defineModel<PromptVariable[]>({ required: true })
 function add() {
   variables.value = [
     ...variables.value,
-    { name: '', required: false, default: null, description: null }
+    { name: '', required: false, default: null, description: null, type: 'text', options: null, example: null }
   ]
+}
+
+const KINDS = [
+  { label: 'Text', value: 'text' },
+  { label: 'Long text', value: 'long_text' },
+  { label: 'Choice', value: 'choice' }
+]
+// USelect has no empty value: this stands for "no default".
+const NONE = '__none__'
+
+function setKind(variable: PromptVariable, kind: PromptVariableType) {
+  variable.type = kind
+  if (kind === 'choice') {
+    variable.options = variable.options?.length ? variable.options : []
+    if (variable.default && !variable.options.includes(variable.default)) variable.default = null
+  } else {
+    variable.options = null
+  }
 }
 
 function remove(idx: number) {
@@ -75,71 +93,116 @@ function remove(idx: number) {
           :schema="promptVariableSchema"
           :name="`variables.${idx}`"
           nested
-          class="grid grid-cols-12 gap-2 items-start p-3 border border-default rounded-lg bg-elevated/20"
+          class="space-y-2.5 p-3 border border-default rounded-lg bg-elevated/20"
         >
+          <div class="flex items-start gap-2">
+            <UFormField
+              label="Name"
+              name="name"
+              size="xs"
+              class="flex-1 min-w-0"
+            >
+              <UInput
+                v-model="variable.name"
+                placeholder="topic"
+                class="w-full font-mono"
+                size="sm"
+              />
+            </UFormField>
+            <UFormField
+              label="Kind"
+              name="type"
+              size="xs"
+              class="w-32 shrink-0"
+            >
+              <USelect
+                :model-value="variable.type ?? 'text'"
+                :items="KINDS"
+                size="sm"
+                class="w-full"
+                @update:model-value="(t: string) => setKind(variable, t as PromptVariableType)"
+              />
+            </UFormField>
+            <UButton
+              icon="i-lucide-x"
+              variant="ghost"
+              color="error"
+              size="xs"
+              class="mt-5"
+              :aria-label="`Remove ${variable.name || 'this variable'}`"
+              @click="remove(idx)"
+            />
+          </div>
           <UFormField
-            label="Name"
-            name="name"
+            v-if="variable.type === 'choice'"
+            label="Options"
+            :error-pattern="/^options$/"
             size="xs"
-            class="col-span-12 sm:col-span-3"
+            help="Press Enter after each one (2–20)."
           >
-            <UInput
-              v-model="variable.name"
-              placeholder="topic"
-              class="w-full font-mono"
+            <UInputTags
+              :model-value="variable.options ?? []"
+              placeholder="friendly"
               size="sm"
+              class="w-full"
+              @update:model-value="(o: string[]) => variable.options = o"
             />
           </UFormField>
+          <div class="grid grid-cols-2 gap-2">
+            <UFormField
+              label="Default"
+              name="default"
+              size="xs"
+            >
+              <USelect
+                v-if="variable.type === 'choice'"
+                :model-value="variable.default ?? NONE"
+                :items="[{ label: '(none)', value: NONE }, ...(variable.options ?? []).map(o => ({ label: o, value: o }))]"
+                size="sm"
+                class="w-full"
+                @update:model-value="(d: string) => variable.default = d === NONE ? null : d"
+              />
+              <UInput
+                v-else
+                :model-value="variable.default ?? ''"
+                placeholder="(none)"
+                class="w-full"
+                size="sm"
+                @update:model-value="(d: string | number) => variable.default = String(d) || null"
+              />
+            </UFormField>
+            <UFormField
+              label="Example"
+              name="example"
+              size="xs"
+            >
+              <UInput
+                :model-value="variable.example ?? ''"
+                placeholder="For previews"
+                class="w-full"
+                size="sm"
+                @update:model-value="(e: string | number) => variable.example = String(e) || null"
+              />
+            </UFormField>
+          </div>
           <UFormField
             label="Description"
             name="description"
             size="xs"
-            class="col-span-12 sm:col-span-4"
           >
             <UInput
               :model-value="variable.description ?? ''"
-              placeholder="What is this for?"
+              placeholder="What to fill in — shown to whoever uses it"
               class="w-full"
               size="sm"
-              @update:model-value="(v: string | number) => variable.description = String(v) || null"
+              @update:model-value="(d: string | number) => variable.description = String(d) || null"
             />
           </UFormField>
-          <UFormField
-            label="Default"
-            name="default"
-            size="xs"
-            class="col-span-8 sm:col-span-3"
-          >
-            <UInput
-              :model-value="variable.default ?? ''"
-              placeholder="(none)"
-              class="w-full"
-              size="sm"
-              @update:model-value="(v: string | number) => variable.default = String(v) || null"
-            />
-          </UFormField>
-          <div class="col-span-3 sm:col-span-1 pt-5">
-            <USwitch
-              v-model="variable.required"
-              label="Required"
-              size="sm"
-            />
-          </div>
-          <div class="col-span-1 flex justify-end pt-5">
-            <UTooltip
-              arrow
-              text="Remove"
-            >
-              <UButton
-                icon="i-lucide-x"
-                variant="ghost"
-                color="error"
-                size="xs"
-                aria-label="Remove variable"
-                @click="remove(idx)"
-              />
-            </UTooltip>
-          </div>
+          <USwitch
+            v-model="variable.required"
+            label="Required"
+            size="sm"
+          />
         </UForm>
       </li>
     </ul>

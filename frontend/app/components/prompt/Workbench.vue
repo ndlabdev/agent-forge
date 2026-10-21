@@ -72,7 +72,7 @@ function addAndInsert() {
 const sample = ref<Record<string, string>>({})
 const previewed = computed(() => {
   const vals: Record<string, string> = {}
-  for (const v of variables.value) vals[v.name] = sample.value[v.name] || v.default || ''
+  for (const v of variables.value) vals[v.name] = sample.value[v.name] || v.default || v.example || ''
   return fillPrompt(content.value, vals)
 })
 </script>
@@ -180,7 +180,7 @@ const previewed = computed(() => {
         class="space-y-3"
       >
         <p class="text-sm text-toned">
-          What an agent receives with these values (empty: the variable's default).
+          What an agent receives with these values (empty: the variable's default, else its example).
         </p>
         <UFormField
           v-for="v in variables.filter(x => x.name)"
@@ -188,10 +188,9 @@ const previewed = computed(() => {
           :label="v.name"
           :ui="{ label: 'font-mono' }"
         >
-          <UInput
+          <PromptValueInput
             v-model="sample[v.name]"
-            :placeholder="v.default || ''"
-            class="w-full"
+            :variable="v"
           />
         </UFormField>
         <PromptLiveContent

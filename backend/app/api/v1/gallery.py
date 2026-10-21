@@ -492,7 +492,7 @@ async def _install_prompt(db: AsyncSession, user: User, listing: Listing, versio
 
     template = PromptTemplate(user_id=user.id, org_id=None, name=name, description=listing.summary,
                               category=listing.category, icon=listing.icon, tags=list(spec.tags),
-                              current_version=1, is_public=False)
+                              current_version=1)
     db.add(template)
     await db.flush()
     variables = [v.model_dump() for v in spec.variables]

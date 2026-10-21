@@ -43,7 +43,6 @@ from app.services.prompt_resolver import DISCARDED, DRAFT, RELEASED
 from app.services.prompt_render import (
     PromptRenderError,
     content_hash,
-    contains_secret_reference,
     estimate_tokens,
     render_prompt,
 )
@@ -586,16 +585,6 @@ async def create_version(
     _: None = Depends(prompt_version_rate_limit),
 ) -> dict:
     locked = await _lock_managed(template_id, current_user, db)
-
-    # Guardrail: a published prompt must not start referencing secrets
-    if locked.is_public and contains_secret_reference(body.content):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "code": "SECRET_REFERENCE_IN_PUBLIC",
-                "message": "Public prompts cannot reference {{SECRET_*}} placeholders",
-            },
-        )
 
     variables = [v.model_dump() for v in body.variables]
     _refuse_secrets(body.content, variables)

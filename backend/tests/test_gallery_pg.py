@@ -379,7 +379,7 @@ async def test_install_of_a_prompt_puts_it_in_your_library(w, tidy):
         template = await db.get(PromptTemplate, first["prompt_template_id"])
         version = (await db.execute(select(PromptTemplateVersion).where(
             PromptTemplateVersion.template_id == template.id))).scalar_one()
-    assert template.user_id == w.users[ME].id and not template.is_public
+    assert template.user_id == w.users[ME].id and template.org_id is None
     assert version.content.startswith("Summarize") and [v["name"] for v in version.variables] == ["text", "n"]
 
 

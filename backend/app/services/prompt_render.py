@@ -75,6 +75,13 @@ def render_prompt(
             )
         else:
             val = ""
+        options = spec.get("options") if spec.get("type") == "choice" else None
+        if options and name in values and val not in options:
+            raise PromptRenderError(
+                "VALUE_NOT_AN_OPTION",
+                f"'{name}' must be one of: {', '.join(options)}",
+                variable=name,
+            )
         if len(val) > _MAX_VAR_VALUE_LEN:
             raise PromptRenderError(
                 "VALUE_TOO_LONG",
@@ -113,8 +120,13 @@ def content_hash(content: str, variables: list[dict[str, Any]] | None = None) ->
     variables alone (a new default, a field made required) is a new version."""
     import hashlib
     import json
-    payload = content if not variables else content + "\x00" + json.dumps(
-        variables, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    # The same variables hash the same however they were saved: a version from
+    # before variable types (no "type", "options", "example") equals one saved
+    # now with those at their defaults.
+    norm = [{k: v for k, v in var.items() if v is not None and not (k == "type" and v == "text")}
+            for var in variables or []]
+    payload = content if not norm else content + "\x00" + json.dumps(
+        norm, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 

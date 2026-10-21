@@ -1,8 +1,16 @@
+/** text: one line; long_text: a block of text; choice: one of `options`. */
+export type PromptVariableType = 'text' | 'long_text' | 'choice'
+
 export interface PromptVariable {
   name: string
   required: boolean
   default: string | null
   description: string | null
+  /** Saved before variable types: text. */
+  type?: PromptVariableType
+  options?: string[] | null
+  /** A sample value for previews and as a hint when filling it in. */
+  example?: string | null
 }
 
 export interface PromptTemplate {
@@ -10,17 +18,12 @@ export interface PromptTemplate {
   user_id: string
   org_id: string | null
   name: string
-  slug: string | null
   description: string | null
   category: string
   icon: string
   tags: string[]
   current_version: number
-  is_public: boolean
   is_active: boolean
-  clone_count: number
-  use_count: number
-  published_at: string | null
   created_at: string
   updated_at: string
   /** Whether you may change it: yours; an organization's, its owner and admins (everyone in it uses it). */
@@ -129,28 +132,4 @@ export interface PromptRenderResult {
   rendered: string
   version: number
   estimated_tokens: number
-}
-
-export interface MarketplacePrompt {
-  id: string
-  name: string
-  slug: string
-  description: string | null
-  category: string
-  icon: string
-  tags: string[]
-  current_version: number
-  clone_count: number
-  use_count: number
-  creator_name: string
-  /** The viewer published it. */
-  is_mine: boolean
-  published_at: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface MarketplaceListMeta {
-  next_cursor: string | null
-  total: number | null
 }

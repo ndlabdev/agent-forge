@@ -232,3 +232,46 @@ async def test_a_shared_personal_agent_is_saved_to_the_library_by_its_owner_only
     # else reaches it. (The owner check in the endpoint is a second guard.)
     r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Not mine"})
     assert r.status_code == 404
+
+
+# ── PL4a: typed variables ────────────────────────────────────
+
+
+@pytest.mark.parametrize("variable", [
+    {"name": "tone", "type": "choice", "options": ["a"]},
+    {"name": "tone", "type": "choice", "options": ["a", "a"]},
+    {"name": "tone", "type": "choice", "options": ["a", "b"], "default": "c"},
+])
+async def test_a_choice_needs_two_different_options_and_a_default_among_them(w, variable):
+    w.as_user(0)
+    r = await w.client.post("/api/v1/prompt-templates", json={"name": "c", "content": "{{tone}}", "variables": [variable]})
+    assert r.status_code == 422
+
+
+async def test_an_agent_can_only_pick_one_of_a_choices_options(w):
+    aid = await _agent(w, 0)
+    w.as_user(0)
+    r = await w.client.post("/api/v1/prompt-templates", json={
+        "name": "Toned", "content": "Write in a {{tone}} tone. {{brief}}",
+        "variables": [{"name": "tone", "type": "choice", "options": ["friendly", "formal"], "default": "friendly"},
+                      {"name": "brief", "type": "long_text", "example": "Two paragraphs about us"}]})
+    assert r.status_code == 201, r.text
+    pid = r.json()["data"]["id"]
+    v = r.json()["data"]["current"]["variables"]
+    assert (v[0]["type"], v[0]["options"], v[1]["type"], v[1]["example"]) == ("choice", ["friendly", "formal"], "long_text", "Two paragraphs about us")
+    r = await _link(w, 0, aid, pid, values={"tone": "rude"})
+    assert (r.status_code, r.json()["detail"]["code"], r.json()["detail"]["variable"]) == (422, "PROMPT_VARIABLES_INVALID", "tone")
+    assert (await _link(w, 0, aid, pid, values={"tone": "formal"})).status_code == 200
+
+
+async def test_options_are_dropped_from_a_variable_that_isnt_a_choice(w):
+    w.as_user(0)
+    r = await w.client.post("/api/v1/prompt-templates", json={
+        "name": "o", "content": "{{x}}", "variables": [{"name": "x", "type": "text", "options": ["a", "b"]}]})
+    assert r.json()["data"]["current"]["variables"][0]["options"] is None
+
+
+async def test_the_list_no_longer_has_the_old_marketplace_fields(w):
+    pid = await _prompt(w, 0)
+    item = (await _list(w, 0))[pid]
+    assert not {"slug", "is_public", "clone_count", "use_count", "published_at"} & set(item)

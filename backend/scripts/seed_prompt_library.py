@@ -3,9 +3,10 @@
 Mirrors what a healthy production-like library looks like for the main user:
   - A handful of private prompts the user has written for personal use
   - Org-level prompts the team shares
-  - Public marketplace prompts from a small variety of authors
+  - Personal prompts of a few other people (once the public marketplace's;
+    that is gone: they are simply theirs)
   - Multiple versions for the more iterated prompts so the version-history
-    UI is non-empty and the use_count/clone_count counters look lived-in
+    UI is non-empty
 
 Usage:
     docker exec agentforge-backend-1 python -m scripts.seed_prompt_library
@@ -43,6 +44,16 @@ def _tokens(content: str) -> int:
     return len(content) // 4 + 1
 
 
+# Old free-text categories → the Library's (docs/PROMPT_LIBRARY_PLAN.md §8.7).
+_CATEGORY = {"development": "engineering", "writing": "content", "marketing": "content",
+             "productivity": "operations", "communication": "operations"}
+
+
+def _category(old: str) -> str:
+    return _CATEGORY.get(old, old if old in ("support", "research", "sales", "operations", "engineering",
+                                               "content", "data") else "other")
+
+
 def _ago(days: int, hours: int = 0) -> datetime:
     return datetime.now(timezone.utc) - timedelta(days=days, hours=hours)
 
@@ -50,7 +61,7 @@ def _ago(days: int, hours: int = 0) -> datetime:
 # ── Prompt definitions ──────────────────────────────────────────────────
 # Each entry: (scope, payload)
 # Scopes: "private" → main user only · "org" → main user's active org
-#         "public:<email>" → owned by demo user, is_public=true
+#         "public:<email>" → that person's own prompt (the old marketplace is gone)
 
 PROMPTS: list[tuple[str, dict]] = [
     # ─── Private to main user ───────────────────────────────────────────
@@ -621,8 +632,7 @@ async def _resolve_users(db) -> dict[str, User]:
     return by_email
 
 
-async def _upsert(db, *, user: User, org_id: str | None, is_public: bool,
-                  payload: dict, slug: str | None) -> None:
+async def _upsert(db, *, user: User, org_id: str | None, payload: dict) -> None:
     """Upsert a template + ensure each version exists (idempotent on content_hash)."""
     existing = (await db.execute(
         select(PromptTemplate).where(
@@ -634,31 +644,20 @@ async def _upsert(db, *, user: User, org_id: str | None, is_public: bool,
     if existing:
         template = existing
         template.description = payload["description"]
-        template.category = payload["category"]
+        template.category = _category(payload["category"])
         template.icon = payload["icon"]
         template.tags = payload["tags"]
-        template.is_public = is_public
-        template.slug = slug
-        template.use_count = payload.get("use_count", template.use_count)
-        template.clone_count = payload.get("clone_count", template.clone_count)
-        if is_public and not template.published_at:
-            template.published_at = _ago(payload["versions"][0]["days_ago"])
         await db.flush()
     else:
         template = PromptTemplate(
             user_id=user.id,
             org_id=org_id,
             name=payload["name"],
-            slug=slug,
             description=payload["description"],
-            category=payload["category"],
+            category=_category(payload["category"]),
             icon=payload["icon"],
             tags=payload["tags"],
-            is_public=is_public,
             is_active=True,
-            use_count=payload.get("use_count", 0),
-            clone_count=payload.get("clone_count", 0),
-            published_at=_ago(payload["versions"][0]["days_ago"]) if is_public else None,
             created_at=_ago(payload["versions"][0]["days_ago"]),
             updated_at=_ago(payload["versions"][-1]["days_ago"]),
             current_version=len(payload["versions"]),
@@ -711,15 +710,12 @@ async def main() -> None:
 
         for scope, payload in PROMPTS:
             if scope == "private":
-                await _upsert(db, user=main_user, org_id=None, is_public=False,
-                              payload=payload, slug=None)
+                await _upsert(db, user=main_user, org_id=None, payload=payload)
             elif scope == "org":
-                await _upsert(db, user=main_user, org_id=org_id, is_public=False,
-                              payload=payload, slug=None)
+                await _upsert(db, user=main_user, org_id=org_id, payload=payload)
             elif scope.startswith("public:"):
                 email = scope.split(":", 1)[1]
-                await _upsert(db, user=users[email], org_id=None, is_public=True,
-                              payload=payload, slug=payload.get("slug"))
+                await _upsert(db, user=users[email], org_id=None, payload=payload)
             else:
                 raise RuntimeError(f"Unknown scope: {scope}")
 

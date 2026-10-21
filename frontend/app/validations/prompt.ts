@@ -7,18 +7,28 @@ const SLUG = /^[a-z0-9][a-z0-9-]*$/
 const CATEGORY = v.picklist(['support', 'research', 'sales', 'operations', 'engineering', 'content', 'data', 'other'], 'Pick a category')
 const ICON = v.pipe(v.string(), v.regex(/^i-lucide-[a-z0-9]+(-[a-z0-9]+)*$/, 'Pick an icon'), v.maxLength(50))
 
-export const promptVariableSchema = v.object({
-  name: v.pipe(
-    v.string(),
-    v.nonEmpty('Name required'),
-    v.maxLength(50, 'Max 50 chars'),
-    v.regex(VAR_NAME, 'Letters, digits, underscore; must start with letter/_'),
-    v.check(s => !s.toUpperCase().startsWith('SECRET_'), 'SECRET_ names are reserved')
-  ),
-  required: v.boolean(),
-  default: v.union([v.null(), v.pipe(v.string(), v.maxLength(5000))]),
-  description: v.union([v.null(), v.pipe(v.string(), v.maxLength(200))])
-})
+export const promptVariableSchema = v.pipe(
+  v.object({
+    name: v.pipe(
+      v.string(),
+      v.nonEmpty('Name required'),
+      v.maxLength(50, 'Max 50 chars'),
+      v.regex(VAR_NAME, 'Letters, digits, underscore; must start with letter/_'),
+      v.check(s => !s.toUpperCase().startsWith('SECRET_'), 'SECRET_ names are reserved')
+    ),
+    required: v.boolean(),
+    default: v.union([v.null(), v.pipe(v.string(), v.maxLength(5000))]),
+    description: v.union([v.null(), v.pipe(v.string(), v.maxLength(200))]),
+    type: v.optional(v.picklist(['text', 'long_text', 'choice'])),
+    options: v.optional(v.union([v.null(), v.pipe(v.array(v.pipe(v.string(), v.nonEmpty(), v.maxLength(100))), v.maxLength(20, 'Max 20 options'))])),
+    example: v.optional(v.union([v.null(), v.pipe(v.string(), v.maxLength(500))]))
+  }),
+  // A choice: 2–20 different options, and a default (if any) among them (backend schemas/prompt_template.py).
+  v.forward(v.check(x => x.type !== 'choice' || ((x.options?.length ?? 0) >= 2 && new Set(x.options).size === x.options!.length),
+    'Give at least 2 different options'), ['options']),
+  v.forward(v.check(x => x.type !== 'choice' || !x.default || !!x.options?.includes(x.default),
+    'The default must be one of the options'), ['default'])
+)
 
 export const promptCreateSchema = v.object({
   name: v.pipe(v.string(), v.nonEmpty('Name required'), v.maxLength(200)),

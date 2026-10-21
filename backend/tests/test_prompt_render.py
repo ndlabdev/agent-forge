@@ -139,3 +139,26 @@ class TestTokenEstimation:
         small = estimate_tokens("a" * 100)
         large = estimate_tokens("a" * 1000)
         assert large > small * 5  # ~10x chars → ~10x tokens, allow slack
+
+
+class TestHashAcrossVariableTypes:
+    def test_old_and_new_variable_shapes_hash_the_same(self):
+        old = [{"name": "x", "required": True, "default": None, "description": None}]
+        new = [{"name": "x", "required": True, "default": None, "description": None,
+                "type": "text", "options": None, "example": None}]
+        assert content_hash("Hi {{x}}", old) == content_hash("Hi {{x}}", new)
+
+    def test_a_type_change_is_a_change(self):
+        a = [{"name": "x", "type": "text"}]
+        b = [{"name": "x", "type": "long_text"}]
+        assert content_hash("Hi {{x}}", a) != content_hash("Hi {{x}}", b)
+
+
+class TestChoice:
+    SPEC = [{"name": "tone", "type": "choice", "options": ["friendly", "formal"], "required": True}]
+
+    def test_a_choice_must_be_one_of_its_options(self):
+        assert render_prompt("{{tone}}", self.SPEC, {"tone": "formal"}) == "formal"
+        with pytest.raises(PromptRenderError) as e:
+            render_prompt("{{tone}}", self.SPEC, {"tone": "rude"})
+        assert (e.value.code, e.value.variable) == ("VALUE_NOT_AN_OPTION", "tone")

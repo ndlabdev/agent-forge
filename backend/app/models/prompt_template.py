@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import (
-    BigInteger, Boolean, CHAR, ForeignKey, Index, Integer, String, Text, TIMESTAMP,
+    Boolean, CHAR, ForeignKey, Index, Integer, String, Text, TIMESTAMP,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -32,13 +32,6 @@ class PromptTemplate(Base):
             unique=True,
             postgresql_where="org_id IS NOT NULL",
         ),
-        # Public marketplace slug — only enforce uniqueness when slug is set
-        Index(
-            "uq_prompts_slug",
-            "slug",
-            unique=True,
-            postgresql_where="slug IS NOT NULL",
-        ),
         # Owner listings (hot path)
         Index(
             "ix_prompts_user_created",
@@ -50,41 +43,18 @@ class PromptTemplate(Base):
             "org_id", "created_at",
             postgresql_where="org_id IS NOT NULL AND is_active = true",
         ),
-        # Marketplace listings
-        Index(
-            "ix_prompts_public_created",
-            "created_at",
-            postgresql_where="is_public = true AND is_active = true",
-        ),
-        Index(
-            "ix_prompts_public_category",
-            "category", "created_at",
-            postgresql_where="is_public = true AND is_active = true",
-        ),
-        # Tag filter on marketplace
-        Index(
-            "gix_prompts_tags_public",
-            "tags",
-            postgresql_using="gin",
-            postgresql_where="is_public = true",
-        ),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     org_id: Mapped[str | None] = mapped_column(String, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
-    slug: Mapped[str | None] = mapped_column(String(120), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     category: Mapped[str] = mapped_column(String(50), nullable=False, server_default="other")
     tags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     icon: Mapped[str] = mapped_column(String(50), nullable=False, server_default="i-lucide-file-text")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
-    is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
-    clone_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    use_count: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default="0")
-    published_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
