@@ -25,6 +25,8 @@ from app.schemas.api_key import ApiKeyOut
 from app.schemas.secret import SecretOut
 from app.schemas.prompt_template import (
     PromptReleaseOut,
+    PromptTestResult,
+    PromptTestStarted,
     PromptUsageOut,
     PromptRenderOut,
     PromptTemplateDetail,
@@ -360,6 +362,14 @@ class PromptVersionResponse(SuccessResponse):
 
 class PromptVersionListResponse(SuccessResponse):
     data: list[PromptVersionSummary]
+
+
+class PromptTestStartResponse(SuccessResponse):
+    data: list[PromptTestStarted]
+
+
+class PromptTestListResponse(SuccessResponse):
+    data: list[PromptTestResult]
 
 
 class PromptUsageResponse(SuccessResponse):

@@ -1,6 +1,6 @@
 # Prompt Library — kế hoạch cải tiến (chức năng + UI/UX)
 
-> Created: 2026-10-21 · Bản 2 (chi tiết, kèm thiết kế UI/UX) · Trạng thái: **đang triển khai** — Q1–Q9 đã chốt ngày 2026-10-21 (đồng ý hết); tiến độ ở §16.
+> Created: 2026-10-21 · Bản 2 (chi tiết, kèm thiết kế UI/UX) · Trạng thái: **PL0–PL4 đã xong** (2026-10-21) — Q1–Q9 đã chốt (đồng ý hết); tiến độ ở §16. PL5 chờ bạn quyết.
 >
 > Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[UI]** thử và chụp màn hình trên trình duyệt (tài khoản demo, 1440px và 390px, axe) · **[nguồn]** tài liệu bên ngoài (§15).
 
@@ -897,3 +897,28 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
 - E2E bằng tài khoản demo (`scratchpad/pl4a_e2e.py`): tạo prompt có biến Choice (friendly/formal) và Long text (có ví dụ) → Preview dùng giá trị ví dụ → liên kết agent bằng ô chọn và ô văn bản dài → giá trị lưu đúng.
 - Choice chỉ có một lựa chọn thì lỗi hiện ngay tại ô Options.
 - axe sạch.
+
+### PL4b — xong (2026-10-21)
+
+**Đã làm:**
+- **`POST /prompt-templates/{id}/versions/{n}/test`:** với mỗi agent đang theo Live (tối đa 50) mà người bấm **có quyền quản lý** và đã có bộ eval, chạy bộ mới nhất của agent đó bằng văn bản phiên bản N, render với giá trị của chính agent.
+  - Chạy qua `start_eval` sẵn có, nên tự có kiểm gói Pro/Business, credit, giới hạn tần suất và giới hạn số eval chạy cùng lúc.
+  - Kết quả theo từng agent: started / no_tests / not_yours / would_stop (render hỏng) / error (kèm câu báo của Evals).
+  - Bản nháp được đánh dấu `{"prompt": {"template_id", "version"}}`.
+- **`GET …/versions/{n}/tests`:** eval mới nhất theo từng agent mình được dùng, kèm eval của agent như hiện tại để so sánh.
+- **ReleaseModal có thêm phần "Tests":**
+  - nút Test vN / Test again, tự cập nhật mỗi 5 giây khi đang chạy;
+  - mỗi agent một dòng: "1/1 passed (now: …)", link tới tab Evals của agent;
+  - có test hỏng thì **phải tick "I've looked at the failing test — release anyway"** mới phát hành được (chặn mềm).
+- **Evals:** banner của một lần test như vậy ghi "A Prompt Library version tested — vN", có nút "Open the prompt" thay cho "Save these settings" (để không ghi văn bản đã render vào agent).
+
+**Kiểm thử:**
+- Toàn bộ backend: 1505 qua.
+- Đột biến 5/5 bị bắt (chạy test trên agent không do mình quản lý, tính cả agent đang ghim, test mà không quản lý prompt, danh sách kết quả lẫn phiên bản, eval nháp vẫn chạy prompt đang liên kết).
+- **Chạy thật với `gemini-3.5-flash-lite`:**
+  - test v2: 1/1 đạt; câu trả lời "WELCOME to Heedpilot…" theo văn bản nháp;
+  - bộ điều kiện cố ý sai: 0/1, và nút Release bị khoá cho tới khi tick xác nhận;
+  - PX1–PX2 (`pending-llm-tests` §4) đều đạt.
+- axe sạch.
+
+**Để lại cho PL5 (chờ bạn quyết):** khối dùng chung (Q4), API render cho ứng dụng ngoài (Q5), Auto-Optimize cho prompt dùng chung, prompt Official đã cài nhận bản mới thành nháp.

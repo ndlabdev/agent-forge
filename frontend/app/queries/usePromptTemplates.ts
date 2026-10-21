@@ -7,6 +7,8 @@ import type {
   PromptVersionCreate,
   PromptVersionSummary,
   PromptRelease,
+  PromptTestResult,
+  PromptTestStarted,
   PromptUsage,
   PromptRenderRequest,
   PromptRenderResult
@@ -159,6 +161,31 @@ export function usePromptUsageQuery(id: Ref<string | undefined> | string) {
     queryKey: computed(() => [...queryKeys.prompts.detail(idRef.value || ''), 'usage']),
     queryFn: () => api<ApiResponse<PromptUsage>>(`/prompt-templates/${idRef.value}/usage`),
     enabled: computed(() => !!idRef.value)
+  })
+}
+
+/** The latest test of a version, per agent — asked again while one runs. */
+export function usePromptVersionTestsQuery(id: Ref<string | undefined> | string, version: Ref<number | null | undefined>) {
+  const { api } = useApi()
+  const idRef = isRef(id) ? id : ref(id)
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.prompts.versions(idRef.value || ''), version.value ?? 0, 'tests']),
+    queryFn: () => api<ApiResponse<PromptTestResult[]>>(`/prompt-templates/${idRef.value}/versions/${version.value}/tests`),
+    enabled: computed(() => !!idRef.value && !!version.value),
+    refetchInterval: query => (query.state.data?.data ?? []).some(t => t.result && ['draft', 'running'].includes(t.result.status)) ? 5000 : false
+  })
+}
+
+/** Run the tests of every following agent you manage with this version. */
+export function useTestPromptVersionMutation() {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string, version: number }) =>
+      api<ApiResponse<PromptTestStarted[]>>(`/prompt-templates/${id}/versions/${version}/test`, { method: 'POST' }),
+    onSuccess: (_, { id, version }) => {
+      qc.invalidateQueries({ queryKey: [...queryKeys.prompts.versions(id), version, 'tests'] })
+    }
   })
 }
 

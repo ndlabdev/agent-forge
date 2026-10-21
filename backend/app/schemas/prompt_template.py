@@ -238,6 +238,33 @@ class PromptUsageOut(BaseModel):
     daily: list[PromptUsageDay]
 
 
+class PromptTestStarted(BaseModel):
+    agent_id: str
+    name: str
+    # started | no_tests | not_yours | would_stop | error
+    status: str
+    eval_run_id: str | None
+    message: str | None
+
+
+class PromptTestScore(BaseModel):
+    status: str
+    passed: int
+    failed: int
+    total: int
+    completed: int
+
+
+class PromptTestResult(BaseModel):
+    agent_id: str
+    name: str
+    eval_run_id: str
+    suite_id: str
+    result: PromptTestScore | None
+    # The eval of the agent as it is (the live version) it was compared with.
+    live: PromptTestScore | None
+
+
 class PromptReleaseOut(BaseModel):
     version: int
     # The version that was live before (release it to undo).

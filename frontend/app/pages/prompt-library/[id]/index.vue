@@ -640,6 +640,7 @@ const menu = computed(() => [[
 
       <PromptReleaseModal
         v-if="template"
+        :can-test="canManage"
         :template-id="template.id"
         :name="template.name"
         :version="toRelease"

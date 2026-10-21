@@ -13,7 +13,13 @@ const { data: agentData } = useAgentQuery(() => props.agentId)
 const agent = computed(() => agentData.value?.data ?? null)
 const updateAgent = useUpdateAgentMutation(() => props.agentId)
 
-const draft = computed<AgentDraft>(() => props.evalRun.draft ?? {})
+// A test of a Prompt Library version (docs/PROMPT_LIBRARY_PLAN.md §7.5):
+// it is released from the prompt, not saved into the agent.
+const libraryTest = computed(() => (props.evalRun.draft as { prompt?: { template_id: string, version: number } } | null)?.prompt ?? null)
+const draft = computed<AgentDraft>(() => {
+  const { prompt: _tag, ...settings } = (props.evalRun.draft ?? {}) as AgentDraft & { prompt?: unknown }
+  return settings
+})
 const fields = computed(() => (Object.keys(draft.value) as (keyof AgentDraft)[]).map(f => DRAFT_FIELD_LABELS[f] ?? f))
 
 // Already what the agent has: nothing left to save.
@@ -61,13 +67,17 @@ async function onSave() {
         name="i-lucide-flask-conical"
         class="size-4 text-info shrink-0"
       />
-      <span>
+      <span v-if="libraryTest">
+        <strong>A Prompt Library version tested</strong> — v{{ libraryTest.version }} of its prompt, with this agent's values.
+        <span class="text-toned">Nothing was released.</span>
+      </span>
+      <span v-else>
         <strong>Unsaved changes tested</strong> — {{ fields.join(', ') }}.
-        <span class="text-muted">The agent itself was not changed.</span>
+        <span class="text-toned">The agent itself was not changed.</span>
       </span>
       <div class="ml-auto flex items-center gap-1">
         <UButton
-          v-if="draft.system_prompt !== undefined"
+          v-if="draft.system_prompt !== undefined && !libraryTest"
           size="xs"
           color="neutral"
           variant="ghost"
@@ -76,8 +86,15 @@ async function onSave() {
         >
           {{ showPrompt ? 'Hide prompt changes' : 'Prompt changes' }}
         </UButton>
+        <UButton
+          v-if="libraryTest"
+          size="xs"
+          :to="`/prompt-library/${libraryTest.template_id}#versions`"
+        >
+          Open the prompt
+        </UButton>
         <UBadge
-          v-if="saved"
+          v-else-if="saved"
           color="success"
           variant="subtle"
           size="sm"
@@ -96,7 +113,7 @@ async function onSave() {
       </div>
     </div>
     <p
-      v-if="promptLinked"
+      v-if="promptLinked && !libraryTest"
       class="text-xs text-amber-700 dark:text-amber-300"
     >
       This agent's instructions come from the Prompt Library; for this test they were replaced by the system prompt tested here.

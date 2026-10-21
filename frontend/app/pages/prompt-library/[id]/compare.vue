@@ -235,6 +235,7 @@ const toRelease = ref<number | null>(null)
 
       <PromptReleaseModal
         v-if="template"
+        :can-test="template.can_manage !== false"
         :template-id="template.id"
         :name="template.name"
         :version="toRelease"

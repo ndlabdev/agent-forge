@@ -31,6 +31,8 @@ from app.schemas.prompt_template import (
 )
 from app.schemas.responses import (
     PromptReleaseResponse,
+    PromptTestListResponse,
+    PromptTestStartResponse,
     PromptUsageResponse,
     PromptRenderResponse,
     PromptTemplateDetailResponse,
@@ -53,6 +55,8 @@ router = APIRouter()
 LIST_LIMIT = 100
 # Agents the usage tab names (the rest are counted).
 USAGE_AGENTS = 200
+# Agents whose tests one "Test" starts at most.
+TEST_AGENTS = 50
 # Open drafts one prompt may have at once.
 MAX_DRAFTS = 3
 # Agents whose managers hear of a release (the rest still change; they see it in the app).
@@ -711,6 +715,110 @@ async def delete_draft(
     row.status = DISCARDED
     await db.commit()
     logger.info("prompt_draft_deleted user=%s template=%s version=%s", current_user.id, template_id, version)
+
+
+# ── Test a version before releasing it (docs/PROMPT_LIBRARY_PLAN.md §7.5) ──
+
+
+@router.post("/{template_id}/versions/{version}/test", summary="Run each following agent's tests with this version",
+             response_model=PromptTestStartResponse)
+async def test_version(
+    template_id: str,
+    version: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For every agent that follows the live version, that you manage, and
+    that has tests: its latest suite runs with this version's text (rendered
+    with the agent's values) in place of the prompt — nothing is saved. Each
+    case is a paid run, checked like any eval (plan, credits, one at a time)."""
+    from app.api.v1.eval_harness import start_eval
+    from app.core.agent_access import Access, accessible_agents
+    from app.models.eval import EvalSuite
+    from app.services import prompt_links
+    await _get_template_or_404(template_id, current_user, db, manage=True)
+    row = await _get_version(template_id, version, db)
+    if row.status == DISCARDED:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"})
+    following = (await db.execute(
+        select(Agent.id, Agent.name, Agent.prompt_template_values)
+        .where(prompt_links.linked(template_id), Agent.prompt_version_pinned.is_(None))
+        .order_by(func.lower(Agent.name)).limit(TEST_AGENTS))).all()
+    ids = [a.id for a in following]
+    mine = set((await db.execute(select(Agent.id).where(
+        Agent.id.in_(ids), accessible_agents(current_user.id, Access.MANAGE))))
+        .scalars().all()) if ids else set()
+    suites: dict[str, EvalSuite] = {}
+    for suite in (await db.execute(select(EvalSuite).where(EvalSuite.agent_id.in_(mine))
+                                   .order_by(EvalSuite.updated_at.desc()))).scalars():
+        if suite.cases and suite.agent_id not in suites:
+            suites[suite.agent_id] = suite
+    results = []
+    for a in following:
+        item = {"agent_id": a.id, "name": a.name, "status": "", "eval_run_id": None, "message": None}
+        if a.id not in mine:
+            item.update(status="not_yours", message="You don't manage this agent; its tests weren't run")
+        elif a.id not in suites:
+            item.update(status="no_tests", message="No tests yet — add some in its Evals tab")
+        else:
+            try:
+                text_ = render_prompt(row.content, row.variables, a.prompt_template_values or {})
+            except PromptRenderError as exc:
+                item.update(status="would_stop", message=exc.message)
+                results.append(item)
+                continue
+            try:
+                run = await start_eval(db, suites[a.id], current_user, draft={
+                    "system_prompt": text_, "prompt": {"template_id": template_id, "version": version}})
+                item.update(status="started", eval_run_id=run.id)
+            except HTTPException as exc:
+                await db.rollback()
+                detail = exc.detail if isinstance(exc.detail, dict) else {}
+                item.update(status="error", message=detail.get("message") or "Couldn't start its tests")
+        results.append(item)
+    logger.info("prompt_version_test user=%s template=%s version=%s started=%d", current_user.id, template_id,
+                version, sum(1 for r in results if r["status"] == "started"))
+    return {"status": "success", "data": results}
+
+
+@router.get("/{template_id}/versions/{version}/tests", summary="The latest test of this version, per agent",
+            response_model=PromptTestListResponse)
+async def version_tests(
+    template_id: str,
+    version: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Each agent you may use that ran its tests with this version: the latest
+    such eval, and the eval of the agent as it is that it was compared with."""
+    from app.core.agent_access import Access, accessible_agents
+    from app.models.eval import EvalRun
+    await _get_template_or_404(template_id, current_user, db)
+    agents = dict((await db.execute(select(Agent.id, Agent.name).where(
+        Agent.prompt_template_id == template_id, accessible_agents(current_user.id, Access.USE)))).all())
+    if not agents:
+        return {"status": "success", "data": []}
+    runs = (await db.execute(
+        select(EvalRun).where(EvalRun.agent_id.in_(list(agents)), EvalRun.draft.is_not(None))
+        .order_by(EvalRun.created_at.desc()).limit(500))).scalars().all()
+    latest: dict[str, EvalRun] = {}
+    for r in runs:
+        tag = (r.draft or {}).get("prompt") or {}
+        if tag.get("template_id") == template_id and tag.get("version") == version and r.agent_id not in latest:
+            latest[r.agent_id] = r
+    base_ids = [r.baseline_run_id for r in latest.values() if r.baseline_run_id]
+    bases = {b.id: b for b in (await db.execute(select(EvalRun).where(EvalRun.id.in_(base_ids)))).scalars()} \
+        if base_ids else {}
+
+    def score(r: EvalRun | None) -> dict | None:
+        if r is None:
+            return None
+        return {"status": r.status, "passed": r.passed, "failed": r.failed, "total": r.total_cases,
+                "completed": r.completed_cases}
+    return {"status": "success", "data": [
+        {"agent_id": aid, "name": agents[aid], "eval_run_id": r.id, "suite_id": r.suite_id,
+         "result": score(r), "live": score(bases.get(r.baseline_run_id))}
+        for aid, r in sorted(latest.items(), key=lambda x: agents[x[0]].lower())]}
 
 
 async def _refuse_if_agents_stop(

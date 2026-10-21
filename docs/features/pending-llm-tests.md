@@ -84,5 +84,7 @@ Trên **tài khoản demo**. Script E2E `pl0_e2e.py` đã chạy trên trình du
 
 | # | Việc | Cần đạt | Kết quả |
 |---|---|---|---|
-| PX1 | Agent liên kết một prompt có biến bắt buộc (model `gemini-3.5-flash-lite`), chat một câu | Câu trả lời theo prompt đã render (không theo system prompt riêng của agent); trang run ghi "Instructions: <prompt> · v1" | |
-| PX2 | Phát hành v2 rồi chat lại; sau đó "Release this" v1 và chat lần nữa | Run lần 2 ghi v2 và theo v2; run lần 3 ghi v1 | |
+| PX1 | Agent liên kết một prompt có biến bắt buộc (model `gemini-3.5-flash-lite`), chat một câu | Câu trả lời theo prompt đã render (không theo system prompt riêng của agent); trang run ghi "Instructions: <prompt> · v1" | **Đạt** (2026-10-21, `scratchpad/px_live.py`). Agent "PL4b Agent" theo Live v2: "Welcome to Heedpilot—we are thrilled…"; trang run ghi "Instructions: PL4b Greeter · v2" |
+| PX2 | Phát hành v2 rồi chat lại; sau đó "Release this" v1 và chat lần nữa | Run lần 2 ghi v2 và theo v2; run lần 3 ghi v1 | **Đạt**: run ghi v2; "Release this" v1 → run ghi v1, trả lời "WELCOME back to Heedpilot…" |
+
+PL4b (test trước khi phát hành) đã chạy thật ngày 2026-10-21 (`scratchpad/pl4b_e2e.py`, `pl4b_fail.py`): bộ eval một case có điều kiện `contains WELCOME` cho kết quả 1/1 (văn bản nháp đã render với "Heedpilot"); bộ điều kiện cố ý sai cho 0/1, và nút Release bị khoá cho tới khi tick xác nhận.

@@ -133,3 +133,29 @@ export interface PromptRenderResult {
   version: number
   estimated_tokens: number
 }
+
+export interface PromptTestScore {
+  status: string
+  passed: number
+  failed: number
+  total: number
+  completed: number
+}
+
+/** The latest test of a version on one agent, and the agent's own (live) result it was compared with. */
+export interface PromptTestResult {
+  agent_id: string
+  name: string
+  eval_run_id: string
+  suite_id: string
+  result: PromptTestScore | null
+  live: PromptTestScore | null
+}
+
+export interface PromptTestStarted {
+  agent_id: string
+  name: string
+  status: 'started' | 'no_tests' | 'not_yours' | 'would_stop' | 'error'
+  eval_run_id: string | null
+  message: string | null
+}

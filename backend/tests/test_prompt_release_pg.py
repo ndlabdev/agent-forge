@@ -567,3 +567,123 @@ async def test_a_key_pasted_into_a_prompt_is_refused(w, secret):
     r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={
         "content": "Call it with {{key}}", "variables": [{"name": "key", "default": secret}]})
     assert (r.status_code, r.json()["detail"]["code"]) == (422, "SECRET_IN_PROMPT")
+
+
+# ── PL4b: test a version before releasing it ─────────────────
+
+
+async def _suite(w: World, aid: str, owner: int, cases: int = 2) -> str:
+    from app.models.eval import EvalSuite
+    async with w.factory() as db:
+        suite = EvalSuite(agent_id=aid, user_id=w.users[owner].id, name="s",
+                          cases=[{"id": f"c{i}", "input": f"q{i}", "checks": [{"type": "contains", "value": "x"}]}
+                                 for i in range(cases)])
+        db.add(suite)
+        await db.commit()
+        return suite.id
+
+
+@pytest.fixture()
+def started(monkeypatch):
+    """start_eval without Redis, plans or workers: records what it was asked."""
+    from app.api.v1 import eval_harness
+    from app.models.eval import EvalRun
+    calls: list[dict] = []
+
+    async def fake_start(db, suite, user, **kw):
+        if suite.name == "refused":
+            from fastapi import HTTPException
+            raise HTTPException(402, {"code": "INSUFFICIENT_CREDITS", "message": "Not enough credits"})
+        run = EvalRun(suite_id=suite.id, agent_id=suite.agent_id, user_id=user.id, status="running",
+                      total_cases=len(suite.cases), draft=kw.get("draft"))
+        db.add(run)
+        await db.commit()
+        calls.append({"agent_id": suite.agent_id, "draft": kw.get("draft")})
+        return run
+    monkeypatch.setattr(eval_harness, "start_eval", fake_start)
+    return calls
+
+
+async def test_testing_a_draft_runs_each_followers_tests_with_its_own_values(w, started):
+    org = await w.org(0, [1])
+    pid = await _prompt(w, 0, share=True)
+    mine = await _agent(w, 0, org)
+    pinned = await _agent(w, 0, org)
+    no_tests = await _agent(w, 0, org)
+    theirs = await _agent(w, 1)
+    for who, aid, values, pin in ((0, mine, {"topic": "owls"}, None), (0, pinned, {"topic": "x"}, 1),
+                                  (0, no_tests, {"topic": "y"}, None), (1, theirs, {"topic": "z"}, None)):
+        assert (await _link(w, who, aid, pid, values=values, pinned=pin)).status_code == 200
+    await _suite(w, mine, 0)
+    await _suite(w, pinned, 0)
+    await _suite(w, theirs, 1)
+    w.as_user(0)
+    await w.client.post(f"/api/v1/prompt-templates/{pid}/versions",
+                        json={"content": "Be thorough about {{topic}}.", "variables": [{"name": "topic", "required": True}]})
+    r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/2/test")
+    assert r.status_code == 200, r.text
+    by = {x["agent_id"]: x for x in r.json()["data"]}
+    assert pinned not in by  # pinned: a release doesn't change it
+    assert (by[mine]["status"], by[no_tests]["status"], by[theirs]["status"]) == ("started", "no_tests", "not_yours")
+    assert started == [{"agent_id": mine, "draft": {"system_prompt": "Be thorough about owls.",
+                                                    "prompt": {"template_id": pid, "version": 2}}}]
+    d = (await w.client.get(f"/api/v1/prompt-templates/{pid}/versions/2/tests")).json()["data"]
+    assert [(x["agent_id"], x["result"]["status"], x["result"]["total"]) for x in d] == [(mine, "running", 2)]
+    assert (await w.client.get(f"/api/v1/prompt-templates/{pid}/versions/1/tests")).json()["data"] == []
+
+
+async def test_a_version_a_follower_cant_render_is_reported_not_run(w, started):
+    pid = await _prompt(w, 0)
+    aid = await _agent(w, 0)
+    assert (await _link(w, 0, aid, pid)).status_code == 200
+    await _suite(w, aid, 0)
+    await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={
+        "content": "{{topic}} {{tone}}", "variables": [{"name": "topic"}, {"name": "tone", "required": True}]})
+    d = (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/2/test")).json()["data"]
+    assert (d[0]["status"], "tone" in d[0]["message"]) == ("would_stop", True)
+    assert started == []
+
+
+async def test_a_refused_eval_is_reported_per_agent(w, started):
+    from app.models.eval import EvalSuite
+    pid = await _prompt(w, 0)
+    aid = await _agent(w, 0)
+    assert (await _link(w, 0, aid, pid)).status_code == 200
+    sid = await _suite(w, aid, 0)
+    async with w.factory() as db:
+        await db.execute(update(EvalSuite).where(EvalSuite.id == sid).values(name="refused"))
+        await db.commit()
+    await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={"content": "v2 {{topic}}", "variables": [{"name": "topic"}]})
+    d = (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/2/test")).json()["data"]
+    assert (d[0]["status"], d[0]["message"]) == ("error", "Not enough credits")
+
+
+async def test_only_who_manages_the_prompt_tests_a_version(w, started):
+    org = await w.org(0, [1])
+    pid = await _prompt(w, 0, share=True)
+    w.as_user(1)
+    assert (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/1/test")).status_code == 403
+    assert org
+
+
+async def test_an_eval_of_a_draft_uses_it_instead_of_the_linked_prompt(w, llm):
+    """The engine side: an eval case run carrying the version's text runs that text."""
+    from app.models.eval import EvalCaseResult, EvalRun
+    from app.models.run import Run
+    from app.workers import tasks
+    pid = await _prompt(w, 0)
+    aid = await _agent(w, 0)
+    assert (await _link(w, 0, aid, pid)).status_code == 200
+    sid = await _suite(w, aid, 0, cases=1)
+    async with w.factory() as db:
+        er = EvalRun(suite_id=sid, agent_id=aid, user_id=w.users[0].id, status="running", total_cases=1,
+                     draft={"system_prompt": "DRAFT TEXT about cats.", "prompt": {"template_id": pid, "version": 2}})
+        db.add(er)
+        await db.flush()
+        run = Run(agent_id=aid, user_id=w.users[0].id, task="q0", origin="eval")
+        db.add(run)
+        await db.flush()
+        db.add(EvalCaseResult(eval_run_id=er.id, case_index=0, run_id=run.id, input="q0", status="running"))
+        await db.commit()
+    await tasks._execute_inner(run.id, object())
+    assert "DRAFT TEXT about cats." in llm[-1] and "Be brief" not in llm[-1]
