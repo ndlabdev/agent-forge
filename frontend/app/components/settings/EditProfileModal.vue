@@ -24,11 +24,12 @@ const resolveAvatar = useAvatarUrl()
 const avatarSrc = computed(() => resolveAvatar(user.value?.avatar_url))
 
 const fileInput = ref<HTMLInputElement | null>(null)
-const form = reactive<ProfileForm>({ name: '' })
+const form = reactive<ProfileForm>({ name: '', public_name: '' })
 
 watch(open, (val) => {
   if (val && user.value) {
     form.name = user.value.name ?? ''
+    form.public_name = user.value.public_name ?? ''
   }
 })
 
@@ -69,13 +70,13 @@ async function onRemoveAvatar() {
 }
 
 function onSubmit(event: FormSubmitEvent<ProfileForm>) {
-  updateProfile({ name: event.data.name || null }, {
+  updateProfile({ name: event.data.name || null, public_name: event.data.public_name }, {
     onSuccess: () => {
       toast.add({ title: 'Profile updated', color: 'success' })
       open.value = false
     },
-    onError: () => {
-      toast.add({ title: 'Failed to update profile', color: 'error' })
+    onError: (err: unknown) => {
+      toast.add({ title: 'Failed to update profile', description: getErrorMessage(err, ''), color: 'error' })
     }
   })
 }
@@ -156,6 +157,19 @@ function onSubmit(event: FormSubmitEvent<ProfileForm>) {
             <UInput
               v-model="form.name"
               placeholder="Your name"
+              class="w-full"
+            />
+          </UFormField>
+
+          <UFormField
+            label="Public name"
+            name="public_name"
+            :description="`How you show on things you publish to the Gallery and on your reviews. Left empty: “${user?.shown_as && !user?.public_name ? user.shown_as : 'First name and last initial'}”.`"
+          >
+            <UInput
+              v-model="form.public_name"
+              placeholder="e.g. Mai T."
+              :maxlength="60"
               class="w-full"
             />
           </UFormField>

@@ -695,3 +695,48 @@ Phát hiện khi đọc code:
 - 6 test mới; toàn bộ 1439 test qua.
 - 5 đột biến đều bị bắt: tính cả run eval và run lỗi; tính run trên bản cài của người khác (đột biến này lúc đầu sống sót, đã thêm test để khoá luật); người đăng tự đánh giá; bỏ prior.
 - Test cộng đồng tự dọn listing sau khi chạy (đã xoá 174 listing còn sót trong DB test).
+
+### MK4c — xong (2026-10-21): giao diện cộng đồng
+
+**Settings → Profile:** ô "Public name"; để trống thì hiện tên mặc định (`shown_as`).
+
+**Nút "Publish" trên trang agent và trang prompt:**
+- Mở cửa sổ đăng 2 bước:
+  1. Thẻ: tên, một câu nói kết quả, mô tả, danh mục, "what's new".
+  2. Xem trước **đúng những gì công khai**: prompt từng chữ; tool; tool riêng bị bỏ; trang web được nhắc tới; điều phải sửa; điều khiến cần người duyệt.
+- Gửi xong báo kết quả.
+- Đã thêm nhãn cho các nút icon Export và Delete trên trang agent (trước đây axe báo `button-name`).
+
+**`/gallery/mine` (Your listings):**
+- Trạng thái từng listing; phiên bản đang chờ duyệt kèm lý do; ghi chú khi bị từ chối hoặc ẩn.
+- "Take out" có xác nhận; bản người khác đã cài vẫn chạy.
+
+**Gallery:**
+- Lọc "Everyone / Official / Community"; sắp xếp "Top rated"; nút "Your listings".
+- Thẻ hiện "By <tên công khai>" và số sao.
+- Trang chi tiết:
+  - người đăng;
+  - phần **Reviews** (hiện số run còn thiếu, hoặc form viết đánh giá);
+  - nút **Report** (lý do + chi tiết);
+  - Safety liệt kê các trang web mà prompt nhắc tới.
+
+**`/admin/gallery`:**
+- Tab "Waiting": đúng những gì sẽ công khai, kết quả kiểm tra, Approve, Reject (bắt buộc có lý do).
+- Tab "Reports": các báo cáo đang mở; Hide / Restore / Remove (bắt buộc có lý do).
+- Có link trong menu admin.
+- Thông báo `gallery_review` và `gallery_removed` có nhãn và icon riêng.
+
+**Màu chữ:**
+- `.primary-aa` giờ cũng đậm hơn một bậc cho error, success và warning ở chế độ sáng (red-600, green-700, amber-700), để nút và chữ trên Gallery và các trang công khai đạt 4.5:1.
+
+**E2E trên dev, thao tác thật:**
+- demo tạo agent → Publish → xem trước ("Nothing found") → Submit. Email chưa xác minh thì báo "Verify your e-mail…"; đã xác minh thì chờ duyệt, lý do "no model could review it" (hết quota).
+- Your listings hiện đúng trạng thái.
+- admin@agentforge.dev → Approve.
+- Thẻ Community hiện "By Demo U.".
+- Trang chi tiết có Reviews và Report; gửi report → hiện ở tab Reports của admin.
+- axe sạch trên: cửa sổ đăng (2 bước), Your listings, trang chi tiết cộng đồng, cửa sổ report, admin (2 tab).
+
+**Dữ liệu dev để bạn xem:**
+- Listing cộng đồng "Standup Summarizer (E2E)" đã public, có một report đang mở.
+- Tài khoản demo được đánh dấu đã xác minh email (chỉ trên dev).

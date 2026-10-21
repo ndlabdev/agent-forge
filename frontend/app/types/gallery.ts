@@ -1,16 +1,19 @@
 export type ListingKind = 'agent' | 'multi_step' | 'prompt'
 export type GalleryCategory = 'support' | 'research' | 'sales' | 'operations' | 'engineering' | 'content' | 'data'
-export type GallerySort = 'popular' | 'new' | 'name'
+export type GallerySort = 'popular' | 'rating' | 'new' | 'name'
 
 export interface GalleryFilters {
   q?: string
   kind?: ListingKind
+  source?: 'official' | 'community'
   category?: GalleryCategory
   sort?: GallerySort
 }
 
 export interface GalleryCard {
   slug: string
+  publisher: string
+  rating: { average: number, count: number, score: number } | null
   kind: ListingKind
   official: boolean
   name: string
@@ -39,6 +42,8 @@ export interface GalleryStepView {
 
 export interface GalleryListing extends GalleryCard {
   description: string | null
+  /** Community listings: the other sites its text names. */
+  names_sites?: string[]
   agent?: {
     system_prompt: string
     model_preference: string
@@ -116,3 +121,65 @@ export interface GalleryUpdateDiff {
   tests: { before: number, after: number, changed: boolean }
   your_changes: string[]
 }
+
+export interface PublishBody {
+  agent_id?: string
+  prompt_template_id?: string
+  name: string
+  summary: string
+  description?: string
+  category: GalleryCategory
+  icon?: string
+  changelog?: string
+}
+
+export interface PublishPreview {
+  kind: ListingKind
+  snapshot: Record<string, unknown>
+  requirements: { note?: string }
+  blocking: string[]
+  flags: string[]
+  left_out_tools: string[]
+  names_sites: string[]
+  auto_publish_possible: boolean
+}
+
+export interface PublishResult {
+  slug: string
+  listing_status: 'published' | 'in_review' | 'rejected'
+  version: number
+  review_status: 'published' | 'pending' | 'rejected'
+  flags: string[]
+}
+
+export interface MyListing {
+  slug: string
+  name: string
+  kind: ListingKind
+  status: 'published' | 'in_review' | 'rejected' | 'hidden' | 'removed'
+  review_note: string | null
+  current_version: number
+  latest: { version: number, review_status: 'published' | 'pending' | 'rejected', flags: string[] } | null
+  source_agent_id: string | null
+  source_prompt_id: string | null
+}
+
+export interface ListingReview {
+  id: string
+  rating: number
+  comment: string | null
+  version: number
+  by: string
+  created_at: string
+  updated_at: string
+}
+
+export interface MyReviewState {
+  review: ListingReview | null
+  runs: number
+  needed: number
+  yours: boolean
+  can_review: boolean
+}
+
+export type ReportReason = 'harmful' | 'steals_data' | 'misleading' | 'spam' | 'privacy' | 'other'

@@ -16,6 +16,7 @@ const mainLinks: NavigationMenuItem[] = [
   { label: 'Organizations', icon: 'i-lucide-building-2', to: '/admin/orgs', onSelect: sel },
   { label: 'Knowledge Bases', icon: 'i-lucide-book-open', to: '/admin/knowledge-bases', onSelect: sel },
   { label: 'AI Models', icon: 'i-lucide-brain', to: '/admin/ai-models', onSelect: sel },
+  { label: 'Gallery', icon: 'i-lucide-layout-grid', to: '/admin/gallery', onSelect: sel },
   { label: 'Tools', icon: 'i-lucide-wrench', to: '/admin/tools', onSelect: sel },
   { label: 'Custom Tools', icon: 'i-lucide-puzzle', to: '/admin/custom-tools', onSelect: sel },
   { label: 'MCP Servers', icon: 'i-lucide-server', to: '/admin/mcp-servers', onSelect: sel },

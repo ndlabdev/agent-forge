@@ -128,6 +128,7 @@ async function onVersionSubmit(event: FormSubmitEvent<typeof versionForm>) {
 // ── Preview / Delete ────────────────────────────────────────
 const showPreview = ref(false)
 const showDeleteConfirm = ref(false)
+const publishing = ref(false)
 
 async function confirmDelete() {
   try {
@@ -295,6 +296,15 @@ function openVersion(_: number) {
                 size="sm"
                 aria-label="Edit metadata"
                 @click="startEditMeta"
+              />
+              <UButton
+                v-if="canManage"
+                icon="i-lucide-upload"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                aria-label="Publish to the Gallery"
+                @click="publishing = true"
               />
               <UButton
                 v-if="canManage"
@@ -480,6 +490,14 @@ function openVersion(_: number) {
         v-model:open="showPreview"
         :template-id="template.id"
         :variables="template.current.variables"
+      />
+
+      <GalleryPublishModal
+        v-if="template"
+        v-model:open="publishing"
+        :prompt-template-id="template.id"
+        :default-name="template.name"
+        :default-description="template.description"
       />
 
       <CommonConfirmModal

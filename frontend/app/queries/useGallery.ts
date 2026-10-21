@@ -2,7 +2,8 @@ import { keepPreviousData } from '@tanstack/vue-query'
 import type { AgentOut } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import type { GalleryCard, GalleryCheck, GalleryFilters, GalleryListing, GalleryUpdate, GalleryUpdateDiff, InstallBody,
-  InstallMeta } from '~/types/gallery'
+  InstallMeta, ListingReview, MyListing, MyReviewState, PublishBody, PublishPreview, PublishResult,
+  ReportReason } from '~/types/gallery'
 import { queryKeys } from '~/queries/keys'
 
 export function useGalleryQuery(filters: MaybeRefOrGetter<GalleryFilters>) {
@@ -104,6 +105,150 @@ export function useDismissGalleryUpdateMutation() {
     mutationFn: (installId: string) => api(`/gallery/installs/${installId}/dismiss`, { method: 'POST' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['gallery', 'updates'] })
+    }
+  })
+}
+
+// ── Community (MK4) ──────────────────────────────────────────────────────────
+
+export function usePublishPreviewMutation() {
+  const { api } = useApi()
+  return useMutation({
+    mutationFn: (body: PublishBody) => api<ApiResponse<PublishPreview>>('/gallery/publishing/preview', { method: 'POST', body })
+  })
+}
+
+export function usePublishMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: PublishBody) => api<ApiResponse<PublishResult>>('/gallery/publishing', { method: 'POST', body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.gallery.mine })
+      queryClient.invalidateQueries({ queryKey: ['gallery', 'list'] })
+    }
+  })
+}
+
+export function useMyListingsQuery() {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: queryKeys.gallery.mine,
+    queryFn: () => api<ApiResponse<MyListing[]>>('/gallery/publishing/mine')
+  })
+}
+
+export function useUnpublishListingMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (slug: string) => api(`/gallery/publishing/${encodeURIComponent(slug)}/unpublish`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.gallery.mine })
+      queryClient.invalidateQueries({ queryKey: ['gallery', 'list'] })
+    }
+  })
+}
+
+export function useListingReviewsQuery(slug: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.gallery.reviews(toValue(slug))),
+    queryFn: () => api<ApiResponse<ListingReview[]> & { meta: { rating: GalleryCard['rating'] } }>(
+      `/gallery/${encodeURIComponent(toValue(slug))}/reviews`)
+  })
+}
+
+export function useMyReviewQuery(slug: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.gallery.myReview(toValue(slug))),
+    queryFn: () => api<ApiResponse<MyReviewState>>(`/gallery/${encodeURIComponent(toValue(slug))}/reviews/mine`)
+  })
+}
+
+export function useWriteReviewMutation(slug: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { rating: number, comment?: string }) =>
+      api<ApiResponse<ListingReview>>(`/gallery/${encodeURIComponent(toValue(slug))}/reviews/mine`, { method: 'PUT', body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.gallery.reviews(toValue(slug)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.gallery.myReview(toValue(slug)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.gallery.detail(toValue(slug)) })
+    }
+  })
+}
+
+export function useReportListingMutation(slug: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useMutation({
+    mutationFn: (body: { reason: ReportReason, detail?: string }) =>
+      api<ApiResponse<{ reported: boolean, hidden: boolean }>>(
+        `/gallery/${encodeURIComponent(toValue(slug))}/report`, { method: 'POST', body })
+  })
+}
+
+// ── Admin ────────────────────────────────────────────────────────────────────
+
+export interface AdminQueueItem {
+  version_id: string
+  version: number
+  submitted_at: string
+  changelog: string | null
+  listing: {
+    id: string
+    slug: string
+    name: string
+    summary: string
+    description: string | null
+    kind: string
+    category: string
+    status: string
+    owner_org_id: string | null
+  }
+  publisher_email: string | null
+  snapshot: Record<string, unknown>
+  requirements: { note?: string }
+  scan_report: Record<string, unknown> | null
+  flags: string[]
+}
+
+export interface AdminReportItem {
+  listing: { id: string, slug: string, name: string, status: string, source: string }
+  open_reports: number
+  reasons: string[]
+  reports: { reason: string, detail: string | null, created_at: string }[]
+}
+
+export function useAdminGalleryQueueQuery() {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: queryKeys.gallery.adminQueue,
+    queryFn: () => api<ApiResponse<AdminQueueItem[]>>('/admin/gallery/queue')
+  })
+}
+
+export function useAdminGalleryReportsQuery() {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: queryKeys.gallery.adminReports,
+    queryFn: () => api<ApiResponse<AdminReportItem[]>>('/admin/gallery/reports')
+  })
+}
+
+export function useAdminGalleryActionMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (a: { kind: 'approve' | 'reject', versionId: string, reason?: string }
+      | { kind: 'moderate', listingId: string, action: 'hide' | 'restore' | 'remove', reason: string }) =>
+      a.kind === 'moderate'
+        ? api(`/admin/gallery/listings/${a.listingId}/moderate`, { method: 'POST', body: { action: a.action, reason: a.reason } })
+        : api(`/admin/gallery/versions/${a.versionId}/${a.kind}`, { method: 'POST', body: { reason: a.reason } }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery'] })
     }
   })
 }

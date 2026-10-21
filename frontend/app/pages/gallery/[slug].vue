@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { useGalleryCheckQuery, useGalleryListingQuery } from '~/queries/useGallery'
+import type { ReportReason } from '~/types/gallery'
+import { useGalleryCheckQuery, useGalleryListingQuery, useReportListingMutation } from '~/queries/useGallery'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -15,6 +16,30 @@ const toolState = computed(() => Object.fromEntries((checkData.value?.data.tools
 const installs = computed(() => (checkData.value?.data.installs ?? []).filter(i => i.agent_id))
 
 const installing = ref(false)
+
+// Reporting a community listing (MK4).
+const REPORT_REASONS: { label: string, value: ReportReason }[] = [
+  { label: 'It tries to take data or credentials', value: 'steals_data' },
+  { label: 'It’s harmful or dangerous', value: 'harmful' },
+  { label: 'It doesn’t do what it says', value: 'misleading' },
+  { label: 'It shows someone’s personal information', value: 'privacy' },
+  { label: 'Spam', value: 'spam' },
+  { label: 'Something else', value: 'other' }
+]
+const toast = useToast()
+const reporting = ref(false)
+const reportReason = ref<ReportReason>('steals_data')
+const reportDetail = ref('')
+const report = useReportListingMutation(slug)
+async function onReport() {
+  try {
+    await report.mutateAsync({ reason: reportReason.value, detail: reportDetail.value.trim() || undefined })
+    reporting.value = false
+    toast.add({ title: 'Thanks — we’ll look at it', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn’t send it', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
 
 const exampleJson = computed(() => isJsonOutput(listing.value?.example?.output ?? ''))
 const exampleOutput = computed(() => demoteHeadings(listing.value?.example?.output ?? ''))
@@ -99,6 +124,7 @@ function formatDate(value: string) {
                   class="size-4"
                 />Official
               </span>
+              <span v-else>By {{ listing.publisher }} · Community</span>
               <span aria-hidden="true">·</span>
               <span>{{ KIND_LABEL[listing.kind] }}</span>
               <span aria-hidden="true">·</span>
@@ -135,6 +161,15 @@ function formatDate(value: string) {
                 class="text-primary underline"
               >{{ installs[0]!.name }}</ULink>
             </p>
+            <UButton
+              v-if="!listing.official"
+              color="neutral"
+              variant="link"
+              size="xs"
+              icon="i-lucide-flag"
+              label="Report"
+              @click="reporting = true"
+            />
           </div>
         </header>
 
@@ -333,6 +368,8 @@ function formatDate(value: string) {
                 </li>
               </ul>
             </section>
+
+            <GalleryReviews :slug="listing.slug" />
           </div>
 
           <!-- Sidebar -->
@@ -432,6 +469,19 @@ function formatDate(value: string) {
                 class="text-sm text-toned"
               >
                 None of its tools act outside Heedpilot — they search, read or make things inside your runs.
+              </p>
+              <p
+                v-if="listing.names_sites?.length"
+                class="mt-2 text-sm text-toned"
+              >
+                Its instructions name these sites:
+                <strong class="text-highlighted">{{ listing.names_sites.join(', ') }}</strong> — check you expect them.
+              </p>
+              <p
+                v-if="!listing.official"
+                class="mt-2 text-xs text-toned"
+              >
+                Shared by the community and checked before it went public — read its instructions before you install it.
               </p>
             </section>
 
@@ -533,6 +583,57 @@ function formatDate(value: string) {
           v-model:open="installing"
           :listing="listing"
         />
+
+        <UModal
+          v-model:open="reporting"
+          :title="`Report ${listing.name}`"
+          description="We look at every report; three reports hide it until we have."
+          :ui="{ content: 'primary-aa' }"
+        >
+          <template #body>
+            <div class="space-y-4">
+              <UFormField
+                label="What’s wrong"
+                name="reason"
+              >
+                <USelect
+                  v-model="reportReason"
+                  :items="REPORT_REASONS"
+                  class="w-full"
+                />
+              </UFormField>
+              <UFormField
+                label="Details (optional)"
+                name="detail"
+              >
+                <UTextarea
+                  v-model="reportDetail"
+                  :rows="3"
+                  :maxlength="1000"
+                  class="w-full"
+                />
+              </UFormField>
+            </div>
+          </template>
+          <template #footer>
+            <div class="flex w-full justify-end gap-2">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                @click="reporting = false"
+              >
+                Cancel
+              </UButton>
+              <UButton
+                color="error"
+                :loading="report.isPending.value"
+                @click="onReport"
+              >
+                Send report
+              </UButton>
+            </div>
+          </template>
+        </UModal>
       </div>
     </template>
   </UDashboardPanel>

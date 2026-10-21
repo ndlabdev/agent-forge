@@ -34,6 +34,7 @@ const moreTools = computed(() => props.listing.tools.length - shownTools.value.l
             />
             Official
           </span>
+          <span v-else>By {{ listing.publisher }}</span>
           <span aria-hidden="true">·</span>
           <span>{{ KIND_LABEL[listing.kind] }}</span>
           <UBadge
@@ -99,6 +100,17 @@ const moreTools = computed(() => props.listing.tools.length - shownTools.value.l
         />
         <template v-if="listing.tested">Tests passed {{ listing.tested.passed }}/{{ listing.tested.total }}</template>
         <template v-else>{{ listing.tests }} test{{ listing.tests === 1 ? '' : 's' }}</template>
+      </span>
+      <span
+        v-if="listing.rating"
+        class="inline-flex items-center gap-1"
+        :aria-label="`Rated ${listing.rating.average} out of 5 by ${listing.rating.count}`"
+      >
+        <UIcon
+          name="i-lucide-star"
+          class="size-3.5 text-warning"
+        />
+        {{ listing.rating.average.toFixed(1) }} ({{ listing.rating.count }})
       </span>
       <span
         v-if="listing.used_by > 0"

@@ -7,6 +7,11 @@ export const profileSchema = v.object({
     v.string(),
     v.trim(),
     v.maxLength(100, 'Name must be at most 100 characters')
+  ),
+  public_name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.maxLength(60, 'At most 60 characters')
   )
 })
 

@@ -81,7 +81,12 @@ export const queryKeys = {
     detail: (slug: string) => ['gallery', 'detail', slug] as const,
     check: (slug: string, orgAgent: boolean) => ['gallery', 'check', slug, orgAgent] as const,
     updates: (agentId: string) => ['gallery', 'updates', agentId] as const,
-    diff: (installId: string) => ['gallery', 'diff', installId] as const
+    diff: (installId: string) => ['gallery', 'diff', installId] as const,
+    mine: ['gallery', 'mine'] as const,
+    reviews: (slug: string) => ['gallery', 'reviews', slug] as const,
+    myReview: (slug: string) => ['gallery', 'my-review', slug] as const,
+    adminQueue: ['gallery', 'admin', 'queue'] as const,
+    adminReports: ['gallery', 'admin', 'reports'] as const
   },
   org: {
     mine: ['org', 'mine'] as const,

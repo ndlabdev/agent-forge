@@ -2,6 +2,10 @@ export interface UserOut {
   id: string
   email: string
   name: string | null
+  /** How you show on public pages (Gallery listings, reviews); null → the default. */
+  public_name: string | null
+  /** What public pages show now: the public name, or first name and last initial. */
+  shown_as: string
   tier: string
   credits: number
   active_org_id: string | null
@@ -21,6 +25,8 @@ export interface UserOut {
 
 export interface UserUpdate {
   name?: string | null
+  /** "" goes back to the default. */
+  public_name?: string
   email_notifications?: boolean
   email_digest?: 'off' | 'daily' | 'weekly'
   email_report_frequency?: 'off' | 'weekly' | 'monthly'

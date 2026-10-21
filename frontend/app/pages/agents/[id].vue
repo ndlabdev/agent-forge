@@ -59,6 +59,8 @@ async function onSave(data: AgentForm) {
   }
 }
 
+// Publishing it to the Gallery (MK4): its owner's, or an organization's owner or admin's call.
+const publishing = ref(false)
 const deleteTarget = ref<typeof agent.value>()
 const deleteAgent = useDeleteAgentMutation()
 
@@ -220,10 +222,21 @@ const agentStats = computed(() =>
           <template #right>
             <UButton
               v-if="agent && canExport"
+              icon="i-lucide-upload"
+              color="neutral"
+              variant="ghost"
+              size="xs"
+              label="Publish"
+              aria-label="Publish to the Gallery"
+              @click="publishing = true"
+            />
+            <UButton
+              v-if="agent && canExport"
               icon="i-lucide-download"
               color="neutral"
               variant="ghost"
               size="xs"
+              aria-label="Export agent"
               @click="onExport"
             />
             <UButton
@@ -232,6 +245,7 @@ const agentStats = computed(() =>
               color="error"
               variant="ghost"
               size="xs"
+              aria-label="Delete agent"
               @click="deleteTarget = agent"
             />
           </template>
@@ -265,6 +279,13 @@ const agentStats = computed(() =>
               description: 'text-sm mt-1',
               root: 'py-0 pb-6'
             }"
+          />
+
+          <GalleryPublishModal
+            v-model:open="publishing"
+            :agent-id="agent.id"
+            :default-name="agent.name"
+            :default-description="agent.description"
           />
 
           <!-- A newer version of the Gallery listing it came from (MK3) -->

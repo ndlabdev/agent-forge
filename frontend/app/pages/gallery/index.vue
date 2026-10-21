@@ -14,11 +14,13 @@ const debouncedSearch = refDebounced(search, 300)
 const kind = ref<ListingKind | 'all'>((route.query.kind as ListingKind) || 'all')
 const category = ref<GalleryCategory | null>((route.query.category as GalleryCategory) || null)
 const sort = ref<GallerySort>((route.query.sort as GallerySort) || 'popular')
+const source = ref<'all' | 'official' | 'community'>((route.query.source as 'official' | 'community') || 'all')
 
 const filters = computed<GalleryFilters>(() => ({
   q: debouncedSearch.value.trim() || undefined,
   kind: kind.value === 'all' ? undefined : kind.value,
   category: category.value ?? undefined,
+  source: source.value === 'all' ? undefined : source.value,
   sort: sort.value === 'popular' ? undefined : sort.value
 }))
 
@@ -39,15 +41,17 @@ const kindTabs = [
 ]
 const sortOptions = [
   { label: 'Popular', value: 'popular' },
+  { label: 'Top rated', value: 'rating' },
   { label: 'Newest', value: 'new' },
   { label: 'A–Z', value: 'name' }
 ]
 
-const hasFilters = computed(() => !!(filters.value.q || filters.value.kind || filters.value.category))
+const hasFilters = computed(() => !!(filters.value.q || filters.value.kind || filters.value.category || filters.value.source))
 function clearFilters() {
   search.value = ''
   kind.value = 'all'
   category.value = null
+  source.value = 'all'
 }
 </script>
 
@@ -57,6 +61,16 @@ function clearFilters() {
       <UDashboardNavbar title="Gallery">
         <template #leading>
           <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UButton
+            to="/gallery/mine"
+            icon="i-lucide-upload"
+            color="neutral"
+            variant="outline"
+            size="sm"
+            label="Your listings"
+          />
         </template>
       </UDashboardNavbar>
     </template>
@@ -68,8 +82,8 @@ function clearFilters() {
             Start from something that works
           </h2>
           <p class="max-w-2xl text-sm text-toned">
-            Agents and prompts written by Heedpilot and tried on real runs. Installing one makes your own copy — it asks
-            you before anything that acts outside, and you can change everything.
+            Official agents and prompts written by Heedpilot, and ones the community shares after a check. Installing one
+            makes your own copy — it asks you before anything that acts outside, and you can change everything.
           </p>
         </div>
 
@@ -88,6 +102,12 @@ function clearFilters() {
             size="sm"
             :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
             class="w-full sm:w-auto"
+          />
+          <USelect
+            v-model="source"
+            :items="[{ label: 'Everyone', value: 'all' }, { label: 'Official', value: 'official' }, { label: 'Community', value: 'community' }]"
+            aria-label="Published by"
+            class="w-full sm:w-36"
           />
           <USelect
             v-model="sort"
