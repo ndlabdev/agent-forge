@@ -1,6 +1,6 @@
 # Marketplace — kế hoạch nâng cấp
 
-> Created: 2026-10-20 · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §10.
+> Created: 2026-10-20 · Trạng thái (2026-10-21): **MK0–MK4 đã triển khai** (§12). Còn lại: phần chạy thật của MK1e và model review — chờ quota LLM (`docs/features/pending-llm-tests.md` §3); các quyết định G1–G7 trong `docs/PENDING_DECISIONS.md`.
 >
 > Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[thử]** chạy trên trình duyệt · **[nguồn]** tài liệu bên ngoài (§11).
 
