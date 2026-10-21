@@ -129,7 +129,7 @@ async function onRun() {
               v-if="promptLinked && estimate.draft_fields?.includes('system_prompt')"
               class="text-amber-700 dark:text-amber-300"
             >
-              This agent's prompt comes from the Prompt Library, so the system prompt in the form isn't used — saved or tested.
+              This agent's instructions come from the Prompt Library; this test uses the system prompt in the form instead of them.
             </p>
           </div>
           <p

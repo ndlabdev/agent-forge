@@ -3,6 +3,8 @@ import type { AgentOut } from '~/types/agent'
 import { agentSchema, type AgentForm } from '~/validations/agent'
 import type { AgentDraft } from '~/types/eval'
 import { useUserQuery } from '~/queries/useUser'
+import { useSaveToLibraryMutation } from '~/queries/useAgents'
+import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{
   initial?: Partial<AgentOut>
@@ -18,9 +20,11 @@ const emit = defineEmits<{
 }>()
 
 // The settings that change the agent's answers, as they are in the form.
+// (Its instructions from the Library aren't in the form: testing a prompt's
+// draft is done from the prompt.)
 function onTest() {
   emit('test', {
-    system_prompt: form.system_prompt,
+    ...(linked.value ? {} : { system_prompt: form.system_prompt }),
     model_preference: form.model_preference,
     tools: [...form.tools],
     max_steps: form.max_steps,
@@ -68,6 +72,49 @@ watch(toolScope, (scope) => {
 
 // Load AI models from API
 const { modelOptions } = useAIModelMaps()
+
+// ── Instructions: written here, or from the Prompt Library (docs/PROMPT_LIBRARY_PLAN.md §8.6) ──
+const agentId = computed(() => props.isEdit ? props.initial?.id : undefined)
+const linked = computed(() => !!props.initial?.prompt_template_id)
+const mode = ref<'own' | 'library'>(linked.value ? 'library' : 'own')
+watch(linked, v => mode.value = v ? 'library' : 'own')
+const linkCard = ref<{ openPicker: () => void, askStop: () => void } | null>(null)
+const modeItems = [
+  { label: 'Write here', value: 'own', icon: 'i-lucide-pen-line' },
+  { label: 'Use from Library', value: 'library', icon: 'i-lucide-scroll-text' }
+]
+function setMode(v: string | number) {
+  if (v === 'own' && linked.value) {
+    linkCard.value?.askStop() // detach, or its earlier text: asked
+    return
+  }
+  mode.value = v as 'own' | 'library'
+  if (v === 'library' && !linked.value) nextTick(() => linkCard.value?.openPicker())
+}
+// Instructions changed on the server (detached, restored): the form shows
+// them — unless you were editing them.
+watch(() => props.initial?.system_prompt, (now, before) => {
+  if (form.system_prompt === (before ?? '')) form.system_prompt = now ?? ''
+})
+
+// Save its instructions to the Library (the saved text — not unsaved edits).
+const saveToLibrary = useSaveToLibraryMutation(() => agentId.value ?? '')
+const showSave = ref(false)
+const libName = ref('')
+const unsavedPrompt = computed(() => form.system_prompt !== (props.initial?.system_prompt ?? ''))
+function openSave() {
+  libName.value = `${form.name || 'Agent'} instructions`.slice(0, 200)
+  showSave.value = true
+}
+async function doSaveToLibrary() {
+  try {
+    await saveToLibrary.mutateAsync({ name: libName.value.trim() })
+    showSave.value = false
+    toast.add({ title: 'Saved to the Library', description: 'This agent now uses it. Edit it there; release a version to change the agent.', color: 'success' })
+  } catch (err) {
+    toast.add({ title: 'Couldn\'t save it', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
 </script>
 
 <template>
@@ -101,13 +148,106 @@ const { modelOptions } = useAIModelMaps()
       />
     </UFormField>
 
+    <section
+      v-if="agentId"
+      class="primary-aa space-y-3"
+      aria-labelledby="instructions-heading"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3
+          id="instructions-heading"
+          class="text-sm font-medium"
+        >
+          Instructions
+        </h3>
+        <UTabs
+          :model-value="mode"
+          :items="modeItems"
+          :content="false"
+          size="xs"
+          :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
+          aria-label="Where its instructions come from"
+          @update:model-value="setMode"
+        />
+      </div>
+      <template v-if="mode === 'own'">
+        <UFormField
+          name="system_prompt"
+          required
+          :ui="{ label: 'sr-only' }"
+          label="System prompt"
+        >
+          <AgentSystemPromptEditor v-model="form.system_prompt" />
+        </UFormField>
+        <div class="flex flex-wrap items-center gap-2 text-xs text-toned">
+          <UButton
+            label="Save to Library"
+            icon="i-lucide-library"
+            size="xs"
+            color="neutral"
+            variant="outline"
+            :disabled="unsavedPrompt || !form.system_prompt.trim()"
+            @click="openSave"
+          />
+          <span>{{ unsavedPrompt ? 'Save the agent first, then share its instructions.' : 'Reuse these instructions in other agents.' }}</span>
+        </div>
+      </template>
+      <AgentPromptLink
+        v-else
+        ref="linkCard"
+        :agent-id="agentId"
+        :agent-org-id="initial?.org_id ?? null"
+        @unlinked="mode = 'own'"
+      />
+    </section>
     <UFormField
+      v-else
       label="System Prompt"
       name="system_prompt"
       required
     >
       <AgentSystemPromptEditor v-model="form.system_prompt" />
     </UFormField>
+
+    <UModal
+      v-model:open="showSave"
+      title="Save these instructions to the Library"
+      :description="initial?.org_id ? 'As your organization\'s prompt; this agent uses it from now on.' : 'As your prompt; this agent uses it from now on.'"
+    >
+      <template #body>
+        <div class="primary-aa space-y-4">
+          <UFormField
+            label="Name"
+            required
+          >
+            <UInput
+              v-model="libName"
+              class="w-full"
+              maxlength="200"
+            />
+          </UFormField>
+          <p class="text-sm text-toned">
+            Nothing changes in how it answers: the same text, now from the Library. To change it later, edit the prompt and release a version.
+          </p>
+        </div>
+      </template>
+      <template #footer>
+        <div class="primary-aa flex w-full justify-end gap-2">
+          <UButton
+            label="Cancel"
+            color="neutral"
+            variant="ghost"
+            @click="showSave = false"
+          />
+          <UButton
+            label="Save to Library"
+            :disabled="!libName.trim()"
+            :loading="saveToLibrary.isPending.value"
+            @click="doSaveToLibrary"
+          />
+        </div>
+      </template>
+    </UModal>
 
     <UFormField
       label="Model"

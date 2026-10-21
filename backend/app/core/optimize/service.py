@@ -75,8 +75,8 @@ async def preview(db: AsyncSession, agent: Agent, user: User) -> dict:
         blockers.append({"code": "PLAN", "message": "Auto-Optimize requires a Pro or Business plan."})
     if agent.prompt_template_id:
         blockers.append({"code": "PROMPT_TEMPLATE", "message": (
-            "This agent takes its prompt from a Prompt Library template. Unlink the template "
-            "(or edit the template itself) to optimize the prompt here.")})
+            "This agent's instructions come from a Prompt Library prompt — improve them there, "
+            "or detach it (Configuration tab) to optimize them here.")})
     if active:
         blockers.append({"code": "ALREADY_RUNNING", "message": "An optimization of this agent is already running."})
     if today >= runner.DAILY_LIMIT:
@@ -141,7 +141,7 @@ async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidat
         raise OptimizeConflict("AGENT_CHANGED", (
             "The agent was edited after this optimization started — its results no longer apply. Run a new one."))
     if agent.prompt_template_id:
-        raise OptimizeConflict("PROMPT_TEMPLATE", "The agent now uses a Prompt Library template.")
+        raise OptimizeConflict("PROMPT_TEMPLATE", "The agent now uses a Prompt Library prompt.")
     cands = opt.candidates or []
     if not 0 <= candidate < len(cands) or cands[candidate].get("rejected"):
         raise OptimizeConflict("NO_CANDIDATE", "That revision doesn't exist or was rejected.")

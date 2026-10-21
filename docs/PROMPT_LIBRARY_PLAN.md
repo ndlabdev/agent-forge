@@ -795,3 +795,36 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
 - axe sạch ở danh sách, trang tạo, cả 4 tab và trang so sánh (chỉ còn lỗi `list` của vùng toast).
 - 390px không cuộn ngang ở cả 6 trang.
 - Đã sửa luôn lỗi axe có từ trước trong `VariableEditor` (cấu trúc danh sách, nhãn công tắc).
+
+### PL2 — xong (2026-10-21)
+
+**Đã làm:**
+- **Một chỗ duy nhất cho hướng dẫn của agent:**
+  - trong Configuration, phần "Instructions" có hai lựa chọn: *Write here* | *Use from Library*;
+  - thẻ `PromptLink` đứng riêng dưới nút Save đã bỏ;
+  - khi đang dùng prompt từ Library, ô System Prompt ẩn đi.
+- **Dùng prompt từ Library = 2 bước:**
+  1. Hộp chọn có danh sách bên trái và văn bản Live bên phải. Chỉ hiện prompt hợp phạm vi của agent (agent của tổ chức chỉ thấy prompt của tổ chức), và ghi số giá trị cần điền.
+  2. Điền giá trị rồi bấm "Use it". Chưa bấm thì agent chưa đổi gì; thiếu giá trị thì báo ngay tại ô, lần lượt từng biến.
+- **Chọn phiên bản:** "Follows live (now vN)", hoặc ghim một bản đã phát hành. Khi đang ghim mà có bản mới hơn được phát hành, thẻ báo "vN is live" kèm nút Follow live.
+  - Chỉ gửi giá trị của các biến có trong phiên bản đang áp dụng. Lỗi này do E2E phát hiện: ghim về bản cũ mà vẫn gửi giá trị `tone` thì bị 422.
+- **"What the agent receives":** xem văn bản đã render ngay ở phía client.
+- **Đổi về "Write here" khi đang liên kết** thì hỏi chọn một trong hai:
+  - *Detach — chép văn bản của prompt vào agent* (`POST /agents/{id}/prompt/detach`);
+  - *Quay về hướng dẫn cũ*.
+- **"Save to Library"** (`POST /agents/{id}/prompt/save-to-library`): tạo prompt từ system prompt đã lưu của agent, rồi agent theo Live của prompt đó; có lưu phiên bản agent.
+  - Agent của tổ chức thì chỉ owner/admin làm được, và prompt thuộc về tổ chức.
+  - Agent cá nhân thì chỉ chủ agent làm được.
+  - Nút bị tắt khi form còn sửa đổi chưa lưu.
+- Bên trong form agent, thẻ không dùng `<form>` riêng, và phím Enter trong ô giá trị không lưu cả agent.
+- Sau Detach, ô System Prompt hiện văn bản mới (trừ khi đang sửa dở).
+- **"Test before saving"** của agent đang liên kết không gửi `system_prompt`. Câu chữ ở Auto-Optimize và Evals đã sửa cho đúng.
+- Sửa thêm các lỗi axe có từ trước: nút toolbar không có nhãn trong `SystemPromptEditor`, tương phản của tab.
+
+**Kiểm thử:**
+- `test_prompt_library_pg.py`: 15 test.
+- Toàn bộ backend: 1484 qua.
+- Đột biến: 3 bị bắt (admin của tổ chức, ghi lịch sử, detach cần quyền quản lý). Đột biến "ai cũng lưu được agent cá nhân" là **tương đương**: agent cá nhân không chia sẻ được, nên người khác bị chặn bằng 404 từ trước; dòng kiểm tra chỉ là lớp phòng thủ thứ hai.
+- E2E bằng tài khoản demo (`scratchpad/pl2_e2e.py`): Save to Library → Detach → chọn prompt → thiếu biến (`product`, rồi `tone`) → Use it → ghim v1 → xem văn bản → Save Agent mà liên kết vẫn giữ nguyên.
+- axe sạch ở phần Instructions (cả hai chế độ) và hộp chọn.
+- 390px không cuộn ngang.

@@ -385,7 +385,6 @@ const agentStats = computed(() =>
                       @suites="draftToTest = null; activeTab = 'evals'"
                       @started="onDraftTestStarted"
                     />
-                    <AgentPromptLink :agent-id="agentId" />
                     <AgentOutputSchemaConfig :agent-id="agentId" />
                     <AgentGuardrailsConfig :agent-id="agentId" />
                     <AgentApprovalConfig :agent-id="agentId" />

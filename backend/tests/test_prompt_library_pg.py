@@ -10,13 +10,23 @@ from typing import Any
 import pytest
 from sqlalchemy import update
 
-from tests.test_prompt_release_pg import _agent, _link, _prompt, _role, quiet  # noqa: F401 — fixtures
+from tests.test_prompt_release_pg import _agent, _link, _prompt, _role, llm, quiet  # noqa: F401 — fixtures
 from tests.test_webhooks_pg import PG_URL, World, migrated, w  # noqa: F401 — fixtures
 
 pytestmark = [
     pytest.mark.skipif(not PG_URL, reason="TEST_PG_URL not set (needs Postgres)"),
     pytest.mark.asyncio,
 ]
+
+
+@pytest.fixture(autouse=True)
+def no_redis_limits(monkeypatch):
+    """Rate limits called inside endpoints need Redis."""
+    from app.api.v1 import agents
+
+    async def nothing(*_a: Any, **_kw: Any) -> None:
+        return None
+    monkeypatch.setattr(agents, "check_rate_limit", nothing)
 
 
 async def _runs(w: World, aid: str, owner: int, pid: str, version: int, n: int, status: str = "success") -> None:
@@ -132,3 +142,93 @@ async def test_a_deleted_agent_no_longer_counts_as_using_it(w):
     w.as_user(0)
     d = (await w.client.get(f"/api/v1/prompt-templates/{pid}/usage")).json()["data"]
     assert (d["agents"], d["others"]) == ([], 0)
+
+
+# ── PL2: one place for an agent's instructions ───────────────
+
+
+async def test_detach_gives_the_agent_the_rendered_text_and_keeps_history(w):
+    from app.models.agent import Agent
+    from app.models.agent_version import AgentVersion
+    from sqlalchemy import select
+    aid = await _agent(w, 0)
+    pid = await _prompt(w, 0)
+    assert (await _link(w, 0, aid, pid, values={"topic": "owls"})).status_code == 200
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/detach")
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert (d["system_prompt"], d["prompt_template_id"], d["prompt_template_values"]) == ("Be brief about owls.", None, None)
+    async with w.factory() as db:
+        last = (await db.execute(select(AgentVersion).where(AgentVersion.agent_id == aid)
+                                 .order_by(AgentVersion.version.desc()).limit(1))).scalar_one()
+        assert last.settings["prompt_template_id"] == pid  # what it was is in its History
+        assert (await db.get(Agent, aid)).prompt_template_id is None
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/detach")
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "NO_PROMPT_LINKED")
+
+
+async def test_only_who_manages_the_agent_detaches_it(w):
+    org = await w.org(0, [1])
+    aid = await _agent(w, 0, org)
+    pid = await _prompt(w, 0, share=True)
+    assert (await _link(w, 0, aid, pid)).status_code == 200
+    from app.models.agent_assignment import AgentAssignment
+    async with w.factory() as db:
+        db.add(AgentAssignment(org_id=org, agent_id=aid, user_id=w.users[1].id, level="use"))
+        await db.commit()
+    w.as_user(1)
+    assert (await w.client.post(f"/api/v1/agents/{aid}/prompt/detach")).status_code == 403
+    w.as_user(2)  # not in it at all
+    assert (await w.client.post(f"/api/v1/agents/{aid}/prompt/detach")).status_code == 404
+
+
+async def test_save_to_library_makes_a_prompt_from_the_agent_and_links_it(w, llm):
+    from tests.test_prompt_release_pg import _run
+    aid = await _agent(w, 0)
+    w.as_user(0)
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Pirate voice"})
+    assert r.status_code == 201, r.text
+    pid = r.json()["data"]["prompt_template_id"]
+    listed = await _list(w, 0)
+    assert (listed[pid]["name"], listed[pid]["org_id"], listed[pid]["used_by"]) == ("Pirate voice", None, 1)
+    from app.models.agent_version import AgentVersion
+    from sqlalchemy import select
+    async with w.factory() as db:  # what it was — its own instructions — is in its History
+        kept = (await db.execute(select(AgentVersion).where(AgentVersion.agent_id == aid)
+                                 .order_by(AgentVersion.version.desc()).limit(1))).scalar_one()
+    assert (kept.system_prompt, kept.settings["prompt_template_id"]) == ("OLD INLINE PROMPT", None)
+    run = await _run(w, aid, 0)
+    assert run.status == "success" and (run.prompt_template_id, run.prompt_version) == (pid, 1)
+    assert "OLD INLINE PROMPT" in llm[-1]  # the same text, now from the Library
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Again"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "PROMPT_ALREADY_LINKED")
+    other = await _agent(w, 0)
+    r = await w.client.post(f"/api/v1/agents/{other}/prompt/save-to-library", json={"name": "Pirate voice"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "PROMPT_NAME_EXISTS")
+
+
+async def test_an_organizations_agent_saves_to_the_organizations_library_by_its_owner_or_admin(w):
+    org = await w.org(0, [1])
+    aid = await _agent(w, 1, org)  # made by a member, who manages it
+    w.as_user(1)
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Team voice"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "ORG_ADMIN_REQUIRED")
+    w.as_user(0)
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Team voice"})
+    assert r.status_code == 201
+    pid = r.json()["data"]["prompt_template_id"]
+    assert (await _list(w, 0))[pid]["org_id"] == org
+
+
+async def test_a_shared_personal_agent_is_saved_to_the_library_by_its_owner_only(w):
+    from app.models.agent_assignment import AgentAssignment
+    org = await w.org(0, [1])
+    aid = await _agent(w, 0)
+    async with w.factory() as db:
+        db.add(AgentAssignment(org_id=org, agent_id=aid, user_id=w.users[1].id, level="manage"))
+        await db.commit()
+    w.as_user(1)
+    # A personal agent can't be shared (sharing is an organization's): nobody
+    # else reaches it. (The owner check in the endpoint is a second guard.)
+    r = await w.client.post(f"/api/v1/agents/{aid}/prompt/save-to-library", json={"name": "Not mine"})
+    assert r.status_code == 404

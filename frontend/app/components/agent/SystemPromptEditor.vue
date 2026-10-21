@@ -65,7 +65,7 @@ const toolbarActions = [
           class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors"
           :class="mode === m.key
             ? 'bg-white dark:bg-gray-700 text-foreground shadow-sm'
-            : 'text-muted hover:text-foreground'"
+            : 'text-toned hover:text-foreground'"
           @click="mode = m.key"
         >
           {{ m.label }}
@@ -85,7 +85,8 @@ const toolbarActions = [
           >
             <button
               type="button"
-              class="p-1 rounded text-muted hover:text-foreground hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+              :aria-label="tool.tooltip"
+              class="p-1 rounded text-toned hover:text-foreground hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
               @click="tool.action"
             >
               <UIcon

@@ -62,6 +62,35 @@ export function useUpdateAgentMutation(id: MaybeRefOrGetter<string>) {
   })
 }
 
+/** Its Prompt Library prompt's text becomes its own instructions (kept in History). */
+export function useDetachPromptMutation(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<ApiResponse<AgentOut>>(`/agents/${toValue(id)}/prompt/detach`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(toValue(id)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentVersions.byAgent(toValue(id)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.prompts.all })
+    }
+  })
+}
+
+/** Its own instructions become a Library prompt it then uses. */
+export function useSaveToLibraryMutation(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { name: string, description?: string | null }) =>
+      api<ApiResponse<AgentOut>>(`/agents/${toValue(id)}/prompt/save-to-library`, { method: 'POST', body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.detail(toValue(id)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentVersions.byAgent(toValue(id)) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.prompts.all })
+    }
+  })
+}
+
 export function useImportAgentMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()

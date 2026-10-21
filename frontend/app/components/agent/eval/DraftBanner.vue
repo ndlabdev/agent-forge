@@ -99,7 +99,7 @@ async function onSave() {
       v-if="promptLinked"
       class="text-xs text-amber-700 dark:text-amber-300"
     >
-      This agent's prompt comes from the Prompt Library, so the system prompt tested here wasn't used.
+      This agent's instructions come from the Prompt Library; for this test they were replaced by the system prompt tested here.
     </p>
     <div
       v-if="showPrompt"

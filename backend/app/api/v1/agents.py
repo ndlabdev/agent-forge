@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func, null, delete
 
@@ -698,3 +699,89 @@ async def import_agent(
     return await _agent_response_named(db, agent)
 
 
+
+
+# ── Instructions from the Prompt Library (docs/PROMPT_LIBRARY_PLAN.md §7.3) ──
+
+
+@router.post("/{agent_id}/prompt/detach", summary="Make its Prompt Library prompt's text its own instructions",
+             response_model=AgentResponse)
+async def detach_prompt(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The text its runs get from the prompt (rendered with its values) becomes
+    its own system prompt, and the link goes — kept in its History."""
+    from app.api.deps import get_single_step_agent
+    from app.models.prompt_template import PromptTemplate
+    from app.services import prompt_links
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
+    template = await db.get(PromptTemplate, agent.prompt_template_id) if agent.prompt_template_id else None
+    if template is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "NO_PROMPT_LINKED", "message": "This agent doesn't use a Prompt Library prompt"})
+    await prompt_links.detach(db, agent, template)
+    await db.commit()
+    await db.refresh(agent)
+    return await _agent_response_named(db, agent)
+
+
+class SaveToLibrary(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+@router.post("/{agent_id}/prompt/save-to-library", status_code=status.HTTP_201_CREATED,
+             summary="Make its own instructions a Prompt Library prompt, and use it", response_model=AgentResponse)
+async def save_prompt_to_library(
+    agent_id: str,
+    body: SaveToLibrary,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A prompt with its system prompt as v1 — yours for a personal agent; the
+    organization's for an organization's agent (its owner or an admin only) —
+    and the agent follows its live version from now on."""
+    from app.api.deps import get_single_step_agent
+    from app.core import agent_history, org_scope
+    from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
+    from app.services.prompt_render import content_hash, estimate_tokens
+    await check_rate_limit(f"rl:prompt:{current_user.id}", limit=20, window_seconds=3600)
+    agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
+    if agent.prompt_template_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "PROMPT_ALREADY_LINKED", "message": "This agent already uses a Prompt Library prompt"})
+    if agent.org_id and not await org_scope.can_share_with_org(db, current_user.id, agent.org_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ORG_ADMIN_REQUIRED",
+            "message": "An organization's agent uses its organization's prompts; only its owner or an admin adds one"})
+    # A personal agent uses its owner's own prompts: only they can make one from it.
+    if not agent.org_id and agent.user_id != current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "OWNER_REQUIRED", "message": "Only the agent's owner adds its instructions to their Prompt Library"})
+    name = body.name.strip()
+    clash = (await db.execute(select(PromptTemplate.id).where(
+        PromptTemplate.name == name,
+        PromptTemplate.org_id == agent.org_id if agent.org_id
+        else and_(PromptTemplate.user_id == current_user.id, PromptTemplate.org_id.is_(None))).limit(1))
+    ).scalar_one_or_none()
+    if clash:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "PROMPT_NAME_EXISTS", "message": "A prompt with this name already exists"})
+    template = PromptTemplate(user_id=current_user.id, org_id=agent.org_id, name=name,
+                              description=body.description, current_version=1)
+    db.add(template)
+    await db.flush()
+    db.add(PromptTemplateVersion(
+        template_id=template.id, version=1, content=agent.system_prompt, variables=[],
+        estimated_tokens=estimate_tokens(agent.system_prompt), content_hash=content_hash(agent.system_prompt),
+        changelog=f"From the agent “{agent.name[:80]}”", created_by=current_user.id))
+    await agent_history.lock(db, agent)
+    await agent_history.keep_current(db, agent)
+    agent.prompt_template_id = template.id
+    agent.prompt_version_pinned = None
+    agent.prompt_template_values = {}
+    await db.commit()
+    await db.refresh(agent)
+    return await _agent_response_named(db, agent)
