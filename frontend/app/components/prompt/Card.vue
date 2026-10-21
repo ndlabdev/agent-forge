@@ -1,163 +1,85 @@
 <script setup lang="ts">
 import type { PromptTemplate } from '~/types/prompt'
+import { PROMPT_CATEGORY_LABEL } from '~/utils/promptLibrary'
 
-defineProps<{
-  template: PromptTemplate
-}>()
+/** A prompt in the Library list (docs/PROMPT_LIBRARY_PLAN.md §8.2): whose it
+ * is, its live version, drafts, what it takes, and whether agents use it. */
+const props = defineProps<{ template: PromptTemplate }>()
 
-defineEmits<{
-  edit: []
-  delete: []
-}>()
+const vars = computed(() => props.template.live_variables ?? [])
+const used = computed(() => props.template.used_by ?? 0)
+const runs = computed(() => props.template.runs_30d ?? 0)
 </script>
 
 <template>
-  <div class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700">
-    <!-- Header -->
-    <div class="flex items-start gap-3 p-4 pb-3">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-violet-50 dark:bg-violet-950 shrink-0">
+  <article class="group relative flex flex-col rounded-2xl border border-default bg-default transition hover:shadow-md hover:border-accented focus-within:ring-2 focus-within:ring-primary">
+    <div class="flex items-start gap-3 p-4 pb-2">
+      <div class="flex items-center justify-center size-10 rounded-xl bg-violet-50 dark:bg-violet-950 shrink-0">
         <UIcon
           :name="template.icon || 'i-lucide-file-text'"
-          class="w-4.5 h-4.5 text-violet-600 dark:text-violet-400"
+          class="size-5 text-violet-700 dark:text-violet-300"
         />
       </div>
-
       <div class="flex-1 min-w-0">
-        <NuxtLink
-          :to="`/prompt-library/${template.id}`"
-          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
-        >
-          {{ template.name }}
-        </NuxtLink>
-        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-          <UBadge
-            size="xs"
-            color="neutral"
-            variant="subtle"
+        <h3 class="text-base font-semibold leading-snug">
+          <!-- The whole card opens it. -->
+          <NuxtLink
+            :to="`/prompt-library/${template.id}`"
+            class="hover:underline after:absolute after:inset-0 after:content-[''] focus-visible:outline-none"
           >
-            v{{ template.current_version }}
-          </UBadge>
-          <UBadge
-            v-if="template.org_id"
-            size="xs"
-            color="warning"
-            variant="subtle"
-          >
-            Organization
-          </UBadge>
-        </div>
-      </div>
-
-      <!-- Actions: yours; an organization's, for its owner and admins -->
-      <div
-        v-if="template.can_manage !== false"
-        class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-      >
-        <UTooltip
-          arrow
-          text="Edit"
-        >
-          <UButton
-            icon="i-lucide-pencil"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Edit prompt"
-            @click="$emit('edit')"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
-          text="Delete"
-        >
-          <UButton
-            icon="i-lucide-trash-2"
-            size="xs"
-            color="error"
-            variant="ghost"
-            aria-label="Delete prompt"
-            @click="$emit('delete')"
-          />
-        </UTooltip>
+            {{ template.name }}
+          </NuxtLink>
+        </h3>
+        <p class="mt-0.5 text-xs text-toned flex flex-wrap items-center gap-x-1.5">
+          <span>{{ template.org_id ? (template.org_name || 'Organization') : 'Yours' }}</span>
+          <span aria-hidden="true">·</span>
+          <span>Live v{{ template.current_version }}</span>
+          <template v-if="template.drafts">
+            <span aria-hidden="true">·</span>
+            <span class="text-warning font-medium">{{ template.drafts }} draft{{ template.drafts > 1 ? 's' : '' }}</span>
+          </template>
+        </p>
       </div>
     </div>
 
-    <!-- Description -->
-    <UTooltip
+    <p
       v-if="template.description"
-      :text="template.description"
-      :delay-duration="500"
+      class="px-4 text-sm text-toned line-clamp-2"
     >
-      <p class="text-xs leading-4 text-muted px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
-        {{ template.description }}
-      </p>
-    </UTooltip>
+      {{ template.description }}
+    </p>
 
-    <!-- Tags -->
     <div
-      v-if="template.tags.length > 0"
-      class="flex items-center gap-1.5 px-4 pb-3 flex-wrap"
+      v-if="vars.length"
+      class="px-4 pt-2.5 flex flex-wrap gap-1.5"
+      :aria-label="`Variables: ${vars.join(', ')}`"
     >
       <span
-        v-for="tag in template.tags.slice(0, 3)"
-        :key="tag"
-        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
-      >
-        <UIcon
-          name="i-lucide-hash"
-          class="w-2.5 h-2.5"
-        />
-        {{ tag }}
-      </span>
-      <UTooltip
-        v-if="template.tags.length > 3"
-        arrow
-        :text="template.tags.slice(3).join(', ')"
-      >
-        <span class="text-[11px] text-muted cursor-default">
-          +{{ template.tags.length - 3 }}
-        </span>
-      </UTooltip>
+        v-for="v in vars.slice(0, 3)"
+        :key="v"
+        class="font-mono text-xs rounded px-1.5 py-0.5 bg-violet-50 text-violet-900 dark:bg-violet-950 dark:text-violet-100 ring-1 ring-inset ring-violet-200 dark:ring-violet-800"
+      >{{ v }}</span>
+      <span
+        v-if="vars.length > 3"
+        class="text-xs text-toned self-center"
+      >+{{ vars.length - 3 }}</span>
     </div>
 
-    <!-- Spacer pushes footer down -->
     <div class="flex-1" />
 
-    <!-- Footer stats -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <UTooltip
-        arrow
-        text="Times used by agents"
+    <div class="mt-3 flex items-center gap-3 px-4 py-2.5 border-t border-default text-xs text-toned">
+      <span
+        v-if="used"
+        class="inline-flex items-center gap-1"
       >
-        <span class="flex items-center gap-1">
-          <UIcon
-            name="i-lucide-play"
-            class="w-3.5 h-3.5"
-          />
-          {{ template.use_count.toLocaleString() }}
-        </span>
-      </UTooltip>
-      <UTooltip
-        v-if="template.clone_count > 0"
-        arrow
-        text="Copies made from the old marketplace"
-      >
-        <span class="flex items-center gap-1">
-          <UIcon
-            name="i-lucide-copy"
-            class="w-3.5 h-3.5"
-          />
-          {{ template.clone_count.toLocaleString() }}
-        </span>
-      </UTooltip>
-      <UTooltip
-        arrow
-        :text="`Updated ${formatDateTime(template.updated_at)}`"
-      >
-        <span class="ml-auto">
-          {{ formatTimeAgo(template.updated_at) }}
-        </span>
-      </UTooltip>
+        <UIcon
+          name="i-lucide-bot"
+          class="size-3.5"
+        />
+        Used by {{ used }} agent{{ used > 1 ? 's' : '' }}<template v-if="runs"> · {{ runs.toLocaleString() }} run{{ runs > 1 ? 's' : '' }} in 30 days</template>
+      </span>
+      <span v-else>Not used yet</span>
+      <span class="ml-auto shrink-0">{{ PROMPT_CATEGORY_LABEL[template.category] ?? 'Other' }} · {{ formatTimeAgo(template.updated_at) }}</span>
     </div>
-  </div>
+  </article>
 </template>

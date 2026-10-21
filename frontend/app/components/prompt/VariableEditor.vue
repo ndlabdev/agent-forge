@@ -17,16 +17,17 @@ function remove(idx: number) {
 </script>
 
 <template>
-  <UFormField
-    name="variables"
-    :error-pattern="/^variables\..+/"
-  >
-    <template #label>
+  <!-- Not inside a form field: its switches would be named after it. -->
+  <div class="space-y-2">
+    <div>
       <div class="flex items-start justify-between w-full gap-3">
         <div>
           <span class="text-sm font-medium">Variables</span>
-          <p class="text-xs text-muted font-normal mt-0.5">
-            Use <span v-pre class="font-mono px-1 py-px rounded bg-elevated/60">{{name}}</span>
+          <p class="text-xs text-toned font-normal mt-0.5">
+            Use <span
+              v-pre
+              class="font-mono px-1 py-px rounded bg-elevated/60"
+            >{{name}}</span>
             inside the prompt. Names starting with
             <span class="font-mono px-1 py-px rounded bg-elevated/60">SECRET_</span> are reserved.
           </p>
@@ -41,14 +42,17 @@ function remove(idx: number) {
           @click="add"
         />
       </div>
-    </template>
+    </div>
 
     <div
       v-if="variables.length === 0"
       class="flex flex-col items-center justify-center gap-1 py-6 border border-dashed border-default rounded-lg text-center"
     >
-      <UIcon name="i-lucide-variable" class="w-5 h-5 text-muted" />
-      <p class="text-xs text-muted">
+      <UIcon
+        name="i-lucide-variable"
+        class="w-5 h-5 text-muted"
+      />
+      <p class="text-xs text-toned">
         No variables declared. Prompt content will be used as-is.
       </p>
     </div>
@@ -63,14 +67,16 @@ function remove(idx: number) {
         parent prompt form automatically. The :name="variables.{idx}"
         path makes errors addressable via dot notation.
       -->
-      <UForm
+      <li
         v-for="(variable, idx) in variables"
         :key="idx"
-        :schema="promptVariableSchema"
-        :name="`variables.${idx}`"
-        nested
       >
-        <li class="grid grid-cols-12 gap-2 items-start p-3 border border-default rounded-lg bg-elevated/20">
+        <UForm
+          :schema="promptVariableSchema"
+          :name="`variables.${idx}`"
+          nested
+          class="grid grid-cols-12 gap-2 items-start p-3 border border-default rounded-lg bg-elevated/20"
+        >
           <UFormField
             label="Name"
             name="name"
@@ -112,16 +118,18 @@ function remove(idx: number) {
               @update:model-value="(v: string | number) => variable.default = String(v) || null"
             />
           </UFormField>
-          <UFormField
-            label="Required"
-            name="required"
-            size="xs"
-            class="col-span-3 sm:col-span-1"
-          >
-            <USwitch v-model="variable.required" />
-          </UFormField>
+          <div class="col-span-3 sm:col-span-1 pt-5">
+            <USwitch
+              v-model="variable.required"
+              label="Required"
+              size="sm"
+            />
+          </div>
           <div class="col-span-1 flex justify-end pt-5">
-            <UTooltip arrow text="Remove">
+            <UTooltip
+              arrow
+              text="Remove"
+            >
               <UButton
                 icon="i-lucide-x"
                 variant="ghost"
@@ -132,8 +140,12 @@ function remove(idx: number) {
               />
             </UTooltip>
           </div>
-        </li>
-      </UForm>
+        </UForm>
+      </li>
     </ul>
-  </UFormField>
+    <UFormField
+      name="variables"
+      :error-pattern="/^variables$/"
+    />
+  </div>
 </template>

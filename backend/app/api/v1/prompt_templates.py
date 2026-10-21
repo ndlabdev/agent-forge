@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
@@ -30,6 +31,7 @@ from app.schemas.prompt_template import (
 )
 from app.schemas.responses import (
     PromptReleaseResponse,
+    PromptUsageResponse,
     PromptRenderResponse,
     PromptTemplateDetailResponse,
     PromptTemplateListResponse,
@@ -50,6 +52,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 LIST_LIMIT = 100
+# Agents the usage tab names (the rest are counted).
+USAGE_AGENTS = 200
 # Open drafts one prompt may have at once.
 MAX_DRAFTS = 3
 # Agents whose managers hear of a release (the rest still change; they see it in the app).
@@ -173,34 +177,112 @@ async def _detail_payload(template: PromptTemplate, db: AsyncSession, user: User
 async def list_templates(
     category: str | None = Query(None, max_length=50),
     search: str | None = Query(None, max_length=200),
+    scope: Literal["all", "mine", "org"] = Query("all", description="mine: your personal prompts; org: your organization's"),
+    sort: Literal["updated", "used", "name"] = Query("updated"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.organization import Organization
+    from app.models.run import Run
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    P, V = PromptTemplate, PromptTemplateVersion
+    # Per prompt (the list is capped, and each count uses an index on the prompt).
+    drafts = (select(func.count()).select_from(V)
+              .where(V.template_id == P.id, V.status == DRAFT).scalar_subquery())
+    used_by = (select(func.count()).select_from(Agent)
+               .where(Agent.prompt_template_id == P.id, Agent.is_active.is_(True)).scalar_subquery())
+    runs_30d = (select(func.count()).select_from(Run)
+                .where(Run.prompt_template_id == P.id, Run.created_at >= since).scalar_subquery())
+    live_vars = (select(V.variables).where(V.template_id == P.id, V.version == P.current_version)
+                 .limit(1).scalar_subquery())
     query = (
-        select(PromptTemplate)
-        .where(await visible_templates(db, current_user), PromptTemplate.is_active.is_(True))
-        .order_by(PromptTemplate.updated_at.desc())
+        select(P, Organization.name, drafts.label("drafts"), used_by.label("used_by"),
+               runs_30d.label("runs_30d"), live_vars.label("live_vars"))
+        .outerjoin(Organization, Organization.id == P.org_id)
+        .where(await visible_templates(db, current_user), P.is_active.is_(True))
         .limit(LIST_LIMIT)
     )
+    if scope == "mine":
+        query = query.where(P.org_id.is_(None))
+    elif scope == "org":
+        query = query.where(P.org_id.is_not(None))
+    query = query.order_by(*{
+        "updated": [P.updated_at.desc()],
+        "used": [runs_30d.desc(), used_by.desc(), P.updated_at.desc()],
+        "name": [func.lower(P.name)],
+    }[sort])
     if category:
-        query = query.where(PromptTemplate.category == category)
+        query = query.where(P.category == category)
     if search:
         from app.utils.query_helpers import escape_like
         pattern = f"%{escape_like(search)}%"
-        query = query.where(
-            or_(PromptTemplate.name.ilike(pattern), PromptTemplate.description.ilike(pattern))
-        )
+        query = query.where(or_(P.name.ilike(pattern), P.description.ilike(pattern)))
 
-    rows = (await db.execute(query)).scalars().all()
-    managed = await _managed_orgs(db, current_user.id, {t.org_id for t in rows if t.org_id})
+    rows = (await db.execute(query)).all()
+    managed = await _managed_orgs(db, current_user.id, {r[0].org_id for r in rows if r[0].org_id})
     return {
         "status": "success",
         "data": [
-            {**{c.name: getattr(t, c.name) for c in PromptTemplate.__table__.columns},
-             "can_manage": t.org_id in managed if t.org_id else t.user_id == current_user.id}
-            for t in rows
+            {**{c.name: getattr(t, c.name) for c in P.__table__.columns},
+             "can_manage": t.org_id in managed if t.org_id else t.user_id == current_user.id,
+             "org_name": org_name, "drafts": n_drafts, "used_by": n_used, "runs_30d": n_runs,
+             "live_variables": [v.get("name") for v in (variables or []) if v.get("name")]}
+            for t, org_name, n_drafts, n_used, n_runs, variables in rows
         ],
     }
+
+
+@router.get("/{template_id}/usage", summary="Agents that use a prompt, and its runs by version (30 days)",
+            response_model=PromptUsageResponse)
+async def prompt_usage(
+    template_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Agents linked to it that you may use (by name), how many others; runs of
+    the last 30 days by version and by day (counts only)."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.core.agent_access import Access, accessible_agents
+    from app.models.run import Run
+    from app.services import prompt_links
+    await _get_template_or_404(template_id, current_user, db)
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    failed = Run.status.in_(["error", "timeout"])
+
+    linked_total = (await db.execute(
+        select(func.count()).select_from(Agent).where(prompt_links.linked(template_id)))).scalar_one()
+    agents = (await db.execute(
+        select(Agent.id, Agent.name, Agent.prompt_version_pinned, Agent.org_id)
+        .where(prompt_links.linked(template_id), accessible_agents(current_user.id, Access.USE))
+        .order_by(func.lower(Agent.name)).limit(USAGE_AGENTS))).all()
+    ids = [a.id for a in agents]
+    manage = set((await db.execute(select(Agent.id).where(
+        Agent.id.in_(ids), accessible_agents(current_user.id, Access.MANAGE))))
+        .scalars().all()) if ids else set()
+    per_agent = {r.agent_id: (r.runs, r.errors) for r in (await db.execute(
+        select(Run.agent_id, func.count().label("runs"), func.count().filter(failed).label("errors"))
+        .where(Run.prompt_template_id == template_id, Run.created_at >= since, Run.agent_id.in_(ids))
+        .group_by(Run.agent_id))).all()} if ids else {}
+    by_version = (await db.execute(
+        select(Run.prompt_version, func.count().label("runs"), func.count().filter(failed).label("errors"))
+        .where(Run.prompt_template_id == template_id, Run.created_at >= since)
+        .group_by(Run.prompt_version).order_by(Run.prompt_version.desc()))).all()
+    day = func.date_trunc("day", Run.created_at)
+    daily = (await db.execute(
+        select(day.label("day"), Run.prompt_version, func.count().label("runs"))
+        .where(Run.prompt_template_id == template_id, Run.created_at >= since)
+        .group_by(day, Run.prompt_version).order_by(day))).all()
+    return {"status": "success", "data": {
+        "agents": [{"id": a.id, "name": a.name, "pinned_version": a.prompt_version_pinned,
+                    "runs_30d": per_agent.get(a.id, (0, 0))[0], "errors_30d": per_agent.get(a.id, (0, 0))[1],
+                    "can_manage": a.id in manage, "organization": a.org_id is not None} for a in agents],
+        "others": max(0, linked_total - len(agents)),
+        "by_version": [{"version": r.prompt_version, "runs": r.runs, "errors": r.errors} for r in by_version],
+        "daily": [{"day": r.day.date().isoformat(), "version": r.prompt_version, "runs": r.runs} for r in daily],
+    }}
 
 
 @router.post(
@@ -542,6 +624,7 @@ async def create_version(
         created_by=current_user.id,
     )
     db.add(new_version)
+    locked.updated_at = func.now()  # a new draft counts as a change in the list
     previous = locked.current_version
     if body.release:
         if not force:

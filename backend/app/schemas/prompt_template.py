@@ -1,5 +1,7 @@
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 _VAR_NAME_PATTERN = r"^[a-zA-Z_][a-zA-Z0-9_]*$"
@@ -10,6 +12,11 @@ MAX_VARIABLES = 30
 MAX_VAR_VALUE_LEN = 5000
 MAX_TAGS = 10
 MAX_NAME_LEN = 200
+
+# The Gallery's shelves (models/listing.CATEGORIES), and "other".
+PromptCategory = Literal["support", "research", "sales", "operations", "engineering", "content", "data", "other"]
+# Any Lucide icon (the app offers a list); never another icon set.
+_ICON_PATTERN = r"^i-lucide-[a-z0-9]+(-[a-z0-9]+)*$"
 
 
 class PromptVariable(BaseModel):
@@ -53,8 +60,8 @@ class PromptTemplateCreate(BaseModel):
     description: str | None = Field(None, max_length=2000)
     content: str = Field(..., min_length=1, max_length=MAX_CONTENT_BYTES)
     variables: list[PromptVariable] = Field(default_factory=list, max_length=MAX_VARIABLES)
-    category: str = Field("general", min_length=1, max_length=50)
-    icon: str = Field("i-lucide-file-text", min_length=1, max_length=50)
+    category: PromptCategory = "other"
+    icon: str = Field("i-lucide-file-text", min_length=1, max_length=50, pattern=_ICON_PATTERN)
     tags: list[str] = Field(default_factory=list)
     changelog: str | None = Field(None, max_length=500)
     # The organization's (its owner or an admin only); by default yours (core/org_scope).
@@ -75,8 +82,8 @@ class PromptTemplateUpdate(BaseModel):
     """Metadata-only update — content goes through a new version."""
     name: str | None = Field(None, min_length=1, max_length=MAX_NAME_LEN)
     description: str | None = Field(None, max_length=2000)
-    category: str | None = Field(None, min_length=1, max_length=50)
-    icon: str | None = Field(None, min_length=1, max_length=50)
+    category: PromptCategory | None = None
+    icon: str | None = Field(None, min_length=1, max_length=50, pattern=_ICON_PATTERN)
     tags: list[str] | None = None
     is_active: bool | None = None
 
@@ -147,6 +154,14 @@ class PromptTemplateOut(BaseModel):
     # Whether you may change it (rename, new versions, publish, delete): yours; an
     # organization's, its owner and admins (set by the API).
     can_manage: bool = True
+    # The list only: its organization's name (an organization's prompt), open
+    # drafts, live agents linked to it, its runs in the last 30 days, and the
+    # variables of its live version.
+    org_name: str | None = None
+    drafts: int = 0
+    used_by: int = 0
+    runs_30d: int = 0
+    live_variables: list[str] = []
 
     model_config = {"from_attributes": True}
 
@@ -176,6 +191,37 @@ class PromptVersionSummary(BaseModel):
     created_by: str | None
     created_at: datetime
     model_config = {"from_attributes": True}
+
+
+class PromptUsageAgent(BaseModel):
+    id: str
+    name: str
+    # None: follows the live version.
+    pinned_version: int | None
+    runs_30d: int
+    errors_30d: int
+    can_manage: bool
+    organization: bool
+
+
+class PromptUsageVersion(BaseModel):
+    version: int | None
+    runs: int
+    errors: int
+
+
+class PromptUsageDay(BaseModel):
+    day: str
+    version: int | None
+    runs: int
+
+
+class PromptUsageOut(BaseModel):
+    # Agents linked to it that you may use; "others" counts the rest.
+    agents: list[PromptUsageAgent]
+    others: int
+    by_version: list[PromptUsageVersion]
+    daily: list[PromptUsageDay]
 
 
 class PromptReleaseOut(BaseModel):

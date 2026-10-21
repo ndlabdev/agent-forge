@@ -50,14 +50,21 @@ async function onSubmit() {
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Preview prompt" :ui="{ content: 'sm:max-w-3xl' }">
+  <UModal
+    v-model:open="open"
+    title="Preview prompt"
+    :ui="{ content: 'sm:max-w-3xl' }"
+  >
     <template #body>
       <UForm
         :state="formState"
         class="space-y-4"
         @submit="onSubmit"
       >
-        <div v-if="variables.length" class="space-y-3">
+        <div
+          v-if="variables.length"
+          class="space-y-3"
+        >
           <p class="text-sm font-semibold">
             Variables
           </p>
@@ -70,7 +77,10 @@ async function onSubmit() {
             <template #label>
               <span class="font-mono text-xs">{{ v.name }}</span>
             </template>
-            <template v-if="v.description" #help>
+            <template
+              v-if="v.description"
+              #help
+            >
               <span class="text-xs">{{ v.description }}</span>
             </template>
             <UInput
@@ -97,7 +107,10 @@ async function onSubmit() {
           :title="error"
         />
 
-        <div v-if="rendered" class="space-y-1">
+        <div
+          v-if="rendered"
+          class="space-y-1"
+        >
           <div class="flex items-center justify-between">
             <p class="text-sm font-semibold">
               Rendered output
@@ -112,7 +125,10 @@ async function onSubmit() {
         </div>
 
         <!-- Hidden submit so Enter inside an input triggers render -->
-        <button type="submit" class="hidden" />
+        <button
+          type="submit"
+          class="hidden"
+        />
       </UForm>
     </template>
 

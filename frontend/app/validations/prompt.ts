@@ -3,6 +3,9 @@ import * as v from 'valibot'
 const VAR_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/
 const TAG = /^[a-z0-9][a-z0-9-]*$/
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
+// The Gallery's shelves and "other"; any Lucide icon (backend schemas/prompt_template.py).
+const CATEGORY = v.picklist(['support', 'research', 'sales', 'operations', 'engineering', 'content', 'data', 'other'], 'Pick a category')
+const ICON = v.pipe(v.string(), v.regex(/^i-lucide-[a-z0-9]+(-[a-z0-9]+)*$/, 'Pick an icon'), v.maxLength(50))
 
 export const promptVariableSchema = v.object({
   name: v.pipe(
@@ -26,8 +29,8 @@ export const promptCreateSchema = v.object({
     v.maxLength(50_000, 'Content too large (max ~50KB)')
   ),
   variables: v.pipe(v.array(promptVariableSchema), v.maxLength(30, 'Max 30 variables')),
-  category: v.pipe(v.string(), v.nonEmpty(), v.maxLength(50)),
-  icon: v.pipe(v.string(), v.nonEmpty(), v.maxLength(50)),
+  category: CATEGORY,
+  icon: ICON,
   tags: v.pipe(
     v.array(v.pipe(v.string(), v.regex(TAG, 'Lowercase + dashes only'), v.maxLength(30))),
     v.maxLength(10, 'Max 10 tags')
@@ -41,8 +44,8 @@ export const promptUpdateSchema = v.pipe(
   v.object({
     name: v.optional(v.pipe(v.string(), v.nonEmpty(), v.maxLength(200))),
     description: v.optional(v.union([v.null(), v.pipe(v.string(), v.maxLength(2000))])),
-    category: v.optional(v.pipe(v.string(), v.nonEmpty(), v.maxLength(50))),
-    icon: v.optional(v.pipe(v.string(), v.nonEmpty(), v.maxLength(50))),
+    category: v.optional(CATEGORY),
+    icon: v.optional(ICON),
     tags: v.optional(v.pipe(
       v.array(v.pipe(v.string(), v.regex(TAG), v.maxLength(30))),
       v.maxLength(10)

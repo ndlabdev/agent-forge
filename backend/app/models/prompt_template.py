@@ -76,7 +76,7 @@ class PromptTemplate(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     slug: Mapped[str | None] = mapped_column(String(120), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    category: Mapped[str] = mapped_column(String(50), nullable=False, server_default="general")
+    category: Mapped[str] = mapped_column(String(50), nullable=False, server_default="other")
     tags: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     icon: Mapped[str] = mapped_column(String(50), nullable=False, server_default="i-lucide-file-text")
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")

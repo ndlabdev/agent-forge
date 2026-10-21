@@ -41,7 +41,10 @@ function autoAddUndeclared() {
 </script>
 
 <template>
-  <UFormField name="content" required>
+  <UFormField
+    name="content"
+    required
+  >
     <template #label>
       <div class="flex items-center justify-between w-full gap-3">
         <span class="text-sm font-medium">Content</span>

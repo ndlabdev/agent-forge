@@ -7,18 +7,22 @@ import type {
   PromptVersionCreate,
   PromptVersionSummary,
   PromptRelease,
+  PromptUsage,
   PromptRenderRequest,
   PromptRenderResult
 } from '~/types/prompt'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-interface ListFilters {
+export interface PromptListFilters {
   category?: string
   search?: string
+  /** mine: your personal prompts; org: your organization's. */
+  scope?: 'all' | 'mine' | 'org'
+  sort?: 'updated' | 'used' | 'name'
 }
 
-export function usePromptsQuery(filters: Ref<ListFilters> | ListFilters = {}) {
+export function usePromptsQuery(filters: Ref<PromptListFilters> | PromptListFilters = {}) {
   const { api } = useApi()
   const reactiveFilters = isRef(filters) ? filters : ref(filters)
   return useQuery({
@@ -118,6 +122,29 @@ export function useReleasePromptVersionMutation() {
       qc.invalidateQueries({ queryKey: queryKeys.prompts.detail(id) })
       qc.invalidateQueries({ queryKey: queryKeys.prompts.versions(id) })
     }
+  })
+}
+
+/** One version's text and variables (Open, Compare). */
+export function usePromptVersionQuery(id: Ref<string | undefined> | string, version: Ref<number | null | undefined>) {
+  const { api } = useApi()
+  const idRef = isRef(id) ? id : ref(id)
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.prompts.versions(idRef.value || ''), version.value ?? 0]),
+    queryFn: () => api<ApiResponse<PromptVersion>>(`/prompt-templates/${idRef.value}/versions/${version.value}`),
+    enabled: computed(() => !!idRef.value && !!version.value),
+    staleTime: Infinity // a version never changes
+  })
+}
+
+/** Agents that use it (those you may use), and its runs by version. */
+export function usePromptUsageQuery(id: Ref<string | undefined> | string) {
+  const { api } = useApi()
+  const idRef = isRef(id) ? id : ref(id)
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.prompts.detail(idRef.value || ''), 'usage']),
+    queryFn: () => api<ApiResponse<PromptUsage>>(`/prompt-templates/${idRef.value}/usage`),
+    enabled: computed(() => !!idRef.value)
   })
 }
 

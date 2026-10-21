@@ -751,3 +751,47 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
 - "Current" của Evals so với system prompt riêng của agent liên kết (PL4).
 - Chuyển một agent cá nhân sang tổ chức thì liên kết ngoài phạm vi sẽ làm run dừng, kèm lý do; chưa có cảnh báo lúc chuyển (PL2).
 
+
+### PL1 — xong (2026-10-21)
+
+**Đã làm:**
+- **Danh sách** (§8.2):
+  - thẻ ghi rõ của ai (Yours / tên tổ chức), Live vN, số nháp, các biến dạng chip;
+  - chân thẻ ghi "Used by N agents · M runs in 30 days" hoặc "Not used yet";
+  - bỏ "▷ 0" và huy hiệu chữ 8px;
+  - lọc theo tìm kiếm, All / Mine / tổ chức (chỉ hiện khi có tổ chức), danh mục; sắp xếp theo Recently updated, Most used hoặc Name;
+  - có câu giải thích một dòng, đóng được;
+  - trạng thái rỗng, không khớp, đang tải và lỗi;
+  - form tạo không còn nằm chen trên trang danh sách.
+- **Trang tạo `/prompt-library/new`:**
+  - chọn danh mục từ danh sách, chọn icon từ lưới có tìm kiếm;
+  - hỏi lại khi rời trang mà chưa lưu.
+  - (PL3 sẽ nâng trang này thành trình soạn thảo hai cột.)
+- **Trang prompt** (§8.3):
+  - đầu trang ghi của ai · Live vN (ngày) · số nháp · số agent dùng; nút Edit; menu ⋯ (Publish, Delete);
+  - các tab Overview / Versions / Usage / Settings, có hash trong URL;
+  - **Overview:** nội dung Live có tô biến (screen reader đọc "variable"), Copy, "Preview with values"; thẻ Variables; tóm tắt Used by; thanh nháp (Compare with live, Release);
+  - sửa nội dung tạo phiên bản mới ngay tại chỗ, có câu nói rõ tác động và hai nút "Save draft" / "Save and release". Nút được làm nổi tuỳ theo có agent nào đang theo Live hay không.
+  - **Versions:** dòng thời gian Live / Draft, Open (modal), Compare, Release / Release this.
+  - **Usage:** bảng agent (chỉ nêu tên agent mình được dùng, các agent còn lại chỉ đếm), số run và số lỗi theo phiên bản, biểu đồ cột chồng theo ngày trong 30 ngày.
+  - **Settings:** sửa thông tin, chọn icon; vùng xoá nói rõ điều gì xảy ra với các agent đang dùng.
+- **So sánh** `/prompt-library/:id/compare?a=&b=`:
+  - kiểu Unified (dùng `lineDiff`, có văn bản ẩn "Added:" / "Removed:" cho screen reader) hoặc Side by side (≥ 1024px);
+  - liệt kê thay đổi của biến;
+  - phát hành một trong hai bản ngay tại trang.
+- **Backend:**
+  - `GET /prompt-templates` nhận `scope`, `sort`, và trả thêm `org_name`, `drafts`, `used_by`, `runs_30d`, `live_variables` (một truy vấn, mỗi số đếm dùng index của nó);
+  - thêm `GET /{id}/usage`;
+  - danh mục cố định là `CATEGORIES` của Gallery cộng "other";
+  - icon phải khớp `^i-lucide-…`;
+  - migration `pl1c2a3t4e5g` ánh xạ danh mục cũ;
+  - tạo một nháp cũng đưa prompt lên đầu danh sách.
+- So sánh làm ở phía client (`lineDiff`). Chưa có endpoint `/compare`; sẽ thêm khi có API công khai (Q5).
+
+**Kiểm thử:**
+- `tests/test_prompt_library_pg.py`: 10 test.
+- Đột biến 6/6 bị bắt (usage nêu tên agent của người khác, usage bỏ qua quyền xem, scope Mine, icon bất kỳ, đếm nháp, đếm agent đã xoá).
+- E2E thao tác thật bằng tài khoản demo (`scratchpad/pl1_e2e.py`): tạo → sửa và phát hành → lưu nháp → Open → Compare → phát hành từ trang so sánh → Usage → Settings.
+- axe sạch ở danh sách, trang tạo, cả 4 tab và trang so sánh (chỉ còn lỗi `list` của vùng toast).
+- 390px không cuộn ngang ở cả 6 trang.
+- Đã sửa luôn lỗi axe có từ trước trong `VariableEditor` (cấu trúc danh sách, nhãn công tắc).

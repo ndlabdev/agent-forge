@@ -25,6 +25,32 @@ export interface PromptTemplate {
   updated_at: string
   /** Whether you may change it: yours; an organization's, its owner and admins (everyone in it uses it). */
   can_manage?: boolean
+  /** The list only: its organization's name, open drafts, live agents linked
+   * to it, runs in the last 30 days, the live version's variables. */
+  org_name?: string | null
+  drafts?: number
+  used_by?: number
+  runs_30d?: number
+  live_variables?: string[]
+}
+
+export interface PromptUsageAgent {
+  id: string
+  name: string
+  /** null: follows the live version. */
+  pinned_version: number | null
+  runs_30d: number
+  errors_30d: number
+  can_manage: boolean
+  organization: boolean
+}
+
+export interface PromptUsage {
+  agents: PromptUsageAgent[]
+  /** Agents linked to it that you may not use (counted, not named). */
+  others: number
+  by_version: { version: number | null, runs: number, errors: number }[]
+  daily: { day: string, version: number | null, runs: number }[]
 }
 
 export interface PromptVersion {

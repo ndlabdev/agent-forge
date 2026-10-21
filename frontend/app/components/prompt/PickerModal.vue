@@ -20,7 +20,11 @@ const templates = computed<PromptTemplate[]>(() => data.value?.data ?? [])
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Pick a prompt template" :ui="{ content: 'sm:max-w-2xl' }">
+  <UModal
+    v-model:open="open"
+    title="Pick a prompt template"
+    :ui="{ content: 'sm:max-w-2xl' }"
+  >
     <template #body>
       <div class="space-y-3">
         <UInput
@@ -77,7 +81,11 @@ const templates = computed<PromptTemplate[]>(() => data.value?.data ?? [])
                 </div>
               </div>
             </div>
-            <UBadge color="neutral" variant="subtle" size="xs">
+            <UBadge
+              color="neutral"
+              variant="subtle"
+              size="xs"
+            >
               v{{ t.current_version }}
             </UBadge>
           </li>
