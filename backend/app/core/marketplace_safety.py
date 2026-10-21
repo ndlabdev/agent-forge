@@ -35,6 +35,11 @@ def public_name(name: str | None) -> str:
     return f"{words[0][:40]} {words[-1][0].upper()}."
 
 
+def shown_name(user) -> str:
+    """A person on public pages: the public name they chose, else public_name(their name)."""
+    return (getattr(user, "public_name", None) or "").strip() or public_name(getattr(user, "name", None))
+
+
 def acts_outside(tool: str) -> bool:
     from app.tools.registry import ALL_TOOL_NAMES
     return tool in EXTERNAL_ACTION_TOOLS or tool not in ALL_TOOL_NAMES

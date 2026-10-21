@@ -79,9 +79,10 @@ def _default_asks(listing: Listing, version: ListingVersion, tools: list[str]) -
     return (config or {}).get("tools", [])
 
 
-def _card(listing: Listing, version: ListingVersion, used_by: int) -> dict[str, Any]:
+def _card(listing: Listing, version: ListingVersion, used_by: int, publisher: str = "Heedpilot") -> dict[str, Any]:
     tools = _tools_of(listing, version)
     return {
+        "publisher": publisher,
         "slug": listing.slug,
         "kind": listing.kind,
         "official": listing.source == "official",
@@ -108,6 +109,22 @@ def _published():
         ListingVersion, and_(ListingVersion.listing_id == Listing.id,
                              ListingVersion.version == Listing.current_version),
     ).where(Listing.status == ListingStatus.PUBLISHED)
+
+
+async def _publishers(db: AsyncSession, listings: list[Listing]) -> dict[str, str]:
+    """Who each listing is by, as public pages say it: Heedpilot, an organization's
+    name, or a person's public name (never an account id or full name)."""
+    from app.core.marketplace_safety import shown_name
+    out = {listing.id: "Heedpilot" for listing in listings if listing.source == "official"}
+    users = {x.owner_user_id for x in listings if x.source != "official" and not x.owner_org_id and x.owner_user_id}
+    orgs = {x.owner_org_id for x in listings if x.source != "official" and x.owner_org_id}
+    names_u = {u.id: shown_name(u) for u in (await db.execute(select(User).where(User.id.in_(users)))).scalars()} if users else {}
+    names_o = dict((await db.execute(select(Organization.id, Organization.name).where(Organization.id.in_(orgs)))).all()) if orgs else {}
+    for listing in listings:
+        if listing.source != "official":
+            out[listing.id] = (names_o.get(listing.owner_org_id) if listing.owner_org_id
+                               else names_u.get(listing.owner_user_id)) or "A Heedpilot user"
+    return out
 
 
 async def _used_by(db: AsyncSession, listing_ids: list[str]) -> dict[str, int]:
@@ -144,6 +161,7 @@ async def _get_published(db: AsyncSession, slug: str) -> tuple[Listing, ListingV
 @router.get("", summary="Browse the Gallery", dependencies=[Depends(gallery_rate_limit)])
 async def list_gallery(
     kind: Literal["agent", "multi_step", "prompt"] | None = None,
+    source: Literal["official", "community"] | None = None,
     category: Literal[CATEGORIES] | None = None,  # type: ignore[valid-type]
     q: str | None = Query(default=None, max_length=100),
     sort: Literal["popular", "new", "name"] = "popular",
@@ -152,6 +170,8 @@ async def list_gallery(
     query = _published()
     if kind:
         query = query.where(Listing.kind == kind)
+    if source:
+        query = query.where(Listing.source == source)
     tsq = _prefix_query(q) if q else None
     if tsq:
         query = query.where(text("listings.search_tsv @@ to_tsquery('simple', f_unaccent(:tsq))").bindparams(tsq=tsq))
@@ -165,7 +185,8 @@ async def list_gallery(
         rows = [r for r in rows if r[0].category == category]
 
     used = await _used_by(db, [listing.id for listing, _ in rows])
-    cards = [_card(listing, version, used.get(listing.id, 0)) for listing, version in rows]
+    by = await _publishers(db, [listing for listing, _ in rows])
+    cards = [_card(listing, version, used.get(listing.id, 0), by[listing.id]) for listing, version in rows]
     if sort == "popular":
         cards.sort(key=lambda c: (-c["used_by"], c["name"].lower()))
     elif sort == "new":
@@ -180,7 +201,11 @@ async def list_gallery(
 async def get_listing(slug: str, db: AsyncSession = Depends(get_db)) -> dict:
     listing, version = await _get_published(db, slug)
     used = await _used_by(db, [listing.id])
-    data = _card(listing, version, used.get(listing.id, 0))
+    by = await _publishers(db, [listing])
+    data = _card(listing, version, used.get(listing.id, 0), by[listing.id])
+    if listing.source != "official":
+        # What it was checked for, as anyone may see: the sites it names.
+        data["names_sites"] = [d["domain"] for d in (version.scan_report or {}).get("domains") or []]
     snapshot = version.snapshot
     if listing.kind == ListingKind.PROMPT:
         data["prompt"] = {"content": snapshot.get("content", ""), "variables": snapshot.get("variables") or []}
@@ -498,3 +523,157 @@ async def dismiss_update(
     install.dismissed_version = listing.current_version
     await db.commit()
     return {"status": "success", "data": {"dismissed_version": install.dismissed_version}}
+
+
+# ── community publishing (MK4) ───────────────────────────────────────────────
+
+class PublishBody(BaseModel):
+    agent_id: str | None = Field(default=None, max_length=64)
+    prompt_template_id: str | None = Field(default=None, max_length=64)
+    name: str = Field(min_length=3, max_length=200)
+    summary: str = Field(min_length=10, max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    category: Literal[CATEGORIES]  # type: ignore[valid-type]
+    icon: str | None = Field(default=None, pattern=r"^i-lucide-[a-z0-9-]+$", max_length=50)
+    changelog: str | None = Field(default=None, max_length=1000)
+
+
+async def _what_to_publish(db: AsyncSession, user: User, body: PublishBody) -> tuple[Agent | None, str | None, str | None]:
+    """(the agent, or the prompt's id; the organization it's published for). An
+    organization's agent or prompt goes out under its name — its owner's or an
+    admin's call (docs/ORG_PLAN.md §7.4)."""
+    if bool(body.agent_id) == bool(body.prompt_template_id):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "ONE_SOURCE", "message": "Publish either an agent or a prompt"})
+    from app.api.v1.agents import _require_org_manager
+    if body.agent_id:
+        from app.api.deps import get_owned_agent
+        agent = await get_owned_agent(body.agent_id, user.id, db)
+        await _require_org_manager(db, agent.org_id, user.id, "publish its agents to the Gallery")
+        return agent, None, agent.org_id
+    from app.api.v1.prompt_templates import _get_template_or_404
+    template = await _get_template_or_404(body.prompt_template_id, user, db, manage=True)
+    await _require_org_manager(db, template.org_id, user.id, "publish its prompts to the Gallery")
+    return None, template.id, template.org_id
+
+
+@router.post("/publishing/preview", summary="Exactly what publishing would make public, and what the checks find")
+async def preview_listing(
+    body: PublishBody,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await check_rate_limit(f"rl:gallery_preview:{current_user.id}", limit=30, window_seconds=60)
+    from app.gallery import community
+    agent, prompt_id, _ = await _what_to_publish(db, current_user, body)
+    prepared = await community.prepare(db, current_user, agent=agent, prompt_id=prompt_id,
+                                       meta=body.model_dump(), run_llm=False)
+    report = prepared["report"]
+    return {"status": "success", "data": {
+        "kind": prepared["kind"], "snapshot": prepared["snapshot"], "requirements": prepared["requirements"],
+        "blocking": prepared["blocking"],
+        # The model's review runs on submit (it costs a call); the rest is known now.
+        "flags": [f for f in prepared["flags"] if not f.startswith(("no model", "the model"))],
+        "left_out_tools": report["left_out_tools"],
+        "names_sites": [d["domain"] for d in report["domains"]],
+        "auto_publish_possible": await community.approved_count(db, current_user.id) >= 3,
+    }}
+
+
+@router.post("/publishing", status_code=status.HTTP_201_CREATED, summary="Publish an agent or prompt to the Gallery")
+async def publish_listing(
+    body: PublishBody,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await check_rate_limit(f"rl:gallery_publish:{current_user.id}", limit=10, window_seconds=3600)
+    if not current_user.is_verified:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "VERIFY_EMAIL", "message": "Verify your e-mail address before you publish"})
+    from app.gallery import community, review
+    agent, prompt_id, org_id = await _what_to_publish(db, current_user, body)
+    listing, version = await community.submit(db, current_user, agent=agent, prompt_id=prompt_id, org_id=org_id,
+                                              meta=body.model_dump(), changelog=body.changelog)
+    return {"status": "success", "data": {
+        "slug": listing.slug, "listing_status": listing.status, "version": version.version,
+        "review_status": version.review_status, "flags": review.flags(version.scan_report or {}),
+    }}
+
+
+@router.get("/publishing/mine", summary="What you publish, and where each listing stands")
+async def my_listings(
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.gallery import review
+    listings = (await db.execute(select(Listing).where(
+        Listing.owner_user_id == current_user.id, Listing.source == "community")
+        .order_by(Listing.updated_at.desc()).limit(100))).scalars().all()
+    versions = (await db.execute(select(ListingVersion).where(
+        ListingVersion.listing_id.in_([x.id for x in listings])).order_by(ListingVersion.version.desc()))).scalars().all() \
+        if listings else []
+    latest: dict[str, ListingVersion] = {}
+    for v in versions:
+        latest.setdefault(v.listing_id, v)
+    return {"status": "success", "data": [{
+        "slug": x.slug, "name": x.name, "kind": x.kind, "status": x.status, "review_note": x.review_note,
+        "current_version": x.current_version,
+        "latest": {"version": latest[x.id].version, "review_status": latest[x.id].review_status,
+                   "flags": review.flags(latest[x.id].scan_report or {})} if x.id in latest else None,
+        "source_agent_id": x.source_agent_id, "source_prompt_id": x.source_prompt_id,
+    } for x in listings]}
+
+
+@router.post("/publishing/{slug}/unpublish", summary="Take your listing out of the Gallery")
+async def unpublish_listing(
+    slug: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    listing = (await db.execute(select(Listing).where(
+        Listing.slug == slug, Listing.source == "community", Listing.owner_user_id == current_user.id))).scalar_one_or_none()
+    if listing is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "LISTING_NOT_FOUND", "message": "Not one of your listings"})
+    listing.status = ListingStatus.REMOVED
+    listing.review_note = "Taken out by its publisher."
+    await db.commit()
+    return {"status": "success", "data": {"slug": slug, "status": listing.status}}
+
+
+class ReportBody(BaseModel):
+    reason: Literal["harmful", "steals_data", "misleading", "spam", "privacy", "other"]
+    detail: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/{slug}/report", status_code=status.HTTP_201_CREATED, summary="Report a community listing")
+async def report_listing(
+    slug: str,
+    body: ReportBody,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await check_rate_limit(f"rl:gallery_report:{current_user.id}", limit=10, window_seconds=3600)
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.listing import REPORTS_TO_HIDE, ListingReport
+    listing, _ = await _get_published(db, slug)
+    if listing.source == "official":
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "OFFICIAL", "message": "Official listings are ours — tell us through support"})
+    if listing.owner_user_id == current_user.id:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "YOURS", "message": "You publish this one"})
+    db.add(ListingReport(listing_id=listing.id, user_id=current_user.id, reason=body.reason, detail=body.detail))
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "ALREADY_REPORTED", "message": "You reported it already"})
+    open_reports = (await db.execute(select(func.count()).select_from(ListingReport).where(
+        ListingReport.listing_id == listing.id, ListingReport.resolved_at.is_(None)))).scalar_one()
+    hidden = open_reports >= REPORTS_TO_HIDE
+    if hidden:
+        # Out of sight until a person looks (admin queue): installs keep working.
+        listing.status = ListingStatus.HIDDEN
+        listing.review_note = f"Hidden after {open_reports} reports, until we review it."
+    await db.commit()
+    return {"status": "success", "data": {"reported": True, "hidden": hidden}}

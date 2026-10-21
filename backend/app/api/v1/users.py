@@ -15,6 +15,7 @@ from app.api.deps import get_current_user
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.llm_router import TIER_CONCURRENT_LIMITS
+from app.core.marketplace_safety import shown_name
 from app.core.rate_limit import change_password_rate_limit, check_rate_limit, test_email_rate_limit
 from app.core.redis_client import revoke_refresh_token
 from app.models.agent import Agent
@@ -46,6 +47,7 @@ async def _build_user_out(user: User, db: AsyncSession) -> UserOut:
     out = UserOut.model_validate(user)
     out.has_password = user.password_hash is not None
     out.oauth_providers = providers_map.get(user.id, [])
+    out.shown_as = shown_name(user)
     return out
 
 
@@ -74,6 +76,8 @@ async def update_profile(
         current_user.email_digest = body.email_digest
     if body.email_report_frequency is not None:
         current_user.email_report_frequency = body.email_report_frequency
+    if body.public_name is not None:
+        current_user.public_name = body.public_name or None
 
     await db.commit()
     await db.refresh(current_user)

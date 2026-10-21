@@ -622,3 +622,48 @@ Phát hiện khi đọc code:
   - cửa sổ hiện changelog, dòng prompt mới, tool Slack mới; axe sạch;
   - Update → "previous settings are kept as version 1";
   - banner biến mất; History có phiên bản 1; Notifications có thông báo.
+
+### MK4a — xong (2026-10-21): đăng của cộng đồng, kiểm tra, duyệt, báo cáo (backend)
+
+**Dữ liệu** (migration `mk4c2o3m4m5u`, đã thử lùi rồi tiến lại):
+- `users.public_name`;
+- `listings`: người hoặc tổ chức đăng, agent hoặc prompt nguồn, `review_note`;
+- `listing_versions`: `review_status` (`published` / `pending` / `rejected`) và `scan_report`;
+- bảng `listing_reports`, mỗi người chỉ báo cáo một lần cho mỗi listing.
+
+**Tên công khai:**
+- Đặt qua `PATCH /users/me` `public_name`.
+- Từ chối tên kiểu "Heedpilot / Official / admin", hoặc có email, số điện thoại, khoá.
+- Để trống thì dùng mặc định "Tên H.".
+- API trả thêm `shown_as`.
+
+**Đăng** (`POST /gallery/publishing`, cần email đã xác minh):
+- Xem trước bằng `/publishing/preview`.
+- Snapshot cố định chỉ gồm prompt, tool có sẵn, model, giới hạn, guardrails (và agent của các bước). Không bao giờ có memory, knowledge base, secret. Tool tuỳ chỉnh và MCP bị bỏ, ghi thành "requires your own …".
+- Agent của tổ chức: đăng dưới tên tổ chức, chỉ owner hoặc admin của tổ chức được đăng.
+- Thẻ hiện `publisher`: Heedpilot / tên tổ chức / tên công khai. Bộ lọc `source`.
+
+**Kiểm tra** (`gallery/review.py`):
+- Khoá hoặc secret (`guardrails.find_pii`) → bị chặn, báo vị trí, chỉ hiện 4 ký tự đầu.
+- Email hoặc số điện thoại, tên miền bên ngoài, dấu hiệu injection, hoặc model review `flagged` / `unavailable` → chờ người duyệt.
+- Chỉ tự đăng khi mọi thứ sạch **và** người đăng đã có ít nhất 3 listing được duyệt.
+
+**Phiên bản tiếp theo:**
+- Đăng lại tạo phiên bản mới. Phiên bản cũ vẫn công khai cho tới khi bản mới được duyệt.
+- Sửa agent sau khi được duyệt không làm đổi gì phía công khai.
+
+**Admin** (`/admin/gallery`, có ghi audit log):
+- `queue`, `approve`, `reject` (bắt buộc có lý do), `reports`, `moderate` (`hide` / `restore` / `remove`).
+- Listing Official không bị moderate: nó theo file trong repo.
+- `remove` → người đã cài nhận cảnh báo; bản của họ vẫn chạy được.
+
+**Báo cáo:**
+- `POST /gallery/{slug}/report`; mỗi người một lần; không tự báo cáo listing của mình; không báo cáo listing Official.
+- Đủ 3 người báo cáo → tự ẩn cho tới khi admin xem.
+
+**Kiểm tra:**
+- 19 test (`tests/test_gallery_community_pg.py`) gồm các case tấn công ở §9: prompt gửi dữ liệu ra ngoài, khoá trong prompt, email nội bộ, tool riêng, đổi nội dung sau khi duyệt, báo cáo dồn.
+- Toàn bộ 1433 test qua.
+- 6 đột biến đều bị bắt.
+- `PATCH /users/me` đã kiểm trên API thật.
+- Model review thật đang chờ quota (pending GX7).

@@ -27,6 +27,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     name: Mapped[str | None] = mapped_column(String(100))
+    # How they show on public pages (Gallery listings, reviews); unset → first
+    # name and last initial (core/marketplace_safety.public_name).
+    public_name: Mapped[str | None] = mapped_column(String(60), nullable=True)
     tier: Mapped[str] = mapped_column(String(20), default="free", server_default="'free'")
     # Free tier signup grant — see docs/PRICING.md. 150 credits ≈ 150 runs on the
     # fast models (the only ones Free can use), enough to evaluate the platform.

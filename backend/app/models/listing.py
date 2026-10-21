@@ -30,6 +30,24 @@ class ListingKind:
 class ListingStatus:
     PUBLISHED = "published"
     HIDDEN = "hidden"
+    # Community listings (MK4): waiting for its first approval, turned down,
+    # or taken down by an admin / its publisher.
+    IN_REVIEW = "in_review"
+    REJECTED = "rejected"
+    REMOVED = "removed"
+
+
+class ReviewStatus:
+    """A version's review (community listings; official ones are published as synced)."""
+    PUBLISHED = "published"
+    PENDING = "pending"
+    REJECTED = "rejected"
+
+
+# Reasons a listing can be reported for.
+REPORT_REASONS = ("harmful", "steals_data", "misleading", "spam", "privacy", "other")
+# Distinct people reporting a published community listing before it is hidden pending review.
+REPORTS_TO_HIDE = 3
 
 
 # The Gallery's shelves (docs/MARKETPLACE_PLAN.md §5.4).
@@ -53,6 +71,16 @@ class Listing(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     icon: Mapped[str] = mapped_column(String(50), nullable=False)
     current_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+    # Community (MK4): who publishes it — a person, or an organization (its name shows) —
+    # and the agent or prompt it was made from (to publish its next version).
+    owner_user_id: Mapped[str | None] = mapped_column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    owner_org_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True)
+    source_agent_id: Mapped[str | None] = mapped_column(String, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
+    source_prompt_id: Mapped[str | None] = mapped_column(
+        String, ForeignKey("prompt_templates.id", ondelete="SET NULL"), nullable=True)
+    # Why an admin rejected, hid or removed it (shown to the publisher).
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -79,6 +107,9 @@ class ListingVersion(Base):
     evals: Mapped[list] = mapped_column(JSONB, nullable=False, server_default="[]")
     content_hash: Mapped[str] = mapped_column(CHAR(64), nullable=False)
     changelog: Mapped[str | None] = mapped_column(Text, nullable=True)
+    review_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=ReviewStatus.PUBLISHED)
+    # Community: what the scans found when it was submitted (gallery/review.py).
+    scan_report: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     published_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
 
 
@@ -100,4 +131,22 @@ class ListingInstall(Base):
         String, ForeignKey("prompt_templates.id", ondelete="SET NULL"), nullable=True)
     # "Not this one": a version the installer chose to skip (no reminder until a newer one).
     dismissed_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+class ListingReport(Base):
+    """Someone reporting a community listing — once per person and listing."""
+    __tablename__ = "listing_reports"
+    __table_args__ = (
+        UniqueConstraint("listing_id", "user_id", name="uq_listing_reports_listing_user"),
+        Index("idx_listing_reports_open", "listing_id", postgresql_where="resolved_at IS NULL"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    listing_id: Mapped[str] = mapped_column(String, ForeignKey("listings.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    reason: Mapped[str] = mapped_column(String(30), nullable=False)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(30), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
