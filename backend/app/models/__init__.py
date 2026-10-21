@@ -42,12 +42,13 @@ from app.models.chat import ChatSession, ChatMessage
 from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
 from app.models.artifact import Artifact
 from app.models.trace_export import TraceExport
-from app.models.listing import Listing, ListingInstall, ListingReport, ListingVersion
+from app.models.listing import Listing, ListingInstall, ListingReport, ListingReview, ListingVersion
 
 __all__ = [
     "Listing",
     "ListingInstall",
     "ListingReport",
+    "ListingReview",
     "ListingVersion",
     "TraceExport",
     "Artifact",

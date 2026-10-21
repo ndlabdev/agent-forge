@@ -175,3 +175,19 @@ async def moderate_listing(listing_id: str, body: Takedown, request: Request, ad
                                             {"reason": body.reason})
     await db.commit()
     return {"status": "success", "data": {"slug": listing.slug, "status": listing.status}}
+
+
+@router.delete("/reviews/{review_id}", summary="Delete a review that breaks the rules")
+async def delete_review(review_id: str, body: Decision, request: Request, admin: User = Depends(require_admin),
+                        db: AsyncSession = Depends(get_db)) -> dict:
+    from app.models.listing import ListingReview
+    if not (body.reason or "").strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "REASON_NEEDED", "message": "Say why"})
+    review = await db.get(ListingReview, review_id)
+    if review is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "REVIEW_NOT_FOUND", "message": "No such review"})
+    await db.delete(review)
+    await admin_service.record_admin_action(db, admin.id, "gallery_review_delete", "listing", review.listing_id, request,
+                                            {"review_id": review_id, "reason": body.reason})
+    await db.commit()
+    return {"status": "success", "data": {"deleted": review_id}}

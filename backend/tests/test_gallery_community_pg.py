@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import select, update
 
 from tests.test_webhooks_pg import PG_URL, World, migrated, w  # noqa: F401 — fixtures
@@ -50,6 +51,18 @@ def setup(w, monkeypatch):
             await db.commit()
         w.users[ADMIN].is_admin = True
     return admin_up
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def tidy_listings(w):
+    """The listings these people publish go with them (the Gallery is shared by every test)."""
+    yield
+    from sqlalchemy import delete
+
+    from app.models.listing import Listing
+    async with w.factory() as db:
+        await db.execute(delete(Listing).where(Listing.owner_user_id.in_([u.id for u in w.users])))
+        await db.commit()
 
 
 async def _agent(w: World, owner: int = PUB, **fields: Any) -> str:
@@ -334,3 +347,15 @@ async def test_official_listings_cant_be_reported_or_moderated(w, setup):
         async with w.factory() as db:
             await db.execute(delete(Listing).where(Listing.slug == slug))
             await db.commit()
+
+
+async def test_a_publisher_cant_review_their_own_listing(w, setup):
+    out = (await _publish(w, await _agent(w))).json()["data"]
+    await _approve(w, setup, out["slug"])
+    w.as_user(PUB)
+    agent = (await w.client.post(f"/api/v1/gallery/{out['slug']}/install", json={})).json()["data"]
+    for _ in range(3):
+        await w.finished_run(agent["id"], PUB)
+    assert (await w.client.get(f"/api/v1/gallery/{out['slug']}/reviews/mine")).json()["data"]["can_review"] is False
+    r = await w.client.put(f"/api/v1/gallery/{out['slug']}/reviews/mine", json={"rating": 5})
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "YOURS")

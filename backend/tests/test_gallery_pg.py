@@ -504,3 +504,114 @@ async def test_someone_elses_install_is_not_yours(w, tidy):
     for method, path in (("GET", "diff"), ("POST", "update"), ("POST", "dismiss")):
         r = await w.client.request(method, f"/api/v1/gallery/installs/{pending['install_id']}/{path}")
         assert r.status_code == 404, (path, r.status_code)
+
+
+# ── verified reviews and ranking (MK4) ───────────────────────────────────────
+
+async def test_only_someone_who_ran_their_install_reviews_it(w, tidy):
+    from app.models.user import User
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[ME].id).values(name="Mai Anh Tran"))
+        await db.commit()
+    w.users[ME].name = "Mai Anh Tran"  # the harness hands the endpoint this object
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    await w.finished_run(agent["id"], ME)
+    await w.finished_run(agent["id"], ME)
+    await w.finished_run(agent["id"], ME, origin="eval")     # tests don't count
+    await w.finished_run(agent["id"], ME, status="error")    # nor do failures
+    mine = (await w.client.get(f"/api/v1/gallery/{slug}/reviews/mine")).json()["data"]
+    assert (mine["runs"], mine["can_review"]) == (2, False)
+    r = await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 5})
+    assert (r.status_code, r.json()["detail"]["code"]) == (403, "USE_FIRST")
+
+    await w.finished_run(agent["id"], ME)
+    r = await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 4, "comment": "Saves me an hour."})
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["by"] == "Mai T." and r.json()["data"]["version"] == 1
+    listed = (await w.client.get(f"/api/v1/gallery/{slug}/reviews")).json()
+    assert [x["rating"] for x in listed["data"]] == [4] and w.users[ME].id not in str(listed)
+    assert listed["meta"]["rating"]["count"] == 1
+    # Changing it keeps one review.
+    await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 5})
+    assert [x["rating"] for x in (await w.client.get(f"/api/v1/gallery/{slug}/reviews")).json()["data"]] == [5]
+    bad = await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 5, "comment": "Mail me: a@b.co"})
+    assert bad.json()["detail"]["code"] == "PERSONAL_DATA"
+
+
+async def test_runs_of_someone_elses_install_dont_count(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(OTHER)
+    theirs = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    for _ in range(3):
+        await w.finished_run(theirs["id"], OTHER)
+    w.as_user(ME)
+    assert (await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 1})).status_code == 403
+
+
+async def test_top_rated_is_bayesian_not_one_lucky_review(w, tidy):
+    from app.models.listing import Listing, ListingReview
+    from app.models.user import User
+    one, many = _slug(tidy, "one"), _slug(tidy, "many")
+    await _sync(w, _listing(one, name="One review"), _listing(many, name="Many reviews"))
+    async with w.factory() as db:
+        ids = dict((await db.execute(select(Listing.slug, Listing.id).where(Listing.slug.in_([one, many])))).all())
+        people = [User(email=f"rv{i}-{w.users[0].id[:6]}@hook.test", name=f"r{i}", is_active=True, is_verified=True)
+                  for i in range(5)]
+        db.add_all(people)
+        await db.flush()
+        db.add(ListingReview(listing_id=ids[one], user_id=people[0].id, version=1, rating=5))
+        db.add_all([ListingReview(listing_id=ids[many], user_id=p.id, version=1, rating=5) for p in people])
+        await db.commit()
+    try:
+        data = (await w.client.get("/api/v1/gallery", params={"sort": "rating"})).json()["data"]
+        order = [c["slug"] for c in data if c["slug"] in (one, many)]
+        assert order == [many, one]
+        card = next(c for c in data if c["slug"] == one)
+        assert card["rating"]["average"] == 5 and card["rating"]["count"] == 1
+        assert card["rating"]["score"] == pytest.approx((5 * 3 + 5) / 6, abs=1e-3)  # held back towards neutral
+    finally:
+        from sqlalchemy import delete
+        async with w.factory() as db:
+            await db.execute(delete(User).where(User.id.in_([p.id for p in people])))
+            await db.commit()
+
+
+async def test_an_admin_deletes_a_review_with_a_reason(w, tidy):
+    from app.models.admin_audit_log import AdminAuditLog
+    from app.models.user import User
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    for _ in range(3):
+        await w.finished_run(agent["id"], ME)
+    review = (await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 1, "comment": "rude"})).json()["data"]
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[THIRD].id).values(is_admin=True))
+        await db.commit()
+    w.users[THIRD].is_admin = True
+    w.as_user(THIRD)
+    r = await w.client.request("DELETE", f"/api/v1/admin/gallery/reviews/{review['id']}", json={"reason": "Abusive."})
+    assert r.status_code == 200, r.text
+    assert (await w.client.get(f"/api/v1/gallery/{slug}/reviews")).json()["data"] == []
+    async with w.factory() as db:
+        logged = (await db.execute(select(AdminAuditLog).where(AdminAuditLog.action == "gallery_review_delete",
+                                                              AdminAuditLog.admin_id == w.users[THIRD].id))).scalars().all()
+    assert logged
+
+
+async def test_running_an_agent_someone_else_installed_doesnt_make_a_reviewer(w, tidy):
+    """A shared copy (an organization's agent, say): its runs make its installer
+    a verified user, not whoever else ran it."""
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    for _ in range(3):
+        await w.finished_run(agent["id"], OTHER)
+    w.as_user(OTHER)
+    assert (await w.client.put(f"/api/v1/gallery/{slug}/reviews/mine", json={"rating": 5})).status_code == 403

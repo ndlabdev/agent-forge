@@ -39,6 +39,14 @@ from app.schemas.agent import PIPELINE_PROMPT, AgentExport
 router = APIRouter()
 
 USED_BY_DAYS = 30
+# Reviews come from people who used it: this many successful runs of their install.
+REVIEW_AFTER_RUNS = 3
+# Bayesian rating: as if every listing also had RATING_PRIOR reviews of
+# RATING_PRIOR_MEAN (the middle of 1–5) — one lucky 5-star review can't
+# outrank many good ones. A fixed neutral prior: the average of everyone's
+# reviews is mostly high, and would barely hold a single review back.
+RATING_PRIOR = 5
+RATING_PRIOR_MEAN = 3.0
 _LIST_LIMIT = 100
 
 
@@ -79,10 +87,12 @@ def _default_asks(listing: Listing, version: ListingVersion, tools: list[str]) -
     return (config or {}).get("tools", [])
 
 
-def _card(listing: Listing, version: ListingVersion, used_by: int, publisher: str = "Heedpilot") -> dict[str, Any]:
+def _card(listing: Listing, version: ListingVersion, used_by: int, publisher: str = "Heedpilot",
+          rating: dict | None = None) -> dict[str, Any]:
     tools = _tools_of(listing, version)
     return {
         "publisher": publisher,
+        "rating": rating,
         "slug": listing.slug,
         "kind": listing.kind,
         "official": listing.source == "official",
@@ -127,6 +137,18 @@ async def _publishers(db: AsyncSession, listings: list[Listing]) -> dict[str, st
     return out
 
 
+async def _ratings(db: AsyncSession, listing_ids: list[str]) -> dict[str, dict]:
+    """Average, count and the Bayesian score of each listing's reviews."""
+    from app.models.listing import ListingReview
+    if not listing_ids:
+        return {}
+    rows = (await db.execute(select(ListingReview.listing_id, func.avg(ListingReview.rating), func.count())
+                             .where(ListingReview.listing_id.in_(listing_ids)).group_by(ListingReview.listing_id))).all()
+    return {lid: {"average": round(float(avg), 2), "count": n,
+                  "score": round((RATING_PRIOR * RATING_PRIOR_MEAN + float(avg) * n) / (RATING_PRIOR + n), 3)}
+            for lid, avg, n in rows}
+
+
 async def _used_by(db: AsyncSession, listing_ids: list[str]) -> dict[str, int]:
     """Different people who ran an install of each listing successfully in the
     last USED_BY_DAYS days (eval runs don't count)."""
@@ -164,9 +186,10 @@ async def list_gallery(
     source: Literal["official", "community"] | None = None,
     category: Literal[CATEGORIES] | None = None,  # type: ignore[valid-type]
     q: str | None = Query(default=None, max_length=100),
-    sort: Literal["popular", "new", "name"] = "popular",
+    sort: Literal["popular", "rating", "new", "name"] = "popular",
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    from app.models.listing import ListingReview
     query = _published()
     if kind:
         query = query.where(Listing.kind == kind)
@@ -176,25 +199,39 @@ async def list_gallery(
     if tsq:
         query = query.where(text("listings.search_tsv @@ to_tsquery('simple', f_unaccent(:tsq))").bindparams(tsq=tsq))
 
-    rows = (await db.execute(query.limit(_LIST_LIMIT * 2))).all()
     # Shelf counts for what's searched, before a shelf is picked.
-    counts: dict[str, int] = {}
-    for listing, _ in rows:
-        counts[listing.category] = counts.get(listing.category, 0) + 1
+    found = query.with_only_columns(Listing.id, Listing.category).subquery()
+    counts = dict((await db.execute(select(found.c.category, func.count()).group_by(found.c.category))).all())
+    total = sum(counts.values())
     if category:
-        rows = [r for r in rows if r[0].category == category]
+        query = query.where(Listing.category == category)
 
-    used = await _used_by(db, [listing.id for listing, _ in rows])
-    by = await _publishers(db, [listing for listing, _ in rows])
-    cards = [_card(listing, version, used.get(listing.id, 0), by[listing.id]) for listing, version in rows]
-    if sort == "popular":
-        cards.sort(key=lambda c: (-c["used_by"], c["name"].lower()))
-    elif sort == "new":
-        cards.sort(key=lambda c: c["updated_at"], reverse=True)
-    else:
-        cards.sort(key=lambda c: c["name"].lower())
-    return {"status": "success", "data": cards[:_LIST_LIMIT],
-            "meta": {"categories": counts, "total": len(cards)}}
+    # Sorted in the database, so it stays right however many listings there are.
+    since = datetime.now(UTC) - timedelta(days=USED_BY_DAYS)
+    used = (select(ListingInstall.listing_id.label("lid"), func.count(func.distinct(Run.user_id)).label("n"))
+            .join(Run, Run.agent_id == ListingInstall.agent_id)
+            .where(Run.created_at >= since, Run.status == RunStatus.SUCCESS, Run.origin.is_distinct_from("eval"))
+            .group_by(ListingInstall.listing_id).subquery())
+    rated = (select(ListingReview.listing_id.label("lid"), func.avg(ListingReview.rating).label("avg"),
+                    func.count().label("n")).group_by(ListingReview.listing_id).subquery())
+    used_n = func.coalesce(used.c.n, 0)
+    rated_n = func.coalesce(rated.c.n, 0)
+    score = (RATING_PRIOR * RATING_PRIOR_MEAN + func.coalesce(rated.c.avg, 0) * rated_n) / (RATING_PRIOR + rated_n)
+    query = (query.outerjoin(used, used.c.lid == Listing.id).outerjoin(rated, rated.c.lid == Listing.id)
+             .add_columns(used_n, rated.c.avg, rated_n, score))
+    order = {
+        "popular": (used_n.desc(), score.desc(), func.lower(Listing.name)),
+        "rating": (score.desc(), rated_n.desc(), func.lower(Listing.name)),
+        "new": (ListingVersion.published_at.desc(), func.lower(Listing.name)),
+        "name": (func.lower(Listing.name),),
+    }[sort]
+    rows = (await db.execute(query.order_by(*order).limit(_LIST_LIMIT))).all()
+
+    by = await _publishers(db, [row[0] for row in rows])
+    cards = [_card(listing, version, int(n_used), by[listing.id],
+                   {"average": round(float(avg), 2), "count": int(n_rated), "score": round(float(sc), 3)} if n_rated else None)
+             for listing, version, n_used, avg, n_rated, sc in rows]
+    return {"status": "success", "data": cards, "meta": {"categories": counts, "total": total}}
 
 
 @router.get("/{slug}", summary="One Gallery listing", dependencies=[Depends(gallery_rate_limit)])
@@ -202,7 +239,7 @@ async def get_listing(slug: str, db: AsyncSession = Depends(get_db)) -> dict:
     listing, version = await _get_published(db, slug)
     used = await _used_by(db, [listing.id])
     by = await _publishers(db, [listing])
-    data = _card(listing, version, used.get(listing.id, 0), by[listing.id])
+    data = _card(listing, version, used.get(listing.id, 0), by[listing.id], (await _ratings(db, [listing.id])).get(listing.id))
     if listing.source != "official":
         # What it was checked for, as anyone may see: the sites it names.
         data["names_sites"] = [d["domain"] for d in (version.scan_report or {}).get("domains") or []]
@@ -677,3 +714,101 @@ async def report_listing(
         listing.review_note = f"Hidden after {open_reports} reports, until we review it."
     await db.commit()
     return {"status": "success", "data": {"reported": True, "hidden": hidden}}
+
+
+
+# ── verified reviews (MK4) ───────────────────────────────────────────────────
+
+async def _runs_of_install(db: AsyncSession, listing_id: str, user_id: str) -> int:
+    """Successful runs (not evals) this person made of agents they installed from the listing."""
+    return (await db.execute(
+        select(func.count()).select_from(Run).join(ListingInstall, ListingInstall.agent_id == Run.agent_id)
+        .where(ListingInstall.listing_id == listing_id, ListingInstall.user_id == user_id,
+               Run.user_id == user_id, Run.status == RunStatus.SUCCESS, Run.origin.is_distinct_from("eval"))
+    )).scalar_one()
+
+
+def _review_out(review, by: str) -> dict[str, Any]:
+    return {"id": review.id, "rating": review.rating, "comment": review.comment, "version": review.version,
+            "by": by, "created_at": review.created_at, "updated_at": review.updated_at}
+
+
+@router.get("/{slug}/reviews", summary="Reviews of a listing, by people who used it",
+            dependencies=[Depends(gallery_rate_limit)])
+async def list_reviews(slug: str, limit: int = Query(default=20, ge=1, le=50), db: AsyncSession = Depends(get_db)) -> dict:
+    from app.core.marketplace_safety import shown_name
+    from app.models.listing import ListingReview
+    listing, _ = await _get_published(db, slug)
+    rows = (await db.execute(select(ListingReview, User).join(User, User.id == ListingReview.user_id)
+                             .where(ListingReview.listing_id == listing.id)
+                             .order_by(ListingReview.created_at.desc()).limit(limit))).all()
+    return {"status": "success", "data": [_review_out(r, shown_name(u)) for r, u in rows],
+            "meta": {"rating": (await _ratings(db, [listing.id])).get(listing.id)}}
+
+
+@router.get("/{slug}/reviews/mine", summary="Your review, and whether you can write one")
+async def my_review(slug: str, current_user: User = Depends(require_scope("agents:read")),
+                    db: AsyncSession = Depends(get_db)) -> dict:
+    from app.core.marketplace_safety import shown_name
+    from app.models.listing import ListingReview
+    listing, _ = await _get_published(db, slug)
+    review = (await db.execute(select(ListingReview).where(
+        ListingReview.listing_id == listing.id, ListingReview.user_id == current_user.id))).scalar_one_or_none()
+    runs = await _runs_of_install(db, listing.id, current_user.id)
+    yours = listing.owner_user_id == current_user.id
+    return {"status": "success", "data": {
+        "review": _review_out(review, shown_name(current_user)) if review else None,
+        "runs": runs, "needed": REVIEW_AFTER_RUNS, "yours": yours,
+        "can_review": not yours and runs >= REVIEW_AFTER_RUNS,
+    }}
+
+
+class ReviewBody(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str | None = Field(default=None, max_length=2000)
+
+
+@router.put("/{slug}/reviews/mine", summary="Write or change your review")
+async def write_review(slug: str, body: ReviewBody, current_user: User = Depends(require_scope("agents:write")),
+                       db: AsyncSession = Depends(get_db)) -> dict:
+    await check_rate_limit(f"rl:gallery_review:{current_user.id}", limit=20, window_seconds=3600)
+    from app.core.marketplace_safety import shown_name
+    from app.models.listing import ListingReview
+    listing, version = await _get_published(db, slug)
+    if listing.owner_user_id == current_user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {"code": "YOURS", "message": "You can't review what you publish"})
+    if await _runs_of_install(db, listing.id, current_user.id) < REVIEW_AFTER_RUNS:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "USE_FIRST",
+            "message": f"Reviews come from people who used it: install it and run it successfully "
+                       f"{REVIEW_AFTER_RUNS} times first."})
+    comment = (body.comment or "").strip() or None
+    if comment:
+        from app.core.guardrails import find_pii
+        if find_pii(comment, ("email", "phone", "secret")):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+                "code": "PERSONAL_DATA", "message": "Leave e-mail addresses, phone numbers and keys out of a review"})
+    review = (await db.execute(select(ListingReview).where(
+        ListingReview.listing_id == listing.id, ListingReview.user_id == current_user.id))).scalar_one_or_none()
+    if review is None:
+        review = ListingReview(listing_id=listing.id, user_id=current_user.id, version=version.version,
+                               rating=body.rating, comment=comment)
+        db.add(review)
+    else:
+        review.rating, review.comment, review.version = body.rating, comment, version.version
+    await db.commit()
+    await db.refresh(review)
+    return {"status": "success", "data": _review_out(review, shown_name(current_user))}
+
+
+@router.delete("/{slug}/reviews/mine", status_code=status.HTTP_204_NO_CONTENT, summary="Delete your review")
+async def delete_review(slug: str, current_user: User = Depends(require_scope("agents:write")),
+                        db: AsyncSession = Depends(get_db)) -> None:
+    from sqlalchemy import delete
+
+    from app.models.listing import ListingReview
+    listing = (await db.execute(select(Listing).where(Listing.slug == slug))).scalar_one_or_none()
+    if listing is not None:
+        await db.execute(delete(ListingReview).where(
+            ListingReview.listing_id == listing.id, ListingReview.user_id == current_user.id))
+        await db.commit()

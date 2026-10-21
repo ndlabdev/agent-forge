@@ -667,3 +667,31 @@ Phát hiện khi đọc code:
 - 6 đột biến đều bị bắt.
 - `PATCH /users/me` đã kiểm trên API thật.
 - Model review thật đang chờ quota (pending GX7).
+
+### MK4b — xong (2026-10-21): đánh giá đã xác minh và xếp hạng
+
+**Đánh giá:**
+- Bảng `listing_reviews` (migration `mk4r2e3v4i5e`): 1–5 sao, mỗi người một đánh giá cho mỗi listing, ghi lại phiên bản đã dùng.
+- Chỉ **người đã cài** listing và có **3 run thành công** của chính mình mới được đánh giá. Run eval, run lỗi, và run của người khác trên bản cài đó đều không tính.
+- Người đăng không tự đánh giá listing của mình.
+- Nhận xét không được chứa email, số điện thoại hay khoá.
+- Đánh giá hiện tên công khai, không bao giờ hiện id.
+
+**API:**
+- `GET /gallery/{slug}/reviews` (công khai)
+- `GET/PUT/DELETE /gallery/{slug}/reviews/mine`
+- Admin `DELETE /admin/gallery/reviews/{id}` (bắt buộc có lý do, có ghi audit log).
+
+**Xếp hạng Bayes:**
+- Điểm = (5 × 3 + tổng số sao) / (5 + số đánh giá).
+- Prior **cố định ở mức trung lập 3**, không dùng trung bình chung. Trung bình chung thường cao nên gần như không kéo được listing chỉ có một đánh giá 5 sao; test đã chỉ ra lỗi này.
+- "Popular" = Used by, rồi điểm. Có thêm "Top rated".
+
+**Sửa thêm — sắp xếp và lọc trong SQL:**
+- Trước đây `list_gallery` lấy 200 dòng đầu rồi mới sắp xếp và lọc danh mục bằng Python. Khi Gallery quá 200 listing, thứ tự sai và listing mới bị mất.
+- Giờ "Used by" và điểm là subquery, có `ORDER BY … LIMIT 100`; số lượng theo danh mục dùng `GROUP BY`.
+
+**Kiểm tra:**
+- 6 test mới; toàn bộ 1439 test qua.
+- 5 đột biến đều bị bắt: tính cả run eval và run lỗi; tính run trên bản cài của người khác (đột biến này lúc đầu sống sót, đã thêm test để khoá luật); người đăng tự đánh giá; bỏ prior.
+- Test cộng đồng tự dọn listing sau khi chạy (đã xoá 174 listing còn sót trong DB test).

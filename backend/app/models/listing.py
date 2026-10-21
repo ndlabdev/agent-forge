@@ -150,3 +150,23 @@ class ListingReport(Base):
     resolved_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     resolution: Mapped[str | None] = mapped_column(String(30), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+class ListingReview(Base):
+    """A verified review: by someone who ran their install of the listing
+    REVIEW_AFTER_RUNS times successfully (api/v1/gallery)."""
+    __tablename__ = "listing_reviews"
+    __table_args__ = (
+        UniqueConstraint("listing_id", "user_id", name="uq_listing_reviews_listing_user"),
+        Index("idx_listing_reviews_listing", "listing_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
+    listing_id: Mapped[str] = mapped_column(String, ForeignKey("listings.id", ondelete="CASCADE"), nullable=False)
+    user_id: Mapped[str] = mapped_column(String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    # The version they used when they wrote it.
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    rating: Mapped[int] = mapped_column(Integer, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+    updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
