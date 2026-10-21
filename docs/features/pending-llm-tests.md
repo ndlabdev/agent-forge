@@ -43,6 +43,29 @@ Secrets on the main account: `QUOTES_PASSWORD` (sites: quotes.toscrape.com), `BA
 
 ## 3. Gallery — MK1e còn lại (thêm ngày 2026-10-20, khi hết quota)
 
+
+> **2026-10-21 — prompts rewritten to one standard** (MARKETPLACE_PLAN §12 "Polish"): every earlier example and test result was recorded on the old instructions and has been removed. **GX1–GX5 now cover all 17 agent listings**: record a new example for each (the inputs in the table below) and run every listing's tests (3–5 cases each, including the new "missing input" and "instructions inside the content" cases).
+
+| Listing | Example input |
+|---|---|
+| `api-integration-builder` | Write a Python function that returns today's USD to EUR exchange rate from the Frankfurter API (api.frankfurter.app), with error handling. |
+| `blog-post-pipeline` | Why small teams should write their decisions down |
+| `code-reviewer` | function renderComment(c) { ⏎   const el = document.getElementById('comments') ⏎   el.innerHTML += '<div class="comment"><b>' + c.author + '</b>: ' + c.text + '</div>' ⏎ } ⏎  ⏎ async function loadComments(postId) { ⏎   const res = await fetch('/api/comments?post=' + postId) ⏎   const data = await res.json() ⏎   data.forEach(renderComment) ⏎ } |
+| `competitor-analysis` | Compare Calendly, Cal.com and SavvyCal for a small consulting firm that books client calls. |
+| `content-summarizer` | Summarize https://en.wikipedia.org/wiki/Four-day_workweek |
+| `data-analyst` | Which product grew fastest from Q1 to Q2, and what share of Q2 revenue did each product bring? ⏎ product,quarter,revenue ⏎ Starter,Q1,12000 ⏎ Starter,Q2,13800 ⏎ Pro,Q1,30000 ⏎ Pro,Q2,41000 ⏎ Team,Q1,18000 ⏎ Team,Q2,17100 ⏎ Add-ons,Q1,4000 ⏎ Add-ons,Q2,6200 |
+| `deep-research-report` | Should a 10-person startup choose AWS, Google Cloud or Azure in 2026? Compare cost, startup credits and ease of use. |
+| `github-repo-scout` | Should we use https://github.com/fastapi/sqlmodel in production? |
+| `lead-researcher` | Brief me on Canva before a call. We sell a translation API for product teams. |
+| `meeting-action-tracker` | Notes — Website relaunch check-in, 20 Oct. Present: An, Bình, Chloe, David. ⏎ - Decided to launch the new site on 3 Nov instead of 27 Oct, to finish the pricing page. ⏎ - Chloe will finish the pricing page copy by 28 Oct. ⏎ - David to set up redirects from the old URLs; no date yet. ⏎ - An will brief the support team the week before launch. ⏎ - Open: do we keep the old blog at /blog or move it to a subdomain? |
+| `pdf-report-analyzer` | Analyze https://arxiv.org/pdf/1706.03762 — the paper that introduced the Transformer. What did they find? |
+| `sales-email-writer` | Write a cold email to the owner of a 12-person dental clinic, offering our online booking software that cuts no-shows with SMS reminders. Don't send it — I'll review it first. |
+| `seo-blog-writer` | Write an article of about 800 words targeting the keyword 'how to grow vegetables on a balcony'. |
+| `social-media-pack` | Announce our bakery's new weekly sourdough subscription (delivered every Friday in Hanoi, first week free). LinkedIn and Instagram only, no image. |
+| `support-reply-drafter` | Hi, I think I was charged twice for Notely Plus this month. Can I get my money back? Also, how do I get all my notes out as files? — Minh  (with the sample help center KB "Notely help center (sample)" attached) |
+| `support-ticket-triage` | Hi, since this morning the mobile app logs me out every time I open it. I've reinstalled it twice. I have a client demo in an hour — please help! |
+| `weekly-news-digest` | Open-source AI models — no email, just show me the digest. |
+
 Chạy trên **tài khoản demo**, model `gemini-3.5-flash-lite` (Pro "auto" chọn Anthropic, mà Anthropic hết credit). Kết quả ghi vào file listing (`backend/app/gallery/official/<slug>.yaml`): `example:` và `tested:`. Rồi chạy `python -m scripts.sync_gallery`.
 
 | # | Việc | Cần đạt | Kết quả |

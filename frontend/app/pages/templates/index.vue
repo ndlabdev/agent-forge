@@ -7,7 +7,7 @@ import { PUBLIC_LISTINGS } from '~/utils/galleryPublic'
 definePageMeta({ layout: 'marketing' })
 
 const title = 'AI agent templates'
-const description = `${PUBLIC_LISTINGS.length} ready-made AI agents and prompts, written by ${BRAND} and tried on real runs: research, support, sales, operations, engineering, content and data.`
+const description = `${PUBLIC_LISTINGS.length} ready-made AI agents and prompts, written by ${BRAND} to one standard: research, support, sales, operations, engineering, content and data.`
 const siteUrl = (useRuntimeConfig().public.siteUrl as string).replace(/\/+$/, '')
 const url = `${siteUrl}/templates`
 
@@ -65,7 +65,7 @@ const shelves = GALLERY_CATEGORIES
         AI agents that already work
       </h1>
       <p class="mt-5 text-lg text-toned text-pretty">
-        Written by {{ BRAND }} and tried on real runs — open one to see an example, what it needs and how it stays safe. Install it as your own copy —
+        Written by {{ BRAND }} to one standard — open one to see what it does, what it needs and how it stays safe. Install it as your own copy —
         it asks you before anything that acts outside — then change anything.
       </p>
     </header>

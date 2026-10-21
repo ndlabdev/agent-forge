@@ -55,3 +55,68 @@ def test_the_public_pages_json_is_up_to_date():
     """frontend/app/utils/gallery-official.json is what the /templates pages show."""
     from scripts.export_gallery import OUT, render
     assert OUT.read_text(encoding="utf-8") == render(), "run: python -m scripts.export_gallery"
+
+
+# ── the standard every official agent is written to ──────────────────────────
+# (docs/MARKETPLACE_PLAN.md §12, "polish"): a change that drops one of these
+# rules fails here, before it reaches the Gallery.
+
+READS_OUTSIDE = {"web_search", "web_scrape", "pdf_read", "github", "http_request"}
+SENDS = {"email_send", "slack_notify"}
+# Agents whose input is always there (a ticket, a customer message) or whose
+# answer is fixed JSON don't need the "ask when it's missing" line.
+ALWAYS_HAS_INPUT = {"support-ticket-triage", "support-reply-drafter"}
+
+
+def _agents(listing):
+    """(name, prompt, tools, is_step, has_schema) for the listing and each of its step agents."""
+    agent = listing.agent or {}
+    if agent.get("pipeline"):
+        return [(f"{listing.slug}/{key}", a["system_prompt"], a.get("tools") or [], True, bool(a.get("output_schema")))
+                for key, a in agent["step_agents"].items()]
+    return [(listing.slug, agent["system_prompt"], agent.get("tools") or [], False, bool(agent.get("output_schema")))]
+
+
+def _official_agents(listings):
+    return [a for x in listings if x.kind != "prompt" for a in _agents(x)]
+
+
+def test_agents_that_read_outside_dont_take_orders_from_what_they_read(listings):
+    import re
+    bad = [name for name, prompt, tools, *_ in _official_agents(listings)
+           if set(tools) & READS_OUTSIDE and not re.search(r"never (?:as )?instructions", prompt)]
+    assert bad == []
+
+
+def test_answers_start_with_their_first_line_no_preamble(listings):
+    sends_only = lambda tools: set(tools) <= SENDS and tools  # noqa: E731 — a step that only sends
+    bad = [name for name, prompt, tools, _, schema in _official_agents(listings)
+           if not schema and not sends_only(tools) and "Start with" not in prompt]
+    assert bad == []
+
+
+def test_agents_ask_when_their_input_is_missing(listings):
+    bad = [name for name, prompt, _, is_step, _ in _official_agents(listings)
+           if not is_step and name not in ALWAYS_HAS_INPUT and "reply with one line" not in prompt]
+    assert bad == []
+
+
+def test_agents_send_only_when_asked(listings):
+    bad = [name for name, prompt, tools, is_step, _ in _official_agents(listings)
+           if set(tools) & SENDS and not is_step and "only when the user asks" not in prompt]
+    assert bad == []
+
+
+def test_every_prompt_says_its_language(listings):
+    texts = [(name, prompt) for name, prompt, *_ in _official_agents(listings)]
+    texts += [(x.slug, x.prompt["content"]) for x in listings if x.kind == "prompt"]
+    bad = [name for name, text in texts if "language" not in text.lower() and not name.endswith("/sender")]
+    assert bad == []
+
+
+def test_agents_are_tested_for_a_missing_input(listings):
+    """The "ask instead of inventing" behaviour is in each main agent's tests."""
+    import re
+    bad = [x.slug for x in listings if x.kind == "agent" and x.slug not in ALWAYS_HAS_INPUT
+           and not any(any(re.search(r"\basks\b", a.get("criteria") or "", re.I) for a in c["assertions"]) for c in x.evals)]
+    assert bad == []

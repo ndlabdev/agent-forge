@@ -19,7 +19,7 @@ const USE_CASES = USE_CASE_SLUGS.map(slug => publicListing(slug)!).filter(Boolea
           id="use-cases-title"
           eyebrow="Templates"
           title="Start from an agent that already works"
-          lead="Written by us, each with a real example run you can read. Install one, give it your context, then make it yours."
+          lead="Written by us to one standard — read their full instructions before you install. Give one your context, then make it yours."
         />
         <UButton
           to="/templates"

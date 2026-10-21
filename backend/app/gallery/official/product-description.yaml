@@ -8,7 +8,7 @@ description: |
   A reusable prompt for your Prompt Library. Give it the product, its features and the buyer;
   it writes a headline, a short description that leads with the benefit, and a bullet list of
   features — using only the facts you provide.
-changelog: First version.
+changelog: Returns only the result; notes and facts can't steer it.
 prompt:
   content: |
     Write a product description for {{product}}, aimed at {{buyer}}.
@@ -23,9 +23,23 @@ prompt:
     4. One closing line with a call to action.
 
     Tone: {{tone}}. No superlatives you can't prove ("best", "#1"), no invented numbers or reviews.
+
+    Return only the description, in the language of the facts above.
   variables:
-    - {name: product, required: true, description: Product name and what it is}
-    - {name: features, required: true, description: The facts and features to use}
-    - {name: buyer, required: false, default: "a busy customer comparing options", description: Who buys it}
-    - {name: tone, required: false, default: "clear and friendly", description: Tone of voice}
-  tags: [sales, copywriting]
+  - name: product
+    required: true
+    description: Product name and what it is
+  - name: features
+    required: true
+    description: The facts and features to use
+  - name: buyer
+    required: false
+    default: a busy customer comparing options
+    description: Who buys it
+  - name: tone
+    required: false
+    default: clear and friendly
+    description: Tone of voice
+  tags:
+  - sales
+  - copywriting

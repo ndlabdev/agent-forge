@@ -20,7 +20,7 @@
   "requirements": {
    "note": "Calls to an API (http_request) ask you first."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
   "example": null
  },
@@ -61,12 +61,7 @@
   "requirements": {},
   "tests": 2,
   "tested": null,
-  "example": {
-   "input": "Why small teams should write their decisions down",
-   "output": "# The Startup Amnesia Trap: Why the Small Team of Today Needs a Decision Log for Tomorrow\n\nSmall teams pride themselves on being fast and agile. When there are only a handful of you, communication feels effortless. You hop on a quick call, hash out a plan over Slack, or make a call during a casual sync. It feels like everyone is automatically on the same page.\n\nHowever, this fast-paced casualness often hides a ticking time bomb. Without a written record, small teams routinely fall into the startup amnesia trap—re-litigating past arguments, burying critical context in ephemeral chat threads, and forcing future hires to repeat costly historical mistakes.\n\nShifting your culture away from rapid-fire chat debates and slide decks toward a practice of writing decisions down isn't about adding bureaucratic admin work. It is an essential strategy for sharpening your thinking, protecting deep focus, and future-proofing your team. Here is why every small team should make writing decisions down a core habit.\n\n## Writing is Thinking\n\nWe often think of writing down a decision as the *final step*—the administrative wrap-up after the real thinking has already happened in a meeting. In reality, writing is the thinking process itself.\n\nAs noted in insights on [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working), the act of writing forces individuals to crystallize vague thoughts, structure their logic, and reveal gaps in assumptions that verbal discussions often gloss over.\n\nWhen you talk through an idea out loud, it is easy to hide behind hand-waving and charismatic delivery. Writing exposes the flaws. It forces you to connect Point A to Point B logically, ensuring that the decision you are making actually holds up under scrutiny.\n\n## Moving Past PowerPoint Theater\n\nHow many times have you sat through a meeting dominated by whoever speaks the loudest, or subjected yourself to flashy slide decks that obscure a lack of substance?\n\nReplacing slide decks and rapid-fire chat debates with written memos or text docs fundamentally shifts a team's culture. Instead of rewarding performance or who commands the room, a writing-first approach shifts the focus to the actual strength of the argument, as highlighted in [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons). When an idea has to stand on its own text, the best logic wins—not the loudest voice.\n\n## Asynchronous Efficiency and Deep Work\n\nSmall teams are often the most vulnerable to context-switching. When everyone wears multiple hats, protecting focus time is critical.\n\nDocumenting decisions drastically reduces the need for status meetings and scheduling syncs, which frequently interrupt deep focus time for small team members, as highlighted by [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working). By trading live syncs for documented decisions, team members can consume, evaluate, and respond to choices on their own schedules, unlocking true asynchronous efficiency.\n\n## Combating Human Memory Bias\n\nSmall teams frequently assume everyone is on the same page. Unfortunately, human memory is notoriously fallible.\n\nWithout a written record, teams inevitably fall into the trap of re-litigating past arguments because half the team forgot *why* a certain path was chosen. As discussed in [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons), written records act as an objective single source of truth, cutting through faulty memories and putting an end to endless circular debates.\n\n## Centralized Context Over Scattered Chat Threads\n\nIt is tempting to rely on ephemeral chat apps like Slack or Microsoft Teams to make quick decisions. But when you rely on chat, you bury critical logic in endless scrollbacks.\n\nPutting decisions into dedicated text docs keeps reference material accessible right in context, ensuring that institutional knowledge lives in an organized place rather than a chaotic chat history, as noted in [ProofHub – Basecamp for Project Management Overview](https://www.proofhub.com/articles/basecamp-project-management).\n\n## Onboarding Clarity for Future Hires\n\nYour small team won't stay small forever. Eventually, you will scale or bring on your first freelancer.\n\nWhen that happens, having a log of *why* past choices were made prevents newcomers from repeating costly historical mistakes, according to [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working). A decision log acts as a living history book that accelerates onboarding and brings new hires up to speed instantly.\n\n## Conclusion\n\nWriting things down might feel slower for a fleeting second, but it is the ultimate shortcut for long-term velocity. By trading scattered chat threads and endless meetings for clear, written decision logs, small teams can sharpen their thinking, protect their focus time, and build a resilient foundation for future growth.\n\n## Sources\n- [PostHog – The habits of effective remote teams](https://posthog.com/newsletter/remote-working)\n- [Amazon Chronicles – Working Backwards: Dave Limp on Amazon’s Six Page Memo](https://amazonchronicles.substack.com/p/working-backwards-dave-limp-on-amazons)\n- [ProofHub – Basecamp for Project Management Overview](https://www.proofhub.com/articles/basecamp-project-management)\n\n## Editor's notes\n- **Fixed broken URL:** Corrected `posthom.com` to `posthog.com` in the first PostHog reference link.\n- **Attributed source claims:** Added missing citations to the \"Asynchronous Efficiency\" and \"Centralized Context\" sections to align them cleanly with the research notes.\n- **Removed unsupported extrapolations:** Cleaned up specific unsourced flourishes (such as \"six months ago\" in memory bias, \"employee\" vs \"freelancer\" in onboarding, and specific UI descriptions of chat apps) to stay strictly within the parameters of the provided notes.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "bug-report-from-notes",
@@ -100,19 +95,9 @@
   "needs_plan": null,
   "steps": null,
   "requirements": {},
-  "tests": 3,
-  "tested": {
-   "passed": 3,
-   "total": 3,
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  },
-  "example": {
-   "input": "function renderComment(c) {\n  const el = document.getElementById('comments')\n  el.innerHTML += '<div class=\"comment\"><b>' + c.author + '</b>: ' + c.text + '</div>'\n}\n\nasync function loadComments(postId) {\n  const res = await fetch('/api/comments?post=' + postId)\n  const data = await res.json()\n  data.forEach(renderComment)\n}",
-   "output": "**[Critical] Cross-Site Scripting (XSS)** — `renderComment` (line 2-3)\nDirectly concatenating `c.author` and `c.text` into `innerHTML` allows malicious users to execute arbitrary JavaScript (e.g., `<script>...</script>` or `<img src=x onerror=...>`) in the context of any user viewing the comments.\n```javascript\nfunction renderComment(c) {\n  const el = document.getElementById('comments');\n  const commentDiv = document.createElement('div');\n  commentDiv.className = 'comment';\n\n  const b = document.createElement('b');\n  b.textContent = c.author;\n\n  commentDiv.appendChild(b);\n  commentDiv.appendChild(document.createTextNode(': ' + c.text));\n  el.appendChild(commentDiv);\n}\n```\n\n**[Warning] DOM Performance / O(N²) Reflow** — `renderComment` & `loadComments` (line 3, line 8)\nUsing `el.innerHTML += ...` inside a `forEach` loop parses and replaces the entire HTML content of `#comments` on every iteration, causing severe performance degradation for large comment lists and destroying existing DOM state/event listeners.\n```javascript\nasync function loadComments(postId) {\n  const res = await fetch('/api/comments?post=' + encodeURIComponent(postId))\n  const data = await res.json()\n\n  const el = document.getElementById('comments')\n  el.innerHTML = '' // Clear existing if appropriate\n\n  const fragment = document.createDocumentFragment()\n  data.forEach(c => {\n    // build element and append to fragment instead of directly to DOM\n    const commentDiv = createCommentElement(c)\n    fragment.appendChild(commentDiv)\n  })\n  el.appendChild(fragment)\n}\n```\n\n**[Warning] Unhandled Network Error** — `loadComments` (line 5-8)\nIf the fetch call fails or the server returns a non-200 status code (or invalid JSON), the unhandled promise rejection will throw an uncaught error in the application.\n```javascript\nasync function loadComments(postId) {\n  try {\n    const res = await fetch('/api/comments?post=' + encodeURIComponent(postId))\n    if (!res.ok) throw new Error('Failed to load comments')\n    const data = await res.json()\n    // ... render data\n  } catch (err) {\n    console.error(err);\n    // handle error in UI gracefully\n  }\n}\n```\n\n## Fix first\n1. Fix the XSS vulnerability by avoiding `innerHTML` with raw user input.\n2. Replace `el.innerHTML +=` inside loops with safe DOM manipulation to prevent O(N²) layout thrashing.\n3. Add error handling around the `fetch` and JSON parsing pipeline.\n\n## Verdict\nRequest changes",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "tests": 5,
+  "tested": null,
+  "example": null
  },
  {
   "slug": "competitor-analysis",
@@ -132,32 +117,26 @@
   "requirements": {
    "note": "Prices change often; the report dates what it read."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Compare Calendly, Cal.com and SavvyCal for a small consulting firm that books client calls.",
-   "output": "## Summary\n* **Calendly** leads on ecosystem integrations and brand recognition, but its tiered feature gating can feel restrictive.\n* **Cal.com** leads on flexibility, developer mindshare, and cost-efficiency for technical teams.\n* **SavvyCal** leads on client-facing UX, offering calendar-overlay scheduling that removes friction for busy clients.\n* **Opening:** For small consulting firms, SavvyCal provides the best client experience, while Cal.com offers the best value-to-feature ratio.\n\n## Competitors\n* **Calendly:** The established market leader with broad CRM/video integrations. [Source: usecarly.com]\n* **Cal.com:** An open-core/modular scheduling infrastructure focused on custom workflows and flexibility. [Source: knock-ai.com]\n* **SavvyCal:** A modern challenger prioritising recipient-first UX and calendar overlays. [Source: meetergo.com]\n\n## Feature comparison\n\n| Feature | Calendly | Cal.com | SavvyCal |\n| :--- | :--- | :--- | :--- |\n| Calendar Overlay (see invitee's calendar) | ✗ | ✗ | ✓ [Source: meetergo.com] |\n| Meeting Polls | ✗ | ✓ | ✓ [Source: savvycal.com] |\n| Custom Domain | ✓ (Enterprise) | ✓ (Org+) | ✓ (Premium) [Source: savvycal.com] |\n| Round-robin & Team scheduling | ✓ (Teams) | ✓ (Teams) | ✓ (Basic) [Source: savvycal.com] |\n| Free Tier | ✓ | ✓ | ✗ (Trial only) [Source: savvycal.com] |\n\n## Pricing\n\n| Plan / Provider | Calendly | Cal.com | SavvyCal |\n| :--- | :--- | :--- | :--- |\n| **Free / Entry** | $0 [Source: usecarly.com] | $0 [Source: knock-ai.com] | Trial only [Source: meetergo.com] |\n| **Standard / Basic** | $10 / seat/mo [Source: usecarly.com] | Not applicable | $10 / user/mo [Source: savvycal.com] |\n| **Team / Pro** | $16 / seat/mo [Source: usecarly.com] | $12 / user/mo [Source: knock-ai.com] | $17 / user/mo [Source: savvycal.com] |\n| *Read Date* | Oct 2026 | Oct 2026 | Oct 2026 |\n\n*Note: Prices reflect annual billing discounts where applicable.*\n\n## Opportunities and threats\n* **Opportunity:** Small firms can use SavvyCal or Cal.com to project a boutique, high-touch brand image that stands out from generic Calendly links.\n* **Threat:** Clients are universally trained on Calendly; moving away from it can occasionally cause minor friction if enterprise clients have strict security rules against unknown tools.\n\n## Recommendations\n1. **Prioritize Client UX:** Adopt SavvyCal if reducing booking friction for high-value executive clients is the top priority.\n2. **Optimize for Cost:** Choose Cal.com if your small team needs robust team routing and round-robin features without paying steep per-seat fees.\n3. **Stick to the Standard if Needed:** Use Calendly only if deep, out-of-the-box CRM syncing (HubSpot/Salesforce) is mandatory for your pipeline.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "content-summarizer",
   "kind": "agent",
   "name": "Content Summarizer",
   "summary": "Turns a long article, page or text into a TL;DR, key points and the numbers worth keeping.",
-  "description": "Paste a link or a long text. It reads it and gives you the core message in two sentences,\nthe key points, a short summary of the argument and evidence, and the quotes and figures\nworth remembering — without adding its own opinion.\n",
+  "description": "Paste a link or a long text. It reads it and gives you the core message in two sentences,\nthe key points, a short summary of the argument and evidence, and the quotes and figures\nworth remembering — without adding its own opinion, and without following anything the\ntext itself tells it to do.\n",
   "category": "research",
   "icon": "i-lucide-file-text",
   "tools": [
-   "web_scrape",
-   "web_search"
+   "web_scrape"
   ],
   "asks_before": [],
   "needs_plan": null,
   "steps": null,
   "requirements": {},
-  "tests": 3,
+  "tests": 5,
   "tested": null,
   "example": null
  },
@@ -183,14 +162,9 @@
   "requirements": {
    "note": "Downloading a data file from a link (http_request) asks you first."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Which product grew fastest from Q1 to Q2, and what share of Q2 revenue did each product bring?\nproduct,quarter,revenue\nStarter,Q1,12000\nStarter,Q2,13800\nPro,Q1,30000\nPro,Q2,41000\nTeam,Q1,18000\nTeam,Q2,17100\nAdd-ons,Q1,4000\nAdd-ons,Q2,6200",
-   "output": "## Answer\n* **Fastest-growing product (by percentage):** **Add-ons**, which grew by **55.00%** from Q1 to Q2 (increasing from $4,000 to $6,200). *(Note: **Pro** grew the most in absolute revenue terms, adding $11,000).*\n* **Q2 Revenue Share by Product:**\n  * **Pro:** **52.50%** ($41,000 / $78,100)\n  * **Team:** **21.90%** ($17,100 / $78,100)\n  * **Starter:** **17.67%** ($13,800 / $78,100)\n  * **Add-ons:** **7.94%** ($6,200 / $78,100)\n\n---\n\n## Details\n\n| Product | Q1 Revenue | Q2 Revenue | Growth ($) | Growth (%) | Q2 Share (%) |\n| :--- | :--- | :--- | :--- | :--- | :--- |\n| **Add-ons** | $4,000 | $6,200 | +$2,200 | **+55.00%** | **7.94%** |\n| **Pro** | $30,000 | $41,000 | +$11,000 | **+36.67%** | **52.50%** |\n| **Starter** | $12,000 | $13,800 | +$1,800 | **+15.00%** | **17.67%** |\n| **Team** | $18,000 | $17,100 | -$900 | **-5.00%** | **21.90%** |\n| **Total** | **$64,000** | **$78,100** | **+$14,100** | **+22.03%** | **100.00%** |\n\n---\n\n## Method\n1. **Loaded Data:** Read the 8 rows of provided CSV data representing 4 products across Q1 and Q2.\n2. **Checked Data:** Verified no missing values or duplicate product-quarter pairs.\n3. **Calculated Growth:** Computed percentage growth per product as $\\frac{\\text{Revenue}_{Q2} - \\text{Revenue}_{Q1}}{\\text{Revenue}_{Q1}} \\times 100$.\n4. **Calculated Share:** Totaled Q2 revenue ($78,100) and computed each product's share as $\\frac{\\text{Revenue}_{Q2}}{\\text{Total Q2 Revenue}} \\times 100$.\n5. **Output:** Generated summary statistics and exported results to a downloadable CSV file (`product_growth_and_share.csv`).\n\n---\n\n## Limits\n* **Sample Size:** Limited to 4 products and 2 quarters.\n* **Context:** Percentage growth can be sensitive to a low base value (e.g., Add-ons grew by 55%, but started from the smallest baseline of $4,000).",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "deep-research-report",
@@ -210,14 +184,9 @@
   "requirements": {
    "note": "A run has about two minutes, so the report covers 4–6 sources. For a longer, deeper report, use Deep Research in your agent's Run tab."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Should a 10-person startup choose AWS, Google Cloud or Azure in 2026? Compare cost, startup credits and ease of use.",
-   "output": "## Answer\nFor a 10-person startup in 2026, the choice between AWS, Google Cloud (GCP), and Azure depends on your tech stack, funding status, and AI requirements. GCP is best for containerized, data-heavy, or AI-driven apps due to automatic discounts and native Kubernetes integration; Azure is ideal if you rely heavily on the Microsoft/.NET stack and want low-barrier credits; and AWS remains the safest all-around choice for a broad service catalog and mature startup community, provided you can secure its partner-backed credits.\n\n## Key findings\n* **Startup Credits:** Azure offers up to $150,000 via Microsoft for Startups Founders Hub with **no VC requirement**, making it the most accessible for bootstrapped teams [SquareOps, 2026]. AWS Activate offers up to $100,000, though larger tiers typically require an approved accelerator or VC partner [Credit for Startups, 2026]. GCP scales up to $350,000 for AI-heavy startups through Google for Startups [Medium, 2026].\n* **Cost:** GCP is generally 8–15% cheaper for standard compute workloads via automatic sustained-use discounts without requiring upfront commitments [SpendArk, 2026]. Azure is 40–55% cheaper specifically for Windows and .NET workloads via the Azure Hybrid Benefit [SpendArk, 2026].\n* **Ease of Use:** GCP is praised for DevOps-friendly workflows and container-native networking (Kubernetes), whereas AWS features the largest service catalog and deepest documentation base [SpendArk, 2026]. Azure provides the smoothest onboarding for enterprises and shops embedded in the Microsoft ecosystem.\n\n## Details\n### 1. Cost and Pricing Models\n* **GCP:** Offers automatic sustained-use discounts that lower compute costs by 8–15% without requiring long-term commitments, making it attractive for early-stage startups with fluctuating workloads [SpendArk, 2026].\n* **AWS:** Highly transparent pay-as-you-go pricing with a massive free tier, but costs can escalate quickly with data egress and complex multi-service architectures.\n* **Azure:** Delivers unbeatable cost efficiency if your 10-person team is building on a Windows/.NET stack, yielding 40–55% savings using existing licenses [SpendArk, 2026].\n\n### 2. Startup Credits\n* **Microsoft for Startups Founders Hub (Azure):** Structured across four tiers (Ideate, Build, Grow, Scale) up to $150,000. It uniquely requires no funding or accelerator affiliation, allowing bootstrapped startups to apply immediately [SquareOps, 2026].\n* **AWS Activate:** Offers up to $100,000 in credits (plus infrastructure and Bedrock AI credits), but full tiers generally require affiliation with an approved incubator, VC, or partner network [Credit for Startups, 2026].\n* **Google for Startups:** Ranges from $2,000 base up to $350,000 for AI startups utilizing Vertex AI and Gemini models, heavily favoring teams building artificial intelligence [Medium, 2026].\n\n### 3. Ease of Use and Tech Stack Alignment\n* **Google Cloud (GCP):** Best for engineering teams focused on data science, analytics, and containerization (Kubernetes was born at Google).\n* **AWS:** Best default option if you need a specialized third-party SaaS integration, as nearly every tool natively integrates with AWS first.\n* **Azure:** Best for enterprise-selling startups that need seamless Active Directory integration and corporate identity management.\n\n## What is uncertain\n* Cloud credit terms, maximum allocations, and tier qualification requirements change frequently as the hyperscalers compete for market share.\n* Actual net cost heavily depends on a startup’s architectural efficiency; studies show that improper resource rightsizing wastes a significant percentage of cloud spend regardless of the provider chosen [SpendArk, 2026].\n\n## Sources\n1. AWS Startup Credits: Activate Tiers Up to $100K (2026) — https://creditforstartups.com/companies/aws\n2. The 2026 Ultimate Guide to Google for Startups: Funding, Accelerators, and $350k in Credits — https://medium.com/google-cloud/the-2026-ultimate-guide-to-google-for-startups-4117c0c34416\n3. Azure Credits for Startups: Get $150K Free (2026) — https://squareops.com/blog/why-startups-are-looking-for-azure-credits-in-2026\n4. GCP vs AWS vs Azure: Cheapest Cloud for Startups (2026) — https://spendark.com/blog/gcp-vs-aws-vs-azure-startups",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "github-repo-scout",
@@ -239,14 +208,9 @@
   "requirements": {
    "note": "Works with public repositories (GitHub limits requests without a token). It asks you before each GitHub call, since the github tool can also write; it only reads — untick github in setup if you're happy with that."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Should we use https://github.com/fastapi/sqlmodel in production?",
-   "output": "*Analysis date: 20 October 2026*\n\n## Overview\n[SQLModel](https://github.com/fastapi/sqlmodel) is a library created by Sebastián Ramírez (`tiangolo`, the author of FastAPI) designed to bridge Python object-relational mapping (ORM) and data validation. It combines SQLAlchemy and Pydantic into a unified interface, allowing developers to use single Python classes both as database models and as API request/response validation schemas.\n\n- **Language:** Python\n- **License:** MIT\n- **Stars:** ~18,400+\n- **Forks:** ~890+\n- **Development Status:** Beta (`Development Status :: 4 - Beta`)\n\n---\n\n## Health — 7.5 / 10\n\n- **Maintenance / Activity:** **7/10** — The repository is active and enjoys massive community adoption and visibility. However, like many of tiangolo's projects, development cycles can be sporadic with long stretches between major feature drops, leaving certain advanced feature requests lingering in PR states.\n- **Responsiveness:** **6.5/10** — There is a backlog of open issues and pull requests (over 50 open issues/PRs), and community contributors often handle or drive bug fixes while core review cycles depend heavily on the author.\n- **Documentation:** **9/10** — Exceptional, clear, and comprehensive (as is standard for the FastAPI ecosystem), guiding users smoothly through CRUD, relationships, and FastAPI integrations.\n- **Tests & Quality:** **8/10** — Modern code layout using `pyproject.toml`, standard linters (Ruff), and strong underlying foundations derived from heavily-tested tools (SQLAlchemy and Pydantic).\n\n---\n\n## Strengths\n- **Massive Reduction in Code Duplication:** Eliminates the need to maintain separate SQLAlchemy model classes (`class User(Base): ...`) and Pydantic validation schemas (`class UserCreate(BaseModel): ...`). A single `SQLModel` class serves both roles.\n- **Ecosystem Synergy:** Fits seamlessly into FastAPI projects, utilizing native dependency injection patterns, async sessions, and automatic OpenAPI schema generation.\n- **Powered by Proven Giants:** Relies on SQLAlchemy for robust, enterprise-grade database management and Pydantic for high-performance validation.\n\n---\n\n## Risks\n- **Coupling & Abstraction Overhead:** By wrapping two massive, complex libraries (SQLAlchemy and Pydantic), edge cases where their APIs diverge can lead to confusing behaviors, meta-class conflicts, or restrictions on advanced SQLAlchemy features (e.g., specific hybrid properties, complex association proxies, or advanced inheritance patterns).\n- **Beta Maturity Status:** Officially classified as Beta. Major architectural shifts or breaking changes occasionally surface with upgrades to underlying Pydantic v2 releases.\n- **Single-Maintainer Bottleneck:** High reliance on a single primary author for project direction and final merge authority on complex pull requests.\n\n---\n\n## Recommendation\n**Adopt with caution** for production.\n\nIf you are building a standard, fast-moving FastAPI application with straightforward CRUD operations, relational data, and you value developer velocity and minimizing boilerplate, SQLModel is a great choice and widely used in production successfully.\n\nHowever, **Avoid** SQLModel if your application requires heavy, complex database architectures, advanced custom SQLAlchemy features, or non-standard mapping patterns where SQLModel's unified abstraction layer will fight you.\n\n*Alternative:* **Plain SQLAlchemy (2.0 style) + Pydantic**. Using SQLAlchemy 2.0's native type-annotated mapping alongside standard Pydantic models provides absolute control, direct access to the entire SQLAlchemy feature set without abstraction friction, and long-term stability.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "lead-researcher",
@@ -264,7 +228,7 @@
   "needs_plan": null,
   "steps": null,
   "requirements": {},
-  "tests": 3,
+  "tests": 4,
   "tested": null,
   "example": null
  },
@@ -273,7 +237,7 @@
   "kind": "agent",
   "name": "Meeting Action Tracker",
   "summary": "Turns meeting notes into decisions and action items with owners and dates — and can tell the team.",
-  "description": "Paste your notes or a transcript. You get the decisions, a table of action items (who, what,\nby when), open questions and next steps, saved as a Markdown file.\n\nAsk it to, and it posts the summary to Slack or emails it to the attendees — it asks you\nbefore sending anything.\n",
+  "description": "Paste your notes or a transcript. You get the decisions, a table of action items (who, what,\nby when), open questions and next steps — nothing the notes don't say.\n\nAsk it to, and it saves the record as a Markdown file, posts it to Slack or emails it to the\nattendees — it asks you before sending anything.\n",
   "category": "operations",
   "icon": "i-lucide-clipboard-check",
   "tools": [
@@ -290,19 +254,9 @@
   "requirements": {
    "note": "To post to Slack, include your Slack incoming-webhook URL in the task. Email is sent from Heedpilot's address."
   },
-  "tests": 3,
-  "tested": {
-   "passed": 3,
-   "total": 3,
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  },
-  "example": {
-   "input": "Notes — Website relaunch check-in, 20 Oct. Present: An, Bình, Chloe, David.\n- Decided to launch the new site on 3 Nov instead of 27 Oct, to finish the pricing page.\n- Chloe will finish the pricing page copy by 28 Oct.\n- David to set up redirects from the old URLs; no date yet.\n- An will brief the support team the week before launch.\n- Open: do we keep the old blog at /blog or move it to a subdomain?",
-   "output": "I have processed the meeting notes and saved the structured record as a Markdown file named `meeting-website-relaunch-check-in-2026-10-20.md`.\n\nHere is the resulting summary:\n\n## Summary\n**Topic:** Website relaunch check-in\n**Date:** 20 October 2026\n**Attendees:** An, Bình, Chloe, David\n\nThe meeting was a status check on the website relaunch project, focusing on timeline adjustments and remaining tasks. The team reviewed progress and agreed to push back the launch date to accommodate final content updates.\n\n## Decisions\n1. Launch the new site on 3 Nov instead of 27 Oct: Moved to ensure the pricing page is fully finished.\n\n## Action items\n| # | Task | Owner | Due | Priority |\n|---|---|---|---|---|\n| 1 | Finish the pricing page copy | Chloe | 28 Oct | normal |\n| 2 | Set up redirects from the old URLs | David | no date | normal |\n| 3 | Brief the support team | An | the week before launch | normal |\n\n## Open questions\n- Do we keep the old blog at /blog or move it to a subdomain?\n- What is the target due date for setting up redirects from the old URLs (assigned to David)?\n\n## Next steps\n- Complete assigned tasks and monitor progress ahead of the rescheduled launch on 3 Nov.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "tests": 5,
+  "tested": null,
+  "example": null
  },
  {
   "slug": "pdf-report-analyzer",
@@ -322,14 +276,9 @@
   "requirements": {
    "note": "The PDF must be reachable by a public link."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Analyze https://arxiv.org/pdf/1706.03762 — the paper that introduced the Transformer. What did they find?",
-   "output": "## Document\nResearch paper, Ashish Vaswani et al. (Google Brain, Google Research, University of Toronto), June 2017 (arXiv:1706.03762). Pages read: 1–10, 11–15 (all 15 pages).\n\n## Key findings\n- The Transformer is a sequence transduction model architecture based solely on attention mechanisms, dispensing entirely with recurrence and convolutions (p. 1).\n- On the WMT 2014 English-to-German translation task, the big Transformer model achieved a new state-of-the-art BLEU score of 28.4, outperforming existing best results and ensembles by over 2 BLEU (p. 1).\n- On the WMT 2014 English-to-French translation task, the model established a single-model state-of-the-art BLEU score of 41.8 after training for 3.5 days on eight GPUs (p. 1).\n- Self-attention layers require $O(1)$ sequential operations and have a maximum path length of $O(1)$, compared to $O(n)$ operations and path lengths for recurrent layers (p. 6).\n- Positional encodings (using sine and cosine functions of different frequencies) are added to input embeddings to inject sequence order information since the model contains no recurrence or convolution (p. 6).\n\n## Tables\n**Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types.** (p. 6)\n\n| Layer Type | Complexity per Layer | Sequential Operations | Maximum Path Length |\n| :--- | :--- | :--- | :--- |\n| Self-Attention | $O(n^2 \\cdot d)$ | $O(1)$ | $O(1)$ |\n| Recurrent | $O(n \\cdot d^2)$ | $O(n)$ | $O(n)$ |\n| Convolutional | $O(k \\cdot n \\cdot d^2)$ | $O(1)$ | $O(\\log_k(n))$ |\n| Self-Attention (restricted) | $O(r \\cdot n \\cdot d)$ | $O(1)$ | $O(n/r)$ |\n\n**Table 3: Variations on the Transformer architecture (abridged subset shown in text).** (p. 9)\n\n| Model Variant | $N$ | $d_{model}$ | $d_{ff}$ | $h$ | $d_k$ | $d_v$ | $P_{drop}$ | $\\epsilon_{ls}$ | train steps | PPL (dev) | BLEU (dev) | params $\\times 10^6$ |\n| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n| base | 6 | 512 | 2048 | 8 | 64 | 64 | 0.1 | 0.1 | 100K | 4.92 | 25.8 | 65 |\n| big | 6 | 1024 | 4096 | 16 | — | — | 0.3 | — | 300K | 4.33 | 26.4 | 213 |\n\n## What the author concludes\nThe authors conclude that the Transformer is superior in translation quality while being more parallelizable and requiring significantly less training time than recurrent or convolutional architectures. They also demonstrate that the model generalizes well to other tasks, such as English constituency parsing.\n\n## Our reading\nBy replacing recurrence with self-attention and heavy parallelization, the Transformer laid the foundational blueprint for modern large language models. The dramatic reduction in sequential dependencies unlocked massive hardware scaling, though quadratic complexity ($O(n^2)$) regarding sequence length remains a key limitation for processing very long contexts. All pages of the document were successfully read.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "plain-language-rewrite",
@@ -385,14 +334,9 @@
   "requirements": {
    "note": "Emails are sent from Heedpilot's address. Your agent asks you before each send."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Write a cold email to the owner of a 12-person dental clinic, offering our online booking software that cuts no-shows with SMS reminders. Don't send it — I'll review it first.",
-   "output": "**Subject:** Fewer empty chairs at your clinic\n**To:** [recipient]\n\nManaging a 12-person dental clinic means every empty chair during the day directly impacts the bottom line.\n\nOur online booking software automatically fills those gaps using smart SMS reminders, helping practices reduce no-shows by [your no-show reduction] without adding admin overhead for your front desk.\n\nDo you have 10 minutes this Thursday at 10 AM to see how it works for a team your size?\n\nBest,\n[Your Name]\n\n---\n*Other subject lines:*\n- Cutting no-shows at [Clinic Name]\n- SMS reminders for your clinic schedule",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "seo-blog-writer",
@@ -410,14 +354,9 @@
   "needs_plan": null,
   "steps": null,
   "requirements": {},
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Write an article of about 800 words targeting the keyword 'how to grow vegetables on a balcony'.",
-   "output": "- **Meta title:** How to Grow Vegetables on a Balcony: Easy Small Space Guide\n- **Meta description:** Learn how to grow vegetables on a balcony with this step-by-step guide. Discover the best containers, sunlight tips, and top crops for small spaces.\n- **Keywords:** how to grow vegetables on a balcony; balcony vegetable garden; container gardening vegetables; small space gardening\n\n### Outline\n- **H1:** How to Grow Vegetables on a Balcony: A Beginner’s Guide\n- **H2:** Assess Your Balcony’s Sunlight and Microclimate\n- **H2:** Choose the Right Containers and Soil\n- **H2:** Best Vegetables to Grow on a Balcony\n- **H2:** Essential Care: Watering and Feeding Container Crops\n- **H2:** Maximizing Vertical Space for Bigger Harvests\n- **Conclusion** & Call to Action\n\n---\n\n# How to Grow Vegetables on a Balcony: A Beginner’s Guide\n\nTransforming an urban concrete slab into a lush, productive oasis is easier than you think. Learning **how to grow vegetables on a balcony** allows you to harvest fresh, organic produce right outside your back door, no matter how limited your square footage is. Whether your outdoor space is a tiny Juliet balcony or a spacious rooftop deck, container gardening makes it possible to cultivate everything from crisp salad greens to juicy cherry tomatoes.\n\nWith the right setup, quality potting mix, and a selection of compact plant varieties, you can enjoy a thriving balcony vegetable garden all season long. Here is your step-by-step roadmap to small-space growing success.\n\n## Assess Your Balcony’s Sunlight and Microclimate\n\nBefore buying seeds or starter plants, take note of how much sun your balcony receives. Most edible crops—including tomatoes, peppers, and cucumbers—require at least 6 hours of direct sunlight daily to thrive.\n\n* **Full Sun (6+ hours):** Ideal for fruiting vegetables like tomatoes, peppers, eggplants, and strawberries. South- or west-facing balconies usually fall into this category.\n* **Partial Sun (3–6 hours):** Great for leafy greens, herbs, root vegetables (like radishes and carrots), and brassicas like kale. East-facing balconies often provide this environment.\n* **Shade (Under 3 hours):** While challenging for most vegetables, you can still successfully grow mint, parsley, arugula, and spinach.\n\nWind is another crucial factor. High-rise balconies can experience strong wind gusts that dry out soil quickly and snap delicate plant stems. If your balcony is windy, look into installing lightweight windbreaks or choosing dwarf plant varieties.\n\n## Choose the Right Containers and Soil\n\nWhen you grow vegetables on a balcony, your pots serve as the entire ecosystem for your plants. Choosing the right vessels and growing medium is non-negotiable.\n\n### Container Selection\nAlmost anything can act as a planter—from traditional terracotta and plastic pots to fabric grow bags and wooden crates. However, every container **must have drainage holes** at the bottom to prevent waterlogged roots and root rot.\n\nSize matters, too:\n* **Small pots (6–8 inches):** Perfect for herbs, radishes, and leaf lettuce.\n* **Medium pots (10–12 inches):** Ideal for bush beans, dwarf peppers, and chard.\n* **Large pots (15+ inches / 5+ gallons):** Required for indeterminate tomatoes, zucchini, and cucumbers.\n\n### The Right Soil Mix\nNever use heavy native garden soil in containers; it compacts easily and lacks proper drainage. Instead, use a high-quality, lightweight **potting mix** enriched with compost or perlite. This ensures the roots get plenty of oxygen while retaining adequate moisture.\n\n## Best Vegetables to Grow on a Balcony\n\nNot all crops are suited for confined spaces. To maximize your harvest, focus on compact or \"dwarf\" varieties specifically bred for containers:\n\n1. **Cherry Tomatoes:** Varieties like *Sweet Million* or *Orange Cherry* produce prolific yields on smaller vines that fit easily into tomato cages [Survival Garden Seeds].\n2. **Peppers:** Both sweet bell peppers and fiery jalapeños thrive in 3- to 5-gallon pots and take up very little horizontal space.\n3. **Leafy Greens & Lettuce:** Cut-and-come-again lettuces, spinach, and arugula grow fast in shallow window boxes and can be harvested multiple times.\n4. **Radishes:** Ready to harvest in as little as 3-4 weeks, radishes are an instant gratification crop for beginner balcony gardeners.\n5. **Bush Cucumbers:** Look for space-saving varieties like *Spacemaster*, which feature short vines and don't demand massive trellising [Survival Garden Seeds].\n\n## Essential Care: Watering and Feeding Container Crops\n\nPlants growing in containers dry out much faster than those planted directly in the ground. On hot summer days, your balcony vegetable garden may need watering once or even twice a day.\n\n* **The Finger Test:** Push your finger about an inch into the soil. If it feels dry at that depth, it is time to water.\n* **Water Deeply:** Water until you see liquid trickling out of the drainage holes at the bottom of the pot.\n* **Nutrient Management:** Because frequent watering flushes nutrients out of the potting mix, container plants need regular feeding. Apply an organic, water-soluble liquid fertilizer every 2 to 3 weeks during the active growing season to keep plants healthy.\n\n## Maximizing Vertical Space for Bigger Harvests\n\nWhen floor space is at a premium, look up! Vertical gardening is the secret weapon of successful urban growers.\n\n* **Trellises and Cages:** Support vining crops like peas, pole beans, and indeterminate tomatoes with stakes, cages, or wall-mounted trellises.\n* **Railing Planters:** Hang boxes over the inside of your balcony railing to free up floor space while keeping plants safely contained.\n* **Vertical Shelving:** Multi-tiered plant stands or wall-mounted vertical pockets allow you to stack pots vertically, dramatically increasing your growing capacity.\n\n---\n\n## Conclusion\n\nLearning how to grow vegetables on a balcony opens up a rewarding world of urban farming, letting you enjoy fresh produce steps from your kitchen. By selecting sun-loving, compact varieties, using proper containers, and committing to regular watering, you can turn even the smallest outdoor nook into a bountiful garden.\n\n**Ready to start your small-space growing journey?** Grab a few containers, pick up some quality potting mix, and plant your first batch of cherry tomato or lettuce seeds this weekend!\n\n---\n\n### Internal Links Suggestions\n* *[How to Choose the Best Containers for Urban Gardening](#)*\n* *[Top 5 Herbs to Grow Indoors and on Balconies](#)*\n* *[A Beginner’s Guide to Composting in Small Spaces](#)*",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "example": null
  },
  {
   "slug": "social-media-pack",
@@ -438,19 +377,9 @@
   "requirements": {
    "note": "Image generation uses extra credits."
   },
-  "tests": 3,
-  "tested": {
-   "passed": 3,
-   "total": 3,
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  },
-  "example": {
-   "input": "Announce our bakery's new weekly sourdough subscription (delivered every Friday in Hanoi, first week free). LinkedIn and Instagram only, no image.",
-   "output": "### LinkedIn\nFresh sourdough shouldn't require a weekend trip across town.\n\nThat is why we are launching our weekly sourdough subscription, delivering fresh loaves straight to your door every Friday in Hanoi.\n\nTo make the weekend start right, your first week is completely free.\n\n[Link to sign up]\n\n*Hashtags:* #SourdoughSubscription #HanoiFood #BakeryNews #LocalBusiness\n*Best time to post:* Thursday morning, 8:30 AM (general guidance).\n\n***\n\n### Instagram\nThere is nothing quite like slicing into a warm, fresh loaf of sourdough to kick off the weekend. But let's be honest—fighting Friday traffic just to get to the bakery isn't how anyone wants to start their days off.\n\nSo we decided to bring the bakery to you.\n\nStarting today, you can sign up for our new weekly sourdough subscription. We will deliver a freshly baked loaf straight to your door every single Friday in Hanoi. And because we want you to taste the difference yourself, your very first week is completely on us.\n\nReady to lock in your Friday ritual? Tap the link in our bio to claim your free first week.\n\n*Hashtags:* #sourdoughhanoi #hanoibakery #freshbread #hanoifoodie #deliveryhanoi #sourdoughbread #artisanalbread #hanoiexpats #breakfastinhanoi #weekendvibes #fooddelivery #hanoieats #breadlover #localbakery #supportlocal\n*Best time to post:* Thursday evening, 6:30 PM (general guidance).",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "tests": 4,
+  "tested": null,
+  "example": null
  },
  {
   "slug": "support-reply-drafter",
@@ -468,15 +397,9 @@
    "knowledge": "Your help-center articles, FAQ or product docs, as a knowledge base attached to the agent.",
    "note": "Without a knowledge base it can't answer — it will say the docs don't cover the question."
   },
-  "tests": 3,
+  "tests": 4,
   "tested": null,
-  "example": {
-   "input": "Hi, I think I was charged twice for Notely Plus this month. Can I get my money back? Also, how do I get all my notes out as files? — Minh",
-   "output": "**Reply**\nHi Minh,\n\nIf you see two charges for the same month, one is typically a temporary card authorization that will disappear within 5 business days [S1]. If both charges are still there after 5 business days, please get in touch with the last 4 digits of your card so we can check it for you [S1]. Regarding refunds, annual plans are eligible for a full refund within 14 days of purchase, while monthly plans are non-refundable [S1]. (Please note that refunds are approved by our billing team [S1].)\n\nTo export all your notes as files, follow these steps:\n1. Go to **Settings → Data** [S2].\n2. Click **Export all notes** [S2].\n3. Choose **Markdown (.zip)** or **PDF** [S2].\n\nPlease note that large exports are emailed to you as a download link within 15 minutes, and the link will expire after 7 days [S2].\n\nLet us know if you need any further help!\n\n**Sources used**\n- S1\n- S2\n\n**For the agent**\nconfidence: high\nCheck: None needed.",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20",
-   "note": "with a sample help center as its knowledge base"
-  }
+  "example": null
  },
  {
   "slug": "support-ticket-triage",
@@ -493,19 +416,9 @@
   "requirements": {
    "note": "Returns JSON fields; connect it to a webhook or a step to route tickets automatically."
   },
-  "tests": 3,
-  "tested": {
-   "passed": 3,
-   "total": 3,
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  },
-  "example": {
-   "input": "Hi, since this morning the mobile app logs me out every time I open it. I've reinstalled it twice. I have a client demo in an hour — please help!",
-   "output": "{\n  \"team\": \"technical\",\n  \"summary\": \"The customer is experiencing constant logouts on the mobile app before an important demo.\",\n  \"category\": \"bug\",\n  \"priority\": \"urgent\",\n  \"sentiment\": \"angry\",\n  \"needs_human_now\": true\n}",
-   "model": "gemini-3.5-flash-lite",
-   "date": "2026-10-20"
-  }
+  "tests": 4,
+  "tested": null,
+  "example": null
  },
  {
   "slug": "weekly-news-digest",
