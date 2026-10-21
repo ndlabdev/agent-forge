@@ -17,6 +17,7 @@ defineProps<{
 defineEmits<{
   release: [version: number]
   open: [version: number]
+  discard: [version: number]
 }>()
 </script>
 
@@ -96,6 +97,15 @@ defineEmits<{
             variant="outline"
             :loading="releasing === v.version"
             @click="$emit('release', v.version)"
+          />
+          <UButton
+            v-if="canRelease && v.status === 'draft'"
+            icon="i-lucide-trash-2"
+            :aria-label="`Discard draft v${v.version}`"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            @click="$emit('discard', v.version)"
           />
         </div>
       </li>

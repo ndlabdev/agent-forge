@@ -828,3 +828,45 @@ Agent vẫn chạy y như trước và không có gì âm thầm. "Tắt" prompt
 - E2E bằng tài khoản demo (`scratchpad/pl2_e2e.py`): Save to Library → Detach → chọn prompt → thiếu biến (`product`, rồi `tone`) → Use it → ghim v1 → xem văn bản → Save Agent mà liên kết vẫn giữ nguyên.
 - axe sạch ở phần Instructions (cả hai chế độ) và hộp chọn.
 - 390px không cuộn ngang.
+
+### PL3 — xong (2026-10-21)
+
+**Đã làm:**
+- **Trình soạn thảo hai cột** (`components/prompt/Workbench.vue`), dùng ở `/prompt-library/new` và `/prompt-library/:id/edit?from=N`:
+  - **bên trái:** văn bản prompt; "Insert variable" chèn tại con trỏ, có cả "New variable…"; "Show changes from vN" hiện diff ngay khi soạn;
+  - **bên phải:** các tab Variables / Preview / Checks.
+    - Variables: cảnh báo biến chưa khai báo hoặc thừa đặt ở đầu tab, kèm nút "Add them" / "Remove them".
+    - Preview: render ngay ở phía client bằng giá trị mẫu hoặc giá trị mặc định.
+    - Checks (§7.7): ✗ chặn biến chưa khai báo và khoá/token; ⚠ biến thừa, email/số điện thoại, prompt dài > 4.000 token; năm gợi ý "prompt tốt" theo chuẩn Official, chỉ gợi ý (Q9). Có `aria-live`.
+  - Dưới 1024px, các tab nằm dưới editor.
+- **Trang `/edit`:**
+  - ô "What changed" bắt buộc khi có agent đang dùng;
+  - câu nói rõ tác động;
+  - nút được làm nổi tuỳ theo có agent theo Live hay không: *Save draft* / *Save and release*;
+  - ⌘S / Ctrl+S lưu nháp;
+  - hỏi khi rời trang, `beforeunload`;
+  - **tự lưu bản tạm trong trình duyệt**, mở lại trang thì được đề nghị khôi phục.
+  - "Save and release" khi đang có agent theo Live: lưu thành nháp, rồi mở **ReleaseModal** trên trang prompt (`?release=N`).
+  - Trang sửa ngay tại chỗ trên trang prompt đã bỏ.
+- **ReleaseModal** (§8.5), dùng ở trang prompt và trang so sánh:
+  - "What changes": số agent theo Live, kèm tên (tối đa 5), số agent không có quyền xem, số agent đang ghim;
+  - ghi chú phát hành, link "View the diff", biết khi nào là quay lại;
+  - phát hành xong vẫn có Undo (toast).
+- **Nháp:**
+  - `POST /versions` mặc định là nháp (Q2);
+  - thanh nháp có Edit draft, Compare, Release, Discard; dòng thời gian có nút Discard cho nháp.
+- **Bỏ nháp:** `DELETE /versions/{n}`, chỉ áp cho nháp. Nháp được đánh dấu `discarded`: không hiện ra, không phát hành được, **số của nó không bao giờ dùng lại** (để kết quả test ở PL4 không bao giờ gắn nhầm phiên bản).
+- **Chặn khoá / token trong prompt ở server:** `SECRET_IN_PROMPT` dùng mẫu `secret` của guardrails, kiểm cả nội dung lẫn giá trị mặc định của biến; áp cho cả tạo mới và phiên bản mới.
+- Đã xoá `prompt/Editor.vue` (không còn dùng).
+
+**Kiểm thử:**
+- `test_prompt_release_pg.py`: 31 test.
+- Toàn bộ backend: 1491 qua.
+- Đột biến 6/6 bị bắt (phát hành mặc định, xoá thật thay vì đánh dấu, bỏ được bản đã phát hành, không kiểm khoá, bỏ qua giá trị mặc định, phát hành được bản đã bỏ).
+- E2E bằng tài khoản demo (`scratchpad/pl3_e2e.py`):
+  - tạo prompt bằng Workbench → liên kết agent → Edit;
+  - dán khoá thì Save bị chặn; thiếu "What changed" cũng bị chặn;
+  - Show changes; hỏi khi rời trang; khôi phục bản tạm; ⌘S lưu nháp;
+  - Edit draft → Save and release → ReleaseModal nêu tên agent → Live v3 → Discard v2.
+- axe sạch ở trang tạo (tab Checks), trang Edit và ReleaseModal.
+- 390px không cuộn ngang.

@@ -39,7 +39,7 @@ from app.schemas.responses import (
     PromptVersionListResponse,
     PromptVersionResponse,
 )
-from app.services.prompt_resolver import DRAFT, RELEASED
+from app.services.prompt_resolver import DISCARDED, DRAFT, RELEASED
 from app.services.prompt_render import (
     PromptRenderError,
     content_hash,
@@ -125,6 +125,18 @@ async def _get_version(
             detail={"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"},
         )
     return row
+
+
+def _refuse_secrets(content: str, variables: list[dict]) -> None:
+    """422 when a key or token is pasted into the prompt (or a variable's
+    default): everyone who uses the prompt would send it to the model."""
+    from app.core.guardrails import find_pii
+    text = "\n".join([content, *[str(v.get("default") or "") for v in variables]])
+    if find_pii(text, ("secret",)):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "SECRET_IN_PROMPT",
+            "message": "This looks like an API key, token or private key. Keep it in Secrets "
+                       "and let a tool use it — never in a prompt"})
 
 
 async def check_agent_link(
@@ -331,6 +343,7 @@ async def create_template(
         current_version=1,
     )
     variables = [v.model_dump() for v in body.variables]
+    _refuse_secrets(body.content, variables)
     version = PromptTemplateVersion(
         template_id=None,  # set after flush
         version=1,
@@ -495,7 +508,7 @@ async def list_versions(
     rows = (
         await db.execute(
             select(PromptTemplateVersion)
-            .where(PromptTemplateVersion.template_id == template_id)
+            .where(PromptTemplateVersion.template_id == template_id, PromptTemplateVersion.status != DISCARDED)
             .order_by(PromptTemplateVersion.version.desc())
             .limit(100)
         )
@@ -585,12 +598,14 @@ async def create_version(
         )
 
     variables = [v.model_dump() for v in body.variables]
+    _refuse_secrets(body.content, variables)
     digest = content_hash(body.content, variables)
     # Nothing changed: the same text and variables as a version it has. Going
     # back to an earlier one is releasing it, not a copy of it.
     same = (await db.execute(
         select(PromptTemplateVersion.version, PromptTemplateVersion.status).where(
-            PromptTemplateVersion.template_id == template_id, PromptTemplateVersion.content_hash == digest)
+            PromptTemplateVersion.template_id == template_id, PromptTemplateVersion.content_hash == digest,
+            PromptTemplateVersion.status != DISCARDED)
         .order_by(PromptTemplateVersion.version.desc()).limit(1)
     )).one_or_none()
     if same is not None:
@@ -668,6 +683,8 @@ async def release_version(
 ) -> dict:
     locked = await _lock_managed(template_id, current_user, db)
     row = await _get_version(template_id, version, db)
+    if row.status == DISCARDED:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"})
     previous = locked.current_version
     if version == previous:
         raise HTTPException(status.HTTP_409_CONFLICT, {
@@ -680,6 +697,31 @@ async def release_version(
     await db.commit()
     logger.info("prompt_released user=%s template=%s from=%s to=%s", current_user.id, template_id, previous, version)
     return {"status": "success", "data": {"version": version, "previous_version": previous, "agents_told": told}}
+
+
+@router.delete(
+    "/{template_id}/versions/{version}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a draft (a released version stays: agents may be pinned to it)",
+)
+async def delete_draft(
+    template_id: str,
+    version: int,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    locked = await _lock_managed(template_id, current_user, db)
+    row = await _get_version(template_id, version, db)
+    if row.status == DISCARDED:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "PROMPT_VERSION_NOT_FOUND", "message": "Version not found"})
+    if row.status != DRAFT or version == locked.current_version:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "VERSION_RELEASED", "message": "A released version is kept — agents may be pinned to it"})
+    # Kept as "discarded", out of sight: its number is never given again (an
+    # eval of it, a link to it, still mean this text).
+    row.status = DISCARDED
+    await db.commit()
+    logger.info("prompt_draft_deleted user=%s template=%s version=%s", current_user.id, template_id, version)
 
 
 async def _refuse_if_agents_stop(

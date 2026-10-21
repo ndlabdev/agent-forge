@@ -108,9 +108,10 @@ class PromptVersionCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=MAX_CONTENT_BYTES)
     variables: list[PromptVariable] = Field(default_factory=list, max_length=MAX_VARIABLES)
     changelog: str | None = Field(None, max_length=500)
-    # True: live at once for every agent that follows the prompt. False: a
-    # draft, released later (POST …/versions/{n}/release).
-    release: bool = True
+    # False (default): a draft — nothing changes for any agent until it is
+    # released (POST …/versions/{n}/release). True: live at once for every
+    # agent that follows the prompt.
+    release: bool = False
 
     @field_validator("variables")
     @classmethod

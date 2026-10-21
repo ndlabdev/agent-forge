@@ -27,11 +27,7 @@ const form = reactive<PromptCreateForm>({
 })
 const categoryItems = PROMPT_CATEGORIES.map(c => ({ label: c.label, value: c.value, icon: c.icon }))
 
-function addDetected(names: string[]) {
-  for (const n of names) {
-    if (!form.variables.some(v => v.name === n)) form.variables.push({ name: n, required: false, default: null, description: null })
-  }
-}
+const bench = ref<{ blocking: { label: string }[] } | null>(null)
 
 // Leaving with something written asks first.
 const saved = ref(false)
@@ -39,6 +35,10 @@ const dirty = computed(() => !saved.value && !!(form.name || form.content))
 onBeforeRouteLeave(() => !dirty.value || window.confirm('Leave without saving this prompt?'))
 
 async function onSubmit(event: FormSubmitEvent<PromptCreateForm>) {
+  if (bench.value?.blocking.length) {
+    toast.add({ title: 'Fix the checks first', description: bench.value.blocking.map(c => c.label).join(' · '), color: 'error' })
+    return
+  }
   try {
     const res = await create.mutateAsync({
       name: event.data.name.trim(),
@@ -97,21 +97,15 @@ function focusFirstError(event: FormErrorEvent) {
         :schema="promptCreateSchema"
         :state="form"
         :validate-on="['blur', 'change']"
-        class="primary-aa max-w-4xl mx-auto space-y-6"
+        class="primary-aa max-w-6xl mx-auto space-y-6"
         @submit="onSubmit"
         @error="focusFirstError"
       >
-        <section class="rounded-2xl border border-default bg-default p-5 sm:p-6 space-y-5">
-          <h2 class="text-base font-semibold">
-            Instructions
-          </h2>
-          <PromptEditor
-            v-model="form.content"
-            :variables="form.variables"
-            @auto-detect="addDetected"
-          />
-          <PromptVariableEditor v-model="form.variables" />
-        </section>
+        <PromptWorkbench
+          ref="bench"
+          v-model:content="form.content"
+          v-model:variables="form.variables"
+        />
 
         <section class="rounded-2xl border border-default bg-default p-5 sm:p-6 space-y-5">
           <h2 class="text-base font-semibold">

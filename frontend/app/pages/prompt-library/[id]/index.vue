@@ -5,13 +5,12 @@ import {
   usePromptVersionsQuery,
   usePromptUsageQuery,
   useUpdatePromptMutation,
-  useCreatePromptVersionMutation,
+  useDiscardDraftMutation,
   useDeletePromptMutation,
   useReleasePromptVersionMutation
 } from '~/queries/usePromptTemplates'
 import { useUserQuery } from '~/queries/useUser'
-import { promptUpdateSchema, promptVersionCreateSchema, type PromptCreateForm } from '~/validations/prompt'
-import type { PromptVariable } from '~/types/prompt'
+import { promptUpdateSchema, type PromptCreateForm } from '~/validations/prompt'
 import { getErrorCode, getErrorMessage } from '~/utils/error'
 import { formatShortDate } from '~/utils/formatters'
 import { PROMPT_CATEGORIES, PROMPT_CATEGORY_LABEL } from '~/utils/promptLibrary'
@@ -29,7 +28,7 @@ const versionsQ = usePromptVersionsQuery(id)
 const usageQ = usePromptUsageQuery(id)
 const { data: userData } = useUserQuery()
 const update = useUpdatePromptMutation()
-const newVersion = useCreatePromptVersionMutation()
+const discard = useDiscardDraftMutation()
 const del = useDeletePromptMutation()
 const release = useReleasePromptVersionMutation()
 
@@ -43,7 +42,6 @@ const latestDraft = computed(() => drafts.value[0] ?? null)
 const liveRow = computed(() => versions.value.find(v => v.version === template.value?.current_version) ?? null)
 const usage = computed(() => usageQ.data.value?.data ?? null)
 const usedBy = computed(() => (usage.value?.agents.length ?? 0) + (usage.value?.others ?? 0))
-const following = computed(() => usage.value?.agents.filter(a => !a.pinned_version).length ?? 0)
 
 const activeTab = useTabHash(new Set(['overview', 'versions', 'usage', 'settings']), 'overview')
 const tabs = computed(() => [
@@ -71,48 +69,6 @@ async function copyLive() {
     toast.add({ title: 'Couldn\'t copy', color: 'error' })
   }
 }
-
-// ── A new version (the editor page comes in PL3) ────────────
-const editing = ref(false)
-const versionForm = reactive<{ content: string, variables: PromptVariable[], changelog: string | null }>({
-  content: '', variables: [], changelog: null
-})
-
-function startEdit() {
-  if (!template.value) return
-  versionForm.content = template.value.current.content
-  versionForm.variables = JSON.parse(JSON.stringify(template.value.current.variables))
-  versionForm.changelog = null
-  editing.value = true
-  activeTab.value = 'overview'
-}
-
-function addDetected(names: string[]) {
-  for (const n of names) {
-    if (!versionForm.variables.some(v => v.name === n)) versionForm.variables.push({ name: n, required: false, default: null, description: null })
-  }
-}
-
-async function saveVersion(event: FormSubmitEvent<typeof versionForm>, releaseIt: boolean) {
-  const body = { content: event.data.content, variables: event.data.variables, changelog: event.data.changelog || null, release: releaseIt }
-  try {
-    await newVersion.mutateAsync({ id: id.value, data: body })
-    toast.add({ title: releaseIt ? 'New version is live' : 'Saved as a draft', color: 'success' })
-    editing.value = false
-  } catch (err) {
-    // It would stop agents that follow the live version: keep it as a draft instead.
-    const stops = getErrorCode(err) === 'RELEASE_WOULD_STOP_AGENTS'
-    toast.add({
-      title: stops ? 'Not released' : 'Couldn\'t save the version',
-      description: getErrorMessage(err, ''),
-      color: 'error',
-      actions: stops
-        ? [{ label: 'Save as a draft', color: 'neutral', variant: 'outline', onClick: () => { saveVersion(event, false) } }]
-        : undefined
-    })
-  }
-}
-const submitAs = ref<'draft' | 'release'>('draft')
 
 // ── Release (an earlier version: roll back) ────────────────
 const toRelease = ref<number | null>(null)
@@ -142,6 +98,29 @@ async function confirmRelease(version: number, undo = false, force = false) {
     }
     wouldStop.value = null
     toast.add({ title: 'Release failed', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
+
+// From the editor: "Save and release" saved a draft — release it here, saying what changes.
+watch(() => route.query.release, (q) => {
+  const n = Number(q)
+  if (!q || !Number.isInteger(n) || n < 1) return
+  toRelease.value = n
+  router.replace({ query: {}, hash: route.hash })
+}, { immediate: true })
+
+// ── Discard a draft ────────────────────────────────────────
+const toDiscard = ref<number | null>(null)
+async function confirmDiscard() {
+  const v = toDiscard.value
+  if (v === null) return
+  try {
+    await discard.mutateAsync({ id: id.value, version: v })
+    toast.add({ title: `Draft v${v} discarded`, color: 'success' })
+  } catch (err) {
+    toast.add({ title: 'Couldn\'t discard it', description: getErrorMessage(err, ''), color: 'error' })
+  } finally {
+    toDiscard.value = null
   }
 }
 
@@ -293,12 +272,12 @@ const menu = computed(() => [[
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <UButton
-              v-if="canManage && !editing"
+              v-if="canManage"
               label="Edit"
               icon="i-lucide-pencil"
               color="neutral"
               variant="outline"
-              @click="startEdit"
+              :to="`/prompt-library/${template.id}/edit`"
             />
             <UDropdownMenu
               v-if="canManage"
@@ -335,7 +314,7 @@ const menu = computed(() => [[
           class="space-y-5"
         >
           <div
-            v-if="latestDraft && !editing"
+            v-if="latestDraft"
             class="flex flex-wrap items-center gap-3 rounded-2xl border border-warning/40 bg-warning/5 px-4 py-3"
           >
             <UIcon
@@ -346,7 +325,15 @@ const menu = computed(() => [[
               <span class="font-semibold">Draft v{{ latestDraft.version }}</span>
               <span class="text-toned"> · saved {{ formatShortDate(latestDraft.created_at) }}<template v-if="latestDraft.created_by === meId"> by you</template> · nothing changes for agents until it's released</span>
             </p>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
+              <UButton
+                v-if="canManage"
+                label="Edit draft"
+                :to="`/prompt-library/${template.id}/edit?from=${latestDraft.version}`"
+                size="sm"
+                color="neutral"
+                variant="outline"
+              />
               <UButton
                 label="Compare with live"
                 :to="`/prompt-library/${template.id}/compare?a=${template.current_version}&b=${latestDraft.version}`"
@@ -361,81 +348,19 @@ const menu = computed(() => [[
                 size="sm"
                 @click="toRelease = latestDraft.version"
               />
+              <UButton
+                v-if="canManage"
+                label="Discard"
+                :aria-label="`Discard draft v${latestDraft.version}`"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                @click="toDiscard = latestDraft.version"
+              />
             </div>
           </div>
 
-          <!-- New version -->
-          <section
-            v-if="editing"
-            class="rounded-2xl border border-default bg-default p-5 space-y-4"
-          >
-            <h2 class="text-base font-semibold">
-              New version (from live v{{ template.current_version }})
-            </h2>
-            <UForm
-              :schema="promptVersionCreateSchema"
-              :state="versionForm"
-              :validate-on="['blur', 'change']"
-              class="space-y-4"
-              @submit="(e: FormSubmitEvent<typeof versionForm>) => saveVersion(e, submitAs === 'release')"
-              @error="focusFirstError"
-            >
-              <PromptEditor
-                v-model="versionForm.content"
-                :variables="versionForm.variables"
-                @auto-detect="addDetected"
-              />
-              <PromptVariableEditor v-model="versionForm.variables" />
-              <UFormField
-                label="What changed"
-                name="changelog"
-                :hint="usedBy ? 'Shown to the people whose agents use it' : 'Optional'"
-              >
-                <UInput
-                  :model-value="versionForm.changelog ?? ''"
-                  placeholder="Shorter answers; adds a tone variable"
-                  class="w-full"
-                  @update:model-value="(v: string | number) => versionForm.changelog = String(v) || null"
-                />
-              </UFormField>
-              <p class="text-sm text-toned">
-                <template v-if="following">
-                  {{ following }} agent{{ following > 1 ? 's follow' : ' follows' }} the live version. A draft changes nothing for {{ following > 1 ? 'them' : 'it' }} until you release it.
-                </template>
-                <template v-else>
-                  No agent follows the live version, so releasing it now changes nothing for anyone.
-                </template>
-              </p>
-              <div class="flex flex-wrap justify-end gap-2 pt-3 border-t border-default">
-                <UButton
-                  label="Cancel"
-                  variant="ghost"
-                  color="neutral"
-                  @click="editing = false"
-                />
-                <UButton
-                  type="submit"
-                  label="Save draft"
-                  :variant="following ? 'solid' : 'outline'"
-                  :color="following ? 'primary' : 'neutral'"
-                  :loading="newVersion.isPending.value && submitAs === 'draft'"
-                  @click="submitAs = 'draft'"
-                />
-                <UButton
-                  type="submit"
-                  label="Save and release"
-                  icon="i-lucide-rocket"
-                  :variant="following ? 'outline' : 'solid'"
-                  :color="following ? 'neutral' : 'primary'"
-                  :loading="newVersion.isPending.value && submitAs === 'release'"
-                  @click="submitAs = 'release'"
-                />
-              </div>
-            </UForm>
-          </section>
-
           <div
-            v-else
             class="grid grid-cols-1 lg:grid-cols-3 gap-5"
           >
             <section class="lg:col-span-2 rounded-2xl border border-default bg-default p-4 space-y-3">
@@ -553,6 +478,7 @@ const menu = computed(() => [[
           :me-id="meId"
           @release="(v: number) => toRelease = v"
           @open="(v: number) => opened = v"
+          @discard="(v: number) => toDiscard = v"
         />
 
         <!-- Usage -->
@@ -712,19 +638,26 @@ const menu = computed(() => [[
         @confirm="confirmDelete"
       />
 
-      <CommonConfirmModal
-        :open="toRelease !== null"
-        :title="`Make v${toRelease} the live version?`"
-        :description="toRelease !== null && toRelease < (template?.current_version ?? 0)
-          ? `Rolls back from v${template?.current_version}. Agents that follow the live version use v${toRelease} from their next run; agents pinned to a version don't change.`
-          : `Agents that follow the live version use v${toRelease} from their next run; agents pinned to a version don't change.`"
-        subtitle="You can release another version at any time"
-        confirm-label="Release"
-        confirm-color="primary"
-        icon="i-lucide-rocket"
+      <PromptReleaseModal
+        v-if="template"
+        :template-id="template.id"
+        :name="template.name"
+        :version="toRelease"
+        :live-version="template.current_version"
         :loading="release.isPending.value"
         @close="toRelease = null"
-        @confirm="toRelease !== null && confirmRelease(toRelease)"
+        @confirm="(v: number) => confirmRelease(v)"
+      />
+
+      <CommonConfirmModal
+        :open="toDiscard !== null"
+        :title="`Discard draft v${toDiscard}?`"
+        description="It goes from the list. No agent ever used it."
+        confirm-label="Discard"
+        confirm-color="error"
+        :loading="discard.isPending.value"
+        @close="toDiscard = null"
+        @confirm="confirmDiscard"
       />
 
       <CommonConfirmModal

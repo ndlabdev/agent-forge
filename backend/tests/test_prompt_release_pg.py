@@ -338,7 +338,7 @@ async def test_new_versions_number_after_the_newest_even_when_an_older_one_is_li
     pid = await _prompt(w, 0)
     for text in ("v2 {{topic}}", "v3 {{topic}}"):
         r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions",
-                                json={"content": text, "variables": [{"name": "topic"}]})
+                                json={"content": text, "variables": [{"name": "topic"}], "release": True})
         assert r.status_code == 201
     assert (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/1/release")).status_code == 200
     r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions",
@@ -348,7 +348,7 @@ async def test_new_versions_number_after_the_newest_even_when_an_older_one_is_li
 
 async def test_same_text_and_variables_is_refused_with_the_version_to_release(w):
     pid = await _prompt(w, 0)
-    body = {"content": "Be brief about {{topic}}.", "variables": [{"name": "topic", "required": True}]}
+    body = {"content": "Be brief about {{topic}}.", "variables": [{"name": "topic", "required": True}], "release": True}
     r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json=body)
     assert (r.status_code, r.json()["detail"]["code"], r.json()["detail"]["version"]) == (409, "DUPLICATE_CONTENT", 1)
     # a change to the variables alone is a new version
@@ -485,7 +485,7 @@ async def test_a_release_that_would_stop_following_agents_is_refused_unless_forc
     assert (await _link(w, 0, aid, pid)).status_code == 200
     pinned = await _agent(w, 0)
     assert (await _link(w, 0, pinned, pid, pinned=1)).status_code == 200
-    breaking = {"content": "About {{topic}} in a {{tone}} tone.",
+    breaking = {"content": "About {{topic}} in a {{tone}} tone.", "release": True,
                 "variables": [{"name": "topic", "required": True}, {"name": "tone", "required": True}]}
     r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json=breaking)
     d = r.json()["detail"]
@@ -507,3 +507,63 @@ async def test_a_release_that_would_stop_following_agents_is_refused_unless_forc
     assert r.status_code == 200
     run = await _run(w, aid, 0)
     assert run.status == "error" and "Missing required variable: tone" in run.error_message
+
+
+
+# ── PL3: drafts by default, discarding, no keys in prompts ───
+
+
+async def test_a_new_version_is_a_draft_by_default(w):
+    pid = await _prompt(w, 0)
+    r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={"content": "Draft {{topic}}",
+                                                                               "variables": [{"name": "topic"}]})
+    assert (r.status_code, r.json()["data"]["status"]) == (201, "draft")
+    d = (await w.client.get(f"/api/v1/prompt-templates/{pid}")).json()["data"]
+    assert d["current_version"] == 1
+
+
+async def test_a_discarded_draft_disappears_and_its_number_is_not_reused(w):
+    pid = await _prompt(w, 0)
+    await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={"content": "d2"})
+    r = await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/2")
+    assert r.status_code == 204
+    versions = (await w.client.get(f"/api/v1/prompt-templates/{pid}/versions")).json()["data"]
+    assert [v["version"] for v in versions] == [1]
+    assert (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/2/release")).status_code == 404
+    assert (await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/2")).status_code == 404
+    # the same text again is a new draft, v3 — not a reuse of 2
+    r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={"content": "d2"})
+    assert (r.status_code, r.json()["data"]["version"]) == (201, 3)
+    # a released version (or the live one) can't be discarded
+    r = await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/1")
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "VERSION_RELEASED")
+    assert (await w.client.post(f"/api/v1/prompt-templates/{pid}/versions/3/release")).status_code == 200
+    assert (await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/3")).status_code == 409
+    # v1: released once, no longer live — kept too (agents may be pinned to it)
+    r = await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/1")
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "VERSION_RELEASED")
+
+
+async def test_only_who_manages_a_prompt_discards_its_drafts(w):
+    org = await w.org(0, [1])
+    pid = await _prompt(w, 0, share=True)
+    await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={"content": "d2"})
+    w.as_user(1)
+    assert (await w.client.delete(f"/api/v1/prompt-templates/{pid}/versions/2")).status_code == 403
+    assert org
+
+
+@pytest.mark.parametrize("secret", [
+    "sk-proj-AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+    "AKIAABCDEFGHIJKLMNOP",
+    "ghp_" + "a1" * 18,
+    "-----BEGIN RSA PRIVATE KEY-----",
+])
+async def test_a_key_pasted_into_a_prompt_is_refused(w, secret):
+    w.as_user(0)
+    r = await w.client.post("/api/v1/prompt-templates", json={"name": "k", "content": f"Use {secret} to call it"})
+    assert (r.status_code, r.json()["detail"]["code"]) == (422, "SECRET_IN_PROMPT")
+    pid = await _prompt(w, 0)
+    r = await w.client.post(f"/api/v1/prompt-templates/{pid}/versions", json={
+        "content": "Call it with {{key}}", "variables": [{"name": "key", "default": secret}]})
+    assert (r.status_code, r.json()["detail"]["code"]) == (422, "SECRET_IN_PROMPT")

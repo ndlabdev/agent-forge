@@ -233,17 +233,15 @@ const toRelease = ref<number | null>(null)
         </template>
       </div>
 
-      <CommonConfirmModal
-        :open="toRelease !== null"
-        :title="`Make v${toRelease} the live version?`"
-        description="Agents that follow the live version use it from their next run; agents pinned to a version don't change."
-        subtitle="You can release another version at any time"
-        confirm-label="Release"
-        confirm-color="primary"
-        icon="i-lucide-rocket"
+      <PromptReleaseModal
+        v-if="template"
+        :template-id="template.id"
+        :name="template.name"
+        :version="toRelease"
+        :live-version="template.current_version"
         :loading="release.isPending.value"
         @close="toRelease = null"
-        @confirm="() => { const v = toRelease; toRelease = null; if (v !== null) releaseIt(v) }"
+        @confirm="(v: number) => { toRelease = null; releaseIt(v) }"
       />
       <CommonConfirmModal
         :open="wouldStop !== null"

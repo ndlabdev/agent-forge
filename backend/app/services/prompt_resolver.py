@@ -38,6 +38,8 @@ _CONTENT_TTL = 86_400    # 24 h
 
 RELEASED = "released"
 DRAFT = "draft"
+# A deleted draft: hidden, never released, its number not given again.
+DISCARDED = "discarded"
 
 
 class PromptUnavailable(Exception):

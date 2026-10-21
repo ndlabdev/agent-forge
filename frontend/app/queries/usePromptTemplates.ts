@@ -125,6 +125,20 @@ export function useReleasePromptVersionMutation() {
   })
 }
 
+/** Discard a draft (a released version is kept). */
+export function useDiscardDraftMutation() {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, version }: { id: string, version: number }) =>
+      api<MessageResponse>(`/prompt-templates/${id}/versions/${version}`, { method: 'DELETE' }),
+    onSuccess: (_, { id }) => {
+      qc.invalidateQueries({ queryKey: queryKeys.prompts.all })
+      qc.invalidateQueries({ queryKey: queryKeys.prompts.versions(id) })
+    }
+  })
+}
+
 /** One version's text and variables (Open, Compare). */
 export function usePromptVersionQuery(id: Ref<string | undefined> | string, version: Ref<number | null | undefined>) {
   const { api } = useApi()
