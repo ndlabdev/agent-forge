@@ -1,282 +1,685 @@
-# Prompt Library — kế hoạch cải tiến
+# Prompt Library — kế hoạch cải tiến (chức năng + UI/UX)
 
-> Created: 2026-10-21 · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §11.
+> Created: 2026-10-21 · Bản 2 (chi tiết, kèm thiết kế UI/UX) · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §13.
 >
-> Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[nguồn]** tài liệu bên ngoài (§12).
+> Ký hiệu bằng chứng: **[code]** đọc trong code · **[dữ liệu]** DB dev · **[UI]** thử và chụp màn hình trên trình duyệt (tài khoản demo, 1440px và 390px, axe) · **[nguồn]** tài liệu bên ngoài (§15).
+
+## Mục lục
+
+0. Tóm tắt
+1. Prompt Library để làm gì — người dùng và việc họ cần làm
+2. Hiện trạng (code, dữ liệu)
+3. Vấn đề chức năng (P1–P12)
+4. Rà soát UI/UX hiện tại (U1–U14)
+5. Bài học từ thị trường
+6. Định hướng và nguyên tắc
+7. Thiết kế chức năng
+8. Thiết kế UI/UX — từng màn hình
+9. Dữ liệu, API, migration
+10. An toàn
+11. Giai đoạn, việc theo file, tiêu chí nghiệm thu
+12. Kiểm thử
+13. Cần bạn quyết định
+14. Rủi ro, triển khai, đo lường
+15. Nguồn
+
+---
 
 ## 0. Tóm tắt
 
-**Prompt Library dùng để làm gì:**
-- Viết một system prompt **một lần** rồi dùng cho **nhiều agent**.
-- Có biến `{{name}}` để mỗi agent điền giá trị riêng.
-- Có phiên bản để theo dõi thay đổi.
-- Trong tổ chức, owner và admin giữ prompt chuẩn của cả tổ chức (giọng thương hiệu, chính sách, quy trình), còn thành viên chỉ dùng.
+**Prompt Library là nơi viết hướng dẫn cho agent một lần, rồi dùng cho nhiều agent.**
 
-**Hiện trạng:**
-- Phần nền khá chắc:
-  - phiên bản không đổi được;
-  - render an toàn (không dùng template engine, thay biến một lượt);
-  - phân quyền cá nhân / tổ chức;
-  - cache khi chạy.
-- Nhưng có **5 lỗi thật** (§2, P1–P5), trong đó 2 lỗi liên quan an toàn và phân quyền.
-- Và **gần như không ai dùng**: DB dev có 13 prompt (phần lớn là seed) nhưng **0 agent liên kết** [dữ liệu].
+**Phần nền đã chắc:**
+- phiên bản không sửa được;
+- render an toàn (không có template engine, thay biến một lượt);
+- phân quyền cá nhân / tổ chức;
+- cache khi chạy.
 
-**Lý do không ai dùng:**
-- Liên kết một prompt vào agent là đặt cược mù:
-  - mỗi lần sửa prompt thì **mọi agent liên kết đổi theo ngay**, không có bản nháp, không test, không biết agent nào bị ảnh hưởng;
-  - không quay lại được phiên bản cũ.
-- Agent liên kết thì bị cắt khỏi Evals và Auto-Optimize.
-- Màn hình cấu hình agent có **hai prompt cùng lúc** — ô System Prompt và phần liên kết — mà chỉ một cái có tác dụng.
+**Nhưng gần như không ai dùng:** DB dev có 13 prompt và **0 agent liên kết** [dữ liệu].
 
-**Đề xuất — biến Library thành nơi quản lý prompt dùng chung một cách an toàn:**
-1. **PL0** — sửa lỗi nền tảng.
-2. **PL1** — một nguồn sự thật trong agent, và "Used by".
-3. **PL2** — bản nháp và phát hành an toàn, quay lại được.
-4. **PL3** — test trên chính các agent dùng prompt trước khi phát hành.
-5. **PL4** — trình soạn thảo và biến tốt hơn.
-6. **PL5** (sau) — khối dùng chung, Auto-Optimize cho prompt, API cho ứng dụng ngoài.
+**Nguyên nhân tìm được** (đều đã kiểm):
+1. **Liên kết là đặt cược mù.**
+   - Sửa prompt thì **mọi agent đổi theo ngay**; không có bản nháp, không test, không biết ảnh hưởng ai (P2).
+   - **Không quay lại được** phiên bản cũ (P1).
+2. **Không an toàn:**
+   - **sai phạm vi khi liên kết, và không kiểm lại khi chạy** (P3);
+   - **lặng lẽ chạy prompt khác** khi prompt không dùng được (P4).
+3. **Trải nghiệm rời rạc:**
+   - Ở agent có **hai ô prompt** — ô System Prompt và phần liên kết nằm dưới nút Save (U10, U11).
+   - Phần liên kết mô tả sai ("instead of (or alongside)").
+   - Biến thiếu chỉ lộ ra khi chạy (P5).
+   - Trang Library không trả lời được: **prompt này đang dùng ở đâu, bản nào đang chạy, đã đổi gì** (U2, U6, U7).
+   - Trình soạn thảo thiếu xem trước, kiểm tra, so sánh; ô Icon bắt gõ `i-lucide-…` (U4, U8, U9).
 
-## 1. Hiện trạng [code]
+**Đề xuất — 5 giai đoạn, khoảng 8 ngày:**
+- **PL0 — sửa lỗi nền:** phạm vi, không fallback âm thầm, kiểm biến, run ghi phiên bản, quay lại (~1,5 ngày).
+- **PL1 — giao diện mới cho Library:** danh sách, trang chi tiết có tab, so sánh và khôi phục, "Used by" (~2 ngày).
+- **PL2 — Hướng dẫn trong agent một chỗ:** liên kết 2 bước, thẻ prompt trong Config (~1,5 ngày).
+- **PL3 — Trình soạn thảo mới, nháp và phát hành an toàn** (~2 ngày).
+- **PL4 — Test trước khi phát hành, biến có kiểu** (~1,5 ngày).
+- **PL5 — để sau:** khối dùng chung, Auto-Optimize cho prompt, API ngoài.
+
+## 1. Prompt Library để làm gì — người dùng và việc họ cần làm
+
+| Ai | Việc cần làm | Library hiện nay |
+|---|---|---|
+| **Người dùng cá nhân** có vài agent na ná nhau | Viết hướng dẫn một lần, dùng cho nhiều agent; mỗi agent khác vài chỗ (tên sản phẩm, giọng văn) | Làm được, nhưng sửa một lần thì mọi agent đổi, không quay lại được |
+| **Owner / admin của tổ chức** | Giữ hướng dẫn chuẩn của tổ chức (giọng thương hiệu, chính sách, quy trình); đổi có kiểm soát; biết agent nào dùng | Không biết ai dùng; đổi là áp ngay; không test; không quay lại |
+| **Thành viên tổ chức** | Dùng hướng dẫn chuẩn cho agent của mình, điền phần riêng | Thấy cả prompt của tổ chức lẫn prompt cá nhân; có thể vô tình đưa prompt cá nhân vào agent của tổ chức (P3) |
+| **Người cài từ Gallery** | Prompt Official vào Library, dùng ngay | Vào Library nhưng không có lối "dùng trong agent" |
+
+**Thước đo thành công:** có agent thật liên kết prompt; mỗi lần đổi prompt dùng chung đều **qua nháp → (test) → phát hành**; quay lại bằng một lần bấm (§14).
+
+## 2. Hiện trạng [code], [dữ liệu]
 
 | Thành phần | Ở đâu | Cách hoạt động |
 |---|---|---|
-| Dữ liệu | `models/prompt_template.py` | `prompt_templates` là phần đầu (tên, mô tả, danh mục, tags, `current_version`, người sở hữu cá nhân hoặc tổ chức). `prompt_template_versions` là bản chụp không đổi gồm `content`, `variables`, `content_hash`, `changelog`, `created_by`. Duy nhất theo (template, `content_hash`) |
-| API | `api/v1/prompt_templates.py` | CRUD; `POST /versions` tạo bản mới và **chuyển ngay** `current_version`; `GET /versions` (100 bản); `POST /render` để xem trước. **Không có** khôi phục, so sánh, hay "đang được dùng ở đâu" |
-| Render | `services/prompt_render.py` | Chỉ nhận `{{name}}` đã khai báo; thay một lượt; giá trị tối đa 5.000 ký tự; dành riêng `SECRET_*`. An toàn trước SSTI |
-| Khi chạy | `core/engine.py:1571`, `services/prompt_resolver.py` | Agent có `prompt_template_id` thì lấy bản ghim (`prompt_version_pinned`) hoặc bản `current` (cache 5 phút; nội dung cache 24 giờ) rồi render với `prompt_template_values`. **Lỗi resolve thì lặng lẽ dùng `system_prompt` riêng của agent** |
-| Liên kết | `api/v1/agents.py:431`, `components/agent/PromptLink.vue` | Kiểm tra người **đang sửa** có thấy prompt không; không kiểm tra phạm vi của **agent**. Lúc liên kết lưu `values = {}`. Không kiểm tra biến bắt buộc |
-| Giao diện | `pages/prompt-library/*`, `components/prompt/*` | Danh sách và lọc; editor textarea phát hiện biến chưa khai báo hoặc thừa; xem trước; danh sách phiên bản (không diff, không khôi phục) |
-| Liên quan | `core/optimize/service.py:76`, `eval/DraftBanner.vue` | Auto-Optimize **chặn** agent có liên kết; "Test before saving" chỉ cảnh báo |
-| Đếm | `workers/tasks.py:1106` | `use_count` tăng mỗi run, ghi kiểu fire-and-forget. Không gắn với phiên bản, không biết agent nào |
-| Tàn dư | cột `is_public`, `slug`, `clone_count`, `published_at` | Của marketplace prompt cũ (đã gỡ ở MK1d); index công khai vẫn còn |
-| Test | `test_prompt_render.py` (20), `test_prompt_caching.py` (39), `test_org_prompts_pg.py` (3) | Render, cache và phân quyền cơ bản; **không có** test về phạm vi khi chạy, khôi phục, kiểm tra biến |
+| Dữ liệu | `models/prompt_template.py` | `prompt_templates` là phần đầu (tên, mô tả, `category` dạng chữ tự do, `tags`, `icon`, `current_version`, chủ sở hữu cá nhân hoặc tổ chức). `prompt_template_versions` là bản chụp không đổi: `content`, `variables`, `content_hash`, `changelog`, `created_by`. Duy nhất theo (template, `content_hash`) |
+| API | `api/v1/prompt_templates.py` | CRUD; `POST /versions` tạo bản mới và **chuyển ngay** `current_version`; `GET /versions` (100 bản, không có nội dung); `GET /versions/{n}`; `POST /render`. **Không có** khôi phục, so sánh, hay "đang dùng ở đâu" |
+| Render | `services/prompt_render.py` | Chỉ nhận `{{name}}` đã khai báo; thay một lượt; giá trị tối đa 5.000 ký tự; dành riêng `SECRET_*` |
+| Khi chạy | `core/engine.py:1571`, `services/prompt_resolver.py` | Lấy bản ghim, hoặc `current_version` (cache 5 phút; nội dung cache 24 giờ), rồi render. **Lỗi resolve thì lặng lẽ dùng `system_prompt` riêng của agent** |
+| Liên kết | `api/v1/agents.py:431`, `components/agent/PromptLink.vue` | Kiểm tra **người đang sửa** có thấy prompt; lưu `values = {}`; không kiểm tra biến; không kiểm tra phiên bản ghim có tồn tại |
+| Giao diện | `pages/prompt-library/{index,[id]}.vue`, `components/prompt/*` (7 component) | Lưới thẻ; form tạo nằm ngay trên trang danh sách; trang chi tiết gồm phần đầu, nội dung hiện tại, lịch sử phiên bản; editor textarea phát hiện biến chưa khai báo hoặc thừa; xem trước |
+| Liên quan | `optimize/service.py:76`, `eval/DraftBanner.vue:33` | Auto-Optimize **chặn** agent có liên kết; "Test before saving" chỉ cảnh báo |
+| Đếm | `workers/tasks.py:1106` | `use_count` +1 mỗi run, fire-and-forget |
+| Tàn dư | `is_public`, `slug`, `clone_count`, `published_at` cùng các index công khai | Của marketplace prompt cũ (đã gỡ ở MK1d) |
+| Test | `test_prompt_render.py` (20), `test_prompt_caching.py` (39), `test_org_prompts_pg.py` (3) | Không có test về phạm vi khi chạy, khôi phục, hay kiểm tra biến |
 
-**Dữ liệu dev** [dữ liệu]:
-- 13 prompt: 2 của tổ chức, 5 còn cờ public cũ; trung bình 1,4 phiên bản; dài trung bình 721 ký tự; 1,5 biến.
-- **0 agent liên kết.**
+**Dữ liệu dev:**
+- 13 prompt: 2 của tổ chức, 5 còn cờ public cũ; trung bình 1,4 phiên bản, dài 721 ký tự, 1,5 biến.
+- **0 agent liên kết**; `use_count` cộng lại 5.745 (từ seed).
 
-## 2. Vấn đề tìm thấy
+## 3. Vấn đề chức năng
 
 | # | Vấn đề | Bằng chứng | Mức |
 |---|---|---|---|
-| P1 | **Không quay lại được phiên bản cũ.** Không có endpoint khôi phục. Tạo lại bản cũ bằng nội dung y hệt bị chặn (`DUPLICATE_CONTENT`, vì `content_hash` duy nhất theo template). Lỡ đăng bản hỏng thì phải sửa tay | [code] `uq_prompt_versions_template_hash`, danh sách endpoint | **Cao** |
-| P2 | **Đổi một chữ là mọi agent đổi theo ngay.** `POST /versions` chuyển `current_version` lập tức; mọi agent không ghim lấy bản mới trong tối đa 5 phút, không review, không test, không biết bao nhiêu agent bị ảnh hưởng. Với prompt của tổ chức đây là rủi ro vận hành | [code] `create_version`, `prompt_resolver` | **Cao** |
-| P3 | **Sai phạm vi khi liên kết, và không kiểm lại khi chạy.** Agent của tổ chức liên kết được prompt **cá nhân** của người đang sửa (người khác chạy agent đó dùng prompt của một cá nhân, mà cá nhân ấy sửa hay xoá lúc nào cũng được). Agent cá nhân liên kết prompt của tổ chức thì **vẫn chạy prompt đó sau khi người ấy rời tổ chức**, vì resolver không kiểm quyền. Ngược với luật knowledge base (ORG_PLAN F18) | [code] `agents.py:431` dùng `visible_templates(current_user)`; resolver lấy theo id | **Cao** (an toàn, lộ prompt của tổ chức) |
-| P4 | **Lặng lẽ chạy bằng prompt khác.** Template bị xoá, tắt, hay ghim một phiên bản không tồn tại thì engine **âm thầm** dùng `system_prompt` riêng của agent — có thể là prompt cũ từ trước khi liên kết, khác hẳn. Người dùng không được báo | [code] `engine.py` nhánh `PromptResolveError` | **Cao** |
-| P5 | **Lỗi biến chỉ lộ ra khi chạy.** Liên kết lưu `values = {}`; prompt có biến bắt buộc thì mọi run **hỏng** ("Prompt template render failed") cho tới khi điền. Lúc lưu không kiểm tra | [code] `PromptLink.vue` `pickTemplate`, `agents.py` | Trung bình |
-| P6 | **Hai prompt trên một màn hình.** Tab Config hiện ô System Prompt (không còn tác dụng khi đã liên kết) và phần Prompt Library. Sửa nhầm ô không thấy gì thay đổi | [code] `agents/[id].vue:371–388` | Trung bình |
-| P7 | **Bị cắt khỏi vòng cải thiện.** Auto-Optimize chặn agent có liên kết; Evals không test được một phiên bản prompt cho các agent dùng nó | [code] `optimize/service.py:76`, `DraftBanner.vue:33` | Trung bình |
-| P8 | **Không truy được.** Run không ghi dùng prompt nào, phiên bản nào (chỉ có trong log). Không đo được phiên bản nào tốt hơn | [code] `models/run.py` | Trung bình |
-| P9 | **Chỉ sửa biến cũng bị chặn.** Nội dung giữ nguyên, chỉ đổi biến (ví dụ thêm mặc định) thì báo `DUPLICATE_CONTENT` vì hash chỉ tính nội dung | [code] `content_hash(body.content)` | Thấp |
-| P10 | **Không so sánh phiên bản**, không biết "đang được dùng ở đâu", `use_count` chỉ là con số gộp không có ý nghĩa | [code], [dữ liệu] 5.745 lượt từ seed | Thấp |
-| P11 | **Biến chỉ là chuỗi**: không có lựa chọn (enum) hay văn bản dài; người điền không biết giá trị hợp lệ | [code] `PromptVariable` | Thấp |
-| P12 | **Tàn dư marketplace cũ**: cột và index `is_public`, `slug`, `clone_count` | [code] | Thấp (dọn) |
+| P1 | **Không quay lại được phiên bản cũ.** Không có endpoint khôi phục. Tạo lại nội dung y hệt bản cũ bị chặn `DUPLICATE_CONTENT` | [code] `uq_prompt_versions_template_hash` | **Cao** |
+| P2 | **Sửa là áp ngay cho mọi agent** không ghim (tối đa sau 5 phút cache), không review, không test, không biết bao nhiêu agent bị ảnh hưởng | [code] `create_version`, `prompt_resolver` | **Cao** |
+| P3 | **Sai phạm vi**: agent của tổ chức liên kết được prompt **cá nhân** của người đang sửa; agent cá nhân liên kết prompt tổ chức thì **vẫn chạy được sau khi người đó rời tổ chức** (resolver không kiểm quyền). Ngược với luật knowledge base (ORG_PLAN F18) | [code] `agents.py:431` dùng `visible_templates(current_user)`; resolver lấy theo id | **Cao** (lộ prompt của tổ chức) |
+| P4 | **Lặng lẽ chạy prompt khác**: template bị xoá, tắt, hay ghim bản không tồn tại thì dùng `system_prompt` riêng của agent — thường là prompt cũ từ trước khi liên kết. Không ai được báo | [code] nhánh `PromptResolveError` trong engine | **Cao** |
+| P5 | **Lỗi biến chỉ lộ ra khi chạy**: liên kết lưu `{}`; biến bắt buộc thiếu thì mọi run hỏng | [code] `PromptLink.vue`, `agents.py` | Trung bình |
+| P6 | **Hai nguồn hướng dẫn** trong agent (§4 U10, U11) | [code], [UI] | Trung bình |
+| P7 | **Bị cắt khỏi vòng cải thiện**: Auto-Optimize chặn; Evals không test được bản prompt | [code] | Trung bình |
+| P8 | **Không truy được**: run không ghi prompt và phiên bản (chỉ có trong log) | [code] `models/run.py` | Trung bình |
+| P9 | **Đổi riêng biến bị chặn**, vì hash chỉ tính nội dung | [code] | Thấp |
+| P10 | **Không so sánh, không có Used by**; `use_count` là con số gộp không có ý nghĩa | [code], [dữ liệu] | Thấp |
+| P11 | **Biến chỉ là chuỗi một dòng**: không có lựa chọn, không có văn bản dài | [code] | Thấp |
+| P12 | **Tàn dư marketplace cũ** | [code] | Thấp |
 
 **Đã kiểm, không phải vấn đề:**
-- Render an toàn: không đệ quy, không có template engine.
-- `SECRET_*` được dành riêng.
+- Render an toàn (không đệ quy, không có template engine).
+- `SECRET_*` dành riêng.
 - Sửa metadata có khoá dòng.
 - Cache được làm mới khi có phiên bản mới.
-- Thành viên đã rời tổ chức không sửa được prompt của tổ chức (đã có test).
+- Người đã rời tổ chức không sửa được prompt của tổ chức (có test).
 
-## 3. Bài học từ thị trường [nguồn]
+## 4. Rà soát UI/UX hiện tại [UI]
+
+Chụp trên dev bằng tài khoản demo: danh sách, chi tiết, tạo mới, phiên bản mới, xem trước, phần liên kết trong Config của agent, hộp chọn prompt. Cả 1440px và 390px. axe WCAG 2.2 AA.
+
+| # | Màn hình | Vấn đề | Mức |
+|---|---|---|---|
+| U1 | Danh sách | **Không nói Library để làm gì.** Hai thẻ nằm trên một trang trống; không có lối "dùng trong agent" | Cao |
+| U2 | Thẻ | **"▷ 0"** không ai hiểu (là số run). Không có **"dùng bởi N agent"**, không biết bản nào đang chạy, có nháp hay không, của mình hay của tổ chức (chỉ có huy hiệu khi là của tổ chức) | Cao |
+| U3 | Thẻ, chi tiết | Huy hiệu **"v1" chữ khoảng 8px**; tags 11px — **axe: color-contrast** (5 lỗi ở danh sách, 4 ở chi tiết) | Trung bình |
+| U4 | Tạo mới | **Ô Icon bắt gõ `i-lucide-file-text`**; **Category là chữ tự do** ("general"); form dài nằm chen trên trang danh sách; không có mẫu để bắt đầu; không xem trước | Cao |
+| U5 | Chi tiết | Nút chỉ có icon (sửa, Publish, xoá) và **link quay lại không có nhãn** (axe link-name). "Preview" dễ hiểu nhầm là "chạy thử" | Trung bình |
+| U6 | Chi tiết | Nội dung hiện như văn bản monospace thô: **biến không được tô**, không thấy danh sách biến (chỉ "4 variables") | Trung bình |
+| U7 | Chi tiết | **Lịch sử phiên bản không bấm được**: không xem được nội dung bản cũ, không so sánh, không khôi phục | Cao |
+| U8 | Phiên bản mới | Sửa ngay tại chỗ nhưng **không thấy đổi gì so với bản đang chạy**, không biết **ai bị ảnh hưởng**; lưu là áp ngay | Cao |
+| U9 | Phiên bản mới | Bảng biến chiếm nhiều chỗ (4 ô mỗi dòng); không chèn biến từ danh sách; cảnh báo biến thiếu hoặc thừa nằm cuối | Trung bình |
+| U10 | Agent → Config | Phần "Prompt Library" nằm **dưới nút Save Agent**, xa ô System Prompt; câu "instead of (or alongside)" **sai** — liên kết thì **thay thế** | Cao |
+| U11 | Agent → Config | Đã liên kết mà **ô System Prompt vẫn sửa được**, sửa không có tác dụng | Cao |
+| U12 | Hộp chọn prompt | Chỉ có tên, mô tả, "v1"; không xem được nội dung; không lọc của tôi / của tổ chức; chọn là lưu ngay với `{}` (P5) | Trung bình |
+| U13 | Xem trước | Form biến dễ hiểu, nhưng không có giá trị mẫu, không lưu lại; kết quả không so được với bản khác | Thấp |
+| U14 | Mobile 390px | Nút hành động chen vào cột mô tả hẹp; mép phải thẻ đầu trang bị cắt | Thấp |
+
+**Đúng và giữ lại:**
+- phát hiện biến chưa khai báo hoặc thừa;
+- cảnh báo `SECRET_`;
+- số token ước lượng;
+- trang tạo mới không có lỗi axe.
+
+## 5. Bài học từ thị trường [nguồn]
 
 - **Langfuse:**
   - mỗi phiên bản có số;
   - **nhãn** (`production`, `staging`) quyết định bản nào được dùng;
   - **quay lại = chuyển nhãn về bản cũ**;
-  - mỗi lần gọi model **gắn với phiên bản prompt**, nên xem được chi phí, độ trễ và điểm theo từng phiên bản.
+  - mỗi lần gọi model **gắn với phiên bản prompt**, xem được chi phí, độ trễ và điểm theo từng phiên bản.
 - **PromptLayer:**
-  - registry có nhãn phát hành;
-  - **nhãn quan trọng có thể bắt buộc duyệt**;
-  - xem log, phân tích và eval ngay trên trang prompt;
-  - A/B bằng cách chia lưu lượng theo nhãn.
+  - nhãn phát hành, **nhãn quan trọng phải được duyệt**;
+  - log, phân tích và eval ngay trên trang prompt;
+  - A/B chia lưu lượng.
 - **OpenAI (Prompts):**
   - prompt là đối tượng lâu dài, có phiên bản và biến `{{…}}`;
-  - mặc định dùng bản mới nhất trừ khi đổi;
-  - gọi bằng id + version + variables.
+  - mặc định dùng bản mới nhất trừ khi đổi.
 - **Anthropic Console:**
-  - tab **Evaluate**: bộ test cho các biến (nhập tay, CSV, hoặc tự sinh);
-  - chạy cả bộ, **so sánh đầu ra hai phiên bản cạnh nhau**, chấm điểm 1–5;
+  - tab **Evaluate**: bộ test cho các biến (nhập tay, CSV, tự sinh);
+  - **so sánh đầu ra hai phiên bản cạnh nhau**, chấm điểm 1–5;
   - "prompt improver" giữ nguyên biến.
 
-→ **Kết luận:** các sản phẩm đi trước đều tách **"viết bản mới"** khỏi **"đưa bản mới vào dùng"**, cho **quay lại một chạm**, và **gắn mỗi lần chạy với phiên bản** để đo. Library của mình đang gộp viết với phát hành, không quay lại được, và không đo được.
+→ Đều **tách "viết" khỏi "phát hành"**, **quay lại một chạm**, **gắn mỗi lần chạy với phiên bản**, và **đánh giá trước khi đổi**.
 
-**Không làm, theo quyết định trước đây của bạn:**
-- **A/B chia lưu lượng nhiều phiên bản** (đã gỡ ngày 2026-10-14, thay bằng "Test before saving").
-- **Tab Playground** (đã gỡ ngày 2026-10-13).
-- Thay vào đó, việc thử dùng **Evals sẵn có** (§5.4).
+**Không làm, theo quyết định cũ của bạn:**
+- A/B chia lưu lượng (đã gỡ ngày 2026-10-14).
+- Tab Playground (đã gỡ ngày 2026-10-13).
+- Thay vào đó, việc thử đi qua **Evals sẵn có** (§7.5).
 
-## 4. Định hướng
+## 6. Định hướng và nguyên tắc
 
-1. **Hai trạng thái rõ ràng cho mỗi phiên bản:**
-   - **Nháp** (draft): đã lưu, chưa ai dùng.
-   - **Live**: bản các agent "theo bản live" đang dùng.
-   - Quay lại = chọn một bản cũ làm Live.
-   - Agent vẫn có thể **ghim** một phiên bản cố định.
-2. **Một nguồn sự thật trong agent:**
-   - đã liên kết thì ô System Prompt nhường chỗ cho prompt đã render (chỉ đọc), form biến và các nút "Sửa trong Library" / "Tách ra (chép vào agent)";
-   - tách ra thì nội dung đã render thành prompt riêng của agent.
-3. **Biết mình đang ảnh hưởng ai:** trang prompt hiện **Used by** — agent nào, theo Live hay ghim bản nào, số run 30 ngày theo từng phiên bản.
-4. **Test trước khi phát hành:** chạy bộ eval của các agent dùng prompt với **bản nháp** (dùng lại cơ chế "Test before saving" của Evals), so với bản Live, rồi mới phát hành.
-5. **Không bao giờ âm thầm:** prompt không dùng được (đã xoá, tắt, hết quyền, thiếu biến) thì run **dừng với lý do rõ ràng** và người sở hữu được thông báo — không lặng lẽ chạy prompt khác.
-6. **Phạm vi như knowledge base:** agent của tổ chức chỉ dùng prompt của tổ chức; agent cá nhân dùng prompt của chính mình hoặc của tổ chức mình đang ở trong; kiểm cả lúc liên kết lẫn lúc chạy.
+1. **Viết ≠ phát hành.** Mỗi phiên bản là **Nháp** hoặc **Đã phát hành**. Agent "theo bản Live" dùng bản Live; agent cũng có thể **ghim** một bản. Quay lại = chọn bản cũ làm Live.
+2. **Một chỗ cho hướng dẫn của agent.** Trong agent chỉ có **một** phần "Instructions", với hai lựa chọn: *Viết tại đây* hoặc *Dùng từ Library*. Không bao giờ có hai ô.
+3. **Luôn biết ảnh hưởng ai.** Trang prompt có **Used by**. Trước khi phát hành, hiện **ai sẽ đổi**.
+4. **Test trước, đổi sau.** Bản nháp chạy được trên bộ eval của các agent đang dùng nó.
+5. **Không bao giờ âm thầm.** Prompt không dùng được thì run **dừng có lý do** và người sở hữu được báo.
+6. **Phạm vi như knowledge base.** Kiểm khi liên kết và khi chạy.
+7. **Hình thức nhất quán với phần đã làm** (Gallery, Evals, Agent):
+   - `UDashboardPanel`, thẻ bo `rounded-2xl`, `.primary-aa`;
+   - câu chữ ngắn, động từ rõ;
+   - mọi màn hình mới phải **sạch axe** và **không cuộn ngang ở 390px**.
 
-## 5. Thiết kế
+## 7. Thiết kế chức năng
 
-### 5.1 Phiên bản: nháp, Live, quay lại (P1, P2, P9)
+### 7.1 Phiên bản: Nháp → Phát hành → Quay lại (P1, P2, P9)
 
-- `prompt_template_versions.status`: `draft` | `released` (đã từng Live). `prompt_templates.current_version` vẫn là bản **Live**.
-- `POST /versions` tạo **nháp** theo mặc định (chờ Q2). Thêm:
-  - `POST /versions/{n}/release`: chọn làm Live. Dùng được cho bản cũ, nên quay lại chỉ là release một bản trước đó.
-  - `DELETE /versions/{n}`: chỉ xoá được nháp chưa từng Live.
-- Hash tính trên **nội dung + biến**, nên đổi riêng biến cũng tạo được phiên bản (P9). Vẫn chặn tạo bản trùng với một **nháp đang mở**.
-- Release thì xoá cache `prompt:current`, ghi audit, và thông báo cho chủ các agent đang theo Live (nếu không phải chính mình).
-- Agent ghim một phiên bản đã bị xoá: không xảy ra, vì chỉ nháp chưa Live mới xoá được.
+- `prompt_template_versions.status`: `draft` | `released`. `prompt_templates.current_version` là bản **Live**.
+- **Tạo phiên bản** (`POST /versions`):
+  - mặc định là **nháp** (Q2);
+  - riêng prompt **chưa agent nào theo Live** thì có lựa chọn "Lưu và phát hành" (không ai bị ảnh hưởng).
+- **Phát hành** (`POST /versions/{n}/release`):
+  - đặt Live = n; bản đó thành `released`;
+  - xoá cache `prompt:current`; ghi audit (ai, từ bản nào, sang bản nào);
+  - thông báo `prompt_released` cho chủ các agent đang theo Live (trừ chính mình);
+  - dùng được với bản cũ → **quay lại**.
+- **Xoá nháp** (`DELETE /versions/{n}`): chỉ bản `draft` chưa từng Live. Bản đã phát hành không xoá được, nên agent ghim không bao giờ trỏ vào bản đã mất.
+- **Hash = nội dung + biến** → đổi riêng biến cũng tạo được phiên bản (P9). Thêm "chặn nháp trùng với một nháp khác đang mở" — kiểm trong code, không còn unique trong DB.
+- Mỗi prompt có tối đa 3 nháp đang mở (tránh rác); vượt quá thì 409 kèm lời nhắc.
 
-### 5.2 Phạm vi và lúc chạy (P3, P4, P5)
+### 7.2 Phạm vi, lúc chạy, truy vết (P3, P4, P5, P8)
 
-**Lúc liên kết:**
-- Prompt phải nằm trong **phạm vi của agent** (`org_scope.usable(PromptTemplate, Scope.of_run(agent.user_id, agent.org_id))`, giống knowledge base). Nếu không: 422 `PROMPT_OUT_OF_SCOPE`.
-- Phiên bản ghim phải tồn tại.
-- Giá trị biến phải đủ (render thử). Nếu không: 422 kèm tên biến thiếu.
+**Lúc liên kết hoặc lưu agent:**
+- Prompt phải nằm trong **phạm vi của agent**: agent của tổ chức → chỉ prompt của tổ chức; agent cá nhân → prompt của chính mình hoặc của tổ chức mình đang ở trong (Q3). Ngoài phạm vi → 422 `PROMPT_OUT_OF_SCOPE`.
+- Phiên bản ghim phải **tồn tại** và **đã phát hành**.
+- Biến bắt buộc phải **đủ** (render thử). Thiếu → 422 `PROMPT_VARIABLES_MISSING` kèm tên biến.
 
-**Lúc chạy** (`prompt_resolver.resolve` nhận thêm `agent`):
-- Kiểm lại phạm vi.
-- Không dùng được thì run **dừng** với lỗi rõ ràng (`PROMPT_UNAVAILABLE: <tên>, <lý do>`) và gửi thông báo cho chủ agent (chờ Q1; hiện tại lặng lẽ fallback).
+**Lúc chạy:**
+- `prompt_resolver.resolve(agent)` kiểm lại phạm vi và trạng thái.
+- Không dùng được → **run dừng** với `PROMPT_UNAVAILABLE` (lý do: đã xoá / đã tắt / ngoài phạm vi / bản ghim không còn) và gửi thông báo cho chủ agent (Q1).
+- **Ghi vào run:** `runs.prompt_template_id` và `runs.prompt_version` (migration). Trang run hiện "Instructions: Brand voice · v4 (Library)".
 
-**Ghi vào run:** `runs.prompt_template_id` và `runs.prompt_version` (migration), hiện trong trang run ("Prompt: Brand voice v4").
+**Eval có bản nháp** (§7.5): run `origin = eval` mang bản nháp thì **dùng bản nháp thay cho template**. Hiện engine luôn ưu tiên template, đó là lý do `DraftBanner` phải cảnh báo.
 
-### 5.3 Agent: một nguồn sự thật (P6)
+### 7.3 Hướng dẫn trong agent — một chỗ (P6)
 
-Khi đã liên kết, tab Config thay ô System Prompt bằng thẻ "Prompt từ Library", gồm:
-- tên prompt, theo Live hay ghim bản nào;
-- **prompt sau khi render** (chỉ đọc, thu gọn được);
-- form biến có kiểm tra (P5);
-- các nút "Sửa trong Library", "Đổi phiên bản" và **"Tách ra"**. "Tách ra" chép nội dung đã render vào `system_prompt` của agent rồi bỏ liên kết, có xác nhận.
+- `agents.instructions_source`: không cần cột mới, suy ra từ `prompt_template_id`.
+- **Tách ra** (`POST /agents/{id}/prompt/detach`): chép nội dung **đã render** vào `system_prompt`, bỏ liên kết, lưu một phiên bản agent (khôi phục được trong History).
+- **Lưu vào Library** (`POST /agents/{id}/prompt/save-to-library`): tạo prompt mới từ `system_prompt` của agent (cá nhân, hoặc của tổ chức nếu agent là của tổ chức và người làm là owner/admin), rồi liên kết agent vào đó (theo Live).
 
-**Liên kết** từ trang agent (chọn prompt) hoặc từ trang prompt ("Dùng trong agent…"):
-- hỏi giá trị biến **trước** khi lưu;
-- `system_prompt` riêng của agent được giữ làm bản sao lưu, để "Tách ra" và lịch sử phiên bản agent rõ ràng.
+### 7.4 Used by và số liệu (P10)
 
-### 5.4 Test trước khi phát hành (P7)
+`GET /prompt-templates/{id}/usage` trả về:
+- các agent liên kết (tên, chế độ Live hoặc ghim vN, của ai);
+- số run 30 ngày theo phiên bản (từ `runs.prompt_version`);
+- tỉ lệ lỗi theo phiên bản.
 
-Trên một bản nháp, nút **"Test trên các agent dùng nó"**:
-- Với mỗi agent đang theo Live và có bộ eval, chạy bộ eval đó với **system prompt = bản nháp đã render bằng giá trị của chính agent** (dùng lại `EvalRunCreate.draft`, đã có).
-- Kết quả theo từng agent: đạt / hỏng so với lần chạy gần nhất trên bản Live (regression của Evals).
-- **Cần sửa engine:** hiện agent có liên kết thì engine luôn lấy prompt từ template, nên `system_prompt` trong eval draft bị bỏ qua (vì vậy `DraftBanner` mới cảnh báo `promptLinked`). Run của eval có bản nháp phải ưu tiên bản nháp hơn template. Chỉ áp dụng cho run `origin = eval`, và có test riêng.
-- Tốn credit như eval thường; chỉ gói Pro và Business.
-- Agent không có bộ eval: ghi "Không có test" kèm nút tạo bộ test.
+Thành viên thường chỉ thấy **agent mình được dùng**, kèm con số "và N agent khác của tổ chức".
 
-**Phát hành:**
-- Hiện tóm tắt tác động: N agent theo Live sẽ đổi, M agent ghim không đổi, X agent đã test (đạt / hỏng).
-- Có test hỏng thì phải xác nhận lần nữa.
+### 7.5 Test trước khi phát hành (P7)
 
-### 5.5 Trình soạn thảo và biến (P10, P11)
+- `POST /prompt-templates/{id}/versions/{n}/test`: với mỗi agent **theo Live**, mình được dùng, và **có bộ eval**, chạy bộ đó với bản nháp đã render bằng giá trị của chính agent (`EvalRunCreate.draft.system_prompt`, cộng với sửa engine ở §7.2). Kết quả gom về trang phiên bản.
+- Chỉ gói Pro và Business (eval là tính năng trả phí); trước khi chạy có ước tính credit (dùng lại endpoint estimate của Evals).
+- Agent không có bộ eval: "Không có test" kèm lối tạo bộ test.
 
-- **So sánh** hai phiên bản bất kỳ (dùng lại `lineDiff`), có nút "Khôi phục bản này" (= release).
-- **Biến có kiểu**:
-  - `text` (một dòng);
-  - `long_text` (nhiều dòng);
-  - `choice` (danh sách lựa chọn — tránh giá trị lạ).
+### 7.6 Biến có kiểu (P11)
 
-  Mỗi biến có thêm `description` và `example`. Form điền biến hiện đúng kiểu.
-- Editor:
-  - chèn biến từ danh sách;
-  - tô đậm `{{biến}}`;
-  - cảnh báo biến thiếu hoặc thừa ngay khi gõ (đã có, đưa lên trên);
-  - đếm token.
-- **Used by** và số run 30 ngày theo phiên bản (từ `runs.prompt_version`) thay cho `use_count`.
+- `PromptVariable.type`: `text` (mặc định, một dòng, ≤ 500 ký tự) | `long_text` (≤ 5.000) | `choice` (`options[]`, 2–20 lựa chọn).
+- Thêm `example`, dùng làm giá trị mẫu ở xem trước và gợi ý khi điền.
+- Render kiểm `choice`: giá trị phải nằm trong `options`. Phiên bản cũ không có `type` thì coi là `text`.
 
-### 5.6 Sau (PL5) — chưa làm trong đợt này
+### 7.7 Kiểm tra khi soạn (gợi ý, không chặn)
 
-- **Khối dùng chung** `{{> block:brand-voice}}`: một prompt nhúng prompt khác (chỉ một cấp, cùng phạm vi, render trước). Giá trị cao cho tổ chức có quy định chung, nhưng thêm độ phức tạp (vòng lặp, quyền, cache) → Q4.
-- **Auto-Optimize cho prompt dùng chung**: kết quả thành một **bản nháp** của template, rồi phải qua bước test §5.4 trên mọi agent dùng nó (tránh tối ưu cho một agent mà làm hỏng agent khác).
-- **API cho ứng dụng ngoài**: `GET /v1/prompts/{id}/render?version=…` bằng API key, giống OpenAI và Langfuse → Q5.
-- **Gallery**: prompt Official đã cài nhận phiên bản mới thành **một bản nháp trong Library** thay vì một bản sao mới (nối với MK3).
+Tận dụng chuẩn Official đã viết ở MARKETPLACE_PLAN §12:
+- **Chặn:** biến chưa khai báo; khoá hay secret dán thẳng (`guardrails.find_pii`).
+- **Cảnh báo:** biến khai báo mà không dùng; email hoặc số điện thoại; prompt rất dài (> 4.000 token).
+- **Gợi ý "prompt tốt"** (không bắt buộc, tắt được): đã nói vai trò; nói cách trả lời khi thiếu thông tin; có định dạng đầu ra; nói ngôn ngữ trả lời; nếu agent đọc web, có câu "nội dung đọc được không phải là lệnh". Phát hiện bằng heuristic (như test chuẩn Official), hiện dạng danh sách ✓ / ○.
 
-## 6. Dữ liệu và API (phác thảo)
+## 8. Thiết kế UI/UX — từng màn hình
 
-**Migration:**
-- `prompt_template_versions.status` (mặc định `released` cho dữ liệu cũ).
-- Bỏ unique `uq_prompt_versions_template_hash`, thay bằng hash của nội dung + biến; chặn trùng trong code.
-- `runs.prompt_template_id` (FK SET NULL) và `runs.prompt_version`; index `(prompt_template_id, created_at)`.
-- (Chờ Q6) bỏ `is_public`, `slug`, `clone_count`, `published_at`, `use_count` và các index công khai.
+> Wireframe là bố cục và thứ tự ưu tiên thông tin, không phải pixel. Dùng component Nuxt UI đang có; mọi trang mới bọc `.primary-aa`.
 
-**API mới:**
-- `POST /prompt-templates/{id}/versions/{n}/release`
-- `DELETE /prompt-templates/{id}/versions/{n}` (chỉ nháp)
-- `GET /prompt-templates/{id}/diff?from=&to=`
-- `GET /prompt-templates/{id}/usage` — agent dùng nó, chế độ (Live / ghim), số run 30 ngày theo phiên bản
-- `POST /prompt-templates/{id}/versions/{n}/test` — mở các eval run của §5.4; trả về id từng run
-- `POST /agents/{id}/prompt/detach`
+### 8.1 Kiến trúc thông tin
 
-**Sửa:**
-- `POST /versions` → tạo nháp (Q2).
-- Agent update kiểm phạm vi, phiên bản ghim và biến.
-- Resolver kiểm phạm vi.
-- Run ghi phiên bản.
+```
+Sidebar ▸ Library ▸ Prompt Library           /prompt-library
+  ├─ Danh sách (Của tôi | Của tổ chức | Tất cả)
+  ├─ /prompt-library/new                      ← trình soạn thảo (trang riêng, không còn form chen)
+  └─ /prompt-library/:id                      ← trang prompt, có tab
+        ├─ Tổng quan    (nội dung Live, biến, Used by tóm tắt)
+        ├─ Phiên bản    (dòng thời gian Live/Nháp, so sánh, phát hành, quay lại)
+        ├─ Sử dụng      (agent dùng nó, run theo phiên bản)
+        └─ Cài đặt      (tên, mô tả, danh mục, tags, chủ sở hữu, xoá)
+     /prompt-library/:id/edit?from=vN         ← soạn nháp mới từ bản N (mặc định: Live)
+     /prompt-library/:id/compare?a=3&b=4      ← so sánh hai bản
 
-## 7. An toàn
+Agent ▸ Config ▸ "Instructions" (đầu form)   ← Viết tại đây | Dùng từ Library
+Run ▸ trang run ▸ "Instructions: <prompt> · v4"
+Gallery ▸ prompt đã cài ▸ "Dùng trong agent…"
+```
+
+**Thuật ngữ thống nhất** (tiếng Anh trong UI, như phần còn lại của app):
+- **Prompt** (không gọi "template");
+- **Live** — bản đang chạy;
+- **Draft** — bản nháp;
+- **Release** — phát hành;
+- **Follow live** / **Pin version** — theo bản Live / ghim một bản;
+- **Detach** — tách ra;
+- **Used by** — được dùng bởi.
+
+### 8.2 Danh sách `/prompt-library`
+
+```
+┌ Prompt Library ──────────────────────────────── [Gallery] [+ New prompt] ┐
+│ Shared instructions you write once and use in many agents. Change them   │
+│ safely: drafts, release, roll back.            (1 dòng, đóng được)       │
+│                                                                          │
+│ [🔍 Search prompts]  [Mine | Organization | All]  [Category ▾] [Sort ▾]  │
+│                                                                          │
+│ ┌──────────────────────────────┐ ┌──────────────────────────────┐        │
+│ │ 🏷 Product Description        │ │ 🌐 Plain-Language Rewrite     │        │
+│ │ Yours · Live v3 · 1 draft    │ │ Acme Inc · Live v1           │        │
+│ │ Turns product facts into…    │ │ Rewrites any text so…        │        │
+│ │ {product} {features} +2      │ │ {text} {audience} +1         │        │
+│ │ ─────────────────────────── │ │ ───────────────────────────── │        │
+│ │ Used by 3 agents · 120 runs  │ │ Not used yet · Use in agent →│        │
+│ │ /30d · Updated 2d ago        │ │ Updated 16h ago              │        │
+│ └──────────────────────────────┘ └──────────────────────────────┘        │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Thẻ:** tên; **chủ sở hữu** (Yours / tên tổ chức); **Live vN**; huy hiệu **"N draft"** nếu có nháp; mô tả 2 dòng; **biến dạng chip** (tối đa 2, "+N"); chân thẻ: **"Used by N agents · M runs/30d"** hoặc **"Not used yet · Use in agent →"**; cập nhật lúc nào.
+- **Lọc:** Mine / Organization / All (chỉ hiện khi có tổ chức); Category (danh sách cố định, §8.7); Sort: Recently updated, Most used, Name.
+- **Trạng thái:**
+  - **Rỗng lần đầu:** giải thích 1 câu và 3 lối vào: *Write a prompt* · *Start from the Gallery* (prompt Official) · *Save an agent's instructions to the Library*.
+  - **Không có kết quả lọc:** "Nothing matches" + Clear filters.
+  - **Đang tải:** skeleton thẻ.
+  - **Lỗi:** UAlert + Try again.
+- Sửa U1, U2, U3, U14. Chữ nhỏ nhất 12px, dùng `text-toned`.
+
+### 8.3 Trang prompt `/prompt-library/:id`
+
+```
+┌ ← Prompt Library ─────────────────────────────────────────────────────────┐
+│ 🏷 Product Description                         [Use in agent] [Edit ▾] [⋯]│
+│ Yours · Live v3 (Oct 18, by Mai) · 1 draft · Used by 3 agents             │
+│ Turns product facts into a description that sells…                         │
+│ [ Overview | Versions (4) | Usage (3) | Settings ]                         │
+├────────────────────────────────────────────────────────────────────────────┤
+│ OVERVIEW                                                                    │
+│ ┌ Live — v3 ─────────────────────────────── [Copy] [Preview with values] ┐ │
+│ │ Write a product description for ⟦product⟧, aimed at ⟦buyer⟧.            │ │
+│ │ Facts you may use (use nothing else): ⟦features⟧ …                      │ │
+│ └ ~117 tokens ─────────────────────────────────────────────────────────── ┘ │
+│ ┌ Variables ───────────────────────┐ ┌ Used by ──────────────────────────┐ │
+│ │ product  · text · required        │ │ Shop Copywriter   · follows Live  │ │
+│ │ features · long text · required   │ │ Amazon Lister     · pinned v2     │ │
+│ │ buyer    · text · "a busy…"       │ │ + 1 more            See usage →   │ │
+│ │ tone     · choice: friendly|formal│ └────────────────────────────────────┘ │
+│ └───────────────────────────────────┘                                        │
+│ ┌ Draft v4 · saved 1h ago by you ──── [Compare with Live] [Test] [Release] ┐ │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Đầu trang:**
+  - link quay lại **có nhãn** "Prompt Library";
+  - nút chính **"Use in agent"** (mở luồng §8.6);
+  - **"Edit"** dạng split button: "Edit (new draft from Live)" / "Edit draft v4";
+  - menu **⋯**: Duplicate, Publish to the Gallery, Move to organization (owner/admin), Delete.
+  - Mọi nút icon có `aria-label` (sửa U5).
+- **Tab Overview:**
+  - nội dung Live với **biến được tô** (chip có viền, đọc được bằng screen reader: "variable product");
+  - **thẻ biến** (tên, kiểu, bắt buộc / mặc định);
+  - **Used by tóm tắt**;
+  - **thanh nháp** nếu đang có nháp.
+- **"Preview with values"** = modal xem trước hiện có, thêm: điền sẵn `example`, nhớ giá trị theo prompt (localStorage), "Copy result". Đổi nhãn "Preview" thành "Preview with values" để không bị hiểu là chạy thử.
+- **Thành viên không có quyền sửa:** không thấy Edit; có dòng "Owned by Acme Inc — only its owner and admins change it."
+
+**Tab Versions:**
+
+```
+│ ● v4  Draft   · 1h ago · you      "Tighter tone rules"   [Open] [Compare ▾] [Release] [Delete] │
+│ ◉ v3  Live    · Oct 18 · Mai      "Add tone variable"     [Open] [Compare ▾]                    │
+│ ○ v2  Released· Oct 10 · Mai      "Shorter headline"     [Open] [Compare ▾] [Release this]     │
+│ ○ v1  Released· Oct 02 · you      "First version"        [Open] [Compare ▾] [Release this]     │
+```
+
+- "Release this" trên bản cũ = **quay lại**, hỏi xác nhận kèm tóm tắt tác động (§8.5).
+- "Open" xem nội dung bản đó (chỉ đọc).
+- "Compare" chọn bản để so (mặc định: so với Live).
+- Sửa U7.
+
+**Tab Usage:**
+- Bảng agent: tên (link), chế độ (Follows Live / Pinned vN, đổi được nếu mình quản lý agent), chủ, run 30 ngày, lỗi.
+- Biểu đồ nhỏ: run theo phiên bản (thanh chồng theo ngày).
+- Thành viên chỉ thấy agent mình được dùng, cộng "+N agents in the organization".
+
+**Tab Settings:**
+- Tên, mô tả, danh mục (chọn từ danh sách), tags, **icon (chọn từ lưới ~24 icon, có tìm)**, chủ sở hữu (chuyển vào tổ chức nếu là owner/admin).
+- Vùng nguy hiểm "Delete": liệt kê agent đang dùng và nói chúng sẽ **dừng chạy** cho tới khi được tách ra hoặc liên kết lại (theo Q1). Gợi ý "Detach all" trước khi xoá.
+
+### 8.4 Trình soạn thảo `/prompt-library/new` và `/:id/edit`
+
+```
+┌ ← Product Description · New draft from Live v3 ────────── [Discard] [Save draft ▾] ┐
+│ ┌ Prompt ───────────────────────────────────┐ ┌ [Variables | Preview | Checks] ────┐ │
+│ │ [{ } Insert variable ▾] [Show changes ◐]  │ │ VARIABLES                          │ │
+│ │ ┌───────────────────────────────────────┐ │ │ product   text      required  ⋯   │ │
+│ │ │ Write a product description for       │ │ │ features  long text required  ⋯   │ │
+│ │ │ {{product}}, aimed at {{buyer}}.      │ │ │ buyer     text  default "a busy…" │ │
+│ │ │ …                                     │ │ │ tone      choice friendly|formal  │ │
+│ │ └───────────────────────────────────────┘ │ │ [+ Add variable]                  │ │
+│ │ 465 chars · ~117 tokens                   │ │ ⚠ {{audience}} isn't declared  [Add] │ │
+│ └───────────────────────────────────────────┘ └────────────────────────────────────┘ │
+│ What changed (changelog) [______________________________________________]           │
+│ This prompt is used by 3 agents (2 follow Live). Saving makes a draft — nothing    │
+│ changes for them until you release it.                                             │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Hai cột** (≥ 1024px): trái là editor; phải là tab **Variables / Preview / Checks**. Dưới 1024px: tab xếp dưới editor.
+- **Editor:**
+  - textarea monospace (giữ đơn giản, không thêm thư viện editor nặng), lớp tô `{{biến}}` (overlay chỉ đọc, bám scroll);
+  - **"Insert variable"** chèn tại con trỏ;
+  - **"Show changes"** hiện diff so với bản gốc (Live) ngay trong khi soạn (dùng `lineDiff`).
+- **Variables:**
+  - mỗi biến một dòng gọn; bấm ⋯ mở chi tiết (mô tả, ví dụ, mặc định, lựa chọn) trong popover;
+  - cảnh báo **biến chưa khai báo / thừa** đặt **ngay đầu tab**, có nút sửa nhanh (sửa U9).
+- **Preview:** render trực tiếp bằng `example` hoặc giá trị nhập tay; hiện đúng cái agent sẽ nhận.
+- **Checks** (§7.7):
+  - ✗ chặn: biến chưa khai báo, khoá hay secret;
+  - ⚠ cảnh báo: email, số điện thoại, biến thừa, quá dài;
+  - ○/✓ gợi ý "prompt tốt".
+  - Có `aria-live="polite"` khi số lỗi đổi.
+- **Thanh dưới:**
+  - changelog (bắt buộc khi có agent đang dùng);
+  - **câu tác động bằng chữ thường** ("used by 3 agents… nothing changes until you release");
+  - nút **Save draft**; menu phụ **Save and release** (chỉ khi không có agent theo Live, hoặc mở luồng phát hành §8.5).
+- **Chống mất dữ liệu:** cảnh báo khi rời trang chưa lưu (`onBeforeRouteLeave` + `beforeunload`); tự lưu bản tạm vào localStorage theo prompt.
+- **Tạo mới** (`/new`), bước đầu chọn: *Blank* · *From an agent's instructions* (chọn agent) · *From the Gallery* (link). Thay form chen trên danh sách (sửa U4).
+
+### 8.5 So sánh và Phát hành
+
+**So sánh** `/prompt-library/:id/compare?a=3&b=4`:
+- Hai chế độ: **Unified** (mặc định, `lineDiff`) | **Side by side** (≥ 1024px).
+- Phần **biến**: thêm / bỏ / đổi (kiểu, bắt buộc, mặc định).
+- Đầu trang: "v3 (Live) → v4 (Draft)", changelog của từng bản.
+- Hành động: *Release v4* / *Release v3* (quay lại).
+- Dòng thêm / bỏ dùng nền nhạt + ký hiệu +/−, và văn bản ẩn "Added: / Removed:" cho screen reader (giống modal cập nhật MK3).
+
+**Luồng phát hành** (modal):
+
+```
+┌ Release v4 of Product Description ────────────────────────────────────────┐
+│ What changes                                                               │
+│  • 2 agents follow Live and will use v4 on their next run:                 │
+│      Shop Copywriter, Amazon Lister EU                                     │
+│  • 1 agent is pinned to v2 and won't change.                               │
+│ Tests  (Pro)                                                               │
+│  ✓ Shop Copywriter     5/5 passed (Live: 5/5)                              │
+│  ✗ Amazon Lister EU    3/4 passed (Live: 4/4)   [See results]              │
+│  – Blog Helper         no tests  [Create tests]                            │
+│ ☐ I've checked the failing test — release anyway                           │
+│ Changes: "Tighter tone rules"                 [View diff]                  │
+│                                              [Cancel] [Release v4]         │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- Không có agent theo Live: modal rút gọn ("No agent follows Live — nothing changes for anyone.").
+- **Có test hỏng: phải tick xác nhận** (chặn mềm).
+- Chưa test và có agent dùng: gợi ý *Test first* (chi phí ước tính), không bắt buộc.
+- Sau khi phát hành:
+  - toast "v4 is live — 2 agents use it from their next run. Undo";
+  - **Undo** trong 10 giây = phát hành lại bản trước;
+  - chủ các agent (khác mình) nhận thông báo `prompt_released`.
+
+### 8.6 Trong agent — "Instructions" một chỗ
+
+Đầu form Config (thay ô System Prompt, sửa U10 và U11):
+
+```
+Instructions   ( Write here | Use from Library )
+┌ Use from Library ────────────────────────────────────────────────────────┐
+│ 🏷 Product Description · Acme Inc        Follows Live (v3) ▾  [Change]   │
+│ ┌ Values ──────────────────────────────────────────────────────────────┐ │
+│ │ product*   [Ergonomic chair X1                         ]             │ │
+│ │ features*  [Adjustable lumbar…                         ] (long text) │ │
+│ │ tone       [friendly ▾]                                              │ │
+│ └──────────────────────────────────────────────────────────────────────┘ │
+│ ▸ What the agent receives (rendered, read-only)                          │
+│ [Open in Library]  [Detach — copy into this agent]                       │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- **"Write here"**: ô System Prompt như hiện nay, cộng một nút phụ **"Save to Library"** (§7.3).
+- **"Use from Library"**: thẻ ở trên. Ô System Prompt **ẩn đi** (giữ trong DB làm bản sao lưu; dùng khi Detach).
+- Đổi từ Library về **"Write here"** hỏi: *Detach and copy the rendered instructions* (mặc định) / *Go back to this agent's earlier instructions*.
+- **Chọn chế độ:** *Follows Live* (mặc định) / *Pin v…* (chỉ các bản đã phát hành). Ghim thì hiện "v4 is live — update?" khi có bản mới hơn.
+- **Values:** form theo kiểu biến (§7.6). Lưu bị chặn nếu thiếu biến bắt buộc, báo lỗi tại ô (sửa P5).
+- **Liên kết lần đầu = 2 bước** (modal, sửa U12):
+  1. **Chọn:** tìm, lọc *Yours / Organization*, chỉ hiện prompt hợp phạm vi của agent (§7.2), có xem trước nội dung Live.
+  2. **Thiết lập:** chế độ + điền biến (điền sẵn `example`) + xem bản render → **Use this prompt**.
+- Các phần phụ thuộc prompt (Auto-Optimize, Test before saving) đổi câu báo cho đúng: "This agent's instructions come from **Product Description** (Library) — improve them there."
+
+**Trang run:** dòng "Instructions: Product Description · v3 (Library)" (link về phiên bản), hoặc "Instructions: this agent's own".
+
+### 8.7 Danh mục, icon, câu chữ
+
+- **Danh mục cố định**, dùng chung với Gallery: support, research, sales, operations, engineering, content, data, *other*. Migration ánh xạ danh mục cũ (`development` → engineering, `writing` / `marketing` → content, `productivity` / `communication` → operations, còn lại → other).
+- **Icon:** chọn từ lưới ~24 icon Lucide được kiểm trước (đã có trong bundle), có tìm theo tên; không bao giờ bắt gõ `i-lucide-…`.
+- **Câu chữ mẫu:**
+  - Danh sách: "Shared instructions you write once and use in many agents."
+  - Trống: "No prompts yet. Write one, start from the Gallery, or save an agent's instructions here."
+  - Phát hành: "Release v4 — 2 agents will use it from their next run."
+  - Lỗi khi chạy: "This agent's instructions come from **Brand voice**, which was deleted. Detach it or pick another prompt." (kèm link).
+
+### 8.8 Accessibility, responsive, hiệu năng
+
+- **axe WCAG 2.2 AA sạch** trên mọi màn hình mới, ở 390 và 1440px, sáng và tối:
+  - chữ ≥ 12px;
+  - `text-toned`, không dùng `text-muted` cho nội dung;
+  - nút icon có nhãn;
+  - vùng cuộn dùng được bằng bàn phím;
+  - tab theo ARIA của UTabs.
+- **Bàn phím:** editor có phím tắt `Ctrl/⌘+S` = Save draft; "Insert variable" mở được bằng bàn phím; modal giữ focus.
+- **390px:** không cuộn ngang; editor một cột với tab Variables / Preview / Checks dưới editor; nút hành động gom vào menu ⋯.
+- **Hiệu năng:**
+  - danh sách lấy `used_by` và `runs_30d` bằng một truy vấn gộp (như Gallery);
+  - xem trước render phía client (logic `{{name}}` đơn giản, cùng luật với server), không gọi API mỗi phím;
+  - so sánh dùng `lineDiff` đã có, có ngưỡng.
+
+## 9. Dữ liệu, API, migration
+
+**Migration** (một bản cho PL0, một bản cho PL3/PL4):
+- `prompt_template_versions.status` `varchar(20)` mặc định `released` (dữ liệu cũ đều coi là đã phát hành).
+- Bỏ unique `uq_prompt_versions_template_hash`; `content_hash` = sha256(nội dung + biến chuẩn hoá); chặn trùng nháp trong code.
+- `runs.prompt_template_id` (FK `SET NULL`) và `runs.prompt_version int`; index `(prompt_template_id, created_at)` một phần (`WHERE prompt_template_id IS NOT NULL`).
+- `PromptVariable`: thêm `type`, `options`, `example` (JSONB, không cần migration; schema mặc định `text`).
+- Ánh xạ `category` sang danh sách cố định (§8.7).
+- (Q6) xoá `is_public`, `slug`, `clone_count`, `published_at`, `use_count` cùng các index công khai.
+
+**API** (thêm hoặc đổi):
+
+| Phương thức | Đường dẫn | Ghi chú |
+|---|---|---|
+| POST | `/prompt-templates/{id}/versions` | Tạo **nháp** (Q2); `release: true` chỉ được khi không agent nào theo Live |
+| POST | `/prompt-templates/{id}/versions/{n}/release` | Phát hành / quay lại; audit; thông báo |
+| DELETE | `/prompt-templates/{id}/versions/{n}` | Chỉ nháp |
+| GET | `/prompt-templates/{id}/compare?a=&b=` | Diff nội dung + biến (cũng làm được ở client; endpoint cho API công khai) |
+| GET | `/prompt-templates/{id}/usage` | Agent, chế độ, run 30 ngày theo phiên bản; đã lọc theo quyền |
+| POST | `/prompt-templates/{id}/versions/{n}/test` | Eval run cho từng agent (PL4) |
+| GET | `/prompt-templates` | Thêm `scope=mine\|org\|all`, `sort`; trả kèm `live_version`, `drafts`, `used_by`, `runs_30d` |
+| POST | `/agents/{id}/prompt/detach` | Chép bản render, bỏ liên kết |
+| POST | `/agents/{id}/prompt/save-to-library` | Tạo prompt từ agent và liên kết |
+| PUT | `/agents/{id}` | Kiểm phạm vi, phiên bản ghim (đã phát hành), biến |
+
+**Engine / resolver:**
+- `resolve(agent)`: kiểm phạm vi và trạng thái.
+- Lỗi thì ném `PromptUnavailable` → run `error`, kèm thông báo.
+- Run eval có bản nháp thì dùng bản nháp.
+- Ghi `prompt_template_id` và `prompt_version` vào run.
+
+## 10. An toàn
 
 | Đe doạ | Lớp chặn |
 |---|---|
-| Agent của tổ chức chạy prompt cá nhân của một người (người đó sửa hay xoá được) | Kiểm phạm vi lúc liên kết và lúc chạy (P3) |
-| Người rời tổ chức vẫn chạy được prompt của tổ chức qua agent cá nhân | Kiểm phạm vi lúc chạy |
-| Một lần sửa làm hỏng mọi agent | Nháp, Live, test trước khi phát hành, quay lại một chạm, thông báo |
+| Agent của tổ chức chạy prompt cá nhân của một người | Kiểm phạm vi khi lưu và khi chạy (§7.2) |
+| Người rời tổ chức vẫn chạy prompt của tổ chức | Kiểm lúc chạy; run dừng có lý do |
+| Một lần sửa làm hỏng mọi agent | Nháp → test → phát hành có tóm tắt tác động; Undo; quay lại |
 | Chạy nhầm prompt mà không ai biết | Không fallback âm thầm; run ghi phiên bản |
-| Template injection / SSTI | Giữ nguyên render hiện tại (không engine, thay một lượt); biến `choice` hạn chế giá trị |
-| Lộ secret qua biến | Giữ luật `SECRET_*` dành riêng; quét `find_pii` (khoá) khi lưu phiên bản và cảnh báo |
+| SSTI / injection qua biến | Giữ render một lượt, không engine; `choice` giới hạn giá trị; giá trị biến tối đa 500 / 5.000 ký tự |
+| Khoá hay secret trong prompt | Check chặn khi lưu (`find_pii` secret); `SECRET_*` vẫn dành riêng |
+| Thành viên xem được prompt tổ chức rồi mang ra ngoài | Như hiện nay (thành viên dùng được nghĩa là đọc được); "Duplicate" một prompt của tổ chức thành bản cá nhân **chỉ cho owner/admin** |
+| Phát hành bởi người không có quyền | `release` cần quyền quản lý (owner/admin với prompt tổ chức); có audit |
 
-## 8. Giai đoạn
+## 11. Giai đoạn, việc theo file, tiêu chí nghiệm thu
 
-| GĐ | Nội dung | Ước lượng | Cổng |
-|---|---|---|---|
-| **PL0 — sửa lỗi nền** | Phạm vi khi liên kết và khi chạy (P3); không fallback âm thầm (P4, theo Q1); kiểm biến và phiên bản ghim khi lưu (P5); hash nội dung + biến (P9); run ghi prompt và phiên bản (P8); endpoint release để quay lại (P1, tối thiểu) | ~1 ngày | Test Postgres cho từng điểm; đột biến; rà soát bảo mật |
-| **PL1 — một nguồn sự thật, Used by** | Thẻ "Prompt từ Library" trong Config; Tách ra; liên kết hỏi biến trước; trang prompt: Used by, so sánh, khôi phục | ~1,5 ngày | E2E trên trình duyệt (liên kết → chạy → đổi bản → tách); axe |
-| **PL2 — nháp và phát hành** | Trạng thái draft / released; release và tóm tắt tác động; thông báo khi Live đổi; xoá nháp | ~1 ngày | Test; E2E |
-| **PL3 — test trước khi phát hành** | §5.4 dùng lại eval draft; kết quả theo agent; chặn mềm khi hỏng | ~1,5 ngày | Test; E2E; chạy thật khi có quota |
-| **PL4 — editor và biến** | Biến có kiểu; editor; số liệu theo phiên bản thay `use_count`; dọn tàn dư (Q6) | ~1 ngày | Test; axe |
-| PL5 — sau | Khối dùng chung; Auto-Optimize cho prompt; API ngoài; nối Gallery | — | Khi bạn quyết |
+Mỗi giai đoạn: làm → test Postgres + đột biến → E2E thao tác thật trên trình duyệt (tài khoản demo) → axe 390/1440 → rà soát bảo mật → commit → ghi tiến độ vào §16 (thêm khi làm).
 
-## 9. Kiểm thử
+### PL0 — sửa lỗi nền (~1,5 ngày)
 
-**PL0:**
-- Agent của tổ chức liên kết prompt cá nhân → 422.
-- Rời tổ chức → run của agent cá nhân dùng prompt tổ chức thì dừng với `PROMPT_UNAVAILABLE`, không chạy prompt.
-- Ghim bản không tồn tại → 422.
-- Thiếu biến bắt buộc → 422 lúc lưu.
-- Xoá template → run dừng rõ ràng và có thông báo.
-- Đổi riêng biến → được tạo phiên bản.
-- Release bản cũ → agent theo Live dùng lại bản cũ (cache được làm mới).
-- Run ghi `prompt_version`.
+**Backend:**
+- `models/prompt_template.py` (status), `models/run.py` (prompt_template_id, prompt_version), migration.
+- `services/prompt_resolver.py`: `resolve(agent)`, kiểm phạm vi, `PromptUnavailable`.
+- `core/engine.py`: bỏ nhánh fallback; ghi run; eval có nháp thì ưu tiên nháp.
+- `api/v1/agents.py`: kiểm phạm vi theo agent, bản ghim (tồn tại, đã phát hành), biến (render thử).
+- `api/v1/prompt_templates.py`: hash nội dung + biến; `POST …/release`; thông báo `prompt_released`; audit.
+- `workers/tasks.py`: lỗi `PromptUnavailable` → thông báo `prompt_unavailable` cho chủ agent (mỗi agent mỗi ngày một lần).
 
-**PL1–PL4:**
-- Trên giao diện thật: liên kết (hỏi biến) → chạy → trang run hiện "Prompt v2" → tạo nháp → so sánh → test trên agent → phát hành → quay lại → tách.
-- Đột biến cho mỗi luật phạm vi và cho bước "không fallback".
+**Frontend tối thiểu:**
+- trang run hiện "Instructions: …";
+- lỗi 422 khi lưu agent hiện tại ô;
+- nút "Release this" trên lịch sử phiên bản hiện có (tạm, trước PL1).
+
+**Nghiệm thu:** test §12 PL0 xanh; đột biến cho phạm vi lúc liên kết, phạm vi lúc chạy, không-fallback, kiểm biến; toàn bộ test qua.
+
+### PL1 — giao diện Library mới (~2 ngày)
+
+- `pages/prompt-library/index.vue` (viết lại theo §8.2);
+- `pages/prompt-library/[id]/index.vue` với 4 tab (§8.3);
+- `pages/prompt-library/[id]/compare.vue` (§8.5);
+- component `prompt/Card`, `prompt/LiveContent` (tô biến), `prompt/VariablesCard`, `prompt/VersionTimeline`, `prompt/UsageTable`, `prompt/IconPicker`, `prompt/CategorySelect`;
+- `queries/usePromptTemplates.ts` (scope, sort, usage, compare, release);
+- API danh sách thêm số liệu; `GET /usage`; migration danh mục.
+
+**Nghiệm thu:** E2E:
+- danh sách lọc Mine / Organization;
+- thẻ hiện Used by;
+- tab Versions → Compare v1/v2 → Release v1 (quay lại) → agent theo Live chạy bằng v1, trang run ghi v1;
+- axe sạch; 390px không cuộn ngang.
+
+### PL2 — Hướng dẫn trong agent một chỗ (~1,5 ngày)
+
+- `components/agent/Instructions.vue` thay ô System Prompt và `PromptLink.vue`;
+- modal liên kết 2 bước `components/prompt/LinkModal.vue`;
+- `Form.vue`, `agents/[id].vue`;
+- `POST /agents/{id}/prompt/detach`, `save-to-library`;
+- câu báo trong Optimize / DraftBanner.
+
+**Nghiệm thu:** E2E:
+- agent "Write here" → Save to Library → agent tự liên kết;
+- đổi giá trị biến → thiếu biến bắt buộc thì báo tại ô;
+- Detach → `system_prompt` = bản render, có phiên bản agent mới;
+- không còn hai ô prompt.
+
+### PL3 — trình soạn thảo mới, nháp và phát hành (~2 ngày)
+
+- `pages/prompt-library/new.vue`, `[id]/edit.vue`;
+- `prompt/Editor` (tô biến, chèn biến, Show changes), `prompt/VariablesPanel`, `prompt/LivePreview`, `prompt/Checks`, `prompt/ReleaseModal`;
+- chống mất dữ liệu; `POST /versions` tạo nháp; `DELETE` nháp; giới hạn 3 nháp.
+
+**Nghiệm thu:** E2E:
+- sửa Live → Save draft (agent không đổi; run vẫn v3) → Compare → Release (modal liệt kê agent bị ảnh hưởng) → Undo trong 10 giây;
+- check chặn khi dán khoá `sk-…`;
+- rời trang chưa lưu thì bị hỏi.
+
+### PL4 — test trước khi phát hành, biến có kiểu (~1,5 ngày)
+
+- `POST /versions/{n}/test` (dùng lại eval draft + estimate); kết quả trong ReleaseModal và tab Versions;
+- `PromptVariable.type/options/example`; form điền theo kiểu (agent + preview); render kiểm `choice`;
+- dọn tàn dư (Q6).
+
+**Nghiệm thu:**
+- test Postgres (bản nháp được dùng trong eval run; agent không có suite thì bỏ qua; Free bị chặn);
+- E2E: test có lỗi → phải tick mới phát hành được;
+- **chạy thật khi có quota** (ghi vào pending-llm-tests).
+
+### PL5 — sau, khi bạn quyết
+
+- Khối dùng chung `{{> block:…}}` (Q4).
+- Auto-Optimize cho prompt dùng chung (kết quả thành nháp, phải qua test trên mọi agent dùng nó).
+- API render cho ứng dụng ngoài (Q5).
+- Prompt Official đã cài nhận bản mới thành **nháp** trong Library (nối với MK3).
+
+## 12. Kiểm thử
+
+**PL0 (Postgres):**
+- Agent của tổ chức liên kết prompt cá nhân → 422 `PROMPT_OUT_OF_SCOPE`.
+- Agent cá nhân dùng prompt tổ chức → rời tổ chức → run dừng `PROMPT_UNAVAILABLE`, có thông báo, **không chạy prompt nào**.
+- Ghim v99 → 422.
+- Ghim một nháp → 422.
+- Thiếu biến bắt buộc → 422 kèm tên biến.
+- Xoá template → run dừng rõ ràng.
+- Đổi riêng biến → tạo được phiên bản.
+- Release v1 khi Live là v2 → run tiếp theo dùng v1 (cache được làm mới) → `runs.prompt_version = 1`.
+- Release cần quyền quản lý; thành viên → 403.
+- Eval run có nháp dùng nháp, run thường không.
+
+**PL1–PL4 (E2E thao tác thật, như tiêu chí nghiệm thu từng giai đoạn):**
+- axe WCAG 2.2 AA sạch (390 và 1440px, sáng và tối) cho: danh sách, chi tiết (4 tab), so sánh, editor, modal phát hành, modal liên kết, thẻ Instructions.
+- 390px không cuộn ngang.
+
+**Đột biến** (mỗi luật an toàn ít nhất một): phạm vi lúc liên kết; phạm vi lúc chạy; không-fallback; kiểm biến; release cần quyền; nháp không ảnh hưởng run thường; xoá được bản đã phát hành (phải bị chặn).
 
 **Chạy thật** (khi có quota):
-- Một prompt tổ chức dùng cho 2 agent có bộ eval.
-- Nháp làm hỏng một test → bước phát hành cảnh báo đúng.
+- Prompt tổ chức dùng cho 2 agent có bộ eval.
+- Nháp làm hỏng một test → modal phát hành cảnh báo đúng.
+- Phát hành → run thật dùng bản mới.
 
-## 10. Không làm, và vì sao
-
-- **A/B chia lưu lượng** giữa các phiên bản: bạn đã bỏ A/B (2026-10-14); "test trước khi phát hành" (§5.4) trả lời câu hỏi "bản mới có tốt hơn không" mà không đổi traffic thật.
-- **Tab Playground** riêng: đã bỏ theo quyết định của bạn (2026-10-13); việc thử đi qua Evals và Run của agent.
-- **Template engine có điều kiện / vòng lặp** (Jinja…): rủi ro SSTI; biến `choice` và khối dùng chung (PL5) đủ cho nhu cầu thật.
-
-## 11. Cần bạn quyết định
+## 13. Cần bạn quyết định
 
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
-| Q1 | Prompt liên kết không dùng được (xoá, tắt, hết quyền) lúc chạy: **dừng run và báo**, hay vẫn fallback sang prompt riêng của agent? | **Dừng và báo**: chạy prompt khác mà không ai biết nguy hiểm hơn một run lỗi |
-| Q2 | Phiên bản mới **mặc định là nháp** (phải bấm Phát hành), hay vẫn Live ngay như hiện nay? | **Nháp mặc định**; prompt cá nhân chưa agent nào dùng thì phát hành luôn (không ai bị ảnh hưởng) |
-| Q3 | Cấm agent của tổ chức dùng prompt cá nhân? | **Cấm** (giống luật knowledge base F18). Muốn dùng thì owner hoặc admin chuyển prompt vào tổ chức |
-| Q4 | Khối dùng chung `{{> block:…}}` làm ngay hay sau? | **Sau** (PL5): làm phần an toàn và đo lường trước |
-| Q5 | API render prompt cho ứng dụng ngoài? | **Sau**, khi có người dùng hỏi |
-| Q6 | Xoá cột tàn dư của marketplace prompt cũ (`is_public`, `slug`, `clone_count`, `published_at`, `use_count`)? Dữ liệu trong đó sẽ mất | **Xoá ở PL4**; `use_count` thay bằng số liệu từ run. Hoặc giữ nếu bạn muốn lưu |
+| Q1 | Prompt liên kết không dùng được lúc chạy: **dừng run và báo**, hay fallback sang prompt riêng của agent? | **Dừng và báo** |
+| Q2 | Phiên bản mới **mặc định là nháp**? | **Có**; prompt chưa agent nào theo Live thì có "Lưu và phát hành" |
+| Q3 | Cấm agent của tổ chức dùng prompt cá nhân? | **Cấm** (giống knowledge base F18) |
+| Q4 | Khối dùng chung `{{> block:…}}`? | **Sau** (PL5) |
+| Q5 | API render cho ứng dụng ngoài? | **Sau** |
+| Q6 | Xoá cột tàn dư (`is_public`, `slug`, `clone_count`, `published_at`, `use_count`) — mất dữ liệu trong đó? | **Xoá ở PL4** |
+| Q7 | Trình soạn thảo: **trang riêng** (`/new`, `/:id/edit`), hay giữ form ngay trên trang? | **Trang riêng**: đủ chỗ cho preview, checks, diff |
+| Q8 | Danh mục **cố định dùng chung với Gallery** (ánh xạ danh mục cũ)? | **Có** |
+| Q9 | Phần "prompt tốt" trong Checks (dựa trên chuẩn Official): bật mặc định hay tắt? | **Bật**, chỉ gợi ý, không chặn |
 
-## 12. Nguồn
+## 14. Rủi ro, triển khai, đo lường
+
+**Rủi ro:**
+- **Đổi hành vi khi chạy (Q1):** agent đang dựa vào fallback sẽ bắt đầu lỗi. Hiện **0 agent liên kết** trên dev nên rủi ro thấp; production chưa ra mắt.
+- **Nháp mặc định (Q2):** người quen "lưu là áp" sẽ ngạc nhiên. Thanh dưới editor nói rõ; toast sau khi lưu có nút "Release now".
+- **Phạm vi (Q3):** agent của tổ chức đang dùng prompt cá nhân (nếu có) sẽ bị chặn khi lưu tiếp. Migration **liệt kê** các trường hợp đó (không tự sửa) để owner/admin xử lý; run của chúng dừng có lý do.
+- **Độ phức tạp UI:** Nháp / Live / Ghim là ba khái niệm mới. Dùng chữ thường, có câu giải thích ngắn tại chỗ, và mặc định an toàn (Follow Live, Save draft).
+
+**Triển khai:**
+- PL0 trước, vì là lỗi an toàn.
+- PL1–PL3 theo thứ tự, mỗi giai đoạn dùng được ngay.
+- PL4 cần quota LLM để kiểm chạy thật.
+
+**Đo lường** (sau khi ra mắt, từ dữ liệu sẵn có):
+- số agent liên kết prompt;
+- % thay đổi prompt dùng chung đi qua nháp → phát hành (thay vì áp thẳng);
+- số lần quay lại;
+- run lỗi `PROMPT_UNAVAILABLE` (nên gần 0 sau tuần đầu);
+- % phát hành có chạy test trước.
+
+## 15. Nguồn
 
 - Langfuse:
   - [Prompt management](https://langfuse.com/docs/prompts)
