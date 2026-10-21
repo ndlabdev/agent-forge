@@ -98,4 +98,6 @@ class ListingInstall(Base):
     agent_id: Mapped[str | None] = mapped_column(String, ForeignKey("agents.id", ondelete="SET NULL"), nullable=True)
     prompt_template_id: Mapped[str | None] = mapped_column(
         String, ForeignKey("prompt_templates.id", ondelete="SET NULL"), nullable=True)
+    # "Not this one": a version the installer chose to skip (no reminder until a newer one).
+    dismissed_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

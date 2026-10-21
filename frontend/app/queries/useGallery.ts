@@ -1,7 +1,8 @@
 import { keepPreviousData } from '@tanstack/vue-query'
 import type { AgentOut } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
-import type { GalleryCard, GalleryCheck, GalleryFilters, GalleryListing, InstallBody, InstallMeta } from '~/types/gallery'
+import type { GalleryCard, GalleryCheck, GalleryFilters, GalleryListing, GalleryUpdate, GalleryUpdateDiff, InstallBody,
+  InstallMeta } from '~/types/gallery'
 import { queryKeys } from '~/queries/keys'
 
 export function useGalleryQuery(filters: MaybeRefOrGetter<GalleryFilters>) {
@@ -57,6 +58,52 @@ export function useInstallListingMutation() {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.prompts.all })
       queryClient.invalidateQueries({ queryKey: ['gallery', 'check', slug] })
+    }
+  })
+}
+
+/** A newer version of the listing an agent was installed from (MK3). */
+export function useGalleryUpdatesQuery(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.gallery.updates(toValue(agentId))),
+    queryFn: () => api<ApiResponse<GalleryUpdate[]>>(
+      `/gallery/installs/updates?agent_id=${encodeURIComponent(toValue(agentId))}`),
+    staleTime: 5 * 60_000
+  })
+}
+
+export function useGalleryUpdateDiffQuery(installId: MaybeRefOrGetter<string>, enabled: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.gallery.diff(toValue(installId))),
+    queryFn: () => api<ApiResponse<GalleryUpdateDiff>>(`/gallery/installs/${toValue(installId)}/diff`),
+    enabled: computed(() => toValue(enabled) && !!toValue(installId))
+  })
+}
+
+export function useApplyGalleryUpdateMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (installId: string) => api<ApiResponse<AgentOut> & {
+      meta: { saved_version: number | null, tests_updated: boolean, left_out: string[], asks_before: string[] }
+    }>(`/gallery/installs/${installId}/update`, { method: 'POST' }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['gallery', 'updates'] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agentVersions.byAgent(res.data.id) })
+    }
+  })
+}
+
+export function useDismissGalleryUpdateMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (installId: string) => api(`/gallery/installs/${installId}/dismiss`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery', 'updates'] })
     }
   })
 }

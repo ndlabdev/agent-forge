@@ -84,3 +84,35 @@ export interface InstallMeta {
   tests: number
   tests_skipped: string | null
 }
+
+export interface GalleryUpdate {
+  install_id: string
+  agent_id: string
+  agent_name: string
+  listing: { slug: string, name: string, kind: ListingKind, icon: string }
+  from_version: number
+  to_version: number
+  in_place: boolean
+}
+
+export interface GallerySettingsView {
+  system_prompt: string
+  model_preference: string
+  tools: string[]
+  max_steps: number
+  max_budget: number
+  output_schema: Record<string, unknown> | null
+  steps: string[] | null
+}
+
+export interface GalleryUpdateDiff {
+  from_version: number
+  to_version: number
+  in_place: boolean
+  changelog: { version: number, changelog: string | null }[]
+  before: GallerySettingsView
+  after: GallerySettingsView
+  changed: (keyof GallerySettingsView)[]
+  tests: { before: number, after: number, changed: boolean }
+  your_changes: string[]
+}

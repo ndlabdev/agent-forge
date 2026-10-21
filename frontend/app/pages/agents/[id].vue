@@ -168,8 +168,7 @@ const agentStats = computed(() =>
   agent.value
     ? [
         { label: 'Runs', value: agent.value.total_runs },
-        { label: 'Success', value: `${agent.value.success_rate}%`, color: 'text-green-600 dark:text-green-400' },
-        { label: 'Clones', value: agent.value.clone_count }
+        { label: 'Success', value: `${agent.value.success_rate}%`, color: 'text-green-600 dark:text-green-400' }
       ]
     : []
 )
@@ -266,6 +265,12 @@ const agentStats = computed(() =>
               description: 'text-sm mt-1',
               root: 'py-0 pb-6'
             }"
+          />
+
+          <!-- A newer version of the Gallery listing it came from (MK3) -->
+          <GalleryUpdateBanner
+            :agent-id="agent.id"
+            class="mb-6"
           />
 
           <!-- An organization's agent: what you may do with it, and why -->

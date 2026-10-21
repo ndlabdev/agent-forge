@@ -570,3 +570,55 @@ Phát hiện khi đọc code:
   - đã đăng nhập thì nút dẫn thẳng vào app;
   - `next=//evil.example` → `/dashboard`;
   - landing có 6 link `/templates/…`.
+
+### MK3 — xong (2026-10-21): cập nhật
+
+**Khi có phiên bản mới:**
+- Sync tạo phiên bản mới thì người đã cài nhận thông báo trong app (`gallery_update`, gắn với agent, nội dung là changelog).
+- Agent không bao giờ tự đổi.
+
+**Trang agent:**
+- Có banner "A new version of … is in the Gallery".
+- Bấm "See what changes" mở cửa sổ hiện:
+  - changelog;
+  - diff từng dòng của prompt;
+  - tool thêm và bỏ;
+  - các thiết lập đổi;
+  - test đổi;
+  - **phần bạn đã tự sửa từ lúc cài** (cập nhật sẽ thay thế phần đó, nhưng vẫn khôi phục được).
+
+**Update (agent một bước):**
+- Lưu cấu hình hiện tại thành một phiên bản agent (`agent_history.keep_current`), khôi phục được từ History.
+- Lấy prompt, model và giới hạn mới. Chỉ nhận tool dùng được với gói hiện tại.
+- Giữ nguyên tên, mô tả, guardrails và knowledge base của bạn.
+- **Duyệt không bao giờ lỏng hơn:** vẫn hỏi trước những gì đang hỏi, cộng thêm các tool mới có tác động ra ngoài.
+- Bộ "Gallery tests" nhận case mới (`revision + 1`).
+
+**Agent nhiều bước và prompt:**
+- Cài phiên bản mới thành một bản sao mới (409 `INSTALL_NEW_COPY` nếu gọi Update). Bản cũ giữ nguyên.
+
+**Các lựa chọn khác:**
+- "Skip this version": cột `listing_installs.dismissed_version`, migration `mk3u2p3d4a5t`. Không nhắc lại cho tới phiên bản sau.
+- Bỏ chỉ số "Clones" (của marketplace cũ) ở trang agent.
+
+**API:**
+- `GET /gallery/installs/updates`
+- `GET /gallery/installs/{id}/diff`
+- `POST /gallery/installs/{id}/update`
+- `POST /gallery/installs/{id}/dismiss`
+- Chỉ người đã cài mới thấy và dùng được. Người khác nhận 404. Update cần quyền MANAGE trên agent.
+
+**Kiểm tra:**
+- 6 test Postgres mới. Toàn bộ 1414 test qua.
+- 5 đột biến đều bị bắt:
+  - không lưu phiên bản cũ;
+  - bỏ duyệt cũ;
+  - bỏ qua "skip";
+  - lấy install của người khác;
+  - không thông báo.
+- E2E trên trình duyệt (listing tạm `e2e-update-check`, đã gỡ sau khi test):
+  - cài qua trình cài đặt;
+  - sync phiên bản 2 → banner hiện;
+  - cửa sổ hiện changelog, dòng prompt mới, tool Slack mới; axe sạch;
+  - Update → "previous settings are kept as version 1";
+  - banner biến mất; History có phiên bản 1; Notifications có thông báo.

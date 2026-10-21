@@ -29,6 +29,7 @@ class SyncReport:
     added: list[str] = field(default_factory=list)
     new_versions: list[str] = field(default_factory=list)
     hidden: list[str] = field(default_factory=list)
+    notified: int = 0
 
 
 async def sync_official(db: AsyncSession, listings: tuple[OfficialListing, ...] | None = None) -> SyncReport:
@@ -69,6 +70,10 @@ async def sync_official(db: AsyncSession, listings: tuple[OfficialListing, ...] 
             row.current_version = version
             if latest is not None:
                 report.new_versions.append(f"{item.slug}@{version}")
+                # Its installers hear of it; nothing changes on their agents until they choose.
+                await db.flush()
+                from app.gallery.updates import notify_installers
+                report.notified += await notify_installers(db, row, version, item.changelog)
         else:  # a newer real run, or test run, of the same version
             if latest.example != example:
                 latest.example = example
@@ -82,5 +87,6 @@ async def sync_official(db: AsyncSession, listings: tuple[OfficialListing, ...] 
             report.hidden.append(slug)
 
     await db.commit()
-    logger.info("gallery_sync added=%s new_versions=%s hidden=%s", report.added, report.new_versions, report.hidden)
+    logger.info("gallery_sync added=%s new_versions=%s hidden=%s notified=%s",
+                report.added, report.new_versions, report.hidden, report.notified)
     return report

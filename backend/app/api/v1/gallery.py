@@ -445,3 +445,56 @@ async def _install_prompt(db: AsyncSession, user: User, listing: Listing, versio
     return {"status": "success",
             "data": {"kind": "prompt", "prompt_template_id": template.id, "name": name},
             "meta": {"left_out": [], "needs_plan": [], "asks_before": [], "tests": 0, "tests_skipped": None}}
+
+
+# ── updates (MK3) ────────────────────────────────────────────────────────────
+
+@router.get("/installs/updates", summary="Your installs with a newer version waiting")
+async def list_updates(
+    agent_id: str | None = Query(default=None, max_length=64),
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.gallery import updates
+    return {"status": "success", "data": await updates.pending(db, current_user.id, agent_id)}
+
+
+@router.get("/installs/{install_id}/diff", summary="What updating an install changes")
+async def update_diff(
+    install_id: str,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.gallery import updates
+    install, listing = await updates.own_install(db, install_id, current_user.id)
+    return {"status": "success", "data": await updates.diff(db, install, listing)}
+
+
+@router.post("/installs/{install_id}/update", summary="Update an installed agent to the listing's current version")
+async def apply_update(
+    install_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await check_rate_limit(f"rl:gallery_update:{current_user.id}", limit=10, window_seconds=60)
+    from app.gallery import updates
+    install, listing = await updates.own_install(db, install_id, current_user.id)
+    if install.version >= listing.current_version:
+        raise HTTPException(status.HTTP_409_CONFLICT, {"code": "UP_TO_DATE", "message": "It already has the current version"})
+    result = await updates.apply(db, install, listing, current_user)
+    response = await _agent_response_named(db, result["agent"])
+    response["meta"] = {k: v for k, v in result.items() if k != "agent"}
+    return response
+
+
+@router.post("/installs/{install_id}/dismiss", summary="Skip the current version of an install")
+async def dismiss_update(
+    install_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.gallery import updates
+    install, listing = await updates.own_install(db, install_id, current_user.id)
+    install.dismissed_version = listing.current_version
+    await db.commit()
+    return {"status": "success", "data": {"dismissed_version": install.dismissed_version}}

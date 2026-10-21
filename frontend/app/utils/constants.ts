@@ -70,7 +70,8 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   timeout: 'Timed out',
   approval_needed: 'Approval',
   approval_waiting: 'Waiting',
-  access_changed: 'Access'
+  access_changed: 'Access',
+  gallery_update: 'Update'
 }
 
 export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
@@ -79,7 +80,8 @@ export const NOTIFICATION_EVENT_COLORS: Record<string, BadgeColor> = {
   timeout: 'warning',
   approval_needed: 'warning',
   approval_waiting: 'neutral',
-  access_changed: 'info'
+  access_changed: 'info',
+  gallery_update: 'info'
 }
 
 export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
@@ -88,7 +90,8 @@ export const NOTIFICATION_EVENT_ICONS: Record<string, string> = {
   timeout: 'i-lucide-clock',
   approval_needed: 'i-lucide-shield-alert',
   approval_waiting: 'i-lucide-hourglass',
-  access_changed: 'i-lucide-key-round'
+  access_changed: 'i-lucide-key-round',
+  gallery_update: 'i-lucide-arrow-up-circle'
 }
 
 export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
@@ -97,7 +100,8 @@ export const NOTIFICATION_EVENT_ICON_CLASSES: Record<string, string> = {
   timeout: 'text-amber-500 dark:text-amber-400 bg-amber-100 dark:bg-amber-900/30',
   approval_needed: 'text-orange-500 dark:text-orange-400 bg-orange-100 dark:bg-orange-900/30',
   approval_waiting: 'text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800/50',
-  access_changed: 'text-sky-500 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30'
+  access_changed: 'text-sky-500 dark:text-sky-400 bg-sky-100 dark:bg-sky-900/30',
+  gallery_update: 'text-violet-600 dark:text-violet-400 bg-violet-100 dark:bg-violet-900/30'
 }
 
 // ── Run Status ──────────────────────────────────────────────

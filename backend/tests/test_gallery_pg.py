@@ -381,3 +381,126 @@ async def test_install_of_a_prompt_puts_it_in_your_library(w, tidy):
             PromptTemplateVersion.template_id == template.id))).scalar_one()
     assert template.user_id == w.users[ME].id and not template.is_public
     assert version.content.startswith("Summarize") and [v["name"] for v in version.variables] == ["text", "n"]
+
+
+# ── updates (MK3) ────────────────────────────────────────────────────────────
+
+def _v2(slug: str, **agent: Any):
+    spec = _spec(slug)
+    spec["agent"] = {**spec["agent"], "system_prompt": "You track meetings, v2.", **agent}
+    spec["changelog"] = "Sharper prompt."
+    return _listing(slug, **{k: v for k, v in spec.items() if k != "slug"})
+
+
+async def test_a_new_version_is_offered_never_applied_by_itself(w, tidy):
+    from app.models.notification import Notification
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    assert (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"] == []
+
+    report = await _sync(w, _v2(slug))
+    assert report.notified == 1
+    async with w.factory() as db:
+        note = (await db.execute(select(Notification).where(
+            Notification.agent_id == agent["id"], Notification.event == "gallery_update"))).scalar_one()
+    assert "version 2" in note.title and note.body == "Sharper prompt."
+    # Untouched until the owner chooses.
+    assert (await w.client.get(f"/api/v1/agents/{agent['id']}")).json()["data"]["system_prompt"] == "You track meetings."
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates", params={"agent_id": agent["id"]})).json()["data"]
+    assert (pending["from_version"], pending["to_version"], pending["in_place"]) == (1, 2, True)
+
+
+async def test_update_shows_the_differences_and_keeps_the_old_settings(w, tidy):
+    from app.models.agent_version import AgentVersion
+    from app.models.eval import EvalSuite
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={"ask_before": ["file_create"]})).json()["data"]
+    # The owner edits it.
+    assert (await w.client.put(f"/api/v1/agents/{agent['id']}", json={"system_prompt": "Mine."})).status_code == 200
+    new_evals = [{"input": "Notes: Al ships Monday.", "assertions": [{"type": "contains", "value": "Al"}]},
+                 {"input": "Notes: none.", "assertions": [{"type": "contains", "value": "none"}]}]
+    await _sync(w, _v2(slug, tools=["web_search", "file_create", "slack_notify"]).model_copy(update={"evals": new_evals}))
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]
+
+    d = (await w.client.get(f"/api/v1/gallery/installs/{pending['install_id']}/diff")).json()["data"]
+    assert set(d["changed"]) == {"system_prompt", "tools"}
+    assert d["your_changes"] == ["system_prompt"]
+    assert d["after"]["tools"] == ["web_search", "file_create", "slack_notify"]
+    assert d["tests"] == {"before": 1, "after": 2, "changed": True}
+    assert d["changelog"] == [{"version": 2, "changelog": "Sharper prompt."}]
+
+    r = await w.client.post(f"/api/v1/gallery/installs/{pending['install_id']}/update")
+    assert r.status_code == 200, r.text
+    updated, meta = r.json()["data"], r.json()["meta"]
+    assert updated["system_prompt"] == "You track meetings, v2."
+    assert updated["tools"] == ["web_search", "file_create", "slack_notify"]
+    # Asks before what it asked before (file_create, the owner's choice) and the new outside tool.
+    assert updated["approval_config"]["tools"] == ["file_create", "slack_notify"]
+    assert meta["tests_updated"] is True and meta["saved_version"] is not None
+    async with w.factory() as db:
+        kept = (await db.execute(select(AgentVersion).where(
+            AgentVersion.agent_id == agent["id"], AgentVersion.version == meta["saved_version"]))).scalar_one()
+        suite = (await db.execute(select(EvalSuite).where(EvalSuite.agent_id == agent["id"]))).scalar_one()
+    assert kept.system_prompt == "Mine."  # restorable from History
+    assert [c["input"] for c in suite.cases] == ["Notes: Al ships Monday.", "Notes: none."] and suite.revision == 2
+    assert (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"] == []
+    again = await w.client.post(f"/api/v1/gallery/installs/{pending['install_id']}/update")
+    assert again.json()["detail"]["code"] == "UP_TO_DATE"
+
+
+async def test_an_update_never_stops_asking(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    agent = (await w.client.post(f"/api/v1/gallery/{slug}/install", json={})).json()["data"]
+    assert agent["approval_config"]["tools"] == ["email_send"]
+    await _sync(w, _v2(slug))
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]
+    updated = (await w.client.post(f"/api/v1/gallery/installs/{pending['install_id']}/update")).json()["data"]
+    assert updated["approval_config"]["tools"] == ["email_send"]
+
+
+async def test_a_skipped_version_waits_for_the_next(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    await w.client.post(f"/api/v1/gallery/{slug}/install", json={})
+    await _sync(w, _v2(slug))
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]
+    assert (await w.client.post(f"/api/v1/gallery/installs/{pending['install_id']}/dismiss")).status_code == 200
+    assert (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"] == []
+    await _sync(w, _v2(slug, max_steps=9))
+    assert [p["to_version"] for p in (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]] == [3]
+
+
+async def test_a_multi_step_install_updates_as_a_new_copy(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug, **MULTI))
+    w.as_user(ME)
+    await w.client.post(f"/api/v1/gallery/{slug}/install", json={})
+    changed = {**MULTI, "changelog": "x"}
+    changed["agent"] = {**MULTI["agent"], "step_agents": {**MULTI["agent"]["step_agents"],
+                        "writer": {"name": "Writer", "system_prompt": "You write well.", "tools": ["email_send"]}}}
+    await _sync(w, _listing(slug, **changed))
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]
+    assert pending["in_place"] is False
+    r = await w.client.post(f"/api/v1/gallery/installs/{pending['install_id']}/update")
+    assert (r.status_code, r.json()["detail"]["code"]) == (409, "INSTALL_NEW_COPY")
+
+
+async def test_someone_elses_install_is_not_yours(w, tidy):
+    slug = _slug(tidy)
+    await _sync(w, _listing(slug))
+    w.as_user(ME)
+    await w.client.post(f"/api/v1/gallery/{slug}/install", json={})
+    await _sync(w, _v2(slug))
+    [pending] = (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"]
+    w.as_user(OTHER)
+    assert (await w.client.get("/api/v1/gallery/installs/updates")).json()["data"] == []
+    for method, path in (("GET", "diff"), ("POST", "update"), ("POST", "dismiss")):
+        r = await w.client.request(method, f"/api/v1/gallery/installs/{pending['install_id']}/{path}")
+        assert r.status_code == 404, (path, r.status_code)
