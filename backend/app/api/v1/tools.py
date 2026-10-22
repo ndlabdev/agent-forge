@@ -77,18 +77,18 @@ async def list_active_tools(
     # MCP tools (from user's active MCP servers)
     mcp_result = await db.execute(
         select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema,
-               McpServer.org_id)
+               McpServer.org_id, McpServerTool.call_name)
         .join(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(McpServer.is_active.is_(True), org_scope.visible(McpServer, current_user.id, org_id),
                McpServerTool.is_enabled.is_(True))
         .order_by(McpServer.name, McpServerTool.name)
-        .limit(200)
+        .limit(1000)
     )
 
     for row in mcp_result.all():
-        server_name, tool_name, tool_desc, tool_schema, server_org = row
+        server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name = row
         data.append(ToolOut(
-            name=f"mcp_{server_name}_{tool_name}",
+            name=tool_call_name,
             display_name=f"{tool_name} ({server_name})",
             description=tool_desc or f"MCP tool from {server_name}",
             input_schema=tool_schema or {},

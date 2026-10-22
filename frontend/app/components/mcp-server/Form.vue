@@ -15,9 +15,11 @@ const emit = defineEmits<{
 // Only the organization's owner and admins give it MCP servers (backend core/org_scope).
 const { org, isManager } = useOrgRole()
 
+// Found out on the first connection; the others are for a server that needs telling.
 const transportOptions = [
-  { label: 'SSE (Server-Sent Events)', value: 'sse' },
-  { label: 'Streamable HTTP', value: 'streamable_http' }
+  { label: 'Automatic (recommended)', value: 'auto' },
+  { label: 'Streamable HTTP', value: 'streamable_http' },
+  { label: 'SSE (legacy)', value: 'sse' }
 ]
 
 const authTypes = [
@@ -32,14 +34,15 @@ const initialAuthType = props.initial?.auth_type ?? 'none'
 const form = reactive<McpServerForm>({
   name: props.initial?.name ?? '',
   url: props.initial?.url ?? 'https://',
-  transport: props.initial?.transport ?? 'sse',
+  transport: props.initial?.transport ?? 'auto',
   auth_type: initialAuthType ?? 'none',
   auth_token: '',
   auth_header_name: 'X-API-Key',
   auth_key: '',
   auth_username: '',
   auth_password: '',
-  headers_json: props.initial?.headers ? JSON.stringify(props.initial.headers, null, 2) : '{}',
+  // Header values are secret and never come back: on edit, empty means "unchanged".
+  headers_json: props.isEdit ? '' : '{}',
   org_server: false
 })
 
@@ -70,7 +73,7 @@ function onSubmit() {
       url: form.url,
       transport: form.transport,
       auth_type: form.auth_type === 'none' ? null : form.auth_type,
-      headers
+      ...(form.headers_json.trim() ? { headers } : {})
     }
     if (authConfig) {
       const hasValue = Object.values(authConfig).some(v => v.length > 0)
@@ -135,7 +138,7 @@ function onSubmit() {
         label="Transport"
         name="transport"
         required
-        description="SSE for long-lived connections, Streamable HTTP for stateless requests."
+        description="Automatic finds out what the server speaks (current MCP, older versions, or the legacy SSE transport)."
       >
         <USelect
           v-model="form.transport"
@@ -242,13 +245,15 @@ function onSubmit() {
       <UFormField
         label="Headers (JSON)"
         name="headers_json"
-        description="Additional headers sent with every request to the MCP server."
+        :description="isEdit && initial?.header_names?.length
+          ? `Set: ${initial.header_names.join(', ')} — values are hidden. Leave empty to keep them; enter JSON to replace them all.`
+          : 'Additional headers sent with every request to the MCP server. Stored encrypted.'"
       >
         <UTextarea
           v-model="form.headers_json"
           :rows="3"
           class="w-full text-xs"
-          placeholder="{&quot;X-Custom-Header&quot;: &quot;value&quot;}"
+          :placeholder="isEdit ? '(unchanged)' : '{&quot;X-Custom-Header&quot;: &quot;value&quot;}'"
         />
       </UFormField>
     </div>

@@ -194,8 +194,12 @@ async def _load_custom_tools(scope: Scope, names: list[str]) -> list[Tool]:
         return []
 
 
+# MCP tools one scope's agents may choose from / one run may load.
+MAX_MCP_TOOLS = 1000
+
+
 async def _get_mcp_tool_names(scope: Scope) -> set[str]:
-    """Names of the enabled MCP tools *scope* may use: mcp_{server_name}_{tool_name}."""
+    """Names of the enabled MCP tools *scope* may use (tools/mcp/naming)."""
     try:
         from app.core.database import AsyncSessionFactory
         from app.core.org_scope import usable
@@ -204,73 +208,45 @@ async def _get_mcp_tool_names(scope: Scope) -> set[str]:
 
         async with AsyncSessionFactory() as session:
             result = await session.execute(
-                select(McpServer.name, McpServerTool.name)
-                .join(McpServerTool, McpServerTool.server_id == McpServer.id)
+                select(McpServerTool.call_name)
+                .join(McpServer, McpServer.id == McpServerTool.server_id)
                 .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True))
-                .limit(200)
+                .limit(MAX_MCP_TOOLS)
             )
-            return {f"mcp_{row[0]}_{row[1]}" for row in result.all()}
+            return set(result.scalars().all())
     except Exception:
         logger.warning("Failed to load MCP tool names for user=%s org=%s", scope.user_id, scope.org_id, exc_info=True)
         return set()
 
 
 async def _load_mcp_tools(scope: Scope, names: list[str]) -> list[Tool]:
-    """MCP tool executors for *names* that *scope* may use."""
+    """MCP tool executors for *names* that *scope* may use — looked up by
+    name, so a scope with many tools never loses one to a row limit."""
     if not names:
         return []
 
     try:
-        import json as _json
         from app.core.database import AsyncSessionFactory
         from app.core.org_scope import usable
         from app.models.mcp_server import McpServer, McpServerTool
+        from app.tools.mcp import headers as mcp_headers
         from app.tools.mcp_tool_executor import McpToolExecutor
-        from app.utils.crypto import decrypt_api_key
         from sqlalchemy import select
 
         async with AsyncSessionFactory() as session:
-            result = await session.execute(
+            rows = (await session.execute(
                 select(McpServer, McpServerTool)
                 .join(McpServerTool, McpServerTool.server_id == McpServer.id)
-                .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True))
-                .limit(200)
-            )
-            rows = result.all()
+                .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True),
+                       McpServerTool.call_name.in_(list(set(names))[:MAX_MCP_TOOLS]))
+            )).all()
 
         tools: list[Tool] = []
-        requested = set(names)
-        decrypted_by_server: dict[str, str] = {}  # one PBKDF2 per server, not per tool
-
+        headers_by_server: dict[str, dict[str, str]] = {}  # one key derivation per server, not per tool
         for server, tool_row in rows:
-            tool_name = f"mcp_{server.name}_{tool_row.name}"
-            if tool_name not in requested:
-                continue
-
-            # Build auth headers
-            auth_headers = dict(server.headers or {})
-            if server.auth_config_encrypted and server.auth_type and server.auth_type != "none":
-                try:
-                    # decrypt_api_key uses PBKDF2 key derivation — CPU-bound
-                    decrypted = decrypted_by_server.get(server.id)
-                    if decrypted is None:
-                        decrypted = await asyncio.to_thread(decrypt_api_key, server.auth_config_encrypted)
-                        decrypted_by_server[server.id] = decrypted
-                    auth_config = _json.loads(decrypted)
-                    if server.auth_type == "bearer":
-                        token = auth_config.get("token", "")
-                        if token:
-                            auth_headers["Authorization"] = f"Bearer {token}"
-                    elif server.auth_type == "api_key":
-                        header_name = auth_config.get("header_name", "X-API-Key")
-                        key_value = auth_config.get("key", "")
-                        if key_value:
-                            auth_headers[header_name] = key_value
-                except Exception:
-                    logger.warning("Failed to decrypt auth_config for mcp_server=%s", server.id, exc_info=True)
-
-            tools.append(McpToolExecutor.from_db(server, tool_row, auth_headers))
-
+            if server.id not in headers_by_server:
+                headers_by_server[server.id] = await mcp_headers.build_async(server)
+            tools.append(McpToolExecutor.from_db(server, tool_row, headers_by_server[server.id]))
         return tools
     except Exception:
         logger.warning("Failed to load MCP tools for user=%s org=%s", scope.user_id, scope.org_id, exc_info=True)

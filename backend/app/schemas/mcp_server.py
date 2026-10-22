@@ -1,9 +1,14 @@
 from datetime import datetime
 from typing import Any
 
+import re
+
 from pydantic import BaseModel, Field, field_validator
 
-_ALLOWED_TRANSPORTS = {"sse", "streamable_http"}
+# "auto": found out on the first connection (tools/mcp/connection.py).
+_ALLOWED_TRANSPORTS = {"auto", "sse", "streamable_http"}
+# An HTTP field name (RFC 9110 token).
+_HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
 _ALLOWED_AUTH_TYPES = {"none", "bearer", "api_key", "basic"}
 
 MCP_SERVER_LIMITS = {"free": 3, "pro": 10, "business": 25}
@@ -12,6 +17,19 @@ _MAX_HEADER_KEY_LEN = 100
 _MAX_HEADER_VALUE_LEN = 4000
 _MAX_AUTH_CONFIG_KEY_LEN = 50
 _MAX_AUTH_CONFIG_VALUE_LEN = 4000
+
+
+def _validate_headers(v: dict[str, str]) -> dict[str, str]:
+    from app.tools.mcp.headers import is_reserved
+    _validate_str_dict(v, 20, _MAX_HEADER_KEY_LEN, _MAX_HEADER_VALUE_LEN, "headers")
+    for key, val in v.items():
+        if not _HEADER_NAME.match(key):
+            raise ValueError(f"'{key[:100]}' isn't a valid header name")
+        if is_reserved(key):
+            raise ValueError(f"'{key}' is set by the MCP connection itself")
+        if "\r" in val or "\n" in val:
+            raise ValueError(f"The value of '{key}' can't contain line breaks")
+    return v
 
 
 def _validate_str_dict(
@@ -32,7 +50,7 @@ def _validate_str_dict(
 class McpServerCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     url: str = Field(min_length=1, max_length=2000)
-    transport: str = Field(default="sse", min_length=1, max_length=20)
+    transport: str = Field(default="auto", min_length=1, max_length=20)
     auth_type: str | None = Field(default=None, max_length=20)
     auth_config: dict[str, str] | None = None
     headers: dict[str, str] = Field(default_factory=dict)
@@ -62,7 +80,7 @@ class McpServerCreate(BaseModel):
     @field_validator("headers")
     @classmethod
     def validate_headers(cls, v: dict[str, str]) -> dict[str, str]:
-        return _validate_str_dict(v, 20, _MAX_HEADER_KEY_LEN, _MAX_HEADER_VALUE_LEN, "headers")
+        return _validate_headers(v)
 
     @field_validator("auth_config")
     @classmethod
@@ -104,9 +122,10 @@ class McpServerUpdate(BaseModel):
     @field_validator("headers")
     @classmethod
     def validate_headers(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        # None: the headers stay as they are; a dict: they are replaced.
         if v is None:
             return v
-        return _validate_str_dict(v, 20, _MAX_HEADER_KEY_LEN, _MAX_HEADER_VALUE_LEN, "headers")
+        return _validate_headers(v)
 
     @field_validator("auth_config")
     @classmethod
@@ -122,7 +141,9 @@ class McpServerOut(BaseModel):
     org_id: str | None = None
     name: str
     url: str
+    handle: str = ""
     transport: str
+    protocol_version: str | None = None
     auth_type: str | None = None
     has_auth: bool = False
     is_active: bool
@@ -136,13 +157,15 @@ class McpServerOut(BaseModel):
 
 
 class McpServerDetailOut(McpServerOut):
-    headers: dict[str, str] = Field(default_factory=dict)
+    # Names only: their values are secret (stored encrypted, never sent back).
+    header_names: list[str] = Field(default_factory=list)
 
 
 class McpServerToolOut(BaseModel):
     id: str
     server_id: str
     name: str
+    call_name: str = ""
     description: str | None = None
     input_schema: dict[str, Any]
     is_enabled: bool
@@ -156,6 +179,8 @@ class McpToolToggle(BaseModel):
 
 
 class McpDiscoverResponse(BaseModel):
+    transport: str | None = None
+    protocol_version: str | None = None
     tools_found: int = Field(ge=0)
     tools_added: int = Field(ge=0)
     tools_removed: int = Field(ge=0)

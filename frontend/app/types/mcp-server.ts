@@ -4,7 +4,11 @@ export interface McpServerOut {
   org_id: string | null
   name: string
   url: string
+  /** Six characters, never changed: part of its tools' names. */
+  handle?: string
+  /** What it was found to speak: 'auto' (not yet known) | 'streamable_http' | 'sse'. */
   transport: string
+  protocol_version?: string | null
   auth_type: string | null
   has_auth: boolean
   is_active: boolean
@@ -20,7 +24,8 @@ export interface McpServerOut {
 }
 
 export interface McpServerDetailOut extends McpServerOut {
-  headers: Record<string, string>
+  /** Its own headers' names — their values are secret and never sent back. */
+  header_names: string[]
   tools?: McpServerToolOut[]
 }
 
@@ -40,6 +45,7 @@ export interface McpServerUpdate {
   transport?: string
   auth_type?: string | null
   auth_config?: Record<string, string> | null
+  /** Left out: they stay as they are. Given: they are replaced. */
   headers?: Record<string, string>
 }
 
@@ -47,6 +53,8 @@ export interface McpServerToolOut {
   id: string
   server_id: string
   name: string
+  /** The name agents and models know it by (mcp_<handle>_<name>). */
+  call_name?: string
   description: string | null
   input_schema: Record<string, unknown>
   is_enabled: boolean
@@ -54,6 +62,8 @@ export interface McpServerToolOut {
 }
 
 export interface McpDiscoverResponse {
+  transport?: string | null
+  protocol_version?: string | null
   tools_found: number
   tools_added: number
   tools_removed: number
@@ -62,7 +72,10 @@ export interface McpDiscoverResponse {
 
 export interface McpTestResponse {
   connected: boolean
-  capabilities?: Record<string, unknown>
+  transport?: string
+  protocol_version?: string | null
+  /** Why it failed: unreachable | blocked | auth | not_mcp | protocol | timeout | too_large. */
+  reason?: string
   tools_count?: number
   tool_names?: string[]
   error?: string

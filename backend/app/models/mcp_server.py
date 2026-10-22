@@ -11,10 +11,21 @@ from sqlalchemy.sql import func
 from app.core.database import Base
 
 
+def _new_handle() -> str:
+    from app.tools.mcp.naming import new_handle
+    return new_handle()
+
+
 class McpServer(Base):
     __tablename__ = "mcp_servers"
     __table_args__ = (
-        UniqueConstraint("user_id", "name", name="uq_mcp_servers_user_name"),
+        # One name per space among the servers in use: a person's own, an
+        # organization's (a deleted server's name can be given again).
+        Index("uq_mcp_servers_personal_name", "user_id", "name", unique=True,
+              postgresql_where="is_active = true AND org_id IS NULL"),
+        Index("uq_mcp_servers_org_name", "org_id", "name", unique=True,
+              postgresql_where="is_active = true AND org_id IS NOT NULL"),
+        Index("uq_mcp_servers_handle", "handle", unique=True),
         Index(
             "idx_mcp_servers_user_active", "user_id", "created_at",
             postgresql_where="is_active = true",
@@ -28,10 +39,16 @@ class McpServer(Base):
     org_id: Mapped[str | None] = mapped_column(String, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     url: Mapped[str] = mapped_column(Text, nullable=False)
-    transport: Mapped[str] = mapped_column(String(20), nullable=False, default="sse", server_default="sse")
+    # Six characters, given once and never changed: part of its tools' names
+    # (tools/mcp/naming.py), so renaming the server breaks no agent.
+    handle: Mapped[str] = mapped_column(String(8), nullable=False, default=lambda: _new_handle())
+    # What it was found to speak: "auto" (not yet known) | "streamable_http" | "sse".
+    transport: Mapped[str] = mapped_column(String(20), nullable=False, default="auto", server_default="auto")
+    protocol_version: Mapped[str | None] = mapped_column(String(20), nullable=True)
     auth_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     auth_config_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
-    headers: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+    # Its own headers, encrypted (they often carry a key): the API shows names only.
+    headers_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     last_discovered_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -43,6 +60,7 @@ class McpServerTool(Base):
     __tablename__ = "mcp_server_tools"
     __table_args__ = (
         UniqueConstraint("server_id", "name", name="uq_mcp_server_tools_server_name"),
+        Index("uq_mcp_server_tools_call_name", "call_name", unique=True),
         Index("idx_mcp_server_tools_server_id", "server_id"),
         Index(
             "idx_mcp_server_tools_server_enabled", "server_id",
@@ -52,7 +70,10 @@ class McpServerTool(Base):
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
     server_id: Mapped[str] = mapped_column(String, ForeignKey("mcp_servers.id", ondelete="CASCADE"), nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Its name on the server (what tools/call sends) …
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    # … and the name agents and models know it by: mcp_<handle>_<name> (tools/mcp/naming.py).
+    call_name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     input_schema: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")

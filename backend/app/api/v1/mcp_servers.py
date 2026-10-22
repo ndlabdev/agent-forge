@@ -1,9 +1,7 @@
 """MCP Server CRUD, discovery, and test endpoints."""
 
-import base64
 import json
 import logging
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import and_, func, select
@@ -13,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_active_org, get_current_user
 from app.core import org_scope
 from app.core.database import get_db
-from app.core.providers.errors import sanitize_error
 from app.core.rate_limit import check_rate_limit
 from app.models.mcp_server import McpServer, McpServerTool
 from app.models.user import User
@@ -28,8 +25,11 @@ from app.schemas.mcp_server import (
     McpToolToggle,
 )
 from app.tools._ssrf import check_ssrf
-from app.tools.mcp_client import McpClient
-from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
+from app.tools.mcp import discovery
+from app.tools.mcp import headers as mcp_headers
+from app.tools.mcp.connection import McpConnectError
+from app.tools.mcp.naming import new_handle
+from app.utils.crypto import encrypt_api_key
 from app.utils.query_helpers import escape_like
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ def _server_out(server: McpServer, tool_count: int = 0, can_manage: bool = True)
 
 def _server_detail_out(server: McpServer, tool_count: int = 0, can_manage: bool = True) -> dict:
     out = McpServerDetailOut.model_validate(server).model_dump()
+    out["header_names"] = mcp_headers.header_names(server)
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
     out["tool_count"] = tool_count
     out["scope"] = "org" if server.org_id else "personal"
@@ -72,35 +73,28 @@ async def _managed_server(server_id: str, user: User, db: AsyncSession) -> McpSe
     return server
 
 
-async def _decrypt_auth_headers(server: McpServer) -> dict[str, str]:
-    """Build auth headers from server config."""
-    headers = dict(server.headers or {})
+async def _name_taken(db: AsyncSession, name: str, user_id: str, org_id: str | None,
+                      exclude: str | None = None) -> bool:
+    """Whether a server in use in that space (a person's own, an
+    organization's) already has *name*."""
+    space = McpServer.org_id == org_id if org_id else and_(McpServer.user_id == user_id, McpServer.org_id.is_(None))
+    query = select(McpServer.id).where(McpServer.name == name, McpServer.is_active.is_(True), space)
+    if exclude:
+        query = query.where(McpServer.id != exclude)
+    return (await db.execute(query.limit(1))).scalar_one_or_none() is not None
 
-    if not server.auth_config_encrypted or not server.auth_type or server.auth_type == "none":
-        return headers
 
-    try:
-        auth_config = json.loads(await decrypt_api_key_async(server.auth_config_encrypted))
-    except Exception:
-        logger.warning("Failed to decrypt auth_config for mcp_server=%s", server.id, exc_info=True)
-        return headers
+async def _free_handle(db: AsyncSession) -> str:
+    for _ in range(10):
+        handle = new_handle()
+        if not (await db.execute(select(McpServer.id).where(McpServer.handle == handle))).scalar_one_or_none():
+            return handle
+    raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {"code": "TRY_AGAIN", "message": "Please try again"})
 
-    if server.auth_type == "bearer":
-        token = auth_config.get("token", "")
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-    elif server.auth_type == "api_key":
-        header_name = auth_config.get("header_name", "X-API-Key")
-        key_value = auth_config.get("key", "")
-        if key_value:
-            headers[header_name] = key_value
-    elif server.auth_type == "basic":
-        username = auth_config.get("username", "")
-        password = auth_config.get("password", "")
-        credentials = base64.b64encode(f"{username}:{password}".encode()).decode()
-        headers["Authorization"] = f"Basic {credentials}"
 
-    return headers
+def _name_exists(name: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, {
+        "code": "NAME_EXISTS", "message": f"An MCP server named '{name}' already exists here"})
 
 
 @router.get("", summary="List MCP servers")
@@ -171,22 +165,6 @@ async def create_mcp_server(
             },
         )
 
-    # Check unique name per user
-    existing = await db.execute(
-        select(McpServer.id).where(
-            and_(
-                McpServer.user_id == current_user.id,
-                McpServer.name == body.name,
-                McpServer.is_active.is_(True),
-            )
-        )
-    )
-    if existing.scalar_one_or_none():
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "NAME_EXISTS", "message": f"You already have an MCP server named '{body.name}'"},
-        )
-
     # SSRF check on URL
     try:
         await check_ssrf(body.url)
@@ -212,8 +190,10 @@ async def create_mcp_server(
                 "code": "ORG_ADMIN_REQUIRED",
                 "message": "Only the organization's owner or an admin can add its MCP servers"})
         org_id = org.id
+    if await _name_taken(db, body.name, current_user.id, org_id):
+        raise _name_exists(body.name)
 
-    # Encrypt auth secrets
+    # Its secrets (auth, and its own headers — they often carry a key) are encrypted.
     encrypted_auth = None
     if body.auth_config and body.auth_type and body.auth_type != "none":
         encrypted_auth = encrypt_api_key(json.dumps(body.auth_config))
@@ -223,20 +203,18 @@ async def create_mcp_server(
         org_id=org_id,
         name=body.name,
         url=body.url,
+        handle=await _free_handle(db),
         transport=body.transport,
         auth_type=body.auth_type,
         auth_config_encrypted=encrypted_auth,
-        headers=body.headers,
+        headers_encrypted=mcp_headers.encrypt_headers(body.headers),
     )
     db.add(server)
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "NAME_EXISTS", "message": "An MCP server with this name already exists"},
-        )
+        raise _name_exists(body.name)
     await db.refresh(server)
     return {"status": "success", "data": _server_out(server)}
 
@@ -281,21 +259,8 @@ async def update_mcp_server(
 
     # Check name uniqueness if name is changing
     if "name" in updates and updates["name"] != server.name:
-        name_check = await db.execute(
-            select(McpServer.id).where(
-                and_(
-                    McpServer.user_id == current_user.id,
-                    McpServer.name == updates["name"],
-                    McpServer.is_active.is_(True),
-                    McpServer.id != server.id,
-                )
-            )
-        )
-        if name_check.scalar_one_or_none():
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "NAME_EXISTS", "message": f"You already have an MCP server named '{updates['name']}'"},
-            )
+        if await _name_taken(db, updates["name"], server.user_id, server.org_id, exclude=server.id):
+            raise _name_exists(updates["name"])
 
     # SSRF check if URL changed
     if "url" in updates:
@@ -317,7 +282,12 @@ async def update_mcp_server(
     else:
         updates.pop("auth_config", None)
 
-    _ALLOWED_UPDATE_FIELDS = {"name", "url", "transport", "auth_type", "auth_config_encrypted", "headers"}
+    if "headers" in updates:
+        updates["headers_encrypted"] = mcp_headers.encrypt_headers(updates.pop("headers") or {})
+    # A new address may speak something else: found out again.
+    if "url" in updates and updates["url"] != server.url and "transport" not in updates:
+        updates["transport"] = "auto"
+    _ALLOWED_UPDATE_FIELDS = {"name", "url", "transport", "auth_type", "auth_config_encrypted", "headers_encrypted"}
     for field, value in updates.items():
         if field not in _ALLOWED_UPDATE_FIELDS:
             continue
@@ -327,10 +297,7 @@ async def update_mcp_server(
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "NAME_EXISTS", "message": "An MCP server with this name already exists"},
-        )
+        raise _name_exists(updates.get("name", server.name))
     await db.refresh(server)
     return {"status": "success", "data": _server_out(server)}
 
@@ -358,72 +325,8 @@ async def discover_tools(
     await check_rate_limit(f"rl:mcp_discover:{current_user.id}", limit=5, window_seconds=60)
 
     server = await _managed_server(server_id, current_user, db)
-    auth_headers = await _decrypt_auth_headers(server)
-
-    errors: list[str] = []
-    tools_found = 0
-    tools_added = 0
-    tools_removed = 0
-
-    try:
-        client = McpClient(url=server.url, transport=server.transport, auth_headers=auth_headers)
-        await client.initialize()
-        remote_tools = await client.list_tools()
-        tools_found = len(remote_tools)
-
-        existing_result = await db.execute(
-            select(McpServerTool).where(McpServerTool.server_id == server.id)
-        )
-        existing_tools = {t.name: t for t in existing_result.scalars().all()}
-        remote_names = set()
-
-        for rt in remote_tools:
-            name = rt.get("name", "")
-            if not name:
-                continue
-            remote_names.add(name)
-
-            if name in existing_tools:
-                et = existing_tools[name]
-                et.description = rt.get("description")
-                et.input_schema = rt.get("inputSchema", {})
-            else:
-                new_tool = McpServerTool(
-                    server_id=server.id,
-                    name=name,
-                    description=rt.get("description"),
-                    input_schema=rt.get("inputSchema", {}),
-                )
-                db.add(new_tool)
-                tools_added += 1
-
-        for name, et in existing_tools.items():
-            if name not in remote_names:
-                await db.delete(et)
-                tools_removed += 1
-
-        server.last_discovered_at = datetime.now(timezone.utc)
-        server.last_error = None
-        await db.commit()
-
-    except Exception as exc:
-        sanitized = sanitize_error(exc, is_byok=False)
-        errors.append(sanitized)
-        # Persist the sanitized message — raw str(exc) can leak internal
-        # hostnames, queries, or SDK details. See PRODUCTION_AUDIT SEC-H6.
-        server.last_error = sanitized[:500]
-        await db.commit()
-        logger.warning("mcp_discover_failed server=%s user=%s: %s", server_id, current_user.id, exc)
-
-    return {
-        "status": "success",
-        "data": McpDiscoverResponse(
-            tools_found=tools_found,
-            tools_added=tools_added,
-            tools_removed=tools_removed,
-            errors=errors,
-        ).model_dump(),
-    }
+    report = await discovery.discover(db, server)
+    return {"status": "success", "data": McpDiscoverResponse(**report.__dict__).model_dump()}
 
 
 @router.post("/{server_id}/test", summary="Test MCP server connectivity")
@@ -435,31 +338,25 @@ async def test_mcp_server(
     await check_rate_limit(f"rl:mcp_test:{current_user.id}", limit=10, window_seconds=60)
 
     server = await _get_owned_server(server_id, current_user, db)
-    auth_headers = await _decrypt_auth_headers(server)
-
     try:
-        client = McpClient(url=server.url, transport=server.transport, auth_headers=auth_headers)
-        capabilities = await client.initialize()
-        tools = await client.list_tools()
-
-        return {
-            "status": "success",
-            "data": {
-                "connected": True,
-                "capabilities": capabilities,
-                "tools_count": len(tools),
-                "tool_names": [t.get("name", "") for t in tools[:50]],
-            },
-        }
-    except Exception as exc:
-        logger.warning("mcp_test_failed server=%s user=%s: %s", server_id, current_user.id, exc)
-        return {
-            "status": "success",
-            "data": {
-                "connected": False,
-                "error": sanitize_error(exc, is_byok=False),
-            },
-        }
+        tools, transport, version = await discovery.list_remote(
+            server.url, await mcp_headers.build_async(server), server.transport, timeout=30.0)
+    except McpConnectError as exc:
+        logger.warning("mcp_test_failed server=%s reason=%s", server_id, exc.reason)
+        return {"status": "success", "data": {"connected": False, "reason": exc.reason, "error": exc.message}}
+    except TimeoutError:
+        return {"status": "success", "data": {"connected": False, "reason": "timeout",
+                                              "error": "The server didn't answer in time"}}
+    return {
+        "status": "success",
+        "data": {
+            "connected": True,
+            "transport": transport,
+            "protocol_version": version,
+            "tools_count": len(tools),
+            "tool_names": [t.name for t in tools[:50]],
+        },
+    }
 
 
 @router.patch("/{server_id}/tools/{tool_id}", summary="Set MCP tool enabled/disabled")

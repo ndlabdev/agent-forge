@@ -130,16 +130,21 @@ async def test_the_tools_of_a_run_are_its_agents_whatever_is_selected_in_the_app
     # MCP tools too.
     from app.models.mcp_server import McpServer, McpServerTool
     async with w.factory() as db:
+        from app.tools.mcp.naming import call_name, new_handle
+        names: dict[str, str] = {}
         for name, owner_org in (("orgsrv", org), ("mysrv", None)):
-            server = McpServer(user_id=w.users[0].id, org_id=owner_org, name=name, url="https://mcp.example.com/sse")
+            handle = new_handle()
+            server = McpServer(user_id=w.users[0].id, org_id=owner_org, name=name, handle=handle,
+                               url="https://mcp.example.com/sse")
             db.add(server)
             await db.flush()
-            db.add(McpServerTool(server_id=server.id, name="search", is_enabled=True))
+            names[name] = call_name(handle, "search")
+            db.add(McpServerTool(server_id=server.id, name="search", call_name=names[name], is_enabled=True))
         await db.commit()
     org_names = await get_active_tool_names(Scope(w.users[0].id, org))
     my_names = await get_active_tool_names(Scope(w.users[0].id, None))
-    assert "mcp_orgsrv_search" in org_names and "mcp_mysrv_search" not in org_names
-    assert "mcp_mysrv_search" in my_names and "mcp_orgsrv_search" not in my_names
+    assert names["orgsrv"] in org_names and names["mysrv"] not in org_names
+    assert names["mysrv"] in my_names and names["orgsrv"] not in my_names
 
 
 async def test_an_organizations_agent_running_unattended_has_its_tools(w, monkeypatch):
@@ -294,7 +299,9 @@ async def test_an_organizations_mcp_server_is_its_admins_to_change(w, monkeypatc
     org = await w.org(0, [1])
     await _role(w, org, 1, "admin")
     async with w.factory() as db:
-        server = McpServer(user_id=w.users[1].id, org_id=org, name="srv", url="https://mcp.example.com/sse")
+        from app.tools.mcp.naming import new_handle
+        server = McpServer(user_id=w.users[1].id, org_id=org, name="srv", handle=new_handle(),
+                           url="https://mcp.example.com/sse")
         db.add(server)
         await db.commit()
     await _role(w, org, 1, "member")

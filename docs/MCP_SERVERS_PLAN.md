@@ -1,6 +1,6 @@
 # MCP Servers — kế hoạch cải tiến (chức năng + UI/UX)
 
-> Created: 2026-10-21 · Trạng thái: **PLAN, chưa triển khai** — chờ các quyết định ở §13.
+> Created: 2026-10-21 · Trạng thái: **đang triển khai** — Q1–Q9 theo đề xuất (bạn yêu cầu triển khai từ đầu đến cuối ngày 2026-10-22; Q1 đã qua spike); tiến độ ở §16.
 >
 > Phạm vi: **MCP Servers trong Library** — agent của Heedpilot gọi tool trên server MCP bên ngoài (Heedpilot là *client*). Phần Heedpilot làm *server* MCP (tab Connect, `docs/features/agent-interop.md`, `mcp-oauth.md`) chỉ được nhắc khi liên quan.
 >
@@ -557,6 +557,8 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
 
 ## 13. Cần bạn quyết định
 
+> **2026-10-22: triển khai theo các đề xuất dưới đây.** Q1 được chốt sau spike: SDK `mcp` 2.3.0 nói được cả 5 kiểu server qua transport chặn SSRF của mình (§16).
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Client: **dùng SDK `mcp` chính thức** (cắm transport chặn SSRF của mình) hay tiếp tục tự viết? | **SDK chính thức**, sau spike 0,5 ngày để xác nhận tương thích ngược và cách truyền httpx |
@@ -608,3 +610,47 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
   - [awesome-remote-mcp-servers](https://github.com/jaw9c/awesome-remote-mcp-servers/)
   - [mcpservers.org — remote](https://mcpservers.org/remote-mcp-servers)
 - Thử nghiệm của chính mình (2026-10-21): SDK `mcp` 2.3.0, scratchpad `mcpprobe/` (server tham chiếu stateful / stateless / SSE, server "helpdesk" có tool đầu độc), `mcp_audit*.py` (rà soát UI và run thật với gemini).
+
+## 16. Tiến độ
+
+### MC0 — xong (2026-10-22)
+
+**Spike Q1 → chọn SDK chính thức.** `mcp==2.3.0` (dùng `httpx2`), ghim trong `requirements.txt`. Không gói nào bị nâng cấp; FastAPI / starlette giữ nguyên. Đã thử với 5 kiểu server: 2026-07-28 stateful / stateless, 2025-11-25 (SDK 1.x) Streamable HTTP và SSE, cùng SSE của SDK 2.x. Tất cả đều nối được, gọi tool được, và lớp chặn SSRF chặn ở từng request.
+
+**Đã làm** (`app/tools/mcp/`):
+- **`transport.py`:** `PinnedTransport` cho `httpx2`. Mọi request — kể cả URL phiên do server SSE cũ trả về và các chuyển hướng cùng origin — đều được phân giải DNS, kiểm SSRF, ghim vào IP đã kiểm (Host và SNI giữ nguyên tên), và giới hạn 5 MB. Không đọc proxy từ môi trường.
+- **`connection.py`:**
+  - `connect()` thử Streamable HTTP trước; SDK tự đàm phán 2026-07-28 hoặc lùi về `initialize` có phiên; nếu không phải Streamable HTTP thì lùi sang SSE.
+  - Lỗi có `reason`: unreachable / blocked / auth / not_mcp / protocol / timeout / too_large.
+  - Văn bản lỗi được che URL và token (`_redact`); cache kết quả `server/discover`.
+  - Log DEBUG của SDK (có cả tham số tool) bị tắt.
+- **`naming.py`:** `mcp_<handle>_<tool>`, luôn khớp `[A-Za-z0-9_-]{1,64}`, có hash khi tên bị cắt hoặc bị đổi ký tự.
+- **`headers.py`:** một hàm dựng header cho Test, Discover và lúc chạy (bearer, api_key, **basic**). Header tự đặt được mã hoá; các header của giao thức (`Mcp-*`, `Host`, `Accept`…) bị chặn.
+- **`results.py`:** text, `structured_content` (không lặp lại khi đã có text), ảnh / âm thanh thành ghi chú, `resource_link`, resource nhúng; giới hạn 100.000 ký tự; `is_error` được đánh dấu.
+- **`discovery.py`:** phân trang, tối đa 500 tool, giới hạn mô tả 10.000 ký tự và schema 64 KB; nhớ transport và phiên bản giao thức của server.
+- **Executor:** cả lần gọi giới hạn 60 giây; lỗi trả về cho model dưới dạng "MCP tool error: …" và run vẫn tiếp tục; mô tả tool có tiền tố "[MCP server: X]" và cắt ở 2.000 ký tự.
+- **Registry:** nạp tool theo `call_name` bằng SQL (hết lỗi `.limit(200)`).
+- **API:**
+  - `transport` mặc định `auto`, và tự về `auto` khi đổi URL;
+  - tên duy nhất theo phạm vi, tính trên server còn hoạt động;
+  - `header_names` thay cho giá trị header;
+  - Test trả `reason`, `transport`, `protocol_version`.
+- **Migration `mc0h2a3n4d5l`:** `handle`, `call_name`, mã hoá header; đổi tên tool trong `agents.tools` và `agent_versions.tools` theo phạm vi; partial unique index theo phạm vi.
+- **Frontend tối thiểu:** transport "Automatic (recommended)"; header ẩn giá trị (để trống là giữ nguyên). UI mới làm ở MC2.
+
+**Kiểm thử:**
+- `tests/test_mcp_client.py`: 39 test, chạy với server thật trên cổng cục bộ (`tests/mcp_servers.py`): SDK stateful / stateless / SSE, server 2025-06-18 có phiên viết tay, các endpoint "xấu" (quá lớn, chậm, chuyển hướng sang IP metadata, HTML).
+- `tests/test_mcp_servers_pg.py`: 10 test.
+- Toàn bộ backend: 1556 qua.
+- Đột biến 11/11 bị bắt (không lùi sang SSE, bỏ kiểm SSRF, bỏ giới hạn kích thước, thiếu Basic, giữ header dành riêng, registry nạp mọi tool, lộ giá trị header, tính cả server đã xoá khi kiểm trùng tên, không che lỗi, tên tool không an toàn, nhận tên header dành riêng).
+- **E2E trên stack thật** bằng tài khoản demo (`scratchpad/mc0_e2e.py`):
+  - server **stateful** (trước đây luôn 400) với tên **có dấu cách**: Automatic → Discover (2026-07-28, 5 tool, 0 lỗi 400) → agent gemini gọi `search_articles` → "3 articles about printers";
+  - **đổi tên** server, agent vẫn gọi được;
+  - server đã chết → model nhận "MCP tool error: Couldn't reach the server".
+- Migration: chiều upgrade chạy trên dev với dữ liệu thật; chiều downgrade đã chạy nhưng chỉ trên DB test rỗng.
+
+**Còn lại cho các giai đoạn sau:**
+- URL có token trong query vẫn hiện cho thành viên — chuyển sang header / Secrets ở MC3.
+- `x-mcp-header` do SDK xử lý ở tầng transport; chưa có test riêng.
+- Container dev đã được cài thẳng `mcp` bằng `pip install`; lần build image sau sẽ lấy từ `requirements.txt`.
+

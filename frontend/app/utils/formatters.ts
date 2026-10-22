@@ -90,5 +90,7 @@ export function formatFileSize(bytes: number): string {
 }
 
 export function formatMcpTransport(transport: string): string {
-  return transport === 'sse' ? 'SSE' : 'Streamable HTTP'
+  if (transport === 'sse') return 'SSE (legacy)'
+  if (transport === 'streamable_http') return 'Streamable HTTP'
+  return 'Not checked yet'
 }
