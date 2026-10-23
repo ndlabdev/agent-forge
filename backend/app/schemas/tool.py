@@ -18,5 +18,11 @@ class ToolOut(BaseModel):
     # A custom / MCP tool: "personal" (your agents can use it) or "org" (the
     # organization's agents can). None for a built-in tool: any agent.
     scope: str | None = None
+    # It changes or sends something outside the app (MCP tools: always).
+    acts_outside: bool = False
+    # An MCP tool: read_only | writes | destructive, as its server describes it;
+    # and whether adding it to an agent makes the agent ask before running it.
+    mcp_risk: str | None = None
+    asks_before: bool | None = None
 
     model_config = {"from_attributes": True}

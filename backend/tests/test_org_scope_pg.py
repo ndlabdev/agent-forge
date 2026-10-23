@@ -139,7 +139,8 @@ async def test_the_tools_of_a_run_are_its_agents_whatever_is_selected_in_the_app
             db.add(server)
             await db.flush()
             names[name] = call_name(handle, "search")
-            db.add(McpServerTool(server_id=server.id, name="search", call_name=names[name], is_enabled=True))
+            db.add(McpServerTool(server_id=server.id, name="search", call_name=names[name], is_enabled=True,
+                                 state="approved"))
         await db.commit()
     org_names = await get_active_tool_names(Scope(w.users[0].id, org))
     my_names = await get_active_tool_names(Scope(w.users[0].id, None))

@@ -654,3 +654,32 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
 - `x-mcp-header` do SDK xử lý ở tầng transport; chưa có test riêng.
 - Container dev đã được cài thẳng `mcp` bằng `pip install`; lần build image sau sẽ lấy từ `requirements.txt`.
 
+
+### MC1 — xong (2026-10-23)
+
+**Đã làm:**
+- **Model + migration `mc1t2r3u4s5t`:** `McpServerTool` có `title`, `output_schema`, `annotations`, `state` (new / approved / changed / gone), `current_hash`, `approved_hash`, `flags`, `ask_before` (mặc định bật); `is_enabled` mặc định tắt. Tool đã có từ trước được coi là `approved`, `approved_hash` để trống và được ghim ở lần Discover kế tiếp.
+- **`tools/mcp/trust.py`:**
+  - `definition` / `definition_hash`: băm tên, title, mô tả, input / output schema, annotations;
+  - `flags`: chỉ thị nhắm vào model (mẫu của guardrails, ngưỡng 1 tín hiệu, thẻ kiểu `<important>`), ký tự ẩn hoặc HTML comment, nhắc tên tool khác, nói về gửi dữ liệu đi, link, mô tả dài hơn 2.000 ký tự — quét cả mô tả của từng tham số;
+  - `risk`: read_only / writes / destructive, chỉ để hiển thị (annotation là lời của server).
+- **Discover:**
+  - tool mới → `new`, tắt;
+  - tool đã duyệt mà định nghĩa khác `approved_hash` → `changed`, bị giữ lại; người quản lý server (chủ, hoặc owner / admin của tổ chức) nhận thông báo `mcp_tools_changed`;
+  - định nghĩa trở về đúng bản đã duyệt → `approved` lại;
+  - tool biến mất → `gone` (giữ hàng, không xoá).
+- **Lúc chạy và hộp chọn:** chỉ nạp tool `approved` + đang bật (registry, `GET /tools`). `ToolOut` có `acts_outside`, `mcp_risk`, `asks_before`.
+- **API `PATCH /{id}/tools/{tool_id}`:**
+  - `is_enabled: true` = duyệt định nghĩa hiện tại; ghi audit `mcp_tool.approved` (kèm hash và cờ);
+  - tool `gone` → 409 `TOOL_GONE`;
+  - `ask_before: false` ghi audit `mcp_tool.runs_without_asking`.
+- **Agent:** thêm tool MCP có `ask_before` thì tool đó vào `approval_config`. Không áp dụng khi lần lưu tự đặt approval, khi agent có steps, hoặc khi agent là step của agent khác.
+- **Frontend tối thiểu:** `ToolList` có công tắc có nhãn, badge rủi ro / trạng thái, cờ cảnh báo, công tắc "Ask before running", xem tham số. Hộp chọn tool hiện nhãn "Acts outside". UI đầy đủ làm ở MC2.
+
+**Kiểm thử:**
+- `tests/test_mcp_trust_pg.py` (mới) và test đơn vị trong `tests/test_mcp_client.py`: lần Discover đầu 0 tool bật; đổi mô tả → `changed` + thông báo + không vào registry; duyệt lại → chạy được; quay về bản cũ → tự `approved`; tool "đầu độc" có đủ cờ; `gone` → 409; ask_before vào approval_config; step / tự đặt approval thì không.
+- Toàn bộ backend: **1575 qua**.
+- Đột biến 11/11 bị bắt (2 ca lúc đầu sống sót — chỉ có thẻ order_tag, hộp chọn lọt tool `changed` — đã thêm test).
+- **E2E trên stack thật** (tài khoản demo): Discover → 5 tool `new`, đều tắt; tool đầu độc có cờ instructions (secrecy, order_tag), names_other_tools, sends_data; hộp chọn chỉ có tool đã duyệt, nhãn "Acts outside"; `approval_config` chỉ có `create_ticket`; chat dùng `search_articles` không phải hỏi.
+
+**Còn lại:** nút xoá và link quay lại ở đầu trang server chưa có nhãn cho axe — sửa trong MC2.

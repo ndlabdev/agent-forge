@@ -210,7 +210,8 @@ async def _get_mcp_tool_names(scope: Scope) -> set[str]:
             result = await session.execute(
                 select(McpServerTool.call_name)
                 .join(McpServer, McpServer.id == McpServerTool.server_id)
-                .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True))
+                .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True),
+                       McpServerTool.state == "approved")
                 .limit(MAX_MCP_TOOLS)
             )
             return set(result.scalars().all())
@@ -238,6 +239,7 @@ async def _load_mcp_tools(scope: Scope, names: list[str]) -> list[Tool]:
                 select(McpServer, McpServerTool)
                 .join(McpServerTool, McpServerTool.server_id == McpServer.id)
                 .where(McpServer.is_active.is_(True), usable(McpServer, scope), McpServerTool.is_enabled.is_(True),
+                       McpServerTool.state == "approved",
                        McpServerTool.call_name.in_(list(set(names))[:MAX_MCP_TOOLS]))
             )).all()
 

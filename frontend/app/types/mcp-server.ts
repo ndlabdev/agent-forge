@@ -55,13 +55,22 @@ export interface McpServerToolOut {
   name: string
   /** The name agents and models know it by (mcp_<handle>_<name>). */
   call_name?: string
+  title?: string | null
   description: string | null
   input_schema: Record<string, unknown>
+  /** The server's word on what it does (untrusted). */
+  annotations?: Record<string, unknown> | null
+  risk?: 'read_only' | 'writes' | 'destructive'
+  /** new: never approved · approved · changed: differs from what was approved (held back) · gone: the server dropped it. */
+  state?: 'new' | 'approved' | 'changed' | 'gone'
+  flags?: { code: string, detail: string }[]
+  ask_before?: boolean
   is_enabled: boolean
   created_at: string
 }
 
 export interface McpDiscoverResponse {
+  tools_changed?: string[]
   transport?: string | null
   protocol_version?: string | null
   tools_found: number

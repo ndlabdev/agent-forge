@@ -319,6 +319,10 @@ async def create_agent(
         output_schema=body.output_schema,
         guardrails=body.guardrails.model_dump() if body.guardrails else None,
     )
+    # Its MCP tools ask before running (docs/MCP_SERVERS_PLAN.md Q3).
+    asking = await _mcp_tools_asking(db, body.tools or [])
+    if asking and not pipeline:
+        agent.approval_config = _with_asking(None, asking)
     db.add(agent)
     if org_id and member is not None and member.role == "member":
         # Its maker manages it — as a share an admin can take back (core/agent_access).
@@ -342,6 +346,26 @@ async def create_agent(
 class _StepsEstimate(AgentCreate):
     """The steps as they stand in the editor (a name isn't needed to price them)."""
     name: str = "estimate"
+
+
+async def _mcp_tools_asking(db: AsyncSession, names: list[str]) -> list[str]:
+    """Of *names*, the MCP tools that ask before running (tools/mcp/trust.py):
+    all of them unless whoever manages their server marked them read-only."""
+    from app.models.mcp_server import McpServerTool
+    from app.tools.mcp.naming import is_mcp_name
+    wanted = [n for n in names if is_mcp_name(n)]
+    if not wanted:
+        return []
+    asking = set((await db.execute(select(McpServerTool.call_name).where(
+        McpServerTool.call_name.in_(wanted), McpServerTool.ask_before.is_(True)))).scalars())
+    return [n for n in wanted if n in asking]
+
+
+def _with_asking(config: dict | None, tools: list[str]) -> dict:
+    """*config* (an agent's approval settings) also asking before *tools*."""
+    config = dict(config or {})
+    kept = list(dict.fromkeys([*(config.get("tools") or []), *tools]))
+    return {**config, "enabled": True, "tools": kept[:50], "timeout_seconds": config.get("timeout_seconds") or 3600}
 
 
 def _settle_approval(agent: Agent) -> None:
@@ -510,6 +534,14 @@ async def update_agent(
                                  editor_id=current_user.id, agent_id=agent.id)
     if body.guardrails is not None:
         updates["guardrails"] = body.guardrails.model_dump()  # whole config, defaults filled in
+    # An MCP tool added to it asks before running (docs/MCP_SERVERS_PLAN.md
+    # Q3) — unless this save sets the approvals itself, or the agent is a
+    # step (nobody could approve there).
+    if "tools" in updates and "approval_config" not in updates and not agent.pipeline:
+        added = [n for n in updates["tools"] or [] if n not in (agent.tools or [])]
+        asking = await _mcp_tools_asking(db, added)
+        if asking and not await _step_of(db, agent):
+            updates["approval_config"] = _with_asking(agent.approval_config, asking)
     # Keep what the agent was — only when something it keeps really changes
     # (a form saved as it was makes no version).
     from app.core import agent_history

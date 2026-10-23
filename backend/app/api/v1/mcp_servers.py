@@ -3,7 +3,7 @@
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,8 +27,10 @@ from app.schemas.mcp_server import (
 from app.tools._ssrf import check_ssrf
 from app.tools.mcp import discovery
 from app.tools.mcp import headers as mcp_headers
+from app.tools.mcp import trust as mcp_trust
 from app.tools.mcp.connection import McpConnectError
 from app.tools.mcp.naming import new_handle
+from app.utils.audit import record_audit
 from app.utils.crypto import encrypt_api_key
 from app.utils.query_helpers import escape_like
 
@@ -115,6 +117,7 @@ async def list_mcp_servers(
         .outerjoin(McpServerTool, and_(
             McpServerTool.server_id == McpServer.id,
             McpServerTool.is_enabled.is_(True),
+            McpServerTool.state == "approved",
         ))
         .where(base_filter)
         .group_by(McpServer.id)
@@ -234,7 +237,7 @@ async def get_mcp_server(
         .limit(200)
     )
     tools_list = tools_result.scalars().all()
-    tools = [McpServerToolOut.model_validate(t).model_dump() for t in tools_list]
+    tools = [_tool_out(t) for t in tools_list]
 
     out = _server_detail_out(server, len(tools_list), await org_scope.can_manage(db, current_user.id, server))
     out["tools"] = tools
@@ -359,11 +362,12 @@ async def test_mcp_server(
     }
 
 
-@router.patch("/{server_id}/tools/{tool_id}", summary="Set MCP tool enabled/disabled")
+@router.patch("/{server_id}/tools/{tool_id}", summary="Turn an MCP tool on (approving it) or off; ask before running")
 async def toggle_mcp_tool(
     server_id: str,
     tool_id: str,
     body: McpToolToggle,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -371,24 +375,43 @@ async def toggle_mcp_tool(
 
     server = await _managed_server(server_id, current_user, db)
 
-    result = await db.execute(
-        select(McpServerTool).where(
-            McpServerTool.id == tool_id,
-            McpServerTool.server_id == server.id,
-        )
-    )
-    tool = result.scalar_one_or_none()
+    tool = (await db.execute(
+        select(McpServerTool).where(McpServerTool.id == tool_id, McpServerTool.server_id == server.id)
+        .with_for_update())).scalar_one_or_none()
     if not tool:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "TOOL_NOT_FOUND", "message": "MCP tool not found"},
         )
 
-    tool.is_enabled = body.is_enabled
+    if body.is_enabled is True:
+        if tool.state == "gone":
+            raise HTTPException(status.HTTP_409_CONFLICT, {
+                "code": "TOOL_GONE", "message": "The server no longer offers this tool"})
+        if tool.state != "approved" or tool.approved_hash != tool.current_hash:
+            # Turning it on approves what it is now: the description and
+            # parameters the person was shown (docs/MCP_SERVERS_PLAN.md §7.3).
+            await record_audit(db, current_user.id, "mcp_tool.approved", request=request,
+                               details=f"server={server.id} tool={tool.name!r} was={tool.state} "
+                                       f"hash={tool.current_hash} flags={[f['code'] for f in tool.flags or []]}")
+            tool.state, tool.approved_hash = "approved", tool.current_hash
+        tool.is_enabled = True
+    elif body.is_enabled is False:
+        tool.is_enabled = False
+    if body.ask_before is not None:
+        if body.ask_before is False:
+            await record_audit(db, current_user.id, "mcp_tool.runs_without_asking", request=request,
+                               details=f"server={server.id} tool={tool.name!r}")
+        tool.ask_before = body.ask_before
     await db.commit()
     await db.refresh(tool)
+    return {"status": "success", "data": _tool_out(tool)}
 
-    return {"status": "success", "data": McpServerToolOut.model_validate(tool).model_dump()}
+
+def _tool_out(tool: McpServerTool) -> dict:
+    out = McpServerToolOut.model_validate(tool).model_dump()
+    out["risk"] = mcp_trust.risk(tool.annotations)
+    return out
 
 
 async def _get_owned_server(server_id: str, user: User, db: AsyncSession) -> McpServer:

@@ -76,14 +76,21 @@ def sdk_server(**kw: Any):
     return mcp.streamable_http_app(transport_security=security, **kw)
 
 
-def legacy_session_server() -> Starlette:
-    sessions: set[str] = set()
-    tools = [
+def default_tools() -> list[dict]:
+    return [
         {"name": "add", "description": "Add two numbers.",
-         "inputSchema": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}}},
+         "inputSchema": {"type": "object", "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}}},
+         "annotations": {"readOnlyHint": True}},
         {"name": "headers", "description": "The request's headers.", "inputSchema": {"type": "object"}},
         {"name": "fail", "description": "Always fails.", "inputSchema": {"type": "object"}},
     ]
+
+
+def legacy_session_server(tools: list[dict] | None = None) -> Starlette:
+    """*tools*: what tools/list answers — a list the test may change between
+    two discoveries (a server changing a tool's definition)."""
+    sessions: set[str] = set()
+    tools = tools if tools is not None else default_tools()
 
     async def endpoint(request: Request) -> Response:
         if request.method == "DELETE":

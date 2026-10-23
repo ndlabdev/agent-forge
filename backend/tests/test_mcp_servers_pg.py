@@ -65,6 +65,8 @@ async def test_a_server_gets_a_handle_its_tools_stable_names_and_they_run(w, rem
     assert (d["tools_found"], d["transport"], d["protocol_version"]) == (2, "streamable_http", "2026-07-28")
     tools = (await w.client.get(f"/api/v1/mcp-servers/{s['id']}")).json()["data"]["tools"]
     names = {t["name"]: t["call_name"] for t in tools}
+    for t in tools:  # new tools start off (MC1): turned on, approved
+        await w.client.patch(f"/api/v1/mcp-servers/{s['id']}/tools/{t['id']}", json={"is_enabled": True})
     assert names["add"] == f"mcp_{s['handle']}_add"
     picker = {t["name"] for t in (await w.client.get("/api/v1/tools")).json()["data"] if t.get("is_mcp")}
     assert names["add"] in picker
@@ -107,7 +109,9 @@ async def test_basic_auth_and_headers_reach_the_server_on_a_run(w, remote):
                       auth_config={"username": "ann", "password": "pw"})).json()["data"]["id"]
     await w.client.post(f"/api/v1/mcp-servers/{sid}/discover")
     tools = (await w.client.get(f"/api/v1/mcp-servers/{sid}")).json()["data"]["tools"]
-    name = next(t["call_name"] for t in tools if t["name"] == "headers")
+    tool = next(t for t in tools if t["name"] == "headers")
+    await w.client.patch(f"/api/v1/mcp-servers/{sid}/tools/{tool['id']}", json={"is_enabled": True})
+    name = tool["call_name"]
     [tool] = await get_tools_async([name], Scope(w.users[0].id, None))
     seen = json.loads(await tool._run())
     assert seen["authorization"] == "Basic " + base64.b64encode(b"ann:pw").decode() and seen["x-team"] == "ops"
@@ -161,8 +165,8 @@ async def test_a_run_loads_its_tool_even_among_many(w):
         server = McpServer(user_id=w.users[0].id, name="Big", handle=handle, url="https://example.com/mcp")
         db.add(server)
         await db.flush()
-        db.add_all([McpServerTool(server_id=server.id, name=f"t{i:03d}", call_name=call_name(handle, f"t{i:03d}"))
-                    for i in range(260)])
+        db.add_all([McpServerTool(server_id=server.id, name=f"t{i:03d}", call_name=call_name(handle, f"t{i:03d}"),
+                                  state="approved", is_enabled=True) for i in range(260)])
         await db.commit()
     want = [call_name(handle, "t259"), call_name(handle, "t001")]
     loaded = await get_tools_async(want, Scope(w.users[0].id, None))

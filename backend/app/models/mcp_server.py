@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import (
-    Boolean, ForeignKey, Index, String, Text, TIMESTAMP,
+    Boolean, CHAR, ForeignKey, Index, String, Text, TIMESTAMP,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -76,6 +76,22 @@ class McpServerTool(Base):
     call_name: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     input_schema: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
-    is_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    output_schema: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # What the server says the tool does (readOnlyHint, destructiveHint…).
+    # Untrusted: shown, never relied on (docs/MCP_SERVERS_PLAN.md §7.3).
+    annotations: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Trust (tools/mcp/trust.py): "new" (never approved), "approved",
+    # "changed" (its definition differs from the approved one), "gone" (the
+    # server no longer lists it). Only an approved, enabled tool reaches a run.
+    state: Mapped[str] = mapped_column(String(12), nullable=False, default="new", server_default="new")
+    current_hash: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    approved_hash: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    # Warnings about its description: [{code, detail}] (tools/mcp/trust.flags).
+    flags: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    # Added to an agent, it asks before running — unless whoever manages the
+    # server marked it read-only (False here).
+    ask_before: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())

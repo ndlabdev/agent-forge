@@ -166,8 +166,19 @@ class McpServerToolOut(BaseModel):
     server_id: str
     name: str
     call_name: str = ""
+    title: str | None = None
     description: str | None = None
     input_schema: dict[str, Any]
+    output_schema: dict[str, Any] | None = None
+    # The server's word on what it does (untrusted) and, from it, for display:
+    # read_only | writes | destructive.
+    annotations: dict[str, Any] | None = None
+    risk: str = "destructive"
+    # new | approved | changed | gone (tools/mcp/trust.py); only an approved,
+    # enabled tool reaches a run.
+    state: str = "approved"
+    flags: list[dict[str, str]] = Field(default_factory=list)
+    ask_before: bool = True
     is_enabled: bool
     created_at: datetime
 
@@ -175,7 +186,10 @@ class McpServerToolOut(BaseModel):
 
 
 class McpToolToggle(BaseModel):
-    is_enabled: bool
+    # True approves its definition as it is now (a new or changed tool).
+    is_enabled: bool | None = None
+    # False: whoever manages the server says it only reads — agents run it without asking.
+    ask_before: bool | None = None
 
 
 class McpDiscoverResponse(BaseModel):
@@ -184,4 +198,5 @@ class McpDiscoverResponse(BaseModel):
     tools_found: int = Field(ge=0)
     tools_added: int = Field(ge=0)
     tools_removed: int = Field(ge=0)
+    tools_changed: list[str] = Field(default_factory=list, max_length=500)
     errors: list[str] = Field(default_factory=list, max_length=50)

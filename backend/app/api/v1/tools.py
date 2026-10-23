@@ -8,6 +8,7 @@ from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
 from app.models.custom_tool import CustomTool
 from app.models.mcp_server import McpServer, McpServerTool
+from app.tools.mcp import trust as mcp_trust
 from app.models.tool import Tool
 from app.models.user import User
 from app.schemas.tool import ToolOut
@@ -77,16 +78,16 @@ async def list_active_tools(
     # MCP tools (from user's active MCP servers)
     mcp_result = await db.execute(
         select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema,
-               McpServer.org_id, McpServerTool.call_name)
+               McpServer.org_id, McpServerTool.call_name, McpServerTool.annotations, McpServerTool.ask_before)
         .join(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(McpServer.is_active.is_(True), org_scope.visible(McpServer, current_user.id, org_id),
-               McpServerTool.is_enabled.is_(True))
+               McpServerTool.is_enabled.is_(True), McpServerTool.state == "approved")
         .order_by(McpServer.name, McpServerTool.name)
         .limit(1000)
     )
 
     for row in mcp_result.all():
-        server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name = row
+        server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name, annotations, ask_before = row
         data.append(ToolOut(
             name=tool_call_name,
             display_name=f"{tool_name} ({server_name})",
@@ -96,6 +97,10 @@ async def list_active_tools(
             is_custom=False,
             is_mcp=True,
             mcp_server_name=server_name,
+            # Every MCP tool acts outside; its risk is the server's word (display only).
+            acts_outside=True,
+            mcp_risk=mcp_trust.risk(annotations),
+            asks_before=ask_before,
             scope="org" if server_org else "personal",
         ))
 

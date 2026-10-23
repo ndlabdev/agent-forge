@@ -100,10 +100,15 @@ export function useToggleMcpToolMutation(serverId: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (params: { toolId: string, isEnabled: boolean }) =>
+    // isEnabled true approves the tool as it is now (a new or changed one);
+    // askBefore false: it only reads — agents run it without asking.
+    mutationFn: (params: { toolId: string, isEnabled?: boolean, askBefore?: boolean }) =>
       api<ApiResponse<McpServerToolOut>>(`/mcp-servers/${toValue(serverId)}/tools/${params.toolId}`, {
         method: 'PATCH',
-        body: { is_enabled: params.isEnabled }
+        body: {
+          ...(params.isEnabled !== undefined ? { is_enabled: params.isEnabled } : {}),
+          ...(params.askBefore !== undefined ? { ask_before: params.askBefore } : {})
+        }
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.detail(toValue(serverId)) })

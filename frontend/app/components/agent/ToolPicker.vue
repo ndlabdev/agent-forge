@@ -182,7 +182,7 @@ function toggle(name: string) {
               <span class="flex flex-wrap items-center gap-1.5">
                 <span class="text-sm font-medium">{{ tool.display_name }}</span>
                 <UBadge
-                  v-if="TOOLS_ACTING_OUTSIDE.has(tool.name)"
+                  v-if="TOOLS_ACTING_OUTSIDE.has(tool.name) || tool.acts_outside"
                   size="xs"
                   color="warning"
                   variant="subtle"

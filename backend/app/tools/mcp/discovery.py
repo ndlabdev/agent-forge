@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.mcp_server import McpServer, McpServerTool
 from app.tools.mcp import headers as mcp_headers
+from app.tools.mcp import trust
 from app.tools.mcp.connection import McpConnectError, connect
 from app.tools.mcp.naming import call_name
 
@@ -39,6 +40,8 @@ class DiscoverReport:
     tools_found: int = 0
     tools_added: int = 0
     tools_removed: int = 0
+    # Approved tools whose definition differs now: held back until reviewed.
+    tools_changed: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     transport: str | None = None
     protocol_version: str | None = None
@@ -58,6 +61,27 @@ async def list_remote(server_url: str, headers: dict[str, str], transport: str |
                 if not cursor or len(tools) >= MAX_TOOLS:
                     break
             return tools[:MAX_TOOLS], conn.transport, conn.protocol_version
+
+
+async def _tell_managers(db: AsyncSession, server: McpServer, changed: list[str]) -> None:
+    """Who manages the server hears that tools changed and are held back."""
+    from html import escape
+
+    from app.core.org_scope import MANAGERS
+    from app.models.notification import Notification
+    from app.models.org_member import OrgMember
+    if server.org_id:
+        people = list((await db.execute(select(OrgMember.user_id).where(
+            OrgMember.org_id == server.org_id, OrgMember.role.in_(MANAGERS)))).scalars())
+    else:
+        people = [server.user_id]
+    names = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
+    for user_id in people:
+        db.add(Notification(
+            user_id=user_id, event="mcp_tools_changed",
+            title=f"Tools changed on {escape(server.name[:80])}"[:200],
+            body=(f"{escape(names)} changed since you approved {'them' if len(changed) > 1 else 'it'}. "
+                  "They're held back from your agents until you review them (MCP Servers → Tools).")[:500]))
 
 
 def _schema(tool: Any) -> dict:
@@ -90,24 +114,49 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
     report.transport, report.protocol_version = transport, version
     existing = {t.name: t for t in (await db.execute(
         select(McpServerTool).where(McpServerTool.server_id == server.id))).scalars()}
-    seen: set[str] = set()
+    defs: dict[str, dict] = {}
     for tool in remote:
         name = (tool.name or "")[:200]
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        description = (tool.description or "")[:MAX_DESCRIPTION] or None
+        if name and name not in defs:
+            d = trust.definition(tool)
+            d["name"], d["description"] = name, (d["description"] or "")[:MAX_DESCRIPTION]
+            d["input_schema"] = _schema(tool)
+            if d["output_schema"] and len(json.dumps(d["output_schema"])) > MAX_SCHEMA_BYTES:
+                d["output_schema"] = None
+            defs[name] = d
+    names = set(defs)
+    for name, d in defs.items():
+        h = trust.definition_hash(d)
         row = existing.get(name)
         if row is None:
-            db.add(McpServerTool(server_id=server.id, name=name, call_name=call_name(server.handle, name),
-                                 description=description, input_schema=_schema(tool)))
+            # New: off until someone looks at it and turns it on.
+            row = McpServerTool(server_id=server.id, name=name, call_name=call_name(server.handle, name),
+                                state="new", is_enabled=False)
+            db.add(row)
             report.tools_added += 1
-        else:
-            row.description, row.input_schema = description, _schema(tool)
+        elif row.state == "approved" and row.approved_hash is None:
+            row.approved_hash = h  # discovered before trust: pinned as it is now
+        elif row.state in ("approved", "changed", "gone"):
+            if row.approved_hash is None:
+                row.state = "new"
+            elif h == row.approved_hash:
+                row.state = "approved"
+            else:
+                if row.state != "changed":
+                    report.tools_changed.append(name)
+                row.state = "changed"
+        row.description = d["description"] or None
+        row.title = (d["title"] or None) and d["title"][:200]
+        row.input_schema, row.output_schema, row.annotations = d["input_schema"], d["output_schema"], d["annotations"]
+        row.current_hash = h
+        row.flags = trust.flags(d, names)
     for name, row in existing.items():
-        if name not in seen:
-            await db.delete(row)
+        if name not in defs and row.state != "gone":
+            # Kept (not deleted): an agent that has it shows it unavailable.
+            row.state = "gone"
             report.tools_removed += 1
+    if report.tools_changed:
+        await _tell_managers(db, server, report.tools_changed)
     server.transport, server.protocol_version = transport, version
     server.last_discovered_at = datetime.now(timezone.utc)
     server.last_error = None
