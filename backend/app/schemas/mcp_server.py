@@ -47,6 +47,13 @@ def _validate_str_dict(
     return v
 
 
+class McpToolOn(BaseModel):
+    """A tool to turn on as it is added: by its definition's hash as the
+    person saw it (``POST /probe``) — a tool that differs by then stays off."""
+    name: str = Field(min_length=1, max_length=200)
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class McpServerCreate(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     url: str = Field(min_length=1, max_length=2000)
@@ -55,6 +62,8 @@ class McpServerCreate(BaseModel):
     auth_config: dict[str, str] | None = None
     headers: dict[str, str] = Field(default_factory=dict)
     org_server: bool = False
+    # Given: its tools are discovered as it is added, and these turned on.
+    tools_on: list[McpToolOn] | None = Field(default=None, max_length=500)
 
     @field_validator("url")
     @classmethod
@@ -90,6 +99,40 @@ class McpServerCreate(BaseModel):
         return _validate_str_dict(v, 10, _MAX_AUTH_CONFIG_KEY_LEN, _MAX_AUTH_CONFIG_VALUE_LEN, "auth_config")
 
 
+class McpProbeRequest(BaseModel):
+    """A server checked before it is saved: what the add form has so far."""
+    url: str = Field(min_length=1, max_length=2000)
+    auth_type: str | None = Field(default=None, max_length=20)
+    auth_config: dict[str, str] | None = None
+    headers: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, v: str) -> str:
+        if not v.startswith(("http://", "https://")):
+            raise ValueError("URL must start with http:// or https://")
+        return v
+
+    @field_validator("auth_type")
+    @classmethod
+    def validate_auth_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in _ALLOWED_AUTH_TYPES:
+            raise ValueError(f"auth_type must be one of: {', '.join(sorted(_ALLOWED_AUTH_TYPES))}")
+        return v
+
+    @field_validator("headers")
+    @classmethod
+    def validate_headers(cls, v: dict[str, str]) -> dict[str, str]:
+        return _validate_headers(v)
+
+    @field_validator("auth_config")
+    @classmethod
+    def validate_auth_config(cls, v: dict[str, str] | None) -> dict[str, str] | None:
+        if v is None:
+            return v
+        return _validate_str_dict(v, 10, _MAX_AUTH_CONFIG_KEY_LEN, _MAX_AUTH_CONFIG_VALUE_LEN, "auth_config")
+
+
 class McpServerUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=100)
     url: str | None = Field(default=None, min_length=1, max_length=2000)
@@ -97,6 +140,17 @@ class McpServerUpdate(BaseModel):
     auth_type: str | None = Field(default=None, max_length=20)
     auth_config: dict[str, str] | None = None
     headers: dict[str, str] | None = None
+    # The saved headers to keep (their values are never sent back): given,
+    # the headers become these plus ``headers``; left out, ``headers``
+    # replaces them all.
+    headers_keep: list[str] | None = Field(default=None, max_length=20)
+
+    @field_validator("headers_keep")
+    @classmethod
+    def validate_headers_keep(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and any(not isinstance(n, str) or not 1 <= len(n) <= _MAX_HEADER_KEY_LEN for n in v):
+            raise ValueError("headers_keep holds header names")
+        return v
 
     @field_validator("url")
     @classmethod
@@ -149,7 +203,16 @@ class McpServerOut(BaseModel):
     is_active: bool
     last_discovered_at: datetime | None = None
     last_error: str | None = None
+    # Tools on (approved and enabled) — what its agents can use.
     tool_count: int = 0
+    # Of the tools it offers: all, on and asking first, new (never turned on),
+    # changed while on (held back until reviewed).
+    tools_total: int = 0
+    tools_asking: int = 0
+    tools_new: int = 0
+    tools_changed: int = 0
+    # error | not_checked | tools_changed | connected (_status in api/v1/mcp_servers.py).
+    status: str = "not_checked"
     created_at: datetime
     updated_at: datetime
 
@@ -180,6 +243,9 @@ class McpServerToolOut(BaseModel):
     flags: list[dict[str, str]] = Field(default_factory=list)
     ask_before: bool = True
     is_enabled: bool
+    # A changed tool: the definition that was approved (trust.row_definition),
+    # to review against — None when it wasn't kept.
+    approved_definition: dict[str, Any] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

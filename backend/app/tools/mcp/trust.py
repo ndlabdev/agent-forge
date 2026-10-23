@@ -43,6 +43,24 @@ def definition(tool: Any) -> dict[str, Any]:
     }
 
 
+def row_definition(row: Any) -> dict[str, Any]:
+    """A stored tool's definition (an McpServerTool), shaped as ``definition``."""
+    return {
+        "name": row.name,
+        "title": row.title,
+        "description": row.description or "",
+        "input_schema": row.input_schema or {},
+        "output_schema": row.output_schema,
+        "annotations": row.annotations,
+    }
+
+
+def approve(row: Any) -> None:
+    """Approve a stored tool as it is now (what its reviewer was shown) and turn it on."""
+    row.state, row.approved_hash, row.approved_def = "approved", row.current_hash, row_definition(row)
+    row.is_enabled = True
+
+
 def definition_hash(d: dict[str, Any]) -> str:
     payload = json.dumps({k: d.get(k) for k in ("name", "title", "description", "input_schema", "output_schema",
                                                 "annotations")}, sort_keys=True, ensure_ascii=False)

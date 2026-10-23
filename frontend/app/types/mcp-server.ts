@@ -14,7 +14,14 @@ export interface McpServerOut {
   is_active: boolean
   last_discovered_at: string | null
   last_error?: string | null
+  /** Tools on (approved and enabled): what its agents can use. */
   tool_count: number
+  /** Of the tools it offers: all; on and asking first; new (never turned on); changed while on (held back). */
+  tools_total?: number
+  tools_asking?: number
+  tools_new?: number
+  tools_changed?: number
+  status?: McpServerStatus
   created_at: string
   updated_at: string
   /** 'personal': your agents use it · 'org': only the organization's agents use it. */
@@ -29,14 +36,80 @@ export interface McpServerDetailOut extends McpServerOut {
   tools?: McpServerToolOut[]
 }
 
+export type McpServerStatus = 'error' | 'not_checked' | 'tools_changed' | 'connected'
+
 export interface McpServerCreate {
   name: string
   url: string
-  transport: string
+  transport?: string
   auth_type: string | null
   auth_config: Record<string, string> | null
   headers: Record<string, string>
   org_server: boolean
+  /** Turned on as it is added — each only if its definition still has the hash the probe showed. */
+  tools_on?: { name: string, hash: string }[]
+}
+
+export interface McpCreateResult extends McpServerOut {
+  discover?: McpDiscoverResponse
+  /** Asked for but left off: changed since the check, or not found. */
+  tools_kept_off?: string[]
+}
+
+/** What the add form has so far, checked before anything is saved. */
+export interface McpProbeRequest {
+  url: string
+  auth_type: string | null
+  auth_config: Record<string, string> | null
+  headers: Record<string, string>
+}
+
+export interface McpProbeTool {
+  name: string
+  title: string | null
+  description: string
+  annotations: Record<string, unknown> | null
+  risk: McpRisk
+  flags: McpFlag[]
+  /** Its definition's hash, sent back to turn it on as the server is added. */
+  hash: string
+  /** Left out when the answer would be too big: seen once the server is added. */
+  input_schema?: Record<string, unknown>
+}
+
+export interface McpProbeResponse {
+  connected: boolean
+  reason?: McpFailure
+  error?: string
+  transport?: string
+  protocol_version?: string | null
+  /** What the server calls itself (its word): a suggested name. */
+  server_name?: string | null
+  elapsed_ms?: number
+  tools_count?: number
+  tools?: McpProbeTool[]
+}
+
+export type McpRisk = 'read_only' | 'writes' | 'destructive'
+export type McpFailure = 'unreachable' | 'blocked' | 'auth' | 'not_mcp' | 'protocol' | 'timeout' | 'too_large'
+export interface McpFlag { code: string, detail: string }
+
+/** Why an agent's MCP tool doesn't reach its runs (ok: it does). */
+export interface McpToolStatus {
+  name: string
+  tool: string | null
+  server_id: string | null
+  server_name: string | null
+  reason: 'ok' | 'off' | 'changed' | 'gone' | 'server_deleted' | 'unknown'
+}
+
+export interface McpToolDefinition {
+  name: string
+  title: string | null
+  description: string
+  input_schema: Record<string, unknown>
+  output_schema: Record<string, unknown> | null
+  annotations: Record<string, unknown> | null
 }
 
 export interface McpServerUpdate {
@@ -45,8 +118,10 @@ export interface McpServerUpdate {
   transport?: string
   auth_type?: string | null
   auth_config?: Record<string, string> | null
-  /** Left out: they stay as they are. Given: they are replaced. */
+  /** Left out (with headers_keep): they stay as they are. Given: they are replaced. */
   headers?: Record<string, string>
+  /** The saved headers to keep (their values never come back); the rest are dropped. */
+  headers_keep?: string[]
 }
 
 export interface McpServerToolOut {
@@ -58,14 +133,17 @@ export interface McpServerToolOut {
   title?: string | null
   description: string | null
   input_schema: Record<string, unknown>
+  output_schema?: Record<string, unknown> | null
   /** The server's word on what it does (untrusted). */
   annotations?: Record<string, unknown> | null
-  risk?: 'read_only' | 'writes' | 'destructive'
+  risk?: McpRisk
   /** new: never approved · approved · changed: differs from what was approved (held back) · gone: the server dropped it. */
   state?: 'new' | 'approved' | 'changed' | 'gone'
-  flags?: { code: string, detail: string }[]
+  flags?: McpFlag[]
   ask_before?: boolean
   is_enabled: boolean
+  /** A changed tool: what was approved, to review against (null: not kept). */
+  approved_definition?: McpToolDefinition | null
   created_at: string
 }
 
@@ -83,8 +161,8 @@ export interface McpTestResponse {
   connected: boolean
   transport?: string
   protocol_version?: string | null
-  /** Why it failed: unreachable | blocked | auth | not_mcp | protocol | timeout | too_large. */
-  reason?: string
+  reason?: McpFailure
+  elapsed_ms?: number
   tools_count?: number
   tool_names?: string[]
   error?: string

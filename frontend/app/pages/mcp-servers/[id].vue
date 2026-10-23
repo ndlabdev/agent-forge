@@ -1,269 +1,544 @@
 <script setup lang="ts">
-import type { McpServerDetailOut, McpServerUpdate, McpTestResponse } from '~/types/mcp-server'
+import type { McpDiscoverResponse, McpTestResponse } from '~/types/mcp-server'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
+import { authConfigOf, emptyAuth, headerProblem, headersOf, MCP_STATUS, mcpStatusLine, mcpStatusOf, type HeaderRow, type McpAuthState } from '~/utils/mcp'
 
 definePageMeta({ middleware: 'auth' })
 
+// docs/MCP_SERVERS_PLAN.md §8.4
 const route = useRoute()
 const id = computed(() => route.params.id as string)
-
 const toast = useToast()
-const { data: serverData, isLoading, isError } = useMcpServerQuery(id)
-const updateServer = useUpdateMcpServerMutation(id)
-const discoverTools = useDiscoverMcpToolsMutation(id)
-const testServer = useTestMcpServerMutation(id)
+const { org } = useOrgRole()
 
-const server = computed(() => serverData.value?.data ?? null)
+const { data, isLoading, isError, refetch } = useMcpServerQuery(id)
+const server = computed(() => data.value?.data ?? null)
 const tools = computed(() => server.value?.tools ?? [])
+const canManage = computed(() => !!server.value?.can_manage)
+const status = computed(() => server.value ? mcpStatusOf(server.value) : 'not_checked')
 
-const deleteTarget = ref<McpServerDetailOut | null>(null)
-const deleteServer = useDeleteMcpServerMutation()
+const activeTab = useTabHash(new Set(['overview', 'tools', 'connection', 'settings']), 'overview')
+const tabs = computed(() => [
+  { label: 'Overview', value: 'overview' },
+  { label: `Tools (${server.value?.tools_total ?? tools.value.length})`, value: 'tools' },
+  { label: 'Connection', value: 'connection' },
+  { label: 'Settings', value: 'settings' }
+])
 
-const activeTab = ref('configuration')
-const tabs = [
-  { label: 'Configuration', value: 'configuration', icon: 'i-lucide-settings' },
-  { label: 'Tools', value: 'tools', icon: 'i-lucide-wrench' },
-  { label: 'Test', value: 'test', icon: 'i-lucide-zap' }
-]
-
-const testResult = ref<McpTestResponse | null>(null)
-
-async function onUpdate(data: McpServerUpdate) {
+// ── Check now (discover) ───────────────────────────────────
+const discover = useDiscoverMcpToolsMutation(id)
+const lastCheck = ref<McpDiscoverResponse | null>(null)
+async function checkNow() {
   try {
-    await updateServer.mutateAsync(data)
-    toast.add({ title: 'MCP server updated', color: 'success' })
+    const res = await discover.mutateAsync()
+    lastCheck.value = res.data
+    const r = res.data
+    if (r.errors.length) {
+      toast.add({ title: 'The check failed', description: r.errors[0], color: 'error' })
+    } else {
+      const parts = [`${r.tools_found} tool${r.tools_found === 1 ? '' : 's'}`]
+      if (r.tools_added) parts.push(`${r.tools_added} new (off)`)
+      if (r.tools_removed) parts.push(`${r.tools_removed} gone`)
+      if (r.tools_changed?.length) parts.push(`${r.tools_changed.length} changed — held back`)
+      toast.add({ title: 'Checked', description: parts.join(' · '), color: r.tools_changed?.length ? 'warning' : 'success' })
+    }
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to update MCP server.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t check it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
 
-async function onDiscover() {
+const nextStep = computed(() => {
+  const s = server.value
+  if (!s) return null
+  if (status.value === 'tools_changed') return { text: 'Review the changed tools: they\'re off until you do.', label: 'Review', tab: 'tools' }
+  if (status.value === 'error') return { text: 'Its last check failed. Check the connection, then check it again.', label: 'Connection', tab: 'connection' }
+  if (status.value === 'not_checked') return { text: 'Check it to see its tools.', label: null, tab: null }
+  if (!s.tool_count && s.tools_new) return { text: 'Turn on the tools your agents need.', label: 'Choose tools', tab: 'tools' }
+  return null
+})
+
+// ── Connection ─────────────────────────────────────────────
+const url = ref('')
+const auth = ref<McpAuthState>(emptyAuth())
+const headerRows = ref<HeaderRow[]>([])
+const keepHeaders = ref<string[]>([])
+function resetConnection() {
+  const s = server.value
+  if (!s) return
+  url.value = s.url
+  auth.value = emptyAuth((s.auth_type as McpAuthState['type']) || 'none')
+  headerRows.value = []
+  keepHeaders.value = [...(s.header_names ?? [])]
+}
+// The form follows the saved server — unless it is being edited (a check
+// finishing mid-edit changes the server too), or it was just saved.
+const justSaved = ref(false)
+
+const savedAuthType = computed(() => (server.value?.auth_type || 'none') as McpAuthState['type'])
+const authEntered = computed(() => authConfigOf(auth.value))
+const connectionDirty = computed(() => {
+  const s = server.value
+  if (!s) return false
+  return url.value.trim() !== s.url || auth.value.type !== savedAuthType.value || !!authEntered.value
+    || headerRows.value.some(r => r.name.trim()) || keepHeaders.value.length !== (s.header_names ?? []).length
+})
+const connectionProblem = computed(() => {
+  if (!/^https?:\/\/[^\s/]+/.test(url.value.trim())) return 'Start the URL with https:// and the server\'s address'
+  if (auth.value.type !== 'none' && auth.value.type !== savedAuthType.value && !authEntered.value) return 'Enter the new sign-in\'s token or key'
+  if (headerRows.value.some(r => headerProblem(r))) return 'Fix the headers first'
+  return null
+})
+
+let filled = false
+watch(() => server.value?.updated_at, () => {
+  if (!server.value) return
+  if (!filled || justSaved.value || !connectionDirty.value) {
+    resetConnection()
+    filled = true
+    justSaved.value = false
+  }
+}, { immediate: true })
+
+const update = useUpdateMcpServerMutation(id)
+async function saveConnection() {
+  const s = server.value
+  if (!s || connectionProblem.value) return
   try {
-    const res = await discoverTools.mutateAsync()
-    const data = res.data
-    toast.add({
-      title: 'Discovery complete',
-      description: `Found ${data.tools_found} tools (${data.tools_added} added, ${data.tools_removed} removed)`,
-      color: 'success'
+    await update.mutateAsync({
+      ...(url.value.trim() !== s.url ? { url: url.value.trim() } : {}),
+      auth_type: auth.value.type === 'none' ? null : auth.value.type,
+      ...(authEntered.value ? { auth_config: authEntered.value } : {}),
+      headers: headersOf(headerRows.value),
+      headers_keep: keepHeaders.value.filter(n => !headerRows.value.some(r => r.name.trim().toLowerCase() === n.toLowerCase()))
     })
+    justSaved.value = true
+    toast.add({ title: 'Connection saved — checking it', color: 'success' })
+    await checkNow()
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to discover tools.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t save it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
 
-async function onTest() {
+const test = useTestMcpServerMutation(id)
+const testResult = ref<McpTestResponse | null>(null)
+async function runTest() {
   testResult.value = null
   try {
-    const res = await testServer.mutateAsync()
-    testResult.value = res.data
+    testResult.value = (await test.mutateAsync()).data
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to test server.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t test it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
 
-async function confirmDelete() {
-  if (!deleteTarget.value) return
+// ── Settings ───────────────────────────────────────────────
+const name = ref('')
+watch(() => server.value?.name, v => name.value = v ?? '', { immediate: true })
+const nameError = ref<string | null>(null)
+async function saveName() {
+  nameError.value = null
+  const n = name.value.trim()
+  if (n.length < 2 || n.length > 100) {
+    nameError.value = 'Give it a name (2–100 characters)'
+    return
+  }
   try {
-    await deleteServer.mutateAsync(deleteTarget.value.id)
-    toast.add({ title: 'MCP server deleted', color: 'success' })
-    await navigateTo('/mcp-servers')
+    await update.mutateAsync({ name: n })
+    toast.add({ title: 'Renamed', description: 'Its tools keep working in your agents.', color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete MCP server.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    deleteTarget.value = null
+    if (getErrorCode(err) === 'NAME_EXISTS') nameError.value = getErrorMessage(err, '')
+    else toast.add({ title: 'Couldn\'t rename it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
+
+const confirmingDelete = ref(false)
+const remove = useDeleteMcpServerMutation()
+async function deleteServer() {
+  try {
+    await remove.mutateAsync(id.value)
+    toast.add({ title: `${server.value?.name ?? 'Server'} deleted`, color: 'success' })
+    confirmingDelete.value = false
+    await navigateTo('/mcp-servers')
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t delete it', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
+
+function askDelete() {
+  confirmingDelete.value = true
+}
+const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: askDelete }]]
 </script>
 
 <template>
-  <div>
-    <UDashboardPanel id="mcp-server-detail">
-      <template #header>
-        <UDashboardNavbar>
-          <template #leading>
-            <UDashboardSidebarCollapse />
-          </template>
-
-          <template #title>
-            <div class="flex items-center gap-2.5">
-              <UButton
-                to="/mcp-servers"
-                icon="i-lucide-arrow-left"
-                color="neutral"
-                variant="ghost"
-                size="xs"
-              />
-              <USeparator
-                orientation="vertical"
-                class="h-4"
-              />
-              <template v-if="server">
-                <span class="text-sm font-semibold truncate max-w-48 sm:max-w-none">{{ server.name }}</span>
-                <UBadge
-                  size="xs"
-                  variant="subtle"
-                  class="hidden sm:inline-flex"
-                >
-                  {{ formatMcpTransport(server.transport) }}
-                </UBadge>
-                <UBadge
-                  v-if="server.org_id"
-                  color="warning"
-                  variant="subtle"
-                  size="xs"
-                  class="hidden sm:inline-flex"
-                >
-                  Organization
-                </UBadge>
-                <UBadge
-                  v-if="!server.is_active"
-                  color="error"
-                  variant="subtle"
-                  size="xs"
-                >
-                  Inactive
-                </UBadge>
-              </template>
-            </div>
-          </template>
-
-          <template #right>
+  <UDashboardPanel id="mcp-server-detail">
+    <template #header>
+      <UDashboardNavbar :title="server?.name ?? 'MCP server'">
+        <template #leading>
+          <UDashboardSidebarCollapse />
+        </template>
+        <template #right>
+          <UButton
+            v-if="canManage"
+            icon="i-lucide-refresh-cw"
+            label="Check now"
+            size="sm"
+            color="neutral"
+            variant="outline"
+            :loading="discover.isPending.value"
+            @click="checkNow"
+          />
+          <UDropdownMenu
+            v-if="canManage"
+            :items="menu"
+          >
             <UButton
-              v-if="server?.can_manage"
-              icon="i-lucide-trash-2"
-              color="error"
+              icon="i-lucide-ellipsis"
+              size="sm"
+              color="neutral"
               variant="ghost"
-              size="xs"
-              @click="deleteTarget = server"
+              aria-label="More actions"
             />
-          </template>
-        </UDashboardNavbar>
-      </template>
+          </UDropdownMenu>
+        </template>
+      </UDashboardNavbar>
+    </template>
 
-      <template #body>
-        <!-- Loading -->
-        <div
-          v-if="isLoading"
-          class="space-y-4"
-        >
-          <div class="flex gap-2">
-            <USkeleton
-              v-for="i in 3"
-              :key="i"
-              class="h-8 w-28 rounded-lg"
-            />
-          </div>
-          <USkeleton class="h-96 rounded-lg" />
-        </div>
-
-        <!-- Error -->
-        <UEmpty
-          v-else-if="isError"
-          icon="i-lucide-server-off"
-          title="Server not found"
-          description="This MCP server may have been deleted or you don't have access to it."
-          :actions="[
-            { label: 'Back to Servers', to: '/mcp-servers', icon: 'i-lucide-arrow-left', color: 'neutral' as const, variant: 'outline' as const }
-          ]"
+    <template #body>
+      <div class="primary-aa max-w-4xl space-y-5">
+        <UButton
+          to="/mcp-servers"
+          icon="i-lucide-arrow-left"
+          color="neutral"
+          variant="ghost"
+          size="sm"
+          label="MCP Servers"
+          class="-ml-2"
         />
 
-        <template v-else-if="server">
-          <!-- Server URL info -->
-          <div class="mb-5 flex items-center gap-2 text-xs text-muted truncate">
-            <UIcon
-              name="i-lucide-link"
-              class="w-3.5 h-3.5 shrink-0"
-            />
-            {{ server.url }}
+        <div
+          v-if="isLoading"
+          class="space-y-3"
+          aria-busy="true"
+        >
+          <USkeleton class="h-10 w-72 rounded-lg" />
+          <USkeleton class="h-64 rounded-2xl" />
+        </div>
+
+        <UEmpty
+          v-else-if="isError || !server"
+          icon="i-lucide-server-off"
+          title="Server not found"
+          description="It may have been deleted, or you can't see it."
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }, { label: 'MCP Servers', to: '/mcp-servers' }]"
+        />
+
+        <template v-else>
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-3">
+              <h1 class="text-xl font-semibold wrap-break-word min-w-0">
+                {{ server.name }}
+              </h1>
+              <McpServerStatusPill :status="status" />
+            </div>
+            <p class="text-sm text-toned">
+              {{ server.org_id ? (org?.name ?? 'Organization') : 'Yours' }}<template v-if="server.protocol_version">
+                · protocol {{ server.protocol_version }}
+              </template><template v-if="server.last_discovered_at">
+                · checked {{ formatTimeAgo(server.last_discovered_at) }}
+              </template>
+            </p>
           </div>
 
-          <!-- Tabs -->
-          <div class="flex gap-2 mb-6 border-b border-default pb-3">
-            <UButton
-              v-for="tab in tabs"
-              :key="tab.value"
-              :icon="tab.icon"
-              :variant="activeTab === tab.value ? 'soft' : 'ghost'"
-              :color="activeTab === tab.value ? 'primary' : 'neutral'"
-              size="sm"
-              @click="activeTab = tab.value"
-            >
-              {{ tab.label }}
-            </UButton>
-          </div>
+          <UAlert
+            v-if="!canManage"
+            icon="i-lucide-lock"
+            color="neutral"
+            variant="subtle"
+            title="View only"
+            description="This is the organization's MCP server: its agents use it. Only the organization's owner and admins change it."
+            data-testid="mcp-view-only"
+          />
 
-          <!-- Configuration tab -->
+          <UTabs
+            v-model="activeTab"
+            :items="tabs"
+            :content="false"
+            variant="link"
+            class="w-full"
+          />
+
+          <!-- Overview -->
           <div
-            v-show="activeTab === 'configuration'"
-            class="max-w-2xl space-y-4"
+            v-if="activeTab === 'overview'"
+            class="space-y-4"
+          >
+            <section
+              class="rounded-2xl border p-4 space-y-3"
+              :class="status === 'error' ? 'border-error/40 bg-error/5' : status === 'tools_changed' ? 'border-warning/50 bg-warning/5' : 'border-default'"
+              aria-labelledby="mcp-status-title"
+            >
+              <h2
+                id="mcp-status-title"
+                class="text-sm font-semibold"
+              >
+                {{ MCP_STATUS[status].label }}
+              </h2>
+              <p class="text-sm wrap-break-word">
+                {{ mcpStatusLine(server) }}
+              </p>
+              <div
+                v-if="nextStep && canManage"
+                class="flex flex-wrap items-center gap-3"
+              >
+                <span class="text-sm text-toned">{{ nextStep.text }}</span>
+                <UButton
+                  v-if="nextStep.tab"
+                  size="sm"
+                  :label="nextStep.label!"
+                  trailing-icon="i-lucide-arrow-right"
+                  @click="activeTab = nextStep.tab!"
+                />
+                <UButton
+                  v-else
+                  size="sm"
+                  label="Check now"
+                  :loading="discover.isPending.value"
+                  @click="checkNow"
+                />
+              </div>
+            </section>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <section class="rounded-2xl border border-default p-4 space-y-2">
+                <h2 class="text-sm font-semibold">
+                  Connection
+                </h2>
+                <dl class="text-sm space-y-1.5">
+                  <div>
+                    <dt class="text-toned text-xs">
+                      URL
+                    </dt>
+                    <dd class="font-mono text-xs break-all">
+                      {{ server.url }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-toned text-xs">
+                      Speaks
+                    </dt>
+                    <dd>
+                      {{ formatMcpTransport(server.transport) }}<template v-if="server.protocol_version">
+                        , protocol {{ server.protocol_version }}
+                      </template>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt class="text-toned text-xs">
+                      Sign-in
+                    </dt>
+                    <dd>
+                      {{ server.has_auth ? ({ bearer: 'Bearer token', api_key: 'API key header', basic: 'Username and password' }[server.auth_type ?? ''] ?? 'Yes') : 'None' }}<template v-if="server.header_names?.length">
+                        · {{ server.header_names.length }} extra header{{ server.header_names.length === 1 ? '' : 's' }}
+                      </template>
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+              <section class="rounded-2xl border border-default p-4 space-y-2">
+                <h2 class="text-sm font-semibold">
+                  Tools
+                </h2>
+                <p class="text-sm tabular-nums">
+                  {{ server.tool_count }} of {{ server.tools_total ?? 0 }} on
+                </p>
+                <ul class="text-sm text-toned space-y-0.5">
+                  <li v-if="server.tools_asking">
+                    {{ server.tools_asking }} ask{{ server.tools_asking === 1 ? 's' : '' }} before running
+                  </li>
+                  <li v-if="server.tools_new">
+                    {{ server.tools_new }} new — off until turned on
+                  </li>
+                  <li v-if="server.tools_changed">
+                    {{ server.tools_changed }} changed — held back
+                  </li>
+                </ul>
+                <UButton
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  label="See tools"
+                  @click="activeTab = 'tools'"
+                />
+              </section>
+            </div>
+          </div>
+
+          <!-- Tools -->
+          <McpServerToolTable
+            v-else-if="activeTab === 'tools'"
+            :tools="tools"
+            :server-id="server.id"
+            :can-manage="canManage"
+          />
+
+          <!-- Connection -->
+          <div
+            v-else-if="activeTab === 'connection'"
+            class="space-y-5"
           >
             <UAlert
-              v-if="!server.can_manage"
-              icon="i-lucide-lock"
-              color="neutral"
+              v-if="server.last_error"
+              color="error"
               variant="subtle"
-              title="View only"
-              description="This is the organization's MCP server: its agents use it, and only its owner or an admin can change it."
-              data-testid="mcp-view-only"
+              icon="i-lucide-circle-x"
+              title="Its last check failed"
+              :description="server.last_error"
             />
             <fieldset
-              :disabled="!server.can_manage"
-              class="contents"
+              :disabled="!canManage"
+              class="rounded-2xl border border-default p-4 sm:p-5 space-y-4"
             >
-              <McpServerForm
-                :initial="server"
-                :loading="updateServer.isPending.value"
-                is-edit
-                @submit="onUpdate"
+              <legend class="sr-only">
+                Connection
+              </legend>
+              <UFormField
+                label="URL"
+                name="url"
+                help="Changing it checks the server again."
+              >
+                <UInput
+                  v-model="url"
+                  class="w-full"
+                  autocomplete="off"
+                />
+              </UFormField>
+              <McpServerAuthFields
+                v-model="auth"
+                :saved="server.has_auth && auth.type === savedAuthType"
               />
+              <McpServerHeaderRows
+                v-model="headerRows"
+                v-model:keep="keepHeaders"
+                :saved="server.header_names"
+              />
+              <div
+                v-if="canManage"
+                class="flex flex-wrap items-center justify-end gap-2"
+              >
+                <span
+                  v-if="connectionDirty && connectionProblem"
+                  class="text-sm text-error-700 dark:text-error-300"
+                >{{ connectionProblem }}</span>
+                <UButton
+                  v-if="connectionDirty"
+                  label="Undo changes"
+                  color="neutral"
+                  variant="ghost"
+                  @click="resetConnection"
+                />
+                <UButton
+                  label="Save and check"
+                  :disabled="!connectionDirty || !!connectionProblem"
+                  :loading="update.isPending.value || discover.isPending.value"
+                  @click="saveConnection"
+                />
+              </div>
             </fieldset>
+            <section class="space-y-3">
+              <div class="flex flex-wrap items-center gap-3">
+                <h2 class="text-sm font-semibold">
+                  Test the connection
+                </h2>
+                <UButton
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  icon="i-lucide-zap"
+                  label="Test"
+                  :loading="test.isPending.value"
+                  @click="runTest"
+                />
+              </div>
+              <p class="text-xs text-toned">
+                Connects with what is saved and lists its tools, without changing anything.
+              </p>
+              <McpServerProbeResult
+                v-if="testResult"
+                :result="testResult"
+              />
+            </section>
           </div>
 
-          <!-- Tools tab -->
+          <!-- Settings -->
           <div
-            v-show="activeTab === 'tools'"
-            class="max-w-2xl"
+            v-else
+            class="space-y-5"
           >
             <fieldset
-              :disabled="!server.can_manage"
-              class="contents"
+              :disabled="!canManage"
+              class="rounded-2xl border border-default p-4 sm:p-5 space-y-3"
             >
-              <McpServerToolsTab
-                :tools="tools"
-                :server-id="server.id"
-                :last-error="server.last_error"
-                :discover-loading="discoverTools.isPending.value"
-                @discover="onDiscover"
-              />
+              <legend class="sr-only">
+                Name
+              </legend>
+              <UFormField
+                label="Name"
+                name="name"
+                :error="nameError ?? undefined"
+                help="Renaming it changes nothing for your agents: its tools keep working."
+              >
+                <div class="flex flex-wrap gap-2">
+                  <UInput
+                    v-model="name"
+                    maxlength="100"
+                    class="w-full sm:w-80"
+                  />
+                  <UButton
+                    v-if="canManage"
+                    label="Rename"
+                    color="neutral"
+                    variant="outline"
+                    :disabled="name.trim() === server.name"
+                    :loading="update.isPending.value"
+                    @click="saveName"
+                  />
+                </div>
+              </UFormField>
+              <p class="text-sm">
+                <span class="text-toned">Whose:</span> {{ server.org_id ? `${org?.name ?? 'The organization'} — its agents use it; its owner and admins manage it` : 'Yours — your agents use it' }}
+              </p>
             </fieldset>
-          </div>
-
-          <!-- Test tab -->
-          <div
-            v-show="activeTab === 'test'"
-            class="max-w-2xl"
-          >
-            <McpServerTestPanel
-              :test-result="testResult"
-              :loading="testServer.isPending.value"
-              @test="onTest"
-            />
+            <section
+              v-if="canManage"
+              class="rounded-2xl border border-error/40 p-4 sm:p-5 space-y-2"
+            >
+              <h2 class="text-sm font-semibold">
+                Delete this server
+              </h2>
+              <p class="text-sm text-toned">
+                Its tools stop working at once. Agents that use them keep them in their list, marked unavailable, until you remove them there.
+              </p>
+              <UButton
+                label="Delete server"
+                color="error"
+                variant="outline"
+                icon="i-lucide-trash-2"
+                @click="askDelete"
+              />
+            </section>
           </div>
         </template>
-      </template>
-    </UDashboardPanel>
+      </div>
 
-    <CommonConfirmModal
-      :open="!!deleteTarget"
-      title="Delete MCP Server"
-      :description="`Are you sure you want to delete ${deleteTarget?.name}? All discovered tools from this server will be removed from your agents.`"
-      confirm-label="Delete"
-      :loading="deleteServer.isPending.value"
-      @close="deleteTarget = null"
-      @confirm="confirmDelete"
-    />
-  </div>
+      <CommonConfirmModal
+        :open="confirmingDelete"
+        :title="`Delete ${server?.name ?? 'this server'}?`"
+        description="Its tools stop working at once. Agents that use them keep them in their list, marked unavailable, until you remove them there."
+        confirm-label="Delete server"
+        :loading="remove.isPending.value"
+        @close="confirmingDelete = false"
+        @confirm="deleteServer"
+      />
+    </template>
+  </UDashboardPanel>
 </template>

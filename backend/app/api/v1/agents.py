@@ -445,9 +445,13 @@ async def update_agent(
                     "message": "An agent with steps has no prompt, model or tools of its own — set them on the agents its steps run"},
         )
 
-    # Validate tools against active DB tools
+    # Tools it gets must be ones a run of it may use. Those it already has
+    # stay even when they no longer work (a server deleted, a tool dropped):
+    # the editor shows them unavailable to remove, and runs leave them out
+    # (tools/registry) — they don't block saving anything else.
     if body.tools is not None:
-        await _validate_tools(body.tools, Scope(current_user.id, agent.org_id))
+        had = set(agent.tools or [])
+        await _validate_tools([t for t in body.tools if t not in had], Scope(current_user.id, agent.org_id))
 
     # A Prompt Library prompt its runs can use: one the editor sees, of the
     # agent's scope, a released version, values that fill it in — checked

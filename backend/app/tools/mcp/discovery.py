@@ -47,9 +47,18 @@ class DiscoverReport:
     protocol_version: str | None = None
 
 
+@dataclass
+class Remote:
+    tools: list[Any]
+    transport: str
+    protocol_version: str | None
+    # What it calls itself (untrusted): only a suggested name for it.
+    server_name: str | None = None
+
+
 async def list_remote(server_url: str, headers: dict[str, str], transport: str | None,
-                      timeout: float = DISCOVER_TIMEOUT) -> tuple[list[Any], str, str | None]:
-    """(tools, transport, protocol version) of a server. Raises McpConnectError."""
+                      timeout: float = DISCOVER_TIMEOUT) -> Remote:
+    """A server's tools and what it speaks. Raises McpConnectError, TimeoutError."""
     tools: list[Any] = []
     with anyio.fail_after(timeout):
         async with connect(server_url, headers, transport=transport) as conn:
@@ -60,7 +69,27 @@ async def list_remote(server_url: str, headers: dict[str, str], transport: str |
                 cursor = page.next_cursor
                 if not cursor or len(tools) >= MAX_TOOLS:
                     break
-            return tools[:MAX_TOOLS], conn.transport, conn.protocol_version
+            info = getattr(conn.client, "server_info", None)
+            name = (getattr(info, "title", None) or getattr(info, "name", None)) if info else None
+            return Remote(tools[:MAX_TOOLS], conn.transport, conn.protocol_version,
+                          name[:100] if isinstance(name, str) else None)
+
+
+def definitions(tools: list[Any]) -> dict[str, dict]:
+    """Each tool's definition, by name, bounded as it is stored — so a
+    definition checked before a server is saved hashes as it will after."""
+    defs: dict[str, dict] = {}
+    for tool in tools:
+        name = (tool.name or "")[:200]
+        if name and name not in defs:
+            d = trust.definition(tool)
+            d["name"], d["description"] = name, (d["description"] or "")[:MAX_DESCRIPTION]
+            d["title"] = d["title"][:200] if d["title"] else None
+            d["input_schema"] = _schema(tool)
+            if d["output_schema"] and len(json.dumps(d["output_schema"])) > MAX_SCHEMA_BYTES:
+                d["output_schema"] = None
+            defs[name] = d
+    return defs
 
 
 async def _tell_managers(db: AsyncSession, server: McpServer, changed: list[str]) -> None:
@@ -97,7 +126,7 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
     report = DiscoverReport()
     try:
         headers = await mcp_headers.build_async(server)
-        remote, transport, version = await list_remote(server.url, headers, server.transport)
+        remote = await list_remote(server.url, headers, server.transport)
     except McpConnectError as exc:
         report.errors.append(exc.message)
         server.last_error = exc.message[:500]
@@ -110,20 +139,11 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
         await db.commit()
         return report
 
-    report.tools_found = len(remote)
-    report.transport, report.protocol_version = transport, version
+    report.tools_found = len(remote.tools)
+    report.transport, report.protocol_version = remote.transport, remote.protocol_version
     existing = {t.name: t for t in (await db.execute(
         select(McpServerTool).where(McpServerTool.server_id == server.id))).scalars()}
-    defs: dict[str, dict] = {}
-    for tool in remote:
-        name = (tool.name or "")[:200]
-        if name and name not in defs:
-            d = trust.definition(tool)
-            d["name"], d["description"] = name, (d["description"] or "")[:MAX_DESCRIPTION]
-            d["input_schema"] = _schema(tool)
-            if d["output_schema"] and len(json.dumps(d["output_schema"])) > MAX_SCHEMA_BYTES:
-                d["output_schema"] = None
-            defs[name] = d
+    defs = definitions(remote.tools)
     names = set(defs)
     for name, d in defs.items():
         h = trust.definition_hash(d)
@@ -135,7 +155,7 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
             db.add(row)
             report.tools_added += 1
         elif row.state == "approved" and row.approved_hash is None:
-            row.approved_hash = h  # discovered before trust: pinned as it is now
+            row.approved_hash, row.approved_def = h, d  # discovered before trust: pinned as it is now
         elif row.state in ("approved", "changed", "gone"):
             if row.approved_hash is None:
                 row.state = "new"
@@ -146,7 +166,7 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
                     report.tools_changed.append(name)
                 row.state = "changed"
         row.description = d["description"] or None
-        row.title = (d["title"] or None) and d["title"][:200]
+        row.title = d["title"]
         row.input_schema, row.output_schema, row.annotations = d["input_schema"], d["output_schema"], d["annotations"]
         row.current_hash = h
         row.flags = trust.flags(d, names)
@@ -157,7 +177,7 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
             report.tools_removed += 1
     if report.tools_changed:
         await _tell_managers(db, server, report.tools_changed)
-    server.transport, server.protocol_version = transport, version
+    server.transport, server.protocol_version = remote.transport, remote.protocol_version
     server.last_discovered_at = datetime.now(timezone.utc)
     server.last_error = None
     await db.commit()

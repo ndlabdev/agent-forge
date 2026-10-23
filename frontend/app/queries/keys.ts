@@ -172,7 +172,8 @@ export const queryKeys = {
   mcpServers: {
     all: ['mcp-servers'] as const,
     filtered: (filters: object) => ['mcp-servers', filters] as const,
-    detail: (id: string) => ['mcp-servers', id] as const
+    detail: (id: string) => ['mcp-servers', id] as const,
+    toolStatus: (names: string[], orgId: string | null) => ['mcp-servers', 'tool-status', names, orgId] as const
   },
   alerts: {
     all: ['alerts'] as const,

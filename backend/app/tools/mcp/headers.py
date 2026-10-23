@@ -50,24 +50,39 @@ def _auth(auth_type: str | None, config: dict[str, Any]) -> dict[str, str]:
     return {}
 
 
+def compose(own: dict[str, str], auth_type: str | None, auth_config: dict[str, Any] | None) -> dict[str, str]:
+    """A server's own headers, then its auth (auth wins on a clash) — from
+    plain values: a server being checked before it is saved."""
+    headers = {k: v for k, v in own.items() if not is_reserved(k)}
+    if auth_type and auth_type != "none" and auth_config:
+        headers.update(_auth(auth_type, auth_config))
+    return headers
+
+
 def build(server: Any) -> dict[str, str]:
-    """The server's own headers, then its auth (auth wins on a clash).
+    """``compose`` for a saved server, its secrets decrypted.
     Blocking (key derivation): call through ``build_async`` in async code."""
-    headers: dict[str, str] = {}
+    own: dict[str, str] = {}
+    config: dict[str, Any] | None = None
     try:
-        headers.update({k: v for k, v in _decrypt(server.headers_encrypted).items() if not is_reserved(k)})
+        own = _decrypt(server.headers_encrypted)
     except Exception:
         logger.warning("mcp_headers_decrypt_failed server=%s", server.id, exc_info=True)
     if server.auth_type and server.auth_type != "none" and server.auth_config_encrypted:
         try:
-            headers.update(_auth(server.auth_type, _decrypt(server.auth_config_encrypted)))
+            config = _decrypt(server.auth_config_encrypted)
         except Exception:
             logger.warning("mcp_auth_decrypt_failed server=%s", server.id, exc_info=True)
-    return headers
+    return compose(own, server.auth_type, config)
 
 
 async def build_async(server: Any) -> dict[str, str]:
     return await asyncio.to_thread(build, server)
+
+
+def own(server: Any) -> dict[str, str]:
+    """The server's own headers, decrypted (blocking: key derivation)."""
+    return _decrypt(server.headers_encrypted)
 
 
 def header_names(server: Any) -> list[str]:

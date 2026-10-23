@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ToolOut } from '~/types/tool'
 import { MAX_AGENT_TOOLS, MANY_TOOLS_HINT_FROM, TOOL_CATEGORY_LABELS, TOOLS_ACTING_OUTSIDE, TOOLS_WITH_EXTRA_CREDITS } from '~/utils/constants'
+import { MCP_RISK, mcpUnavailable } from '~/utils/mcp'
 
 // The agent's tools: the ones it has, as chips — and, on demand, everything
 // it could have, searchable and grouped. (The whole catalogue as one list of
@@ -46,21 +47,38 @@ const groups = computed(() => {
   const matching = query
     ? tools.value.filter(tool => `${tool.display_name} ${tool.name} ${tool.description}`.toLowerCase().includes(query))
     : tools.value
-  const found = new Map<string, { label: string, rank: number, tools: ToolOut[] }>()
+  const found = new Map<string, { label: string, rank: number, tools: ToolOut[], serverError: boolean }>()
   for (const tool of matching) {
     const label = groupOf(tool)
-    const group = found.get(label) ?? { label, rank: rankOf(tool), tools: [] }
+    const group = found.get(label) ?? { label, rank: rankOf(tool), tools: [], serverError: false }
     group.tools.push(tool)
+    group.serverError ||= !!tool.mcp_server_error
     found.set(label, group)
   }
   return [...found.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
 })
 
+// An MCP tool the list doesn't have: its server says why (docs/MCP_SERVERS_PLAN.md §8.5).
+const missingMcp = computed(() => tools.value.length
+  ? selected.value.filter(n => n.startsWith('mcp_') && !byName.value.has(n))
+  : [])
+const { data: mcpStatus } = useMcpToolStatusQuery(missingMcp, () => props.orgId)
+const mcpWhy = computed(() => new Map((mcpStatus.value?.data ?? []).map(s => [s.name, s])))
+
 // What the agent has, in the order it was chosen. A tool that no longer
 // exists stays visible so it can be removed.
 const chips = computed(() => selected.value.map((name) => {
   const tool = byName.value.get(name)
-  return { name, label: tool?.display_name ?? name, missing: !tool && tools.value.length > 0 }
+  const missing = !tool && tools.value.length > 0
+  const why = mcpWhy.value.get(name)
+  return {
+    name,
+    label: tool?.display_name ?? (why?.tool ? `${why.tool}${why.server_name ? ` · ${why.server_name}` : ''}` : name),
+    missing,
+    reason: missing
+      ? (why?.reason === 'ok' ? 'Not available to this agent' : name.startsWith('mcp_') ? mcpUnavailable(why) : 'This tool no longer exists')
+      : null
+  }
 }))
 
 function toggle(name: string) {
@@ -74,7 +92,7 @@ function toggle(name: string) {
 
 <template>
   <div
-    class="space-y-3"
+    class="primary-aa space-y-3"
     data-testid="tool-picker"
   >
     <div class="flex flex-wrap items-center gap-1.5">
@@ -88,11 +106,15 @@ function toggle(name: string) {
         v-for="chip in chips"
         :key="chip.name"
         class="inline-flex items-center gap-1 rounded-md border pl-2 pr-1 py-0.5 text-xs font-medium"
-        :class="chip.missing ? 'border-error/40 text-error' : 'border-default bg-elevated/50'"
-        :title="chip.missing ? 'This tool no longer exists' : undefined"
+        :class="chip.missing ? 'border-error/40 text-error-700 dark:text-error-300' : 'border-default bg-elevated/50'"
+        :title="chip.reason ?? undefined"
         data-testid="tool-chip"
       >
         {{ chip.label }}
+        <span
+          v-if="chip.missing"
+          class="font-normal"
+        >— Unavailable: {{ chip.reason }}</span>
         <button
           type="button"
           class="rounded p-0.5 text-muted hover:text-default hover:bg-accented transition-colors"
@@ -162,48 +184,70 @@ function toggle(name: string) {
           v-for="group in groups"
           :key="group.label"
         >
-          <p class="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
+          <p class="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-toned">
             {{ group.label }}
           </p>
+          <p
+            v-if="group.serverError"
+            class="px-1 pb-1 text-xs text-error-700 dark:text-error-300"
+          >
+            Error — its last check failed; runs may not reach these tools.
+          </p>
+          <!-- A native checkbox: inside the agent's form, UCheckbox puts a
+               hidden input inside its button (axe nested-interactive). -->
           <label
             v-for="tool in group.tools"
             :key="tool.name"
             class="flex items-start gap-2.5 rounded-md px-2 py-1.5"
             :class="!chosen.has(tool.name) && atLimit ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-elevated/60'"
           >
-            <UCheckbox
-              :model-value="chosen.has(tool.name)"
+            <input
+              type="checkbox"
+              class="mt-1 size-4 shrink-0 rounded accent-(--ui-primary) cursor-[inherit]"
+              :checked="chosen.has(tool.name)"
               :disabled="!chosen.has(tool.name) && atLimit"
-              class="mt-0.5"
               :aria-label="tool.display_name"
-              @update:model-value="toggle(tool.name)"
-            />
+              @change="toggle(tool.name)"
+            >
             <span class="min-w-0 flex-1">
               <span class="flex flex-wrap items-center gap-1.5">
-                <span class="text-sm font-medium">{{ tool.display_name }}</span>
+                <span class="text-sm font-medium">{{ tool.mcp_tool_name ?? tool.display_name }}</span>
                 <UBadge
                   v-if="TOOLS_ACTING_OUTSIDE.has(tool.name) || tool.acts_outside"
-                  size="xs"
+                  size="md"
                   color="warning"
-                  variant="subtle"
+                  variant="outline"
                   title="It changes or sends something outside this app: an email, a request, a file, a commit…"
                 >
                   Acts outside
                 </UBadge>
                 <UBadge
+                  v-if="tool.mcp_risk"
+                  size="md"
+                  :color="MCP_RISK[tool.mcp_risk].color"
+                  variant="outline"
+                  :title="MCP_RISK[tool.mcp_risk].hint"
+                >
+                  {{ MCP_RISK[tool.mcp_risk].label }}
+                </UBadge>
+                <UBadge
                   v-if="TOOLS_WITH_EXTRA_CREDITS.has(tool.name)"
-                  size="xs"
+                  size="md"
                   color="info"
-                  variant="subtle"
+                  variant="outline"
                   title="Each use is charged on top of the run"
                 >
                   Extra credits
                 </UBadge>
               </span>
               <span
-                class="text-xs text-muted line-clamp-1"
+                class="text-xs text-toned line-clamp-1"
                 :title="tool.description"
               >{{ tool.description }}</span>
+              <span
+                v-if="tool.is_mcp && tool.asks_before && chosen.has(tool.name)"
+                class="block text-xs text-toned"
+              >Asks before running (set on the server)</span>
             </span>
           </label>
         </div>

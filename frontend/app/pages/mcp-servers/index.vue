@@ -1,39 +1,39 @@
 <script setup lang="ts">
-import type { McpServerOut } from '~/types/mcp-server'
+import { getErrorMessage } from '~/utils/error'
+import { mcpStatusOf } from '~/utils/mcp'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-const toast = useToast()
-
+// docs/MCP_SERVERS_PLAN.md §8.2
 const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
-const tierBlocked = computed(() => userTier.value === 'free')
+const tierBlocked = computed(() => (userData.value?.data?.tier ?? 'free') === 'free')
+const { org } = useOrgRole()
 
-const filters = ref<{ search?: string }>({})
-const debouncedFilters = refDebounced(filters, 300)
-const { data: serversData, isLoading } = useMcpServersQuery(debouncedFilters)
+const search = ref('')
+const searched = refDebounced(search, 300)
+const filters = computed(() => ({ search: searched.value.trim() || undefined }))
+const { data, isLoading, isError, error, refetch } = useMcpServersQuery(filters)
 
-const servers = computed(() => serversData.value?.data ?? [])
-const deleteTarget = ref<McpServerOut | null>(null)
-const deleteServer = useDeleteMcpServerMutation()
+const scope = ref<'all' | 'mine' | 'org'>('all')
+const scopeItems = computed(() => [
+  { label: 'All', value: 'all' },
+  { label: 'Mine', value: 'mine' },
+  { label: org.value?.name ?? 'Organization', value: 'org' }
+])
 
-async function confirmDelete() {
-  if (!deleteTarget.value) return
-  try {
-    await deleteServer.mutateAsync(deleteTarget.value.id)
-    toast.add({ title: 'MCP server deleted', color: 'success' })
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete MCP server.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    deleteTarget.value = null
-  }
-}
-
-const hasFilters = computed(() => !!filters.value.search)
+const all = computed(() => data.value?.data ?? [])
+// What needs someone first: errors and changed tools, then the rest as they came.
+const RANK = { error: 0, tools_changed: 1, not_checked: 2, connected: 3 } as const
+const servers = computed(() => all.value
+  .filter(s => scope.value === 'all' || (scope.value === 'org') === !!s.org_id)
+  .map((s, i) => ({ s, i }))
+  .sort((a, b) => RANK[mcpStatusOf(a.s)] - RANK[mcpStatusOf(b.s)] || a.i - b.i)
+  .map(x => x.s))
+const filtered = computed(() => !!searched.value.trim() || scope.value !== 'all')
 
 function clearFilters() {
-  filters.value = {}
+  search.value = ''
+  scope.value = 'all'
 }
 </script>
 
@@ -46,144 +46,128 @@ function clearFilters() {
         </template>
         <template #right>
           <UButton
+            v-if="!tierBlocked"
             to="/mcp-servers/new"
             icon="i-lucide-plus"
-          >
-            Add Server
-          </UButton>
+            label="Add server"
+            size="sm"
+            class="primary-aa"
+          />
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div
-        v-if="tierBlocked"
-        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
-      >
-        <UIcon
-          name="i-lucide-lock"
-          class="size-8 text-muted"
-        />
-        <div>
-          <p class="text-sm font-semibold">
-            Upgrade to Pro
-          </p>
-          <p class="text-xs text-muted mt-1">
-            Connect external MCP servers to extend your agents' capabilities.
-          </p>
-        </div>
-        <UButton
-          to="/settings/billing"
-          size="sm"
-          color="primary"
-        >
-          View Plans
-        </UButton>
-      </div>
-      <div
-        v-else
-        class="space-y-5"
-      >
-        <!-- Loading -->
+      <div class="primary-aa space-y-5">
         <div
-          v-if="isLoading"
-          class="space-y-4"
+          v-if="tierBlocked"
+          class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
         >
-          <div class="flex gap-3">
-            <USkeleton
-              v-for="i in 2"
-              :key="i"
-              class="h-9 w-36 rounded-lg"
+          <UIcon
+            name="i-lucide-lock"
+            class="size-8 text-toned"
+          />
+          <div>
+            <p class="text-sm font-semibold">
+              MCP servers come with Pro
+            </p>
+            <p class="text-sm text-toned mt-1">
+              Give your agents tools from other apps through MCP.
+            </p>
+          </div>
+          <UButton
+            to="/settings/billing"
+            size="sm"
+            label="View plans"
+          />
+        </div>
+
+        <template v-else>
+          <p class="text-sm text-toned max-w-3xl">
+            Give your agents tools from other apps (Linear, Notion, your own API…) through MCP. You choose which tools they get, and a tool that changes waits for your review.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-2">
+            <UInput
+              v-model="search"
+              icon="i-lucide-search"
+              placeholder="Search servers"
+              aria-label="Search servers"
+              class="w-full sm:w-64"
+            />
+            <UTabs
+              v-if="org"
+              v-model="scope"
+              :items="scopeItems"
+              :content="false"
+              size="sm"
+              aria-label="Whose servers"
             />
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+
+          <div
+            v-if="isLoading"
+            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+            aria-busy="true"
+          >
             <USkeleton
               v-for="i in 3"
               :key="i"
-              class="h-32 rounded-lg"
+              class="h-40 rounded-2xl"
             />
           </div>
-        </div>
 
-        <!-- Empty -->
-        <UEmpty
-          v-else-if="servers.length === 0 && !hasFilters"
-          icon="i-lucide-server"
-          title="No MCP servers yet"
-          description="Connect external MCP servers to give your agents access to additional tools."
-          :actions="[
-            { label: 'Add Server', to: '/mcp-servers/new', icon: 'i-lucide-plus' }
-          ]"
-        />
+          <UAlert
+            v-else-if="isError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-x"
+            title="Couldn't load your MCP servers"
+            :description="getErrorMessage(error, '')"
+            :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
+          />
 
-        <!-- Content -->
-        <template v-else>
-          <!-- Filters -->
-          <div class="flex items-center gap-3">
-            <UInput
-              :model-value="filters.search ?? ''"
-              placeholder="Search servers..."
-              icon="i-lucide-search"
-              class="w-64"
-              @update:model-value="filters = { ...filters, search: $event || undefined }"
-            />
-            <UBadge
-              v-if="hasFilters"
-              color="neutral"
-              variant="subtle"
-              class="cursor-pointer"
-              @click="clearFilters"
-            >
-              Clear filters
-            </UBadge>
-            <span class="text-xs text-muted ml-auto">{{ servers.length }} server{{ servers.length !== 1 ? 's' : '' }}</span>
-          </div>
+          <UEmpty
+            v-else-if="!all.length && !filtered"
+            icon="i-lucide-server"
+            title="No MCP servers yet"
+            description="Add one to give your agents tools from other apps — you choose which tools, and changes need your review."
+            :actions="[{ label: 'Add server', icon: 'i-lucide-plus', to: '/mcp-servers/new' }]"
+          />
 
           <div
-            v-if="servers.length > 0"
-            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
-          >
-            <McpServerCard
-              v-for="server in servers"
-              :key="server.id"
-              :server="server"
-              @delete="deleteTarget = servers.find(s => s.id === $event) ?? null"
-            />
-          </div>
-
-          <!-- No results -->
-          <div
-            v-if="servers.length === 0 && !isLoading"
+            v-else-if="!servers.length"
             class="text-center py-12"
           >
             <UIcon
               name="i-lucide-search-x"
-              class="w-10 h-10 text-muted mx-auto mb-3"
+              class="size-10 text-toned mx-auto mb-3"
             />
             <p class="text-sm font-medium">
-              No servers found
+              Nothing matches
             </p>
             <UButton
               variant="outline"
               color="neutral"
               size="sm"
               class="mt-4"
+              label="Clear filters"
               @click="clearFilters"
-            >
-              Clear all filters
-            </UButton>
+            />
+          </div>
+
+          <div
+            v-else
+            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+          >
+            <McpServerCard
+              v-for="s in servers"
+              :key="s.id"
+              :server="s"
+              :org-name="org?.name"
+            />
           </div>
         </template>
-
-        <CommonConfirmModal
-          :open="!!deleteTarget"
-          title="Delete MCP Server"
-          :description="`Are you sure you want to delete ${deleteTarget?.name}? All discovered tools from this server will be removed from your agents.`"
-          confirm-label="Delete"
-          :loading="deleteServer.isPending.value"
-          @close="deleteTarget = null"
-          @confirm="confirmDelete"
-        />
       </div>
     </template>
   </UDashboardPanel>

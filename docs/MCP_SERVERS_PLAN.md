@@ -683,3 +683,79 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
 - **E2E trên stack thật** (tài khoản demo): Discover → 5 tool `new`, đều tắt; tool đầu độc có cờ instructions (secrecy, order_tag), names_other_tools, sends_data; hộp chọn chỉ có tool đã duyệt, nhãn "Acts outside"; `approval_config` chỉ có `create_ticket`; chat dùng `search_articles` không phải hỏi.
 
 **Còn lại:** nút xoá và link quay lại ở đầu trang server chưa có nhãn cho axe — sửa trong MC2.
+
+### MC2 — xong (2026-10-23)
+
+**Đã làm — backend:**
+- **`POST /mcp-servers/probe`:** kiểm một server trước khi lưu (không lưu gì): đi được tới đâu (`reason`), transport, phiên bản giao thức, tên server gợi ý, thời gian; mỗi tool kèm rủi ro, cờ cảnh báo và **hash định nghĩa**.
+  - Chỉ gói trả phí; 10 lần/phút; `check_ssrf` cộng transport ghim IP; 30 giây.
+  - Câu trả lời có giới hạn: mô tả cắt ở 4.000 ký tự (cờ vẫn tính trên toàn văn), tham số tối đa 1 MB.
+- **`POST /mcp-servers` nhận `tools_on: [{name, hash}]`:** discover ngay khi thêm; chỉ bật tool có định nghĩa **vẫn đúng hash đã xem** (server đổi giữa lúc kiểm và lúc thêm thì tool ở lại `new`); trả `tools_kept_off`. Mỗi lần bật có audit.
+- **Định nghĩa đã duyệt được giữ** (`approved_def`, migration `mc2r3e4v5i6w`): tool `changed` trả `approved_definition` để so sánh. `trust.approve` là chỗ duy nhất duyệt một tool. Probe và discover dùng chung `discovery.definitions`, nên hash lúc kiểm luôn khớp hash được ghim.
+- **Danh sách và trang server:** số tool (tất cả / đang bật / hỏi trước / mới / đổi khi đang bật) và `status` (error / not_checked / tools_changed / connected), tính bằng **một query gộp** (`count … FILTER`).
+- **`GET /mcp-servers/tool-status?names=`:** vì sao một tool MCP của agent không chạy (off / changed / gone / server_deleted / unknown). Chỉ trả lời về server người hỏi thấy được; tối đa 50 tên.
+- **`PATCH` nhận `headers_keep`:** giữ, xoá hoặc thay từng header đã lưu mà không phải nhập lại giá trị (giá trị không bao giờ trả về).
+- **`GET /tools`:** `mcp_tool_name`, `mcp_server_id`, `mcp_server_error`; tên hiển thị "tool · Server (MCP)" (thấy ở trang run và thẻ phê duyệt).
+- **Agent:** khi lưu, chỉ kiểm các tool **mới thêm**. Tool đã có mà ngừng chạy (server bị xoá, tool bị bỏ) không còn chặn việc lưu thay đổi khác; run vẫn bỏ qua tool đó (registry).
+  - Trước đây, một server bị xoá làm agent không lưu được gì, với lỗi "Unknown or inactive tools".
+
+**Đã làm — frontend** (sửa U1–U9):
+- **Danh sách:**
+  - câu giới thiệu;
+  - lọc All / Mine / Tổ chức;
+  - thẻ có trạng thái bằng chữ, của ai, dòng trạng thái, "X of Y tools on · Z ask first" và nút việc cần làm (Review / See error / Check it / Choose tools);
+  - server cần xử lý xếp lên đầu;
+  - rỗng / không khớp / skeleton / lỗi kèm Try again.
+- **Thêm server — 3 bước** (`new.vue`):
+  - **① URL + tên + của ai:** không còn ô Transport.
+  - **② Kết nối:** từng bước được hiện rõ — đến được → nói MCP → nhận đăng nhập → số tool (`ProbeResult`). Đăng nhập: bearer / API key / Basic. Header nhập theo từng dòng (`HeaderRows`), không còn JSON.
+  - **③ Chọn tool:** `ToolChoice` — tất cả tắt sẵn; tool có cờ bị khoá cho tới khi bấm "Read it"; có nút "Turn on read-only ones".
+  - Đổi URL hoặc đăng nhập sau khi kiểm thì cần kiểm lại. Có "Add anyway" khi server đang lỗi. Hỏi trước khi rời trang.
+- **Trang server — tab `UTabs` có hash:** Overview, Tools, Connection, Settings.
+  - **Đầu trang:** link quay lại có nhãn, "Check now", menu ⋯ (Delete).
+  - **Tools** (`ToolTable`): banner tool đổi; công tắc có nhãn; rủi ro / trạng thái / cờ; "Ask before"; chi tiết (mô tả, tham số dạng bảng hoặc JSON — `ToolParams`).
+  - Bật một tool `changed` hoặc có cờ thì mở `ToolReviewModal`: diff mô tả / tham số / output (`lineDiff`), rủi ro trước → sau → **Approve change** / **Keep it off**.
+  - **Connection:** sửa URL, đăng nhập, header; "Save and check"; Test; không xoá các chỉnh sửa đang làm khi một lần kiểm vừa xong.
+  - **Settings:** đổi tên (tool vẫn chạy); vùng xoá với câu chữ đúng sự thật (sửa U9).
+- **Agent:**
+  - Nhóm MCP trong hộp chọn tool báo khi lần kiểm gần nhất của server lỗi.
+  - Mỗi tool có nhãn rủi ro; tool chọn rồi có dòng "Asks before running".
+  - Tool không còn dùng được hiện "**Unavailable: Removed from X**" / "Its server (X) was deleted" / "Changed on X — held back" (sửa U8).
+  - Hộp chọn dùng checkbox gốc (UCheckbox trong form đặt input ẩn trong button: lỗi axe nested-interactive).
+- **Thẻ phê duyệt** dùng tên hiển thị thay cho `mcp_<handle>_<tool>`.
+- `.primary-aa` thêm màu info đạt AA.
+- Bỏ `Form.vue`, `TestPanel.vue`, `ToolsTab.vue`, `ToolList.vue`, `validations/mcp-server.ts`.
+
+**Kiểm thử:**
+- `tests/test_mcp_ui_pg.py`: 15 test.
+  - Probe: báo đúng; không lưu gì; cờ; auth; gói Free bị 403; không tới được địa chỉ riêng tư khi DEBUG tắt; câu trả lời nhỏ.
+  - Hash của probe = hash discover ghim (kể cả title quá 200 ký tự).
+  - `tools_on` chỉ bật đúng thứ đã xem; server hỏng thì giữ tắt; có giới hạn.
+  - Số đếm và trạng thái; `approved_definition`.
+  - `tool-status`: lý do, không lộ server người khác.
+  - `/tools` có thông tin server; `headers_keep`; agent vẫn lưu được khi tool chết.
+- Toàn bộ backend: **1589 qua**.
+- Đột biến 13/14 bị bắt. Ca còn lại tương đương: một server vừa tạo chỉ có tool `new`.
+- `utils/mcp.ts`: 29 kiểm tra (bun).
+- **E2E trên stack thật** (tài khoản demo, server cần token, đổi được tool giữa chừng):
+  - kiểm khi chưa có token → dừng ở "accepted the sign-in";
+  - có token → 5 tool, tên được điền sẵn;
+  - `summarize` bị khoá cho tới khi đọc;
+  - thêm với 3 tool bật;
+  - server đổi `search_articles` → "Tools changed" → Review (diff, cờ) → Approve;
+  - bật `summarize` → hộp đọc → Keep it off;
+  - Test; thêm header; đổi tên;
+  - hộp chọn của agent;
+  - server bỏ `create_ticket` → chip "Removed from …";
+  - xoá server → chip "Its server … was deleted";
+  - một run thật: `create_ticket` chờ phê duyệt, thẻ hiện "create_ticket · … (MCP)".
+- axe sạch ở danh sách, 3 bước thêm, tab Tools, hộp chọn tool. Ngoại lệ là danh sách toast của Nuxt UI (`ol` viewport), lỗi chỉ hiện khi đang có toast — của thư viện, có từ trước.
+- 390px: danh sách, Tools, Connection, Thêm đều không cuộn ngang.
+
+**Còn lại, ngoài phạm vi MCP (có từ trước):**
+- Trang agent: công tắc output schema và một công tắc khác chưa có nhãn; link quay lại chưa có nhãn; nút Save Agent thiếu tương phản.
+- Trang Approvals: badge 8px và nút Approve / Reject thiếu tương phản.
+
+**Để MC3 / MC4:**
+- OAuth và header lấy từ Secrets (MC3);
+- tab Usage, "Used by N agents", xoá khi đang dùng 409 / detach (MC4).

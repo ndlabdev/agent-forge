@@ -87,6 +87,8 @@ class McpServerTool(Base):
     state: Mapped[str] = mapped_column(String(12), nullable=False, default="new", server_default="new")
     current_hash: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
     approved_hash: Mapped[str | None] = mapped_column(CHAR(64), nullable=True)
+    # What was approved (trust.row_definition), to show a changed tool's diff.
+    approved_def: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Warnings about its description: [{code, detail}] (tools/mcp/trust.flags).
     flags: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     # Added to an agent, it asks before running — unless whoever manages the

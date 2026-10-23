@@ -78,7 +78,8 @@ async def list_active_tools(
     # MCP tools (from user's active MCP servers)
     mcp_result = await db.execute(
         select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema,
-               McpServer.org_id, McpServerTool.call_name, McpServerTool.annotations, McpServerTool.ask_before)
+               McpServer.org_id, McpServerTool.call_name, McpServerTool.annotations, McpServerTool.ask_before,
+               McpServer.id, McpServer.last_error)
         .join(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(McpServer.is_active.is_(True), org_scope.visible(McpServer, current_user.id, org_id),
                McpServerTool.is_enabled.is_(True), McpServerTool.state == "approved")
@@ -87,10 +88,15 @@ async def list_active_tools(
     )
 
     for row in mcp_result.all():
-        server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name, annotations, ask_before = row
+        (server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name, annotations, ask_before,
+         server_id, server_error) = row
         data.append(ToolOut(
             name=tool_call_name,
-            display_name=f"{tool_name} ({server_name})",
+            display_name=f"{tool_name} · {server_name} (MCP)",
+            mcp_tool_name=tool_name,
+            mcp_server_id=server_id,
+            # Its last check failed: runs may not reach these tools.
+            mcp_server_error=bool(server_error),
             description=tool_desc or f"MCP tool from {server_name}",
             input_schema=tool_schema or {},
             category="mcp",

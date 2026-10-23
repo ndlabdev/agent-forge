@@ -22,6 +22,10 @@ const stepMessage = computed(() => {
   return { name: String(input?.agent_name ?? 'Approval'), message: String(input?.message ?? '') }
 })
 
+// An MCP tool's call name (mcp_<handle>_<tool>) reads as "tool · Server (MCP)".
+const { toolLabels } = useToolMaps()
+const toolName = computed(() => toolLabels.value[props.approval.tool_name] ?? props.approval.tool_name)
+
 const emit = defineEmits<{
   approve: []
   /** note: for an approval step, what the reviewer wants changed (optional). */
@@ -53,7 +57,7 @@ function onReject() {
         </div>
         <div>
           <p class="text-sm font-semibold">
-            {{ stepMessage ? stepMessage.name : approval.tool_name }}
+            {{ stepMessage ? stepMessage.name : toolName }}
           </p>
           <p class="text-xs text-muted">
             Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}

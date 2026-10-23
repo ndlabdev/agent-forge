@@ -1,7 +1,9 @@
 """MCP Server CRUD, discovery, and test endpoints."""
 
+import asyncio
 import json
 import logging
+import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import and_, func, select
@@ -17,6 +19,7 @@ from app.models.user import User
 from app.schemas.mcp_server import (
     MCP_SERVER_LIMITS,
     McpDiscoverResponse,
+    McpProbeRequest,
     McpServerCreate,
     McpServerDetailOut,
     McpServerOut,
@@ -29,7 +32,7 @@ from app.tools.mcp import discovery
 from app.tools.mcp import headers as mcp_headers
 from app.tools.mcp import trust as mcp_trust
 from app.tools.mcp.connection import McpConnectError
-from app.tools.mcp.naming import new_handle
+from app.tools.mcp.naming import is_mcp_name, new_handle
 from app.utils.audit import record_audit
 from app.utils.crypto import encrypt_api_key
 from app.utils.query_helpers import escape_like
@@ -38,6 +41,13 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+PROBE_TIMEOUT = 30.0
+# How much of the tools' parameters a probe sends back (bytes of JSON), and
+# of each description (its flags are found on all of it): the answer stays
+# a couple of MB at most.
+PROBE_SCHEMA_BUDGET = 1_000_000
+PROBE_DESCRIPTION = 4_000
+
 
 def _visibility_filter(user_id: str, org_id: str | None):
     """MCP servers the person sees: their personal ones, and those of the
@@ -45,23 +55,53 @@ def _visibility_filter(user_id: str, org_id: str | None):
     return and_(McpServer.is_active.is_(True), org_scope.visible(McpServer, user_id, org_id))
 
 
-def _server_out(server: McpServer, tool_count: int = 0, can_manage: bool = True) -> dict:
-    out = McpServerOut.model_validate(server).model_dump()
+_ON = and_(McpServerTool.state == "approved", McpServerTool.is_enabled.is_(True))
+# Each server's tools, counted (one grouped query for a whole list).
+_COUNTS = (
+    func.count(McpServerTool.id).filter(McpServerTool.state != "gone").label("tools_total"),
+    func.count(McpServerTool.id).filter(_ON).label("tool_count"),
+    func.count(McpServerTool.id).filter(_ON, McpServerTool.ask_before.is_(True)).label("tools_asking"),
+    func.count(McpServerTool.id).filter(McpServerTool.state == "new").label("tools_new"),
+    func.count(McpServerTool.id).filter(McpServerTool.state == "changed",
+                                        McpServerTool.is_enabled.is_(True)).label("tools_changed"),
+)
+_COUNT_NAMES = ("tools_total", "tool_count", "tools_asking", "tools_new", "tools_changed")
+
+
+async def _counts(db: AsyncSession, server_id: str) -> dict[str, int]:
+    row = (await db.execute(select(*_COUNTS).where(McpServerTool.server_id == server_id))).one()
+    return {name: getattr(row, name) or 0 for name in _COUNT_NAMES}
+
+
+def _status(server: McpServer, counts: dict[str, int]) -> str:
+    """What its card and page say first (docs/MCP_SERVERS_PLAN.md §8.2)."""
+    if server.last_error:
+        return "error"
+    if not server.last_discovered_at:
+        return "not_checked"
+    if counts.get("tools_changed"):
+        return "tools_changed"
+    return "connected"
+
+
+def _fill(out: dict, server: McpServer, counts: dict[str, int] | None, can_manage: bool) -> dict:
+    counts = counts or {}
+    out.update({name: counts.get(name, 0) for name in _COUNT_NAMES})
+    out["status"] = _status(server, counts)
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
-    out["tool_count"] = tool_count
     out["scope"] = "org" if server.org_id else "personal"
     out["can_manage"] = can_manage
     return out
 
 
-def _server_detail_out(server: McpServer, tool_count: int = 0, can_manage: bool = True) -> dict:
+def _server_out(server: McpServer, counts: dict[str, int] | None = None, can_manage: bool = True) -> dict:
+    return _fill(McpServerOut.model_validate(server).model_dump(), server, counts, can_manage)
+
+
+def _server_detail_out(server: McpServer, counts: dict[str, int] | None = None, can_manage: bool = True) -> dict:
     out = McpServerDetailOut.model_validate(server).model_dump()
     out["header_names"] = mcp_headers.header_names(server)
-    out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
-    out["tool_count"] = tool_count
-    out["scope"] = "org" if server.org_id else "personal"
-    out["can_manage"] = can_manage
-    return out
+    return _fill(out, server, counts, can_manage)
 
 
 async def _managed_server(server_id: str, user: User, db: AsyncSession) -> McpServer:
@@ -110,15 +150,8 @@ async def list_mcp_servers(
     base_filter = _visibility_filter(current_user.id, org_id)
 
     query = (
-        select(
-            McpServer,
-            func.count(McpServerTool.id).label("tool_count"),
-        )
-        .outerjoin(McpServerTool, and_(
-            McpServerTool.server_id == McpServer.id,
-            McpServerTool.is_enabled.is_(True),
-            McpServerTool.state == "approved",
-        ))
+        select(McpServer, *_COUNTS)
+        .outerjoin(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(base_filter)
         .group_by(McpServer.id)
         .order_by(McpServer.created_at.desc())
@@ -132,22 +165,116 @@ async def list_mcp_servers(
     rows = result.all()
 
     manages_org = bool(org_data) and org_data[0].role in org_scope.MANAGERS
-    data = [_server_out(row[0], row[1], manages_org if row[0].org_id else row[0].user_id == current_user.id)
+    data = [_server_out(row[0], {name: getattr(row, name) for name in _COUNT_NAMES},
+                        manages_org if row[0].org_id else row[0].user_id == current_user.id)
             for row in rows]
+    return {"status": "success", "data": data}
+
+
+def _require_paid(user: User) -> None:
+    if user.tier == "free":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="MCP servers require a Pro or Business plan.",
+        )
+
+
+@router.post("/probe", summary="Check an MCP server before adding it: what it speaks, its tools (saves nothing)")
+async def probe_mcp_server(
+    body: McpProbeRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """The add form's "Check server" (docs/MCP_SERVERS_PLAN.md §8.3). Each
+    tool comes with the hash of its definition: turning it on as the server
+    is added (``tools_on``) holds only if the server still says the same."""
+    _require_paid(current_user)
+    await check_rate_limit(f"rl:mcp_probe:{current_user.id}", limit=10, window_seconds=60)
+    try:
+        await check_ssrf(body.url)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_URL", "message": str(exc)}) from exc
+    headers = mcp_headers.compose(body.headers, body.auth_type, body.auth_config)
+    started = time.monotonic()
+    try:
+        remote = await discovery.list_remote(body.url, headers, None, timeout=PROBE_TIMEOUT)
+    except McpConnectError as exc:
+        logger.info("mcp_probe_failed user=%s reason=%s", current_user.id, exc.reason)
+        return {"status": "success", "data": {"connected": False, "reason": exc.reason, "error": exc.message}}
+    except TimeoutError:
+        return {"status": "success", "data": {"connected": False, "reason": "timeout",
+                                              "error": f"The server didn't answer in {PROBE_TIMEOUT:.0f} s"}}
+    defs = discovery.definitions(remote.tools)
+    names = set(defs)
+    tools, size = [], 0
+    for d in defs.values():
+        description = d["description"]
+        if len(description) > PROBE_DESCRIPTION:
+            description = description[:PROBE_DESCRIPTION] + f"… ({len(d['description']) - PROBE_DESCRIPTION:,} more characters)"
+        tool = {"name": d["name"], "title": d["title"], "description": description,
+                "annotations": d["annotations"], "risk": mcp_trust.risk(d["annotations"]),
+                "flags": mcp_trust.flags(d, names), "hash": mcp_trust.definition_hash(d)}
+        # Parameters as long as the answer stays small; the rest are seen once it is added.
+        schema_size = len(json.dumps(d["input_schema"]))
+        if size + schema_size <= PROBE_SCHEMA_BUDGET:
+            tool["input_schema"], size = d["input_schema"], size + schema_size
+        tools.append(tool)
+    return {"status": "success", "data": {
+        "connected": True, "transport": remote.transport, "protocol_version": remote.protocol_version,
+        "server_name": remote.server_name, "elapsed_ms": int((time.monotonic() - started) * 1000),
+        "tools_count": len(tools), "tools": tools,
+    }}
+
+
+@router.get("/tool-status", summary="Why agent tools from MCP servers are unavailable")
+async def mcp_tool_status(
+    names: list[str] = Query(default=[], max_length=50),
+    org_id: str | None = Query(default=None, max_length=50, description=(
+        "The organization of the agent being edited (you must be in it). Default: the one selected in the app.")),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For an agent's tool list (docs/MCP_SERVERS_PLAN.md §8.5): each MCP
+    name with its server and what keeps it from runs — off, changed (held
+    back), gone (the server dropped it), server_deleted, or unknown (no
+    server you can see has it). ok: it runs."""
+    if org_id:
+        if await org_scope.org_role(db, current_user.id, org_id) is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "ORG_NOT_FOUND", "message": "Organization not found"})
+    else:
+        org_id = org_scope.seen_org(await get_active_org(current_user, db))
+    wanted = list(dict.fromkeys(n[:64] for n in names if is_mcp_name(n[:64])))
+    found: dict[str, dict] = {}
+    if wanted:
+        rows = (await db.execute(
+            select(McpServerTool.call_name, McpServerTool.name, McpServerTool.state, McpServerTool.is_enabled,
+                   McpServer.id, McpServer.name.label("server_name"), McpServer.is_active)
+            .join(McpServer, McpServer.id == McpServerTool.server_id)
+            .where(McpServerTool.call_name.in_(wanted), org_scope.visible(McpServer, current_user.id, org_id))
+        )).all()
+        for row in rows:
+            if not row.is_active:
+                reason = "server_deleted"
+            elif row.state in ("gone", "changed"):
+                reason = row.state
+            elif row.state != "approved" or not row.is_enabled:
+                reason = "off"
+            else:
+                reason = "ok"
+            found[row.call_name] = {"name": row.call_name, "tool": row.name, "server_id": row.id,
+                                    "server_name": row.server_name, "reason": reason}
+    data = [found.get(n) or {"name": n, "tool": None, "server_id": None, "server_name": None, "reason": "unknown"}
+            for n in wanted]
     return {"status": "success", "data": data}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create MCP server")
 async def create_mcp_server(
     body: McpServerCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    if current_user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="MCP servers require a Pro or Business plan.",
-        )
+    _require_paid(current_user)
 
     await check_rate_limit(f"rl:mcp_create:{current_user.id}", limit=10, window_seconds=3600)
 
@@ -219,7 +346,31 @@ async def create_mcp_server(
         await db.rollback()
         raise _name_exists(body.name)
     await db.refresh(server)
-    return {"status": "success", "data": _server_out(server)}
+    if body.tools_on is None:
+        return {"status": "success", "data": _server_out(server)}
+
+    # Its tools now, and the ones the person chose turned on — each only if
+    # it is still what they were shown.
+    # (A failed discovery found none: every one stays off.)
+    report = await discovery.discover(db, server)
+    wanted = {t.name: t.hash for t in body.tools_on}
+    kept_off: list[str] = []
+    if wanted:
+        rows = (await db.execute(select(McpServerTool).where(
+            McpServerTool.server_id == server.id, McpServerTool.name.in_(list(wanted))))).scalars().all()
+        by_name = {row.name: row for row in rows}
+        for name, seen in wanted.items():
+            row = by_name.get(name)
+            if row is None or row.state != "new" or row.current_hash != seen:
+                kept_off.append(name)
+                continue
+            await _approve(db, current_user, request, server, row)
+        await db.commit()
+    await db.refresh(server)
+    out = _server_out(server, await _counts(db, server.id))
+    out["discover"] = McpDiscoverResponse(**report.__dict__).model_dump()
+    out["tools_kept_off"] = kept_off[:500]
+    return {"status": "success", "data": out}
 
 
 @router.get("/{server_id}", summary="Get MCP server details with tools")
@@ -239,7 +390,8 @@ async def get_mcp_server(
     tools_list = tools_result.scalars().all()
     tools = [_tool_out(t) for t in tools_list]
 
-    out = _server_detail_out(server, len(tools_list), await org_scope.can_manage(db, current_user.id, server))
+    out = _server_detail_out(server, await _counts(db, server.id),
+                             await org_scope.can_manage(db, current_user.id, server))
     out["tools"] = tools
     return {"status": "success", "data": out}
 
@@ -285,8 +437,20 @@ async def update_mcp_server(
     else:
         updates.pop("auth_config", None)
 
-    if "headers" in updates:
-        updates["headers_encrypted"] = mcp_headers.encrypt_headers(updates.pop("headers") or {})
+    keep = updates.pop("headers_keep", None)
+    if "headers" in updates or keep is not None:
+        headers = updates.pop("headers", None) or {}
+        if keep is not None:
+            try:
+                saved = await asyncio.to_thread(mcp_headers.own, server)
+            except Exception:  # unreadable: build() already leaves them out
+                logger.warning("mcp_headers_decrypt_failed server=%s", server.id, exc_info=True)
+                saved = {}
+            headers = {**{k: v for k, v in saved.items() if k in set(keep)}, **headers}
+            if len(headers) > 20:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+                    "code": "TOO_MANY_HEADERS", "message": "A server can have up to 20 headers"})
+        updates["headers_encrypted"] = mcp_headers.encrypt_headers(headers)
     # A new address may speak something else: found out again.
     if "url" in updates and updates["url"] != server.url and "transport" not in updates:
         updates["transport"] = "auto"
@@ -302,7 +466,7 @@ async def update_mcp_server(
         await db.rollback()
         raise _name_exists(updates.get("name", server.name))
     await db.refresh(server)
-    return {"status": "success", "data": _server_out(server)}
+    return {"status": "success", "data": _server_out(server, await _counts(db, server.id))}
 
 
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete MCP server (soft delete)")
@@ -342,8 +506,9 @@ async def test_mcp_server(
 
     server = await _get_owned_server(server_id, current_user, db)
     try:
-        tools, transport, version = await discovery.list_remote(
-            server.url, await mcp_headers.build_async(server), server.transport, timeout=30.0)
+        started = time.monotonic()
+        remote = await discovery.list_remote(
+            server.url, await mcp_headers.build_async(server), server.transport, timeout=PROBE_TIMEOUT)
     except McpConnectError as exc:
         logger.warning("mcp_test_failed server=%s reason=%s", server_id, exc.reason)
         return {"status": "success", "data": {"connected": False, "reason": exc.reason, "error": exc.message}}
@@ -354,10 +519,11 @@ async def test_mcp_server(
         "status": "success",
         "data": {
             "connected": True,
-            "transport": transport,
-            "protocol_version": version,
-            "tools_count": len(tools),
-            "tool_names": [t.name for t in tools[:50]],
+            "transport": remote.transport,
+            "protocol_version": remote.protocol_version,
+            "elapsed_ms": int((time.monotonic() - started) * 1000),
+            "tools_count": len(remote.tools),
+            "tool_names": [t.name for t in remote.tools[:50]],
         },
     }
 
@@ -389,12 +555,7 @@ async def toggle_mcp_tool(
             raise HTTPException(status.HTTP_409_CONFLICT, {
                 "code": "TOOL_GONE", "message": "The server no longer offers this tool"})
         if tool.state != "approved" or tool.approved_hash != tool.current_hash:
-            # Turning it on approves what it is now: the description and
-            # parameters the person was shown (docs/MCP_SERVERS_PLAN.md §7.3).
-            await record_audit(db, current_user.id, "mcp_tool.approved", request=request,
-                               details=f"server={server.id} tool={tool.name!r} was={tool.state} "
-                                       f"hash={tool.current_hash} flags={[f['code'] for f in tool.flags or []]}")
-            tool.state, tool.approved_hash = "approved", tool.current_hash
+            await _approve(db, current_user, request, server, tool)
         tool.is_enabled = True
     elif body.is_enabled is False:
         tool.is_enabled = False
@@ -408,9 +569,19 @@ async def toggle_mcp_tool(
     return {"status": "success", "data": _tool_out(tool)}
 
 
+async def _approve(db: AsyncSession, user: User, request: Request, server: McpServer, tool: McpServerTool) -> None:
+    """Turning a tool on approves what it is now: the description and
+    parameters the person was shown (docs/MCP_SERVERS_PLAN.md §7.3)."""
+    await record_audit(db, user.id, "mcp_tool.approved", request=request,
+                       details=f"server={server.id} tool={tool.name!r} was={tool.state} "
+                               f"hash={tool.current_hash} flags={[f['code'] for f in tool.flags or []]}")
+    mcp_trust.approve(tool)
+
+
 def _tool_out(tool: McpServerTool) -> dict:
     out = McpServerToolOut.model_validate(tool).model_dump()
     out["risk"] = mcp_trust.risk(tool.annotations)
+    out["approved_definition"] = tool.approved_def if tool.state == "changed" else None
     return out
 
 

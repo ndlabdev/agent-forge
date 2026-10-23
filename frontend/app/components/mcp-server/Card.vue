@@ -1,138 +1,81 @@
 <script setup lang="ts">
 import type { McpServerOut } from '~/types/mcp-server'
+import { mcpStatusLine, mcpStatusOf } from '~/utils/mcp'
 
-const props = defineProps<{ server: McpServerOut }>()
-defineEmits<{ delete: [id: string] }>()
+/** A server in the list (docs/MCP_SERVERS_PLAN.md §8.2): its state in words,
+ * whose it is, its tools, and the next thing to do when there is one. */
+const props = defineProps<{ server: McpServerOut, orgName?: string | null }>()
 
-const timeAgo = computed(() => formatTimeAgo(props.server.created_at))
+const status = computed(() => mcpStatusOf(props.server))
+const line = computed(() => mcpStatusLine(props.server))
+const to = computed(() => `/mcp-servers/${props.server.id}`)
 
-const transportLabel = computed(() => formatMcpTransport(props.server.transport))
-
-const statusConfig = computed(() => {
-  if (!props.server.is_active) return { color: 'neutral' as const, text: 'Inactive', dot: 'bg-gray-400 dark:bg-gray-500' }
-  if (props.server.last_error) return { color: 'error' as const, text: 'Error', dot: 'bg-error-500' }
-  if (props.server.last_discovered_at) return { color: 'success' as const, text: 'Connected', dot: 'bg-success-500' }
-  return { color: 'neutral' as const, text: 'Not discovered', dot: 'bg-gray-400 dark:bg-gray-500' }
+const action = computed(() => {
+  if (!props.server.can_manage) return null
+  if (status.value === 'tools_changed') return { label: 'Review', to: `${to.value}#tools` }
+  if (status.value === 'error') return { label: 'See error', to: `${to.value}#connection` }
+  if (status.value === 'not_checked') return { label: 'Check it', to: to.value }
+  if (!props.server.tool_count && props.server.tools_new) return { label: 'Choose tools', to: `${to.value}#tools` }
+  return null
 })
 </script>
 
 <template>
-  <div
-    class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700"
-    :class="{ 'opacity-50': !server.is_active }"
+  <article
+    class="relative flex flex-col rounded-2xl border bg-default transition-colors hover:border-accented focus-within:ring-2 focus-within:ring-primary"
+    :class="status === 'error' ? 'border-error/40' : status === 'tools_changed' ? 'border-warning/50' : 'border-default'"
+    data-testid="mcp-card"
   >
-    <!-- Header -->
-    <div class="flex items-start gap-3 p-4 pb-3">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
-        <UIcon
-          name="i-lucide-server"
-          class="w-4.5 h-4.5 text-primary"
+    <div class="p-4 space-y-2 flex-1">
+      <div class="flex items-start justify-between gap-3">
+        <h3 class="text-sm font-semibold min-w-0">
+          <!-- The whole card opens the server (the link's area is stretched). -->
+          <NuxtLink
+            :to="to"
+            class="truncate block after:absolute after:inset-0 after:rounded-2xl focus:outline-none"
+          >
+            {{ server.name }}
+          </NuxtLink>
+        </h3>
+        <McpServerStatusPill
+          :status="status"
+          class="shrink-0"
         />
       </div>
-
-      <div class="flex-1 min-w-0">
-        <NuxtLink
-          :to="`/mcp-servers/${server.id}`"
-          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
-        >
-          {{ server.name }}
-        </NuxtLink>
-        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
-          <UBadge
-            size="xs"
-            color="neutral"
-            variant="subtle"
-          >
-            {{ transportLabel }}
-          </UBadge>
-          <UBadge
-            v-if="server.org_id"
-            size="xs"
-            color="warning"
-            variant="subtle"
-          >
-            Organization
-          </UBadge>
-          <UBadge
-            v-if="server.has_auth"
-            size="xs"
-            color="info"
-            variant="subtle"
-          >
-            Auth
-          </UBadge>
-        </div>
-      </div>
-
-      <!-- Actions -->
-      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <UTooltip
-          arrow
-          :text="server.can_manage ? 'Edit' : 'View — only the organization\'s owner or an admin can change it'"
-        >
-          <UButton
-            :to="`/mcp-servers/${server.id}`"
-            :icon="server.can_manage ? 'i-lucide-pencil' : 'i-lucide-eye'"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :aria-label="server.can_manage ? 'Edit server' : 'View server'"
-          />
-        </UTooltip>
-        <UTooltip
-          v-if="server.can_manage"
-          arrow
-          text="Delete"
-        >
-          <UButton
-            icon="i-lucide-trash-2"
-            size="xs"
-            color="error"
-            variant="ghost"
-            aria-label="Delete server"
-            @click="$emit('delete', server.id)"
-          />
-        </UTooltip>
-      </div>
-    </div>
-
-    <!-- URL -->
-    <div class="px-4 pb-3">
-      <p class="text-[11px] text-muted truncate">
-        {{ server.url }}
+      <p class="text-xs text-toned">
+        {{ server.org_id ? (orgName ?? 'Organization') : 'Yours' }}<template v-if="!server.can_manage">
+          · view only
+        </template>
+      </p>
+      <p
+        class="text-sm wrap-break-word line-clamp-2"
+        :class="status === 'error' ? 'text-error-700 dark:text-error-300' : status === 'tools_changed' ? 'text-warning-700 dark:text-warning-300' : 'text-default'"
+      >
+        {{ line }}
+      </p>
+      <p
+        v-if="server.tools_total"
+        class="text-xs text-toned tabular-nums"
+      >
+        {{ server.tool_count }} of {{ server.tools_total }} tools on<template v-if="server.tools_asking">
+          · {{ server.tools_asking }} ask{{ server.tools_asking === 1 ? 's' : '' }} first
+        </template>
       </p>
     </div>
-
-    <!-- Footer -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <!-- Status dot -->
-      <span class="flex items-center gap-1.5">
-        <span
-          class="w-2 h-2 rounded-full shrink-0"
-          :class="statusConfig.dot"
-        />
-        {{ statusConfig.text }}
+    <div class="flex items-center gap-3 px-4 py-2.5 border-t border-default text-xs text-toned">
+      <span class="truncate min-w-0">
+        {{ server.last_discovered_at ? `Checked ${formatTimeAgo(server.last_discovered_at)}` : `Added ${formatTimeAgo(server.created_at)}` }}
       </span>
-      <UTooltip
-        arrow
-        text="Discovered tools"
-      >
-        <span class="flex items-center gap-1">
-          <UIcon
-            name="i-lucide-wrench"
-            class="w-3.5 h-3.5"
-          />
-          {{ server.tool_count }}
-        </span>
-      </UTooltip>
-      <UTooltip
-        arrow
-        :text="server.last_discovered_at ? `Discovered ${formatDateTime(server.last_discovered_at)}` : formatDateTime(server.created_at)"
-      >
-        <span class="ml-auto">
-          {{ timeAgo }}
-        </span>
-      </UTooltip>
+      <UButton
+        v-if="action"
+        :to="action.to"
+        :label="action.label"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        trailing-icon="i-lucide-arrow-right"
+        class="ml-auto relative z-10"
+      />
     </div>
-  </div>
+  </article>
 </template>

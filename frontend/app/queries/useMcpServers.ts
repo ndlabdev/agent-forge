@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse } from '~/types/mcp-server'
+import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse, McpCreateResult, McpProbeRequest, McpProbeResponse, McpToolStatus } from '~/types/mcp-server'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -35,7 +35,7 @@ export function useCreateMcpServerMutation() {
 
   return useMutation({
     mutationFn: (data: McpServerCreate) =>
-      api<ApiResponse<McpServerOut>>('/mcp-servers', { method: 'POST', body: data }),
+      api<ApiResponse<McpCreateResult>>('/mcp-servers', { method: 'POST', body: data }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
@@ -114,5 +114,34 @@ export function useToggleMcpToolMutation(serverId: MaybeRefOrGetter<string>) {
       queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.detail(toValue(serverId)) })
       queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
     }
+  })
+}
+
+/** "Check server" on the add form: nothing is saved. */
+export function useProbeMcpServerMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (data: McpProbeRequest) =>
+      api<ApiResponse<McpProbeResponse>>('/mcp-servers/probe', { method: 'POST', body: data })
+  })
+}
+
+/** Why an agent's MCP tools (those the picker doesn't list) don't reach its runs. */
+export function useMcpToolStatusQuery(names: MaybeRefOrGetter<string[]>, orgId?: MaybeRefOrGetter<string | null | undefined>) {
+  const { api } = useApi()
+  const wanted = computed(() => [...new Set(toValue(names))].sort().slice(0, 50))
+
+  return useQuery({
+    queryKey: computed(() => queryKeys.mcpServers.toolStatus(wanted.value, toValue(orgId) ?? null)),
+    queryFn: () => {
+      const params = new URLSearchParams()
+      for (const n of wanted.value) params.append('names', n)
+      const org = toValue(orgId)
+      if (org) params.set('org_id', org)
+      return api<ApiResponse<McpToolStatus[]>>(`/mcp-servers/tool-status?${params}`)
+    },
+    enabled: computed(() => wanted.value.length > 0),
+    staleTime: 30_000
   })
 }
