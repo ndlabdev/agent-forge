@@ -199,15 +199,15 @@ def _server(auth_type: str | None = None, auth: dict | None = None, headers: dic
     ("basic", {"username": "u", "password": "p"}, {"Authorization": "Basic " + base64.b64encode(b"u:p").decode()}),
     ("none", None, {}),
 ])
-def test_one_header_builder_for_every_auth_type(auth_type, auth, expected):
-    from app.tools.mcp.headers import build
-    assert build(_server(auth_type, auth)) == expected
+async def test_one_header_builder_for_every_auth_type(auth_type, auth, expected):
+    from app.tools.mcp.headers import build_async
+    assert await build_async(_server(auth_type, auth)) == expected
 
 
-def test_auth_wins_over_its_own_headers_and_reserved_ones_are_dropped():
-    from app.tools.mcp.headers import build, header_names
+async def test_auth_wins_over_its_own_headers_and_reserved_ones_are_dropped():
+    from app.tools.mcp.headers import build_async, header_names
     s = _server("bearer", {"token": "real"}, {"Authorization": "fake", "X-Team": "ops", "Mcp-Session-Id": "evil"})
-    assert build(s) == {"Authorization": "Bearer real", "X-Team": "ops"}
+    assert await build_async(s) == {"Authorization": "Bearer real", "X-Team": "ops"}
     assert header_names(s) == ["Authorization", "Mcp-Session-Id", "X-Team"]
 
 
@@ -227,9 +227,9 @@ def test_headers_that_would_break_or_spoof_the_connection_are_refused(headers):
 
 async def test_basic_auth_reaches_the_server_at_run_time(servers, local):
     """The run path (executor with the built headers) sends Basic — it didn't before."""
-    from app.tools.mcp.headers import build
+    from app.tools.mcp.headers import build_async
     from app.tools.mcp_tool_executor import McpToolExecutor
-    headers = build(_server("basic", {"username": "ann", "password": "s3cret"}, {"X-Team": "ops"}))
+    headers = await build_async(_server("basic", {"username": "ann", "password": "s3cret"}, {"X-Team": "ops"}))
     ex = McpToolExecutor(call_name="mcp_abcdef_headers", server_name="L", tool_name="headers", description=None,
                          input_schema={}, url=servers.legacy, transport="auto", headers=headers)
     seen = json.loads(await ex._run())

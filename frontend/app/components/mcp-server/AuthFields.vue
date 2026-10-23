@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import type { McpAuthState } from '~/utils/mcp'
 
-/** How it signs in: none, a bearer token, an API key header, or Basic.
- * Saved encrypted; a saved value never comes back (``saved``: leave a field
- * empty to keep it). Signing in with OAuth comes later (MC3). */
+/** How it signs in: on its own page (OAuth), a bearer token, an API key
+ * header, Basic, or not at all. A token, key or password is typed (saved
+ * encrypted) or taken from Secrets; a saved value never comes back
+ * (``saved``: leave a field empty to keep it). */
 const auth = defineModel<McpAuthState>({ required: true })
-defineProps<{ saved?: boolean }>()
+defineProps<{ saved?: boolean, scope: 'personal' | 'org', savedSecret?: string | null }>()
 
 const TYPES = [
   { label: 'No sign-in', value: 'none' },
+  { label: 'Sign in on its own page (OAuth)', value: 'oauth' },
   { label: 'Bearer token', value: 'bearer' },
   { label: 'API key header', value: 'api_key' },
   { label: 'Username and password (Basic)', value: 'basic' }
@@ -27,20 +29,21 @@ const TYPES = [
         class="w-full sm:w-72"
       />
     </UFormField>
-    <UFormField
-      v-if="auth.type === 'bearer'"
-      label="Token"
-      name="auth_token"
-      :hint="saved ? 'Saved — leave empty to keep it' : undefined"
+    <p
+      v-if="auth.type === 'oauth'"
+      class="text-sm text-toned"
     >
-      <UInput
-        v-model="auth.token"
-        type="password"
-        autocomplete="off"
-        :placeholder="saved ? '•••••••• (unchanged)' : 'The token the server gave you'"
-        class="w-full"
-      />
-    </UFormField>
+      You'll be sent to the server's own sign-in page; its agents then act as the account you sign in with.
+    </p>
+    <McpServerSecretInput
+      v-else-if="auth.type === 'bearer'"
+      v-model="auth.token"
+      label="Token"
+      :scope="scope"
+      :saved="saved"
+      :saved-secret="savedSecret"
+      placeholder="The token the server gave you"
+    />
     <div
       v-else-if="auth.type === 'api_key'"
       class="grid grid-cols-1 sm:grid-cols-[12rem_1fr] gap-3"
@@ -55,19 +58,14 @@ const TYPES = [
           class="w-full"
         />
       </UFormField>
-      <UFormField
+      <McpServerSecretInput
+        v-model="auth.key"
         label="Key"
-        name="auth_key"
-        :hint="saved ? 'Saved — leave empty to keep it' : undefined"
-      >
-        <UInput
-          v-model="auth.key"
-          type="password"
-          autocomplete="off"
-          :placeholder="saved ? '•••••••• (unchanged)' : 'The key'"
-          class="w-full"
-        />
-      </UFormField>
+        :scope="scope"
+        :saved="saved"
+        :saved-secret="savedSecret"
+        placeholder="The key"
+      />
     </div>
     <div
       v-else-if="auth.type === 'basic'"
@@ -84,19 +82,13 @@ const TYPES = [
           class="w-full"
         />
       </UFormField>
-      <UFormField
+      <McpServerSecretInput
+        v-model="auth.password"
         label="Password"
-        name="auth_password"
-        :hint="saved ? 'Saved — leave both empty to keep them' : undefined"
-      >
-        <UInput
-          v-model="auth.password"
-          type="password"
-          autocomplete="off"
-          :placeholder="saved ? '•••••••• (unchanged)' : ''"
-          class="w-full"
-        />
-      </UFormField>
+        :scope="scope"
+        :saved="saved"
+        :saved-secret="savedSecret"
+      />
     </div>
   </div>
 </template>

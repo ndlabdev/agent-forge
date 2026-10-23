@@ -50,6 +50,7 @@ async function checkNow() {
 const nextStep = computed(() => {
   const s = server.value
   if (!s) return null
+  if (status.value === 'needs_sign_in') return { text: 'Sign in so its agents can use its tools.', label: null, tab: null, signIn: true }
   if (status.value === 'tools_changed') return { text: 'Review the changed tools: they\'re off until you do.', label: 'Review', tab: 'tools' }
   if (status.value === 'error') return { text: 'Its last check failed. Check the connection, then check it again.', label: 'Connection', tab: 'connection' }
   if (status.value === 'not_checked') return { text: 'Check it to see its tools.', label: null, tab: null }
@@ -74,6 +75,27 @@ function resetConnection() {
 // finishing mid-edit changes the server too), or it was just saved.
 const justSaved = ref(false)
 
+// ── OAuth sign-in (docs/MCP_SERVERS_PLAN.md §7.4) ──────────
+const startSignIn = useStartMcpOAuthMutation()
+const signOut = useMcpSignOutMutation(id)
+async function signIn() {
+  try {
+    const res = await startSignIn.mutateAsync(id.value)
+    window.location.assign(res.data.authorization_url)
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t start signing in', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
+async function doSignOut() {
+  try {
+    await signOut.mutateAsync()
+    toast.add({ title: 'Signed out', description: 'Its agents can\'t use its tools until someone signs in again.', color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t sign out', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
+const scope = computed(() => server.value?.org_id ? 'org' as const : 'personal' as const)
+
 const savedAuthType = computed(() => (server.value?.auth_type || 'none') as McpAuthState['type'])
 const authEntered = computed(() => authConfigOf(auth.value))
 const connectionDirty = computed(() => {
@@ -84,7 +106,7 @@ const connectionDirty = computed(() => {
 })
 const connectionProblem = computed(() => {
   if (!/^https?:\/\/[^\s/]+/.test(url.value.trim())) return 'Start the URL with https:// and the server\'s address'
-  if (auth.value.type !== 'none' && auth.value.type !== savedAuthType.value && !authEntered.value) return 'Enter the new sign-in\'s token or key'
+  if (!['none', 'oauth'].includes(auth.value.type) && auth.value.type !== savedAuthType.value && !authEntered.value) return 'Enter the new sign-in\'s token or key'
   if (headerRows.value.some(r => headerProblem(r))) return 'Fix the headers first'
   return null
 })
@@ -112,6 +134,11 @@ async function saveConnection() {
       headers_keep: keepHeaders.value.filter(n => !headerRows.value.some(r => r.name.trim().toLowerCase() === n.toLowerCase()))
     })
     justSaved.value = true
+    if (auth.value.type === 'oauth' && (savedAuthType.value !== 'oauth' || url.value.trim() !== s.url)) {
+      // A new sign-in is needed: its page next.
+      await signIn()
+      return
+    }
     toast.add({ title: 'Connection saved — checking it', color: 'success' })
     await checkNow()
   } catch (err: unknown) {
@@ -274,7 +301,7 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
           >
             <section
               class="rounded-2xl border p-4 space-y-3"
-              :class="status === 'error' ? 'border-error/40 bg-error/5' : status === 'tools_changed' ? 'border-warning/50 bg-warning/5' : 'border-default'"
+              :class="status === 'error' ? 'border-error/40 bg-error/5' : status === 'tools_changed' || status === 'needs_sign_in' ? 'border-warning/50 bg-warning/5' : 'border-default'"
               aria-labelledby="mcp-status-title"
             >
               <h2
@@ -292,7 +319,15 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
               >
                 <span class="text-sm text-toned">{{ nextStep.text }}</span>
                 <UButton
-                  v-if="nextStep.tab"
+                  v-if="nextStep.signIn"
+                  size="sm"
+                  label="Sign in"
+                  icon="i-lucide-log-in"
+                  :loading="startSignIn.isPending.value"
+                  @click="signIn"
+                />
+                <UButton
+                  v-else-if="nextStep.tab"
                   size="sm"
                   :label="nextStep.label!"
                   trailing-icon="i-lucide-arrow-right"
@@ -415,11 +450,51 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
               <McpServerAuthFields
                 v-model="auth"
                 :saved="server.has_auth && auth.type === savedAuthType"
+                :scope="scope"
+                :saved-secret="server.secret_refs?.auth"
               />
+              <div
+                v-if="savedAuthType === 'oauth' && auth.type === 'oauth'"
+                class="rounded-xl bg-elevated/50 p-3 flex flex-wrap items-center gap-3"
+                data-testid="mcp-oauth-state"
+              >
+                <p class="text-sm flex-1 min-w-48">
+                  <template v-if="!server.needs_sign_in && server.oauth_signed_in_at">
+                    Signed in<template v-if="server.oauth_signed_in_by_name">
+                      by {{ server.oauth_signed_in_by_name }}
+                    </template> {{ formatTimeAgo(server.oauth_signed_in_at) }}. {{ server.org_id ? 'The organization\'s agents act as that account.' : 'Your agents act as that account.' }}
+                  </template>
+                  <template v-else-if="server.oauth_signed_in_at">
+                    Its sign-in stopped working — sign in again.
+                  </template>
+                  <template v-else>
+                    Not signed in yet.
+                  </template>
+                </p>
+                <UButton
+                  v-if="canManage"
+                  size="sm"
+                  icon="i-lucide-log-in"
+                  :label="server.oauth_signed_in_at ? 'Sign in again' : 'Sign in'"
+                  :loading="startSignIn.isPending.value"
+                  @click="signIn"
+                />
+                <UButton
+                  v-if="canManage && server.oauth_signed_in_at && !server.needs_sign_in"
+                  size="sm"
+                  color="neutral"
+                  variant="outline"
+                  label="Sign out"
+                  :loading="signOut.isPending.value"
+                  @click="doSignOut"
+                />
+              </div>
               <McpServerHeaderRows
                 v-model="headerRows"
                 v-model:keep="keepHeaders"
                 :saved="server.header_names"
+                :scope="scope"
+                :refs="server.secret_refs"
               />
               <div
                 v-if="canManage"

@@ -759,3 +759,79 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
 **Để MC3 / MC4:**
 - OAuth và header lấy từ Secrets (MC3);
 - tab Usage, "Used by N agents", xoá khi đang dùng 409 / detach (MC4).
+
+### MC3 — xong (2026-10-23)
+
+**Đã làm — đăng nhập OAuth 2.1** (`tools/mcp/oauth.py`, migration `mc3o4a5u6t7h`):
+- Luồng của SDK chờ người dùng quay lại ngay trong một lần gọi, không hợp với web app, nên luồng được tách làm hai, dựng từ các phần của SDK (discovery, kiểm metadata, đăng ký, `iss`):
+  - **`POST /{id}/oauth/start`** (chỉ người quản lý server):
+    - đọc protected resource metadata → authorization server metadata, kiểm issuer và kiểm `resource` khớp địa chỉ server;
+    - lấy client: **CIMD** (`GET /mcp-servers/oauth/client.json`, chỉ khi `PUBLIC_API_URL` là https), không thì **DCR**;
+    - PKCE S256 (từ chối server không hỗ trợ S256), `resource`, `scope`;
+    - `state` dùng một lần, gắn với người bắt đầu, lưu mã hoá trong Redis 10 phút;
+    - địa chỉ trang đăng nhập phải là https (http chỉ khi DEBUG).
+  - **`POST /oauth/finish`** (trang `/mcp-servers/oauth/callback` gọi, rồi xoá `code` khỏi thanh địa chỉ):
+    - kiểm `state` → `iss` (RFC 9207) → người này còn quản lý server;
+    - đổi `code` lấy token, lưu mã hoá, gắn issuer;
+    - ghi audit `mcp_server.signed_in` → discover luôn.
+  - **`DELETE /{id}/oauth`:** đăng xuất (thử thu hồi refresh token, RFC 7009), ghi audit.
+- **Lúc dùng:**
+  - token được refresh trước khi hết hạn 2 phút; mỗi server chỉ một lần refresh tại một thời điểm (khoá hàng), người chờ nhận token mới;
+  - server trả 401 với token chưa hết hạn (bị thu hồi) → refresh một lần rồi thử lại;
+  - refresh bị từ chối → **Needs sign-in**, báo người quản lý.
+- **SDK che mất 401 của Streamable HTTP** (biến thành lỗi JSON-RPC chung): transport ghim nay ghi lại 401/403 nó thấy, nên lỗi vẫn được nhận là `auth`. Trước đó, khi đã biết transport, 401 hiện thành "not an MCP server".
+- Server tổ chức: một lần đăng nhập chung do owner/admin làm (Q5); trang ghi "Signed in by X".
+- Đổi URL hoặc đổi kiểu đăng nhập thì quên lần đăng nhập cũ.
+
+**Đã làm — header và token lấy từ Secrets:**
+- Giá trị `{{TÊN}}` (header, token, key, mật khẩu) được lấy từ Secrets **của phạm vi server** (server tổ chức dùng secret của tổ chức, server cá nhân dùng secret của chủ) mỗi lần gọi.
+- Secret thiếu hoặc đang tắt thì dừng hẳn, không gửi giá trị rỗng: "The secret X is missing or turned off".
+- API trả `secret_refs` (chỉ tên secret). Probe điền secret theo phạm vi server sẽ có.
+
+**Đã làm — sức khoẻ** (`tools/mcp/health.py`):
+- Trạng thái `needs_sign_in` / `error` / `not_checked` / `tools_changed` / `connected`; lưu `last_checked_at`, `last_ok_at`.
+- Mỗi lần discover đều ghi lại kết quả.
+- Lời gọi lúc chạy: server đang chạy tốt mà hỏng thì ghi ngay; đang hỏng sẵn thì ghi lại tối đa 5 phút một lần; gọi được lại thì xoá lỗi.
+- Người quản lý được báo "X stopped working" / "Sign in to X again" mỗi trạng thái một lần, tối đa một lần mỗi ngày; chạy tốt lại thì lần hỏng sau lại được báo.
+- Beat `check_mcp_servers`: mỗi giờ, có khoá phân tán, mỗi lượt tối đa 20 server; kiểm các server có agent dùng mà đã 6 giờ chưa kiểm (truy vấn dưới 1 ms nhờ GIN index `agents.tools`).
+- Lỗi header (secret, đăng nhập) lúc nạp tool không làm hỏng run: tool trả lại lý do khi được gọi.
+
+**Đã làm — frontend:**
+- `SecretInput`: "From Secrets" (mặc định) hoặc "Type it", dùng cho token, key, mật khẩu, header.
+- Kiểu đăng nhập "Sign in on its own page (OAuth)":
+  - probe nhận ra server OAuth thì tự chọn kiểu này và hiện nút **Add and sign in**;
+  - trang callback giải thích từ chối / state hết hạn;
+  - tab Connection: "Signed in by X", Sign in again, Sign out;
+  - Overview và thẻ trong danh sách có nút **Sign in** khi cần.
+
+**Kiểm thử:**
+- `tests/test_mcp_oauth_pg.py` (14 test, dùng authorization server của SDK trong bộ nhớ):
+  - probe nói "oauth" hay "token";
+  - từ đầu đến cuối (S256, resource, DCR, token mã hoá, tool chạy);
+  - state dùng một lần, chỉ của người bắt đầu, hết hạn;
+  - sai issuer, thiếu `iss` khi server có hỗ trợ;
+  - refresh một lần cho 4 lời gọi đồng thời;
+  - refresh bị từ chối → Needs sign-in, báo một lần, đăng nhập lại thì chạy;
+  - token bị thu hồi → refresh;
+  - đăng xuất / đổi URL / đổi kiểu đăng nhập thì quên đăng nhập;
+  - thành viên không bắt đầu đăng nhập được;
+  - metadata trỏ sang địa chỉ khác; scheme lạ;
+  - tài liệu CIMD; xác thực client ở token endpoint;
+  - lỗi 401 bị SDK che.
+- `tests/test_mcp_health_pg.py` (9 test):
+  - Secrets: lấy được giá trị; thiếu hoặc tắt; đúng phạm vi; probe;
+  - báo một lần mỗi ngày; chạy tốt lại thì lần hỏng sau là tin mới;
+  - debounce lúc chạy; lời gọi thành công xoá lỗi;
+  - beat chỉ kiểm server có agent dùng và đã đến hạn.
+- Toàn bộ backend: **1613 qua**.
+- Đột biến **18/18** bị bắt (2 ca lúc đầu sống sót — metadata trỏ nơi khác, 401 bị che — đã thêm test).
+- **E2E trên stack thật** (tài khoản demo):
+  - **OAuth:** Check → tự chọn OAuth → Add and sign in → trang đăng nhập → callback (`code` bị xoá khỏi địa chỉ) → tab Tools → bật `whoami` → "Signed in by Demo User" → Test (2026-07-28) → Sign out → Needs sign-in (thẻ: "Sign in") → đăng nhập lại từ Overview → state bịa / bị từ chối đều được giải thích.
+  - **Secrets:** tạo secret trong Settings → chọn "From Secrets" → Check → thêm, tool bật; trang ghi "from secret X", không lộ giá trị; tắt secret → Check now báo đúng tên.
+  - Beat chạy thật trên dev.
+- axe sạch (trừ toast của Nuxt UI, có từ trước).
+
+**Chưa làm / cần bạn:**
+- **Thử với một server OAuth công khai thật** (Linear, Notion, GitHub…): cần tài khoản → ghi ở pending.
+- CIMD chỉ chạy khi `PUBLIC_API_URL` là https (bản production). Ở dev dùng DCR.
+- Người quản lý có thể dùng secret của tổ chức trong header gửi tới URL họ chọn — ngang quyền với Custom Tools hiện nay (đã cân nhắc, chấp nhận).

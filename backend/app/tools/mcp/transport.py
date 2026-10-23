@@ -14,6 +14,7 @@ hands back, a same-origin redirect — passes through ``PinnedTransport``:
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from contextvars import ContextVar
 
 import httpx2
 
@@ -23,6 +24,10 @@ MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 CONNECT_TIMEOUT = 15.0
 # A tool call may stream for a while; the whole call is bounded by the caller.
 READ_TIMEOUT = 60.0
+
+
+# The 401 / 403 answers seen on the current connection (tools/mcp/connection).
+refusals: ContextVar[list[int] | None] = ContextVar("mcp_refusals", default=None)
 
 
 class ResponseTooLarge(httpx2.TransportError):
@@ -65,6 +70,8 @@ class PinnedTransport(httpx2.AsyncHTTPTransport):
         request.url = url.copy_with(host=ip)
         request.extensions = {**request.extensions, "sni_hostname": host}
         response = await super().handle_async_request(request)
+        if response.status_code in (401, 403) and (seen := refusals.get()) is not None:
+            seen.append(response.status_code)
         response.stream = _Limited(response.stream, self._max_bytes, request)
         return response
 

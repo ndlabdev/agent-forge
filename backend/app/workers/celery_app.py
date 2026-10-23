@@ -149,6 +149,11 @@ celery_app.conf.update(
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
         },
+        # MCP servers agents use, each checked every 6 hours (tools/mcp/health.py).
+        "check-mcp-servers": {
+            "task": "check_mcp_servers",
+            "schedule": crontab(minute="11"),
+        },
         # Daily at 03:17 UTC — odd minute to dodge top-of-hour spikes.
         "daily-model-health-check": {
             "task": "daily_model_health_check",
@@ -186,7 +191,7 @@ _QUEUES = {
         "advance_batch", "sweep_batches",
         # Evals (workers/eval_runner.py): the same kind of short nudges.
         "run_eval", "auto_eval",
-        "sweep_webhook_deliveries", "prune_widget_records",
+        "sweep_webhook_deliveries", "prune_widget_records", "check_mcp_servers",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],

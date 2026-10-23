@@ -48,6 +48,7 @@ export function flagDetail(flag: { code: string, detail: string }): string {
 }
 
 export const MCP_STATUS: Record<McpServerStatus, { label: string, color: Color, dot: string }> = {
+  needs_sign_in: { label: 'Needs sign-in', color: 'warning', dot: 'bg-warning' },
   connected: { label: 'Connected', color: 'success', dot: 'bg-success' },
   tools_changed: { label: 'Tools changed', color: 'warning', dot: 'bg-warning' },
   error: { label: 'Error', color: 'error', dot: 'bg-error' },
@@ -62,11 +63,14 @@ export const MCP_FAILURE: Record<McpFailure, string> = {
   not_mcp: 'It answered, but not as an MCP server — check the address (often it ends in /mcp).',
   protocol: 'It answered, but the MCP exchange failed.',
   timeout: 'It didn\'t answer in time.',
-  too_large: 'Its answer was too large.'
+  too_large: 'Its answer was too large.',
+  secret: 'A secret it uses is missing or turned off — check Settings → Secrets.',
+  sign_in: 'Its sign-in stopped working — sign in again.'
 }
 
-export function mcpStatusOf(server: Pick<McpServerOut, 'status' | 'last_error' | 'last_discovered_at'>): McpServerStatus {
+export function mcpStatusOf(server: Pick<McpServerOut, 'status' | 'last_error' | 'last_discovered_at' | 'needs_sign_in'>): McpServerStatus {
   if (server.status) return server.status
+  if (server.needs_sign_in) return 'needs_sign_in'
   if (server.last_error) return 'error'
   return server.last_discovered_at ? 'connected' : 'not_checked'
 }
@@ -74,6 +78,7 @@ export function mcpStatusOf(server: Pick<McpServerOut, 'status' | 'last_error' |
 /** The line under a server's name: what is going on, in a few words. */
 export function mcpStatusLine(server: McpServerOut): string {
   const status = mcpStatusOf(server)
+  if (status === 'needs_sign_in') return server.oauth_signed_in_at ? 'Its sign-in stopped working — sign in again' : 'Sign in to start using it'
   if (status === 'error') return server.last_error || 'Its last check failed'
   if (status === 'not_checked') return 'Not checked yet — check it to see its tools'
   if (status === 'tools_changed') {
@@ -121,7 +126,7 @@ export function toolParams(schema: Record<string, unknown> | null | undefined): 
 }
 
 export interface McpAuthState {
-  type: 'none' | 'bearer' | 'api_key' | 'basic'
+  type: 'none' | 'bearer' | 'api_key' | 'basic' | 'oauth'
   token: string
   header_name: string
   key: string
@@ -135,6 +140,7 @@ export function emptyAuth(type: McpAuthState['type'] = 'none'): McpAuthState {
 
 /** What the API takes as auth_config; null when nothing was entered. */
 export function authConfigOf(auth: McpAuthState): Record<string, string> | null {
+  if (auth.type === 'oauth') return null
   if (auth.type === 'bearer') return auth.token ? { token: auth.token } : null
   if (auth.type === 'api_key') return auth.key ? { header_name: auth.header_name || 'X-API-Key', key: auth.key } : null
   if (auth.type === 'basic') return auth.username || auth.password ? { username: auth.username, password: auth.password } : null
@@ -162,4 +168,11 @@ export function headerProblem(row: HeaderRow): string | null {
 
 export function headersOf(rows: HeaderRow[]): Record<string, string> {
   return Object.fromEntries(rows.filter(r => r.name.trim()).map(r => [r.name.trim(), r.value]))
+}
+
+/** A value that names a secret: {{NAME}}. */
+export const secretRef = (name: string) => `{{${name}}}`
+export function secretOf(value: string): string | null {
+  const m = /^\{\{(\w{1,100})\}\}$/.exec(value.trim())
+  return m ? m[1]! : null
 }

@@ -231,6 +231,7 @@ async def _load_mcp_tools(scope: Scope, names: list[str]) -> list[Tool]:
         from app.core.org_scope import usable
         from app.models.mcp_server import McpServer, McpServerTool
         from app.tools.mcp import headers as mcp_headers
+        from app.tools.mcp.connection import McpConnectError
         from app.tools.mcp_tool_executor import McpToolExecutor
         from sqlalchemy import select
 
@@ -244,11 +245,17 @@ async def _load_mcp_tools(scope: Scope, names: list[str]) -> list[Tool]:
             )).all()
 
         tools: list[Tool] = []
-        headers_by_server: dict[str, dict[str, str]] = {}  # one key derivation per server, not per tool
+        # One key derivation (and sign-in refresh) per server, not per tool: (headers, why not).
+        headers_by_server: dict[str, tuple[dict[str, str] | None, str | None]] = {}
         for server, tool_row in rows:
             if server.id not in headers_by_server:
-                headers_by_server[server.id] = await mcp_headers.build_async(server)
-            tools.append(McpToolExecutor.from_db(server, tool_row, headers_by_server[server.id]))
+                try:
+                    headers_by_server[server.id] = (await mcp_headers.build_async(server), None)
+                except McpConnectError as exc:
+                    # A secret missing, a sign-in needed: its tools say so when called.
+                    headers_by_server[server.id] = (None, exc.message)
+            headers, error = headers_by_server[server.id]
+            tools.append(McpToolExecutor.from_db(server, tool_row, headers, error))
         return tools
     except Exception:
         logger.warning("Failed to load MCP tools for user=%s org=%s", scope.user_id, scope.org_id, exc_info=True)

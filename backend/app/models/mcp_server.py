@@ -32,6 +32,7 @@ class McpServer(Base):
         ),
         Index("idx_mcp_servers_org_active", "org_id", "created_at",
               postgresql_where="is_active = true AND org_id IS NOT NULL"),
+        Index("idx_mcp_servers_checked", "last_checked_at", postgresql_where="is_active = true"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -52,6 +53,25 @@ class McpServer(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     last_discovered_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # OAuth (auth_type "oauth", tools/mcp/oauth.py): the client registered
+    # with its authorization server and the tokens — encrypted JSON, never
+    # sent back — bound to that server (issuer). One sign-in for the server:
+    # an organization's is its owner's or an admin's (Q5).
+    oauth_client_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_token_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_expires_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    oauth_issuer: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    oauth_signed_in_by: Mapped[str | None] = mapped_column(
+        String, ForeignKey("users.id", ondelete="SET NULL", name="fk_mcp_servers_oauth_signed_in_by"), nullable=True)
+    oauth_signed_in_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # Its sign-in stopped working (refused, revoked, never done): someone must sign in again.
+    needs_sign_in: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Health (tools/mcp/health.py): the last check (discovery, a run's call)
+    # and the last that went well; what its managers were last told, and when.
+    last_checked_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    last_ok_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    notified_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    notified_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
 

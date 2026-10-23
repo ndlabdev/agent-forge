@@ -12,6 +12,7 @@ const to = computed(() => `/mcp-servers/${props.server.id}`)
 
 const action = computed(() => {
   if (!props.server.can_manage) return null
+  if (status.value === 'needs_sign_in') return { label: 'Sign in', to: `${to.value}#connection` }
   if (status.value === 'tools_changed') return { label: 'Review', to: `${to.value}#tools` }
   if (status.value === 'error') return { label: 'See error', to: `${to.value}#connection` }
   if (status.value === 'not_checked') return { label: 'Check it', to: to.value }
@@ -23,7 +24,7 @@ const action = computed(() => {
 <template>
   <article
     class="relative flex flex-col rounded-2xl border bg-default transition-colors hover:border-accented focus-within:ring-2 focus-within:ring-primary"
-    :class="status === 'error' ? 'border-error/40' : status === 'tools_changed' ? 'border-warning/50' : 'border-default'"
+    :class="status === 'error' ? 'border-error/40' : status === 'tools_changed' || status === 'needs_sign_in' ? 'border-warning/50' : 'border-default'"
     data-testid="mcp-card"
   >
     <div class="p-4 space-y-2 flex-1">
@@ -49,7 +50,7 @@ const action = computed(() => {
       </p>
       <p
         class="text-sm wrap-break-word line-clamp-2"
-        :class="status === 'error' ? 'text-error-700 dark:text-error-300' : status === 'tools_changed' ? 'text-warning-700 dark:text-warning-300' : 'text-default'"
+        :class="status === 'error' ? 'text-error-700 dark:text-error-300' : status === 'tools_changed' || status === 'needs_sign_in' ? 'text-warning-700 dark:text-warning-300' : 'text-default'"
       >
         {{ line }}
       </p>

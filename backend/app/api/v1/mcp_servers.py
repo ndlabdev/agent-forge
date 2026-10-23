@@ -6,6 +6,7 @@ import logging
 import time
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +20,7 @@ from app.models.user import User
 from app.schemas.mcp_server import (
     MCP_SERVER_LIMITS,
     McpDiscoverResponse,
+    McpOAuthFinish,
     McpProbeRequest,
     McpServerCreate,
     McpServerDetailOut,
@@ -30,6 +32,8 @@ from app.schemas.mcp_server import (
 from app.tools._ssrf import check_ssrf
 from app.tools.mcp import discovery
 from app.tools.mcp import headers as mcp_headers
+from app.tools.mcp import health as mcp_health
+from app.tools.mcp import oauth as mcp_oauth
 from app.tools.mcp import trust as mcp_trust
 from app.tools.mcp.connection import McpConnectError
 from app.tools.mcp.naming import is_mcp_name, new_handle
@@ -73,21 +77,10 @@ async def _counts(db: AsyncSession, server_id: str) -> dict[str, int]:
     return {name: getattr(row, name) or 0 for name in _COUNT_NAMES}
 
 
-def _status(server: McpServer, counts: dict[str, int]) -> str:
-    """What its card and page say first (docs/MCP_SERVERS_PLAN.md §8.2)."""
-    if server.last_error:
-        return "error"
-    if not server.last_discovered_at:
-        return "not_checked"
-    if counts.get("tools_changed"):
-        return "tools_changed"
-    return "connected"
-
-
 def _fill(out: dict, server: McpServer, counts: dict[str, int] | None, can_manage: bool) -> dict:
     counts = counts or {}
     out.update({name: counts.get(name, 0) for name in _COUNT_NAMES})
-    out["status"] = _status(server, counts)
+    out["status"] = mcp_health.status(server, counts.get("tools_changed", 0))
     out["has_auth"] = server.auth_type is not None and server.auth_type != "none"
     out["scope"] = "org" if server.org_id else "personal"
     out["can_manage"] = can_manage
@@ -98,10 +91,20 @@ def _server_out(server: McpServer, counts: dict[str, int] | None = None, can_man
     return _fill(McpServerOut.model_validate(server).model_dump(), server, counts, can_manage)
 
 
-def _server_detail_out(server: McpServer, counts: dict[str, int] | None = None, can_manage: bool = True) -> dict:
+def _server_detail_out(server: McpServer, counts: dict[str, int] | None = None, can_manage: bool = True,
+                       signed_in_by: str | None = None) -> dict:
     out = McpServerDetailOut.model_validate(server).model_dump()
     out["header_names"] = mcp_headers.header_names(server)
+    # Which secret a header (or the sign-in: "auth") takes its value from — names only.
+    out["secret_refs"] = mcp_headers.references(server)
+    out["oauth_signed_in_by_name"] = signed_in_by
     return _fill(out, server, counts, can_manage)
+
+
+async def _signer(db: AsyncSession, server: McpServer) -> str | None:
+    if not server.oauth_signed_in_by:
+        return None
+    return (await db.execute(select(User.name).where(User.id == server.oauth_signed_in_by))).scalar_one_or_none()
 
 
 async def _managed_server(server_id: str, user: User, db: AsyncSession) -> McpServer:
@@ -179,10 +182,38 @@ def _require_paid(user: User) -> None:
         )
 
 
+async def _probe_headers(body: McpProbeRequest, user: User, db: AsyncSession) -> dict[str, str]:
+    """The headers the server will get, secrets filled in from the scope it
+    will have (yours, or the organization's for its owner or an admin)."""
+    from types import SimpleNamespace
+    org_id = None
+    if body.org_server:
+        org_data = await get_active_org(user, db)
+        if org_data and await org_scope.can_share_with_org(db, user.id, org_data[1].id):
+            org_id = org_data[1].id
+    names = mcp_headers.secret_names([*body.headers.values(), *(body.auth_config or {}).values()])
+    own, config = dict(body.headers), dict(body.auth_config or {})
+    if names:
+        found = await mcp_headers.secrets_of(SimpleNamespace(id="probe", user_id=user.id, org_id=org_id), names)
+        own = {k: mcp_headers.fill(v, found) for k, v in own.items()}
+        config = {k: mcp_headers.fill(v, found) for k, v in config.items()}
+    return mcp_headers.compose(own, body.auth_type, config)
+
+
+async def _sign_in_kind(url: str) -> str:
+    """How a server that refused us wants to be signed in to: "oauth" (it
+    publishes OAuth metadata) or "token"."""
+    try:
+        return "oauth" if await mcp_oauth.discover(url) else "token"
+    except mcp_oauth.OAuthError:
+        return "token"
+
+
 @router.post("/probe", summary="Check an MCP server before adding it: what it speaks, its tools (saves nothing)")
 async def probe_mcp_server(
     body: McpProbeRequest,
     current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """The add form's "Check server" (docs/MCP_SERVERS_PLAN.md §8.3). Each
     tool comes with the hash of its definition: turning it on as the server
@@ -193,13 +224,16 @@ async def probe_mcp_server(
         await check_ssrf(body.url)
     except ValueError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_URL", "message": str(exc)}) from exc
-    headers = mcp_headers.compose(body.headers, body.auth_type, body.auth_config)
     started = time.monotonic()
     try:
+        headers = await _probe_headers(body, current_user, db)
         remote = await discovery.list_remote(body.url, headers, None, timeout=PROBE_TIMEOUT)
     except McpConnectError as exc:
         logger.info("mcp_probe_failed user=%s reason=%s", current_user.id, exc.reason)
-        return {"status": "success", "data": {"connected": False, "reason": exc.reason, "error": exc.message}}
+        data: dict = {"connected": False, "reason": exc.reason, "error": exc.message}
+        if exc.reason == "auth":
+            data["sign_in"] = await _sign_in_kind(body.url)
+        return {"status": "success", "data": data}
     except TimeoutError:
         return {"status": "success", "data": {"connected": False, "reason": "timeout",
                                               "error": f"The server didn't answer in {PROBE_TIMEOUT:.0f} s"}}
@@ -223,6 +257,45 @@ async def probe_mcp_server(
         "server_name": remote.server_name, "elapsed_ms": int((time.monotonic() - started) * 1000),
         "tools_count": len(tools), "tools": tools,
     }}
+
+
+@router.get("/oauth/client.json", include_in_schema=False)
+async def oauth_client_document() -> JSONResponse:
+    """Heedpilot's OAuth Client ID Metadata Document: an authorization server
+    that takes them fetches it to know who is signing in (public)."""
+    if not mcp_oauth.client_document_url():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "NOT_FOUND", "message": "Not found"})
+    return JSONResponse(mcp_oauth.client_document(), headers={"Cache-Control": "public, max-age=3600"})
+
+
+def _oauth_failed(exc: mcp_oauth.OAuthError) -> HTTPException:
+    return HTTPException(status.HTTP_400_BAD_REQUEST, {"code": f"OAUTH_{exc.code.upper()}", "message": exc.message})
+
+
+@router.post("/oauth/finish", summary="Finish signing in to an MCP server (back from its sign-in page)")
+async def oauth_finish(
+    body: McpOAuthFinish,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The state must be one this person started, unused and recent; the
+    issuer the one it went to (tools/mcp/oauth.finish). Then its tools are
+    checked."""
+    await check_rate_limit(f"rl:mcp_oauth:{current_user.id}", limit=10, window_seconds=60)
+    try:
+        server = await mcp_oauth.finish(db, current_user.id, body.state, body.code, body.iss)
+    except mcp_oauth.OAuthError as exc:
+        logger.info("mcp_oauth_finish_failed user=%s code=%s", current_user.id, exc.code)
+        raise _oauth_failed(exc) from exc
+    await record_audit(db, current_user.id, "mcp_server.signed_in", request=request,
+                       details=f"server={server.id} issuer={server.oauth_issuer}")
+    await db.commit()
+    report = await discovery.discover(db, server)
+    await db.refresh(server)
+    out = _server_detail_out(server, await _counts(db, server.id), True, current_user.name)
+    out["discover"] = McpDiscoverResponse(**report.__dict__).model_dump()
+    return {"status": "success", "data": out}
 
 
 @router.get("/tool-status", summary="Why agent tools from MCP servers are unavailable")
@@ -325,7 +398,7 @@ async def create_mcp_server(
 
     # Its secrets (auth, and its own headers — they often carry a key) are encrypted.
     encrypted_auth = None
-    if body.auth_config and body.auth_type and body.auth_type != "none":
+    if body.auth_config and body.auth_type and body.auth_type not in ("none", "oauth"):
         encrypted_auth = encrypt_api_key(json.dumps(body.auth_config))
 
     server = McpServer(
@@ -338,6 +411,8 @@ async def create_mcp_server(
         auth_type=body.auth_type,
         auth_config_encrypted=encrypted_auth,
         headers_encrypted=mcp_headers.encrypt_headers(body.headers),
+        # An OAuth server is signed in to next (POST /{id}/oauth/start).
+        needs_sign_in=body.auth_type == "oauth",
     )
     db.add(server)
     try:
@@ -391,7 +466,7 @@ async def get_mcp_server(
     tools = [_tool_out(t) for t in tools_list]
 
     out = _server_detail_out(server, await _counts(db, server.id),
-                             await org_scope.can_manage(db, current_user.id, server))
+                             await org_scope.can_manage(db, current_user.id, server), await _signer(db, server))
     out["tools"] = tools
     return {"status": "success", "data": out}
 
@@ -430,7 +505,7 @@ async def update_mcp_server(
     # Encrypt auth_config if provided
     if "auth_config" in updates and updates["auth_config"]:
         auth_type = updates.get("auth_type", server.auth_type)
-        if auth_type and auth_type != "none":
+        if auth_type and auth_type not in ("none", "oauth"):
             updates["auth_config_encrypted"] = encrypt_api_key(json.dumps(updates.pop("auth_config")))
         else:
             updates.pop("auth_config", None)
@@ -442,7 +517,7 @@ async def update_mcp_server(
         headers = updates.pop("headers", None) or {}
         if keep is not None:
             try:
-                saved = await asyncio.to_thread(mcp_headers.own, server)
+                saved = await asyncio.to_thread(mcp_headers.saved_headers, server)
             except Exception:  # unreadable: build() already leaves them out
                 logger.warning("mcp_headers_decrypt_failed server=%s", server.id, exc_info=True)
                 saved = {}
@@ -454,6 +529,16 @@ async def update_mcp_server(
     # A new address may speak something else: found out again.
     if "url" in updates and updates["url"] != server.url and "transport" not in updates:
         updates["transport"] = "auto"
+    # A sign-in is for one address and one way of signing in: changing either
+    # forgets it (an OAuth server is signed in to again).
+    new_type = updates.get("auth_type", server.auth_type)
+    if (("url" in updates and updates["url"] != server.url) or new_type != server.auth_type) and (
+            server.auth_type == "oauth" or new_type == "oauth"):
+        server.oauth_token_encrypted = server.oauth_expires_at = None
+        server.oauth_signed_in_by = server.oauth_signed_in_at = None
+        server.needs_sign_in = new_type == "oauth"
+        if new_type == "oauth":
+            updates["auth_config_encrypted"] = None
     _ALLOWED_UPDATE_FIELDS = {"name", "url", "transport", "auth_type", "auth_config_encrypted", "headers_encrypted"}
     for field, value in updates.items():
         if field not in _ALLOWED_UPDATE_FIELDS:
@@ -576,6 +661,39 @@ async def _approve(db: AsyncSession, user: User, request: Request, server: McpSe
                        details=f"server={server.id} tool={tool.name!r} was={tool.state} "
                                f"hash={tool.current_hash} flags={[f['code'] for f in tool.flags or []]}")
     mcp_trust.approve(tool)
+
+
+@router.post("/{server_id}/oauth/start", summary="Start signing in to an MCP server with OAuth")
+async def oauth_start(
+    server_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The address to send the person to. An organization's server is
+    signed in to by its owner or an admin, for all its agents (Q5)."""
+    _require_paid(current_user)
+    await check_rate_limit(f"rl:mcp_oauth:{current_user.id}", limit=10, window_seconds=60)
+    server = await _managed_server(server_id, current_user, db)
+    try:
+        url = await mcp_oauth.start(db, server, current_user.id)
+    except mcp_oauth.OAuthError as exc:
+        logger.info("mcp_oauth_start_failed server=%s code=%s", server.id, exc.code)
+        raise _oauth_failed(exc) from exc
+    return {"status": "success", "data": {"authorization_url": url}}
+
+
+@router.delete("/{server_id}/oauth", summary="Sign out of an MCP server")
+async def oauth_disconnect(
+    server_id: str,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    server = await _managed_server(server_id, current_user, db)
+    await record_audit(db, current_user.id, "mcp_server.signed_out", request=request, details=f"server={server.id}")
+    await mcp_oauth.disconnect(db, server)
+    await db.refresh(server)
+    return {"status": "success", "data": _server_detail_out(server, await _counts(db, server.id))}
 
 
 def _tool_out(tool: McpServerTool) -> dict:

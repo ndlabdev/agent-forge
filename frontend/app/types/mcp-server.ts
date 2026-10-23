@@ -22,6 +22,11 @@ export interface McpServerOut {
   tools_new?: number
   tools_changed?: number
   status?: McpServerStatus
+  /** Its OAuth sign-in stopped working (or was never done): someone must sign in. */
+  needs_sign_in?: boolean
+  last_checked_at?: string | null
+  last_ok_at?: string | null
+  oauth_signed_in_at?: string | null
   created_at: string
   updated_at: string
   /** 'personal': your agents use it · 'org': only the organization's agents use it. */
@@ -33,10 +38,13 @@ export interface McpServerOut {
 export interface McpServerDetailOut extends McpServerOut {
   /** Its own headers' names — their values are secret and never sent back. */
   header_names: string[]
+  /** The secret each header (or "auth": the sign-in) takes its value from — names only. */
+  secret_refs?: Record<string, string>
+  oauth_signed_in_by_name?: string | null
   tools?: McpServerToolOut[]
 }
 
-export type McpServerStatus = 'error' | 'not_checked' | 'tools_changed' | 'connected'
+export type McpServerStatus = 'needs_sign_in' | 'error' | 'not_checked' | 'tools_changed' | 'connected'
 
 export interface McpServerCreate {
   name: string
@@ -62,6 +70,8 @@ export interface McpProbeRequest {
   auth_type: string | null
   auth_config: Record<string, string> | null
   headers: Record<string, string>
+  /** The organization's: {{SECRET}} values are its secrets. */
+  org_server?: boolean
 }
 
 export interface McpProbeTool {
@@ -85,13 +95,16 @@ export interface McpProbeResponse {
   protocol_version?: string | null
   /** What the server calls itself (its word): a suggested name. */
   server_name?: string | null
+  /** It refused us: how it wants to be signed in to — its own sign-in page, or a token / key. */
+  sign_in?: 'oauth' | 'token'
+
   elapsed_ms?: number
   tools_count?: number
   tools?: McpProbeTool[]
 }
 
 export type McpRisk = 'read_only' | 'writes' | 'destructive'
-export type McpFailure = 'unreachable' | 'blocked' | 'auth' | 'not_mcp' | 'protocol' | 'timeout' | 'too_large'
+export type McpFailure = 'unreachable' | 'blocked' | 'auth' | 'not_mcp' | 'protocol' | 'timeout' | 'too_large' | 'secret' | 'sign_in'
 export interface McpFlag { code: string, detail: string }
 
 /** Why an agent's MCP tool doesn't reach its runs (ok: it does). */
@@ -166,4 +179,10 @@ export interface McpTestResponse {
   tools_count?: number
   tool_names?: string[]
   error?: string
+}
+
+export interface McpOAuthFinish {
+  state: string
+  code: string
+  iss: string | null
 }

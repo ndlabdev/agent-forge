@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse, McpCreateResult, McpProbeRequest, McpProbeResponse, McpToolStatus } from '~/types/mcp-server'
+import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse, McpCreateResult, McpProbeRequest, McpProbeResponse, McpToolStatus, McpOAuthFinish } from '~/types/mcp-server'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -143,5 +143,43 @@ export function useMcpToolStatusQuery(names: MaybeRefOrGetter<string[]>, orgId?:
     },
     enabled: computed(() => wanted.value.length > 0),
     staleTime: 30_000
+  })
+}
+
+/** Sign in to an OAuth server: the address of its sign-in page. */
+export function useStartMcpOAuthMutation() {
+  const { api } = useApi()
+
+  return useMutation({
+    mutationFn: (serverId: string) =>
+      api<ApiResponse<{ authorization_url: string }>>(`/mcp-servers/${serverId}/oauth/start`, { method: 'POST' })
+  })
+}
+
+/** Back from the sign-in page. */
+export function useFinishMcpOAuthMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (body: McpOAuthFinish) =>
+      api<ApiResponse<McpServerDetailOut & { discover?: McpDiscoverResponse }>>('/mcp-servers/oauth/finish', { method: 'POST', body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
+    }
+  })
+}
+
+export function useMcpSignOutMutation(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: () => api<ApiResponse<McpServerDetailOut>>(`/mcp-servers/${toValue(id)}/oauth`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
+    }
   })
 }

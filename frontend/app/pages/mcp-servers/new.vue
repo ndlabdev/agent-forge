@@ -20,10 +20,13 @@ const selected = ref<string[]>([])
 
 const probe = useProbeMcpServerMutation()
 const create = useCreateMcpServerMutation()
+const startSignIn = useStartMcpOAuthMutation()
+// Whose secrets a {{SECRET}} value is: the scope the server will have.
+const scope = computed(() => whose.value === 'org' ? 'org' as const : 'personal' as const)
 const result = ref<McpProbeResponse | null>(null)
 // What the result was for: changing any of it asks for a new check.
 const checkedFor = ref('')
-const signature = computed(() => JSON.stringify([url.value.trim(), auth.value, headerRows.value]))
+const signature = computed(() => JSON.stringify([url.value.trim(), auth.value, headerRows.value, whose.value]))
 const stale = computed(() => !!result.value && checkedFor.value !== signature.value)
 
 const urlError = computed(() => {
@@ -51,10 +54,16 @@ async function check() {
       url: url.value.trim(),
       auth_type: auth.value.type === 'none' ? null : auth.value.type,
       auth_config: authConfigOf(auth.value),
-      headers: headersOf(headerRows.value)
+      headers: headersOf(headerRows.value),
+      org_server: whose.value === 'org'
     })
     result.value = res.data
     checkedFor.value = sig
+    // It signs in on its own page: that is how it will be added (the check stays current).
+    if (res.data.sign_in === 'oauth') {
+      auth.value = { ...auth.value, type: 'oauth' }
+      checkedFor.value = signature.value
+    }
     if (res.data.connected) {
       if (!name.value.trim() && res.data.server_name) name.value = res.data.server_name.slice(0, 100)
       const names = new Set((res.data.tools ?? []).map(t => t.name))
@@ -69,6 +78,7 @@ const connected = computed(() => !!result.value?.connected && !stale.value)
 const failed = computed(() => !!result.value && !result.value.connected && !stale.value)
 const step = computed(() => connected.value ? 3 : result.value ? 2 : 1)
 
+const oauth = computed(() => auth.value.type === 'oauth')
 const saved = ref(false)
 async function add() {
   nameError.value = null
@@ -92,6 +102,17 @@ async function add() {
     })
     saved.value = true
     const data = res.data
+    if (oauth.value) {
+      // Saved; now its sign-in page. Back at /mcp-servers/oauth/callback, its tools are listed to choose from.
+      try {
+        const started = await startSignIn.mutateAsync(data.id)
+        window.location.assign(started.data.authorization_url)
+      } catch (err: unknown) {
+        toast.add({ title: 'Added — but signing in didn\'t start', description: getErrorMessage(err, ''), color: 'warning' })
+        await navigateTo(`/mcp-servers/${data.id}#connection`)
+      }
+      return
+    }
     const keptOff = data.tools_kept_off ?? []
     if (keptOff.length && connected.value) {
       toast.add({
@@ -271,19 +292,36 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('Leave without adding th
               You changed how it connects — check it again.
             </p>
             <p
-              v-if="result.reason === 'auth' && !stale"
+              v-if="result.reason === 'auth' && result.sign_in !== 'oauth' && !stale"
               class="text-sm"
             >
               It asks you to sign in. Give the token or key its makers gave you, then check again.
             </p>
+            <p
+              v-if="result.sign_in === 'oauth' && !stale"
+              class="text-sm"
+            >
+              It signs in on its own page. Add it, sign in there, then choose its tools.
+            </p>
             <McpServerAuthFields
               v-model="auth"
+              :scope="scope"
               data-testid="mcp-auth"
             />
-            <McpServerHeaderRows v-model="headerRows" />
+            <McpServerHeaderRows
+              v-model="headerRows"
+              :scope="scope"
+            />
             <div class="flex flex-wrap justify-end gap-2">
               <UButton
-                v-if="failed && result.reason !== 'blocked'"
+                v-if="oauth"
+                label="Add and sign in"
+                icon="i-lucide-log-in"
+                :loading="create.isPending.value || startSignIn.isPending.value"
+                @click="add"
+              />
+              <UButton
+                v-if="failed && !oauth && result.reason !== 'blocked'"
                 label="Add anyway"
                 color="neutral"
                 variant="outline"
@@ -291,6 +329,7 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('Leave without adding th
                 @click="add"
               />
               <UButton
+                v-if="!oauth"
                 :label="connected ? 'Check again' : 'Check server'"
                 :color="connected ? 'neutral' : 'primary'"
                 :variant="connected ? 'outline' : 'solid'"

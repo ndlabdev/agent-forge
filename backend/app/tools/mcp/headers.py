@@ -3,7 +3,11 @@ discovery, a run), so an auth type can't work in one and not another.
 
 A server's own headers are stored encrypted, like its auth settings: they
 often carry a key. They are decrypted only here, on the way out; the API
-shows their names, never their values. docs/MCP_SERVERS_PLAN.md §7.4.
+shows their names, never their values. A value (or a token, key, password)
+may instead name a secret, ``{{LINEAR_TOKEN}}``: it is taken from Secrets of
+the server's own scope at each use, and a missing or turned-off secret stops
+the call (nothing is sent with a blank credential). OAuth servers get their
+token from tools/mcp/oauth.py. docs/MCP_SERVERS_PLAN.md §7.4.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ import asyncio
 import base64
 import json
 import logging
+import re
 from typing import Any
 
 from app.utils.crypto import decrypt_api_key, encrypt_api_key
@@ -24,6 +29,10 @@ RESERVED = frozenset({
     "host", "content-length", "content-type", "accept", "connection", "transfer-encoding",
     "mcp-protocol-version", "mcp-session-id", "mcp-method", "mcp-name", "last-event-id",
 })
+
+
+# A secret named in a value: {{NAME}} (as custom tools do).
+SECRET_REF = re.compile(r"\{\{(\w{1,100})\}\}")
 
 
 def is_reserved(name: str) -> bool:
@@ -59,28 +68,81 @@ def compose(own: dict[str, str], auth_type: str | None, auth_config: dict[str, A
     return headers
 
 
-def build(server: Any) -> dict[str, str]:
-    """``compose`` for a saved server, its secrets decrypted.
-    Blocking (key derivation): call through ``build_async`` in async code."""
+def _stored(server: Any) -> tuple[dict[str, str], dict[str, Any] | None]:
+    """A saved server's own headers and auth settings, decrypted (blocking:
+    key derivation). Unreadable ones are left out, and logged."""
     own: dict[str, str] = {}
     config: dict[str, Any] | None = None
     try:
         own = _decrypt(server.headers_encrypted)
     except Exception:
         logger.warning("mcp_headers_decrypt_failed server=%s", server.id, exc_info=True)
-    if server.auth_type and server.auth_type != "none" and server.auth_config_encrypted:
+    if server.auth_type and server.auth_type not in ("none", "oauth") and server.auth_config_encrypted:
         try:
             config = _decrypt(server.auth_config_encrypted)
         except Exception:
             logger.warning("mcp_auth_decrypt_failed server=%s", server.id, exc_info=True)
-    return compose(own, server.auth_type, config)
+    return own, config
+
+
+def secret_names(values: list[Any]) -> set[str]:
+    return {name for v in values if isinstance(v, str) for name in SECRET_REF.findall(v)}
+
+
+async def secrets_of(server: Any, names: set[str]) -> dict[str, str]:
+    """The secrets *names* of the server's scope: an organization's server
+    its organization's, a personal one its owner's. Raises if one is missing
+    or turned off."""
+    from sqlalchemy import select
+
+    from app.core.database import AsyncSessionFactory
+    from app.core.org_scope import Scope, usable
+    from app.models.secret import Secret
+    from app.tools.mcp.connection import McpConnectError
+    from app.utils.crypto import decrypt_api_key_async
+
+    found: dict[str, str] = {}
+    async with AsyncSessionFactory() as db:
+        rows = (await db.execute(select(Secret.name, Secret.encrypted_value).where(
+            Secret.name.in_(names), Secret.is_active.is_(True),
+            usable(Secret, Scope(server.user_id, server.org_id))))).all()
+    for name, blob in rows:
+        try:
+            found[name] = await decrypt_api_key_async(blob)
+        except Exception:
+            logger.warning("mcp_secret_decrypt_failed server=%s", server.id, exc_info=True)
+    missing = sorted(names - set(found))
+    if missing:
+        raise McpConnectError("secret", f"The secret {', '.join(missing)} is missing or turned off "
+                                        "(Settings → Secrets)")
+    return found
+
+
+def fill(value: str, secrets: dict[str, str]) -> str:
+    return SECRET_REF.sub(lambda m: secrets[m.group(1)], value)
 
 
 async def build_async(server: Any) -> dict[str, str]:
-    return await asyncio.to_thread(build, server)
+    """The headers a saved server gets: its own and its auth, secrets filled
+    in, an OAuth token fresh. Raises McpConnectError (reason "secret" or
+    "sign_in") when one can't be had."""
+    own, config = await asyncio.to_thread(_stored, server)
+    names = secret_names([*own.values(), *(config or {}).values()])
+    if names:
+        secrets = await secrets_of(server, names)
+        own = {k: fill(v, secrets) for k, v in own.items()}
+        config = {k: fill(v, secrets) if isinstance(v, str) else v for k, v in (config or {}).items()}
+    headers = compose(own, server.auth_type, config)
+    if any("\r" in v or "\n" in v for v in headers.values()):
+        from app.tools.mcp.connection import McpConnectError
+        raise McpConnectError("secret", "A header's value (or a secret it uses) has a line break")
+    if server.auth_type == "oauth":
+        from app.tools.mcp import oauth
+        headers["Authorization"] = await oauth.authorization(server)
+    return headers
 
 
-def own(server: Any) -> dict[str, str]:
+def saved_headers(server: Any) -> dict[str, str]:
     """The server's own headers, decrypted (blocking: key derivation)."""
     return _decrypt(server.headers_encrypted)
 
@@ -91,3 +153,21 @@ def header_names(server: Any) -> list[str]:
         return sorted(_decrypt(server.headers_encrypted))
     except Exception:
         return []
+
+
+def references(server: Any) -> dict[str, str]:
+    """Which secret each of its headers, and its auth ("auth"), takes its
+    value from — names only, what the API may show."""
+    out: dict[str, str] = {}
+    try:
+        for k, v in _decrypt(server.headers_encrypted).items():
+            if isinstance(v, str) and (m := SECRET_REF.fullmatch(v.strip())):
+                out[k] = m.group(1)
+        if server.auth_type and server.auth_type not in ("none", "oauth") and server.auth_config_encrypted:
+            config = _decrypt(server.auth_config_encrypted)
+            names = sorted(secret_names(list(config.values())))
+            if names:
+                out["auth"] = ", ".join(names)
+    except Exception:
+        pass
+    return out

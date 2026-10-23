@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 _ALLOWED_TRANSPORTS = {"auto", "sse", "streamable_http"}
 # An HTTP field name (RFC 9110 token).
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$")
-_ALLOWED_AUTH_TYPES = {"none", "bearer", "api_key", "basic"}
+_ALLOWED_AUTH_TYPES = {"none", "bearer", "api_key", "basic", "oauth"}
 
 MCP_SERVER_LIMITS = {"free": 3, "pro": 10, "business": 25}
 
@@ -105,6 +105,8 @@ class McpProbeRequest(BaseModel):
     auth_type: str | None = Field(default=None, max_length=20)
     auth_config: dict[str, str] | None = None
     headers: dict[str, str] = Field(default_factory=dict)
+    # The organization's: {{SECRET}} values are its secrets (else yours).
+    org_server: bool = False
 
     @field_validator("url")
     @classmethod
@@ -211,8 +213,12 @@ class McpServerOut(BaseModel):
     tools_asking: int = 0
     tools_new: int = 0
     tools_changed: int = 0
-    # error | not_checked | tools_changed | connected (_status in api/v1/mcp_servers.py).
+    # needs_sign_in | error | not_checked | tools_changed | connected (tools/mcp/health.status).
     status: str = "not_checked"
+    needs_sign_in: bool = False
+    last_checked_at: datetime | None = None
+    last_ok_at: datetime | None = None
+    oauth_signed_in_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -222,6 +228,16 @@ class McpServerOut(BaseModel):
 class McpServerDetailOut(McpServerOut):
     # Names only: their values are secret (stored encrypted, never sent back).
     header_names: list[str] = Field(default_factory=list)
+    # The secret each header (or "auth") takes its value from — its name.
+    secret_refs: dict[str, str] = Field(default_factory=dict)
+    oauth_signed_in_by_name: str | None = None
+
+
+class McpOAuthFinish(BaseModel):
+    """What the sign-in page sent the person back with."""
+    state: str = Field(min_length=10, max_length=200)
+    code: str = Field(min_length=1, max_length=4000)
+    iss: str | None = Field(default=None, max_length=500)
 
 
 class McpServerToolOut(BaseModel):

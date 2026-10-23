@@ -130,6 +130,120 @@ def legacy_session_server(tools: list[dict] | None = None) -> Starlette:
     return Starlette(routes=[Route("/mcp", endpoint, methods=["GET", "POST", "DELETE"])])
 
 
+@contextmanager
+def serve_at(make: Any):
+    """Like ``serve``, for an app that must know its own address: *make*
+    gets the base URL and returns the app."""
+    port = _free_port()
+    base = f"http://127.0.0.1:{port}"
+    server = uvicorn.Server(uvicorn.Config(make(base), host="127.0.0.1", port=port, log_level="error", lifespan="on"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 15
+    while not server.started:
+        if time.monotonic() > deadline:
+            raise RuntimeError("test MCP server didn't start")
+        time.sleep(0.02)
+    try:
+        yield base
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+class AuthServer:
+    """An OAuth 2.1 authorization server in memory (the SDK's endpoints:
+    metadata, /register, /authorize, /token, /revoke) that signs anyone in at
+    once. Knobs for tests: ``access_ttl``, ``refuse_refresh``, ``send_iss``,
+    ``revoke_all()``; ``issued`` counts tokens given out."""
+
+    def __init__(self, issuer: str) -> None:
+        self.issuer = issuer
+        self.clients: dict[str, Any] = {}
+        self.codes: dict[str, Any] = {}
+        self.access: dict[str, Any] = {}
+        self.refresh: dict[str, Any] = {}
+        self.access_ttl = 3600
+        self.refuse_refresh = False
+        self.send_iss = True
+        self.issued = 0
+        self.refreshed = 0
+
+    async def get_client(self, client_id: str) -> Any:
+        return self.clients.get(client_id)
+
+    async def register_client(self, client_info: Any) -> None:
+        self.clients[client_info.client_id] = client_info
+
+    async def authorize(self, client: Any, params: Any) -> str:
+        from mcp.server.auth.provider import AuthorizationCode, construct_redirect_uri
+        code = uuid.uuid4().hex
+        self.codes[code] = AuthorizationCode(
+            code=code, scopes=params.scopes or ["mcp"], expires_at=time.time() + 300, client_id=client.client_id,
+            code_challenge=params.code_challenge, redirect_uri=params.redirect_uri,
+            redirect_uri_provided_explicitly=params.redirect_uri_provided_explicitly, resource=params.resource)
+        return construct_redirect_uri(str(params.redirect_uri), code=code, state=params.state,
+                                      iss=self.issuer if self.send_iss else None)
+
+    async def load_authorization_code(self, client: Any, authorization_code: str) -> Any:
+        return self.codes.get(authorization_code)
+
+    def _tokens(self, client_id: str, scopes: list[str], resource: str | None) -> Any:
+        from mcp.server.auth.provider import AccessToken, RefreshToken
+        from mcp.shared.auth import OAuthToken
+        access, refresh = uuid.uuid4().hex, uuid.uuid4().hex
+        self.access[access] = AccessToken(token=access, client_id=client_id, scopes=scopes,
+                                          expires_at=int(time.time()) + self.access_ttl, resource=resource)
+        self.refresh[refresh] = RefreshToken(token=refresh, client_id=client_id, scopes=scopes, resource=resource)
+        self.issued += 1
+        return OAuthToken(access_token=access, token_type="Bearer", expires_in=self.access_ttl,
+                          refresh_token=refresh, scope=" ".join(scopes))
+
+    async def exchange_authorization_code(self, client: Any, authorization_code: Any) -> Any:
+        self.codes.pop(authorization_code.code, None)
+        return self._tokens(client.client_id, authorization_code.scopes, authorization_code.resource)
+
+    async def load_refresh_token(self, client: Any, refresh_token: str) -> Any:
+        return None if self.refuse_refresh else self.refresh.get(refresh_token)
+
+    async def exchange_refresh_token(self, client: Any, refresh_token: Any, scopes: list[str]) -> Any:
+        self.refresh.pop(refresh_token.token, None)  # rotated
+        self.refreshed += 1
+        return self._tokens(client.client_id, scopes or refresh_token.scopes, refresh_token.resource)
+
+    async def load_access_token(self, token: str) -> Any:
+        found = self.access.get(token)
+        return found if found and (found.expires_at or 0) > time.time() else None
+
+    async def revoke_token(self, token: Any) -> None:
+        self.access.pop(token.token, None)
+        self.refresh.pop(token.token, None)
+
+    def revoke_all(self) -> None:
+        self.access.clear()
+        self.refresh.clear()
+
+
+def oauth_server(base: str, auth: AuthServer) -> Starlette:
+    """An MCP server behind OAuth: its own authorization server (*auth*),
+    protected resource metadata, and a ``whoami`` tool."""
+    from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.transport_security import TransportSecuritySettings
+
+    mcp = MCPServer("secure", auth_server_provider=auth, auth=AuthSettings(
+        issuer_url=base, resource_server_url=f"{base}/mcp", required_scopes=["mcp"],
+        client_registration_options=ClientRegistrationOptions(enabled=True, valid_scopes=["mcp"], default_scopes=["mcp"]),
+        revocation_options=RevocationOptions(enabled=True)))
+
+    @mcp.tool()
+    def whoami() -> str:
+        """Who the token belongs to."""
+        return "signed in"
+
+    return mcp.streamable_http_app(transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+
+
 def misbehaving_server() -> Starlette:
     async def huge(request: Request) -> Response:
         return Response(b'{"x":"' + b"a" * (6 * 1024 * 1024) + b'"}', media_type="application/json")

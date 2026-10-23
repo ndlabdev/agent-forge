@@ -23,7 +23,7 @@ const scopeItems = computed(() => [
 
 const all = computed(() => data.value?.data ?? [])
 // What needs someone first: errors and changed tools, then the rest as they came.
-const RANK = { error: 0, tools_changed: 1, not_checked: 2, connected: 3 } as const
+const RANK = { needs_sign_in: 0, error: 0, tools_changed: 1, not_checked: 2, connected: 3 } as const
 const servers = computed(() => all.value
   .filter(s => scope.value === 'all' || (scope.value === 'org') === !!s.org_id)
   .map((s, i) => ({ s, i }))

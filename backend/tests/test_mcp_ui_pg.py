@@ -71,7 +71,7 @@ async def test_a_probe_flags_a_poisoned_tool_and_sends_the_auth_it_is_given(w, r
     from app.tools.mcp import headers as mcp_headers
     async with database.AsyncSessionFactory() as db:
         server = await db.get(McpServer, s["id"])
-        assert mcp_headers.build(server) == mcp_headers.compose({"X-Team": "ops"}, "bearer", {"token": "t0k"})
+        assert await mcp_headers.build_async(server) == mcp_headers.compose({"X-Team": "ops"}, "bearer", {"token": "t0k"})
     assert mcp_headers.compose({"X-Team": "ops", "Host": "evil"}, "bearer", {"token": "t0k"}) == {
         "X-Team": "ops", "Authorization": "Bearer t0k"}
 
@@ -254,7 +254,7 @@ async def test_saved_headers_are_kept_removed_or_replaced_by_name(w, remote):
 
     async def saved() -> dict:
         async with database.AsyncSessionFactory() as db:
-            return mcp_headers.own(await db.get(McpServer, s["id"]))
+            return mcp_headers.saved_headers(await db.get(McpServer, s["id"]))
 
     async def patch(**body: Any):
         r = await w.client.patch(f"/api/v1/mcp-servers/{s['id']}", json=body)

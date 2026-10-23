@@ -6,7 +6,7 @@ import { headerProblem, type HeaderRow } from '~/utils/mcp'
  * replaced (a new row with its name). */
 const rows = defineModel<HeaderRow[]>({ required: true })
 const keep = defineModel<string[]>('keep', { default: () => [] })
-const props = defineProps<{ saved?: string[] }>()
+const props = defineProps<{ saved?: string[], scope: 'personal' | 'org', refs?: Record<string, string> }>()
 
 const MAX = 20
 const total = computed(() => keep.value.length + rows.value.length)
@@ -29,7 +29,7 @@ function toggleSaved(name: string) {
       Extra headers
     </legend>
     <p class="text-xs text-toned">
-      Sent with every request to the server, saved encrypted. Their values are never shown again.
+      Sent with every request to the server. A value is taken from Secrets, or typed and saved encrypted; it is never shown again.
     </p>
     <ul
       v-if="props.saved?.length"
@@ -44,7 +44,7 @@ function toggleSaved(name: string) {
           class="font-mono"
           :class="keep.includes(name) && !replaced.has(name.toLowerCase()) ? '' : 'line-through text-toned'"
         >{{ name }}</span>
-        <span class="text-toned">••••••••</span>
+        <span class="text-toned">{{ props.refs?.[name] ? `from secret ${props.refs[name]}` : '••••••••' }}</span>
         <span
           v-if="replaced.has(name.toLowerCase())"
           class="text-xs text-toned"
@@ -76,12 +76,12 @@ function toggleSaved(name: string) {
         />
       </UFormField>
       <div class="flex gap-2 flex-1 min-w-0">
-        <UInput
+        <McpServerSecretInput
           v-model="row.value"
-          type="password"
-          autocomplete="off"
+          :label="`Header ${i + 1} value`"
+          :scope="scope"
           placeholder="Value"
-          :aria-label="`Header ${i + 1} value`"
+          compact
           class="flex-1 min-w-0"
         />
         <UButton

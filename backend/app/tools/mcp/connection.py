@@ -28,7 +28,7 @@ from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
-from app.tools.mcp.transport import ResponseTooLarge, http_client
+from app.tools.mcp.transport import ResponseTooLarge, http_client, refusals
 
 CLIENT_INFO = types.Implementation(name="Heedpilot", version="1.0")
 STREAMABLE, SSE = "streamable_http", "sse"
@@ -72,6 +72,16 @@ def _leaf(exc: BaseException) -> BaseException:
 
 
 def classify(exc: BaseException) -> McpConnectError:
+    err = _classify(exc)
+    # The SDK turns a 401 / 403 on Streamable HTTP into a generic JSON-RPC
+    # error: what the transport saw says what it was (an expired or refused token).
+    seen = refusals.get()
+    if seen and err.reason in ("protocol", "not_mcp"):
+        return McpConnectError("auth", f"The server refused the credentials ({seen[-1]})", seen[-1])
+    return err
+
+
+def _classify(exc: BaseException) -> McpConnectError:
     exc = _leaf(exc)
     if isinstance(exc, McpConnectError):
         return exc
@@ -136,6 +146,7 @@ async def connect(url: str, headers: dict[str, str], *, transport: str | None = 
     (``anyio.fail_after`` around the ``async with``): cancel scopes must nest,
     so nothing here opens one that would outlive the client's own."""
     order = [SSE] if transport == SSE else [STREAMABLE, SSE] if transport in (None, "auto") else [STREAMABLE]
+    refusals.set([])  # this connection's (the SDK's tasks see the same list)
     first: McpConnectError | None = None
     for kind in order:
         stack = AsyncExitStack()
@@ -154,5 +165,7 @@ async def connect(url: str, headers: dict[str, str], *, transport: str | None = 
             yield conn
         return
     # It answered, on every transport, but not as an MCP server would.
+    if refusals.get():
+        raise McpConnectError("auth", f"The server refused the credentials ({refusals.get()[-1]})", refusals.get()[-1])
     raise McpConnectError("not_mcp", "It answered, but not as an MCP server",
                           first.status if first else None)

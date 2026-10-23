@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.mcp_server import McpServer, McpServerTool
 from app.tools.mcp import headers as mcp_headers
-from app.tools.mcp import trust
+from app.tools.mcp import health, trust
 from app.tools.mcp.connection import McpConnectError, connect
 from app.tools.mcp.naming import call_name
 
@@ -95,22 +95,25 @@ def definitions(tools: list[Any]) -> dict[str, dict]:
 async def _tell_managers(db: AsyncSession, server: McpServer, changed: list[str]) -> None:
     """Who manages the server hears that tools changed and are held back."""
     from html import escape
-
-    from app.core.org_scope import MANAGERS
-    from app.models.notification import Notification
-    from app.models.org_member import OrgMember
-    if server.org_id:
-        people = list((await db.execute(select(OrgMember.user_id).where(
-            OrgMember.org_id == server.org_id, OrgMember.role.in_(MANAGERS)))).scalars())
-    else:
-        people = [server.user_id]
     names = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
-    for user_id in people:
-        db.add(Notification(
-            user_id=user_id, event="mcp_tools_changed",
-            title=f"Tools changed on {escape(server.name[:80])}"[:200],
-            body=(f"{escape(names)} changed since you approved {'them' if len(changed) > 1 else 'it'}. "
-                  "They're held back from your agents until you review them (MCP Servers → Tools).")[:500]))
+    await health.tell(
+        db, server, "mcp_tools_changed", f"Tools changed on {escape(server.name[:80])}",
+        f"{escape(names)} changed since you approved {'them' if len(changed) > 1 else 'it'}. "
+        "They're held back from your agents until you review them (MCP Servers → Tools).")
+
+
+async def _list(server: McpServer) -> Remote:
+    """The server's tools, with the headers it gets now. An OAuth server that
+    refuses its token gets one refreshed, once."""
+    try:
+        return await list_remote(server.url, await mcp_headers.build_async(server), server.transport)
+    except McpConnectError as exc:
+        if exc.reason != "auth" or server.auth_type != "oauth":
+            raise
+    from app.tools.mcp import oauth
+    headers = await mcp_headers.build_async(server)
+    headers["Authorization"] = await oauth.refresh(server.id, force=True)
+    return await list_remote(server.url, headers, server.transport)
 
 
 def _schema(tool: Any) -> dict:
@@ -125,18 +128,16 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
     """Sync *server*'s tools. Commits."""
     report = DiscoverReport()
     try:
-        headers = await mcp_headers.build_async(server)
-        remote = await list_remote(server.url, headers, server.transport)
-    except McpConnectError as exc:
-        report.errors.append(exc.message)
-        server.last_error = exc.message[:500]
+        remote = await _list(server)
+    except (McpConnectError, TimeoutError) as exc:
+        message = exc.message if isinstance(exc, McpConnectError) else "The server didn't answer in time"
+        reason = exc.reason if isinstance(exc, McpConnectError) else "timeout"
+        report.errors.append(message)
+        await db.refresh(server)  # a refresh may have marked it as needing a sign-in
+        health.checked(server, message)
+        await health.notify(db, server, "needs_sign_in" if server.needs_sign_in else "error", message)
         await db.commit()
-        logger.warning("mcp_discover_failed server=%s reason=%s", server.id, exc.reason)
-        return report
-    except TimeoutError:
-        report.errors.append("The server didn't answer in time")
-        server.last_error = report.errors[0]
-        await db.commit()
+        logger.warning("mcp_discover_failed server=%s reason=%s", server.id, reason)
         return report
 
     report.tools_found = len(remote.tools)
@@ -179,6 +180,6 @@ async def discover(db: AsyncSession, server: McpServer) -> DiscoverReport:
         await _tell_managers(db, server, report.tools_changed)
     server.transport, server.protocol_version = remote.transport, remote.protocol_version
     server.last_discovered_at = datetime.now(timezone.utc)
-    server.last_error = None
+    health.checked(server, None)
     await db.commit()
     return report
