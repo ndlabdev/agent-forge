@@ -197,6 +197,8 @@ export interface RunOut {
   /** Structured output: the parsed answer (agents with an output schema). */
   output?: Record<string, unknown> | null
   guardrail_events?: GuardrailEvent[] | null
+  /** Tools its agent has that this run couldn't use (it went on without them). */
+  missing_tools?: string[] | null
   /** A run made by a step of a multi-step agent's run: that step's number. */
   pipeline_step?: number | null
   /** Run detail of a multi-step agent's run: its steps, where it is, what its steps cost. */

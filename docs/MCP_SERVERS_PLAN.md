@@ -835,3 +835,59 @@ Mỗi giai đoạn: làm → test Postgres + test đột biến → **test tích
 - **Thử với một server OAuth công khai thật** (Linear, Notion, GitHub…): cần tài khoản → ghi ở pending.
 - CIMD chỉ chạy khi `PUBLIC_API_URL` là https (bản production). Ở dev dùng DCR.
 - Người quản lý có thể dùng secret của tổ chức trong header gửi tới URL họ chọn — ngang quyền với Custom Tools hiện nay (đã cân nhắc, chấp nhận).
+
+### MC4 — xong (2026-10-24)
+
+**Đã làm — "Đang dùng" và vòng đời** (`tools/mcp/usage.py`):
+- **Agent "dùng" một server** khi `agents.tools` có tên một tool của server đó (bất kể tool đang ở trạng thái nào). Chỉ tính agent cùng phạm vi: server cá nhân → agent cá nhân của chủ; server tổ chức → agent của tổ chức.
+- **`GET /{id}/usage`:**
+  - tên agent: chỉ những agent người xem được dùng (`accessible_agents`); số còn lại hiện là "others";
+  - mỗi tool: bao nhiêu agent dùng, số lần gọi, số lỗi, thời gian trung vị trong 30 ngày, lấy từ `runs.steps[].tool_calls` (index `idx_runs_agent`).
+- **`used_by`** có trong danh sách (truy vấn con có tương quan, dùng GIN index của `agents.tools`) và ở trang server.
+- **Xoá server đang có agent dùng (Q9):**
+  - mặc định trả 409 `MCP_SERVER_IN_USE`, kèm số agent và tên các agent người xoá thấy được;
+  - `?detach=true` gỡ tool của server khỏi agent, cả trong `approval_config`; mỗi thay đổi được giữ trong History của agent; người quản lý agent (trừ người xoá) được báo `mcp_tools_removed`;
+  - ghi audit `mcp_server.deleted`; xoá cache tool.
+- **Run ghi `missing_tools`** (cột mới, migration `mc4u5s6a7g8e`, nullable nên không viết lại bảng): tool agent có mà run không dùng được. Trang run có khung "This run went without N of its agent's tools", mỗi tool kèm lý do (`tool-status`).
+- **Lỗi của tool MCP nay là `is_error`** trong bản ghi run và với model (`McpToolExecutor.execute`), nên số lỗi trong Usage là thật.
+
+**Đã làm — gói và hạn mức theo phạm vi (đóng B2 cho MCP):**
+- **Server tổ chức:** dùng gói và hạn mức của tổ chức, chỉ đếm server của tổ chức. Tổ chức Free không có server MCP, dù admin có gói nào.
+- **Server cá nhân:** dùng gói của người đó, chỉ đếm server cá nhân.
+- **Người Free là admin của một tổ chức Pro:** vẫn probe và thêm được server cho tổ chức.
+
+**Đã làm — danh mục** (`tools/mcp/directory.yaml`, `GET /mcp-servers/directory`):
+- Chỉ gồm server **chính mình đã nối thử ngày 2026-10-24** từ stack dev, với URL khớp trang tài liệu của hãng:
+  - **nối được, đã liệt kê tool:** DeepWiki, Cloudflare Docs, Context7, Hugging Face;
+  - **tìm được metadata OAuth và đăng ký client (CIMD hoặc DCR):** Linear, Notion, Sentry, Atlassian (`/v2/mcp` theo tài liệu hiện tại; `/v1` cũ), Stripe.
+- **GitHub bị loại:** server không có CIMD hay DCR, cần một client đăng ký tay.
+- **Trang thêm server:** tab "From the directory"; chọn một server thì điền URL và tên, kiểm ngay, chọn sẵn các tool gợi ý không có cờ cảnh báo; có link tới tài liệu của hãng.
+
+**Đã làm — frontend:**
+- Tab **Usage**: agent dùng server, hỏi trước tool nào; bảng số liệu từng tool.
+- Dòng tool trong tab Tools có "Used by N agents · X calls in 30 days".
+- Thẻ trong danh sách có "Used by N agents".
+- **Hộp xoá:** nêu tên agent; nút "Remove its tools from N agents and delete". Nếu lúc đó có agent mới dùng server (409) thì tải lại và hỏi lại.
+- Tab dạng pill đạt AA ở trạng thái không chọn.
+
+**Kiểm thử:**
+- `tests/test_mcp_usage_pg.py`: 8 test.
+  - Usage: tên agent, hỏi trước, số lần gọi / lỗi / trung vị, mốc 30 ngày, agent của người khác không tính; `used_by` ở danh sách và trang server.
+  - Thành viên chỉ thấy agent mình được dùng.
+  - 409 rồi detach: tool và approval được gỡ; History; báo đúng người; server tắt.
+  - Xoá server không ai dùng.
+  - Gói và hạn mức theo phạm vi; danh mục.
+  - Lỗi MCP là `is_error`; một run thật (fake LLM) ghi `missing_tools`, API trả về.
+- Toàn bộ backend: **1621 qua**.
+- Đột biến **12/12** bị bắt.
+- **E2E trên stack thật** (tài khoản demo):
+  - danh mục 9 server → **DeepWiki thật** (2025-11-25, 3 tool, chọn sẵn 3 tool) → thêm;
+  - agent chọn `ask_wiki_question` → thẻ "Used by 1 agent" → tab Usage;
+  - xoá: hộp nêu tên agent → "Remove its tools from 1 agent and delete" → agent không còn tool, History có bản cũ;
+  - **chat thật (gemini)** trên agent có 6 tool chết → run thành công, `missing_tools` có 6 tên; trang run nêu từng tool kèm lý do.
+- axe sạch; 390px không cuộn ngang.
+
+**Còn lại / cần bạn:**
+- Đăng nhập OAuth tới một server thật — cần tài khoản (PENDING_DECISIONS C5).
+- B2 cho Custom Tools vẫn chờ.
+- Khi số run lớn, có thể cần bảng thống kê theo ngày cho Usage. Hiện đọc thẳng từ `runs` trong 30 ngày; chưa đo trên dữ liệu lớn.

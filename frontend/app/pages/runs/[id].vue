@@ -263,6 +263,12 @@ const exportItems = computed(() => [
           :events="run.guardrail_events"
         />
 
+        <RunMissingTools
+          v-if="run.missing_tools?.length"
+          :names="run.missing_tools"
+          :agent-id="run.agent_id"
+        />
+
         <RunBrowserTimeline
           v-if="!isLive && browserSteps.length"
           :run-id="runId"

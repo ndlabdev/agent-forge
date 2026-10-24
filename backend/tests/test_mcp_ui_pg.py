@@ -286,7 +286,11 @@ async def test_an_agent_keeps_saving_when_one_of_its_mcp_tools_stops_working(w, 
     add = (await _tools(w, s["id"]))["add"]
     await _on(w, s["id"], add)
     aid = await _agent_with(w, 0, [add["call_name"], "calculator"])
-    await w.client.delete(f"/api/v1/mcp-servers/{s['id']}")
+    # its server gone (deleted before detaching existed, or by an admin): the agent still has the name
+    from app.models.mcp_server import McpServer
+    async with w.factory() as db:
+        await db.execute(update(McpServer).where(McpServer.id == s["id"]).values(is_active=False))
+        await db.commit()
     # its other settings still save, the dead tool kept (shown unavailable, left out of runs)
     r = await w.client.put(f"/api/v1/agents/{aid}", json={"description": "still editable",
                                                             "tools": [add["call_name"], "calculator"]})

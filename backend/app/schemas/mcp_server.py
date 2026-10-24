@@ -216,6 +216,8 @@ class McpServerOut(BaseModel):
     # needs_sign_in | error | not_checked | tools_changed | connected (tools/mcp/health.status).
     status: str = "not_checked"
     needs_sign_in: bool = False
+    # Live agents of its scope that have one of its tools.
+    used_by: int = 0
     last_checked_at: datetime | None = None
     last_ok_at: datetime | None = None
     oauth_signed_in_at: datetime | None = None

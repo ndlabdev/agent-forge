@@ -34,6 +34,7 @@ from app.tools.mcp import discovery
 from app.tools.mcp import headers as mcp_headers
 from app.tools.mcp import health as mcp_health
 from app.tools.mcp import oauth as mcp_oauth
+from app.tools.mcp import usage as mcp_usage
 from app.tools.mcp import trust as mcp_trust
 from app.tools.mcp.connection import McpConnectError
 from app.tools.mcp.naming import is_mcp_name, new_handle
@@ -153,7 +154,7 @@ async def list_mcp_servers(
     base_filter = _visibility_filter(current_user.id, org_id)
 
     query = (
-        select(McpServer, *_COUNTS)
+        select(McpServer, *_COUNTS, mcp_usage.used_by_column().label("used_by"))
         .outerjoin(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(base_filter)
         .group_by(McpServer.id)
@@ -168,18 +169,39 @@ async def list_mcp_servers(
     rows = result.all()
 
     manages_org = bool(org_data) and org_data[0].role in org_scope.MANAGERS
-    data = [_server_out(row[0], {name: getattr(row, name) for name in _COUNT_NAMES},
-                        manages_org if row[0].org_id else row[0].user_id == current_user.id)
+    data = [{**_server_out(row[0], {name: getattr(row, name) for name in _COUNT_NAMES},
+                           manages_org if row[0].org_id else row[0].user_id == current_user.id),
+             "used_by": row.used_by or 0}
             for row in rows]
     return {"status": "success", "data": data}
 
 
-def _require_paid(user: User) -> None:
-    if user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="MCP servers require a Pro or Business plan.",
-        )
+def _require_plan(tier: str | None, org: bool = False) -> None:
+    if (tier or "free") == "free":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "PLAN_REQUIRED",
+            "message": ("The organization's plan doesn't include MCP servers — they come with Pro or Business"
+                        if org else "MCP servers come with a Pro or Business plan")})
+
+
+async def _require_paid(db: AsyncSession, user: User) -> None:
+    """MCP servers for the person's own agents (their plan) or, as its owner
+    or an admin, for their organization's (its plan)."""
+    if user.tier != "free":
+        return
+    org_data = await get_active_org(user, db)
+    if org_data and org_data[1].tier != "free" and await org_scope.can_share_with_org(db, user.id, org_data[1].id):
+        return
+    _require_plan(user.tier)
+
+
+async def _require_server_plan(db: AsyncSession, server: McpServer, user: User) -> None:
+    if server.org_id:
+        from app.models.organization import Organization
+        _require_plan((await db.execute(select(Organization.tier).where(
+            Organization.id == server.org_id))).scalar_one_or_none(), True)
+    else:
+        _require_plan(user.tier)
 
 
 async def _probe_headers(body: McpProbeRequest, user: User, db: AsyncSession) -> dict[str, str]:
@@ -218,7 +240,7 @@ async def probe_mcp_server(
     """The add form's "Check server" (docs/MCP_SERVERS_PLAN.md §8.3). Each
     tool comes with the hash of its definition: turning it on as the server
     is added (``tools_on``) holds only if the server still says the same."""
-    _require_paid(current_user)
+    await _require_paid(db, current_user)
     await check_rate_limit(f"rl:mcp_probe:{current_user.id}", limit=10, window_seconds=60)
     try:
         await check_ssrf(body.url)
@@ -257,6 +279,13 @@ async def probe_mcp_server(
         "server_name": remote.server_name, "elapsed_ms": int((time.monotonic() - started) * 1000),
         "tools_count": len(tools), "tools": tools,
     }}
+
+
+@router.get("/directory", summary="MCP servers we checked ourselves, to add in a click")
+async def mcp_directory(current_user: User = Depends(get_current_user)) -> dict:
+    """tools/mcp/directory.yaml: each connected to by us, its URL as its maker documents it."""
+    from app.tools.mcp.directory import entries
+    return {"status": "success", "data": entries()}
 
 
 @router.get("/oauth/client.json", include_in_schema=False)
@@ -347,26 +376,7 @@ async def create_mcp_server(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    _require_paid(current_user)
-
     await check_rate_limit(f"rl:mcp_create:{current_user.id}", limit=10, window_seconds=3600)
-
-    # Check tier limit
-    tier_limit = MCP_SERVER_LIMITS.get(current_user.tier, 3)
-    count_result = await db.execute(
-        select(func.count()).select_from(McpServer).where(
-            and_(McpServer.user_id == current_user.id, McpServer.is_active.is_(True))
-        )
-    )
-    current_count = count_result.scalar() or 0
-    if current_count >= tier_limit:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "LIMIT_REACHED",
-                "message": f"MCP server limit reached ({tier_limit} for {current_user.tier} tier)",
-            },
-        )
 
     # SSRF check on URL
     try:
@@ -393,6 +403,20 @@ async def create_mcp_server(
                 "code": "ORG_ADMIN_REQUIRED",
                 "message": "Only the organization's owner or an admin can add its MCP servers"})
         org_id = org.id
+    # The plan and the limit are the space's: an organization's for its
+    # servers, the person's for their own (docs/PENDING_DECISIONS.md B2).
+    tier = org.tier if org_id else current_user.tier
+    _require_plan(tier, bool(org_id))
+    limit = MCP_SERVER_LIMITS.get(tier, 3)
+    space = McpServer.org_id == org_id if org_id else and_(McpServer.user_id == current_user.id,
+                                                           McpServer.org_id.is_(None))
+    count = (await db.execute(select(func.count()).select_from(McpServer).where(
+        McpServer.is_active.is_(True), space))).scalar_one()
+    if count >= limit:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "LIMIT_REACHED",
+            "message": (f"The organization has {count} MCP servers — the most its {tier} plan allows" if org_id
+                        else f"You have {count} MCP servers — the most your {tier} plan allows")})
     if await _name_taken(db, body.name, current_user.id, org_id):
         raise _name_exists(body.name)
 
@@ -468,6 +492,7 @@ async def get_mcp_server(
     out = _server_detail_out(server, await _counts(db, server.id),
                              await org_scope.can_manage(db, current_user.id, server), await _signer(db, server))
     out["tools"] = tools
+    out["used_by"] = await mcp_usage.count_using(db, server)
     return {"status": "success", "data": out}
 
 
@@ -557,15 +582,72 @@ async def update_mcp_server(
 @router.delete("/{server_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete MCP server (soft delete)")
 async def delete_mcp_server(
     server_id: str,
+    request: Request,
+    detach: bool = Query(False, description="Take its tools out of the agents that have them first"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    """Agents that have its tools would lose them without a word: refused
+    (409, which agents) unless ``detach`` takes the tools out of them first —
+    each change kept in the agent's History, their managers told (Q9)."""
     await check_rate_limit(f"rl:mcp_delete:{current_user.id}", limit=5, window_seconds=60)
 
     server = await _managed_server(server_id, current_user, db)
-
+    in_use = await mcp_usage.count_using(db, server)
+    if in_use and not detach:
+        from app.core.agent_access import accessible_agents
+        seen = await mcp_usage.agents_using(db, server, extra=accessible_agents(current_user.id), limit=20)
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "MCP_SERVER_IN_USE", "agents": in_use,
+            "names": [a.name for a in seen],
+            "message": f"{in_use} agent{'s use' if in_use > 1 else ' uses'} its tools. Deleting it can take "
+                       "them out of those agents first"})
+    if in_use > mcp_usage.MAX_DETACH:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "MCP_SERVER_IN_USE", "agents": in_use,
+            "message": f"More than {mcp_usage.MAX_DETACH} agents use its tools; turn its tools off instead"})
+    detached = await mcp_usage.detach_all(db, server, current_user.id) if in_use else 0
+    await record_audit(db, current_user.id, "mcp_server.deleted", request=request,
+                       details=f"server={server.id} name={server.name!r} detached={detached}")
     server.is_active = False
+    # Its sign-in goes with it.
+    server.oauth_token_encrypted = None
     await db.commit()
+    from app.tools.registry import invalidate_tool_cache
+    await invalidate_tool_cache()
+
+
+@router.get("/{server_id}/usage", summary="Agents that use an MCP server's tools, and how its tools do")
+async def mcp_server_usage(
+    server_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The agents of its scope that have its tools — by name only those the
+    person may use (the rest are a count) — and, per tool, calls, errors and
+    the median time over the last 30 days of those agents' runs."""
+    from app.core.agent_access import accessible_agents
+    server = await _get_owned_server(server_id, current_user, db)
+    tools = list((await db.execute(select(McpServerTool).where(McpServerTool.server_id == server.id)
+                                   .order_by(McpServerTool.name).limit(500))).scalars())
+    names = {t.call_name: t for t in tools}
+    everyone = await mcp_usage.agents_using(db, server)
+    visible = {a.id for a in await mcp_usage.agents_using(db, server, extra=accessible_agents(current_user.id))}
+    stats = await mcp_usage.stats(db, list(names), [a.id for a in everyone])
+    agents = [{
+        "id": a.id, "name": a.name,
+        "tools": [names[t].name for t in a.tools or [] if t in names],
+        "asks_before": [names[t].name for t in (a.approval_config or {}).get("tools") or [] if t in names
+                        and (a.approval_config or {}).get("enabled")],
+    } for a in everyone if a.id in visible]
+    used_by = {t.call_name: sum(1 for a in everyone if t.call_name in (a.tools or [])) for t in tools}
+    return {"status": "success", "data": {
+        "days": mcp_usage.STATS_DAYS,
+        "agents": agents,
+        "others": len(everyone) - len(agents),
+        "tools": [{"id": t.id, "name": t.name, "used_by": used_by[t.call_name],
+                   **(stats.get(t.call_name) or {"calls": 0, "errors": 0, "median_ms": None})} for t in tools],
+    }}
 
 
 @router.post("/{server_id}/discover", summary="Discover tools from MCP server")
@@ -671,9 +753,9 @@ async def oauth_start(
 ) -> dict:
     """The address to send the person to. An organization's server is
     signed in to by its owner or an admin, for all its agents (Q5)."""
-    _require_paid(current_user)
     await check_rate_limit(f"rl:mcp_oauth:{current_user.id}", limit=10, window_seconds=60)
     server = await _managed_server(server_id, current_user, db)
+    await _require_server_plan(db, server, current_user)
     try:
         url = await mcp_oauth.start(db, server, current_user.id)
     except mcp_oauth.OAuthError as exc:

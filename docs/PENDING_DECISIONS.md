@@ -23,7 +23,7 @@
 | # | Cần bạn | Đề xuất | Làm ở đâu |
 |---|---|---|---|
 | B1 | Bấm **"Make personal"** cho secret `BANK_PIN`, `QUOTES_PASSWORD` và KB "DR Test · Bảng giá nội bộ", "LangStack · Docs" | Tôi không tự chuyển dữ liệu của bạn | Trong app |
-| B2 | Hạn mức và tên trùng của **custom tool / MCP của tổ chức** đang tính theo người tạo. Tính theo tổ chức (như secret)? | Theo tổ chức | ORG_PLAN §9.5 |
+| B2 | Hạn mức và tên trùng của **custom tool của tổ chức** đang tính theo người tạo. Tính theo tổ chức (như secret)? **MCP đã làm theo tổ chức (MC4, 2026-10-24)**: server tổ chức dùng gói và hạn mức của tổ chức, server cá nhân dùng của người đó | Theo tổ chức | ORG_PLAN §9.5 |
 | B3 | **Cách đăng nhập cho kiểm thử trình duyệt** theo từng vai trò (việc tạo token cho tài khoản chính bị chặn) | Cho phép tạo vài tài khoản thử trong DB dev, hoặc bạn đăng nhập giúp một lần | ORG_PLAN §10 |
 | B4 | **Email mời thật** (cần `RESEND_API_KEY`) và **xoá tổ chức trên Stripe test thật** | Kiểm tra khi có key | `.env` (bạn tự đặt) |
 
@@ -35,6 +35,7 @@
 | C2 | E2E của Auto-Optimize với LLM thật | Hạn mức LLM |
 | C3 | E2E trình duyệt cho tab Widget của chủ agent | Cách đăng nhập (như B3) |
 | C4 | Đăng nhập OAuth (Google, GitHub) và 2FA chạy thật tới `/dashboard` | Key OAuth thật |
+| C5 | **MCP: đăng nhập OAuth tới một server công khai thật** (Linear, Notion, Sentry, Atlassian, Stripe — đã kiểm tới bước tìm được metadata và đăng ký client; còn bước đăng nhập) | Một tài khoản ở một trong các dịch vụ đó (MCP_SERVERS_PLAN §16 MC4) |
 
 ## E. Lỗi tìm thấy khi rà soát (chưa sửa, chờ bạn đồng ý)
 

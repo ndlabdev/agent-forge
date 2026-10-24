@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse, McpCreateResult, McpProbeRequest, McpProbeResponse, McpToolStatus, McpOAuthFinish } from '~/types/mcp-server'
+import type { McpServerOut, McpServerDetailOut, McpServerCreate, McpServerUpdate, McpServerToolOut, McpDiscoverResponse, McpTestResponse, McpCreateResult, McpProbeRequest, McpProbeResponse, McpToolStatus, McpOAuthFinish, McpUsage, McpDirectoryEntry } from '~/types/mcp-server'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -63,8 +63,9 @@ export function useDeleteMcpServerMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: string) =>
-      api(`/mcp-servers/${id}`, { method: 'DELETE' }),
+    // detach: take its tools out of the agents that have them first (else 409 MCP_SERVER_IN_USE).
+    mutationFn: (params: { id: string, detach?: boolean }) =>
+      api(`/mcp-servers/${params.id}${params.detach ? '?detach=true' : ''}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
@@ -181,5 +182,27 @@ export function useMcpSignOutMutation(id: MaybeRefOrGetter<string>) {
       queryClient.invalidateQueries({ queryKey: queryKeys.mcpServers.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.tools.active })
     }
+  })
+}
+
+export function useMcpUsageQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: computed(() => [...queryKeys.mcpServers.detail(toValue(id)), 'usage'] as const),
+    queryFn: () => api<ApiResponse<McpUsage>>(`/mcp-servers/${toValue(id)}/usage`),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
+    staleTime: 60_000
+  })
+}
+
+/** Servers we connected to ourselves (backend tools/mcp/directory.yaml). */
+export function useMcpDirectoryQuery() {
+  const { api } = useApi()
+
+  return useQuery({
+    queryKey: [...queryKeys.mcpServers.all, 'directory'] as const,
+    queryFn: () => api<ApiResponse<McpDirectoryEntry[]>>('/mcp-servers/directory'),
+    staleTime: 3_600_000
   })
 }

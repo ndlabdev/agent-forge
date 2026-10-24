@@ -114,6 +114,9 @@ class Run(Base):
     output: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # What the agent's guardrails found: [{check, direction, action, types, step}] — never the matched text.
     guardrail_events: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # Tools its agent has that this run couldn't use (an MCP server deleted, a
+    # tool dropped, turned off or held back): the run went on without them.
+    missing_tools: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     rating: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     # A widget visitor's thumbs up (1) / down (-1) on the answer. Shown to the
     # owner; never read by Auto-Optimize (a stranger mustn't steer the prompt).

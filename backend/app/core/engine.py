@@ -553,6 +553,13 @@ class AgentEngine:
         for t in tools:
             t.set_run_context(run.id, run.user_id, agent.org_id)
         snapshot_tool_names = [t.name for t in tools]
+        # Tools it has that didn't load (docs/MCP_SERVERS_PLAN.md §7.6): said on the run, not silently dropped.
+        if not resuming:
+            loaded = set(snapshot_tool_names)
+            missing = [n for n in tool_names if n not in loaded]
+            if missing:
+                run.missing_tools = missing[:50]
+                logger.info("run_missing_tools run=%s tools=%s", run.id, ",".join(missing[:10]))
 
         # Agent-to-agent collaboration: inject the (hidden) delegation tool only
         # when enabled AND at least one allowed collaborator still exists. It is

@@ -1,0 +1,95 @@
+# MCP servers offered in "Add a server → From the directory" (docs/MCP_SERVERS_PLAN.md §7.7).
+#
+# A server is listed only after we connected to it ourselves and its URL
+# matched its maker's own documentation (linked under `docs`) — never from a
+# third-party list. `checked` says how far that went:
+#   connected     — connected with no sign-in, its tools listed;
+#   sign_in_found — it asks to sign in, and its OAuth metadata and client
+#                   registration (CIMD or DCR) were found; signing in itself
+#                   needs an account there.
+# Re-check before adding or changing an entry (tools/mcp/directory.py has how).
+
+- key: deepwiki
+  name: DeepWiki
+  url: https://mcp.deepwiki.com/mcp
+  auth: none
+  description: Ask questions about public GitHub repositories and read their generated wikis.
+  docs: https://docs.devin.ai/work-with-devin/deepwiki-mcp
+  checked: connected
+  checked_on: "2026-10-24"
+  suggested_tools: [ask_wiki_question, read_wiki_structure, read_wiki_contents]
+
+- key: cloudflare-docs
+  name: Cloudflare Docs
+  url: https://docs.mcp.cloudflare.com/mcp
+  auth: none
+  description: Search Cloudflare's developer documentation.
+  docs: https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/
+  checked: connected
+  checked_on: "2026-10-24"
+  suggested_tools: [search_cloudflare_documentation]
+
+- key: context7
+  name: Context7
+  url: https://mcp.context7.com/mcp
+  auth: none
+  description: Up-to-date documentation and code examples for libraries. A free API key (as a bearer token) raises its rate limits.
+  docs: https://github.com/upstash/context7
+  checked: connected
+  checked_on: "2026-10-24"
+  suggested_tools: [resolve-library-id, query-docs]
+
+- key: hugging-face
+  name: Hugging Face
+  url: https://huggingface.co/mcp
+  auth: none
+  description: Search models, datasets, Spaces and papers on the Hugging Face Hub.
+  docs: https://huggingface.co/docs/hub/hf-mcp-server
+  checked: connected
+  checked_on: "2026-10-24"
+  suggested_tools: [hub_repo_search, hub_repo_details]
+
+- key: linear
+  name: Linear
+  url: https://mcp.linear.app/mcp
+  auth: oauth
+  description: Find, create and update Linear issues, projects and comments.
+  docs: https://linear.app/docs/mcp
+  checked: sign_in_found
+  checked_on: "2026-10-24"
+
+- key: notion
+  name: Notion
+  url: https://mcp.notion.com/mcp
+  auth: oauth
+  description: Search, read and edit Notion pages and databases.
+  docs: https://developers.notion.com/docs/get-started-with-mcp
+  checked: sign_in_found
+  checked_on: "2026-10-24"
+
+- key: sentry
+  name: Sentry
+  url: https://mcp.sentry.dev/mcp
+  auth: oauth
+  description: Look into Sentry issues, errors and releases.
+  docs: https://mcp.sentry.dev/
+  checked: sign_in_found
+  checked_on: "2026-10-24"
+
+- key: atlassian
+  name: Atlassian (Jira, Confluence)
+  url: https://mcp.atlassian.com/v2/mcp
+  auth: oauth
+  description: Work with Jira issues and Confluence pages.
+  docs: https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/
+  checked: sign_in_found
+  checked_on: "2026-10-24"
+
+- key: stripe
+  name: Stripe
+  url: https://mcp.stripe.com
+  auth: oauth
+  description: Read and change Stripe data, and search Stripe's documentation. An agent API key can be used as a bearer token instead of signing in.
+  docs: https://docs.stripe.com/mcp
+  checked: sign_in_found
+  checked_on: "2026-10-24"

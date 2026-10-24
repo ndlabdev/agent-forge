@@ -65,7 +65,7 @@ const action = computed(() => {
     </div>
     <div class="flex items-center gap-3 px-4 py-2.5 border-t border-default text-xs text-toned">
       <span class="truncate min-w-0">
-        {{ server.last_discovered_at ? `Checked ${formatTimeAgo(server.last_discovered_at)}` : `Added ${formatTimeAgo(server.created_at)}` }}
+        <template v-if="server.used_by">Used by {{ server.used_by }} agent{{ server.used_by === 1 ? '' : 's' }} · </template>{{ server.last_discovered_at ? `checked ${formatTimeAgo(server.last_discovered_at)}` : `added ${formatTimeAgo(server.created_at)}` }}
       </span>
       <UButton
         v-if="action"

@@ -102,6 +102,7 @@ function clearFilters() {
               :content="false"
               size="sm"
               aria-label="Whose servers"
+              :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
             />
           </div>
 

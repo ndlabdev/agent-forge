@@ -17,13 +17,18 @@ const tools = computed(() => server.value?.tools ?? [])
 const canManage = computed(() => !!server.value?.can_manage)
 const status = computed(() => server.value ? mcpStatusOf(server.value) : 'not_checked')
 
-const activeTab = useTabHash(new Set(['overview', 'tools', 'connection', 'settings']), 'overview')
+const activeTab = useTabHash(new Set(['overview', 'tools', 'connection', 'usage', 'settings']), 'overview')
 const tabs = computed(() => [
   { label: 'Overview', value: 'overview' },
   { label: `Tools (${server.value?.tools_total ?? tools.value.length})`, value: 'tools' },
   { label: 'Connection', value: 'connection' },
+  { label: `Usage (${server.value?.used_by ?? 0})`, value: 'usage' },
   { label: 'Settings', value: 'settings' }
 ])
+// Who uses it: for the Usage tab, the Tools tab's counts, and what deleting it takes.
+const confirmingDelete = ref(false)
+const usageQ = useMcpUsageQuery(id, () => ['usage', 'tools'].includes(activeTab.value) || confirmingDelete.value)
+const usage = computed(() => usageQ.data.value?.data ?? null)
 
 // ── Check now (discover) ───────────────────────────────────
 const discover = useDiscoverMcpToolsMutation(id)
@@ -177,15 +182,28 @@ async function saveName() {
   }
 }
 
-const confirmingDelete = ref(false)
 const remove = useDeleteMcpServerMutation()
+const usedBy = computed(() => server.value?.used_by ?? 0)
+const deleteText = computed(() => {
+  if (!usedBy.value) return 'No agent uses its tools. Deleting it can\'t be undone.'
+  const names = usage.value?.agents.map(a => a.name) ?? []
+  const shown = names.slice(0, 5).join(', ')
+  const more = usedBy.value - Math.min(names.length, 5)
+  return `${usedBy.value} agent${usedBy.value === 1 ? ' uses' : 's use'} its tools${shown ? ` (${shown}${more > 0 ? ` and ${more} more` : ''})` : ''}. `
+    + 'Deleting it takes its tools out of them — each change is kept in the agent\'s History, and their managers are told.'
+})
 async function deleteServer() {
   try {
-    await remove.mutateAsync(id.value)
-    toast.add({ title: `${server.value?.name ?? 'Server'} deleted`, color: 'success' })
+    await remove.mutateAsync({ id: id.value, detach: usedBy.value > 0 })
+    toast.add({ title: `${server.value?.name ?? 'Server'} deleted`, description: usedBy.value ? `Its tools were taken out of ${usedBy.value} agent${usedBy.value === 1 ? '' : 's'}.` : undefined, color: 'success' })
     confirmingDelete.value = false
     await navigateTo('/mcp-servers')
   } catch (err: unknown) {
+    if (getErrorCode(err) === 'MCP_SERVER_IN_USE') {
+      // An agent started using it meanwhile: say who, and ask again.
+      await Promise.all([refetch(), usageQ.refetch()])
+      return
+    }
     toast.add({ title: 'Couldn\'t delete it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
@@ -414,6 +432,7 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
             :tools="tools"
             :server-id="server.id"
             :can-manage="canManage"
+            :usage="usage?.tools"
           />
 
           <!-- Connection -->
@@ -544,6 +563,13 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
             </section>
           </div>
 
+          <!-- Usage -->
+          <McpServerUsagePanel
+            v-else-if="activeTab === 'usage'"
+            :usage="usage"
+            :loading="usageQ.isLoading.value"
+          />
+
           <!-- Settings -->
           <div
             v-else
@@ -591,7 +617,7 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
                 Delete this server
               </h2>
               <p class="text-sm text-toned">
-                Its tools stop working at once. Agents that use them keep them in their list, marked unavailable, until you remove them there.
+                {{ usedBy ? `${usedBy} agent${usedBy === 1 ? ' uses' : 's use'} its tools: deleting it takes them out of those agents (kept in each agent's History).` : 'No agent uses its tools.' }}
               </p>
               <UButton
                 label="Delete server"
@@ -608,8 +634,8 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
       <CommonConfirmModal
         :open="confirmingDelete"
         :title="`Delete ${server?.name ?? 'this server'}?`"
-        description="Its tools stop working at once. Agents that use them keep them in their list, marked unavailable, until you remove them there."
-        confirm-label="Delete server"
+        :description="deleteText"
+        :confirm-label="usedBy ? `Remove its tools from ${usedBy} agent${usedBy === 1 ? '' : 's'} and delete` : 'Delete server'"
         :loading="remove.isPending.value"
         @close="confirmingDelete = false"
         @confirm="deleteServer"

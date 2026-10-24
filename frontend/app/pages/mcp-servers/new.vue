@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { McpProbeResponse } from '~/types/mcp-server'
+import type { McpDirectoryEntry, McpProbeResponse } from '~/types/mcp-server'
 import { getErrorMessage, getErrorCode } from '~/utils/error'
 import { authConfigOf, emptyAuth, headerProblem, headersOf, type HeaderRow } from '~/utils/mcp'
 
@@ -46,6 +46,20 @@ watch(() => url.value.trim(), () => {
   selected.value = []
 })
 
+// ① From the directory (servers we connected to ourselves) or its URL pasted.
+const source = ref<'url' | 'directory'>('url')
+const directoryQ = useMcpDirectoryQuery()
+const directory = computed(() => directoryQ.data.value?.data ?? [])
+const picked = ref<McpDirectoryEntry | null>(null)
+async function pick(entry: McpDirectoryEntry) {
+  url.value = entry.url
+  name.value = entry.name
+  await nextTick() // the URL watcher clears what was found and picked first
+  picked.value = entry
+  source.value = 'url'
+  await check()
+}
+
 async function check() {
   if (!canCheck.value) return
   const sig = signature.value
@@ -68,6 +82,11 @@ async function check() {
       if (!name.value.trim() && res.data.server_name) name.value = res.data.server_name.slice(0, 100)
       const names = new Set((res.data.tools ?? []).map(t => t.name))
       selected.value = selected.value.filter(n => names.has(n))
+      // A directory server: the tools we suggest, those it has without warnings, start picked.
+      if (picked.value?.url === url.value.trim() && !selected.value.length) {
+        const clean = new Set((res.data.tools ?? []).filter(t => !t.flags.length).map(t => t.name))
+        selected.value = picked.value.suggested_tools.filter(n => clean.has(n))
+      }
     }
   } catch (err: unknown) {
     toast.add({ title: 'Couldn\'t check it', description: getErrorMessage(err, ''), color: 'error' })
@@ -214,59 +233,121 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('Leave without adding th
             >
               Where is the server?
             </h2>
-            <UFormField
-              label="Its URL"
-              name="url"
-              required
-              :error="urlError ?? undefined"
-              help="The address its makers give for MCP — often ending in /mcp."
+            <UTabs
+              v-model="source"
+              :items="[{ label: 'Paste its URL', value: 'url' }, { label: 'From the directory', value: 'directory' }]"
+              :content="false"
+              size="sm"
+              aria-label="Where it comes from"
+              :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
+            />
+            <div
+              v-if="source === 'directory'"
+              class="space-y-2"
+              data-testid="mcp-directory"
             >
-              <UInput
-                v-model="url"
-                placeholder="https://mcp.example.com/mcp"
-                class="w-full"
-                autocomplete="off"
-                @keydown.enter.prevent="check"
-              />
-            </UFormField>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <p class="text-sm text-toned">
+                Servers we connected to ourselves, at the address their makers give.
+              </p>
+              <ul class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <li
+                  v-for="e in directory"
+                  :key="e.key"
+                >
+                  <button
+                    type="button"
+                    class="w-full h-full text-left rounded-xl border border-default p-3 space-y-1 hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-primary"
+                    :aria-label="`Add ${e.name}`"
+                    @click="pick(e)"
+                  >
+                    <span class="flex flex-wrap items-center gap-2">
+                      <span class="text-sm font-semibold">{{ e.name }}</span>
+                      <UBadge
+                        size="md"
+                        variant="outline"
+                        :color="e.auth === 'oauth' ? 'info' : 'neutral'"
+                      >
+                        {{ e.auth === 'oauth' ? 'Sign in on its page' : 'No sign-in' }}
+                      </UBadge>
+                    </span>
+                    <span class="block text-xs text-toned">{{ e.description }}</span>
+                    <span class="block text-xs text-toned">{{ e.checked === 'connected' ? 'Connected' : 'Sign-in found' }} by us on {{ e.checked_on }}</span>
+                  </button>
+                </li>
+              </ul>
+              <p
+                v-if="directoryQ.isError.value"
+                class="text-sm text-error-700 dark:text-error-300"
+              >
+                Couldn't load the directory — paste a URL instead.
+              </p>
+            </div>
+            <template v-else>
               <UFormField
-                label="Name"
-                name="name"
-                :error="nameError ?? undefined"
-                help="What you and your agents call it."
+                label="Its URL"
+                name="url"
+                required
+                :error="urlError ?? undefined"
+                help="The address its makers give for MCP — often ending in /mcp."
               >
                 <UInput
-                  id="mcp-name"
-                  v-model="name"
-                  placeholder="e.g. Linear"
-                  maxlength="100"
+                  v-model="url"
+                  placeholder="https://mcp.example.com/mcp"
                   class="w-full"
+                  autocomplete="off"
+                  @keydown.enter.prevent="check"
                 />
               </UFormField>
-              <UFormField
-                v-if="org && isManager"
-                label="Whose"
-                name="whose"
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <UFormField
+                  label="Name"
+                  name="name"
+                  :error="nameError ?? undefined"
+                  help="What you and your agents call it."
+                >
+                  <UInput
+                    id="mcp-name"
+                    v-model="name"
+                    placeholder="e.g. Linear"
+                    maxlength="100"
+                    class="w-full"
+                  />
+                </UFormField>
+                <UFormField
+                  v-if="org && isManager"
+                  label="Whose"
+                  name="whose"
+                >
+                  <URadioGroup
+                    v-model="whose"
+                    :items="[{ label: 'Yours', value: 'mine', description: 'Your agents use it.' }, { label: org.name, value: 'org', description: 'The organization\'s agents use it; its owner and admins manage it.' }]"
+                  />
+                </UFormField>
+              </div>
+              <p
+                v-if="picked && picked.url === url.trim()"
+                class="text-xs text-toned"
               >
-                <URadioGroup
-                  v-model="whose"
-                  :items="[{ label: 'Yours', value: 'mine', description: 'Your agents use it.' }, { label: org.name, value: 'org', description: 'The organization\'s agents use it; its owner and admins manage it.' }]"
+                From the directory — its makers' page: <a
+                  :href="picked.docs"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="underline"
+                >{{ picked.docs }}</a>
+              </p>
+              <div
+                v-if="step === 1"
+                class="flex justify-end"
+              >
+                <UButton
+                  label="Check server"
+                  trailing-icon="i-lucide-arrow-right"
+                  :loading="probe.isPending.value"
+                  :disabled="!canCheck"
+                  @click="check"
                 />
-              </UFormField>
-            </div>
-            <div
-              v-if="step === 1"
-              class="flex justify-end"
-            >
-              <UButton
-                label="Check server"
-                trailing-icon="i-lucide-arrow-right"
-                :loading="probe.isPending.value"
-                :disabled="!canCheck"
-                @click="check"
-              />
-            </div>
+              </div>
+            </template>
           </section>
 
           <!-- ② Connect -->

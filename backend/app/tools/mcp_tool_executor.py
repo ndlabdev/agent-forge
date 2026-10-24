@@ -7,7 +7,7 @@ from typing import Any
 
 import anyio
 
-from app.tools.base import Tool
+from app.tools.base import Tool, ToolResult
 from app.tools.mcp.connection import McpConnectError, classify, connect
 from app.tools.mcp.results import to_text
 
@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 CALL_TIMEOUT = 60.0
 # What a server's description may take of the model's context.
 MAX_DESCRIPTION = 2_000
+ERROR_PREFIX = "MCP tool error:"
 
 
 class McpToolExecutor(Tool):
@@ -67,7 +68,7 @@ class McpToolExecutor(Tool):
     async def _run(self, **kwargs: Any) -> str:
         from app.tools.mcp import health
         if self._headers_error:
-            return f"MCP tool error: {self._headers_error}"
+            return f"{ERROR_PREFIX} {self._headers_error}"
         try:
             try:
                 result = await self._call(kwargs)
@@ -91,7 +92,15 @@ class McpToolExecutor(Tool):
         if self._server_id:
             await health.record_call(self._server_id, message, had_error=self._server_failing)
             self._server_failing = True
-        return f"MCP tool error: {message}"
+        return f"{ERROR_PREFIX} {message}"
+
+    async def execute(self, **kwargs: Any) -> ToolResult:
+        # A failure — the server's (is_error) or reaching it — is one for the
+        # model and for the run's record (usage counts errors from it).
+        result = await super().execute(**kwargs)
+        if not result.is_error and result.content.startswith(ERROR_PREFIX):
+            result.is_error = True
+        return result
 
     def to_anthropic_schema(self) -> dict:
         return {"name": self.name, "description": self.description, "input_schema": self.input_schema}

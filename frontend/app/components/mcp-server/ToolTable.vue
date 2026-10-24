@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { McpServerToolOut } from '~/types/mcp-server'
+import type { McpServerToolOut, McpUsage } from '~/types/mcp-server'
 import { useToggleMcpToolMutation } from '~/queries/useMcpServers'
 import { getErrorMessage } from '~/utils/error'
 import { MCP_RISK } from '~/utils/mcp'
@@ -8,7 +8,8 @@ import { MCP_RISK } from '~/utils/mcp'
  * whether agents ask before running it, its description and parameters. A
  * tool reaches agents only approved and on; turning on a changed tool, or
  * one with warnings, goes through a review first. */
-const props = defineProps<{ tools: McpServerToolOut[], serverId: string, canManage: boolean }>()
+const props = defineProps<{ tools: McpServerToolOut[], serverId: string, canManage: boolean, usage?: McpUsage['tools'] }>()
+const usageOf = computed(() => new Map((props.usage ?? []).map(u => [u.id, u])))
 
 const toggle = useToggleMcpToolMutation(() => props.serverId)
 const toast = useToast()
@@ -174,6 +175,14 @@ function open(id: string) {
                 :aria-label="`${t.flags.length} warning${t.flags.length === 1 ? '' : 's'}`"
               />
             </div>
+            <p
+              v-if="usageOf.get(t.id)?.used_by || usageOf.get(t.id)?.calls"
+              class="text-xs text-toned tabular-nums"
+            >
+              Used by {{ usageOf.get(t.id)!.used_by }} agent{{ usageOf.get(t.id)!.used_by === 1 ? '' : 's' }} · {{ usageOf.get(t.id)!.calls }} call{{ usageOf.get(t.id)!.calls === 1 ? '' : 's' }} in 30 days<template v-if="usageOf.get(t.id)!.errors">
+                · {{ usageOf.get(t.id)!.errors }} failed
+              </template>
+            </p>
             <p
               v-if="t.description && !opened.has(t.id)"
               class="text-xs text-toned line-clamp-2 wrap-break-word"

@@ -22,6 +22,8 @@ export interface McpServerOut {
   tools_new?: number
   tools_changed?: number
   status?: McpServerStatus
+  /** Live agents of its scope that have one of its tools. */
+  used_by?: number
   /** Its OAuth sign-in stopped working (or was never done): someone must sign in. */
   needs_sign_in?: boolean
   last_checked_at?: string | null
@@ -185,4 +187,27 @@ export interface McpOAuthFinish {
   state: string
   code: string
   iss: string | null
+}
+
+export interface McpUsage {
+  days: number
+  /** The agents using its tools that you may use. */
+  agents: { id: string, name: string, tools: string[], asks_before: string[] }[]
+  /** Agents using it that you can't see. */
+  others: number
+  tools: { id: string, name: string, used_by: number, calls: number, errors: number, median_ms: number | null }[]
+}
+
+export interface McpDirectoryEntry {
+  key: string
+  name: string
+  url: string
+  auth: 'none' | 'oauth' | 'bearer'
+  description: string
+  /** Its maker's documentation for the URL. */
+  docs: string
+  /** connected: we connected and listed its tools · sign_in_found: its sign-in was found (signing in needs an account). */
+  checked: 'connected' | 'sign_in_found'
+  checked_on: string
+  suggested_tools: string[]
 }

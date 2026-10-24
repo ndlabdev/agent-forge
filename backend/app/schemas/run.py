@@ -95,6 +95,8 @@ class RunOut(BaseModel):
     # Structured output: the parsed answer (agents with an output schema).
     output: dict[str, Any] | None = None
     guardrail_events: list[dict[str, Any]] | None = None
+    # Tools its agent has that this run couldn't use (it went on without them).
+    missing_tools: list[str] | None = None
     rating: int | None = None
     feedback: dict[str, Any] | None = None
     schedule_id: str | None = None
