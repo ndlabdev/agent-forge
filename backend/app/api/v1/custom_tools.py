@@ -1,13 +1,12 @@
-"""Custom tool CRUD and test endpoints."""
+"""Custom tool CRUD and test endpoints (docs/CUSTOM_TOOLS_PLAN.md)."""
 
+import asyncio
 import json
 import logging
-import time
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-
-logger = logging.getLogger(__name__)
-from sqlalchemy import and_, or_, func, select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_active_org, get_current_user
@@ -23,12 +22,18 @@ from app.schemas.custom_tool import (
     CustomToolTestResponse,
     CustomToolUpdate,
 )
-from app.tools.registry import ALL_TOOL_NAMES
-from app.utils.crypto import decrypt_api_key, encrypt_api_key
 from app.core import org_scope
+from app.tools import custom_templates as tpl
+from app.tools.registry import ALL_TOOL_NAMES
+from app.utils.audit import record_audit
+from app.utils.crypto import encrypt_api_key
 from app.utils.query_helpers import escape_like
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+# What the Test panel shows of an answer's body (characters).
+TEST_BODY_CHARS = 100_000
 
 
 def _tool_response(tool: CustomTool, can_manage: bool = True) -> dict:
@@ -88,86 +93,92 @@ async def list_custom_tools(
     return {"status": "success", "data": data}
 
 
+def _require_plan(tier: str | None, org: bool) -> None:
+    if (tier or "free") == "free":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "PLAN_REQUIRED",
+            "message": ("The organization's plan doesn't include custom tools — they come with Pro or Business"
+                        if org else "Custom tools come with a Pro or Business plan")})
+
+
+def _space(user_id: str, org_id: str | None):
+    """SQL condition: a space's tools in use — a person's own, or an organization's."""
+    if org_id:
+        return and_(CustomTool.org_id == org_id, CustomTool.is_active.is_(True))
+    return and_(CustomTool.user_id == user_id, CustomTool.org_id.is_(None), CustomTool.is_active.is_(True))
+
+
+def _name_exists(name: str) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, {
+        "code": "NAME_EXISTS", "message": f"A custom tool named '{name}' already exists here"})
+
+
+async def _check_placeholders(db: AsyncSession, user_id: str, org_id: str | None, *, url: str, headers: dict | None,
+                              query: dict | None, body: object, schema: dict, auth: dict | None) -> None:
+    """Every {{name}} is a parameter or a secret of the tool's space (Q4):
+    anything else would be sent empty."""
+    from app.models.secret import Secret
+    names = tpl.placeholders(url, headers, query, body, auth) - tpl.params_of(schema)
+    if not names:
+        return
+    found = set((await db.execute(select(Secret.name).where(
+        Secret.name.in_(names), Secret.is_active.is_(True),
+        org_scope.usable(Secret, org_scope.Scope(user_id, org_id))))).scalars())
+    missing = sorted(names - found)
+    if missing:
+        where = "the organization's Secrets" if org_id else "your Secrets"
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {
+            "code": "PLACEHOLDER_UNKNOWN", "names": missing,
+            "message": f"{', '.join('{{' + n + '}}' for n in missing)} isn't a parameter, and there's no such "
+                       f"secret in {where} (or it's turned off). Add a parameter of that name, or the secret first"})
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create a custom tool")
 async def create_custom_tool(
     body: CustomToolCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(custom_tool_create_rate_limit),
 ) -> dict:
-    if current_user.tier == "free":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Custom tools require a Pro or Business plan.",
-        )
-
-    # Check name doesn't collide with built-in tools
     if body.name in ALL_TOOL_NAMES:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "NAME_RESERVED", "message": f"'{body.name}' is a built-in tool name"},
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "NAME_RESERVED", "message": f"'{body.name}' is a built-in tool name"})
 
-    # Check tier limit
-    tier_limit = CUSTOM_TOOL_LIMITS.get(current_user.tier, 20)
-    count_result = await db.execute(
-        select(func.count()).select_from(CustomTool).where(
-            and_(CustomTool.user_id == current_user.id, CustomTool.is_active.is_(True))
-        )
-    )
-    current_count = count_result.scalar() or 0
-    if current_count >= tier_limit:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail={
-                "code": "LIMIT_REACHED",
-                "message": f"Custom tool limit reached ({tier_limit} for {current_user.tier} tier)",
-            },
-        )
-
-    # Check unique name per user (include inactive to avoid DB constraint violation on soft-deleted tools)
-    existing = await db.execute(
-        select(CustomTool.id, CustomTool.is_active).where(
-            and_(
-                CustomTool.user_id == current_user.id,
-                CustomTool.name == body.name,
-            )
-        )
-    )
-    existing_row = existing.first()
-    if existing_row:
-        if existing_row.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail={"code": "NAME_EXISTS", "message": f"You already have a custom tool named '{body.name}'"},
-            )
-        # Reactivate soft-deleted tool by removing it first (avoids unique constraint)
-        deleted_tool = (await db.execute(
-            select(CustomTool).where(CustomTool.id == existing_row.id)
-        )).scalar_one()
-        await db.delete(deleted_tool)
-        await db.flush()
-
-    org_id = None
+    org_id, tier = None, current_user.tier
     if body.org_tool:
         org_data = await get_active_org(current_user, db)
         if not org_data:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": "NOT_IN_ORG", "message": "You are not in an organization"},
-            )
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+                "code": "NOT_IN_ORG", "message": "You are not in an organization"})
         _, org = org_data
         # The organization's tools are its owner's and admins' to add (core/org_scope).
         if not await org_scope.can_share_with_org(db, current_user.id, org.id):
             raise HTTPException(status.HTTP_403_FORBIDDEN, {
                 "code": "ORG_ADMIN_REQUIRED",
                 "message": "Only the organization's owner or an admin can add its tools"})
-        org_id = org.id
+        org_id, tier = org.id, org.tier
+    # The plan and the limit are the space's (docs/PENDING_DECISIONS.md B2).
+    _require_plan(tier, bool(org_id))
+    limit = CUSTOM_TOOL_LIMITS.get(tier, 20)
+    count = (await db.execute(select(func.count()).select_from(CustomTool).where(
+        _space(current_user.id, org_id)))).scalar_one()
+    if count >= limit:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "LIMIT_REACHED",
+            "message": (f"The organization has {count} custom tools — the most its {tier} plan allows" if org_id
+                        else f"You have {count} custom tools — the most your {tier} plan allows")})
+    if (await db.execute(select(CustomTool.id).where(
+            _space(current_user.id, org_id), CustomTool.name == body.name).limit(1))).scalar_one_or_none():
+        raise _name_exists(body.name)
+    await _check_placeholders(db, current_user.id, org_id, url=body.url_template, headers=body.headers_template,
+                              query=body.query_params_template, body=body.body_template,
+                              schema=body.input_schema, auth=body.auth_config)
 
     # Encrypt auth secrets before storage
     encrypted_auth = None
     if body.auth_config and body.auth_type and body.auth_type != "none":
-        encrypted_auth = encrypt_api_key(json.dumps(body.auth_config))
+        encrypted_auth = await asyncio.to_thread(encrypt_api_key, json.dumps(body.auth_config))
 
     tool = CustomTool(
         user_id=current_user.id,
@@ -187,6 +198,13 @@ async def create_custom_tool(
         test_payload=body.test_payload,
     )
     db.add(tool)
+    try:
+        await db.flush()
+    except IntegrityError:
+        await db.rollback()
+        raise _name_exists(body.name)
+    await record_audit(db, current_user.id, "custom_tool.created", request=request,
+                       details=f"tool={tool.id} name={tool.name!r} org={org_id} method={tool.http_method}")
     await db.commit()
     await db.refresh(tool)
     return _tool_response(tool)
@@ -206,6 +224,7 @@ async def get_custom_tool(
 async def update_custom_tool(
     tool_id: str,
     body: CustomToolUpdate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -220,19 +239,36 @@ async def update_custom_tool(
         )
 
     updates = body.model_dump(exclude_unset=True)
+    shape = ("url_template", "headers_template", "query_params_template", "body_template", "input_schema",
+             "auth_config")
+    if any(k in updates for k in shape):
+        await _check_placeholders(
+            db, tool.user_id if not tool.org_id else current_user.id, tool.org_id,
+            url=updates.get("url_template", tool.url_template),
+            headers=updates.get("headers_template", tool.headers_template),
+            query=updates.get("query_params_template", tool.query_params_template),
+            body=updates.get("body_template", tool.body_template),
+            schema=updates.get("input_schema", tool.input_schema), auth=updates.get("auth_config"))
 
     # Encrypt auth_config if provided
     if "auth_config" in updates and updates["auth_config"]:
         auth_type = updates.get("auth_type", tool.auth_type)
         if auth_type and auth_type != "none":
-            updates["auth_config_encrypted"] = encrypt_api_key(json.dumps(updates.pop("auth_config")))
+            updates["auth_config_encrypted"] = await asyncio.to_thread(
+                encrypt_api_key, json.dumps(updates.pop("auth_config")))
         else:
             updates.pop("auth_config", None)
     else:
         updates.pop("auth_config", None)
 
+    changed = sorted(k for k, v in updates.items() if getattr(tool, k, None) != v and k != "auth_config_encrypted")
+    if "auth_config_encrypted" in updates:
+        changed.append("auth_config")
     for field, value in updates.items():
         setattr(tool, field, value)
+    if changed:
+        await record_audit(db, current_user.id, "custom_tool.updated", request=request,
+                           details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} changed={','.join(changed)}")
 
     await db.commit()
     await db.refresh(tool)
@@ -242,6 +278,7 @@ async def update_custom_tool(
 @router.delete("/{tool_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a custom tool (soft delete)")
 async def delete_custom_tool(
     tool_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -254,6 +291,8 @@ async def delete_custom_tool(
         )
 
     tool.is_active = False
+    await record_audit(db, current_user.id, "custom_tool.deleted", request=request,
+                       details=f"tool={tool.id} name={tool.name!r} org={tool.org_id}")
     await db.commit()
 
 
@@ -264,68 +303,36 @@ async def test_custom_tool(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Run it as an agent of its space would — its secrets included — and
+    show the answer, credentials masked. Its managers only (Q3): an answer
+    may echo what it was sent."""
     # Rate limit: 10 tool tests per minute per user (prevents HTTP proxy abuse)
     await check_rate_limit(f"rl:tool_test:{current_user.id}", limit=10, window_seconds=60)
 
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
+    if not await org_scope.can_manage(db, current_user.id, tool):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can test its tools"})
 
-    from app.tools.custom_tool_executor import CustomToolExecutor
-
+    from app.tools.custom_tool_executor import CallError, CustomToolExecutor
     executor = CustomToolExecutor.from_model(tool)
-    t0 = time.monotonic()
-
+    executor.set_run_context("test", current_user.id, tool.org_id)
     try:
-        result = await executor.execute(**body.input_params)
-        latency_ms = round((time.monotonic() - t0) * 1000)
-
-        # Parse executor result for structured response
-        lines = result.content.split("\n")
-        status_code = 0
-        headers_dict: dict[str, str] = {}
-        body_text = result.content
-
-        for line in lines:
-            if line.startswith("Status: "):
-                try:
-                    status_code = int(line.split(" ")[1])
-                except (ValueError, IndexError):
-                    pass
-            elif line.startswith("Headers: "):
-                try:
-                    headers_dict = json.loads(line[9:])
-                except (json.JSONDecodeError, ValueError):
-                    pass
-
-        body_idx = result.content.find("\nBody:\n")
-        if body_idx != -1:
-            body_text = result.content[body_idx + 7:]
-
-        return {
-            "status": "success",
-            "data": CustomToolTestResponse(
-                status_code=status_code,
-                headers=headers_dict,
-                body=body_text,
-                latency_ms=latency_ms,
-                is_error=result.is_error,
-                error_message=result.content if result.is_error else None,
-            ).model_dump(),
-        }
-    except Exception as exc:
-        from app.core.providers.errors import sanitize_error
-        logger.exception("custom_tool_test_failed tool=%s user=%s", tool_id, current_user.id)
-        latency_ms = round((time.monotonic() - t0) * 1000)
-        return {
-            "status": "success",
-            "data": CustomToolTestResponse(
-                status_code=0,
-                headers={},
-                body="",
-                latency_ms=latency_ms,
-                is_error=True,
-                error_message=sanitize_error(exc, is_byok=False),
-            ).model_dump(),
-        }
+        r = await asyncio.wait_for(executor.call(body.input_params), timeout=executor.timeout_seconds)
+    except CallError as exc:
+        return {"status": "success", "data": CustomToolTestResponse(
+            status_code=0, headers={}, body="", latency_ms=0, is_error=True, error_message=exc.message).model_dump()}
+    except TimeoutError:
+        return {"status": "success", "data": CustomToolTestResponse(
+            status_code=0, headers={}, body="", latency_ms=0, is_error=True,
+            error_message=f"It didn't answer within {executor.timeout_seconds} s").model_dump()}
+    text = r.mask(r.body.decode("utf-8", errors="replace"))
+    return {"status": "success", "data": CustomToolTestResponse(
+        status_code=r.status, reason=r.reason, headers={k: r.mask(v) for k, v in r.headers.items()},
+        body=text[:TEST_BODY_CHARS], truncated=len(text) > TEST_BODY_CHARS, latency_ms=r.latency_ms,
+        is_error=r.status >= 400, error_message=None,
+        request={"method": r.method, "url": r.request_url, "headers": r.request_headers},
+    ).model_dump()}
 
 
 async def _get_owned_custom_tool(tool_id: str, user: User, db: AsyncSession) -> CustomTool:

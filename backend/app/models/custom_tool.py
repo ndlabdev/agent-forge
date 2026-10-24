@@ -1,9 +1,6 @@
 import uuid
 
-from sqlalchemy import (
-    Boolean, ForeignKey, Index, Integer, String, Text, TIMESTAMP,
-    UniqueConstraint,
-)
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, TIMESTAMP
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -14,7 +11,13 @@ from app.core.database import Base
 class CustomTool(Base):
     __tablename__ = "custom_tools"
     __table_args__ = (
-        UniqueConstraint("user_id", "name", name="uq_custom_tools_user_name"),
+        # One name per space among the tools in use: a person's own, an
+        # organization's (a deleted tool's name can be given again). Agents
+        # and models know a tool by its name, so two in one space would clash.
+        Index("uq_custom_tools_personal_name", "user_id", "name", unique=True,
+              postgresql_where="is_active = true AND org_id IS NULL"),
+        Index("uq_custom_tools_org_name", "org_id", "name", unique=True,
+              postgresql_where="is_active = true AND org_id IS NOT NULL"),
         Index(
             "idx_custom_tools_user_active", "user_id",
             postgresql_where="is_active = true",
@@ -32,7 +35,7 @@ class CustomTool(Base):
     http_method: Mapped[str] = mapped_column(String(10), nullable=False, default="GET")
     url_template: Mapped[str] = mapped_column(Text, nullable=False)
     headers_template: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
-    body_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    body_template: Mapped[dict | list | None] = mapped_column(JSONB, nullable=True)
     query_params_template: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     auth_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     auth_config_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)

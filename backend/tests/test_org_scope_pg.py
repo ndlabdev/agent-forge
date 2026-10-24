@@ -85,17 +85,21 @@ async def test_a_run_resolves_secrets_of_its_agents_scope_only(w):
 
     # A personal agent's run (the member's, with the organization selected in
     # the app): their own secret — never the organization's.
+    from app.tools.custom_tool_executor import CallError
     ex.set_run_context("r", w.users[1].id, None)
-    assert (await ex._resolve_secrets())[0] == {"KEY": "member-personal"}
+    assert await ex._secrets({"KEY"}) == {"KEY": "member-personal"}
     # An organization's agent's run: the organization's secret.
     ex.set_run_context("r", w.users[1].id, org)
-    assert (await ex._resolve_secrets())[0] == {"KEY": "org-value"}
-    # Someone who isn't in the organization runs nothing of it: their own scope only.
+    assert await ex._secrets({"KEY"}) == {"KEY": "org-value"}
+    # Someone who isn't in the organization runs nothing of it: their own scope
+    # only — and a secret it doesn't have stops the call (never sent blank).
     ex.set_run_context("r", w.users[2].id, None)
-    assert (await ex._resolve_secrets())[0] == {}
+    with pytest.raises(CallError):
+        await ex._secrets({"KEY"})
     # Even the one who added the organization's secret: their personal agent doesn't get it.
     ex.set_run_context("r", w.users[0].id, None)
-    assert (await ex._resolve_secrets())[0] == {}
+    with pytest.raises(CallError):
+        await ex._secrets({"KEY"})
 
 
 async def test_the_browser_types_only_secrets_of_its_runs_scope(w):

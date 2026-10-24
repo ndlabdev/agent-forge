@@ -60,7 +60,7 @@ async def test_custom_tool_auth_is_decrypted_on_first_use_only(monkeypatch):
     await tool._load_auth()
     await tool._load_auth()
     assert calls == [sealed]  # once, on first use
-    assert tool._apply_auth({})["Authorization"] == "Bearer t0k"
+    assert tool._auth_headers({})[0]["Authorization"] == "Bearer t0k"
 
 
 def test_reads_share_the_primary_engine_without_a_replica():
