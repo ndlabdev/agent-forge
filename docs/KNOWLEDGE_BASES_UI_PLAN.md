@@ -203,6 +203,8 @@
 
 ## 9. Cần bạn quyết định
 
+> **2026-10-24: bạn đồng ý cả Q1–Q6 theo đề xuất; triển khai KB0 → KB3.**
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Gộp "Tạo KB" và "Tải tài liệu" thành **một bước**? | Có |
@@ -211,3 +213,29 @@
 | Q4 | Thành viên (không quản lý) của tổ chức **dùng được Try a search** trên KB của tổ chức? | Có (họ đã dùng nội dung đó qua agent) |
 | Q5 | **Thay file** giữ nguyên id tài liệu (trích dẫn cũ vẫn trỏ đúng tài liệu)? | Có |
 | Q6 | Dọn **37 tài liệu lỗi "file not found"** trên dev (dữ liệu thử cũ)? | Không tự xoá — giao diện mới cho "Upload again / Delete"; bạn tự dọn |
+
+## 10. Tiến độ
+
+### KB0 — xong (2026-10-24)
+
+**Đã sửa:**
+- **K1:** truy vấn tài liệu theo dõi số tài liệu đang xử lý; khi một tài liệu xử lý xong, tải lại KB, danh sách và KB của agent (trừ chính truy vấn tài liệu).
+- **K2:** xoá tài liệu phải xác nhận, hộp nêu tên file; nút có nhãn "Delete <file>"; "passage(s)" thay cho "chunks".
+- **K4 (Q2):** `DELETE /knowledge-bases/{id}`:
+  - agent còn hoạt động đang dùng KB → 409 `KB_IN_USE`, kèm số agent và tên các agent người xoá được dùng;
+  - `?detach=true` gỡ KB khỏi agent và báo người quản lý từng agent (`kb_removed`), trừ người xoá;
+  - agent đã xoá không tính.
+  - Giao diện: lần bấm đầu nhận 409 thì hộp đổi thành "1 agent uses it (…)" + nút "Take it off 1 agent and delete".
+  - Liên kết KB–agent không nằm trong History của agent, nên câu chữ chỉ nói "managers are told".
+- **K11 (một phần):** nút gỡ KB trong tab Knowledge có nhãn; hộp "Assign KB" dùng `button` thật (dùng được bằng bàn phím, nội dung hợp lệ trong button). Phần còn lại của tab làm ở KB2.
+
+**Kiểm thử:**
+- `tests/test_kb_ui_pg.py`: 3 test.
+- Toàn bộ backend: **1660 qua**.
+- Đột biến **4/4** bị bắt.
+- **E2E** (tài khoản demo):
+  - tạo KB, tải file → đầu trang tự lên "1 doc" không cần tải lại trang;
+  - xoá tài liệu → hộp hỏi lại, bấm Cancel thì tài liệu còn;
+  - gắn KB vào agent bằng hộp mới;
+  - xoá KB ở danh sách → "1 agent uses it (PL4b Agent …)" → gỡ và xoá; liên kết = 0.
+- Các mục axe còn lại trên trang agent (nhãn "Knowledge" ở sidebar, tỉ lệ thành công màu xanh, link quay lại) thuộc khung trang agent, có từ trước.

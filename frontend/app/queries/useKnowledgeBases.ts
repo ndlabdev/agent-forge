@@ -38,10 +38,25 @@ export function useKnowledgeBaseQuery(id: MaybeRefOrGetter<string>, enabled?: Ma
 
 export function useKBDocumentsQuery(kbId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
+  const queryClient = useQueryClient()
+  // Documents still being processed: when one finishes, the KB's counts
+  // (counted by the worker) changed too — the KB and the lists are reloaded.
+  let busy = -1
 
   return useQuery({
     queryKey: computed(() => queryKeys.knowledgeBases.documents(toValue(kbId))),
-    queryFn: () => api<ApiResponse<KBDocumentOut[]>>(`/knowledge-bases/${toValue(kbId)}/documents`),
+    queryFn: async () => {
+      const res = await api<ApiResponse<KBDocumentOut[]>>(`/knowledge-bases/${toValue(kbId)}/documents`)
+      const now = res.data.filter(d => d.status === 'pending' || d.status === 'processing').length
+      if (busy > now) {
+        // The KB, the lists, an agent's KBs — not the documents themselves (this query).
+        queryClient.invalidateQueries({
+          predicate: q => q.queryKey[0] === 'knowledge-bases' && q.queryKey[2] !== 'documents'
+        })
+      }
+      busy = now
+      return res
+    },
     staleTime: 10_000,
     refetchInterval: (query) => {
       // Poll while any document is still processing
@@ -100,8 +115,9 @@ export function useDeleteKBMutation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: string) =>
-      api(`/knowledge-bases/${id}`, { method: 'DELETE' }),
+    // detach: take it off the agents that use it first (else 409 KB_IN_USE).
+    mutationFn: (params: { id: string, detach?: boolean }) =>
+      api(`/knowledge-bases/${params.id}${params.detach ? '?detach=true' : ''}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.knowledgeBases.all })
     }

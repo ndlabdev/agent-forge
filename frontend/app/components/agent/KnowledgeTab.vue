@@ -140,6 +140,7 @@ async function onRemove(kbId: string) {
           size="xs"
           color="error"
           variant="ghost"
+          :aria-label="`Take ${kb.name} off this agent`"
           :loading="removingId === kb.id"
           :disabled="removingId !== null && removingId !== kb.id"
           @click="onRemove(kb.id)"
@@ -184,29 +185,27 @@ async function onRemove(kbId: string) {
           v-else
           class="space-y-2"
         >
-          <div
+          <button
             v-for="kb in availableKBs"
             :key="kb.id"
-            class="flex items-center gap-3 p-3 rounded-lg border border-gray-200 dark:border-gray-800 hover:border-primary cursor-pointer transition-colors"
+            type="button"
+            class="w-full text-left flex items-center gap-3 p-3 rounded-lg border border-default hover:border-primary focus-visible:outline-2 focus-visible:outline-primary transition-colors"
+            :aria-label="`Use ${kb.name}`"
             @click="onAssign(kb.id)"
           >
             <UIcon
               name="i-lucide-database"
               class="w-5 h-5 text-muted shrink-0"
             />
-            <div class="flex-1 min-w-0">
-              <p class="text-sm font-medium">
-                {{ kb.name }}
-              </p>
-              <p class="text-xs text-muted">
-                {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }}
-              </p>
-            </div>
+            <span class="flex-1 min-w-0">
+              <span class="block text-sm font-medium">{{ kb.name }}</span>
+              <span class="block text-xs text-toned">{{ kb.total_documents }} ready document{{ kb.total_documents !== 1 ? 's' : '' }}</span>
+            </span>
             <UIcon
               name="i-lucide-plus"
               class="w-4 h-4 text-muted"
             />
-          </div>
+          </button>
         </div>
       </template>
     </UModal>

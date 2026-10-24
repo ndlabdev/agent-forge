@@ -13,13 +13,19 @@ const props = defineProps<{
 const toast = useToast()
 const deleteMutation = useDeleteKBDocumentMutation(() => props.kbId)
 
-async function onDelete(docId: string) {
+// Deleting removes the file and its passages: asked first.
+const confirming = ref<KBDocumentOut | null>(null)
+async function onDelete() {
+  const doc = confirming.value
+  if (!doc) return
   try {
-    await deleteMutation.mutateAsync(docId)
-    toast.add({ title: 'Document deleted', color: 'success' })
+    await deleteMutation.mutateAsync(doc.id)
+    toast.add({ title: `${doc.filename} deleted`, color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to delete document.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
+  } finally {
+    confirming.value = null
   }
 }
 
@@ -92,7 +98,7 @@ const fileTypeIcon: Record<string, string> = {
             v-if="doc.chunk_count > 0"
             class="text-xs text-muted"
           >
-            {{ doc.chunk_count }} chunks
+            {{ doc.chunk_count }} passage{{ doc.chunk_count === 1 ? '' : 's' }}
           </span>
         </div>
       </div>
@@ -140,11 +146,19 @@ const fileTypeIcon: Record<string, string> = {
           size="xs"
           color="error"
           variant="ghost"
-          aria-label="Delete document"
-          :loading="deleteMutation.isPending.value"
-          @click="onDelete(doc.id)"
+          :aria-label="`Delete ${doc.filename}`"
+          @click="confirming = doc"
         />
       </UTooltip>
     </div>
   </div>
+  <CommonConfirmModal
+    :open="!!confirming"
+    :title="`Delete ${confirming?.filename ?? 'this document'}?`"
+    description="Its file and its passages are removed: agents no longer find them. This can't be undone."
+    confirm-label="Delete document"
+    :loading="deleteMutation.isPending.value"
+    @close="confirming = null"
+    @confirm="onDelete"
+  />
 </template>

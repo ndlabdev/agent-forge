@@ -18,18 +18,28 @@ const kbs = computed(() => kbsData.value?.data ?? [])
 const deleteTarget = ref<KBOut | null>(null)
 const deleteMutation = useDeleteKBMutation()
 
+// A KB agents use: the first try says which (409), the second takes it off them.
+const inUse = ref<{ agents: number, names: string[] } | null>(null)
 async function confirmDelete() {
   if (!deleteTarget.value) return
   try {
-    await deleteMutation.mutateAsync(deleteTarget.value.id)
+    await deleteMutation.mutateAsync({ id: deleteTarget.value.id, detach: !!inUse.value })
     toast.add({ title: 'Knowledge base deleted', color: 'success' })
   } catch (err: unknown) {
+    if (getErrorCode(err) === 'KB_IN_USE') {
+      const d = (err as { data?: { detail?: { agents?: number, names?: string[] } } }).data?.detail
+      inUse.value = { agents: d?.agents ?? 1, names: d?.names ?? [] }
+      return
+    }
     const msg = getErrorMessage(err, 'Failed to delete knowledge base.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    deleteTarget.value = null
   }
+  deleteTarget.value = null
+  inUse.value = null
 }
+const deleteText = computed(() => inUse.value
+  ? `${inUse.value.agents} agent${inUse.value.agents === 1 ? ' uses' : 's use'} it${inUse.value.names.length ? ` (${inUse.value.names.join(', ')})` : ''}. Deleting it takes it off them, and their managers are told. Its documents are removed.`
+  : `Delete ${deleteTarget.value?.name}? Its documents and passages are removed. This can't be undone.`)
 
 const hasFilters = computed(() =>
   !!(filters.value.search || filters.value.sort !== undefined || filters.value.order !== undefined || filters.value.has_documents != null)
@@ -129,10 +139,10 @@ const hasFilters = computed(() =>
       <CommonConfirmModal
         :open="!!deleteTarget"
         title="Delete Knowledge Base"
-        :description="`Are you sure you want to delete ${deleteTarget?.name}? This will permanently remove all documents, embeddings, and agent associations.`"
-        confirm-label="Delete"
+        :description="deleteText"
+        :confirm-label="inUse ? `Take it off ${inUse.agents} agent${inUse.agents === 1 ? '' : 's'} and delete` : 'Delete'"
         :loading="deleteMutation.isPending.value"
-        @close="deleteTarget = null"
+        @close="deleteTarget = null; inUse = null"
         @confirm="confirmDelete"
       />
     </template>

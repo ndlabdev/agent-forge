@@ -243,13 +243,56 @@ async def update_kb(
     return _kb_response(kb)
 
 
+async def _agents_using(db: AsyncSession, kb_id: str, extra=None, limit: int = 500) -> list:
+    """The live agents a KB is attached to (agent_knowledge_bases, indexed by kb_id)."""
+    from app.models.agent import Agent
+    query = (select(Agent).join(AgentKnowledgeBase, AgentKnowledgeBase.agent_id == Agent.id)
+             .where(AgentKnowledgeBase.kb_id == kb_id, Agent.is_active.is_(True)))
+    if extra is not None:
+        query = query.where(extra)
+    return list((await db.execute(query.order_by(Agent.name).limit(limit))).scalars())
+
+
+async def _tell_agent_managers(db: AsyncSession, agents: list, actor_id: str, kb_name: str) -> None:
+    """Each agent's managers (not who deleted it) hear it lost the knowledge base."""
+    from html import escape
+
+    from app.core.agent_access import managers_of_many
+    from app.models.notification import Notification
+    managers = await managers_of_many(db, agents)
+    for agent in agents:
+        for user_id in managers.get(agent.id, []):
+            if user_id == actor_id:
+                continue
+            db.add(Notification(
+                user_id=user_id, agent_id=agent.id, event="kb_removed",
+                title=f"Knowledge base “{escape(kb_name[:80])}” was deleted"[:200],
+                body=(f"{escape(agent.name[:80])} no longer reads it. Attach another one from the agent's "
+                      "Knowledge tab if it still needs one.")[:500]))
+
+
 @router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete knowledge base")
 async def delete_kb(
     kb_id: str,
+    detach: bool = Query(False, description="Take it off the agents that use it first"),
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    """Agents that use it would lose it without a word: refused (409, which
+    agents) unless ``detach`` takes it off them first and tells their
+    managers (docs/KNOWLEDGE_BASES_UI_PLAN.md Q2)."""
     kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
+
+    agents = await _agents_using(db, kb_id)
+    if agents and not detach:
+        from app.core.agent_access import accessible_agents
+        seen = await _agents_using(db, kb_id, extra=accessible_agents(current_user.id), limit=20)
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "KB_IN_USE", "agents": len(agents), "names": [a.name for a in seen],
+            "message": f"{len(agents)} agent{'s use' if len(agents) > 1 else ' uses'} this knowledge base. "
+                       "Deleting it can take it off those agents first"})
+    if agents:
+        await _tell_agent_managers(db, agents, current_user.id, kb.name)
 
     # Soft delete KB
     kb.is_active = False
