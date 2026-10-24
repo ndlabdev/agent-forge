@@ -1,0 +1,213 @@
+# Knowledge Bases — kế hoạch nâng cấp UI/UX
+
+> 2026-10-24. Rà soát trên code, dữ liệu dev và trình duyệt (tài khoản demo; 1440px và 390px; axe WCAG 2.2 AA).
+> Đồng bộ với các màn hình đã làm mới: MCP Servers, Custom Tools, Prompt Library.
+
+## 0. Trả lời câu hỏi: đúng vậy
+
+- **Phần truy hồi (backend) đã được nâng cấp xong:** RAG giai đoạn 1–4 (`docs/RAG_REPLACES_FINE_TUNING_PLAN.md`), cộng các bản sửa sau đó (`b5230d4`, tổ chức O4b).
+  - pgvector thay Chroma;
+  - hybrid tìm theo từ khoá + vector, gộp bằng RRF;
+  - rerank, ngưỡng;
+  - chunk theo cấu trúc, contextual retrieval;
+  - tool `search_knowledge` / `read_document`, trích dẫn nguồn;
+  - trace truy hồi, đánh giá hit@k trong Evals;
+  - loader DOCX / HTML.
+- **Giao diện thì gần như giữ nguyên từ trước.** Lần sửa frontend cuối là phần tổ chức (O4b) và gom modal xoá. Những gì backend làm được không hiện ra ở đâu cả, và trang vẫn dùng kiểu cũ (tab là nút, chữ 8px, không có trạng thái lỗi, không có hành động tiếp theo).
+- **Tài liệu `docs/features/knowledge-bases.md` đã lỗi thời:** vẫn ghi ChromaDB, "vector search only", "no reranker", "no per-chunk source attribution". Cần viết lại cùng đợt này.
+
+## 1. Hiện trạng đã kiểm
+
+### 1.1 Lỗi và chỗ thiếu (có bằng chứng)
+
+| # | Màn hình | Vấn đề | Bằng chứng | Mức |
+|---|---|---|---|---|
+| K1 | Trang KB | **Số tài liệu cũ:** tải lên xong, đầu trang vẫn ghi "1 doc" trong khi danh sách có 2 tài liệu. Tab Knowledge của agent ghi "2 docs" | Ảnh chụp sau khi tải lên. `useKBDocumentsQuery` ngừng poll khi tài liệu xong, nhưng không tải lại KB; worker tăng `total_documents` khi xử lý xong | Trung bình |
+| K2 | Trang KB | **Xoá tài liệu bằng một cú bấm, không hỏi lại** — mất file và mất chunk, không hoàn tác được | `DocumentTable.vue:145` gọi xoá thẳng | Cao |
+| K3 | Trang KB | **Tài liệu lỗi chỉ có thể xoá:** không có "Process again", không có "Replace". Trên dev: **40 tài liệu lỗi / 14 sẵn sàng**, 37 là "The uploaded file could not be found" | Truy vấn `kb_documents` | Cao |
+| K4 | Danh sách | **Xoá KB đang có agent dùng:** liên kết với agent bị gỡ âm thầm (hộp xoá chỉ ghi chung "agent associations", không nêu agent nào, không báo người quản lý agent) | `delete_kb` xoá `agent_knowledge_bases` | Cao |
+| K5 | Trang KB | **Không xem được KB chứa gì:** không xem được chunk của một tài liệu, không biết đã tạo ngữ cảnh (contextual) chưa, không biết model embedding | Không có endpoint, không có UI | Trung bình |
+| K6 | Trang KB | **Không thử được việc truy hồi:** không biết một câu hỏi sẽ lấy đoạn nào, điểm bao nhiêu, vì sao không có gì (dưới ngưỡng) — dù `recall_kb` đã có trace | Không có UI | Cao (giá trị) |
+| K7 | Trang KB | **Tải lên từng file một;** không có hàng đợi, không có tiến độ; lỗi chỉ hiện bằng toast | `DocumentUpload.vue` lấy `files[0]` | Trung bình |
+| K8 | Trang KB | Không biết **agent nào đang dùng KB này**; không có nút xoá KB trên trang (chỉ có trên thẻ ở danh sách) | — | Trung bình |
+| K9 | Danh sách | "**1 KB**" ở góc phải trông như dung lượng; huy hiệu "1 doc" chữ 8px, không đạt tương phản; nút sắp xếp không có nhãn | axe: `button-name` ×3, `color-contrast` ×3 | Trung bình |
+| K10 | Mọi trang | Tab là nút (không phải tablist); nút chính thiếu tương phản; "1 chunks" sai ngữ pháp; "Ready" chữ 8px | axe trang KB / Settings / New | Thấp–TB |
+| K11 | Agent → Knowledge | Câu chữ kỹ thuật ("RAG-powered context retrieval"); **nút gỡ (×) không có nhãn**; hộp "Assign KB" là `div` bấm được (không dùng được bằng bàn phím); không nói agent dùng KB thế nào (tự chèn ngữ cảnh khi đủ ngưỡng + tool `search_knowledge` + trích dẫn) | axe `button-name`; ảnh chụp | Trung bình |
+| K12 | Tạo KB | Tạo xong mới tải lên được (hai bước tách rời); không gợi ý loại tài liệu nào phù hợp | Ảnh chụp | Thấp |
+
+### 1.2 Đã kiểm và không phải lỗi
+
+- **Bộ đếm tài liệu nhất quán ở backend:** chỉ tính tài liệu `ready`; xoá một tài liệu lỗi không làm giảm số. Chỉ có giao diện không nói số đó là "tài liệu sẵn sàng".
+- **Hạn mức KB đã theo phạm vi** (tổ chức tính theo gói của tổ chức, `_limits_of`), không cần làm lại như B2.
+- **Danh sách tài liệu đã poll khi đang xử lý** (5 giây), chỉ thiếu việc tải lại KB (K1).
+- **390px không cuộn ngang** ở danh sách, tạo mới, trang KB.
+- **Hộp "Assign KB" đạt axe;** chỉ là không dùng được bằng bàn phím (axe không bắt lỗi này).
+
+## 2. Định hướng
+
+1. **Cùng một "ngôn ngữ"** với MCP / Custom Tools / Prompt Library:
+   - `.primary-aa`, `UTabs` có hash trong URL;
+   - thẻ có dòng trạng thái và hành động tiếp theo;
+   - đủ trạng thái rỗng / không khớp / đang tải / lỗi kèm "Try again";
+   - chữ tối thiểu 12px;
+   - xoá khi đang dùng → nêu tên agent và cho gỡ (như MCP Q9, Custom Tools Q6).
+2. **Cho thấy chất lượng truy hồi.** Đây là thứ đã nâng cấp mà người dùng không nhìn thấy: thử một câu hỏi, xem đoạn nào được lấy và vì sao.
+3. **Không mất dữ liệu bằng một cú bấm;** tài liệu lỗi có đường sửa.
+4. **Nói đúng sự thật:** "N ready · M processing · K failed", không phải "N docs".
+
+## 3. Thiết kế từng màn hình
+
+### 3.1 Danh sách `/knowledge-bases`
+
+```
+┌ Knowledge Bases ─────────────────────────────────── [+ New knowledge base] ┐
+│ Documents your agents read before answering — and cite. Searched by       │
+│ meaning and by exact words; only passages that match well are used.       │
+│ [🔍 Search]  [Sort ▾]  [All | Mine | Acme]                                 │
+│ ┌─────────────────────────────┐ ┌─────────────────────────────┐          │
+│ │ Notely help center          │ │ Pricing (2026)       ⚠      │          │
+│ │ Yours · 12 ready            │ │ Acme · 8 ready · 2 failed   │          │
+│ │ Used by 2 agents            │ │ Used by 0 agents            │          │
+│ │ 1.9 MB · updated 3d ago     │ │ [Fix 2 documents →]         │          │
+│ └─────────────────────────────┘ └─────────────────────────────┘          │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Thẻ:**
+  - tên;
+  - của ai;
+  - "N ready" (+ "M processing" / "K failed" nếu có);
+  - "Used by N agents";
+  - dung lượng và lần cập nhật;
+  - nút **Fix K documents** khi có tài liệu lỗi; **Add documents** khi KB rỗng.
+- **Lọc** All / Mine / Tổ chức (bỏ bộ lọc "With documents / Empty"); sắp xếp có nhãn.
+- **Bỏ nút xoá trên thẻ** (chuyển vào Settings của trang KB).
+- **Rỗng:** một câu giải thích + "New knowledge base" + gợi ý loại tài liệu hợp (FAQ, chính sách, tài liệu sản phẩm).
+
+### 3.2 Tạo mới `/knowledge-bases/new` — một bước
+
+- Tên + mô tả + của ai (Yours / Tổ chức — chỉ owner/admin), **và vùng thả file ngay trên trang**.
+- Bấm **Create** thì tạo KB rồi tải các file đã chọn lên (hàng đợi, §3.4), xong chuyển sang trang KB.
+- Gợi ý: "What works best: text documents with headings — help articles, policies, product docs. Scanned images aren't read."
+
+### 3.3 Trang KB `/knowledge-bases/:id` — tab
+
+```
+┌ ← Knowledge Bases ──────────────────────────────────────────────────────┐
+│ Notely help center            Yours · 12 ready · 1 failed · 2 agents    │
+│ [ Documents (13) | Try a search | Agents (2) | Settings ]               │
+├─────────────────────────────────────────────────────────────────────────┤
+│ DOCUMENTS                                       [+ Add documents]       │
+│ ┌ Drop files here (PDF, DOCX, HTML, TXT, CSV, MD · up to 10 MB each) ┐ │
+│ │ refunds.md      ████████ Processing…                                │ │
+│ │ pricing.pdf     ✓ Ready · 14 passages                               │ │
+│ │ old.pdf         ✗ The file is gone — [Upload again] [Delete]        │ │
+│ └─────────────────────────────────────────────────────────────────────┘ │
+│ Name           Type   Size    Passages  Status   Added    ⋯             │
+│ refunds.md     MD     91 B    1         Ready    now      [View][Delete]│
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Đầu trang:** tên + dòng tóm tắt (của ai · N ready · M processing · K failed · Used by N agents) + link quay lại có nhãn. **Sửa K1:** tải lại KB khi tài liệu xử lý xong.
+- **Documents:**
+  - **hàng đợi tải lên nhiều file:** từng file có trạng thái (đang gửi → đang xử lý → sẵn sàng / lỗi), kiểm loại và cỡ trước khi gửi;
+  - **bảng** (thành thẻ ở 390px): tên, loại, cỡ, **passages** (thay chữ "chunks"), trạng thái bằng chữ, ngày thêm; tìm theo tên; lọc theo trạng thái;
+  - **xoá có hỏi lại** (sửa K2); chọn nhiều để xoá;
+  - **tài liệu lỗi:** lý do dễ hiểu (cùng một chỗ map thông báo) + hành động: **Process again** (khi file còn), **Upload again** (thay file, giữ chỗ), **Delete** (sửa K3); có nút "Fix all" khi nhiều tài liệu cùng lỗi;
+  - **View** (ngăn kéo bên phải, sửa K5): thông tin tài liệu (model embedding, đã tạo ngữ cảnh hay chưa); danh sách passage có phân trang (số thứ tự, đoạn đầu, ngữ cảnh đã tạo nếu có); tìm trong tài liệu.
+- **Try a search** (mới, sửa K6):
+  - nhập một câu hỏi → kết quả **đúng như agent nhận được**: các passage được chọn (tài liệu, vị trí, điểm sau rerank, khớp theo từ hay theo nghĩa) và các passage bị loại vì dưới ngưỡng (thu gọn);
+  - nếu không có gì: nói rõ "Nothing scored above the threshold — an agent would answer without this knowledge base";
+  - không gọi LLM để trả lời — chỉ truy hồi (khác với Playground đã bỏ, Q3);
+  - có link "Add as an eval case" sang Evals (retrieval case có sẵn).
+- **Agents** (sửa K8): agent đang dùng KB (chỉ nêu tên agent người xem được dùng), mỗi agent có link; nút "Use in an agent" mở hộp chọn agent cùng phạm vi.
+- **Settings:** tên, mô tả, của ai (+ "Make personal" như hiện nay); **vùng xoá nêu tên agent**, "Remove from N agents and delete" (sửa K4, Q2).
+- **Thành viên (không quản lý):** chỉ đọc; vẫn dùng được Try a search (không lộ gì ngoài nội dung KB họ đã được dùng — Q4).
+
+### 3.4 Hàng đợi tải lên (dùng chung cho Tạo mới và Documents)
+
+- Chọn hoặc thả nhiều file; kiểm loại và cỡ từng file trên trình duyệt.
+- Gửi tối đa 2 file một lúc (hạn mức tải lên phía server vẫn áp dụng; lỗi 429 thì chờ rồi thử lại).
+- Mỗi dòng có tiến độ và lý do lỗi bằng lời dễ hiểu.
+- Rời trang khi đang gửi thì hỏi lại.
+
+### 3.5 Trong agent — tab Knowledge (sửa K11)
+
+- **Đầu tab, giải thích bằng lời thường:** "Before answering, the agent looks in these knowledge bases and uses passages that match well. It can also search them again while it works, and cites what it used."
+- **Danh sách KB gắn vào agent:** tên (link), "N ready", cảnh báo nếu có tài liệu lỗi hoặc KB rỗng; nút gỡ **có nhãn**.
+- **Hộp chọn KB:** dùng nút / checkbox thật (dùng được bằng bàn phím), có tìm kiếm, chỉ KB cùng phạm vi, link "New knowledge base".
+- **Liên quan:** link "Try a search" của từng KB; link sang Evals (retrieval cases).
+
+### 3.6 Nơi khác có liên quan
+
+| Nơi | Thay đổi |
+|---|---|
+| Trang run / chat — nguồn trích dẫn | Tên tài liệu là link mở **View** đúng passage trong KB (nếu người xem được dùng KB đó) |
+| Gallery — cài agent mẫu có KB | Dùng cùng hàng đợi tải lên ở bước "add your documents" (kiểm khi làm) |
+| Admin `/admin/knowledge-bases` | Hiển thị số tài liệu lỗi; giữ nguyên còn lại |
+| `docs/features/knowledge-bases.md` | Viết lại cho đúng kiến trúc hiện tại |
+| Developers (ví dụ API) | Cập nhật endpoint mới (search, chunks, reprocess) |
+
+## 4. Backend cần thêm (nhỏ, dùng lại cái đã có)
+
+| Endpoint | Ghi chú |
+|---|---|
+| `POST /knowledge-bases/{id}/search` | `{query, top_k?}` → các passage như `recall_kb` trả, kèm trace (điểm, khớp từ/nghĩa, có vượt ngưỡng không). Ai xem được KB thì dùng được; giới hạn 20 lần/phút; ghi chi phí embedding và rerank như một run |
+| `GET /knowledge-bases/{id}/documents/{doc}/chunks?page=` | Phân trang 50; nội dung cắt ngắn; thêm `context` và `embedding_model` |
+| `POST /knowledge-bases/{id}/documents/{doc}/reprocess` | Chỉ khi file còn; đưa về `pending` và xếp lại task; người quản lý |
+| `PUT /knowledge-bases/{id}/documents/{doc}` (thay file) | Thay file giữ id; xoá chunk cũ khi chunk mới sẵn sàng |
+| `GET /knowledge-bases/{id}/agents` | Agent dùng KB (lọc `accessible_agents`), số còn lại là "others" |
+| `DELETE /knowledge-bases/{id}` | 409 `KB_IN_USE` kèm tên agent; `?detach=true` gỡ, lưu History, báo người quản lý (dùng `tools/usage.detach`-kiểu chung) |
+| `KBOut` | Thêm `documents_processing`, `documents_failed`, `used_by` (một query gộp) |
+| `KBDocumentOut` | Thêm `error_code` (máy đọc được) để giao diện map thành lời và hành động |
+
+## 5. Câu chữ mẫu (UI tiếng Anh)
+
+- **Rỗng:** "No knowledge bases yet. Add your help articles, policies or product docs — your agents read them before answering, and cite them."
+- **Lỗi tài liệu:** "The file is gone — upload it again." / "We couldn't read this PDF — it may be a scan or damaged." / "Too long: over 500 pages."
+- **Try a search, không có kết quả:** "Nothing matched well enough. An agent asked this would answer without this knowledge base."
+- **Xoá khi đang dùng:** "2 agents use it (Support bot, Sales helper). Deleting it takes it out of them — kept in each agent's History."
+
+## 6. Accessibility, responsive, hiệu năng
+
+- axe WCAG 2.2 AA sạch ở mọi màn hình: nút icon có nhãn; chữ ≥ 12px; trạng thái có chữ; bảng có `scope`; tab dùng ARIA.
+- Bàn phím: hộp chọn KB, hàng đợi tải lên, ngăn kéo View (giữ focus, Esc để đóng).
+- 390px: bảng tài liệu thành thẻ; không cuộn ngang.
+- **Hiệu năng:**
+  - danh sách lấy số tài liệu theo trạng thái và `used_by` bằng một query gộp (`agent_knowledge_bases` đã có index `idx_agent_kb_kb`);
+  - danh sách passage phân trang;
+  - Try a search dùng lại cache embedding truy vấn.
+
+## 7. Giai đoạn
+
+| Giai đoạn | Nội dung | Nghiệm thu |
+|---|---|---|
+| **KB0 — sửa lỗi** (~0,5 ngày) | K1 tải lại KB khi tài liệu xong; K2 hỏi trước khi xoá; K4 409 / detach khi xoá KB đang dùng; nhãn nút (K9–K11); "passages" | Test Postgres cho 409 / detach; E2E: tải lên → số cập nhật; xoá phải xác nhận |
+| **KB1 — backend mới** (~1,5 ngày) | `search`, `chunks`, `reprocess`, thay file, `agents`, số tài liệu theo trạng thái và `used_by`, `error_code` | Test Postgres + đột biến; phạm vi tổ chức (thành viên / người ngoài) |
+| **KB2 — giao diện mới** (~2,5 ngày) | §3.1–3.5: danh sách, tạo một bước, trang KB có tab, hàng đợi tải lên, View, Try a search, tab Knowledge của agent | E2E: tạo + tải nhiều file → Try a search ra đúng passage → View → sửa tài liệu lỗi → gắn vào agent → xoá có detach; axe sạch; 390px |
+| **KB3 — nơi liên quan + tài liệu** (~0,5 ngày) | Nguồn trích dẫn mở View; admin; viết lại `docs/features/knowledge-bases.md`; Developers | E2E: run có trích dẫn → mở đúng passage |
+
+## 8. Kiểm thử
+
+- **Backend:**
+  - search trả đúng thứ tự và trace; dưới ngưỡng → rỗng;
+  - phạm vi tổ chức (thành viên xem / người ngoài 404);
+  - reprocess khi file còn / không còn;
+  - thay file: chunk cũ còn tới khi chunk mới sẵn sàng;
+  - 409 / detach;
+  - số tài liệu theo trạng thái.
+- **Đột biến:** khôi phục từ bản sao.
+- **Frontend:** util (map lỗi → lời, hàng đợi) kiểm bằng bun.
+- **E2E trên tài khoản demo** (thao tác thật trên UI), axe, 390px, chế độ tối.
+- **Hồi quy:** chat có KB vẫn trích dẫn; Evals retrieval vẫn chạy; Gallery cài agent có KB.
+
+## 9. Cần bạn quyết định
+
+| # | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q1 | Gộp "Tạo KB" và "Tải tài liệu" thành **một bước**? | Có |
+| Q2 | Xoá KB đang có agent dùng: **409 + nêu tên agent + "gỡ rồi xoá"** (như MCP, Custom Tools)? | Có |
+| Q3 | Thêm **Try a search** (chỉ truy hồi, không gọi LLM để trả lời) — không phải Playground đã bỏ? | Có |
+| Q4 | Thành viên (không quản lý) của tổ chức **dùng được Try a search** trên KB của tổ chức? | Có (họ đã dùng nội dung đó qua agent) |
+| Q5 | **Thay file** giữ nguyên id tài liệu (trích dẫn cũ vẫn trỏ đúng tài liệu)? | Có |
+| Q6 | Dọn **37 tài liệu lỗi "file not found"** trên dev (dữ liệu thử cũ)? | Không tự xoá — giao diện mới cho "Upload again / Delete"; bạn tự dọn |
