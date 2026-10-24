@@ -160,3 +160,53 @@
   - lưu agent → tool vào approval;
   - xoá khi agent đang dùng → "1 agent uses this tool…", tool vẫn còn;
   - tool bị xoá trước đây → chip "Unavailable: This custom tool was deleted".
+
+### CT2 — xong (2026-10-24)
+
+**Đã làm — backend:**
+- `POST /custom-tools/try`: thử một tool đang viết mà không lưu gì.
+  - Kiểm như khi lưu: host, placeholder, kích thước, schema.
+  - Chạy trong phạm vi tool sẽ có, nên dùng được secret của phạm vi đó.
+  - Đang sửa một tool đã lưu (`tool_id`, phải là người quản lý): dùng lại thông tin đăng nhập đã lưu nếu không nhập mới.
+  - Bản nháp của tổ chức: chỉ owner/admin.
+  - Giới hạn 10 lần/phút.
+- Nút Test và Try dùng chung `_run_test`.
+
+**Đã làm — giao diện** (đồng bộ MCP Servers / Prompt Library: `.primary-aa`, `UTabs` có hash, các trạng thái rỗng / lỗi / đang tải):
+- **Danh sách:**
+  - giới thiệu ngắn; tìm kiếm; lọc theo method và All / Mine / Tổ chức;
+  - thẻ: rủi ro, `METHOD host`, mô tả, của ai, "asks before running", "Used by N agents", "changed …";
+  - bỏ nút xoá trên thẻ (chuyển vào Settings).
+- **Trình soạn** (`CustomToolEditor`, dùng cho tạo và sửa):
+  - **Start from a cURL command** (`parseCurl`: `-X`, `-H`, `-d` / `--data*` / `--json`, `-u`, `-G`, `-A`, `--url`, có nháy và xuống dòng; Bearer → Sign-in, Basic → Sign-in);
+  - **Cơ bản:** tên hiển thị → tên máy tự sinh (`slugify`); mô tả là thứ model đọc;
+  - **Request:** method + URL; query và header theo từng dòng (`KeyValueRows`, có menu chèn `{{tham_số}}` / `{{SECRET}}`); body JSON (ẩn với GET), báo lỗi JSON ngay;
+  - **Tham số** (`ParamRows`): tên, kiểu (Text / Number / Whole number / Yes-no), bắt buộc, mô tả, giá trị cho phép (enum);
+  - **Sign-in** dùng chung `AuthFields` của MCP (không có OAuth), token / key / mật khẩu lấy từ Secrets hoặc nhập trực tiếp;
+  - **Hành vi:** thời gian chờ; "Ask before running" (mặc định theo method cho tới khi người dùng tự chọn); của ai (cá nhân / tổ chức);
+  - **Checks bên phải:** host cố định; placeholder không phải tham số cũng không phải secret (kèm nút **Add as parameters**); tên tham số trùng; body hợp lệ; tham số không dùng; mô tả đủ rõ; rủi ro và "Acts outside";
+  - **Try it:** form sinh từ tham số → request thật → kết quả (status, thời gian, request đã gửi, header, body; đã che secret);
+  - hỏi trước khi rời trang khi chưa lưu.
+- **Trang tool** (tab Overview / Edit / Test / Usage / Settings; Edit và Test chỉ cho người quản lý, thành viên mở `#edit` thì về Overview):
+  - **Overview:** mô tả, request, hỏi trước, đăng nhập, Used by, bảng tham số (dùng lại `ToolParams` của MCP);
+  - **Usage:** số lần gọi / lỗi / thời gian điển hình 30 ngày; danh sách agent (hỏi trước hay không);
+  - **Settings:** xoá — hộp nêu tên agent, "Remove it from N agents and delete"; nếu lúc đó có agent mới dùng (409) thì tải lại và hỏi lại.
+- Bỏ `Form.vue`, `SecretPicker.vue`, `TestPanel.vue`, `TestResult.vue`, `validations/custom-tool.ts`.
+
+**Kiểm thử:**
+- `/try`: 3 test.
+- `utils/customTool.ts`: 28 kiểm tra (bun): cURL, tên, host, chuyển đổi schema ↔ tham số, checks.
+- Toàn bộ backend: **1657 qua**.
+- Đột biến `/try` **5/5** bị bắt (một ca lúc đầu sống sót — phạm vi secret của bản nháp tổ chức — đã thêm test).
+- **E2E trình duyệt** (tài khoản demo, server echo cục bộ):
+  - danh sách → New tool → dán cURL → Fill in (method, URL, query, body, token);
+  - tên máy tự sinh;
+  - body có `{{title}}` / `{{count}}` → Checks báo → **Add as parameters** → `count` đổi thành Whole number;
+  - **Try it**: 200, token hiện `Bearer •••`, `count` gửi là số 3;
+  - Add tool → Overview → Edit + Save → Test 200;
+  - agent chọn tool → được hỏi trước → Usage hiện agent;
+  - Delete: hộp nêu tên agent → gỡ và xoá; agent không còn tool.
+- axe sạch ở mọi màn hình. Một lỗi `aria-hidden-focus` chỉ xuất hiện khi dropdown đang đóng; kiểm lại sau khi ổn định thì sạch.
+- 390px: danh sách, tạo mới, Overview, Edit đều không cuộn ngang.
+
+**Để sau:** nhập từ OpenAPI; lịch sử phiên bản của tool.

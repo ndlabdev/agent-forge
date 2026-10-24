@@ -6,15 +6,21 @@ import type { McpAuthState } from '~/utils/mcp'
  * encrypted) or taken from Secrets; a saved value never comes back
  * (``saved``: leave a field empty to keep it). */
 const auth = defineModel<McpAuthState>({ required: true })
-defineProps<{ saved?: boolean, scope: 'personal' | 'org', savedSecret?: string | null }>()
+const props = withDefaults(defineProps<{
+  saved?: boolean
+  scope: 'personal' | 'org'
+  savedSecret?: string | null
+  /** Offer signing in on the server's own page (MCP servers; not custom tools). */
+  oauth?: boolean
+}>(), { oauth: true })
 
-const TYPES = [
+const TYPES = computed(() => [
   { label: 'No sign-in', value: 'none' },
-  { label: 'Sign in on its own page (OAuth)', value: 'oauth' },
+  ...(props.oauth ? [{ label: 'Sign in on its own page (OAuth)', value: 'oauth' }] : []),
   { label: 'Bearer token', value: 'bearer' },
   { label: 'API key header', value: 'api_key' },
   { label: 'Username and password (Basic)', value: 'basic' }
-]
+])
 </script>
 
 <template>

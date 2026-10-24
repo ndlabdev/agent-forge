@@ -21,6 +21,7 @@ from app.schemas.custom_tool import (
     CustomToolOut,
     CustomToolTestRequest,
     CustomToolTestResponse,
+    CustomToolTry,
     CustomToolUpdate,
 )
 from app.core import org_scope
@@ -382,6 +383,76 @@ async def custom_tool_usage(
         "days": tool_usage.STATS_DAYS, "agents": agents, "others": len(everyone) - len(agents), **numbers}}
 
 
+def _test_out(r) -> dict:
+    """An HttpResult for the Test panel: credentials masked, the body cut."""
+    text = r.mask(r.body.decode("utf-8", errors="replace"))
+    return CustomToolTestResponse(
+        status_code=r.status, reason=r.reason, headers={k: r.mask(v) for k, v in r.headers.items()},
+        body=text[:TEST_BODY_CHARS], truncated=len(text) > TEST_BODY_CHARS, latency_ms=r.latency_ms,
+        is_error=r.status >= 400, error_message=None,
+        request={"method": r.method, "url": r.request_url, "headers": r.request_headers},
+    ).model_dump()
+
+
+async def _run_test(executor, input_params: dict) -> dict:
+    from app.tools.custom_tool_executor import CallError
+    try:
+        r = await asyncio.wait_for(executor.call(input_params), timeout=executor.timeout_seconds)
+    except CallError as exc:
+        return CustomToolTestResponse(status_code=0, headers={}, body="", latency_ms=0, is_error=True,
+                                      error_message=exc.message).model_dump()
+    except TimeoutError:
+        return CustomToolTestResponse(status_code=0, headers={}, body="", latency_ms=0, is_error=True,
+                                      error_message=f"It didn't answer within {executor.timeout_seconds} s").model_dump()
+    return _test_out(r)
+
+
+@router.post("/try", summary="Try a custom tool before saving it")
+async def try_custom_tool(
+    body: CustomToolTry,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The editor's "Try it": the tool as written, checked as it would be
+    saved, run in the space it will have (its secrets). Editing a saved tool
+    (``tool_id``, which you must manage) reuses its saved credentials."""
+    await check_rate_limit(f"rl:tool_test:{current_user.id}", limit=10, window_seconds=60)
+    draft = body.tool
+    org_id, tier = None, current_user.tier
+    saved_auth = None
+    if body.tool_id:
+        saved = await _get_owned_custom_tool(body.tool_id, current_user, db)
+        if not await org_scope.can_manage(db, current_user.id, saved):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can test its tools"})
+        org_id = saved.org_id
+        if draft.auth_config is None and draft.auth_type == saved.auth_type:
+            saved_auth = saved.auth_config_encrypted
+    elif draft.org_tool:
+        org_data = await get_active_org(current_user, db)
+        if not org_data or not await org_scope.can_share_with_org(db, current_user.id, org_data[1].id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, {
+                "code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can add its tools"})
+        org_id = org_data[1].id
+    if org_id:
+        from app.models.organization import Organization
+        tier = (await db.execute(select(Organization.tier).where(Organization.id == org_id))).scalar_one_or_none()
+    _require_plan(tier, bool(org_id))
+    await _check_placeholders(db, current_user.id, org_id, url=draft.url_template, headers=draft.headers_template,
+                              query=draft.query_params_template, body=draft.body_template,
+                              schema=draft.input_schema, auth=draft.auth_config)
+
+    from app.tools.custom_tool_executor import CustomToolExecutor
+    executor = CustomToolExecutor(
+        tool_name=draft.name, tool_description=draft.description, tool_input_schema=draft.input_schema,
+        http_method=draft.http_method, url_template=draft.url_template, headers_template=draft.headers_template,
+        body_template=draft.body_template, query_params_template=draft.query_params_template,
+        auth_type=draft.auth_type, auth_config=None if saved_auth else (draft.auth_config or {}),
+        auth_config_encrypted=saved_auth, timeout_seconds=draft.timeout_seconds)
+    executor.set_run_context("try", current_user.id, org_id)
+    return {"status": "success", "data": await _run_test(executor, body.input_params)}
+
+
 @router.post("/{tool_id}/test", summary="Test a custom tool with sample input")
 async def test_custom_tool(
     tool_id: str,
@@ -400,25 +471,10 @@ async def test_custom_tool(
         raise HTTPException(status.HTTP_403_FORBIDDEN, {
             "code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can test its tools"})
 
-    from app.tools.custom_tool_executor import CallError, CustomToolExecutor
+    from app.tools.custom_tool_executor import CustomToolExecutor
     executor = CustomToolExecutor.from_model(tool)
     executor.set_run_context("test", current_user.id, tool.org_id)
-    try:
-        r = await asyncio.wait_for(executor.call(body.input_params), timeout=executor.timeout_seconds)
-    except CallError as exc:
-        return {"status": "success", "data": CustomToolTestResponse(
-            status_code=0, headers={}, body="", latency_ms=0, is_error=True, error_message=exc.message).model_dump()}
-    except TimeoutError:
-        return {"status": "success", "data": CustomToolTestResponse(
-            status_code=0, headers={}, body="", latency_ms=0, is_error=True,
-            error_message=f"It didn't answer within {executor.timeout_seconds} s").model_dump()}
-    text = r.mask(r.body.decode("utf-8", errors="replace"))
-    return {"status": "success", "data": CustomToolTestResponse(
-        status_code=r.status, reason=r.reason, headers={k: r.mask(v) for k, v in r.headers.items()},
-        body=text[:TEST_BODY_CHARS], truncated=len(text) > TEST_BODY_CHARS, latency_ms=r.latency_ms,
-        is_error=r.status >= 400, error_message=None,
-        request={"method": r.method, "url": r.request_url, "headers": r.request_headers},
-    ).model_dump()}
+    return {"status": "success", "data": await _run_test(executor, body.input_params)}
 
 
 async def _get_owned_custom_tool(tool_id: str, user: User, db: AsyncSession) -> CustomTool:

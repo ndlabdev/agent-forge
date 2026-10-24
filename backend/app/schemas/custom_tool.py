@@ -306,3 +306,23 @@ class CustomToolTestResponse(BaseModel):
     error_message: str | None = None
     # What was sent, credentials masked: method, URL, header names.
     request: dict[str, Any] | None = None
+
+
+class CustomToolDraft(CustomToolCreate):
+    """A tool being written: checked as it would be saved (its name may still be empty)."""
+    name: str = Field(default="draft_tool", min_length=3, max_length=50)
+    display_name: str = Field(default="Draft", min_length=1, max_length=100)
+    description: str = Field(default="Draft", min_length=1, max_length=2000)
+
+
+class CustomToolTry(BaseModel):
+    """Try a tool before saving it (docs/CUSTOM_TOOLS_PLAN.md CT2)."""
+    tool: CustomToolDraft
+    input_params: dict[str, Any] = Field(default_factory=dict)
+    # Editing a saved tool: its saved credentials are used unless new ones are given.
+    tool_id: str | None = Field(default=None, max_length=64)
+
+    @field_validator("input_params")
+    @classmethod
+    def validate_input(cls, v: dict[str, Any]) -> dict[str, Any]:
+        return _check_test_payload(v) or {}

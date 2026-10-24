@@ -348,3 +348,53 @@ async def test_changes_are_audited(w, servers):
     assert any("changed=auth_type,url_template,auth_config" in d or ("url_template" in d and "auth_config" in d)
                for a, d in rows if a == "custom_tool.updated")
     assert all("t-123456" not in d for _, d in rows)
+
+
+# ── CT2: trying a tool before saving it ──────────────────────
+
+
+async def test_a_tool_can_be_tried_before_it_is_saved(w, servers):
+    from sqlalchemy import func
+
+    from app.models.custom_tool import CustomTool
+    await _secret(w, 0, "API_KEY", "key-abcdef-123")
+    async with w.factory() as db:
+        before = (await db.execute(select(func.count()).select_from(CustomTool))).scalar_one()
+    draft = {"url_template": f"{servers['a']}/echo/{{{{id}}}}", "http_method": "POST", "input_schema": SCHEMA,
+             "headers_template": {"X-K": "{{API_KEY}}"}, "body_template": {"n": "{{n}}"}}
+    w.as_user(0)
+    r = (await w.client.post("/api/v1/custom-tools/try", json={"tool": draft, "input_params": {"id": "7", "n": 3}})).json()
+    d = r["data"]
+    assert (d["status_code"], d["request"]["method"]) == (200, "POST") and "key-abcdef-123" not in str(d)
+    last = servers["seen_a"][-1]
+    assert (last["path"], json.loads(last["body"]), last["headers"]["x-k"]) == ("/echo/7", {"n": 3}, "key-abcdef-123")
+    async with w.factory() as db:
+        assert (await db.execute(select(func.count()).select_from(CustomTool))).scalar_one() == before  # nothing saved
+    bad = await w.client.post("/api/v1/custom-tools/try", json={"tool": {**draft, "headers_template": {"X-K": "{{NOPE}}"}}})
+    assert bad.status_code == 422 and bad.json()["detail"]["code"] == "PLACEHOLDER_UNKNOWN"
+    host = await w.client.post("/api/v1/custom-tools/try", json={"tool": {**draft, "url_template": "http://{{id}}/x"}})
+    assert host.status_code == 422
+
+
+async def test_trying_an_edit_reuses_the_saved_credentials_for_its_managers(w, servers):
+    org = await w.org(0, [1])
+    tid = (await _create(w, 0, {**_tool("saved_auth", f"{servers['a']}/echo", auth_type="bearer",
+                                        auth_config={"token": "tok-12345"}), "org_tool": True})).json()["data"]["id"]
+    draft = {"url_template": f"{servers['a']}/echo/edited", "auth_type": "bearer", "org_tool": True}
+    d = (await w.client.post("/api/v1/custom-tools/try", json={"tool": draft, "tool_id": tid})).json()["data"]
+    assert d["status_code"] == 200 and servers["seen_a"][-1]["headers"]["authorization"] == "Bearer tok-12345"
+    assert "tok-12345" not in str(d)
+    w.as_user(1)  # a member: may use it, not try it
+    assert (await w.client.post("/api/v1/custom-tools/try", json={"tool": draft, "tool_id": tid})).status_code == 403
+    assert (await w.client.post("/api/v1/custom-tools/try", json={"tool": draft})).status_code == 403
+    assert org
+
+
+async def test_trying_an_organizations_draft_uses_its_secrets(w, servers):
+    org = await w.org(0, [])
+    await _secret(w, 0, "ORG_KEY", "org-key-777", org)
+    w.as_user(0)
+    d = (await w.client.post("/api/v1/custom-tools/try", json={"tool": {
+        "url_template": f"{servers['a']}/echo", "headers_template": {"X-K": "{{ORG_KEY}}"}, "org_tool": True}})).json()["data"]
+    assert d["status_code"] == 200, d
+    assert servers["seen_a"][-1]["headers"]["x-k"] == "org-key-777"
