@@ -319,8 +319,8 @@ async def create_agent(
         output_schema=body.output_schema,
         guardrails=body.guardrails.model_dump() if body.guardrails else None,
     )
-    # Its MCP tools ask before running (docs/MCP_SERVERS_PLAN.md Q3).
-    asking = await _mcp_tools_asking(db, body.tools or [])
+    # Its MCP tools, and custom tools that change things, ask before running.
+    asking = await _tools_asking(db, body.tools or [], current_user.id, org_id)
     if asking and not pipeline:
         agent.approval_config = _with_asking(None, asking)
     db.add(agent)
@@ -348,17 +348,27 @@ class _StepsEstimate(AgentCreate):
     name: str = "estimate"
 
 
-async def _mcp_tools_asking(db: AsyncSession, names: list[str]) -> list[str]:
-    """Of *names*, the MCP tools that ask before running (tools/mcp/trust.py):
-    all of them unless whoever manages their server marked them read-only."""
+async def _tools_asking(db: AsyncSession, names: list[str], owner_id: str, org_id: str | None) -> list[str]:
+    """Of *names*, the tools that ask before running when added to an agent
+    of this space: MCP tools unless marked read-only (docs/MCP_SERVERS_PLAN.md
+    Q3), custom tools set to ask — by default those that aren't a GET
+    (docs/CUSTOM_TOOLS_PLAN.md Q2)."""
+    from app.models.custom_tool import CustomTool
     from app.models.mcp_server import McpServerTool
     from app.tools.mcp.naming import is_mcp_name
-    wanted = [n for n in names if is_mcp_name(n)]
-    if not wanted:
-        return []
-    asking = set((await db.execute(select(McpServerTool.call_name).where(
-        McpServerTool.call_name.in_(wanted), McpServerTool.ask_before.is_(True)))).scalars())
-    return [n for n in wanted if n in asking]
+    mcp = [n for n in names if is_mcp_name(n)]
+    custom = [n for n in names if not is_mcp_name(n)]
+    asking: set[str] = set()
+    if mcp:
+        asking |= set((await db.execute(select(McpServerTool.call_name).where(
+            McpServerTool.call_name.in_(mcp), McpServerTool.ask_before.is_(True)))).scalars())
+    if custom:
+        space = CustomTool.org_id == org_id if org_id else and_(CustomTool.user_id == owner_id,
+                                                                CustomTool.org_id.is_(None))
+        asking |= set((await db.execute(select(CustomTool.name).where(
+            CustomTool.name.in_(custom), CustomTool.is_active.is_(True), CustomTool.ask_before.is_(True),
+            space))).scalars())
+    return [n for n in names if n in asking]
 
 
 def _with_asking(config: dict | None, tools: list[str]) -> dict:
@@ -543,7 +553,7 @@ async def update_agent(
     # step (nobody could approve there).
     if "tools" in updates and "approval_config" not in updates and not agent.pipeline:
         added = [n for n in updates["tools"] or [] if n not in (agent.tools or [])]
-        asking = await _mcp_tools_asking(db, added)
+        asking = await _tools_asking(db, added, agent.user_id, agent.org_id)
         if asking and not await _step_of(db, agent):
             updates["approval_config"] = _with_asking(agent.approval_config, asking)
     # Keep what the agent was — only when something it keeps really changes

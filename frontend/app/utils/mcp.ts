@@ -90,9 +90,11 @@ export function mcpStatusLine(server: McpServerOut): string {
 }
 
 /** Why an agent's MCP tool doesn't run, for the chip in its tool list. */
-export function mcpUnavailable(status: McpToolStatus | undefined): string {
+export function mcpUnavailable(status: Pick<McpToolStatus, 'server_name'> & { reason: string } | undefined): string {
   const where = status?.server_name ? ` on ${status.server_name}` : ''
   switch (status?.reason) {
+    case 'deleted': return 'This custom tool was deleted'
+    case 'ok': return 'Not available to this agent'
     case 'off': return `Turned off${where}`
     case 'changed': return `Changed${where} — held back until it's reviewed`
     case 'gone': return `Removed from ${status.server_name ?? 'its server'}`

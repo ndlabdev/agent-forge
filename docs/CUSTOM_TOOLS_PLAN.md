@@ -136,3 +136,27 @@
 - Toàn bộ backend: **1647 qua**.
 - Đột biến **22/22** bị bắt (sống sót: phạm vi secret — đã có `test_org_scope_pg` bắt; một đột biến audit viết sai cú pháp — viết lại thì bị bắt).
 - **E2E trên giao diện hiện tại** (tài khoản demo): placeholder lạ → thông báo rõ; lưu được; Test hiện **200** (trước đây luôn 0).
+
+### CT1 — xong (2026-10-24)
+
+**Đã làm (sửa C13, C14):**
+- **Rủi ro theo method** (`custom_templates.risk`): GET = Read-only, POST/PUT/PATCH = Can change data, DELETE = Can delete. Mọi custom tool trong hộp chọn của agent đều "Acts outside". `ToolOut.risk` dùng chung cho custom và MCP.
+- **`ask_before`** (migration `ct1a2s3k4b5f`; tool cũ: bật nếu không phải GET):
+  - thêm tool có `ask_before` vào agent thì tool vào `approval_config` (Q2);
+  - tool được tìm theo **phạm vi của agent** (một tool cá nhân và một tool tổ chức trùng tên thì mỗi agent theo tool của phạm vi mình);
+  - tắt "hỏi trước" thì ghi audit `custom_tool.runs_without_asking`.
+- **`GET /custom-tools/{id}/usage`:** agent dùng tool (chỉ nêu tên agent người xem được dùng, còn lại là "others"); số lần gọi, lỗi, trung vị trong 30 ngày. `used_by` có ở danh sách và trang tool.
+- **Xoá khi đang dùng (Q6):** 409 `CUSTOM_TOOL_IN_USE` kèm tên agent; `?detach=true` gỡ tool khỏi agent và khỏi `approval_config`, lưu History, báo người quản lý agent; ghi audit kèm số agent bị gỡ.
+- **`GET /tools/status`** (chung cho MCP và custom): vì sao một tool của agent không chạy — custom tool: `deleted` / `unknown` / `ok`; MCP: theo server. Chip trong agent và khung trên trang run dùng nó; bỏ query cũ chỉ dành cho MCP ở frontend.
+- **Dùng chung với MCP:** `tools/usage.py` (thống kê từ runs, gỡ khỏi agent); `core/json_ops.array_has` (Postgres `?` dùng GIN index, đã xem EXPLAIN; SQLite `json_each` cho các test cũ).
+
+**Kiểm thử:**
+- `tests/test_custom_tools_ct1_pg.py`: 7 test.
+- Toàn bộ backend: **1654 qua**. Bốn test SQLite cũ lỗi vì toán tử JSONB; đã sửa bằng `array_has`, không đổi test.
+- Đột biến **11/11** bị bắt (một ca lúc đầu sống sót — thành viên xem Usage — đã thêm test).
+- **E2E trên giao diện hiện tại** (tài khoản demo):
+  - tạo tool POST → `ask_before` bật;
+  - hộp chọn: "Acts outside · Can change data · Asks before running (set on the tool)", axe sạch;
+  - lưu agent → tool vào approval;
+  - xoá khi agent đang dùng → "1 agent uses this tool…", tool vẫn còn;
+  - tool bị xoá trước đây → chip "Unavailable: This custom tool was deleted".

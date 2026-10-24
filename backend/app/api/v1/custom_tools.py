@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
 from app.core.rate_limit import check_rate_limit, custom_tool_create_rate_limit
+from app.models.agent import Agent
 from app.models.custom_tool import CustomTool
 from app.models.user import User
 from app.schemas.custom_tool import (
@@ -23,7 +24,9 @@ from app.schemas.custom_tool import (
     CustomToolUpdate,
 )
 from app.core import org_scope
+from app.core.json_ops import array_has
 from app.tools import custom_templates as tpl
+from app.tools import usage as tool_usage
 from app.tools.registry import ALL_TOOL_NAMES
 from app.utils.audit import record_audit
 from app.utils.crypto import encrypt_api_key
@@ -36,11 +39,13 @@ router = APIRouter()
 TEST_BODY_CHARS = 100_000
 
 
-def _tool_response(tool: CustomTool, can_manage: bool = True) -> dict:
+def _tool_response(tool: CustomTool, can_manage: bool = True, used_by: int = 0) -> dict:
     out = CustomToolOut.model_validate(tool).model_dump()
     # Whose it is, and whether you may change it (core/org_scope).
     out["scope"] = "org" if tool.org_id else "personal"
     out["can_manage"] = can_manage
+    out["risk"] = tpl.risk(tool.http_method)
+    out["used_by"] = used_by
     out["has_auth"] = tool.auth_type is not None and tool.auth_type != "none"
     # Never expose auth secrets (belt-and-suspenders: schema already excludes these)
     out.pop("auth_config", None)
@@ -55,6 +60,38 @@ def _visibility_filter(user: User, org_data: tuple | None):
     return and_(CustomTool.is_active.is_(True), org_scope.visible(CustomTool, user.id, org_id))
 
 
+# ── Who uses a tool (docs/CUSTOM_TOOLS_PLAN.md CT1) ─────────
+
+
+def _agents_in_space(tool: CustomTool):
+    """SQL condition on Agent: the live agents that can use *tool* (its space)."""
+    if tool.org_id:
+        return and_(Agent.is_active.is_(True), Agent.org_id == tool.org_id)
+    return and_(Agent.is_active.is_(True), Agent.user_id == tool.user_id, Agent.org_id.is_(None))
+
+
+async def _agents_using(db: AsyncSession, tool: CustomTool, extra=None, limit: int = tool_usage.MAX_DETACH) -> list[Agent]:
+    query = select(Agent).where(_agents_in_space(tool), array_has(Agent.tools, tool.name))
+    if extra is not None:
+        query = query.where(extra)
+    return list((await db.execute(query.order_by(Agent.name).limit(limit))).scalars())
+
+
+async def _count_using(db: AsyncSession, tool: CustomTool) -> int:
+    return (await db.execute(select(func.count()).select_from(Agent).where(
+        _agents_in_space(tool), array_has(Agent.tools, tool.name)))).scalar_one()
+
+
+def _used_by_column():
+    """Per tool row of a list: the live agents of its space that have it (GIN on agents.tools)."""
+    space = and_(
+        Agent.is_active.is_(True),
+        func.coalesce(Agent.org_id, "") == func.coalesce(CustomTool.org_id, ""),
+        (CustomTool.org_id.is_not(None)) | (Agent.user_id == CustomTool.user_id))
+    return (select(func.count()).select_from(Agent).where(space, array_has(Agent.tools, CustomTool.name))
+            .correlate(CustomTool).scalar_subquery())
+
+
 @router.get("", summary="List custom tools")
 async def list_custom_tools(
     search: str | None = Query(default=None, max_length=200),
@@ -66,7 +103,7 @@ async def list_custom_tools(
     base_filter = _visibility_filter(current_user, org_data)
 
     query = (
-        select(CustomTool)
+        select(CustomTool, _used_by_column().label("used_by"))
         .where(base_filter)
         .order_by(CustomTool.created_at.desc())
         .limit(100)
@@ -82,13 +119,13 @@ async def list_custom_tools(
     if method:
         query = query.where(CustomTool.http_method == method.upper())
 
-    result = await db.execute(query)
-    tools = result.scalars().all()
+    rows = (await db.execute(query)).all()
 
     # The organization's tools are its owner's and admins' to change: one role lookup.
     manages_org = bool(org_data) and org_data[0].role in org_scope.MANAGERS
-    data = [_tool_response(t, can_manage=(manages_org if t.org_id else t.user_id == current_user.id))["data"]
-            for t in tools]
+    data = [_tool_response(t, can_manage=(manages_org if t.org_id else t.user_id == current_user.id),
+                           used_by=used or 0)["data"]
+            for t, used in rows]
 
     return {"status": "success", "data": data}
 
@@ -196,6 +233,7 @@ async def create_custom_tool(
         auth_config_encrypted=encrypted_auth,
         timeout_seconds=body.timeout_seconds,
         test_payload=body.test_payload,
+        ask_before=body.ask_before if body.ask_before is not None else body.http_method != "GET",
     )
     db.add(tool)
     try:
@@ -217,7 +255,8 @@ async def get_custom_tool(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     tool = await _get_owned_custom_tool(tool_id, current_user, db)
-    return _tool_response(tool, can_manage=await org_scope.can_manage(db, current_user.id, tool))
+    return _tool_response(tool, can_manage=await org_scope.can_manage(db, current_user.id, tool),
+                          used_by=await _count_using(db, tool))
 
 
 @router.put("/{tool_id}", summary="Update a custom tool")
@@ -266,6 +305,9 @@ async def update_custom_tool(
         changed.append("auth_config")
     for field, value in updates.items():
         setattr(tool, field, value)
+    if "ask_before" in changed and updates.get("ask_before") is False:
+        await record_audit(db, current_user.id, "custom_tool.runs_without_asking", request=request,
+                           details=f"tool={tool.id} name={tool.name!r} org={tool.org_id}")
     if changed:
         await record_audit(db, current_user.id, "custom_tool.updated", request=request,
                            details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} changed={','.join(changed)}")
@@ -279,6 +321,7 @@ async def update_custom_tool(
 async def delete_custom_tool(
     tool_id: str,
     request: Request,
+    detach: bool = Query(False, description="Take it out of the agents that have it first"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -290,10 +333,53 @@ async def delete_custom_tool(
             detail={"code": "ORG_ADMIN_REQUIRED", "message": "Only the organization's owner or an admin can delete its tools"},
         )
 
+    # Agents that have it would lose it without a word: refused (409, which
+    # agents) unless ``detach`` takes it out of them first (Q6).
+    in_use = await _count_using(db, tool)
+    if in_use and not detach:
+        from app.core.agent_access import accessible_agents
+        seen = await _agents_using(db, tool, extra=accessible_agents(current_user.id), limit=20)
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "CUSTOM_TOOL_IN_USE", "agents": in_use, "names": [a.name for a in seen],
+            "message": f"{in_use} agent{'s use' if in_use > 1 else ' uses'} this tool. Deleting it can take it "
+                       "out of those agents first"})
+    if in_use > tool_usage.MAX_DETACH:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "CUSTOM_TOOL_IN_USE", "agents": in_use,
+            "message": f"More than {tool_usage.MAX_DETACH} agents use this tool"})
+    detached = 0
+    if in_use:
+        from html import escape
+        detached = await tool_usage.detach(
+            db, await _agents_using(db, tool), {tool.name}, current_user.id, event="custom_tool_removed",
+            title=f"Custom tool “{escape(tool.display_name[:80])}” was deleted")
     tool.is_active = False
     await record_audit(db, current_user.id, "custom_tool.deleted", request=request,
-                       details=f"tool={tool.id} name={tool.name!r} org={tool.org_id}")
+                       details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} detached={detached}")
     await db.commit()
+
+
+@router.get("/{tool_id}/usage", summary="Agents that use a custom tool, and how it does")
+async def custom_tool_usage(
+    tool_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The agents of its space that have it — by name only those the person
+    may use (the rest are a count) — and its calls, errors and median time
+    over the last 30 days of those agents' runs."""
+    from app.core.agent_access import accessible_agents
+    tool = await _get_owned_custom_tool(tool_id, current_user, db)
+    everyone = await _agents_using(db, tool)
+    visible = {a.id for a in await _agents_using(db, tool, extra=accessible_agents(current_user.id))}
+    numbers = (await tool_usage.stats(db, [tool.name], [a.id for a in everyone])).get(tool.name) or {
+        "calls": 0, "errors": 0, "median_ms": None}
+    agents = [{"id": a.id, "name": a.name,
+               "asks_before": tool.name in ((a.approval_config or {}).get("tools") or [])
+               and bool((a.approval_config or {}).get("enabled"))}
+              for a in everyone if a.id in visible]
+    return {"status": "success", "data": {
+        "days": tool_usage.STATS_DAYS, "agents": agents, "others": len(everyone) - len(agents), **numbers}}
 
 
 @router.post("/{tool_id}/test", summary="Test a custom tool with sample input")

@@ -58,28 +58,28 @@ const groups = computed(() => {
   return [...found.values()].sort((a, b) => a.rank - b.rank || a.label.localeCompare(b.label))
 })
 
-// An MCP tool the list doesn't have: its server says why (docs/MCP_SERVERS_PLAN.md §8.5).
-const missingMcp = computed(() => tools.value.length
-  ? selected.value.filter(n => n.startsWith('mcp_') && !byName.value.has(n))
+// A tool the list doesn't have: why (an MCP tool's server, a custom tool deleted…).
+const missing = computed(() => tools.value.length
+  ? selected.value.filter(n => !byName.value.has(n))
   : [])
-const { data: mcpStatus } = useMcpToolStatusQuery(missingMcp, () => props.orgId)
-const mcpWhy = computed(() => new Map((mcpStatus.value?.data ?? []).map(s => [s.name, s])))
+const { data: toolStatus } = useToolStatusQuery(missing, () => props.orgId)
+const why = computed(() => new Map((toolStatus.value?.data ?? []).map(s => [s.name, s])))
 
 // What the agent has, in the order it was chosen. A tool that no longer
 // exists stays visible so it can be removed.
 const chips = computed(() => selected.value.map((name) => {
   const tool = byName.value.get(name)
-  const missing = !tool && tools.value.length > 0
-  const why = mcpWhy.value.get(name)
+  const gone = !tool && tools.value.length > 0
+  const status = why.value.get(name)
   return {
     name,
-    label: tool?.display_name ?? (why?.tool ? `${why.tool}${why.server_name ? ` · ${why.server_name}` : ''}` : name),
-    missing,
-    reason: missing
-      ? (why?.reason === 'ok' ? 'Not available to this agent' : name.startsWith('mcp_') ? mcpUnavailable(why) : 'This tool no longer exists')
-      : null
+    label: tool?.display_name ?? (status?.tool ? `${status.tool}${status.server_name ? ` · ${status.server_name}` : ''}` : name),
+    missing: gone,
+    reason: gone ? mcpUnavailable(status) : null
   }
 }))
+
+const riskOf = (tool: ToolOut) => (tool.risk ?? tool.mcp_risk ?? null) as keyof typeof MCP_RISK | null
 
 function toggle(name: string) {
   if (chosen.value.has(name)) {
@@ -222,13 +222,13 @@ function toggle(name: string) {
                   Acts outside
                 </UBadge>
                 <UBadge
-                  v-if="tool.mcp_risk"
+                  v-if="riskOf(tool)"
                   size="md"
-                  :color="MCP_RISK[tool.mcp_risk].color"
+                  :color="MCP_RISK[riskOf(tool)!].color"
                   variant="outline"
-                  :title="MCP_RISK[tool.mcp_risk].hint"
+                  :title="MCP_RISK[riskOf(tool)!].hint"
                 >
-                  {{ MCP_RISK[tool.mcp_risk].label }}
+                  {{ MCP_RISK[riskOf(tool)!].label }}
                 </UBadge>
                 <UBadge
                   v-if="TOOLS_WITH_EXTRA_CREDITS.has(tool.name)"
@@ -245,9 +245,9 @@ function toggle(name: string) {
                 :title="tool.description"
               >{{ tool.description }}</span>
               <span
-                v-if="tool.is_mcp && tool.asks_before && chosen.has(tool.name)"
+                v-if="(tool.is_mcp || tool.is_custom) && tool.asks_before && chosen.has(tool.name)"
                 class="block text-xs text-toned"
-              >Asks before running (set on the server)</span>
+              >Asks before running (set on the {{ tool.is_mcp ? 'server' : 'tool' }})</span>
             </span>
           </label>
         </div>

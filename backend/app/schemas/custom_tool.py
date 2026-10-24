@@ -125,6 +125,8 @@ class CustomToolCreate(BaseModel):
     timeout_seconds: int = Field(default=15, ge=1, le=30)
     test_payload: dict[str, Any] | None = None
     org_tool: bool = False
+    # Left out: it asks unless it is a GET (Q2).
+    ask_before: bool | None = None
 
     @field_validator("name")
     @classmethod
@@ -195,6 +197,7 @@ class CustomToolUpdate(BaseModel):
     auth_config: dict[str, str] | None = None
     timeout_seconds: int | None = Field(default=None, ge=1, le=30)
     test_payload: dict[str, Any] | None = None
+    ask_before: bool | None = None
 
     @field_validator("http_method")
     @classmethod
@@ -266,6 +269,11 @@ class CustomToolOut(BaseModel):
     timeout_seconds: int
     is_active: bool
     test_payload: dict[str, Any] | None = None
+    ask_before: bool = True
+    # read_only | writes | destructive — what its method says it does.
+    risk: str = "read_only"
+    # Live agents of its space that have it.
+    used_by: int = 0
     created_at: datetime
     updated_at: datetime
 

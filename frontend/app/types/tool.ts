@@ -18,6 +18,8 @@ export interface ToolOut {
   acts_outside?: boolean
   /** An MCP tool, as its server describes it (untrusted, for display). */
   mcp_risk?: 'read_only' | 'writes' | 'destructive' | null
+  /** A custom / MCP tool: what it does — its method, or its server's word. */
+  risk?: 'read_only' | 'writes' | 'destructive' | null
   /** Adding it to an agent makes the agent ask before running it. */
   asks_before?: boolean | null
 }

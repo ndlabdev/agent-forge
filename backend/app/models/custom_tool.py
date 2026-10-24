@@ -40,6 +40,9 @@ class CustomTool(Base):
     auth_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     auth_config_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=15, server_default="15")
+    # Added to an agent, it asks before running — by default when it changes
+    # or deletes something (not a GET); its managers decide (docs/CUSTOM_TOOLS_PLAN.md Q2).
+    ask_before: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     test_payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

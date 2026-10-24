@@ -339,11 +339,21 @@ async def mcp_tool_status(
     name with its server and what keeps it from runs — off, changed (held
     back), gone (the server dropped it), server_deleted, or unknown (no
     server you can see has it). ok: it runs."""
+    org_id = await status_org(db, current_user, org_id)
+    return {"status": "success", "data": await mcp_tool_statuses(db, current_user.id, org_id, names)}
+
+
+async def status_org(db: AsyncSession, user: User, org_id: str | None) -> str | None:
+    """The organization a tool list is checked in: the agent's (the person
+    must be in it), else the one selected in the app."""
     if org_id:
-        if await org_scope.org_role(db, current_user.id, org_id) is None:
+        if await org_scope.org_role(db, user.id, org_id) is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "ORG_NOT_FOUND", "message": "Organization not found"})
-    else:
-        org_id = org_scope.seen_org(await get_active_org(current_user, db))
+        return org_id
+    return org_scope.seen_org(await get_active_org(user, db))
+
+
+async def mcp_tool_statuses(db: AsyncSession, user_id: str, org_id: str | None, names: list[str]) -> list[dict]:
     wanted = list(dict.fromkeys(n[:64] for n in names if is_mcp_name(n[:64])))
     found: dict[str, dict] = {}
     if wanted:
@@ -351,7 +361,7 @@ async def mcp_tool_status(
             select(McpServerTool.call_name, McpServerTool.name, McpServerTool.state, McpServerTool.is_enabled,
                    McpServer.id, McpServer.name.label("server_name"), McpServer.is_active)
             .join(McpServer, McpServer.id == McpServerTool.server_id)
-            .where(McpServerTool.call_name.in_(wanted), org_scope.visible(McpServer, current_user.id, org_id))
+            .where(McpServerTool.call_name.in_(wanted), org_scope.visible(McpServer, user_id, org_id))
         )).all()
         for row in rows:
             if not row.is_active:
@@ -364,9 +374,8 @@ async def mcp_tool_status(
                 reason = "ok"
             found[row.call_name] = {"name": row.call_name, "tool": row.name, "server_id": row.id,
                                     "server_name": row.server_name, "reason": reason}
-    data = [found.get(n) or {"name": n, "tool": None, "server_id": None, "server_name": None, "reason": "unknown"}
+    return [found.get(n) or {"name": n, "tool": None, "server_id": None, "server_name": None, "reason": "unknown"}
             for n in wanted]
-    return {"status": "success", "data": data}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create MCP server")

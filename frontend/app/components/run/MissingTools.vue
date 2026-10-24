@@ -2,15 +2,14 @@
 import { mcpUnavailable } from '~/utils/mcp'
 
 /** Tools the agent has that this run couldn't use (docs/MCP_SERVERS_PLAN.md
- * §7.6): it went on without them. An MCP tool says why (its server). */
+ * §7.6): it went on without them, each with why (its MCP server, a custom tool deleted…). */
 const props = defineProps<{ names: string[], agentId: string }>()
 
-const mcp = computed(() => props.names.filter(n => n.startsWith('mcp_')))
-const { data } = useMcpToolStatusQuery(mcp)
+const { data } = useToolStatusQuery(() => props.names)
 const why = computed(() => new Map((data.value?.data ?? []).map(s => [s.name, s])))
 const rows = computed(() => props.names.map((n) => {
   const s = why.value.get(n)
-  return { name: s?.tool ? `${s.tool}${s.server_name ? ` · ${s.server_name}` : ''}` : n, why: n.startsWith('mcp_') ? mcpUnavailable(s) : 'Not available' }
+  return { name: s?.tool ? `${s.tool}${s.server_name ? ` · ${s.server_name}` : ''}` : n, why: mcpUnavailable(s) }
 }))
 </script>
 

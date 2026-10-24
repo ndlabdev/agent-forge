@@ -27,6 +27,8 @@ class ToolOut(BaseModel):
     # An MCP tool: read_only | writes | destructive, as its server describes it;
     # and whether adding it to an agent makes the agent ask before running it.
     mcp_risk: str | None = None
+    # A custom / MCP tool: read_only | writes | destructive (its method, its server's word).
+    risk: str | None = None
     asks_before: bool | None = None
 
     model_config = {"from_attributes": True}

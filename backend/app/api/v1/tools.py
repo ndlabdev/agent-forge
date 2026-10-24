@@ -8,6 +8,7 @@ from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
 from app.models.custom_tool import CustomTool
 from app.models.mcp_server import McpServer, McpServerTool
+from app.tools import custom_templates
 from app.tools.mcp import trust as mcp_trust
 from app.models.tool import Tool
 from app.models.user import User
@@ -58,6 +59,8 @@ async def list_active_tools(
             CustomTool.description,
             CustomTool.input_schema,
             CustomTool.org_id,
+            CustomTool.http_method,
+            CustomTool.ask_before,
         )
         .where(ct_filter)
         .order_by(CustomTool.name)
@@ -73,6 +76,10 @@ async def list_active_tools(
             category="custom",
             is_custom=True,
             scope="org" if row.org_id else "personal",
+            # It calls another service (docs/CUSTOM_TOOLS_PLAN.md CT1); its method says what it does.
+            acts_outside=True,
+            risk=custom_templates.risk(row.http_method),
+            asks_before=row.ask_before,
         ))
 
     # MCP tools (from user's active MCP servers)
@@ -106,6 +113,7 @@ async def list_active_tools(
             # Every MCP tool acts outside; its risk is the server's word (display only).
             acts_outside=True,
             mcp_risk=mcp_trust.risk(annotations),
+            risk=mcp_trust.risk(annotations),
             asks_before=ask_before,
             scope="org" if server_org else "personal",
         ))
@@ -114,3 +122,43 @@ async def list_active_tools(
         "status": "success",
         "data": [t.model_dump() for t in data],
     }
+
+
+@router.get("/status", summary="Why tools an agent has don't reach its runs")
+async def tool_statuses(
+    names: list[str] = Query(default=[], max_length=50),
+    org_id: str | None = Query(default=None, max_length=50, description=(
+        "The organization of the agent (you must be in it). Default: the one selected in the app.")),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For an agent's tool chips and a run's missing tools: each name with
+    its source and what keeps it from runs. MCP tools: their server's say
+    (api/v1/mcp_servers.mcp_tool_statuses). Custom tools: ``deleted`` (one
+    of that name was, in a space you see), ``unknown``, or ``ok``. Only
+    about what the person can see."""
+    from app.api.v1.mcp_servers import mcp_tool_statuses, status_org
+    from app.tools.mcp.naming import is_mcp_name
+    org_id = await status_org(db, current_user, org_id)
+    wanted = list(dict.fromkeys(n[:64] for n in names))
+    mcp = {s["name"]: {**s, "source": "mcp"} for s in await mcp_tool_statuses(
+        db, current_user.id, org_id, [n for n in wanted if is_mcp_name(n)])}
+    custom = [n for n in wanted if not is_mcp_name(n)]
+    found: dict[str, dict] = {}
+    if custom:
+        rows = (await db.execute(select(CustomTool.name, CustomTool.display_name, CustomTool.is_active).where(
+            CustomTool.name.in_(custom), org_scope.visible(CustomTool, current_user.id, org_id))
+            .order_by(CustomTool.is_active.desc(), CustomTool.updated_at.desc()))).all()
+        for row in rows:
+            if row.name in found:
+                continue  # one in use outranks deleted ones
+            found[row.name] = {"name": row.name, "tool": row.display_name, "server_id": None, "server_name": None,
+                               "reason": "ok" if row.is_active else "deleted", "source": "custom"}
+    data = []
+    for n in wanted:
+        if n in mcp:
+            data.append(mcp[n])
+        else:
+            data.append(found.get(n) or {"name": n, "tool": None, "server_id": None, "server_name": None,
+                                         "reason": "unknown", "source": "custom"})
+    return {"status": "success", "data": data}
