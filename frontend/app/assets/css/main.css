@@ -75,8 +75,12 @@
   font-weight: 600;
   line-height: 1.5;
   vertical-align: super;
-  color: var(--ui-primary);
+  /* Small text: a darker shade, for contrast (WCAG AA). */
+  color: var(--ui-color-primary-700);
   background: color-mix(in oklab, var(--ui-primary) 12%, transparent);
+}
+.dark .citation {
+  color: var(--ui-color-primary-300);
 }
 
 /* Rendered markdown (chat answers, streaming text, document artifacts) — global so

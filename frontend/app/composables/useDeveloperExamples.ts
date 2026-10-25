@@ -538,44 +538,108 @@ const KB_ENDPOINTS: EndpointDef[] = [
     method: 'GET',
     path: '/knowledge-bases',
     scope: 'kb:read',
-    description: 'List knowledge bases with search and filters',
+    description: 'List knowledge bases (search, sort). total_documents counts ready documents; the others are counted apart',
     responseBody: `{
   "status": "success",
-  "data": [{ "id": "uuid", "name": "Product Docs", "total_documents": 12 }],
-  "meta": { "next_cursor": "...", "total": 3 }
+  "data": [{
+    "id": "uuid", "name": "Product Docs", "scope": "personal",
+    "total_documents": 12, "documents_processing": 1, "documents_failed": 0,
+    "used_by": 2, "total_size_bytes": 1048576
+  }],
+  "meta": { "total": 3, "next_cursor": null }
 }`
   },
   {
     method: 'POST',
     path: '/knowledge-bases',
     scope: 'kb:write',
-    description: 'Create a new knowledge base',
-    requestBody: `{ "name": "Product Docs", "description": "Internal product documentation" }`,
-    responseBody: `{ "status": "success", "data": { "id": "uuid", ... } }`
+    description: 'Create a knowledge base (yours; share_with_org: your organization\'s — its owner or an admin)',
+    requestBody: `{ "name": "Product Docs", "description": "Help articles and policies" }`,
+    responseBody: `{ "status": "success", "data": { "id": "uuid", "name": "Product Docs", ... } }`
   },
   {
     method: 'POST',
     path: '/knowledge-bases/{id}/documents',
     scope: 'kb:write',
-    description: 'Upload a document to a KB (multipart/form-data)',
-    responseBody: `{
-  "status": "success",
-  "data": {
-    "id": "uuid",
-    "filename": "guide.pdf",
-    "status": "pending"
-  }
-}`
+    description: 'Upload a document (multipart/form-data, field "file"): PDF, DOCX, HTML, Markdown, text or CSV, up to 10 MB. It is processed in the background — poll the documents list',
+    responseBody: `{ "status": "success", "data": { "id": "uuid", "filename": "guide.pdf", "status": "pending" } }`
   },
   {
     method: 'GET',
     path: '/knowledge-bases/{id}/documents',
     scope: 'kb:read',
-    description: 'List documents in a knowledge base',
+    description: 'List documents. A failed one has an error_code (file_missing, temporary, too_long, unreadable, no_text, encoding, failed); stuck: pending or processing with no worker left on it',
     responseBody: `{
   "status": "success",
-  "data": [{ "id": "uuid", "filename": "guide.pdf", "status": "ready", "size_bytes": 102400 }]
+  "data": [{
+    "id": "uuid", "filename": "guide.pdf", "status": "ready", "chunk_count": 14,
+    "size_bytes": 102400, "error_code": null, "stuck": false
+  }]
 }`
+  },
+  {
+    method: 'POST',
+    path: '/knowledge-bases/{id}/search',
+    scope: 'kb:read',
+    description: 'Search it as an agent would: hybrid search, rerank and the relevance cutoff — no answer is written. left_out: the passages the cutoff dropped. 20 per minute',
+    requestBody: `{ "query": "How do I export my notes?", "top_k": 5 }`,
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "query": "How do I export my notes?",
+    "results": [{
+      "doc_id": "uuid", "filename": "help-center.md", "index": 2,
+      "content": "You can export all your notes at any time…",
+      "context": "Section: Export your notes. …",
+      "relevance": 1.0, "distance": 0.2331, "keyword_hit": true, "named": false
+    }],
+    "left_out": [{ "doc_id": "uuid", "index": 5, "relevance": 0.0, ... }],
+    "candidates": 6, "rerank": "ok", "latency_ms": 840
+  }
+}`
+  },
+  {
+    method: 'GET',
+    path: '/knowledge-bases/{id}/documents/{doc_id}/chunks?offset=0&limit=50&q=',
+    scope: 'kb:read',
+    description: 'A document\'s passages in order (limit ≤ 100; q: only those containing it), each with the context written for it',
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "document": { "id": "uuid", "filename": "guide.pdf", ... },
+    "embedding_models": ["google/gemini-embedding-2@1536"],
+    "with_context": 14, "total": 14,
+    "items": [{ "index": 0, "content": "…", "context": "Section: Refund policy. …" }]
+  }
+}`
+  },
+  {
+    method: 'POST',
+    path: '/knowledge-bases/{id}/documents/{doc_id}/reprocess',
+    scope: 'kb:write',
+    description: 'Process a document again from its stored file. 409 FILE_MISSING: upload it again (PUT); 409 DOCUMENT_BUSY: still being processed',
+    responseBody: `{ "status": "success", "data": { "id": "uuid", "status": "pending" } }`
+  },
+  {
+    method: 'PUT',
+    path: '/knowledge-bases/{id}/documents/{doc_id}',
+    scope: 'kb:write',
+    description: 'Replace a document\'s file (multipart/form-data, field "file"). It keeps its id, so cited sources still point at it; its old passages are searched until the new ones are ready',
+    responseBody: `{ "status": "success", "data": { "id": "uuid", "filename": "guide-v2.pdf", "status": "pending" } }`
+  },
+  {
+    method: 'GET',
+    path: '/knowledge-bases/{id}/agents',
+    scope: 'kb:read',
+    description: 'The agents that use it: by name those you may use, the rest a count',
+    responseBody: `{ "status": "success", "data": { "agents": [{ "id": "uuid", "name": "Support bot" }], "others": 1 } }`
+  },
+  {
+    method: 'DELETE',
+    path: '/knowledge-bases/{id}?detach=true',
+    scope: 'kb:write',
+    description: 'Delete it. Used by agents: 409 KB_IN_USE (with their names) unless detach=true takes it off them first — their managers are told',
+    responseBody: '204 No Content'
   }
 ]
 

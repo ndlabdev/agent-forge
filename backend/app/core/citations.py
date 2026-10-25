@@ -156,6 +156,8 @@ def public_view(source: Source) -> dict:
         "section": source.section,
         "kb_id": source.kb_id,
         "doc_id": source.doc_id,
+        # Which passage of the document: the KB page opens it (View).
+        "chunk_index": source.chunk_index,
         "url": source.url,
         "snippet": " ".join(source.content.split())[:300],
     }

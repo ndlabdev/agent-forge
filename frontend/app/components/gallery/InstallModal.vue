@@ -2,6 +2,7 @@
 import type { GalleryListing, InstallMeta } from '~/types/gallery'
 import { useGalleryCheckQuery, useInstallListingMutation } from '~/queries/useGallery'
 import { useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
+import { kbCounts } from '~/utils/kb'
 
 const props = defineProps<{ listing: GalleryListing }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -35,7 +36,7 @@ const needsKnowledge = computed(() => !isPrompt.value && !!props.listing.require
 const { data: kbData } = useKnowledgeBasesQuery({ enabled: computed(() => open.value && needsKnowledge.value) })
 const kbOptions = computed(() => (kbData.value?.data ?? [])
   .filter(kb => orgAgent.value ? kb.org_id === org.value?.id : !kb.org_id)
-  .map(kb => ({ label: kb.name, value: kb.id })))
+  .map(kb => ({ label: `${kb.name} · ${kbCounts(kb)}`, value: kb.id })))
 watch(orgAgent, () => {
   kbIds.value = []
 })
@@ -297,7 +298,7 @@ const title = computed(() => step.value === 'done'
             #help
           >
             You have none yet — <ULink
-              to="/knowledge-bases"
+              to="/knowledge-bases/new"
               class="text-primary underline"
             >create one</ULink>, then attach it from the agent's Knowledge tab.
           </template>

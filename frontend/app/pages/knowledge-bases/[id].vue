@@ -56,6 +56,16 @@ function viewPassage(docId: string, index: number) {
   const doc = documents.value.find(d => d.id === docId)
   if (doc) view(doc, index)
 }
+// A cited source (run / chat) opens here: ?doc=…&at=… — once its documents are in.
+const router = useRouter()
+watch([() => route.query.doc, docsData], ([docId]) => {
+  if (typeof docId !== 'string' || !docsData.value) return
+  const doc = documents.value.find(d => d.id === docId)
+  const at = Number(route.query.at)
+  if (doc && doc.status === 'ready') view(doc, Number.isInteger(at) && at >= 0 ? at : null)
+  else toast.add({ title: doc ? `${doc.filename} isn't ready — see its status below` : 'That document isn\'t in this knowledge base any more', color: 'warning' })
+  router.replace({ query: {}, hash: route.hash })
+}, { immediate: true })
 
 // ── Settings ──────────────────────────────────────────────
 const updateKB = useUpdateKBMutation(id)

@@ -81,6 +81,8 @@ async def list_knowledge_bases(
         limit=limit,
     )
 
+    from app.api.v1.knowledge_bases import _counts
+    counts = await _counts(db, [row.KnowledgeBase.id for row in rows])
     items = [
         AdminKnowledgeBaseOut(
             id=row.KnowledgeBase.id,
@@ -90,6 +92,8 @@ async def list_knowledge_bases(
             status=row.KnowledgeBase.status,
             total_documents=row.KnowledgeBase.total_documents,
             total_size_bytes=row.KnowledgeBase.total_size_bytes,
+            documents_processing=counts[row.KnowledgeBase.id]["documents_processing"],
+            documents_failed=counts[row.KnowledgeBase.id]["documents_failed"],
             owner_email=row.owner_email,
             user_id=row.KnowledgeBase.user_id,
             created_at=row.KnowledgeBase.created_at,
@@ -120,6 +124,8 @@ async def get_knowledge_base(
         )
 
     kb = row.KnowledgeBase
+    from app.api.v1.knowledge_bases import _counts
+    counts = (await _counts(db, [kb.id]))[kb.id]
     return {
         "status": "success",
         "data": AdminKnowledgeBaseDetail(
@@ -130,6 +136,8 @@ async def get_knowledge_base(
             status=kb.status,
             total_documents=kb.total_documents,
             total_size_bytes=kb.total_size_bytes,
+            documents_processing=counts["documents_processing"],
+            documents_failed=counts["documents_failed"],
             org_id=kb.org_id,
             owner_email=row.owner_email,
             user_id=kb.user_id,

@@ -53,7 +53,7 @@ const endpointSections: EndpointSection[] = [
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square-text', description: 'Multi-turn conversations with file attachments and live streaming', endpoints: chatEndpoints },
   { id: 'streaming', label: 'Streaming (WebSocket)', icon: 'i-lucide-radio', description: 'Real-time token streaming for runs. Auth via Sec-WebSocket-Protocol "bearer.<JWT>".', endpoints: streamingEndpoints },
   { id: 'batch', label: 'Batch runs', icon: 'i-lucide-layers', description: 'Bulk execution with credit estimate + cancel + export. Pro+ tier.', endpoints: batchEndpoints },
-  { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open', description: 'Manage document collections for RAG', endpoints: kbEndpoints },
+  { id: 'knowledge-bases', label: 'Knowledge Bases', icon: 'i-lucide-book-open', description: 'Documents your agents read and cite: upload, search as an agent would, fix failed documents', endpoints: kbEndpoints },
   { id: 'schedules', label: 'Schedules', icon: 'i-lucide-clock', description: 'Automate recurring agent tasks', endpoints: scheduleEndpoints },
   { id: 'secrets', label: 'Secrets', icon: 'i-lucide-key', description: 'Encrypted secrets resolved as {{NAME}} in custom-tool templates', endpoints: secretEndpoints },
   { id: 'approvals', label: 'Approvals', icon: 'i-lucide-shield-check', description: 'Human-in-the-loop tool execution approval workflow', endpoints: approvalEndpoints }

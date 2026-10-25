@@ -20,7 +20,7 @@ const infoItems = computed(() => {
   return [
     { label: 'Owner', value: kb.value.owner_email },
     { label: 'Status', value: kb.value.is_active ? 'Active' : 'Inactive' },
-    { label: 'Documents', value: formatNumber(kb.value.total_documents) },
+    { label: 'Documents', value: `${formatNumber(kb.value.total_documents)} ready${kb.value.documents_processing ? ` · ${kb.value.documents_processing} processing` : ''}${kb.value.documents_failed ? ` · ${kb.value.documents_failed} failed` : ''}` },
     { label: 'Size', value: formatFileSize(kb.value.total_size_bytes) },
     { label: 'Created', value: formatDateTimeFull(kb.value.created_at) },
     { label: 'Updated', value: kb.value.updated_at ? formatDateTimeFull(kb.value.updated_at) : '-' }

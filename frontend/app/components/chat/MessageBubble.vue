@@ -2,6 +2,8 @@
 import { formatTimeAgo, formatFileSize } from '~/utils/formatters'
 import { renderMarkdown } from '~/composables/useMarkdown'
 import type { ChatMessage } from '~/types/chat'
+import { NuxtLink } from '#components'
+import { sourceLink } from '~/utils/kb'
 
 const props = defineProps<{
   message: ChatMessage
@@ -149,10 +151,16 @@ function isImage(contentType: string): boolean {
           :content="{ side: 'top' }"
           :ui="{ content: 'max-w-sm h-auto', text: 'whitespace-normal line-clamp-6' }"
         >
-          <span class="inline-flex items-center gap-1 rounded-md border border-default bg-default px-1.5 py-0.5 text-[11px] max-w-[240px]">
-            <span class="font-mono font-semibold text-primary">{{ src.id }}</span>
-            <span class="truncate text-muted">{{ src.title }}</span>
-          </span>
+          <component
+            :is="sourceLink(src) ? NuxtLink : 'span'"
+            :to="sourceLink(src) ?? undefined"
+            class="inline-flex items-center gap-1 rounded-md border border-default bg-default px-1.5 py-0.5 text-[11px] max-w-[240px]"
+            :class="sourceLink(src) ? 'hover:border-accented focus-visible:outline-2 focus-visible:outline-primary' : ''"
+            :aria-label="sourceLink(src) ? `${src.id}: open ${src.title} in its knowledge base` : undefined"
+          >
+            <span class="font-mono font-semibold text-primary-700 dark:text-primary-300">{{ src.id }}</span>
+            <span class="truncate text-toned">{{ src.title }}</span>
+          </component>
         </UTooltip>
       </div>
 

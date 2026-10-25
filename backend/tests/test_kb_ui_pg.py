@@ -498,3 +498,20 @@ async def test_an_agents_knowledge_bases_come_with_their_counts(w):
     w.as_user(0)
     d = (await w.client.get(f"/api/v1/agents/{aid}/knowledge-bases")).json()["data"][0]
     assert (d["total_documents"], d["documents_failed"], d["used_by"], d["in_use"]) == (1, 1, 1, True)
+
+
+# ── KB3: the admin page sees failed documents ────────────────
+
+
+async def test_the_admin_list_and_detail_count_failed_and_processing_documents(w):
+    kb = await _kb(w, 1)
+    await _doc(w, kb, 1)
+    await _doc(w, kb, 1, status="error")
+    await _doc(w, kb, 1, status="pending")
+    w.as_user(0)
+    assert (await w.client.get("/api/v1/admin/knowledge-bases")).status_code == 403
+    w.users[0].is_admin = True
+    rows = {r["id"]: r for r in (await w.client.get("/api/v1/admin/knowledge-bases")).json()["data"]}
+    pick = lambda d: (d["total_documents"], d["documents_processing"], d["documents_failed"])  # noqa: E731
+    assert pick(rows[kb]) == (1, 1, 1)
+    assert pick((await w.client.get(f"/api/v1/admin/knowledge-bases/{kb}")).json()["data"]) == (1, 1, 1)

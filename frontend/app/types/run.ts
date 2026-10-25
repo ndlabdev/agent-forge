@@ -107,6 +107,8 @@ export interface KnowledgeSource {
   section: string | null
   kb_id: string | null
   doc_id: string | null
+  /** Which passage of the document (runs before 2026-10-25 don't have it). */
+  chunk_index?: number | null
   /** Web sources (Deep Research): the page URL. */
   url?: string | null
   snippet: string

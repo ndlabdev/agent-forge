@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { KnowledgeSource } from '~/types/run'
+import { sourceLink } from '~/utils/kb'
 
 defineProps<{
   sources: KnowledgeSource[]
@@ -72,6 +73,18 @@ function toggle(id: string) {
               class="text-muted shrink-0"
             >· {{ src.section }}</span>
           </a>
+          <NuxtLink
+            v-else-if="sourceLink(src)"
+            :to="sourceLink(src)!"
+            class="inline-flex items-center gap-1 text-xs text-primary hover:underline max-w-full"
+            :aria-label="`Open ${src.id} in its knowledge base`"
+          >
+            <UIcon
+              name="i-lucide-book-open"
+              class="size-3 shrink-0"
+            />
+            <span class="truncate">Open the passage</span>
+          </NuxtLink>
           <button
             type="button"
             class="block w-full text-left"

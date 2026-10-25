@@ -11,12 +11,12 @@ interface Props {
 defineProps<Props>()
 
 const METHOD_COLORS: Record<string, { badge: string, dot: string }> = {
-  GET: { badge: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-500' },
-  POST: { badge: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20', dot: 'bg-blue-500' },
-  PUT: { badge: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20', dot: 'bg-amber-500' },
-  PATCH: { badge: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20', dot: 'bg-amber-500' },
-  DELETE: { badge: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20', dot: 'bg-red-500' },
-  WebSocket: { badge: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20', dot: 'bg-purple-500' }
+  GET: { badge: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20', dot: 'bg-emerald-500' },
+  POST: { badge: 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border-blue-500/20', dot: 'bg-blue-500' },
+  PUT: { badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20', dot: 'bg-amber-500' },
+  PATCH: { badge: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20', dot: 'bg-amber-500' },
+  DELETE: { badge: 'bg-red-500/10 text-red-700 dark:text-red-300 border-red-500/20', dot: 'bg-red-500' },
+  WebSocket: { badge: 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border-purple-500/20', dot: 'bg-purple-500' }
 }
 
 const expandedEndpoints = ref<Set<string>>(new Set())

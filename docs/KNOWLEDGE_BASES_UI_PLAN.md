@@ -372,6 +372,40 @@
   - 429: "try again in 34 minutes" ngay lập tức.
   - axe sạch ở mọi màn hình (sáng và tối), 390px không cuộn ngang, không có lỗi JS.
 
+### KB3 — xong (2026-10-25)
+
+- **Nguồn trích dẫn mở đúng passage:**
+  - mỗi source của run giờ có thêm `chunk_index` (`core/citations.public_view`); widget, A2A và MCP vẫn lọc riêng, không lộ field này;
+  - badge nguồn trong chat và thẻ Sources ở trang run là link tới `/knowledge-bases/{kb}?doc=…&at=…`;
+  - trang KB mở View đúng trang và đánh dấu "the one cited";
+  - run cũ chưa có `chunk_index` thì mở tài liệu ở trang đầu;
+  - tài liệu đã xoá hoặc chưa sẵn sàng thì báo bằng lời.
+- **Admin `/admin/knowledge-bases`:** cột Documents ghi "N ready · M processing" và huy hiệu "K failed"; trang chi tiết cũng vậy (dùng chung `_counts`). Thêm nhãn cho nút xem và hai ô chọn.
+- **Gallery:** khi cài agent mẫu cần KB, mỗi lựa chọn ghi số tài liệu sẵn sàng; link "create one" mở trang tạo mới. Gallery không tải file lên nên không cần hàng đợi.
+- **Developers:**
+  - ví dụ API cho list (kèm số đếm), upload, documents (`error_code`, `stuck`), search, chunks, reprocess, replace, agents, delete (`?detach=true`) — shape lấy từ API thật;
+  - nhãn method đủ tương phản.
+- **`docs/features/knowledge-bases.md` viết lại:** pgvector, chunk theo cấu trúc, contextual retrieval, hybrid + RRF + rerank + ngưỡng, tool, trích dẫn, phạm vi, sửa tài liệu lỗi, màn hình, API, giới hạn.
+- **Chi phí của Try a search:** giống run, embedding và rerank do nền tảng trả; được đếm trong metric `rag_helper_tokens_total`; giới hạn 20 lần/phút. (Trong run, các chi phí này cũng không tính vào người dùng — `core/rag_usage.py`.)
+- **Contrast:** `.citation` và badge nguồn trong chat dùng sắc đậm hơn (đạt AA).
+
+**Kiểm thử:**
+- Backend:
+  - thêm test admin (đếm) và test `public_view` (`chunk_index`, khách của widget không thấy);
+  - toàn bộ: **1680 qua**;
+  - đột biến 3/3 bị bắt.
+- `utils/kb.ts`: 16 test bun (thêm `sourceLink`).
+- Typecheck 0 lỗi.
+- **E2E (tài khoản demo, chat thật với "Support Reply Drafter"):**
+  - câu trả lời trích `[S1]` → bấm badge → trang KB mở View, "Passage 3 · the one cited";
+  - thẻ Sources ở trang run → cùng kết quả;
+  - run cũ → mở tài liệu;
+  - id tài liệu không còn → báo, xoá query;
+  - Developers có đủ endpoint mới;
+  - admin: 12 KB có tài liệu lỗi ở trang 1, khớp DB.
+  - axe sạch: View, Sources, Developers, admin (sáng và tối).
+  - Các mục axe còn lại trên trang chat thuộc khung chat (danh sách hội thoại, nút "View run", tab), có từ trước và ngoài phạm vi KB.
+
 ## 11. Cần bạn quyết định thêm
 
 | # | Câu hỏi | Đề xuất |

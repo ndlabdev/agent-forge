@@ -100,3 +100,14 @@ export function matchWords(hit: { relevance: number | null, keyword_hit: boolean
   else parts.push('matched the meaning')
   return parts.join(' · ')
 }
+
+/** Where a cited knowledge passage opens: its KB page, View on that passage
+ * (docs/KNOWLEDGE_BASES_UI_PLAN.md §3.6). Web sources and old ones without a
+ * document: nowhere. */
+export function sourceLink(src: { kb_id?: string | null, doc_id?: string | null, chunk_index?: number | null, url?: string | null }) {
+  if (src.url || !src.kb_id || !src.doc_id) return null
+  return {
+    path: `/knowledge-bases/${src.kb_id}`,
+    query: { doc: src.doc_id, ...(src.chunk_index != null ? { at: String(src.chunk_index) } : {}) }
+  }
+}

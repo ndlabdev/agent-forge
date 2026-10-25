@@ -421,6 +421,9 @@ class AdminKnowledgeBaseOut(BaseModel):
     status: str = "active"
     total_documents: int = 0
     total_size_bytes: int = 0
+    # total_documents counts ready ones; these, the rest.
+    documents_processing: int = 0
+    documents_failed: int = 0
     owner_email: str
     user_id: str
     created_at: datetime

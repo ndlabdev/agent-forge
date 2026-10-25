@@ -365,7 +365,7 @@ export type AIModelSortField = 'model_id' | 'provider' | 'credit_cost' | 'is_act
 export interface AdminAIModelListParams { search?: string, provider?: string, is_active?: boolean, sort_by?: AIModelSortField, sort_order?: SortOrder, page?: number, limit?: number }
 
 // ── Knowledge Bases ───────────────────────────────────
-export interface AdminKBOut { id: string, name: string, description: string | null, is_active: boolean, total_documents: number, total_size_bytes: number, owner_email: string, user_id: string, created_at: string }
+export interface AdminKBOut { id: string, name: string, description: string | null, is_active: boolean, total_documents: number, total_size_bytes: number, documents_processing?: number, documents_failed?: number, owner_email: string, user_id: string, created_at: string }
 export type KBSortField = 'name' | 'document_count' | 'created_at'
 export interface AdminKBListParams { search?: string, is_active?: boolean, owner_email?: string, created_from?: string, created_to?: string, sort_by?: KBSortField, sort_order?: SortOrder, page?: number, limit?: number }
 export interface AdminKBDetail extends AdminKBOut { org_id: string | null, updated_at: string | null }

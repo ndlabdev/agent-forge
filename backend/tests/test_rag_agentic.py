@@ -54,8 +54,12 @@ class TestSourceRegistry:
     def test_public_view_is_compact(self):
         src = SourceRegistry().add_chunk(_chunk("c1", "x " * 500))
         view = citations.public_view(src)
-        assert set(view) == {"id", "title", "filename", "section", "kb_id", "doc_id", "url", "snippet"}
+        assert set(view) == {"id", "title", "filename", "section", "kb_id", "doc_id", "chunk_index", "url", "snippet"}
         assert len(view["snippet"]) <= 300
+        # Which passage, so the KB page can open it; a visitor never gets it.
+        assert view["chunk_index"] == src.chunk_index is not None
+        from app.core.widgets import visitor_sources
+        assert visitor_sources([view]) == [{"title": view["title"]}]
 
 
 @pytest.mark.asyncio

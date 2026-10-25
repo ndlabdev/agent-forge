@@ -50,6 +50,7 @@ function closeDetail() {
             v-model="filters.isActive"
             :items="ADMIN_ACTIVE_STATUS_OPTIONS"
             value-key="value"
+            aria-label="Status"
             class="w-36"
             size="sm"
           />
@@ -97,6 +98,7 @@ function closeDetail() {
             :model-value="pageSize"
             :items="PAGE_SIZE_OPTIONS"
             value-key="value"
+            aria-label="Rows per page"
             class="w-32"
             size="sm"
             @update:model-value="pageSize = Number($event)"
@@ -115,7 +117,19 @@ function closeDetail() {
             </template>
 
             <template #documents-cell="{ row }">
-              <span class="text-sm tabular-nums">{{ row.original.total_documents ?? 0 }}</span>
+              <span class="text-sm tabular-nums">{{ row.original.total_documents ?? 0 }} ready</span>
+              <span
+                v-if="row.original.documents_processing"
+                class="text-xs text-toned tabular-nums"
+              > · {{ row.original.documents_processing }} processing</span>
+              <UBadge
+                v-if="row.original.documents_failed"
+                color="error"
+                variant="outline"
+                class="ml-1.5"
+              >
+                {{ row.original.documents_failed }} failed
+              </UBadge>
             </template>
 
             <template #size-cell="{ row }">
@@ -147,6 +161,7 @@ function closeDetail() {
                 icon="i-lucide-eye"
                 variant="ghost"
                 size="xs"
+                :aria-label="`View ${row.original.name}`"
                 @click="viewKBDetail(row.original)"
               />
             </template>
