@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import model_validator, BaseModel, Field
 
 # Tier limits: max KBs and total storage per user
 KB_TIER_LIMITS = {
@@ -59,8 +59,34 @@ class KBOut(BaseModel):
     # "personal" or "org"; whether you may change it (rename, documents, delete) — set by the API.
     scope: str = "personal"
     can_manage: bool = True
+    # total_documents counts ready ones; these, the others — and the live
+    # agents it is attached to (set by the API).
+    documents_processing: int = 0
+    documents_failed: int = 0
+    used_by: int = 0
 
     model_config = {"from_attributes": True}
+
+
+# A failed document's message → what can be done (docs/KNOWLEDGE_BASES_UI_PLAN.md §3.3).
+_ERROR_CODES = (
+    ("could not be found", "file_missing"),        # upload it again
+    ("permission denied", "file_missing"),
+    ("embedding service", "temporary"),            # process it again later
+    ("maximum page count", "too_long"),
+    ("extract text from pdf", "unreadable"),
+    ("corrupted", "unreadable"),
+    ("no text content", "no_text"),                # a scan, an image
+    ("no usable chunks", "no_text"),
+    ("could not be decoded", "encoding"),
+)
+
+
+def error_code(message: str | None) -> str | None:
+    if not message:
+        return None
+    low = message.lower()
+    return next((code for needle, code in _ERROR_CODES if needle in low), "failed")
 
 
 class KBDocumentOut(BaseModel):
@@ -73,9 +99,27 @@ class KBDocumentOut(BaseModel):
     chunk_count: int
     status: str
     error_message: str | None = None
+    # file_missing | temporary | too_long | unreadable | no_text | encoding | failed
+    error_code: str | None = None
+    status_at: datetime | None = None
+    # pending or processing with no worker left on it: process it again
+    stuck: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @model_validator(mode="after")
+    def _code(self) -> "KBDocumentOut":
+        from app.models.kb_document import KBDocumentStatus
+        if self.status == KBDocumentStatus.ERROR:
+            self.error_code = error_code(self.error_message)
+        self.stuck = KBDocumentStatus.stuck(self.status, self.status_at)
+        return self
+
+
+class KBSearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+    top_k: int = Field(default=5, ge=1, le=10)
 
 
 class AgentKBAssign(BaseModel):

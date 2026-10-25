@@ -280,3 +280,33 @@ class TestStorage:
         await db.execute(text("UPDATE kb_chunks SET context = 'Section: Hoàn tiền.' WHERE doc_id = :d"), {"d": doc.id})
         tsv = (await db.execute(text("SELECT search_tsv::text FROM kb_chunks WHERE doc_id = :d"), {"d": doc.id})).scalar()
         assert "'hoan'" in tsv and "'body'" in tsv
+
+
+class TestRejected:
+    async def test_left_out_passages_come_back_best_first_when_asked(self, db, monkeypatch):
+        from app.core import kb, rerank
+        k, _ = await _kb_with_doc(db, [
+            ("alpha passage", _vec((0, 1.0))),
+            ("beta passage", _vec((0, 0.9), (1, 0.1))),
+            ("gamma passage", _vec((0, 0.8), (2, 0.2))),
+        ])
+
+        async def scores(query, passages):
+            table = {"alpha passage": 0.2, "beta passage": 0.9, "gamma passage": 0.3}
+            return [table[p.removeprefix("Document: doc.md\n\n")] for p in passages]
+        monkeypatch.setattr(rerank, "rerank", scores)
+        rejected: list = []
+        hits = await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)), origin="try", rejected=rejected)
+        assert [h.content for h in hits] == ["beta passage"]
+        assert [(r.content, r.metadata["relevance"]) for r in rejected] == [("gamma passage", 0.3), ("alpha passage", 0.2)]
+        # not asked: the same result
+        assert [h.content for h in await kb.recall_kb(db, [k.id], "q", _vec((0, 1.0)), origin="try")] == ["beta passage"]
+
+    async def test_without_a_reranker_the_far_ones_are_left_out(self, db, monkeypatch):
+        from app.core import kb
+        _no_rerank(monkeypatch)
+        k, _ = await _kb_with_doc(db, [("near", _vec((0, 1.0))), ("far", _vec((3, 1.0)))])
+        rejected: list = []
+        hits = await kb.recall_kb(db, [k.id], "zzz", _vec((0, 1.0)), origin="try", rejected=rejected)
+        assert [h.content for h in hits] == ["near"]
+        assert [r.content for r in rejected] == ["far"] and rejected[0].metadata["relevance"] is None

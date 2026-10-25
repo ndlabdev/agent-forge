@@ -8,10 +8,10 @@ from sqlalchemy import select, func, and_, or_, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
-from app.api.deps import get_active_org, get_owned_agent, require_scope, get_single_step_agent
+from app.api.deps import get_active_org, require_scope, get_single_step_agent
 from app.core import org_scope
 from app.core.database import get_db
-from app.core.rate_limit import kb_create_rate_limit, kb_upload_rate_limit
+from app.core.rate_limit import kb_create_rate_limit, kb_search_rate_limit, kb_upload_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
@@ -19,6 +19,7 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.knowledge_base import (
     AgentKBAssign,
+    KBSearchRequest,
     ALLOWED_DOCUMENT_EXTENSIONS,
     ALLOWED_DOCUMENT_TYPES,
     DOCUMENT_TYPE_BY_EXTENSION,
@@ -38,13 +39,37 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _kb_out(kb: KnowledgeBase, can_manage: bool) -> dict:
+def _kb_out(kb: KnowledgeBase, can_manage: bool, counts: dict | None = None) -> dict:
     return {**KBOut.model_validate(kb).model_dump(), "scope": "org" if kb.org_id else "personal",
-            "can_manage": can_manage}
+            "can_manage": can_manage, **(counts or {})}
 
 
-def _kb_response(kb: KnowledgeBase, can_manage: bool = True) -> dict:
-    return {"status": "success", "data": _kb_out(kb, can_manage)}
+def _kb_response(kb: KnowledgeBase, can_manage: bool = True, counts: dict | None = None) -> dict:
+    return {"status": "success", "data": _kb_out(kb, can_manage, counts)}
+
+
+async def _counts(db: AsyncSession, kb_ids: list[str]) -> dict[str, dict]:
+    """Per KB: documents still processing, failed ones, and the live agents it
+    is attached to — two grouped queries for a whole page."""
+    from app.models.agent import Agent
+    out = {k: {"documents_processing": 0, "documents_failed": 0, "used_by": 0} for k in kb_ids}
+    if not kb_ids:
+        return out
+    rows = (await db.execute(
+        select(KBDocument.kb_id,
+               func.count().filter(KBDocument.status.in_([KBDocumentStatus.PENDING, KBDocumentStatus.PROCESSING])),
+               func.count().filter(KBDocument.status == KBDocumentStatus.ERROR))
+        .where(KBDocument.kb_id.in_(kb_ids)).group_by(KBDocument.kb_id))).all()
+    for kb_id, busy, failed in rows:
+        out[kb_id].update(documents_processing=busy, documents_failed=failed)
+    used = (await db.execute(
+        select(AgentKnowledgeBase.kb_id, func.count())
+        .join(Agent, Agent.id == AgentKnowledgeBase.agent_id)
+        .where(AgentKnowledgeBase.kb_id.in_(kb_ids), Agent.is_active.is_(True))
+        .group_by(AgentKnowledgeBase.kb_id))).all()
+    for kb_id, n in used:
+        out[kb_id]["used_by"] = n
+    return out
 
 
 async def _visible(db: AsyncSession, user: User):
@@ -210,9 +235,11 @@ async def list_kbs(
     total = total_result.scalar() or 0
 
     managed = await _managed_orgs(db, current_user.id, {kb.org_id for kb in kbs if kb.org_id})
+    counts = await _counts(db, [kb.id for kb in kbs])
     return {
         "status": "success",
-        "data": [_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id) for kb in kbs],
+        "data": [_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id, counts[kb.id])
+                 for kb in kbs],
         "meta": {"total": total, "next_cursor": next_cursor},
     }
 
@@ -224,7 +251,7 @@ async def get_kb(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     kb, can = await _get_kb(kb_id, current_user, db, manage=False)
-    return _kb_response(kb, can)
+    return _kb_response(kb, can, (await _counts(db, [kb.id]))[kb.id])
 
 
 @router.put("/{kb_id}", summary="Update knowledge base")
@@ -240,7 +267,7 @@ async def update_kb(
         setattr(kb, key, value)
     await db.commit()
     await db.refresh(kb)
-    return _kb_response(kb)
+    return _kb_response(kb, True, (await _counts(db, [kb.id]))[kb.id])
 
 
 async def _agents_using(db: AsyncSession, kb_id: str, extra=None, limit: int = 500) -> list:
@@ -344,22 +371,17 @@ async def make_kb_personal(
     await db.commit()
     await db.refresh(kb)
     logger.info("kb_made_personal user=%s kb=%s taken_off=%d", current_user.id, kb_id, len(taken_off))
-    return _kb_response(kb, True)
+    return _kb_response(kb, True, (await _counts(db, [kb.id]))[kb.id])
 
 
 # ── Documents ─────────────────────────────────────────────────
 
 
-@router.post("/{kb_id}/documents", status_code=status.HTTP_201_CREATED, summary="Upload document to KB")
-async def upload_document(
-    kb_id: str,
-    file: UploadFile = File(...),
-    current_user: User = Depends(require_scope("kb:write")),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(kb_upload_rate_limit),
-) -> dict:
-    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
-
+async def _save_upload(kb: KnowledgeBase, file: UploadFile, user: User, db: AsyncSession,
+                       replacing_bytes: int = 0) -> tuple[str, str, str, int]:
+    """Check and store an uploaded file for *kb*: (stored path, its safe
+    name, its type, its size). *replacing_bytes*: the size of the file it
+    replaces (it frees that much of the plan's storage). Raises HTTPException."""
     # Validate MIME type. Word / HTML: the extension decides (browsers send an
     # empty or generic type for .docx; a .docx sent as text would be read as text).
     filename = file.filename or "upload"
@@ -389,7 +411,7 @@ async def upload_document(
         )
 
     # Check storage limits (an organization's KBs: its plan, all of them together)
-    limits, counted = await _limits_of(db, current_user, kb.org_id)
+    limits, counted = await _limits_of(db, user, kb.org_id)
     max_bytes = limits["max_storage_mb"] * 1024 * 1024
 
     total_result = await db.execute(
@@ -398,7 +420,7 @@ async def upload_document(
             KnowledgeBase.is_active == True,  # noqa: E712
         )
     )
-    current_storage = total_result.scalar() or 0
+    current_storage = (total_result.scalar() or 0) - replacing_bytes
     # We'll check after reading the file
 
     # Stream file to disk
@@ -412,7 +434,7 @@ async def upload_document(
     file_id = uuid.uuid4().hex[:12]
     storage_name = f"{file_id}_{safe_name}"
 
-    dir_path = Path(settings.UPLOAD_DIR) / kb.user_id / "kb" / kb_id  # one place per KB, whoever adds to it
+    dir_path = Path(settings.UPLOAD_DIR) / kb.user_id / "kb" / kb.id  # one place per KB, whoever adds to it
     await asyncio.to_thread(dir_path.mkdir, parents=True, exist_ok=True)
     file_path = dir_path / storage_name
 
@@ -443,7 +465,7 @@ async def upload_document(
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
         raise
     except Exception:
-        logger.exception("upload_document_write_error kb_id=%s user_id=%s", kb_id, current_user.id)
+        logger.exception("upload_document_write_error kb_id=%s user_id=%s", kb.id, user.id)
         await asyncio.to_thread(file_path.unlink, missing_ok=True)
         raise
 
@@ -465,7 +487,19 @@ async def upload_document(
             },
         )
 
-    relative_path = f"{kb.user_id}/kb/{kb_id}/{storage_name}"
+    return f"{kb.user_id}/kb/{kb.id}/{storage_name}", safe_name, content_type, total_size
+
+
+@router.post("/{kb_id}/documents", status_code=status.HTTP_201_CREATED, summary="Upload document to KB")
+async def upload_document(
+    kb_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_scope("kb:write")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_upload_rate_limit),
+) -> dict:
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
+    relative_path, safe_name, content_type, total_size = await _save_upload(kb, file, current_user, db)
 
     doc = KBDocument(
         kb_id=kb_id,
@@ -488,6 +522,196 @@ async def upload_document(
         "status": "success",
         "data": KBDocumentOut.model_validate(doc).model_dump(),
     }
+
+
+def _stored_file(storage_path: str):
+    """A document's file on disk, if it is still there (inside the uploads folder)."""
+    from app.utils.storage import resolve_path
+    try:
+        path = resolve_path(storage_path)
+    except (TypeError, ValueError):
+        return None
+    return path if path.is_file() else None
+
+
+async def _document(db: AsyncSession, kb_id: str, doc_id: str, lock: bool = False) -> KBDocument:
+    query = select(KBDocument).where(KBDocument.id == doc_id, KBDocument.kb_id == kb_id)
+    doc = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "DOCUMENT_NOT_FOUND", "message": "Document not found"})
+    return doc
+
+
+async def _leave_ready(db: AsyncSession, doc: KBDocument) -> None:
+    """A ready document going back to processing no longer counts (the worker
+    counts it again when it is ready)."""
+    if doc.status == KBDocumentStatus.READY:
+        from sqlalchemy import update as sa_update
+        await db.execute(sa_update(KnowledgeBase).where(KnowledgeBase.id == doc.kb_id).values(
+            total_documents=func.greatest(KnowledgeBase.total_documents - 1, 0),
+            total_size_bytes=func.greatest(KnowledgeBase.total_size_bytes - doc.size_bytes, 0)))
+
+
+def _busy(doc: KBDocument) -> HTTPException | None:
+    """Refused while a worker has it — not when one was killed and left it
+    stuck (KBDocumentStatus.STALE_AFTER_SECONDS)."""
+    if doc.status in KBDocumentStatus.ACTIVE and not KBDocumentStatus.stuck(doc.status, doc.status_at):
+        return HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "DOCUMENT_BUSY", "message": "It is being processed — wait until it is done"})
+    return None
+
+
+@router.post("/{kb_id}/documents/{doc_id}/reprocess", summary="Process a document again")
+async def reprocess_document(
+    kb_id: str,
+    doc_id: str,
+    current_user: User = Depends(require_scope("kb:write")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_upload_rate_limit),
+) -> dict:
+    """Read, split and embed it again from its stored file (a failure that
+    may not happen again, a better reader since). Its file must still be
+    there — otherwise upload it again (PUT)."""
+    await _get_kb(kb_id, current_user, db, manage=True)
+    doc = await _document(db, kb_id, doc_id, lock=True)
+    if busy := _busy(doc):
+        raise busy
+    if await asyncio.to_thread(_stored_file, doc.storage_path) is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "FILE_MISSING", "message": "Its file is gone — upload it again"})
+    await _leave_ready(db, doc)
+    doc.status, doc.error_message, doc.status_at = KBDocumentStatus.PENDING, None, func.now()
+    await db.commit()
+    await db.refresh(doc)
+    from app.workers.tasks import process_kb_document_task
+    await asyncio.to_thread(process_kb_document_task.delay, doc.id)
+    return {"status": "success", "data": KBDocumentOut.model_validate(doc).model_dump()}
+
+
+@router.put("/{kb_id}/documents/{doc_id}", summary="Replace a document's file")
+async def replace_document(
+    kb_id: str,
+    doc_id: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_scope("kb:write")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_upload_rate_limit),
+) -> dict:
+    """A new file for the same document (Q5): sources cited from it still
+    point at it. Its passages stay searchable until the new ones are ready
+    (the worker swaps them in one transaction); if the new file fails, it has
+    none."""
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
+    doc = await _document(db, kb_id, doc_id)
+    if busy := _busy(doc):
+        raise busy
+    counted = doc.size_bytes if doc.status == KBDocumentStatus.READY else 0
+    relative_path, safe_name, content_type, size = await _save_upload(kb, file, current_user, db, counted)
+    # No row lock while the file streams in; checked again under one.
+    await db.refresh(doc, with_for_update=True)
+    if (busy := _busy(doc)) or (doc.status == KBDocumentStatus.READY) != bool(counted):
+        new = await asyncio.to_thread(_stored_file, relative_path)
+        if new is not None:
+            await asyncio.to_thread(new.unlink, True)
+        raise busy or HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "DOCUMENT_BUSY", "message": "It changed while uploading — try again"})
+    old_path = doc.storage_path
+    await _leave_ready(db, doc)
+    doc.storage_path, doc.filename, doc.content_type, doc.size_bytes = relative_path, safe_name, content_type, size
+    doc.status, doc.error_message, doc.status_at = KBDocumentStatus.PENDING, None, func.now()
+    await db.commit()
+    await db.refresh(doc)
+    old = await asyncio.to_thread(_stored_file, old_path)
+    if old is not None:
+        await asyncio.to_thread(old.unlink, True)
+    from app.workers.tasks import process_kb_document_task
+    await asyncio.to_thread(process_kb_document_task.delay, doc.id)
+    return {"status": "success", "data": KBDocumentOut.model_validate(doc).model_dump()}
+
+
+@router.get("/{kb_id}/documents/{doc_id}/chunks", summary="A document's passages")
+async def document_chunks(
+    kb_id: str,
+    doc_id: str,
+    offset: int = Query(default=0, ge=0, le=100_000),
+    limit: int = Query(default=50, ge=1, le=100),
+    q: str | None = Query(default=None, max_length=200, description="Only passages containing this text"),
+    current_user: User = Depends(require_scope("kb:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What a document became: its passages in order, each with the context
+    written for it (contextual retrieval), and the embedding model used."""
+    from app.models.kb_chunk import KBChunk
+    from app.utils.query_helpers import escape_like
+    await _get_kb(kb_id, current_user, db, manage=False)
+    doc = await _document(db, kb_id, doc_id)
+    where = [KBChunk.doc_id == doc.id]
+    if q:
+        where.append(KBChunk.content.ilike(f"%{escape_like(q)}%"))
+    total = (await db.execute(select(func.count()).select_from(KBChunk).where(*where))).scalar_one()
+    rows = (await db.execute(
+        select(KBChunk.chunk_index, KBChunk.content, KBChunk.context).where(*where)
+        .order_by(KBChunk.chunk_index).offset(offset).limit(limit))).all()
+    models = list((await db.execute(select(KBChunk.embedding_model).where(KBChunk.doc_id == doc.id)
+                                   .distinct().limit(5))).scalars())
+    contextual = (await db.execute(select(func.count()).select_from(KBChunk).where(
+        KBChunk.doc_id == doc.id, KBChunk.context.is_not(None)))).scalar_one()
+    return {"status": "success", "data": {
+        "document": KBDocumentOut.model_validate(doc).model_dump(),
+        "embedding_models": models, "with_context": contextual, "total": total,
+        "items": [{"index": r.chunk_index, "content": r.content[:4000], "context": r.context} for r in rows],
+    }}
+
+
+@router.post("/{kb_id}/search", summary="Try a search: the passages an agent would get")
+async def search_kb(
+    kb_id: str,
+    body: KBSearchRequest,
+    current_user: User = Depends(require_scope("kb:read")),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(kb_search_rate_limit),
+) -> dict:
+    """The knowledge base's retrieval as an agent searching it gets it —
+    hybrid search, rerank, the relevance cutoff — and what the cutoff left
+    out. No answer is written (Q3); whoever may use the KB may try it (Q4)."""
+    from app.core import embeddings, kb as kb_core
+    await _get_kb(kb_id, current_user, db, manage=False)
+    query = body.query.strip()
+    try:
+        vector = await embeddings.embed_query(query)
+    except Exception as exc:
+        logger.warning("kb_search_embed_failed kb=%s err=%s", kb_id, type(exc).__name__)
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, {
+            "code": "SEARCH_UNAVAILABLE", "message": "Search is unavailable right now — try again in a minute"}) from exc
+    stats: dict = {}
+    rejected: list = []
+    hits = await kb_core.recall_kb(db, [kb_id], query, vector, n=body.top_k, origin="try", stats=stats,
+                                   rejected=rejected)
+
+    def out(c) -> dict:
+        m = c.metadata
+        return {"doc_id": m.get("doc_id"), "filename": m.get("filename"), "index": m.get("chunk_index"),
+                "content": c.content[:2000], "context": m.get("context"), "relevance": m.get("relevance"),
+                "distance": round(c.distance, 4), "keyword_hit": m.get("keyword_hit"), "named": m.get("named")}
+    return {"status": "success", "data": {
+        "query": query, "results": [out(c) for c in hits], "left_out": [out(c) for c in rejected[:10]],
+        "candidates": stats.get("candidates", 0), "rerank": stats.get("rerank"), "latency_ms": stats.get("latency_ms"),
+    }}
+
+
+@router.get("/{kb_id}/agents", summary="Agents that use a knowledge base")
+async def kb_agents(
+    kb_id: str,
+    current_user: User = Depends(require_scope("kb:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """By name only the agents the person may use; the rest are a count."""
+    from app.core.agent_access import accessible_agents
+    await _get_kb(kb_id, current_user, db, manage=False)
+    everyone = await _agents_using(db, kb_id)
+    seen = await _agents_using(db, kb_id, extra=accessible_agents(current_user.id))
+    return {"status": "success", "data": {
+        "agents": [{"id": a.id, "name": a.name} for a in seen], "others": len(everyone) - len(seen)}}
 
 
 @router.get("/{kb_id}/documents", summary="List documents in KB")

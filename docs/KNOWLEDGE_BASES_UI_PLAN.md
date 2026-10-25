@@ -239,3 +239,62 @@
   - gắn KB vào agent bằng hộp mới;
   - xoá KB ở danh sách → "1 agent uses it (PL4b Agent …)" → gỡ và xoá; liên kết = 0.
 - Các mục axe còn lại trên trang agent (nhãn "Knowledge" ở sidebar, tỉ lệ thành công màu xanh, link quay lại) thuộc khung trang agent, có từ trước.
+
+### KB1 — xong (2026-10-25)
+
+**Backend mới** (`backend/app/api/v1/knowledge_bases.py`):
+- **Danh sách, trang KB, sửa KB** trả thêm `documents_processing`, `documents_failed`, `used_by`:
+  - hai truy vấn gộp cho cả trang (`_counts`);
+  - `total_documents` vẫn chỉ đếm tài liệu sẵn sàng;
+  - agent đã xoá không tính.
+- **`GET /{id}/agents`:** các agent dùng KB. Chỉ nêu tên agent bạn được dùng; số còn lại trả về trong `others`.
+- **`POST /{id}/search`** (Try a search, Q3/Q4):
+  - chạy đúng đường tìm kiếm của agent: hybrid, rerank, ngưỡng liên quan;
+  - trả `results`, `left_out` (tối đa 10 đoạn bị ngưỡng loại, tốt nhất trước), `candidates`, `rerank`, `latency_ms`;
+  - không viết câu trả lời;
+  - ai thấy KB đều thử được, kể cả thành viên;
+  - giới hạn 20 lần/phút (`kb_search_rate_limit`);
+  - embedding lỗi → 503 `SEARCH_UNAVAILABLE`, không lộ chi tiết lỗi.
+- **`GET /{id}/documents/{doc}/chunks`:**
+  - passage theo thứ tự (offset, limit ≤ 100);
+  - lọc theo chữ `q` (ký tự LIKE được escape);
+  - mỗi passage kèm context đã viết cho nó;
+  - kèm model embedding và số passage có context.
+- **`POST /{id}/documents/{doc}/reprocess`:**
+  - chỉ người quản lý KB được gọi;
+  - file đã mất → 409 `FILE_MISSING` (đường dẫn kiểm bằng `resolve_path`, không ra khỏi thư mục uploads);
+  - đang xử lý → 409 `DOCUMENT_BUSY`;
+  - tài liệu đang sẵn sàng thì bị trừ khỏi tổng, worker cộng lại khi xong.
+- **`PUT /{id}/documents/{doc}`** (thay file, Q5):
+  - giữ nguyên id, nên các nguồn đã trích dẫn vẫn trỏ đúng;
+  - passage cũ vẫn tìm được cho tới khi passage mới sẵn sàng;
+  - hạn mức dung lượng trừ file cũ trước khi kiểm;
+  - không giữ khoá dòng trong lúc nhận file, kiểm lại dưới khoá sau đó;
+  - file cũ bị xoá sau khi commit.
+- **`KBDocumentOut`** có thêm:
+  - `error_code`: `file_missing` / `temporary` / `too_long` / `unreadable` / `no_text` / `encoding` / `failed`, để giao diện chọn hành động;
+  - `status_at`;
+  - `stuck`.
+
+**Sửa thêm (tìm ra khi review):**
+- **Tài liệu kẹt.** Worker bị giết (giới hạn 30 phút, hoặc crash) để tài liệu ở `processing` mãi mãi. Khi đó Process again và Replace luôn bị từ chối, và không có gì dọn.
+  - Thêm cột `kb_documents.status_at` (migration mới `kb1s2t3a4t5s`, nullable).
+  - Tài liệu đang chờ hoặc đang xử lý quá 35 phút thì `stuck = true` và được xử lý lại.
+- **Đếm hai lần.** Worker cộng `+1` vô điều kiện.
+  - Bây giờ worker khoá dòng khi bắt đầu.
+  - Một lần giao lại cho tài liệu đã xong (`ready`/`error`) thì bỏ qua.
+  - Chỉ bước chuyển `processing` → `ready`/`error` mới được tính. Lần chạy thua cuộc thì rollback, không đếm và không ghi đè passage.
+- **Tài liệu lỗi không còn passage**, kể cả tài liệu đang được thay file mà file mới lỗi.
+- **`recall_kb(..., rejected=[])`** thu lại các ứng viên bị loại để hiển thị.
+
+**Kiểm thử:**
+- `tests/test_kb_ui_pg.py`: 19 test.
+- `tests/test_kb_hybrid_pg.py`: thêm 2 test (`rejected`).
+- Toàn bộ backend: **1677 qua**.
+- Đột biến **31/31** bị bắt. Lần đầu sống 2 (agent đã xoá vẫn được đếm; path traversal), đã thêm test cho cả hai.
+- **Chạy thật** (dev, tài khoản demo, embedding Gemini và reranker thật):
+  - số đếm và agent đúng;
+  - tìm kiếm: rerank `ok`, câu lạc đề trả 0 đoạn;
+  - xem passage;
+  - Process again: chạy lại khi đang bận → 409, sau đó sẵn sàng, tổng vẫn 1;
+  - Replace: cùng id, sẵn sàng, tổng vẫn 1, tìm được nội dung mới.

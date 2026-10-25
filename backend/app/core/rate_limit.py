@@ -269,6 +269,13 @@ async def kb_upload_rate_limit(
     await check_rate_limit(f"rl:kb_upload:{current_user.id}", limit=20, window_seconds=3600)
 
 
+async def kb_search_rate_limit(
+    current_user: User = Depends(get_current_user_or_api_key),
+) -> None:
+    """A KB's "Try a search": each one embeds the question and may rerank."""
+    await check_rate_limit(f"rl:kb_search:{current_user.id}", limit=20, window_seconds=60)
+
+
 async def api_key_create_rate_limit(
     current_user: User = Depends(get_current_user),
 ) -> None:

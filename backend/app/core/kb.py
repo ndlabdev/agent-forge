@@ -201,13 +201,16 @@ async def recall_kb(
     *,
     origin: str = "prefetch",
     stats: dict[str, Any] | None = None,
+    rejected: list[RetrievedChunk] | None = None,
 ) -> list[RetrievedChunk]:
     """Hybrid retrieval → dedupe → rerank → relevance cutoff.
 
     Returns at most *n* passages and possibly none: when nothing is relevant
     enough, injecting nothing beats injecting noise. *origin* labels the
     metrics; *stats*, when given, is filled with candidate count, rerank mode
-    and latency for the run's retrieval trace.
+    and latency for the run's retrieval trace; *rejected*, when given, gets
+    the candidates the cutoff left out, best first (to show why — the KB's
+    "Try a search").
     """
     if not kb_ids or not query_vector:
         return []
@@ -315,8 +318,8 @@ async def recall_kb(
             if float(r.dist) <= settings.RAG_MAX_VECTOR_DISTANCE or r.id in pinned or r.keyword_hit
         ]
 
-    return _done([
-        RetrievedChunk(
+    def chunk(r: Any, score: float | None) -> RetrievedChunk:
+        return RetrievedChunk(
             content=r.content,
             distance=float(r.dist),
             metadata={
@@ -327,8 +330,12 @@ async def recall_kb(
                 "named": r.id in pinned,
             },
         )
-        for r, score in kept[:n]
-    ], len(candidates), rerank_outcome)
+
+    if rejected is not None:
+        taken = {r.id for r, _ in kept[:n]}
+        by_score = ranked if scores is not None else [(r, None) for r in candidates]
+        rejected.extend(chunk(r, s) for r, s in by_score if r.id not in taken)
+    return _done([chunk(r, score) for r, score in kept[:n]], len(candidates), rerank_outcome)
 
 
 def trace_entry(

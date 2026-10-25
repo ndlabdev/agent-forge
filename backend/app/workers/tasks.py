@@ -2103,31 +2103,53 @@ async def _process_kb_document(doc_id: str) -> None:
     from app.models.knowledge_base import KnowledgeBase
     from app.core.kb import store_chunks
 
+    from app.models.kb_chunk import KBChunk
+
     async with _get_session_factory()() as db:
-        result = await db.execute(select(KBDocument).where(KBDocument.id == doc_id))
+        result = await db.execute(select(KBDocument).where(KBDocument.id == doc_id).with_for_update())
         doc = result.scalar_one_or_none()
         if not doc:
             return
+        if doc.status in KBDocumentStatus.TERMINAL:
+            # A duplicate delivery of a document already done: doing it again
+            # would count it twice.
+            logger.info("kb_doc_already_done doc=%s status=%s", doc_id, doc.status)
+            await db.rollback()
+            return
 
-        # Mark as processing
+        # Mark as processing (a redelivery after a crash takes it over)
         doc.status = KBDocumentStatus.PROCESSING
+        doc.status_at = datetime.now(timezone.utc)
         await db.commit()
+
+        async def finish(**values: Any) -> bool:
+            """Only the processing → ready/error change counts: another run of
+            the same document that finished first wins."""
+            done = await db.execute(
+                update(KBDocument)
+                .where(KBDocument.id == doc_id, KBDocument.status == KBDocumentStatus.PROCESSING)
+                .values(status_at=datetime.now(timezone.utc), **values)
+            )
+            return done.rowcount > 0
 
         try:
             text, chunk_as = await _extract_kb_text(doc)
 
-            if not text or not text.strip():
-                doc.status = KBDocumentStatus.ERROR
-                doc.error_message = "No text content could be extracted from the file"
+            async def failed(message: str) -> None:
+                # A document in error has no passages (one being replaced
+                # kept its old ones until now).
+                if await finish(status=KBDocumentStatus.ERROR, error_message=message):
+                    await db.execute(delete(KBChunk).where(KBChunk.doc_id == doc_id))
                 await db.commit()
+
+            if not text or not text.strip():
+                await failed("No text content could be extracted from the file")
                 return
 
             # Structure-aware chunks + situating context (contextual retrieval)
             chunks = chunk_document(text, chunk_as)
             if not chunks:
-                doc.status = KBDocumentStatus.ERROR
-                doc.error_message = "Text extraction produced no usable chunks"
-                await db.commit()
+                await failed("Text extraction produced no usable chunks")
                 return
 
             contexts = await contextualize(text, chunks, title=doc.filename)
@@ -2137,15 +2159,13 @@ async def _process_kb_document(doc_id: str) -> None:
                 db, doc.kb_id, doc.id, [c.text for c in chunks], title=doc.filename, contexts=contexts,
             )
 
-            # Update document status
-            doc.chunk_count = stored
-            doc.status = KBDocumentStatus.READY
-            doc.error_message = None
-
-            # Update KB total_documents count
-            from sqlalchemy import update as sa_update
+            # Ready, and counted in the KB's totals (ready documents only).
+            # Not ours any more (another run finished it): its passages stand.
+            if not await finish(status=KBDocumentStatus.READY, chunk_count=stored, error_message=None):
+                await db.rollback()
+                return
             await db.execute(
-                sa_update(KnowledgeBase)
+                update(KnowledgeBase)
                 .where(KnowledgeBase.id == doc.kb_id)
                 .values(
                     total_documents=KnowledgeBase.total_documents + 1,
@@ -2161,8 +2181,11 @@ async def _process_kb_document(doc_id: str) -> None:
 
         except Exception as exc:
             logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
-            doc.status = KBDocumentStatus.ERROR
-            doc.error_message = _kb_error_message(exc)
+            await db.rollback()
+            # Its passages go too: a document in error isn't searched (one
+            # being replaced kept its old passages until now).
+            if await finish(status=KBDocumentStatus.ERROR, error_message=_kb_error_message(exc)):
+                await db.execute(delete(KBChunk).where(KBChunk.doc_id == doc_id))
             await db.commit()
 
 
