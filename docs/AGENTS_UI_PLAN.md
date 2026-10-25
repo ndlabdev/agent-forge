@@ -145,6 +145,8 @@
 
 ## 6. Cần bạn quyết định
 
+> **2026-10-25: bạn duyệt toàn bộ Q1–Q6 theo đề xuất.** Q3 được phân tích kỹ ở §7.
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Thêm tab **Overview** (agent có gì, sức khoẻ, lối tắt) làm tab mặc định cho người quản lý agent? | Có — người chỉ có quyền "use" vẫn vào Run |
@@ -153,3 +155,60 @@
 | Q4 | **Configuration** chia mục có mục lục, form chính có một thanh lưu dính đáy, hỏi lại khi rời trang có thay đổi? | Có |
 | Q5 | **Chuyển agent cá nhân thành của tổ chức** (tab Team) — hiện phải tạo lại? | Chưa làm đợt này: cần xử lý secret / tool / KB của phạm vi cá nhân; để một đợt riêng |
 | Q6 | Danh sách: sắp xếp mặc định **"Recently used"** (lần chạy gần nhất) thay vì "mới tạo"? | Có |
+
+## 7. Q3 — khôi phục agent đã xoá: phân tích
+
+### 7.1 Hiện tại xoá làm gì (đã kiểm trong code)
+
+| Thứ | Khi xoá hiện nay | Hệ quả cho việc khôi phục |
+|---|---|---|
+| Dòng agent | `is_active = false` (soft delete), **không có** thời điểm xoá, người xoá | Cần thêm `deleted_at`, `deleted_by` (migration mới, nullable) |
+| Memory (ghi chú, những gì nó nhớ về từng người) | **Xoá ngay, không lấy lại được** | Phải giữ lại trong thời hạn khôi phục — nếu không, khôi phục ra một agent "mất trí nhớ" |
+| Lịch chạy | Vẫn `is_active = true` nhưng bị bỏ qua (lọc theo `Agent.is_active`) → **hiện "active" mà không chạy** | Nếu khôi phục mà không xử lý: `next_run_at` đã ở quá khứ → bắn ngay một run ở lượt quét kế tiếp |
+| URL kích hoạt (webhook) | Không đổi; gọi vào thì 404 vì agent không hoạt động | Khôi phục là tự hoạt động lại (token giữ nguyên) |
+| Widget | Không đổi; trang công khai trả về rỗng vì agent không hoạt động; cache bị xoá | Tự hoạt động lại; phải xoá cache một lần nữa khi khôi phục |
+| MCP / A2A (tab Connect) | Lọc theo `Agent.is_active` | Tự hoạt động lại |
+| Chia sẻ trong tổ chức, KB, ví dụ, eval, phiên bản, chat, run | Giữ nguyên | Còn nguyên khi khôi phục |
+| Bản trên Gallery | Là **bản chụp** (nội dung riêng), vẫn công khai; chỉ không đăng được phiên bản mới | Không đổi; hộp xoá nói rõ điều này |
+| Agent dùng nó làm bước | Đã chặn xoá (409 `AGENT_IS_A_STEP`) | Không có trường hợp nào phải xử lý |
+| Hạn mức số agent | Không có hạn mức theo gói | Khôi phục không thể vượt hạn mức |
+| Tên trùng | Không có ràng buộc tên duy nhất | Khôi phục khi đã có agent cùng tên: không xung đột |
+| **`runs.agent_id` → `ON DELETE CASCADE`** | — | **Không bao giờ được xoá hẳn dòng agent**: xoá là mất toàn bộ lịch sử run và chi phí. Dọn dẹp sau 30 ngày chỉ xoá dữ liệu riêng tư (memory), giữ dòng agent làm "bia mộ" như hiện nay |
+
+### 7.2 Khôi phục ở đâu
+
+1. **Ngay sau khi xoá:** toast "<tên> deleted — **Undo**" (khoảng 10 giây).
+2. **Danh sách `/agents`:** mục **"Recently deleted (N)"** cuối trang → `/agents?view=deleted`. Mỗi dòng: tên, ai xoá, khi nào, **còn khôi phục được tới ngày nào**, những gì đã tạm dừng (N lịch chạy); nút **Restore** và **Delete now**.
+3. **Mở link tới một agent đã xoá** (từ trang run, thông báo, bookmark): thay vì "not found", hiện "This agent was deleted on … by … — **Restore**" cho người có quyền khôi phục; người khác vẫn thấy "not found".
+
+### 7.3 Ai được khôi phục
+
+Đúng những người **có quyền quản lý agent nếu nó còn hoạt động**: agent cá nhân là chủ của nó; agent của tổ chức là chủ tổ chức / admin và người được giao quyền quản lý agent đó. Tổ chức đã bị xoá, hoặc người đó đã rời tổ chức → không thấy và không khôi phục được (giống mọi quyền khác).
+
+### 7.4 Xoá làm gì (mới)
+
+- `is_active = false`, ghi `deleted_at`, `deleted_by`.
+- **Tạm dừng lịch chạy** đang bật (`paused_reason = agent_deleted`) để chúng không còn hiện "active" mà không chạy.
+- **Giữ memory** trong 30 ngày.
+- Hộp xác nhận nêu: N lịch chạy sẽ tạm dừng; URL kích hoạt, widget, MCP / A2A ngừng trả lời; bản trên Gallery vẫn còn nhưng không đăng phiên bản mới được; N người đang dùng chung mất quyền dùng; **khôi phục được trong 30 ngày**.
+- Tuỳ chọn **"Delete now — can't be undone"**: xoá memory ngay, không khôi phục được — cho trường hợp cần xoá dữ liệu cá nhân ngay.
+
+### 7.5 Khôi phục làm gì
+
+- `is_active = true`, xoá `deleted_at` / `deleted_by`.
+- **Lịch chạy bị tạm dừng do xoá được bật lại, tính lượt chạy kế tiếp từ bây giờ** (không chạy bù các lượt đã lỡ). Lịch chạy đã tạm dừng từ trước vì lý do khác giữ nguyên.
+- URL kích hoạt, widget, MCP / A2A, chia sẻ, KB, memory: tự hoạt động lại như cũ; xoá cache widget.
+- Ghi nhật ký tổ chức (`agent.restored`).
+- Trả về những gì đã bật lại và **những gì không còn** (tool, prompt, KB đã bị xoá trong lúc agent nằm trong thùng rác) để trang agent nói ra.
+
+### 7.6 Hết 30 ngày
+
+Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày và chưa dọn → **xoá memory**, ghi `purged_at`. Từ đó agent không còn trong "Recently deleted" và không khôi phục được. Dòng agent, run, chat giữ nguyên (như hiện nay với agent đã xoá).
+
+### 7.7 Trường hợp biên
+
+- **Agent đã xoá trước khi có tính năng này** (không có `deleted_at`, memory đã mất): **không** hiện trong "Recently deleted" và không khôi phục — không hứa điều không làm được.
+- **Khôi phục và dọn dẹp chạy cùng lúc:** dọn dẹp chỉ nhận agent bằng `UPDATE … WHERE deleted_at < … AND purged_at IS NULL AND is_active = false RETURNING`; khôi phục chỉ nhận agent chưa dọn và chưa quá hạn. Hai thao tác không thể cùng thắng.
+- **Xoá → khôi phục → xoá lại:** thời hạn 30 ngày tính lại từ lần xoá sau.
+- **Run đang chạy lúc xoá:** giữ như hiện nay (chạy nốt).
+- **Gói bị hạ trong lúc agent nằm trong thùng rác:** tính năng Pro (widget, webhook…) vẫn bị kiểm theo gói khi dùng như mọi lúc.
