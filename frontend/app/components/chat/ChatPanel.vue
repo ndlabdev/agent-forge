@@ -5,7 +5,24 @@ defineProps<{
   canManage?: boolean
 }>()
 
-const activeSessionId = ref<string | null>(null)
+// ?session=… opens that conversation (a run's page links to the chat it was a
+// turn of — docs/RUNS_UI_PLAN.md R12); the open one stays in the URL.
+const route = useRoute()
+const router = useRouter()
+const fromQuery = () => {
+  const v = route.query.session
+  return typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : null
+}
+const activeSessionId = ref<string | null>(fromQuery())
+watch(() => route.query.session, () => {
+  const v = fromQuery()
+  if (v !== activeSessionId.value) activeSessionId.value = v
+})
+watch(activeSessionId, (id) => {
+  if (id === fromQuery()) return
+  const { session: _, ...rest } = route.query
+  router.replace({ query: id ? { ...rest, session: id } : rest, hash: route.hash })
+})
 
 function onSelect(sessionId: string) {
   activeSessionId.value = sessionId || null

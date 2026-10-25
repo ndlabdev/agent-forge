@@ -59,8 +59,12 @@ const hasData = computed(() => (analytics.value?.total_runs ?? 0) > 0)
   <div class="space-y-5 pb-2">
     <!-- Period toggle -->
     <div class="flex items-center justify-between">
-      <p class="text-sm text-muted">
-        Performance metrics for this agent
+      <p class="text-sm text-toned">
+        Performance metrics for this agent ·
+        <NuxtLink
+          :to="{ path: '/runs', query: { agent: agentId } }"
+          class="underline underline-offset-2"
+        >all its runs</NuxtLink>
       </p>
       <div class="flex items-center gap-0.5 rounded-lg bg-gray-100 dark:bg-gray-800 p-0.5">
         <UButton

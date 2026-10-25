@@ -200,3 +200,42 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
 - `tests/test_runs_ui_pg.py`: 11 test — nguồn của từng loại run, lọc theo nguồn và số đếm, tìm kiếm (escape, không phân biệt hoa thường, kết hợp bộ lọc), run của người khác, trang chi tiết, chặn Run again ×4, Run again run của bạn.
 - Đột biến 12/12 bị bắt. Lần đầu sống 1 ("chat trước schedule", vì không có run nào vừa là lượt chat vừa thuộc lịch chạy); đã thay bằng trường hợp có thật: run widget có chat message.
 - Toàn bộ backend: **1695 qua**.
+
+### R2 — xong (2026-10-25)
+
+- **Danh sách** (`pages/runs/index.vue`, `components/run/FilterBar.vue`, `Card.vue`):
+  - tiêu đề "Runs" (Q4);
+  - **tìm theo nội dung** (debounce 350 ms);
+  - bộ lọc **Source**, Agent, Model, Time; pill trạng thái "Success / Failed / Running / Awaiting approval / Timed out";
+  - **mọi bộ lọc nằm trong URL** (`?q=&source=&status=&agent=&model=&time=&schedule=&everyone=`), giữ được khi quay lại và tải lại;
+  - mỗi thẻ: task 2 dòng, trạng thái bằng chữ, agent, **nguồn**, thời gian, thời lượng, credit, và một dòng lý do khi lỗi;
+  - ô lọc 2 cột ở 390px;
+  - có trạng thái lỗi kèm "Try again".
+- **Chi tiết** (`pages/runs/[id].vue`, `DetailHeader.vue`, `DetailsPanel.vue` mới):
+  - task là tiêu đề;
+  - một dòng tóm tắt: trạng thái, agent, **nguồn kèm link về** (hội thoại, run cha, lịch, batch, widget, webhook, connect, evals), giờ địa phương ("Oct 25, 15:30"), thời lượng, credit, prompt;
+  - **tab trong URL** (Q3): Result / Steps (N) / Trace / Sources (N) / Details;
+  - nút "Open conversation" (lượt chat), "The run it belongs to" (run con), "Run again" (chỉ khi được phép);
+  - **lỗi có việc nên làm**: hết giờ → Plans; quota → Provider keys; credit → Credits; tool thiếu hoặc model từ chối → cấu hình agent.
+- **`utils/runs.ts`** (mới): nhãn nguồn, link về nơi bắt đầu, `canRunAgain`, `errorNext`, bộ lọc ↔ URL, `runTime`.
+
+**Kiểm thử:**
+- 14 test bun (`utils/runs.ts`, `formatDuration`).
+- Typecheck 0 lỗi; eslint sạch.
+- **E2E (tài khoản demo, thao tác thật):**
+  - tìm "export all my notes" → 2 run, khớp DB; URL `?q=…`; tải lại vẫn giữ;
+  - Clear filters làm sạch URL;
+  - Source = Chat → mọi thẻ có nhãn "Chat";
+  - trang một lượt chat: "Chat — from a conversation", 5 tab (hash đúng);
+  - "Open conversation" → `/agents/…?session=…#chat`, hiện đúng lượt chat;
+  - Source = Step → 10 run, khớp DB; "The run it belongs to" → run cha; không có Run again;
+  - run lỗi do model từ chối → gợi ý kèm nút "Its model".
+  - axe sạch: danh sách, từng tab, run lỗi, chế độ tối.
+  - 390px không cuộn ngang.
+
+### R3 — xong (2026-10-25)
+
+- **Chat** (`components/chat/ChatPanel.vue`): `?session=…` mở thẳng một hội thoại; hội thoại đang mở được giữ trong URL.
+- **Dashboard — Recent runs:** ghi nguồn; chữ đủ tương phản.
+- **Tab Monitoring của agent:** link "all its runs" → `/runs?agent=…`.
+- **`docs/features/runs.md`:** thêm phần nguồn của run, quy tắc Run again (`RUN_NOT_ON_ITS_OWN`), bộ lọc mới của `GET /runs` và các màn hình.

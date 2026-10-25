@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { RunOut } from '~/types/run'
+import { RUN_SOURCE } from '~/utils/runs'
 
 defineProps<{
   runs: RunOut[]
@@ -61,7 +62,7 @@ defineProps<{
         No runs yet
       </p>
       <p class="text-xs text-muted mt-1">
-        Run an agent to see activity here.
+        Run an agent, chat with one or put one on a schedule — its runs show here.
       </p>
     </div>
 
@@ -79,9 +80,13 @@ defineProps<{
           <p class="text-sm font-medium truncate">
             {{ run.task }}
           </p>
-          <div class="flex items-center gap-1.5 mt-1 text-xs text-muted">
+          <div class="flex flex-wrap items-center gap-x-1.5 mt-1 text-xs text-toned">
             <span v-if="run.agent_name">{{ run.agent_name }}</span>
             <span v-if="run.agent_name">&middot;</span>
+            <template v-if="run.source && run.source !== 'manual'">
+              <span>{{ RUN_SOURCE[run.source].label }}</span>
+              <span>&middot;</span>
+            </template>
             <span>{{ formatTimeAgo(run.created_at) }}</span>
             <span v-if="run.duration_ms">&middot; {{ formatDuration(run.duration_ms) }}</span>
           </div>

@@ -173,8 +173,35 @@ rows and removing matching substrings — guards against echoing resolved
   `delete_run_files`, never TTL).
 - Tier image limits are **re-validated** against current tier — a downgrade
   raises `IMAGE_LIMIT_EXCEEDED`.
+- **Only a run that stands on its own** (docs/RUNS_UI_PLAN.md Q2): a step's
+  run (it would lose its place in the run that made it), a chat turn (its
+  conversation), an eval's case (its suite) and a website visitor's question
+  are refused with `409 RUN_NOT_ON_ITS_OWN`, whose message says what to do
+  instead. The UI offers "Run again" only where it is allowed, "Open
+  conversation" on a chat turn and "The run it belongs to" on a step's run.
 
 The clone goes through the standard preflight and a fresh Celery dispatch.
+
+### Where a run came from
+
+Every run in the list and on its page has a `source`
+(`api/v1/runs._source_of_run`, first match wins):
+
+| `source` | Run made by |
+| --- | --- |
+| `eval` | an eval suite's case (not in the list unless `include_evals`) |
+| `step` | another run — a step of a multi-step agent's run, or a delegation (`parent_run_id`) |
+| `widget` | a website visitor (`origin = widget`; it is also a conversation) |
+| `webhook` | the agent's trigger URL |
+| `api` | an MCP client or another agent over A2A |
+| `schedule` | a schedule (`schedule_id`) |
+| `batch` | a batch (`batch_id`) |
+| `chat` | a turn of a conversation (`session_id` gives the conversation) |
+| `manual` | someone in the app: Run, New run, Run again |
+
+`GET /runs` hides step runs by default — they show under the run that made
+them — and filters by `source=`, and by `q=` (text in the task,
+case-insensitive, LIKE characters escaped).
 
 ---
 
@@ -347,6 +374,22 @@ assistant message — the order is load-bearing.
 
 ---
 
+## 13b. Screens
+
+- **`/runs`** — search what was asked; filter by source, agent, model, time
+  and status (all in the URL, so back, reload and a shared link keep them).
+  Each card: the task, its status in words, the agent, where it came from,
+  when, how long, credits; a failed run's reason on one line. Runs still
+  going are refreshed every 5 s. Compare: real checkboxes, 2–5 runs.
+- **`/runs/{id}`** — the task as the title; status, agent, where it came from
+  (a link back: the conversation, the parent run, the schedule, the batch),
+  when, how long, credits. Tabs: **Result** (live stream, approval, the
+  answer, files, artifacts, an error with what to do next, rating), **Steps**,
+  **Trace**, **Sources** (a knowledge source opens its passage), **Details**
+  (model, tokens, costs, instructions, times, id).
+- **`/runs/compare`** — side by side; the best of each measure says so in words.
+- A chat opens a conversation from `?session=…` (a run's "Open conversation").
+
 ## 14. API reference
 
 All endpoints in [`backend/app/api/v1/runs.py`](../../backend/app/api/v1/runs.py).
@@ -355,7 +398,7 @@ All endpoints in [`backend/app/api/v1/runs.py`](../../backend/app/api/v1/runs.py
 |--------|-------------------------------------|-------------------------------------------------|-------------------|
 | POST   | `/agents/{id}/run`                  | Create run (JSON)                               | `runs:create`     |
 | POST   | `/agents/{id}/run/upload`           | Create run with file attachments (multipart)    | `runs:create`     |
-| GET    | `/runs`                             | Cursor-paginated list with status/agent filters | `runs:read`       |
+| GET    | `/runs`                             | Cursor-paginated list: `status`, `agent_id`, `model`, `date_from` / `date_to`, `schedule_id`, `q`, `source`, `everyone`; counts by status for the same filters | `runs:read`       |
 | GET    | `/runs/{id}`                        | Single run details (full payload)               | `runs:read`       |
 | GET    | `/runs/{id}/trace`                  | Debug trace JSON (debug-mode runs only)         | authenticated     |
 | GET    | `/runs/{id}/export?format=md\|json` | Markdown or JSON export of a terminal run       | `runs:read`       |
@@ -381,6 +424,7 @@ Every error response uses the envelope `{"detail": {"code": "...", "message": ".
 | Engine `TimeoutError`       | —    | `asyncio.wait_for(_loop(), TIMEOUT_SECONDS=120s)` at [`engine.py:623`](../../backend/app/core/engine.py) | Re-run via `POST /runs/{id}/rerun`; reduce task scope.                |
 | `MAX_TOOL_CALLS` exceeded   | —    | [`engine.py:448`](../../backend/app/core/engine.py)                                                   | Lower max_steps; review agent for tool-call loops.                      |
 | `RUN_NOT_FAILED`            | 400  | [`runs.py:388`](../../backend/app/api/v1/runs.py)                                                     | Only ERROR / TIMEOUT runs are eligible for rerun.                       |
+| `RUN_NOT_ON_ITS_OWN`        | 409  | `runs.rerun`                                                                                          | Run the parent again, continue the conversation, or re-run the eval.   |
 
 The `error_message` field on the persisted run is **always
 user-facing-safe** — filtered through `sanitize_error` at
