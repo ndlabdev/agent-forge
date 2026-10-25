@@ -2,196 +2,119 @@
 import { SHARE_LEVELS } from '~/utils/constants'
 import type { AgentOut } from '~/types/agent'
 
-const props = defineProps<{ agent: AgentOut }>()
-defineEmits<{ delete: [id: string], run: [id: string] }>()
-
-const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
+/** An agent in the list (docs/AGENTS_UI_PLAN.md §3.1): what it runs on, whose
+ * it is, how it's been doing — and Run / Chat at hand; more in "⋯". */
+const props = defineProps<{ agent: AgentOut, orgName?: string | null }>()
+const emit = defineEmits<{ run: [id: string], duplicate: [agent: AgentOut], delete: [agent: AgentOut] }>()
 
 const { modelLabels } = useAIModelMaps()
-
-// agent.success_rate is already a 0–100 percentage (backend _update_agent_stats
-// / Agent.success_rate DECIMAL(5,2)). Do NOT multiply by 100.
-const successColor = computed(() => getSuccessRateColor(Math.round(props.agent.success_rate)))
-
-const { toolLabels: toolLabelMap } = useToolMaps()
-const toolLabelList = computed(() =>
-  props.agent.tools.map(t => toolLabelMap.value[t] ?? t)
-)
-const visibleTools = computed(() => toolLabelList.value.slice(0, 3))
-const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
+const manages = computed(() => (props.agent.access ?? 'manage') === 'manage')
+const steps = computed(() => props.agent.pipeline?.length ?? 0)
+// agent.success_rate is already 0–100 (backend Agent.success_rate).
+const rate = computed(() => Math.round(props.agent.success_rate))
+const rateColor = computed(() => getSuccessRateColor(rate.value))
+const whose = computed(() => {
+  if (!props.agent.org_id) return 'Yours'
+  const org = props.orgName ?? 'Organization'
+  return manages.value ? org : `${org} · shared (${SHARE_LEVELS.find(l => l.value === props.agent.access)?.label ?? 'Use'})`
+})
+const menu = computed(() => [[
+  { label: 'Edit', icon: 'i-lucide-pencil', to: `/agents/${props.agent.id}#config` },
+  { label: 'Duplicate', icon: 'i-lucide-copy', onSelect: () => emit('duplicate', props.agent) }
+], [
+  { label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => emit('delete', props.agent) }
+]])
 </script>
 
 <template>
-  <div class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700">
-    <!-- Header -->
-    <div class="flex items-start gap-3 p-4 pb-3">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
-        <UIcon
-          name="i-lucide-bot"
-          class="w-4.5 h-4.5 text-primary"
-        />
-      </div>
-
-      <div class="flex-1 min-w-0">
-        <NuxtLink
-          :to="`/agents/${agent.id}`"
-          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
-        >
-          {{ agent.name }}
-        </NuxtLink>
-        <div class="flex items-center gap-1.5 mt-1">
-          <UBadge
-            v-if="agent.pipeline?.length"
-            size="sm"
-            color="primary"
-            variant="subtle"
-            icon="i-lucide-list-checks"
-          >
-            {{ agent.pipeline.length }} steps
-          </UBadge>
-          <UBadge
-            v-else
-            size="md"
-            color="neutral"
-            variant="outline"
-          >
-            {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
-          </UBadge>
-          <UBadge
-            v-if="agent.org_id"
-            :color="agent.access === 'manage' ? 'warning' : 'info'"
-            variant="subtle"
-            size="md"
-            :title="agent.access === 'manage' ? 'The organization\'s agent — you manage it' : 'Shared with you'"
-          >
-            {{ agent.access === 'manage' ? 'Organization' : `Shared · ${SHARE_LEVELS.find(l => l.value === agent.access)?.label ?? 'Use'}` }}
-          </UBadge>
-        </div>
-      </div>
-
-      <!-- Actions -->
-      <!-- Seen on hover, and when reached by keyboard (focus-within). -->
-      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
-        <UTooltip
-          arrow
-          text="Run"
-        >
-          <UButton
-            icon="i-lucide-play"
-            size="xs"
-            color="primary"
-            variant="ghost"
-            :aria-label="`Run ${agent.name}`"
-            @click="$emit('run', agent.id)"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
-          text="Edit"
-        >
-          <UButton
+  <article
+    class="group relative flex flex-col rounded-2xl border border-default bg-default transition-colors hover:border-accented focus-within:ring-2 focus-within:ring-primary"
+    data-testid="agent-card"
+  >
+    <div class="p-4 space-y-2 flex-1">
+      <div class="flex items-start justify-between gap-3">
+        <h3 class="text-sm font-semibold min-w-0">
+          <NuxtLink
             :to="`/agents/${agent.id}`"
-            icon="i-lucide-pencil"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            :aria-label="`Edit ${agent.name}`"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
-          text="Delete"
+            class="block truncate after:absolute after:inset-0 after:rounded-2xl focus:outline-none"
+          >
+            {{ agent.name }}
+          </NuxtLink>
+        </h3>
+        <UBadge
+          v-if="agent.recent_failed"
+          color="error"
+          variant="outline"
+          icon="i-lucide-circle-alert"
+          class="shrink-0"
         >
-          <UButton
-            icon="i-lucide-trash-2"
-            size="xs"
-            color="error"
-            variant="ghost"
-            :aria-label="`Delete ${agent.name}`"
-            @click="$emit('delete', agent.id)"
-          />
-        </UTooltip>
+          {{ agent.recent_failed }} failed this week
+        </UBadge>
       </div>
-    </div>
-
-    <!-- Description -->
-    <UTooltip
-      v-if="agent.description"
-      :text="agent.description"
-      :delay-duration="500"
-    >
-      <p class="text-xs leading-4 text-toned px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
+      <p class="text-xs text-toned">
+        <template v-if="steps">
+          {{ steps }} steps
+        </template>
+        <template v-else>
+          {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
+        </template>
+        · {{ whose }}<template v-if="!steps && agent.tools.length">
+          · {{ agent.tools.length }} tool{{ agent.tools.length === 1 ? '' : 's' }}
+        </template>
+      </p>
+      <p
+        v-if="agent.description"
+        class="text-sm text-toned line-clamp-2 wrap-break-word"
+      >
         {{ agent.description }}
       </p>
-    </UTooltip>
-
-    <!-- Tools -->
-    <div
-      v-if="agent.tools.length > 0"
-      class="flex items-center gap-1.5 px-4 pb-3 flex-wrap"
-    >
+    </div>
+    <div class="flex items-center gap-2 px-4 py-2.5 border-t border-default text-xs text-toned">
       <span
-        v-for="(label, idx) in visibleTools"
-        :key="agent.tools[idx]"
-        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-elevated text-xs text-toned font-medium"
-      >
-        <UIcon
-          name="i-lucide-wrench"
-          class="w-2.5 h-2.5"
-        />
-        {{ label }}
-      </span>
-      <UTooltip
-        v-if="agent.tools.length > 3"
-        arrow
-        :text="extraToolsText"
-      >
-        <span class="text-xs text-toned cursor-default">
-          +{{ agent.tools.length - 3 }}
-        </span>
-      </UTooltip>
-    </div>
-
-    <!-- Footer stats -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-default text-xs text-toned mt-auto">
-      <UTooltip
-        arrow
-        text="Total runs"
-      >
-        <span class="flex items-center gap-1">
-          <UIcon
-            name="i-lucide-play"
-            class="w-3.5 h-3.5"
-          />
-          {{ agent.total_runs }}
-        </span>
-      </UTooltip>
-      <!-- A rate of nothing isn't 0%: an agent not run yet says so. -->
-      <span v-if="!agent.total_runs">Not run yet</span>
-      <UTooltip
+        v-if="!agent.total_runs"
+        class="truncate"
+      >Not run yet</span>
+      <span
         v-else
-        arrow
-        text="Success rate"
+        class="truncate"
       >
-        <span
-          class="flex items-center gap-1"
-          :class="successColor"
+        <template v-if="agent.last_run_at">Last run {{ formatTimeAgo(agent.last_run_at) }} · </template>
+        <span :class="rateColor">{{ rate }}%</span> of {{ agent.total_runs }} run{{ agent.total_runs === 1 ? '' : 's' }}
+      </span>
+      <!-- Above the card's link (relative z-10): its own actions. -->
+      <div class="relative z-10 ml-auto flex items-center gap-1 shrink-0">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-play"
+          label="Run"
+          :aria-label="`Run ${agent.name}`"
+          @click="emit('run', agent.id)"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-message-square"
+          label="Chat"
+          :aria-label="`Chat with ${agent.name}`"
+          :to="`/agents/${agent.id}#chat`"
+        />
+        <UDropdownMenu
+          v-if="manages"
+          :items="menu"
+          :content="{ align: 'end' }"
         >
-          <UIcon
-            name="i-lucide-check-circle"
-            class="w-3.5 h-3.5"
+          <UButton
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-ellipsis"
+            :aria-label="`More for ${agent.name}`"
           />
-          {{ Math.round(agent.success_rate) }}%
-        </span>
-      </UTooltip>
-      <UTooltip
-        arrow
-        :text="formatDateTime(agent.created_at)"
-      >
-        <span class="ml-auto">
-          {{ timeAgo }}
-        </span>
-      </UTooltip>
+        </UDropdownMenu>
+      </div>
     </div>
-  </div>
+  </article>
 </template>

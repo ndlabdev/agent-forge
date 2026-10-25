@@ -208,7 +208,7 @@ const dirty = computed(() => {
 
     <div class="flex justify-end">
       <UButton
-        label="Save"
+        label="Save output settings"
         icon="i-lucide-check"
         size="sm"
         :disabled="!dirty || (enabled && !parsed.schema)"

@@ -34,6 +34,10 @@ export interface AgentOut {
   version: number
   total_runs: number
   success_rate: number
+  /** When a run of it last finished. */
+  last_run_at?: string | null
+  /** List only: its failed runs in the last 7 days. */
+  recent_failed?: number
   prompt_template_id: string | null
   prompt_version_pinned: number | null
   prompt_template_values: Record<string, string> | null
@@ -53,6 +57,52 @@ export interface AgentFilters {
   tool?: string
   /** Only one space's agents: 'personal', or an organization's id. */
   space?: string
+  /** newest (the API's default), recent (last run, else created), name, runs. */
+  sort?: 'newest' | 'recent' | 'name' | 'runs'
+}
+
+/** An agent in the trash (GET /agents/deleted — docs/AGENTS_UI_PLAN.md §7). */
+export interface DeletedAgent {
+  id: string
+  name: string
+  description: string | null
+  org_id: string | null
+  steps: number
+  model_preference: string
+  deleted_at: string
+  /** "you", someone's name, or null. */
+  deleted_by: string | null
+  restorable_until: string
+  schedules_paused: number
+  total_runs: number
+}
+
+/** GET /agents/{id}/overview — for its managers. */
+export interface AgentOverview {
+  instructions: { from_library: { id: string, name: string | null, missing: boolean } | null }
+  model_preference: string
+  tools: number
+  steps: number
+  knowledge_bases: number
+  schedules: { active: number, paused: number }
+  webhooks: number
+  widget_on: boolean
+  members: number
+  published: boolean
+  step_of: { id: string, name: string }[]
+  runs_7d: { total: number, failed: number }
+  last_run_at: string | null
+  recent_errors: { run_id: string, at: string, message: string }[]
+  last_eval: { suite: string, status: string, passed: number, failed: number, total: number, at: string } | null
+}
+
+/** GET /agents/{id} of an agent in the trash, for whoever may restore it (410). */
+export interface DeletedAgentGone {
+  code: 'AGENT_DELETED'
+  name: string
+  deleted_at: string
+  deleted_by: string | null
+  restorable_until: string
 }
 
 export interface AgentUpdate {

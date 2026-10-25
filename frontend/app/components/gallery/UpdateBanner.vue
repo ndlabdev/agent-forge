@@ -80,12 +80,13 @@ async function onSkip() {
     v-if="update"
     class="primary-aa"
   >
+    <!-- One line beside its action: the page's content stays near the top. -->
     <UAlert
       color="info"
       variant="subtle"
       icon="i-lucide-arrow-up-circle"
-      :title="`A new version of ${update.listing.name} is in the Gallery`"
-      :description="`This agent has version ${update.from_version}; version ${update.to_version} is out. Nothing changes until you choose.`"
+      orientation="horizontal"
+      :title="`Version ${update.to_version} of ${update.listing.name} is in the Gallery — this agent has ${update.from_version}. Nothing changes until you choose.`"
       :actions="[{ label: 'See what changes', color: 'info', variant: 'solid', onClick: () => { open = true } }]"
     />
 

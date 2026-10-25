@@ -4,7 +4,7 @@ import type { AgentForm } from '~/validations/agent'
 import type { AgentDraft } from '~/types/eval'
 import type { AgentStepsData } from '~/types/pipeline'
 import { toPayloadStep } from '~/utils/pipelineRefs'
-import type { AgentExport } from '~/types/agent'
+import type { AgentExport, DeletedAgentGone } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 
 definePageMeta({ middleware: 'auth' })
@@ -13,7 +13,27 @@ const route = useRoute()
 const toast = useToast()
 const agentId = route.params.id as string
 
-const { data: agentData, isLoading, isError } = useAgentQuery(agentId)
+const { data: agentData, isLoading, isError, error: agentError } = useAgentQuery(agentId)
+// In the trash, and yours to restore: the server says so with 410 (docs/AGENTS_UI_PLAN.md §7).
+const deletedInfo = computed(() => {
+  const d = (agentError.value as { data?: { detail?: DeletedAgentGone } } | null)?.data?.detail
+  return d?.code === 'AGENT_DELETED' ? d : null
+})
+const restore = useRestoreAgentMutation()
+async function onRestore() {
+  try {
+    const res = await restore.mutateAsync(agentId)
+    const r = res.data.restored
+    toast.add({
+      title: `${res.data.name} restored`,
+      description: [r.schedules_resumed ? `${r.schedules_resumed} schedule${r.schedules_resumed === 1 ? '' : 's'} back on` : '',
+        r.prompt_missing ? 'its Prompt Library prompt was deleted meanwhile' : ''].filter(Boolean).join(' · ') || undefined,
+      color: r.prompt_missing ? 'warning' : 'success'
+    })
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t restore it', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
 const updateAgent = useUpdateAgentMutation(agentId)
 
 const agent = computed(() => agentData.value?.data)
@@ -63,20 +83,35 @@ async function onSave(data: AgentForm) {
 
 // Publishing it to the Gallery (MK4): its owner's, or an organization's owner or admin's call.
 const publishing = ref(false)
-const deleteTarget = ref<typeof agent.value>()
-const deleteAgent = useDeleteAgentMutation()
+const CONFIG_SECTIONS = [
+  { id: 'cfg-basics', label: 'Basics' },
+  { id: 'cfg-instructions', label: 'Instructions' },
+  { id: 'cfg-model', label: 'Model & tools' },
+  { id: 'cfg-limits', label: 'Limits' },
+  { id: 'cfg-output', label: 'Output' },
+  { id: 'cfg-guardrails', label: 'Guardrails' },
+  { id: 'cfg-approvals', label: 'Approvals' },
+  { id: 'cfg-collaboration', label: 'Collaboration' }
+]
+function toSection(id: string) {
+  const el = document.getElementById(id)
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  el?.querySelector<HTMLElement>('input, textarea, button, [tabindex]')?.focus({ preventScroll: true })
+}
 
-async function confirmDelete() {
-  if (!deleteTarget.value) return
+const deleteTarget = ref<typeof agent.value | null>(null)
+async function onDeleted() {
+  await navigateTo('/agents')
+}
+
+const duplicate = useDuplicateAgentMutation()
+async function onDuplicate() {
   try {
-    await deleteAgent.mutateAsync(deleteTarget.value.id)
-    toast.add({ title: 'Agent deleted', color: 'success' })
-    await navigateTo('/agents')
+    const res = await duplicate.mutateAsync(agentId)
+    toast.add({ title: `${res.data.name} made`, description: 'Its settings and knowledge — not its memory, runs or schedules.', color: 'success' })
+    await navigateTo(`/agents/${res.data.id}#config`)
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete agent.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    deleteTarget.value = undefined
+    toast.add({ title: 'Couldn\'t duplicate it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
 
@@ -97,24 +132,25 @@ const NAV_GROUPS = [
 ] as const
 
 const allNavItems = [
-  { label: 'Run', value: 'run', minAccess: 'use', group: 'use', icon: 'i-lucide-play', title: 'Run Agent', description: 'Describe the task you want this agent to perform.' },
-  { label: 'Chat', value: 'chat', minAccess: 'use', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'Have a multi-turn conversation with this agent.' },
-  { label: 'Batch', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' },
+  { label: 'Overview', value: 'overview', group: 'use', icon: 'i-lucide-layout-dashboard', title: 'Overview', description: 'What it has, how it has been doing, and a way into each part.' },
+  { label: 'Run', value: 'run', minAccess: 'use', group: 'use', icon: 'i-lucide-play', title: 'Run', description: 'Give it a task. It works on its own and shows each step.' },
+  { label: 'Chat', value: 'chat', minAccess: 'use', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'A conversation: it remembers what was said earlier in it.' },
+  { label: 'Batch', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-layers', title: 'Batch', description: 'Many tasks at once — from a list or a table.', minTier: 'pro' },
   { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
-  { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
+  { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Its instructions, model, tools and limits — and what it checks and asks before acting.' },
   { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Documents it reads before answering, and cites.' },
-  { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
-  { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
+  { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Versions', description: 'Every saved change — compare them, or go back to one.' },
+  { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Good past runs it follows on similar tasks.' },
   { label: 'Memory', value: 'memory', minAccess: 'use', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'Notes the agent always knows, and what it remembers about each person.' },
-  { label: 'Evals', value: 'evals', group: 'improve', icon: 'i-lucide-clipboard-check', title: 'Eval Harness', description: 'Golden test cases scored by assertions + an LLM judge; detect regressions across changes.', minTier: 'pro' },
-  { label: 'Optimize', value: 'optimize', group: 'improve', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Learn a better system prompt from thumbs-down answers and failing evals — tested before you apply it.', minTier: 'pro' },
-  { label: 'Schedules', value: 'schedules', minAccess: 'automate', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Automate agent runs with recurring schedules.' },
-  { label: 'Webhooks', value: 'webhooks', minAccess: 'automate', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'Configure endpoints to receive event notifications.', minTier: 'pro' },
-  { label: 'Widget', value: 'widget', minAccess: 'automate', group: 'automate', icon: 'i-lucide-globe', title: 'Embed Widget', description: 'Embed this agent as a chat widget on your website.', minTier: 'pro' },
+  { label: 'Evals', value: 'evals', group: 'improve', icon: 'i-lucide-clipboard-check', title: 'Evals', description: 'Test cases it should get right — run them after a change to see what got worse.', minTier: 'pro' },
+  { label: 'Optimize', value: 'optimize', group: 'improve', icon: 'i-lucide-wand-sparkles', title: 'Auto-Optimize', description: 'Better instructions learned from answers rated down and failing tests — tested before you apply them.', minTier: 'pro' },
+  { label: 'Schedules', value: 'schedules', minAccess: 'automate', group: 'automate', icon: 'i-lucide-calendar-clock', title: 'Schedules', description: 'Run it on its own at set times.' },
+  { label: 'Webhooks', value: 'webhooks', minAccess: 'automate', group: 'automate', icon: 'i-lucide-webhook', title: 'Webhooks', description: 'A URL other apps call to start a run — and where its answer is sent.', minTier: 'pro' },
+  { label: 'Widget', value: 'widget', minAccess: 'automate', group: 'automate', icon: 'i-lucide-globe', title: 'Website widget', description: 'A chat on your website, answered by this agent.', minTier: 'pro' },
   { label: 'Connect', value: 'connect', group: 'automate', icon: 'i-lucide-plug', title: 'Connect', description: 'Call this agent from MCP clients (Claude Code, Cursor, VS Code…) and other agents over A2A.', minTier: 'pro' },
-  { label: 'Team', value: 'team', group: 'automate', icon: 'i-lucide-users', title: 'Team Sharing', description: 'Assign this agent to organization members.' },
-  { label: 'Monitoring', value: 'monitoring', minAccess: 'use', group: 'monitor', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Track performance, latency, and error rates.' },
-  { label: 'Alerts', value: 'notifications', minAccess: 'use', group: 'monitor', icon: 'i-lucide-bell', title: 'Alert Settings', description: 'Configure when and how you receive notifications.' }
+  { label: 'Team', value: 'team', group: 'automate', icon: 'i-lucide-users', title: 'Team', description: 'Who in the organization may use it, automate it or change it.' },
+  { label: 'Monitoring', value: 'monitoring', minAccess: 'use', group: 'monitor', icon: 'i-lucide-activity', title: 'Monitoring', description: 'Runs, success, time and cost over time.' },
+  { label: 'Alerts', value: 'notifications', minAccess: 'use', group: 'monitor', icon: 'i-lucide-bell', title: 'Alerts', description: 'When to tell you about its runs, and how.' }
 ] as const
 
 // An agent with steps has no prompt, model, tools or memory of its own — its
@@ -156,6 +192,55 @@ async function onSaveSteps(data: AgentStepsData) {
 }
 
 const activeTab = useTabHash(new Set(allNavItems.map(i => i.value)))
+// Its managers land on the Overview (Q1); others on Run — unless a link names a tab.
+const landed = ref(!!route.hash)
+watch(canManage, (manages) => {
+  if (!landed.value && agent.value) {
+    landed.value = true
+    if (manages && activeTab.value === 'run') activeTab.value = 'overview'
+  }
+}, { immediate: true })
+
+const overviewQ = useAgentOverviewQuery(agentId, canManage)
+const overview = computed(() => overviewQ.data.value?.data ?? null)
+// Groups with something on are shown open; a few tabs show a count (§3.3).
+const alsoOpen = computed(() => {
+  const o = overview.value
+  if (!o) return []
+  return [
+    ...(o.schedules.active || o.webhooks || o.widget_on || o.members ? ['automate'] : []),
+    ...(o.last_eval ? ['improve'] : [])
+  ]
+})
+const navCounts = computed((): Record<string, number> => {
+  const o = overview.value
+  if (!o) return {}
+  return { schedules: o.schedules.active + o.schedules.paused, knowledge: o.knowledge_bases, steps: o.steps }
+})
+const { modelLabels } = useAIModelMaps()
+const { org: selectedOrg } = useOrgRole()
+// Under its name: what it runs on, whose it is, what it has.
+const facts = computed(() => {
+  const a = agent.value
+  if (!a) return []
+  const out: string[] = [a.pipeline?.length ? `${a.pipeline.length} steps` : (modelLabels.value[a.model_preference] ?? a.model_preference)]
+  out.push(a.org_id ? (a.org_id === selectedOrg.value?.id ? selectedOrg.value.name : 'Organization') : 'Yours')
+  if (!a.pipeline?.length && a.tools.length) out.push(`${a.tools.length} tool${a.tools.length === 1 ? '' : 's'}`)
+  const o = overview.value
+  if (o?.knowledge_bases) out.push(`${o.knowledge_bases} knowledge base${o.knowledge_bases === 1 ? '' : 's'}`)
+  if (o?.schedules.active) out.push(`${o.schedules.active} schedule${o.schedules.active === 1 ? '' : 's'} on`)
+  if (o?.widget_on) out.push('widget on')
+  out.push(`v${a.version}`)
+  return out
+})
+const moreMenu = computed(() => [
+  [
+    ...(canExport.value ? [{ label: 'Publish to the Gallery', icon: 'i-lucide-upload', onSelect: () => { publishing.value = true } }] : []),
+    ...(canManage.value ? [{ label: 'Duplicate', icon: 'i-lucide-copy', onSelect: onDuplicate }] : []),
+    ...(canExport.value ? [{ label: 'Export as a file', icon: 'i-lucide-download', onSelect: onExport }] : [])
+  ],
+  ...(canManage.value ? [[{ label: 'Delete', icon: 'i-lucide-trash-2', color: 'error' as const, onSelect: () => { deleteTarget.value = agent.value } }]] : [])
+].filter(g => g.length))
 
 // A link to a tab the plan doesn't include (e.g. #optimize on Free) falls back
 // to the first tab — once the plan and the agent are known, so a Pro user isn't
@@ -202,56 +287,45 @@ const agentStats = computed(() =>
                 orientation="vertical"
                 class="h-4"
               />
-              <template v-if="agent">
-                <span class="text-sm font-semibold truncate">{{ agent.name }}</span>
-                <UBadge
-                  color="neutral"
-                  variant="outline"
-                  size="xs"
-                >
-                  v{{ agent.version }}
-                </UBadge>
-                <UBadge
-                  v-if="agent.org_id"
-                  color="warning"
-                  variant="subtle"
-                  size="xs"
-                >
-                  Organization
-                </UBadge>
-              </template>
+              <span
+                v-if="agent"
+                class="text-sm font-semibold truncate"
+              >Agents</span>
             </div>
           </template>
 
           <template #right>
             <UButton
-              v-if="agent && canExport"
-              icon="i-lucide-upload"
-              color="neutral"
-              variant="ghost"
-              size="xs"
-              label="Publish"
-              aria-label="Publish to the Gallery"
-              @click="publishing = true"
+              v-if="agent && navItems.some(i => i.value === 'run')"
+              icon="i-lucide-play"
+              size="sm"
+              label="Run"
+              class="primary-aa"
+              @click="activeTab = 'run'"
             />
             <UButton
-              v-if="agent && canExport"
-              icon="i-lucide-download"
+              v-if="agent && navItems.some(i => i.value === 'chat')"
+              icon="i-lucide-message-square"
+              size="sm"
               color="neutral"
-              variant="ghost"
-              size="xs"
-              aria-label="Export agent"
-              @click="onExport"
+              variant="outline"
+              label="Chat"
+              class="max-sm:hidden"
+              @click="activeTab = 'chat'"
             />
-            <UButton
-              v-if="agent && canManage"
-              icon="i-lucide-trash-2"
-              color="error"
-              variant="ghost"
-              size="xs"
-              aria-label="Delete agent"
-              @click="deleteTarget = agent"
-            />
+            <UDropdownMenu
+              v-if="agent && moreMenu.length"
+              :items="moreMenu"
+              :content="{ align: 'end' }"
+            >
+              <UButton
+                icon="i-lucide-ellipsis"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                aria-label="More for this agent"
+              />
+            </UDropdownMenu>
           </template>
         </UDashboardNavbar>
       </template>
@@ -261,6 +335,19 @@ const agentStats = computed(() =>
         <div v-if="isLoading">
           <USkeleton class="h-120 w-full rounded-xl" />
         </div>
+
+        <!-- In the trash: say so, and offer it back (docs/AGENTS_UI_PLAN.md §7) -->
+        <UEmpty
+          v-else-if="deletedInfo"
+          icon="i-lucide-trash-2"
+          :title="`${deletedInfo.name} was deleted`"
+          :description="`Deleted ${formatTimeAgo(deletedInfo.deleted_at)}${deletedInfo.deleted_by ? ` by ${deletedInfo.deleted_by}` : ''}. You can restore it — with its memory, knowledge and settings — until ${new Date(deletedInfo.restorable_until).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.`"
+          :actions="[
+            { label: 'Restore', icon: 'i-lucide-undo-2', loading: restore.isPending.value, onClick: onRestore },
+            { label: 'Recently deleted', to: '/agents?view=deleted', color: 'neutral' as const, variant: 'outline' as const }
+          ]"
+          data-testid="agent-deleted"
+        />
 
         <!-- Error -->
         <UEmpty
@@ -275,15 +362,25 @@ const agentStats = computed(() =>
 
         <!-- Agent detail -->
         <div v-else-if="agent">
-          <UPageHeader
-            :title="agent.name"
-            :description="agent.description ?? ''"
-            :ui="{
-              title: 'text-xl',
-              description: 'text-sm mt-1',
-              root: 'py-0 pb-6'
-            }"
-          />
+          <!-- Compact: its name, what it is, the facts — the tab's content near the top (§3.3). -->
+          <header class="mb-4 space-y-1">
+            <h1 class="text-xl font-semibold wrap-break-word">
+              {{ agent.name }}
+            </h1>
+            <p
+              v-if="agent.description"
+              class="text-sm text-toned line-clamp-1"
+              :title="agent.description"
+            >
+              {{ agent.description }}
+            </p>
+            <p
+              class="text-xs text-toned"
+              data-testid="agent-facts"
+            >
+              {{ facts.join(' · ') }}
+            </p>
+          </header>
 
           <GalleryPublishModal
             v-model:open="publishing"
@@ -295,14 +392,14 @@ const agentStats = computed(() =>
           <!-- A newer version of the Gallery listing it came from (MK3) -->
           <GalleryUpdateBanner
             :agent-id="agent.id"
-            class="mb-6"
+            class="mb-4"
           />
 
           <!-- An organization's agent: what you may do with it, and why -->
           <AgentAccessBanner
             v-if="agent.org_id"
             :agent="agent"
-            class="mb-6"
+            class="mb-4"
           />
 
           <!-- Mobile nav + slideover -->
@@ -311,6 +408,8 @@ const agentStats = computed(() =>
             :groups="NAV_GROUPS"
             :active-tab="activeTab"
             :stats="agentStats"
+            :also-open="alsoOpen"
+            :counts="navCounts"
             @select="activeTab = $event"
           />
 
@@ -323,6 +422,8 @@ const agentStats = computed(() =>
                   :groups="NAV_GROUPS"
                   :active-tab="activeTab"
                   :stats="agentStats"
+                  :also-open="alsoOpen"
+                  :counts="navCounts"
                   @select="activeTab = $event"
                 />
               </div>
@@ -332,9 +433,18 @@ const agentStats = computed(() =>
                 <h2 class="text-base font-semibold">
                   {{ activeSection.title }}
                 </h2>
-                <p class="text-sm text-muted mt-1 mb-6">
+                <p class="text-sm text-toned mt-1 mb-6">
                   {{ activeSection.description }}
                 </p>
+
+                <AgentOverviewTab
+                  v-if="activeTab === 'overview'"
+                  :agent="agent"
+                  :overview="overview"
+                  :loading="overviewQ.isLoading.value"
+                  :error="overviewQ.error.value"
+                  @open-tab="activeTab = $event"
+                />
 
                 <KeepAlive>
                   <AgentRunTab
@@ -372,6 +482,21 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'config'"
                     class="space-y-6"
                   >
+                    <!-- Its parts, a click away (buttons: the URL's #… is the tab). -->
+                    <nav
+                      aria-label="Configuration sections"
+                      class="flex flex-wrap gap-1 -mt-2"
+                    >
+                      <UButton
+                        v-for="sec in CONFIG_SECTIONS"
+                        :key="sec.id"
+                        size="xs"
+                        color="neutral"
+                        variant="ghost"
+                        :label="sec.label"
+                        @click="toSection(sec.id)"
+                      />
+                    </nav>
                     <AgentForm
                       ref="configForm"
                       :initial="agent"
@@ -390,10 +515,22 @@ const agentStats = computed(() =>
                       @suites="draftToTest = null; activeTab = 'evals'"
                       @started="onDraftTestStarted"
                     />
-                    <AgentOutputSchemaConfig :agent-id="agentId" />
-                    <AgentGuardrailsConfig :agent-id="agentId" />
-                    <AgentApprovalConfig :agent-id="agentId" />
-                    <AgentCollaborationConfig :agent-id="agentId" />
+                    <AgentOutputSchemaConfig
+                      id="cfg-output"
+                      :agent-id="agentId"
+                    />
+                    <AgentGuardrailsConfig
+                      id="cfg-guardrails"
+                      :agent-id="agentId"
+                    />
+                    <AgentApprovalConfig
+                      id="cfg-approvals"
+                      :agent-id="agentId"
+                    />
+                    <AgentCollaborationConfig
+                      id="cfg-collaboration"
+                      :agent-id="agentId"
+                    />
                   </div>
                 </KeepAlive>
 
@@ -519,14 +656,10 @@ const agentStats = computed(() =>
       </template>
     </UDashboardPanel>
 
-    <CommonConfirmModal
-      :open="!!deleteTarget"
-      title="Delete Agent"
-      :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
-      confirm-label="Delete"
-      :loading="deleteAgent.isPending.value"
-      @close="deleteTarget = undefined"
-      @confirm="confirmDelete"
+    <AgentDeleteModal
+      :agent="deleteTarget ?? null"
+      @close="deleteTarget = null"
+      @deleted="onDeleted"
     />
   </div>
 </template>

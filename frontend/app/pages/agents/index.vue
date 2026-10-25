@@ -1,57 +1,93 @@
 <script setup lang="ts">
 import type { AgentOut, AgentExport, AgentFilters } from '~/types/agent'
+import { useDeletedAgentsQuery, useDuplicateAgentMutation } from '~/queries/useAgents'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-const filters = ref<AgentFilters>({})
+// docs/AGENTS_UI_PLAN.md §3.1 — filters in the URL, recently used first (Q6).
+const route = useRoute()
+const router = useRouter()
+const { org } = useOrgRole()
+const toast = useToast()
+
+const SORTS = new Set(['recent', 'newest', 'name', 'runs'])
+function fromQuery(): AgentFilters {
+  const one = (k: string) => {
+    const v = route.query[k]
+    return typeof v === 'string' && v ? v.slice(0, 200) : undefined
+  }
+  const sort = one('sort')
+  return {
+    search: one('q'), model: one('model'), tool: one('tool'), space: one('space'),
+    sort: (sort && SORTS.has(sort) ? sort : 'recent') as AgentFilters['sort']
+  }
+}
+function toQuery(f: AgentFilters) {
+  const q: Record<string, string> = {}
+  if (f.search) q.q = f.search
+  if (f.model) q.model = f.model
+  if (f.tool) q.tool = f.tool
+  if (f.space) q.space = f.space
+  if (f.sort && f.sort !== 'recent') q.sort = f.sort
+  if (route.query.view === 'deleted') q.view = 'deleted'
+  return q
+}
+const filters = ref<AgentFilters>(fromQuery())
+watch(filters, (f) => {
+  const q = toQuery(f)
+  if (JSON.stringify(q) !== JSON.stringify(toQuery(fromQuery()))) router.replace({ query: q })
+}, { deep: true })
+watch(() => route.query, () => {
+  const next = fromQuery()
+  if (JSON.stringify(next) !== JSON.stringify(filters.value)) filters.value = next
+})
+
+// Recently deleted (docs/AGENTS_UI_PLAN.md §7): ?view=deleted.
+const showTrash = computed(() => route.query.view === 'deleted')
+function setTrash(on: boolean) {
+  const { view: _, ...rest } = route.query
+  router.replace({ query: on ? { ...rest, view: 'deleted' } : rest })
+}
+const trashQ = useDeletedAgentsQuery()
+const trashCount = computed(() => trashQ.data.value?.data.length ?? 0)
 
 const {
-  data: agentsData,
-  isLoading,
-  hasNextPage,
-  isFetchingNextPage,
-  fetchNextPage
+  data: agentsData, isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage
 } = useAgentsQuery(filters)
 
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 const total = computed(() => agentsData.value?.pages[0]?.meta?.total ?? 0)
 
 const deleteTarget = ref<AgentOut | null>(null)
-const deleteAgent = useDeleteAgentMutation()
-
-async function confirmDelete() {
-  if (!deleteTarget.value) return
-  try {
-    await deleteAgent.mutateAsync(deleteTarget.value.id)
-    toast.add({ title: 'Agent deleted', color: 'success' })
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete agent.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  } finally {
-    deleteTarget.value = null
-  }
-}
 
 const runAgentId = ref<string | null>(null)
 const showRunModal = ref(false)
-
 function openRunModal(agentId: string) {
   runAgentId.value = agentId
   showRunModal.value = true
 }
 
-const hasFilters = computed(() =>
-  !!(filters.value.search || filters.value.model || filters.value.tool)
-)
-
-function clearFilters() {
-  filters.value = {}
+const duplicate = useDuplicateAgentMutation()
+async function onDuplicate(a: AgentOut) {
+  try {
+    const res = await duplicate.mutateAsync(a.id)
+    toast.add({ title: `${res.data.name} made`, description: 'Its settings and knowledge — not its memory, runs or schedules.', color: 'success' })
+    await navigateTo(`/agents/${res.data.id}#config`)
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t duplicate it', description: getErrorMessage(err, ''), color: 'error' })
+  }
 }
 
-const toast = useToast()
+const hasFilters = computed(() =>
+  !!(filters.value.search || filters.value.model || filters.value.tool || filters.value.space)
+)
+function clearFilters() {
+  filters.value = { sort: filters.value.sort }
+}
+
 const importMutation = useImportAgentMutation()
 const showImportModal = ref(false)
-
 async function handleImport(data: AgentExport) {
   try {
     const result = await importMutation.mutateAsync(data)
@@ -77,129 +113,154 @@ async function handleImport(data: AgentExport) {
             color="neutral"
             variant="outline"
             size="sm"
+            label="Import"
             @click="showImportModal = true"
-          >
-            Import
-          </UButton>
+          />
           <UButton
             to="/agents/new"
             size="sm"
             icon="i-lucide-plus"
             class="primary-aa"
-          >
-            New Agent
-          </UButton>
+            label="New agent"
+          />
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
       <div class="primary-aa space-y-5">
-        <!-- Loading -->
-        <div
-          v-if="isLoading"
-          class="space-y-4"
-        >
-          <div class="flex gap-3">
-            <USkeleton
-              v-for="i in 3"
-              :key="i"
-              class="h-9 w-36 rounded-lg"
-            />
-          </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            <USkeleton
-              v-for="i in 3"
-              :key="i"
-              class="h-32 rounded-lg"
-            />
-          </div>
-        </div>
+        <!-- Recently deleted -->
+        <template v-if="showTrash">
+          <UButton
+            icon="i-lucide-arrow-left"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            label="Agents"
+            class="-ml-2"
+            @click="setTrash(false)"
+          />
+          <h2 class="text-lg font-semibold">
+            Recently deleted
+          </h2>
+          <AgentTrashList />
+        </template>
 
-        <!-- Empty (no agents at all, no filters active) -->
-        <UEmpty
-          v-else-if="total === 0 && !hasFilters"
-          icon="i-lucide-bot"
-          title="No agents yet"
-          description="Start from a template or create one from scratch."
-          :actions="[
-            { label: 'Browse Templates', to: '/agents/new', icon: 'i-lucide-layout-template' },
-            { label: 'Start from Scratch', to: '/agents/new?scratch=1', icon: 'i-lucide-plus', variant: 'outline' as const, color: 'neutral' as const }
-          ]"
-        />
-
-        <!-- Content -->
         <template v-else>
-          <AgentFilterBar
-            v-model="filters"
-            :total="total"
+          <p class="text-sm text-toned max-w-3xl">
+            Your agents: each one has instructions, a model and tools, and can read your knowledge bases. Run one, chat with it, or put it to work on a schedule, a webhook or your website.
+          </p>
+
+          <div
+            v-if="isLoading"
+            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+            aria-busy="true"
+          >
+            <USkeleton
+              v-for="i in 3"
+              :key="i"
+              class="h-40 rounded-2xl"
+            />
+          </div>
+
+          <UAlert
+            v-else-if="isError"
+            color="error"
+            variant="subtle"
+            icon="i-lucide-circle-x"
+            title="Couldn't load your agents"
+            :description="getErrorMessage(error, '')"
+            :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
           />
 
-          <div
-            v-if="agents.length > 0"
-            class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
-          >
-            <AgentCard
-              v-for="agent in agents"
-              :key="agent.id"
-              :agent="agent"
-              @delete="deleteTarget = agents.find(a => a.id === $event) ?? null"
-              @run="openRunModal"
-            />
-          </div>
+          <UEmpty
+            v-else-if="total === 0 && !hasFilters"
+            icon="i-lucide-bot"
+            title="No agents yet"
+            description="Start from a tested agent in the Gallery, or make one from scratch."
+            :actions="[
+              { label: 'New agent', to: '/agents/new', icon: 'i-lucide-plus' },
+              { label: 'Start from scratch', to: '/agents/new?scratch=1', variant: 'outline' as const, color: 'neutral' as const }
+            ]"
+          />
 
-          <!-- No results for filter -->
-          <div
-            v-if="agents.length === 0 && !isLoading"
-            class="text-center py-12"
-          >
-            <UIcon
-              name="i-lucide-search-x"
-              class="w-10 h-10 text-muted mx-auto mb-3"
+          <template v-else>
+            <AgentFilterBar
+              v-model="filters"
+              :total="total"
             />
-            <p class="text-sm font-medium">
-              No agents found
-            </p>
-            <p class="text-xs text-muted mt-1">
-              Try adjusting your filters.
-            </p>
-            <UButton
-              variant="outline"
-              color="neutral"
-              size="sm"
-              class="mt-4"
-              @click="clearFilters"
-            >
-              Clear all filters
-            </UButton>
-          </div>
 
-          <!-- Load more -->
+            <div
+              v-if="agents.length > 0"
+              class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
+            >
+              <AgentCard
+                v-for="agent in agents"
+                :key="agent.id"
+                :agent="agent"
+                :org-name="org?.name"
+                @run="openRunModal"
+                @duplicate="onDuplicate"
+                @delete="deleteTarget = $event"
+              />
+            </div>
+
+            <div
+              v-else
+              class="text-center py-12"
+            >
+              <UIcon
+                name="i-lucide-search-x"
+                class="size-10 text-toned mx-auto mb-3"
+              />
+              <p class="text-sm font-medium">
+                Nothing matches
+              </p>
+              <UButton
+                variant="outline"
+                color="neutral"
+                size="sm"
+                class="mt-4"
+                label="Clear filters"
+                @click="clearFilters"
+              />
+            </div>
+
+            <div
+              v-if="hasNextPage"
+              class="flex justify-center pt-2"
+            >
+              <UButton
+                variant="outline"
+                color="neutral"
+                :loading="isFetchingNextPage"
+                icon="i-lucide-chevrons-down"
+                label="Load more"
+                @click="fetchNextPage()"
+              />
+            </div>
+          </template>
+
           <div
-            v-if="hasNextPage"
-            class="flex justify-center pt-2"
+            v-if="trashCount"
+            class="pt-2"
           >
             <UButton
-              variant="outline"
+              variant="link"
               color="neutral"
-              :loading="isFetchingNextPage"
-              icon="i-lucide-chevrons-down"
-              @click="fetchNextPage()"
-            >
-              Load more
-            </UButton>
+              icon="i-lucide-trash-2"
+              :label="`Recently deleted (${trashCount})`"
+              data-testid="agents-trash-link"
+              @click="setTrash(true)"
+            />
           </div>
         </template>
       </div>
 
-      <CommonConfirmModal
-        :open="!!deleteTarget"
-        title="Delete Agent"
-        :description="`Are you sure you want to delete ${deleteTarget?.name}? This action cannot be undone.`"
-        confirm-label="Delete"
-        :loading="deleteAgent.isPending.value"
+      <AgentDeleteModal
+        :agent="deleteTarget"
         @close="deleteTarget = null"
-        @confirm="confirmDelete"
+        @deleted="trashQ.refetch()"
       />
 
       <RunCreateModal

@@ -22,6 +22,10 @@ const props = defineProps<{
   groups: ReadonlyArray<NavGroup>
   activeTab: string
   stats: ReadonlyArray<SidebarStat>
+  /** Groups with something on (schedules, a widget…): shown open (docs/AGENTS_UI_PLAN.md §3.3). */
+  alsoOpen?: ReadonlyArray<string>
+  /** A count next to a tab (its schedules, its suites…). */
+  counts?: Readonly<Record<string, number>>
 }>()
 
 const emit = defineEmits<{
@@ -47,6 +51,7 @@ const activeGroup = computed(() => props.items.find(item => item.value === props
 
 function isOpen(section: NavGroup): boolean {
   return !!section.core || section.id === activeGroup.value || opened.value.includes(section.id)
+    || !!props.alsoOpen?.includes(section.id)
 }
 
 function toggle(section: NavGroup) {
@@ -68,14 +73,14 @@ function toggle(section: NavGroup) {
     >
       <p
         v-if="section.core"
-        class="px-2.5 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted"
+        class="px-2.5 pt-1 pb-1 text-xs font-semibold uppercase tracking-wide text-toned"
       >
         {{ section.label }}
       </p>
       <button
         v-else
         type="button"
-        class="w-full flex items-center justify-between px-2.5 pt-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-default transition-colors"
+        class="w-full flex items-center justify-between px-2.5 pt-1 pb-1 text-xs font-semibold uppercase tracking-wide text-toned hover:text-default transition-colors"
         :aria-expanded="isOpen(section)"
         @click="toggle(section)"
       >
@@ -97,10 +102,18 @@ function toggle(section: NavGroup) {
           :label="item.label"
           :color="activeTab === item.value ? 'primary' : 'neutral'"
           :variant="activeTab === item.value ? 'soft' : 'ghost'"
+          :aria-current="activeTab === item.value ? 'page' : undefined"
           block
           class="justify-start"
           @click="emit('select', item.value)"
-        />
+        >
+          <template
+            v-if="counts?.[item.value]"
+            #trailing
+          >
+            <span class="ml-auto text-xs tabular-nums text-toned">{{ counts[item.value] }}</span>
+          </template>
+        </UButton>
       </div>
     </div>
   </nav>
@@ -113,7 +126,7 @@ function toggle(section: NavGroup) {
       :key="stat.label"
       class="flex items-center justify-between"
     >
-      <span class="text-xs text-muted">{{ stat.label }}</span>
+      <span class="text-xs text-toned">{{ stat.label }}</span>
       <span
         class="text-xs font-semibold tabular-nums"
         :class="stat.color"

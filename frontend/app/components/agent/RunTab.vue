@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useStartRunMutation } from '~/queries/useRuns'
+import { useRunsQuery, useStartRunMutation } from '~/queries/useRuns'
 import { useCreditsQuery } from '~/queries/useCredits'
 import type { ResearchAnswer, ResearchPlan } from '~/types/run'
 
@@ -27,6 +27,14 @@ const research = useResearchLauncher(() => props.agentId, task, {
 const { enabled: researchMode, depth: researchDepth, draft } = research
 
 const hasCredits = computed(() => credits.value > 0)
+// A hint in its own words (docs/AGENTS_UI_PLAN.md §3.3), not one generic example for every agent.
+const placeholder = computed(() => {
+  const d = agentData.value?.data?.description?.trim()
+  return d ? `Give it a task. What it does: ${d}` : 'Describe the task: what you need, and anything it should know.'
+})
+// Its last few runs, under the box (§3.3).
+const recentQ = useRunsQuery(computed(() => ({ agent: props.agentId })))
+const recent = computed(() => (recentQ.data.value?.pages[0]?.data ?? []).slice(0, 5))
 const canRun = computed(() => task.value.trim().length > 0 && hasCredits.value)
 
 function onStartPlan(plan: ResearchPlan, answers: ResearchAnswer[]) {
@@ -102,7 +110,7 @@ function onKeydown(e: KeyboardEvent) {
     v-model="task"
     :placeholder="researchMode
       ? 'Ask a big question, e.g. Compare the leading vector databases for a SaaS startup in 2026 — performance, cost, when to choose which'
-      : 'Research the latest trends in AI agents and summarize them...'"
+      : placeholder"
     :rows="5"
     class="w-full"
     @keydown="onKeydown"
@@ -174,7 +182,10 @@ function onKeydown(e: KeyboardEvent) {
           v-model="debugMode"
           size="xs"
         />
-        <span class="text-xs text-muted flex items-center gap-1">
+        <span
+          class="text-xs text-toned flex items-center gap-1"
+          title="Keeps a full trace of the run, for finding out why it did something"
+        >
           <UIcon
             name="i-lucide-bug"
             class="size-3"
@@ -183,8 +194,43 @@ function onKeydown(e: KeyboardEvent) {
         </span>
       </label>
     </div>
-    <kbd class="hidden sm:inline text-xs text-muted">
+    <kbd class="hidden sm:inline text-xs text-toned">
       ⌘ Enter
     </kbd>
   </div>
+
+  <section
+    v-if="recent.length"
+    class="mt-8 space-y-2"
+    data-testid="agent-recent-runs"
+  >
+    <div class="flex items-center justify-between">
+      <h3 class="text-sm font-semibold">
+        Recent runs
+      </h3>
+      <NuxtLink
+        :to="{ path: '/runs', query: { agent: agentId } }"
+        class="text-xs underline underline-offset-2"
+      >All its runs</NuxtLink>
+    </div>
+    <ul class="divide-y divide-default rounded-xl border border-default">
+      <li
+        v-for="r in recent"
+        :key="r.id"
+        class="flex items-center gap-3 px-3 py-2"
+      >
+        <NuxtLink
+          :to="`/runs/${r.id}`"
+          class="text-sm truncate min-w-0 flex-1 underline-offset-2 hover:underline"
+        >
+          {{ r.task }}
+        </NuxtLink>
+        <span class="text-xs text-toned shrink-0">{{ formatTimeAgo(r.created_at) }}</span>
+        <RunStatusBadge
+          :status="r.status"
+          class="shrink-0"
+        />
+      </li>
+    </ul>
+  </section>
 </template>

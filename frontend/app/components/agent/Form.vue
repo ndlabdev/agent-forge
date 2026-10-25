@@ -99,6 +99,10 @@ const dirty = computed(() => JSON.stringify(form) !== snapshot.value)
 function markSaved() {
   snapshot.value = JSON.stringify(form)
 }
+// Back to what was saved (the sticky bar's Discard).
+function discard() {
+  Object.assign(form, JSON.parse(snapshot.value))
+}
 defineExpose({ markSaved, dirty })
 const warnUnload = (e: BeforeUnloadEvent) => {
   if (dirty.value) e.preventDefault()
@@ -144,6 +148,7 @@ async function doSaveToLibrary() {
     @submit="emit('submit', { ...form })"
   >
     <UFormField
+      id="cfg-basics"
       label="Agent Name"
       name="name"
       required
@@ -169,6 +174,7 @@ async function doSaveToLibrary() {
 
     <section
       v-if="agentId"
+      id="cfg-instructions"
       class="primary-aa space-y-3"
       aria-labelledby="instructions-heading"
     >
@@ -269,6 +275,7 @@ async function doSaveToLibrary() {
     </UModal>
 
     <UFormField
+      id="cfg-model"
       label="Model"
       name="model_preference"
     >
@@ -293,7 +300,10 @@ async function doSaveToLibrary() {
       />
     </UFormField>
 
-    <div class="grid grid-cols-2 gap-4">
+    <div
+      id="cfg-limits"
+      class="grid grid-cols-2 gap-4"
+    >
       <UFormField
         label="Max Steps"
         name="max_steps"
@@ -338,31 +348,61 @@ async function doSaveToLibrary() {
       </div>
     </UFormField>
 
-    <div class="flex justify-end gap-3 pt-2">
+    <!-- Editing: one bar for this form, stuck to the bottom while you scroll
+         (docs/AGENTS_UI_PLAN.md Q4); the sections below save on their own. -->
+    <div
+      v-if="isEdit"
+      class="sticky bottom-0 z-10 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 border-t border-default bg-default/95 backdrop-blur flex flex-wrap items-center gap-3"
+      data-testid="agent-save-bar"
+    >
+      <span
+        class="text-sm"
+        :class="dirty ? 'font-medium' : 'text-toned'"
+        role="status"
+      >
+        {{ dirty ? 'Unsaved changes' : 'All changes saved' }}
+      </span>
+      <div class="ml-auto flex flex-wrap gap-2">
+        <UButton
+          v-if="dirty"
+          color="neutral"
+          variant="ghost"
+          label="Discard"
+          @click="discard"
+        />
+        <UButton
+          v-if="testable"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-flask-conical"
+          :disabled="!form.system_prompt.trim()"
+          data-testid="agent-test-draft"
+          label="Test before saving"
+          @click="onTest"
+        />
+        <UButton
+          type="submit"
+          :loading="loading"
+          :disabled="!dirty"
+          label="Save Agent"
+        />
+      </div>
+    </div>
+    <div
+      v-else
+      class="flex justify-end gap-3 pt-2"
+    >
       <UButton
         color="neutral"
         variant="outline"
+        label="Cancel"
         @click="$router.back()"
-      >
-        Cancel
-      </UButton>
-      <UButton
-        v-if="testable"
-        color="neutral"
-        variant="soft"
-        icon="i-lucide-flask-conical"
-        :disabled="!form.system_prompt.trim()"
-        data-testid="agent-test-draft"
-        @click="onTest"
-      >
-        Test before saving
-      </UButton>
+      />
       <UButton
         type="submit"
         :loading="loading"
-      >
-        Save Agent
-      </UButton>
+        label="Save Agent"
+      />
     </div>
   </UForm>
 </template>

@@ -298,7 +298,7 @@ async function onSave() {
 
     <div class="flex justify-end">
       <UButton
-        label="Save"
+        label="Save guardrails"
         icon="i-lucide-check"
         size="sm"
         :loading="updateAgent.isPending.value"

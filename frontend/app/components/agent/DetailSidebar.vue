@@ -15,6 +15,8 @@ const props = defineProps<{
   groups: ReadonlyArray<NavGroup>
   activeTab: string
   stats: ReadonlyArray<SidebarStat>
+  alsoOpen?: ReadonlyArray<string>
+  counts?: Readonly<Record<string, number>>
 }>()
 
 const emit = defineEmits<{
@@ -58,6 +60,8 @@ function onSelect(value: string) {
         :groups="props.groups"
         :active-tab="props.activeTab"
         :stats="props.stats"
+        :also-open="props.alsoOpen"
+        :counts="props.counts"
         @select="onSelect"
       />
     </template>

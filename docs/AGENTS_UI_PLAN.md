@@ -264,3 +264,44 @@ Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày v�
 - Đột biến **16/16** bị bắt.
 - Toàn bộ backend: **1716 qua**.
 - **Chạy thật** (dev, tài khoản demo): tạo agent + lịch chạy → xoá → thùng rác ghi "you", 1 lịch chạy tạm dừng, tới 2026-11-24 → trang trả 410 → khôi phục, lịch chạy bật lại → overview → nhân bản "(copy)" → `recent` đưa hai agent mới lên đầu → "Delete now" dọn sạch.
+
+### AG2 — xong (2026-10-25)
+
+- **Danh sách (§3.1):**
+  - bộ lọc nằm trong URL (`q`, `model`, `tool`, `space`, `sort`); mặc định "Recently used";
+  - chọn phạm vi All / Mine / tên tổ chức;
+  - thẻ mới: cả thẻ bấm được (link tên phủ thẻ), huy hiệu "N failed this week", dòng model hoặc số bước · của ai · số tool, "Last run X · Y% of N runs";
+  - nút Run, Chat và menu "⋯" cho người quản lý (Edit, Duplicate, Delete);
+  - trạng thái lỗi / trống / không khớp;
+  - link "Recently deleted (N)" → `?view=deleted`.
+- **Xoá an toàn (§7):**
+  - hộp thoại `AgentDeleteModal` nói rõ cái gì dừng: lịch chạy tạm dừng, trigger URL, widget, người được chia sẻ, bản Gallery giữ lại;
+  - chặn nếu agent đang là bước của agent khác; có ô "Delete it for good now";
+  - xong thì toast có **Undo** trong 10 giây.
+- **Recently deleted** (`AgentTrashList`): Restore (báo số lịch chạy bật lại, prompt Library đã mất) và "Delete now" có xác nhận; hiện số ngày còn lại.
+- **Trang agent đã xoá:** 410 → màn hình "… was deleted" với Restore ngay tại chỗ; khôi phục xong agent hiện lại liền (ghi thẳng vào cache, không chờ refetch).
+- **Trang agent (§3.3):**
+  - **Overview** (Q1) là tab mặc định của người quản lý: run 7 ngày + tỉ lệ lỗi, lần chạy gần nhất, eval gần nhất, lỗi gần đây, "What it has" — mỗi dòng mở tab tương ứng;
+  - header gọn: tên, mô tả một dòng, dòng facts; navbar có Run, Chat, "⋯" (Publish, Duplicate, Export, Delete);
+  - menu bên mở sẵn nhóm đang có thứ bật (Automate, Improve) và hiện số ở Schedules / Knowledge / Steps; tên tab bằng lời thường;
+  - tab Run: gợi ý theo mô tả agent, mục "Recent runs" 5 run gần nhất.
+- **Configuration (A8):**
+  - mục lục các phần (nút `scrollIntoView`, giữ hash là tab);
+  - thanh lưu dính: "Unsaved changes" / "All changes saved", Discard, Test before saving, Save Agent (tắt khi không có thay đổi);
+  - nút lưu của từng phần ghi rõ phần nào ("Save guardrails"…).
+- **Gallery:** banner cập nhật thành một dòng.
+
+**Kiểm thử:**
+- Typecheck 0 lỗi; eslint sạch.
+- **E2E (tài khoản demo, thao tác thật):**
+  - danh sách mặc định "Recently used", tìm kiếm ghi vào URL;
+  - "⋯" → Duplicate → mở `#config` của bản sao, KB được chép;
+  - mục lục giữ tab; sửa → "Unsaved changes" → Discard trả lại giá trị → sửa và Save → DB có giá trị mới;
+  - người quản lý vào thẳng Overview; nhóm Automate mở sẵn khi có lịch chạy; dòng Model mở Configuration;
+  - tab Run: gợi ý theo mô tả, 5 run gần đây;
+  - "⋯" → Delete: hộp thoại ghi "1 schedule pauses" → xoá → lịch chạy `agent_deleted` → Undo → agent và lịch chạy bật lại;
+  - Recently deleted → Restore;
+  - trang agent đã xoá → Restore → agent hiện lại (cả khi trước đó đã mở trang khi agent còn sống).
+- **axe sạch** trên danh sách, Configuration, Overview, Run, hộp thoại xoá, Recently deleted, trang agent đã xoá, và chế độ tối ở 390px.
+- **390px** (sáng và tối): không tràn ngang ở cả 4 màn hình.
+- Không lỗi JavaScript trên trang.

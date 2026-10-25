@@ -171,7 +171,7 @@ async function onSubmit() {
       <div class="flex justify-end">
         <UButton
           type="submit"
-          label="Save"
+          label="Save collaboration"
           icon="i-lucide-check"
           size="sm"
           :loading="updateAgent.isPending.value"

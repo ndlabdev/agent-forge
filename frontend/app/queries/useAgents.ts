@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentUpdate, MultiStepAgentCreate } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentOverview, AgentUpdate, DeletedAgent, MultiStepAgentCreate } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -15,6 +15,7 @@ export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
       if (f.model) params.set('model', f.model)
       if (f.tool) params.set('tool', f.tool)
       if (f.space) params.set('space', f.space)
+      if (f.sort) params.set('sort', f.sort)
       if (pageParam) params.set('cursor', pageParam)
       return api<ApiResponse<AgentOut[]>>(`/agents?${params}`)
     },
@@ -104,15 +105,80 @@ export function useImportAgentMutation() {
   })
 }
 
+/** Into the trash (restorable for 30 days) — or, *now*, deleted for good. */
 export function useDeleteAgentMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (id: string) =>
-      api(`/agents/${id}`, { method: 'DELETE' }),
+    mutationFn: (params: string | { id: string, now?: boolean }) => {
+      const { id, now } = typeof params === 'string' ? { id: params, now: false } : params
+      return api(`/agents/${id}${now ? '?now=true' : ''}`, { method: 'DELETE' })
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
     }
+  })
+}
+
+/** The trash: deleted agents you could restore. */
+export function useDeletedAgentsQuery(enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: queryKeys.agents.deleted,
+    queryFn: () => api<ApiResponse<DeletedAgent[]>>('/agents/deleted'),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
+  })
+}
+
+export function useRestoreAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<ApiResponse<AgentOut & {
+      restored: { schedules_resumed: number, prompt_missing: boolean }
+    }>>(`/agents/${id}/restore`, { method: 'POST' }),
+    onSuccess: async (res, id) => {
+      // Its page is showing the 410: put the agent back before the refetch so it
+      // shows at once.
+      const { restored: _, ...agent } = res.data
+      await queryClient.resetQueries({ queryKey: queryKeys.agents.detail(id), exact: true })
+      queryClient.setQueryData(queryKeys.agents.detail(id), { ...res, data: agent })
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.schedules.all })
+    }
+  })
+}
+
+/** "Delete now" for one in the trash. */
+export function usePurgeAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api(`/agents/${id}/purge`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.deleted })
+    }
+  })
+}
+
+export function useDuplicateAgentMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => api<ApiResponse<AgentOut>>(`/agents/${id}/duplicate`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
+    }
+  })
+}
+
+/** What it has, how it's doing, what deleting it stops — for its managers. */
+export function useAgentOverviewQuery(id: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.agents.overview(toValue(id))),
+    queryFn: () => api<ApiResponse<AgentOverview>>(`/agents/${toValue(id)}/overview`),
+    enabled: enabled != null ? computed(() => !!toValue(id) && toValue(enabled)) : computed(() => !!toValue(id))
   })
 }
