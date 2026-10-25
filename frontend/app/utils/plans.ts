@@ -297,6 +297,7 @@ export const COMPARE: CompareCategory[] = [
       all('20+ built-in tools'),
       perTier('Knowledge bases (hybrid search + cited answers)', t => `${t.knowledgeBases} · ${storage(t.knowledgeStorageMb)}`),
       perTier('Documents added / processed again per hour', t => `${t.knowledgeUploadsPerHour} / ${t.knowledgeReprocessingPerHour}`),
+      perTier('Knowledge passages processed per day', t => t.knowledgePassagesPerDay.toLocaleString('en-US')),
       all('Learned examples (few-shot from 👍 runs)'),
       all('Schedules (cron)'),
       all('Multi-step agents'),

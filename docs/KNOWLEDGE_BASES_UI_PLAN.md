@@ -430,3 +430,15 @@
 - **Trang giá:** bảng so sánh thêm dòng "Documents added / processed again per hour"; `test_pricing_sync` kiểm số khớp backend.
 - **Kiểm thử:** 4 test Postgres (giới hạn theo gói, KB của tổ chức, lần bị từ chối không tính, quá giới hạn thì không gửi và không đổi gì); đột biến 9/9 bị bắt.
 - **Về lâu dài:** đếm theo số passage xử lý mỗi ngày thay vì số file (một file 1 trang và 50 trang hiện tính như nhau).
+
+
+### Hạn mức theo số đoạn mỗi ngày — đã làm (2026-10-25)
+
+> Bạn chọn **2.000 / 20.000 / 100.000** đoạn mỗi ngày (Free / Pro / Business).
+
+- **Đếm theo phạm vi KB:** KB tổ chức dùng gói của tổ chức, KB cá nhân dùng gói của chủ KB; mỗi ngày tính theo giờ UTC (`core/kb_meter.py`).
+- **Worker:** sau khi chia đoạn thì giữ chỗ một cách nguyên tử (Lua trên Redis). Tài liệu không vừa thì không được xử lý và không bị trừ: `error_code: daily_limit`, "process it again tomorrow".
+- **Khi gửi:** tải lên, Process again, Replace khi hạn mức hôm nay đã hết → `429 KB_DAILY_LIMIT`, `Retry-After` tới nửa đêm UTC; giới hạn theo giờ không bị dùng.
+- **Ngoại lệ:** Redis lỗi thì không chặn (có ghi log); `reindex_rag` (nhúng lại khi đổi model) không tính.
+- **Giao diện:** hàng đợi và bảng tài liệu hiện đúng lời của server; tài liệu `daily_limit` có nút "Process again"; trang giá có dòng "Knowledge passages processed per day" (`test_pricing_sync` kiểm).
+- **Kiểm thử:** 3 test Postgres (hết hạn mức thì từ chối và giữ nguyên; KB tổ chức theo gói tổ chức; tài liệu không vừa thì không xử lý, không trừ, rồi qua được khi còn chỗ), 3 test `kb_meter`; Lua chạy đúng trên Redis dev (3 → từ chối 3 → nhận 2, TTL 2 ngày).

@@ -101,6 +101,14 @@ async def _limits_of(db: AsyncSession, user: User, org_id: str | None) -> tuple[
 async def _processing_limit(db: AsyncSession, user: User, kb: KnowledgeBase, kind: str) -> None:
     """Per person per hour, by the plan of the KB's space: new files
     ("uploads") or processing again ("reprocessing"). 429 with Retry-After."""
+    from app.core import kb_meter
+    space, per_day = await kb_meter.space_and_limit(db, kb)
+    if await kb_meter.used_today(space) >= per_day:
+        wait = kb_meter.seconds_to_reset()
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, {
+            "code": "KB_DAILY_LIMIT",
+            "message": f"Today's processing limit for this plan is reached ({per_day:,} passages) — "
+                       f"it resets in about {max(round(wait / 3600), 1)} h"}, headers={"Retry-After": str(wait)})
     limits, _ = await _limits_of(db, user, kb.org_id)
     await check_rate_limit(f"rl:kb_{kind}:{user.id}:{kb.org_id or 'personal'}",
                            limit=limits[f"{kind}_per_hour"], window_seconds=3600)

@@ -75,6 +75,15 @@ platform — and processing again isn't bounded by storage, so it is held
 tighter. An attempt refused for another reason (busy, file missing) doesn't
 count. Past the limit: `429` with `Retry-After`.
 
+And each space (an organization, or a person's own KBs) has a budget of
+**passages processed per UTC day**, by its plan (`core/kb_meter.py`): the
+worker reserves a document's passages once it has split it — atomically, in
+Redis — and a document that doesn't fit isn't processed and costs nothing
+(`error_code: daily_limit`, "process it again tomorrow"). New work is refused
+up front (`429 KB_DAILY_LIMIT`, `Retry-After` until midnight UTC) once the
+day is used up. If Redis can't be reached the budget isn't enforced.
+Re-embedding after a model change (`reindex_rag`) isn't counted.
+
 ## 3. Retrieval
 
 `recall_kb` ([`core/kb.py`](../../backend/app/core/kb.py)), one query vector
@@ -201,6 +210,7 @@ page.
 | KBs per agent | 10 |
 | New files per hour (per person) | free 20 · pro 100 · business 300 |
 | Processing again per hour (reprocess + replace) | free 10 · pro 30 · business 60 |
+| Passages processed per day (per space, UTC) | free 2,000 · pro 20,000 · business 100,000 |
 | Try a search | 20 per minute per person |
 | Passages before answering | 5; the tool up to 8 |
 

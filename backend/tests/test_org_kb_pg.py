@@ -33,6 +33,15 @@ def quiet(w, monkeypatch, tmp_path):
     async def no_limit(*_a: Any, **_kw: Any) -> None:
         return None
     monkeypatch.setattr(knowledge_bases, "check_rate_limit", no_limit)
+    from app.core import kb_meter
+
+    async def nothing_used(*_a: Any) -> int:
+        return 0
+
+    async def fits(*_a: Any) -> bool:
+        return True
+    monkeypatch.setattr(kb_meter, "used_today", nothing_used)
+    monkeypatch.setattr(kb_meter, "reserve", fits)
     from app.config import get_settings
     monkeypatch.setattr(get_settings(), "UPLOAD_DIR", str(tmp_path))
 

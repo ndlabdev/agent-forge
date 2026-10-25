@@ -7,11 +7,18 @@ from pydantic import model_validator, BaseModel, Field
 # Processing is what costs — each passage gets a helper-model call and an
 # embedding, paid by the platform: new files are also bounded by storage,
 # processing again isn't, so it is held tighter (docs/KNOWLEDGE_BASES_UI_PLAN.md Q7).
+# And per space per UTC day, passages processed (core/kb_meter, §11).
 KB_TIER_LIMITS = {
-    "free": {"max_kbs": 3, "max_storage_mb": 50, "uploads_per_hour": 20, "reprocessing_per_hour": 10},
-    "pro": {"max_kbs": 10, "max_storage_mb": 500, "uploads_per_hour": 100, "reprocessing_per_hour": 30},
-    "business": {"max_kbs": 50, "max_storage_mb": 5000, "uploads_per_hour": 300, "reprocessing_per_hour": 60},
+    "free": {"max_kbs": 3, "max_storage_mb": 50, "uploads_per_hour": 20, "reprocessing_per_hour": 10,
+             "passages_per_day": 2_000},
+    "pro": {"max_kbs": 10, "max_storage_mb": 500, "uploads_per_hour": 100, "reprocessing_per_hour": 30,
+            "passages_per_day": 20_000},
+    "business": {"max_kbs": 50, "max_storage_mb": 5000, "uploads_per_hour": 300, "reprocessing_per_hour": 60,
+                 "passages_per_day": 100_000},
 }
+
+# The worker's message when a document doesn't fit today's budget (error_code "daily_limit").
+DAILY_LIMIT_MESSAGE = "Today's processing limit for your plan is reached — process it again tomorrow."
 
 # Max document size per upload (10 MB)
 MAX_DOCUMENT_SIZE_MB = 10
@@ -83,6 +90,7 @@ _ERROR_CODES = (
     ("no text content", "no_text"),                # a scan, an image
     ("no usable chunks", "no_text"),
     ("could not be decoded", "encoding"),
+    ("processing limit", "daily_limit"),           # process it again tomorrow
 )
 
 
@@ -103,7 +111,7 @@ class KBDocumentOut(BaseModel):
     chunk_count: int
     status: str
     error_message: str | None = None
-    # file_missing | temporary | too_long | unreadable | no_text | encoding | failed
+    # file_missing | temporary | too_long | unreadable | no_text | encoding | daily_limit | failed
     error_code: str | None = None
     status_at: datetime | None = None
     # pending or processing with no worker left on it: process it again

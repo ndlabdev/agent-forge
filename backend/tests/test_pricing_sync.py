@@ -54,6 +54,7 @@ def test_knowledge_and_research_limits(tier):
     assert plan["knowledgeStorageMb"] == KB_TIER_LIMITS[tier]["max_storage_mb"]
     assert plan["knowledgeUploadsPerHour"] == KB_TIER_LIMITS[tier]["uploads_per_hour"]
     assert plan["knowledgeReprocessingPerHour"] == KB_TIER_LIMITS[tier]["reprocessing_per_hour"]
+    assert plan["knowledgePassagesPerDay"] == KB_TIER_LIMITS[tier]["passages_per_day"]
     depths = [d.strip() for d in _default(f"RESEARCH_DEPTHS_{tier.upper()}").split(",")]
     assert plan["researchDepths"] == depths
 

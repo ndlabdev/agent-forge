@@ -5,7 +5,7 @@ import {
   useReplaceKBDocumentMutation,
   useReprocessKBDocumentMutation
 } from '~/queries/useKnowledgeBases'
-import { checkFile, docStatus, docType, isBusy, kbError, KB_EXTENSIONS, passages, retryAfter, tryAgainIn } from '~/utils/kb'
+import { checkFile, docStatus, docType, isBusy, kbError, KB_EXTENSIONS, limitMessage, passages } from '~/utils/kb'
 
 /** A KB's documents (docs/KNOWLEDGE_BASES_UI_PLAN.md §3.3): what each became,
  * why one failed and what to do about it; a table, cards on a phone. */
@@ -50,8 +50,7 @@ const shown = computed(() => {
 // ── Fixing ───────────────────────────────────────────────
 // Processing again and replacing share an hourly limit by plan (backend KB_TIER_LIMITS).
 function tooMany(err: unknown): string | null {
-  const e = err as { status?: number, statusCode?: number, response?: { headers?: Headers } }
-  return (e.status ?? e.statusCode) === 429 ? tryAgainIn(retryAfter(e.response?.headers?.get('retry-after')), 'Processing') : null
+  return limitMessage(err, 'Processing')
 }
 const working = ref<string | null>(null)
 async function processAgain(doc: KBDocumentOut, quiet = false): Promise<boolean> {

@@ -1,7 +1,7 @@
 import type { ApiResponse } from '~/types/api'
 import type { KBDocumentOut } from '~/types/knowledge-base'
 import { queryKeys } from '~/queries/keys'
-import { checkFile, retryAfter, tryAgainIn, WAIT_AT_MOST } from '~/utils/kb'
+import { checkFile, limitMessage, retryAfter, WAIT_AT_MOST } from '~/utils/kb'
 
 export interface KbQueueItem {
   key: number
@@ -67,7 +67,7 @@ export function useKbUploadQueue() {
           await new Promise(r => setTimeout(r, wait * 1000))
           return send(key, attempt + 1)
         }
-        Object.assign(it, { state: 'failed', error: tryAgainIn(wait) })
+        Object.assign(it, { state: 'failed', error: limitMessage(err, 'Upload') })
         return
       }
       Object.assign(it, { state: 'failed', error: getErrorMessage(err, 'It couldn\'t be uploaded') })

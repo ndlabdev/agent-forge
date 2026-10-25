@@ -18,6 +18,7 @@ export const KB_ERROR: Record<KBErrorCode, { text: string, fix: KBFix }> = {
   unreadable: { text: 'We couldn\'t read this file — it may be damaged.', fix: 'replace' },
   no_text: { text: 'No text found in it — a scan or an image? Upload a version with text.', fix: 'replace' },
   encoding: { text: 'Its text isn\'t UTF-8. Save it as UTF-8 and upload it again.', fix: 'replace' },
+  daily_limit: { text: 'Today\'s processing limit for your plan was reached. Process it again tomorrow.', fix: 'reprocess' },
   failed: { text: 'Something went wrong while reading it. Process it again, or upload it again.', fix: 'reprocess' }
 }
 
@@ -89,7 +90,19 @@ export const WAIT_AT_MOST = 60
 /** *what*: the hourly limit hit — new files ("Upload"), or processing again ("Processing"). */
 export function tryAgainIn(seconds: number, what: 'Upload' | 'Processing' = 'Upload'): string {
   const min = Math.ceil(seconds / 60)
+  if (min >= 90) {
+    const h = Math.round(min / 60)
+    return `${what} limit reached — try again in about ${h} hours`
+  }
   return `${what} limit reached — try again in ${min} minute${min === 1 ? '' : 's'}`
+}
+
+/** A 429 from the day's passage budget says it best itself (backend KB_DAILY_LIMIT). */
+export function limitMessage(err: unknown, what: 'Upload' | 'Processing'): string | null {
+  const e = err as { status?: number, statusCode?: number, response?: { headers?: Headers }, data?: { detail?: { code?: string, message?: string } } }
+  if ((e.status ?? e.statusCode) !== 429) return null
+  if (e.data?.detail?.code === 'KB_DAILY_LIMIT' && e.data.detail.message) return e.data.detail.message
+  return tryAgainIn(retryAfter(e.response?.headers?.get('retry-after')), what)
 }
 
 /** How well a passage matched, in words. */

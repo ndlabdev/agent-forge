@@ -12,6 +12,7 @@
     "knowledgeStorageMb": 50,
     "knowledgeUploadsPerHour": 20,
     "knowledgeReprocessingPerHour": 10,
+    "knowledgePassagesPerDay": 2000,
     "researchDepths": [
       "quick"
     ],
@@ -30,6 +31,7 @@
     "knowledgeStorageMb": 500,
     "knowledgeUploadsPerHour": 100,
     "knowledgeReprocessingPerHour": 30,
+    "knowledgePassagesPerDay": 20000,
     "researchDepths": [
       "quick",
       "standard"
@@ -49,6 +51,7 @@
     "knowledgeStorageMb": 5000,
     "knowledgeUploadsPerHour": 300,
     "knowledgeReprocessingPerHour": 60,
+    "knowledgePassagesPerDay": 100000,
     "researchDepths": [
       "quick",
       "standard",

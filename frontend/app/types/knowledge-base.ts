@@ -41,7 +41,7 @@ export interface KBDocumentOut {
   created_at: string
 }
 
-export type KBErrorCode = 'file_missing' | 'temporary' | 'too_long' | 'unreadable' | 'no_text' | 'encoding' | 'failed'
+export type KBErrorCode = 'file_missing' | 'temporary' | 'too_long' | 'unreadable' | 'no_text' | 'encoding' | 'daily_limit' | 'failed'
 
 /** A passage as an agent searching the KB gets it. */
 export interface KBSearchHit {

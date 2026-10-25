@@ -2152,6 +2152,18 @@ async def _process_kb_document(doc_id: str) -> None:
                 await failed("Text extraction produced no usable chunks")
                 return
 
+            # Today's passage budget of the KB's space (core/kb_meter): one
+            # that doesn't fit isn't processed, and costs nothing.
+            from app.core import kb_meter
+            kb = await db.get(KnowledgeBase, doc.kb_id)
+            if kb is not None:
+                space, per_day = await kb_meter.space_and_limit(db, kb)
+                if not await kb_meter.reserve(space, len(chunks), per_day):
+                    from app.schemas.knowledge_base import DAILY_LIMIT_MESSAGE
+                    logger.info("kb_doc_over_daily_limit doc=%s space=%s n=%d", doc_id, space, len(chunks))
+                    await failed(DAILY_LIMIT_MESSAGE)
+                    return
+
             contexts = await contextualize(text, chunks, title=doc.filename)
 
             # Embed + store chunks in Postgres (pgvector)

@@ -399,7 +399,7 @@ async def test_a_document_that_fails_processing_has_no_passages(w, monkeypatch, 
         assert (await db.execute(select(KBChunk).where(KBChunk.doc_id == doc))).all() == []
 
 
-def _fake_processing(monkeypatch, w: World, during=None):
+def _fake_processing(monkeypatch, w: World, during=None, text: str = "Refunds take thirty days from the date of purchase."):
     """The worker on fakes: the text is read, split, given no context and
     "stored"; *during* runs while it stores (another run of it, say)."""
     from app.core import kb as kb_core
@@ -408,7 +408,7 @@ def _fake_processing(monkeypatch, w: World, during=None):
     monkeypatch.setattr(tasks, "_get_session_factory", lambda: w.factory)
 
     async def extract(_doc):
-        return "Refunds take thirty days from the date of purchase.", "text/plain"
+        return text, "text/plain"
 
     async def no_context(_text, chunks, title=None):
         return [None] * len(chunks)
@@ -618,3 +618,112 @@ async def test_past_the_limit_nothing_is_sent_or_changed(w, counter, monkeypatch
     assert (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})).status_code == 201
     files = sorted(p.name for p in (Path(get_settings().UPLOAD_DIR) / w.users[0].id / "kb" / kb).iterdir())
     assert len(files) == 2  # the stored one and the new upload — no replacement was written
+
+
+# ── §11: passages processed per day, by the plan of the KB's space ──
+
+
+@pytest.fixture
+def meter(monkeypatch):
+    """Today's budget as kb_meter keeps it: used per space; reserve within the limit."""
+    from app.core import kb_meter
+    state = {"used": {}, "reserved": []}
+
+    async def used_today(space: str) -> int:
+        return state["used"].get(space, 0)
+
+    async def reserve(space: str, n: int, limit: int) -> bool:
+        state["reserved"].append((space, n, limit))
+        if state["used"].get(space, 0) + n > limit:
+            return False
+        state["used"][space] = state["used"].get(space, 0) + n
+        return True
+    monkeypatch.setattr(kb_meter, "used_today", used_today)
+    monkeypatch.setattr(kb_meter, "reserve", reserve)
+    return state
+
+
+async def _tier(w: World, who: int, tier: str) -> None:
+    from sqlalchemy import update
+
+    from app.models.user import User
+    w.users[who].tier = tier
+    async with w.factory() as db:
+        await db.execute(update(User).where(User.id == w.users[who].id).values(tier=tier))
+        await db.commit()
+
+
+async def test_a_used_up_day_refuses_new_work_and_says_when_it_resets(w, meter, counter):
+    kb = await _kb(w)
+    doc = await _doc(w, kb, path=await _file(w, kb))
+    await _tier(w, 0, "free")
+    w.as_user(0)
+    url = f"/api/v1/knowledge-bases/{kb}/documents"
+    meter["used"][w.users[0].id] = 2_000
+    for r in (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")}),
+              await w.client.post(f"{url}/{doc}/reprocess"),
+              await w.client.put(f"{url}/{doc}", files={"file": ("b.txt", b"yo", "text/plain")})):
+        assert r.status_code == 429 and r.json()["detail"]["code"] == "KB_DAILY_LIMIT"
+        assert 0 < int(r.headers["retry-after"]) <= 86_400
+    assert counter == []  # the hourly limits weren't used
+    from app.models.kb_document import KBDocument
+    async with w.factory() as db:
+        assert (await db.get(KBDocument, doc)).status == "ready"
+    meter["used"][w.users[0].id] = 1_999
+    assert (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})).status_code == 201
+
+
+async def test_an_organizations_kb_uses_its_plans_budget(w, meter, counter):
+    org = await w.org(0, [1], tier="business")
+    kb = await _kb(w, 0, share=True)
+    await _tier(w, 0, "free")
+    w.as_user(0)
+    url = f"/api/v1/knowledge-bases/{kb}/documents"
+    meter["used"][w.users[0].id] = 5_000  # the person's own budget doesn't matter here
+    meter["used"][org] = 99_999
+    assert (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})).status_code == 201
+    meter["used"][org] = 100_000
+    assert (await w.client.post(url, files={"file": ("b.txt", b"hi", "text/plain")})).status_code == 429
+
+
+async def test_a_document_that_doesnt_fit_today_isnt_processed_and_costs_nothing(w, meter, monkeypatch):
+    from app.models.kb_chunk import KBChunk
+    from app.models.kb_document import KBDocument
+    from app.workers import tasks
+    _fake_processing(monkeypatch, w)
+    kb = await _kb(w)
+    await _tier(w, 0, "free")
+    meter["used"][w.users[0].id] = 2_000  # nothing left
+    doc = await _doc(w, kb, status="pending", chunks=[("old passage", 0)])
+    await tasks._process_kb_document(doc)
+    assert meter["reserved"] == [(w.users[0].id, 1, 2_000)]
+    assert meter["used"][w.users[0].id] == 2_000
+    async with w.factory() as db:
+        d = await db.get(KBDocument, doc)
+        assert d.status == "error" and "processing limit" in d.error_message
+        assert (await db.execute(select(KBChunk).where(KBChunk.doc_id == doc))).all() == []
+    assert (await _kb_row(w, kb)).total_documents == 0
+    w.as_user(0)
+    listed = (await w.client.get(f"/api/v1/knowledge-bases/{kb}/documents")).json()["data"][0]
+    assert listed["error_code"] == "daily_limit"
+    # with room left, it goes through and is counted
+    meter["used"][w.users[0].id] = 0
+    await _set_status(w, doc, "pending")
+    await tasks._process_kb_document(doc)
+    assert meter["used"][w.users[0].id] == 1
+    async with w.factory() as db:
+        assert (await db.get(KBDocument, doc)).status == "ready"
+
+
+async def test_a_document_reserves_as_many_passages_as_it_has(w, meter, monkeypatch):
+    from app.core.chunking import chunk_document
+    from app.workers import tasks
+    long = "\n\n".join(f"Section {i}. " + "word " * 250 for i in range(6))
+    expected = len(chunk_document(long, "text/plain"))
+    assert expected > 2
+    _fake_processing(monkeypatch, w, text=long)
+    kb = await _kb(w)
+    await _tier(w, 0, "pro")
+    doc = await _doc(w, kb, status="pending")
+    await tasks._process_kb_document(doc)
+    assert meter["reserved"] == [(w.users[0].id, expected, 20_000)]
