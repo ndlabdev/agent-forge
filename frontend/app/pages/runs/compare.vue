@@ -56,6 +56,7 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
               color="neutral"
               variant="ghost"
               size="xs"
+              aria-label="Runs"
             />
             <USeparator
               orientation="vertical"

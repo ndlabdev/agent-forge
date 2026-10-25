@@ -16,7 +16,9 @@ const user = computed(() => ({
   name: userData.value?.data?.name ?? 'User',
   avatar: {
     src: resolveAvatar(userData.value?.data?.avatar_url),
-    alt: userData.value?.data?.name ?? 'U'
+    alt: userData.value?.data?.name ?? 'U',
+    // The initials when there's no picture: small text, so the darker shade (AA).
+    ui: { fallback: 'text-default' }
   }
 }))
 

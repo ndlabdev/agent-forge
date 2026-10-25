@@ -239,3 +239,22 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
 - **Dashboard — Recent runs:** ghi nguồn; chữ đủ tương phản.
 - **Tab Monitoring của agent:** link "all its runs" → `/runs?agent=…`.
 - **`docs/features/runs.md`:** thêm phần nguồn của run, quy tắc Run again (`RUN_NOT_ON_ITS_OWN`), bộ lọc mới của `GET /runs` và các màn hình.
+
+### Làm thêm (2026-10-25, theo đề xuất)
+
+- **Thời gian chờ phê duyệt** (§3.2):
+  - `GET /runs/{id}` trả `waited_ms` = tổng thời gian các yêu cầu phê duyệt của run chờ người quyết; yêu cầu chưa quyết tính tới hiện tại nhưng không quá timeout của nó;
+  - dòng tóm tắt: "3h 5m (2h waiting for approval)";
+  - tab Details tách "Waiting for approval" và "Working".
+- **Compare** (§3.3): tiêu đề mỗi cột là task kèm link về run (bỏ hàng "Task" bị lặp); khung kết quả ghi task thay cho id; nút quay lại có nhãn.
+- **Khung chat, axe:**
+  - một dòng hội thoại không còn là nút chứa nút: nút chọn phủ cả dòng, nút "..." đứng riêng và hiện ra khi focus bằng bàn phím;
+  - hội thoại đang mở có `aria-current`;
+  - chữ đủ tương phản;
+  - trang agent dùng `.primary-aa` (mục đang chọn, các nút);
+  - link quay lại `/agents` có nhãn; chữ cái đầu ở avatar đậm hơn.
+  - **Còn lại:** nhóm menu sidebar (Library, Insights) — Nuxt UI `NavigationMenu` tự render một `span` có `aria-expanded` bên trong nút thật. Lỗi của thư viện, không vá.
+- **Kiểm thử:**
+  - 1 test Postgres (`waited_ms`); đột biến 4/4 bị bắt; toàn bộ backend **1696 qua**;
+  - E2E: chọn hội thoại, Tab tới "..." và mở menu Rename / Delete bằng bàn phím; cột Compare; run chờ 3 giờ; chạy lại E2E R2 vẫn đạt;
+  - axe sạch ở chat (sáng và tối) và Compare.

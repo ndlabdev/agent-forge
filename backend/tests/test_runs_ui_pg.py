@@ -179,3 +179,25 @@ async def test_a_failed_run_you_started_is_run_again(w, monkeypatch):
     r = await w.client.post(f"/api/v1/runs/{ids['manual']}/rerun")
     assert r.status_code == 201, r.text
     assert started == ["Summarize the refund policy"]
+
+
+async def test_a_runs_page_says_how_long_it_waited_for_approval(w):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.approval_request import ApprovalRequest
+    ids = await _runs(w)
+    now = datetime.now(timezone.utc)
+    async with w.factory() as db:
+        common = {"run_id": ids["manual"], "user_id": w.users[0].id, "agent_id": ids["_agent"], "tool_input": {}}
+        # decided two hours after it was asked
+        db.add(ApprovalRequest(**common, step=1, tool_name="send_email", status="approved",
+                               created_at=now - timedelta(hours=3), decided_at=now - timedelta(hours=1)))
+        # never decided, asked an hour ago with a 5-minute timeout: 5 minutes
+        db.add(ApprovalRequest(**common, step=2, tool_name="delete_row", status="pending", timeout_seconds=300,
+                               created_at=now - timedelta(hours=1)))
+        await db.commit()
+    w.as_user(0)
+    d = (await w.client.get(f"/api/v1/runs/{ids['manual']}")).json()["data"]
+    assert abs(d["waited_ms"] - (2 * 3600 + 300) * 1000) < 2000
+    other = (await w.client.get(f"/api/v1/runs/{ids['chat']}")).json()["data"]
+    assert other["waited_ms"] == 0

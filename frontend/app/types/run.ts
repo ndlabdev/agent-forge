@@ -198,6 +198,8 @@ export interface RunOut {
   source?: RunSource | null
   /** A chat turn's conversation. */
   session_id?: string | null
+  /** Run detail only: how long it waited for a person to approve its tools (part of duration_ms). */
+  waited_ms?: number | null
   schedule_id?: string | null
   batch_id?: string | null
   research?: ResearchOptions | null

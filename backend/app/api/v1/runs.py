@@ -76,6 +76,28 @@ def _source_of_run():
     )
 
 
+async def _waited_for_approval_ms(db: AsyncSession, run_id: str) -> int:
+    """How long the run sat waiting for a person to approve its tool calls —
+    part of its duration, not time it worked (docs/RUNS_UI_PLAN.md §3.2). A
+    request not decided yet counts until now, at most its timeout."""
+    from datetime import timedelta, timezone
+
+    from app.models.approval_request import ApprovalRequest
+    rows = (await db.execute(
+        select(ApprovalRequest.created_at, ApprovalRequest.decided_at, ApprovalRequest.timeout_seconds)
+        .where(ApprovalRequest.run_id == run_id).limit(200))).all()
+    now = datetime.now(timezone.utc)
+    total = 0.0
+    for created, decided, timeout in rows:
+        if created is None:
+            continue
+        created = created if created.tzinfo else created.replace(tzinfo=timezone.utc)
+        end = decided or min(now, created + timedelta(seconds=timeout or 0))
+        end = end if end.tzinfo else end.replace(tzinfo=timezone.utc)
+        total += max((end - created).total_seconds(), 0)
+    return int(total * 1000)
+
+
 _NOT_ON_ITS_OWN = {
     "step": "This run was made by another run — run that one again instead",
     "chat": "This was a turn of a conversation — continue it in the chat",
@@ -976,6 +998,7 @@ async def get_run(
     resp["data"]["run_by"] = (await _names_of_others(db, {run.user_id}, current_user.id)).get(run.user_id)
     resp["data"]["is_tree_node"] = is_tree_node
     resp["data"]["source"], resp["data"]["session_id"] = run_source, session_id
+    resp["data"]["waited_ms"] = await _waited_for_approval_ms(db, run.id)
     if run.prompt_template_id:
         from app.api.v1.prompt_templates import visible_templates
         from app.models.prompt_template import PromptTemplate

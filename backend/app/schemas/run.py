@@ -104,6 +104,8 @@ class RunOut(BaseModel):
     # Where it came from (api/v1/runs.RUN_SOURCES); a chat turn's conversation.
     source: str | None = None
     session_id: str | None = None
+    # Run detail only: how long it waited for a person to approve its tools (part of duration_ms).
+    waited_ms: int | None = None
     # A run made by another run (a step, a delegation): that run.
     parent_run_id: str | None = None
     # A run made by a step of a multi-step agent's run: that step's number.

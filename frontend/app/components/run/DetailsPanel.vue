@@ -40,6 +40,11 @@ const rows = computed(() => {
   if (r.started_at) out.push({ label: 'Started at', value: runTime(r.started_at) })
   if (r.completed_at) out.push({ label: 'Finished', value: runTime(r.completed_at) })
   if (r.duration_ms) out.push({ label: 'Took', value: formatDuration(r.duration_ms) })
+  // Part of that: waiting for a person to approve its tools — not time it worked.
+  if ((r.waited_ms ?? 0) >= 1000) {
+    out.push({ label: 'Waiting for approval', value: formatDuration(r.waited_ms!) })
+    if (r.duration_ms) out.push({ label: 'Working', value: formatDuration(Math.max(r.duration_ms - r.waited_ms!, 0)) })
+  }
   out.push({ label: 'Run id', value: r.id, mono: true })
   return out
 })

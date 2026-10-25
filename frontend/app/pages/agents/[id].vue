@@ -177,7 +177,8 @@ const agentStats = computed(() =>
 </script>
 
 <template>
-  <div>
+  <!-- primary-aa: the primary colour (active tab, buttons) at a shade that reads (AA). -->
+  <div class="primary-aa contents">
     <UDashboardPanel id="agent-detail">
       <template #header>
         <UDashboardNavbar>
@@ -193,6 +194,7 @@ const agentStats = computed(() =>
                 color="neutral"
                 variant="ghost"
                 size="xs"
+                aria-label="Agents"
               />
               <USeparator
                 orientation="vertical"

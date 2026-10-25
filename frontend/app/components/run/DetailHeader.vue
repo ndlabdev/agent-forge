@@ -89,7 +89,8 @@ const linkTag = resolveComponent('NuxtLink')
         Deep research<template v-if="run.research?.depth"> · {{ run.research.depth }}</template>
       </span>
       <time :datetime="run.created_at">{{ runTime(run.created_at) }}</time>
-      <span v-if="run.duration_ms">{{ formatDuration(run.duration_ms) }}</span>
+      <span v-if="run.duration_ms">{{ formatDuration(run.duration_ms) }}<template v-if="(run.waited_ms ?? 0) >= 1000">
+        ({{ formatDuration(run.waited_ms!) }} waiting for approval)</template></span>
       <span v-if="credits != null">{{ formatCredits(credits) }}</span>
       <!-- Where its instructions came from: a Prompt Library prompt's version. -->
       <component

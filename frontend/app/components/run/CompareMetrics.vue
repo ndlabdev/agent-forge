@@ -54,44 +54,38 @@ const bestMetrics = computed(() => {
       <table class="w-full table-fixed text-sm">
         <thead>
           <tr class="border-b border-default">
-            <th class="text-left px-4 py-3 text-xs font-semibold text-muted uppercase tracking-wider w-36 shrink-0">
+            <th
+              scope="col"
+              class="text-left px-4 py-3 text-xs font-semibold text-toned uppercase tracking-wider w-36 shrink-0"
+            >
               Metric
             </th>
+            <!-- Each column: what was asked, and a link to that run (docs/RUNS_UI_PLAN.md §3.3). -->
             <th
               v-for="run in runs"
               :key="run.id"
-              class="text-left px-4 py-3 min-w-48"
+              scope="col"
+              class="text-left px-4 py-3 min-w-48 align-top font-normal"
             >
-              <div class="flex items-center gap-2">
-                <RunStatusBadge
-                  :status="run.status"
-                  size="sm"
-                />
-                <span class="text-xs text-muted truncate">{{ run.id.slice(0, 8) }}</span>
-              </div>
+              <NuxtLink
+                :to="`/runs/${run.id}`"
+                class="block text-sm font-medium line-clamp-2 underline-offset-2 hover:underline"
+                :title="run.task"
+              >
+                {{ run.task }}
+              </NuxtLink>
+              <RunStatusBadge
+                :status="run.status"
+                size="sm"
+                class="mt-1.5"
+              />
             </th>
           </tr>
         </thead>
         <tbody class="divide-y divide-default">
-          <!-- Task -->
-          <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
-              Task
-            </td>
-            <td
-              v-for="run in runs"
-              :key="run.id"
-              class="px-4 py-3 text-xs max-w-0"
-            >
-              <p class="line-clamp-2">
-                {{ run.task }}
-              </p>
-            </td>
-          </tr>
-
           <!-- Agent -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Agent
             </td>
             <td
@@ -102,7 +96,7 @@ const bestMetrics = computed(() => {
               <NuxtLink
                 v-if="run.agent_name"
                 :to="`/agents/${run.agent_id}`"
-                class="inline-flex items-center gap-1 text-primary hover:underline"
+                class="inline-flex items-center gap-1 underline underline-offset-2"
               >
                 <UIcon
                   name="i-lucide-bot"
@@ -119,7 +113,7 @@ const bestMetrics = computed(() => {
 
           <!-- Model -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Model
             </td>
             <td
@@ -144,7 +138,7 @@ const bestMetrics = computed(() => {
 
           <!-- Duration -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Duration
             </td>
             <td
@@ -162,7 +156,7 @@ const bestMetrics = computed(() => {
 
           <!-- Tokens -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Tokens
             </td>
             <td
@@ -180,7 +174,7 @@ const bestMetrics = computed(() => {
 
           <!-- Cost -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Cost
             </td>
             <td
@@ -194,7 +188,7 @@ const bestMetrics = computed(() => {
 
           <!-- Credits -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Credits
             </td>
             <td
@@ -212,7 +206,7 @@ const bestMetrics = computed(() => {
 
           <!-- Steps -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Steps
             </td>
             <td
@@ -226,7 +220,7 @@ const bestMetrics = computed(() => {
 
           <!-- Tool Calls -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Tool Calls
             </td>
             <td
@@ -240,7 +234,7 @@ const bestMetrics = computed(() => {
 
           <!-- Created -->
           <tr>
-            <td class="px-4 py-3 text-xs font-medium text-muted">
+            <td class="px-4 py-3 text-xs font-medium text-toned">
               Created
             </td>
             <td
