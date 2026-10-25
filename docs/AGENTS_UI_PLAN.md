@@ -1,0 +1,155 @@
+# Agents — kế hoạch nâng cấp UI/UX
+
+> 2026-10-25. Rà soát trên code, dữ liệu dev và trình duyệt (tài khoản demo, 94 agent; một agent một bước, một agent nhiều bước; 1440px, 390px, chế độ tối; axe WCAG 2.2 AA trên **mọi tab**).
+> Đồng bộ với các màn hình đã làm mới: Runs, Knowledge Bases, Custom Tools, MCP Servers, Prompt Library.
+
+## 1. Các trang liên quan
+
+### 1.1 Trong khu vực Agents
+
+| Trang | Nội dung | File chính |
+|---|---|---|
+| `/agents` | Danh sách: tìm, lọc model / tool, thẻ agent (Run, Edit, Delete), Import | `pages/agents/index.vue`, `components/agent/Card.vue`, `FilterBar.vue`, `ImportModal.vue` |
+| `/agents/new` | Bắt đầu từ Gallery, từ đầu, hoặc agent nhiều bước (công thức) | `pages/agents/new.vue`, `Form.vue`, `StepsForm.vue` |
+| `/agents/:id` | Khung trang: tiêu đề, banner cập nhật Gallery, menu bên (5 nhóm, 18 tab), số liệu, Publish / Export / Delete | `pages/agents/[id].vue`, `DetailNav.vue`, `DetailSidebar.vue`, `AccessBanner.vue` |
+
+**Các tab của `/agents/:id`** (trong ngoặc là giai đoạn nâng cấp gần nhất):
+
+| Nhóm | Tab | Component | Đã làm mới |
+|---|---|---|---|
+| Use | Run | `RunTab.vue` | — |
+| | Chat | `chat/ChatPanel.vue` | một phần (đợt Runs: `?session=`, axe) |
+| | Batch | `BatchTab.vue`, `batch/*` | B1–B5 |
+| Build | Steps (agent nhiều bước) | `StepsForm.vue`, `steps/*` | S1–S6 |
+| | Configuration | `Form.vue`, `PromptLink.vue`, `ToolPicker.vue`, `OutputSchemaConfig.vue`, `GuardrailsConfig.vue`, `ApprovalConfig.vue`, `CollaborationConfig.vue` | PL2 (Instructions) |
+| | Knowledge | `KnowledgeTab.vue` | KB2 |
+| | Versions | `VersionHistory.vue` | — |
+| Improve | Examples | `ExamplesTab.vue` | — |
+| | Memory | `MemoriesList.vue`, `MemoryPeople.vue` | M0–M4 |
+| | Evals | `EvalTab.vue`, `eval/*` | E0–E5 |
+| | Optimize | `OptimizeTab.vue`, `optimize/*` | đợt Auto-Optimize |
+| Automate & share | Schedules | `ScheduleList.vue`, `ScheduleModal.vue` | SC0–SC4 |
+| | Webhooks | `WebhookSettings.vue`, `webhook/*` | W0–W4 |
+| | Widget | `WidgetTab.vue`, `widget/*` | G0–G3 |
+| | Connect | `ConnectTab.vue` | — |
+| | Team | `TeamTab.vue` | O2 |
+| Monitor | Monitoring | `MonitoringTab.vue` | — |
+| | Alerts | `NotificationSettings.vue` | — |
+
+### 1.2 Nơi khác chạm tới agent
+
+| Nơi | Liên quan |
+|---|---|
+| Dashboard | thẻ số liệu, Recent runs |
+| Runs (`/runs?agent=`) | lọc theo agent; trang run dẫn về agent |
+| Gallery | cài agent mẫu (tạo agent), Publish từ agent, banner "phiên bản mới" |
+| Prompt Library | agent dùng prompt của thư viện (Instructions) |
+| Knowledge Bases / Custom Tools / MCP Servers | "Use in an agent", ToolPicker, xoá kèm gỡ khỏi agent |
+| Approvals (`/approvals`) | phê duyệt tool của agent |
+| Admin `/admin/agents` | quản trị |
+| Developers | ví dụ API `/agents` |
+| `docs/features/agents.md` | tài liệu tính năng |
+
+## 2. Hiện trạng đã kiểm
+
+### 2.1 Lỗi và chỗ thiếu (có bằng chứng)
+
+| # | Màn hình | Vấn đề | Bằng chứng | Mức |
+|---|---|---|---|---|
+| A1 | Danh sách | **Nút Run / Edit / Delete trên thẻ chỉ hiện khi rê chuột** (`opacity-0 group-hover`); dùng bàn phím vẫn focus vào được nhưng không nhìn thấy | `Card.vue` | Cao (a11y) |
+| A2 | Danh sách | **Không lọc theo phạm vi** (Của tôi / Tổ chức / Được chia sẻ) dù backend đã có `space`; không sắp xếp (luôn mới tạo trước); agent chưa chạy lần nào vẫn ghi "0%" thành công; huy hiệu model 8px | `FilterBar.vue`; ảnh chụp (94 agent, phần lớn "0 · 0%") | Trung bình |
+| A3 | Danh sách / trang agent | **Xoá không nói những gì sẽ ngừng**: lịch chạy lặng lẽ không chạy nữa nhưng vẫn hiện "active"; URL kích hoạt, widget, bản trên Gallery, người được chia sẻ — không được nêu; không khôi phục được (soft delete nhưng không có restore; memory bị xoá ngay) | `delete_agent`; `schedule_runner` lọc `Agent.is_active` | Cao |
+| A4 | Tạo mới | **Tạo agent một bước xong quay về danh sách** (phải tự tìm agent vừa tạo); agent nhiều bước thì mở trang agent — không nhất quán | `new.vue` `onCreate` → `/agents` | Trung bình |
+| A5 | Trang agent | **Đầu trang chiếm ~310px** (tên trùng ở thanh trên và H1 lớn, banner Gallery to): nội dung tab nào cũng bắt đầu ở nửa màn hình; Export / Delete chỉ có icon | Ảnh chụp mọi tab | Trung bình |
+| A6 | Trang agent | **18 tab, 3/5 nhóm thu gọn mặc định**: Evals, Schedules, Widget… bị giấu; **không có chỗ nào cho biết agent này có gì** (tool, KB, lịch chạy, webhook, widget, người dùng chung, đang lỗi không) | `DetailNav.vue`; ảnh chụp | Trung bình |
+| A7 | Run | Gợi ý chung chung cho mọi agent ("Research the latest trends in AI agents…"); chữ hướng dẫn tải file xám nhạt; chạy xong rời trang agent; **không thấy các run gần đây của agent** | `RunTab.vue`; axe | Trung bình |
+| A8 | Configuration | **5 nút Save độc lập trên một trang dài** (Save Agent + output schema + guardrails + phê duyệt + cộng tác) — sửa prompt rồi bấm Save ở khối khác thì prompt không được lưu; **không cảnh báo khi rời trang có thay đổi chưa lưu**; 2 công tắc không có nhãn | `Form.vue` + 4 component; axe `button-name` ×2 | Cao |
+| A9 | Mọi tab | Số "Success 100%" màu xanh ở sidebar thiếu tương phản (lỗi lặp lại ở mọi tab) | axe: 1 lỗi / tab trên 30/36 tab | Thấp–TB |
+| A10 | Một số tab | Widget: ô chọn màu không có nhãn; Batch: "Table + template" thiếu tương phản; Evals: "3 cases" mờ; Optimize: tiêu đề cảnh báo mờ; danh sách: 2 ô lọc không nhãn, placeholder mờ, nút "New Agent" chữ trắng trên xanh 500 | axe | Thấp–TB |
+| A11 | Không có | **Không nhân bản được agent** (chỉ Export rồi Import) | không có endpoint | Thấp–TB |
+| A12 | Mô tả tab | Câu chữ kỹ thuật ("Golden test cases scored by assertions + an LLM judge", "Track performance, latency, and error rates") | `allNavItems` | Thấp |
+| A13 | Team | Agent cá nhân không chuyển được thành của tổ chức (phải tạo lại) | `TeamTab.vue` | Thấp (quyết định sản phẩm) |
+
+### 2.2 Đã kiểm và không phải lỗi
+
+- **390px không cuộn ngang** ở danh sách, tạo mới, Run, Configuration, Chat, Evals, Schedules, Steps; menu bên thành ô chọn ở điện thoại.
+- **Không có lỗi JS** trên 39 màn hình đã mở.
+- **Agent nhiều bước** ẩn đúng các tab không áp dụng (Configuration, Knowledge, Examples, Memory, Optimize); link tới tab không có thì về tab đầu.
+- **Quyền**: tab theo quyền (use / automate / manage) và theo gói của agent; xoá agent đang là bước của agent khác bị chặn (409 `AGENT_IS_A_STEP`).
+- **Các tab đã làm mới gần đây** (Knowledge, Memory, Evals, Schedules, Webhooks, Widget, Batch, Steps) chỉ còn lỗi axe nhỏ (A10).
+
+## 3. Thiết kế
+
+### 3.1 Danh sách `/agents`
+
+```
+┌ Agents ─────────────────────────────────────────── [Import] [+ New agent] ┐
+│ [🔍 Search]  [All | Mine | Acme | Shared with me]  Model ▾  Tool ▾  Sort ▾ │
+│ ┌──────────────────────────────┐ ┌──────────────────────────────┐        │
+│ │ Support Reply Drafter         │ │ Ops digest            ⚠ 2 failed │   │
+│ │ Gemini 3.5 Flash-Lite · Yours │ │ 3 steps · Acme                   │   │
+│ │ 4 tools · 1 KB · 🗓 1 schedule │ │ 🗓 daily · 🌐 widget on          │   │
+│ │ Last run 2h ago · 92% of 11   │ │ Last run 9h ago · 60% of 5       │   │
+│ │ [Run] [Chat]          [⋯]     │ │ [Run] [Chat]          [⋯]        │   │
+│ └──────────────────────────────┘ └──────────────────────────────┘        │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Phạm vi**: All / Mine / tổ chức / Shared with me (backend đã có `space`); **sắp xếp**: Recently used (mặc định), Newest, Name, Most runs.
+- **Thẻ**: tên (link phủ thẻ), model hoặc "N steps", của ai; tool / KB / lịch chạy / widget đang bật; **lần chạy gần nhất** và tỉ lệ thành công **kèm số run** ("92% of 11"), chưa chạy thì ghi "Not run yet"; cảnh báo khi run gần đây lỗi.
+- **Hành động luôn hiện**: Run, Chat; menu "⋯" (Edit, Duplicate, Export, Delete).
+- Bộ lọc nằm trong URL (như Runs).
+
+### 3.2 Tạo mới `/agents/new`
+
+- Giữ ba lối vào (Gallery / từ đầu / nhiều bước). Tạo xong **mở trang agent ở tab Run**, kèm gợi ý "Try it".
+
+### 3.3 Trang agent `/agents/:id`
+
+- **Đầu trang gọn**: một dòng tên + mô tả rút gọn + dải chip (model hoặc số bước · của ai · N tool · N KB · lịch chạy · widget · trạng thái gần đây). Banner Gallery thu thành một dòng có nút "See what changes". Các nút trên thanh: Run · Chat · "⋯" (Publish, Duplicate, Export, Delete) có chữ.
+- **Tab Overview mới** (Q1), mặc định cho người quản lý: agent có gì (instructions dùng prompt nào, model, tool, KB, lịch chạy, webhook, widget, người dùng chung, bản trên Gallery), sức khoẻ (run gần đây, lỗi gần đây, eval gần nhất), lối tắt sang tab tương ứng. Người chỉ có quyền "use" mở vào Run như hiện nay.
+- **Menu bên**: mở sẵn nhóm có tab đang xem và các nhóm có thứ đang bật (vd. có lịch chạy thì mở "Automate & share"); mỗi mục có số khi có ý nghĩa (Schedules 2, Evals 1 suite…).
+- **Run**: gợi ý theo mô tả của agent; chữ hướng dẫn đủ tương phản; **5 run gần nhất của agent** ngay dưới (link "All its runs" → `/runs?agent=`).
+- **Configuration** (Q4): chia thành các mục có mục lục (Basics · Instructions · Model & tools · Limits · Output · Guardrails · Approvals · Collaboration). Form chính có **một thanh lưu dính đáy** ("Unsaved changes · Discard · Save"); các khối có dữ liệu riêng vẫn lưu riêng nhưng hiện trạng thái chưa lưu; **hỏi lại khi rời trang hoặc đổi tab** nếu còn thay đổi.
+- **Xoá** (Q3): hộp xác nhận nêu những gì sẽ ngừng — N lịch chạy (bị tạm dừng, ghi rõ lý do), URL kích hoạt, widget, bản trên Gallery, N người được chia sẻ — và agent nào dùng nó làm bước (đang bị chặn, nêu tên). Nếu Q3 chọn "khôi phục": agent vào "Recently deleted" 30 ngày.
+- **Nhân bản** (Q2): "Duplicate" tạo bản sao cấu hình (instructions hoặc liên kết prompt, model, tool, KB, giới hạn, output schema, guardrails, phê duyệt) — không sao chép memory, run, lịch chạy, webhook, widget, chia sẻ.
+- Mô tả tab bằng lời thường (A12).
+
+### 3.4 Nơi khác
+
+| Nơi | Thay đổi |
+|---|---|
+| Dashboard | thẻ agent dùng cùng dữ liệu (lần chạy gần nhất, tỉ lệ kèm số run) |
+| Admin `/admin/agents` | kiểm axe, giữ nguyên chức năng |
+| `docs/features/agents.md` | thêm phần giao diện, xoá / nhân bản / Overview |
+| Developers | ví dụ `duplicate`, `space`, `sort` |
+
+## 4. Backend cần thêm
+
+| Thay đổi | Ghi chú |
+|---|---|
+| `GET /agents`: `sort` (`recent` theo lần chạy gần nhất, `newest`, `name`, `runs`) và trả thêm `last_run_at`, `recent_failed` | Một subquery theo `idx_runs_agent (agent_id, created_at)` cho cả trang |
+| `GET /agents/{id}/overview` | Đếm: lịch chạy đang bật, webhook, widget bật, KB, tool, người được chia sẻ, bản trên Gallery, agent dùng nó làm bước; run gần đây và lỗi gần đây; eval gần nhất |
+| `DELETE /agents/{id}` | **Tạm dừng lịch chạy** của agent (`paused_reason = agent_deleted`) thay vì để chúng "active" mà không chạy; hộp xác nhận dùng `overview` |
+| `POST /agents/{id}/duplicate` (Q2) | Theo quyền và phạm vi như tạo mới; tên "<tên> (copy)" |
+| Khôi phục (Q3, nếu chọn) | `GET /agents/deleted`, `POST /agents/{id}/restore` trong 30 ngày; memory chỉ xoá khi hết hạn (job dọn dẹp) |
+
+## 5. Giai đoạn
+
+| Giai đoạn | Nội dung | Nghiệm thu |
+|---|---|---|
+| **AG0 — sửa lỗi** | A1 (hành động nhìn thấy khi focus / luôn hiện), A4 (tạo xong mở agent), A8 phần cảnh báo rời trang, A9–A10 (axe), "Not run yet" thay "0%", xoá thì tạm dừng lịch chạy | axe sạch mọi tab; E2E: tạo → mở agent; sửa rồi rời trang → hỏi lại |
+| **AG1 — backend** | `sort` + `last_run_at`, `overview`, xoá tạm dừng lịch chạy, `duplicate` (Q2), khôi phục (Q3) | Test Postgres + đột biến; quyền / phạm vi tổ chức |
+| **AG2 — giao diện** | §3.1–3.3: danh sách mới, đầu trang gọn + Overview, menu bên mở theo nội dung, Run có run gần đây, Configuration có mục lục + một thanh lưu, hộp xoá nêu ảnh hưởng, nhân bản | E2E thao tác thật trên tài khoản demo; axe; 390px; tối |
+| **AG3 — nơi liên quan + tài liệu** | Dashboard, admin, `docs/features/agents.md`, Developers | E2E + axe |
+
+## 6. Cần bạn quyết định
+
+| # | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q1 | Thêm tab **Overview** (agent có gì, sức khoẻ, lối tắt) làm tab mặc định cho người quản lý agent? | Có — người chỉ có quyền "use" vẫn vào Run |
+| Q2 | Thêm **Duplicate** (sao chép cấu hình, không sao chép memory / run / lịch chạy / webhook / widget / chia sẻ)? | Có |
+| Q3 | Xoá agent: **khôi phục được trong 30 ngày** ("Recently deleted"), hay chỉ hộp xác nhận nêu rõ ảnh hưởng? | Khôi phục 30 ngày (soft delete đã có sẵn; memory chỉ xoá khi hết hạn) |
+| Q4 | **Configuration** chia mục có mục lục, form chính có một thanh lưu dính đáy, hỏi lại khi rời trang có thay đổi? | Có |
+| Q5 | **Chuyển agent cá nhân thành của tổ chức** (tab Team) — hiện phải tạo lại? | Chưa làm đợt này: cần xử lý secret / tool / KB của phạm vi cá nhân; để một đợt riêng |
+| Q6 | Danh sách: sắp xếp mặc định **"Recently used"** (lần chạy gần nhất) thay vì "mới tạo"? | Có |
