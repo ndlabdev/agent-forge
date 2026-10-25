@@ -62,10 +62,12 @@ def cap(role: str, level: Access) -> Access:
     return min(level, Access.USE) if role == "viewer" else level
 
 
-async def access_to(db: AsyncSession, user_id: str, agent: Agent) -> Access:
+async def access_to(db: AsyncSession, user_id: str, agent: Agent, *, include_deleted: bool = False) -> Access:
     """The person's level of access to *agent* (see the module docstring) —
-    none outside the scope of the API key the request was made with (core/key_scope)."""
-    if not agent.is_active or not key_scope.allows(agent):
+    none outside the scope of the API key the request was made with (core/key_scope).
+    *include_deleted*: what it would be were the agent not deleted (who may
+    restore it — core/agent_trash)."""
+    if (not agent.is_active and not include_deleted) or not key_scope.allows(agent):
         return Access.NONE
     if agent.org_id is None:
         return Access.MANAGE if agent.user_id == user_id else Access.NONE

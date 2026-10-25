@@ -1095,6 +1095,7 @@ async def _update_agent_stats(db: AsyncSession, agent_id: str, success: bool) ->
         update(Agent)
         .where(Agent.id == agent_id)
         .values(
+            last_run_at=func.now(),
             total_runs=Agent.total_runs + 1,
             success_rate=case(
                 (Agent.total_runs == 0, 100.0 * success_increment),
@@ -2041,6 +2042,29 @@ async def _check_mcp_servers() -> None:
         await redis_conn.delete("lock:check_mcp_servers")
     if checked:
         logger.info("check_mcp_servers checked=%d", checked)
+
+
+@celery_app.task(name="purge_deleted_agents", soft_time_limit=600, time_limit=660)
+def purge_deleted_agents_task() -> None:
+    """Agents 30 days in the trash: their memory removed, no restoring
+    (core/agent_trash, docs/AGENTS_UI_PLAN.md §7)."""
+    run_async(_purge_deleted_agents())
+
+
+async def _purge_deleted_agents() -> int:
+    from app.core import agent_trash
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:purge_deleted_agents", "1", nx=True, ex=660):
+        return 0
+    try:
+        async with _get_session_factory()() as db:
+            purged = await agent_trash.purge_expired(db)
+            await db.commit()
+    finally:
+        await redis_conn.delete("lock:purge_deleted_agents")
+    if purged:
+        logger.info("purge_deleted_agents purged=%d", purged)
+    return purged
 
 
 # ── Knowledge Base document processing ─────────────────────

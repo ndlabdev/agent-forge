@@ -149,6 +149,11 @@ celery_app.conf.update(
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
         },
+        # Deleted agents 30 days in the trash: their memory goes (core/agent_trash).
+        "purge-deleted-agents": {
+            "task": "purge_deleted_agents",
+            "schedule": crontab(hour="4", minute="23"),
+        },
         # MCP servers agents use, each checked every 6 hours (tools/mcp/health.py).
         "check-mcp-servers": {
             "task": "check_mcp_servers",
@@ -191,7 +196,7 @@ _QUEUES = {
         "advance_batch", "sweep_batches",
         # Evals (workers/eval_runner.py): the same kind of short nudges.
         "run_eval", "auto_eval",
-        "sweep_webhook_deliveries", "prune_widget_records", "check_mcp_servers",
+        "sweep_webhook_deliveries", "prune_widget_records", "check_mcp_servers", "purge_deleted_agents",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],

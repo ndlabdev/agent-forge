@@ -231,15 +231,24 @@ async def test_an_agent_with_steps_has_no_notes_of_its_own(api):
     assert (await api.client.get(f"/api/v1/agents/{multi['id']}/memories")).status_code == 400
 
 
-async def test_deleting_the_agent_deletes_its_memory(api):
+async def test_a_deleted_agent_keeps_its_memory_to_be_restored_unless_deleted_now(api):
+    """Deleting puts it in the trash for 30 days, memory and all (core/agent_trash);
+    "Delete now" removes its memory at once (docs/AGENTS_UI_PLAN.md §7)."""
     from sqlalchemy import func, select
     from app.models.agent_memory import AgentMemory
-    agent = await api.agent("Helper")
-    await api.client.post(f"/api/v1/agents/{agent['id']}/memories", json={"content": "a note"})
-    assert (await api.client.delete(f"/api/v1/agents/{agent['id']}")).status_code == 204
-    async with api.factory() as db:
-        assert (await db.execute(select(func.count()).select_from(AgentMemory)
-                                 .where(AgentMemory.agent_id == agent["id"]))).scalar() == 0
+
+    async def memories(agent_id: str) -> int:
+        async with api.factory() as db:
+            return (await db.execute(select(func.count()).select_from(AgentMemory)
+                                     .where(AgentMemory.agent_id == agent_id))).scalar()
+    kept = await api.agent("Helper")
+    await api.client.post(f"/api/v1/agents/{kept['id']}/memories", json={"content": "a note"})
+    assert (await api.client.delete(f"/api/v1/agents/{kept['id']}")).status_code == 204
+    assert await memories(kept["id"]) == 1
+    gone = await api.agent("Helper 2")
+    await api.client.post(f"/api/v1/agents/{gone['id']}/memories", json={"content": "a note"})
+    assert (await api.client.delete(f"/api/v1/agents/{gone['id']}", params={"now": "true"})).status_code == 204
+    assert await memories(gone["id"]) == 0
 
 
 # ── Facts about a person (M2) ────────────────────────────────

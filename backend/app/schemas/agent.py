@@ -150,6 +150,9 @@ class AgentOut(BaseModel):
     version: int
     total_runs: int
     success_rate: float
+    # When a run of it last finished; list only: its failed runs in the last 7 days.
+    last_run_at: datetime | None = None
+    recent_failed: int = 0
     prompt_template_id: str | None = None
     prompt_version_pinned: int | None = None
     prompt_template_values: dict[str, str] | None = None

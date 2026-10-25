@@ -1,10 +1,12 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func, null, delete
+from sqlalchemy import select, and_, or_, func, null
 
 from app.core.agent_access import Access, accessible_agents, delegable, org_role, step_space
-from app.api.deps import get_active_org, get_current_user, get_owned_agent, require_scope
+from app.api.deps import get_active_org, get_owned_agent, require_scope
 from app.core.database import get_db
 from app.models.agent_memory import AgentMemory
 from app.models.agent import Agent
@@ -194,6 +196,8 @@ async def list_agents(
     space: str | None = Query(default=None, max_length=50, description=(
         "Only one space's agents: 'personal', or an organization you are in (its id). "
         "Default: yours and the selected organization's")),
+    sort: Literal["newest", "recent", "name", "runs"] = Query(default="newest", description=(
+        "newest (created), recent (last run, else created), name, runs (most first)")),
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -211,12 +215,15 @@ async def list_agents(
         in_view = or_(Agent.org_id.is_(None), Agent.org_id == org_data[1].id) if org_data else Agent.org_id.is_(None)
     base_filter = and_(Agent.is_active.is_(True), accessible_agents(current_user.id, Access.USE), in_view)
 
-    query = (
-        select(Agent)
-        .where(base_filter)
-        .order_by(Agent.created_at.desc(), Agent.id.desc())
-        .limit(limit + 1)
-    )
+    # Keyset on (key, id) for the time orders; an offset for name and runs.
+    used = func.coalesce(Agent.last_run_at, Agent.created_at)
+    order = {
+        "newest": (Agent.created_at.desc(), Agent.id.desc()),
+        "recent": (used.desc(), Agent.id.desc()),
+        "name": (func.lower(Agent.name), Agent.id),
+        "runs": (Agent.total_runs.desc(), Agent.id),
+    }[sort]
+    query = select(Agent).where(base_filter).order_by(*order).limit(limit + 1)
 
     if search:
         pattern = f"%{escape_like(search)}%"
@@ -229,14 +236,14 @@ async def list_agents(
             raise HTTPException(status_code=400, detail={"code": "INVALID_TOOL", "message": f"Unknown tool: {tool}"})
         query = query.where(Agent.tools.contains([tool]))
 
-    if cursor:
+    offset = 0
+    if cursor and sort in ("name", "runs"):
+        offset = _decode_offset(cursor)
+        query = query.offset(offset)
+    elif cursor:
         cursor_ts, cursor_id = decode_cursor(cursor)
-        query = query.where(
-            or_(
-                Agent.created_at < cursor_ts,
-                and_(Agent.created_at == cursor_ts, Agent.id < cursor_id),
-            )
-        )
+        key = Agent.created_at if sort == "newest" else used
+        query = query.where(or_(key < cursor_ts, and_(key == cursor_ts, Agent.id < cursor_id)))
 
     # Total count only when explicitly requested (expensive on large datasets)
     total: int | None = None
@@ -256,14 +263,268 @@ async def list_agents(
 
     has_more = len(agents) > limit
     items = agents[:limit]
-    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if has_more and items else None
+    next_cursor = None
+    if has_more and items:
+        last = items[-1]
+        if sort in ("name", "runs"):
+            next_cursor = _encode_offset(offset + limit)
+        else:
+            next_cursor = encode_cursor(last.created_at if sort == "newest" else (last.last_run_at or last.created_at),
+                                        last.id)
 
+    data = [AgentOut.model_validate(a).model_dump() for a in items]
+    failed = await _recent_failures(db, [a.id for a in items])
+    for d in data:
+        d["recent_failed"] = failed.get(d["id"], 0)
     return {
         "status": "success",
-        "data": await _with_access(db, current_user.id, items,
-                                   await _name_step_agents(db, [AgentOut.model_validate(a).model_dump() for a in items])),
+        "data": await _with_access(db, current_user.id, items, await _name_step_agents(db, data)),
         "meta": {"next_cursor": next_cursor, "total": total},
     }
+
+
+def _encode_offset(offset: int) -> str:
+    import base64
+    return base64.b64encode(f"o|{offset}".encode()).decode()
+
+
+def _decode_offset(cursor: str) -> int:
+    import base64
+    try:
+        raw = base64.b64decode(cursor.encode()).decode()
+        kind, value = raw.split("|", 1)
+        offset = int(value)
+        if kind != "o" or not 0 <= offset <= 100_000:
+            raise ValueError
+        return offset
+    except Exception as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "INVALID_CURSOR", "message": "Invalid cursor"}) from exc
+
+
+async def _recent_failures(db: AsyncSession, agent_ids: list[str]) -> dict[str, int]:
+    """Per agent: runs that failed in the last 7 days (top-level, not evals) —
+    one grouped query for a page (idx_runs_agent)."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.run import Run, RunStatus
+    if not agent_ids:
+        return {}
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    rows = (await db.execute(
+        select(Run.agent_id, func.count()).where(
+            Run.agent_id.in_(agent_ids), Run.created_at >= since,
+            Run.status.in_([RunStatus.ERROR, RunStatus.TIMEOUT]),
+            Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval"))
+        .group_by(Run.agent_id))).all()
+    return dict(rows)
+
+
+@router.get("/deleted", summary="Deleted agents you can still restore")
+async def list_deleted_agents(
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The trash (docs/AGENTS_UI_PLAN.md §7): agents deleted in the last 30
+    days that you would manage — your own; an organization's, as its owner,
+    an admin or one it was shared with to manage."""
+    from app.core import agent_trash
+    from app.models.agent_schedule import AgentSchedule
+    rows = (await db.execute(
+        select(Agent, User.name)
+        .outerjoin(User, User.id == Agent.deleted_by)
+        .where(agent_trash.in_trash(), accessible_agents(current_user.id, Access.MANAGE))
+        .order_by(Agent.deleted_at.desc()).limit(100))).all()
+    ids = [a.id for a, _ in rows]
+    paused = dict((await db.execute(
+        select(AgentSchedule.agent_id, func.count()).where(
+            AgentSchedule.agent_id.in_(ids), AgentSchedule.paused_reason == agent_trash.PAUSED_DELETED)
+        .group_by(AgentSchedule.agent_id))).all()) if ids else {}
+    return {"status": "success", "data": [{
+        "id": a.id, "name": a.name, "description": a.description, "org_id": a.org_id,
+        "steps": len(a.pipeline or []), "model_preference": a.model_preference,
+        "deleted_at": a.deleted_at, "deleted_by": "you" if a.deleted_by == current_user.id else by,
+        "restorable_until": agent_trash.restorable_until(a.deleted_at),
+        "schedules_paused": paused.get(a.id, 0), "total_runs": a.total_runs,
+    } for a, by in rows]}
+
+
+@router.post("/{agent_id}/restore", summary="Restore a deleted agent")
+async def restore_agent(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Back as it was: its sharing, knowledge, memory, webhooks and widget
+    answer again; the schedules its deletion paused turn back on from their
+    next time (no catch-up for the ones missed)."""
+    from app.core import agent_trash
+    agent = await agent_trash.trashed_agent_for(db, agent_id, current_user.id)
+    result = await agent_trash.restore_agent(db, agent_id) if agent is not None else None
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {
+            "code": "AGENT_NOT_IN_TRASH",
+            "message": "It can't be restored: it isn't in the trash (restored already, or deleted for good)"})
+    await db.commit()
+    from app.core.widgets import forget_agent_views
+    await forget_agent_views(db, agent_id)
+    if agent.org_id:
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id, event_type="agent.restored", target_type="agent",
+            target_id=agent_id, target_name=agent.name, summary=f"restored agent {agent.name}")
+        await db.commit()
+    await db.refresh(agent)
+    # What it relied on and is gone now: its Prompt Library prompt (its tools
+    # say so on the agent's page — GET /tools/status).
+    prompt_missing = False
+    if agent.prompt_template_id:
+        from app.models.prompt_template import PromptTemplate
+        prompt_missing = not (await db.execute(select(PromptTemplate.is_active).where(
+            PromptTemplate.id == agent.prompt_template_id))).scalar_one_or_none()
+    response = await _agent_response_named(db, agent)
+    response["data"]["restored"] = {**result, "prompt_missing": prompt_missing}
+    return response
+
+
+@router.post("/{agent_id}/duplicate", status_code=status.HTTP_201_CREATED, summary="Make a copy of an agent",
+             response_model=AgentResponse)
+async def duplicate_agent(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A new agent with its settings (docs/AGENTS_UI_PLAN.md Q2): instructions
+    (or its Prompt Library link), model, tools, knowledge bases, limits,
+    output schema, guardrails, approvals, collaboration, steps — in the same
+    space. Not its memory, runs, schedules, webhooks, widget, sharing or
+    Connect settings: those belong to the agent they were made for."""
+    from app.models.agent_knowledge_base import AgentKnowledgeBase
+    src = await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE)
+    await check_rate_limit(f"rl:agent_duplicate:{current_user.id}", limit=30, window_seconds=3600)
+    copy = Agent(
+        user_id=current_user.id, org_id=src.org_id,
+        name=f"{src.name} (copy)"[:200], description=src.description,
+        system_prompt=src.system_prompt, prompt_template_id=src.prompt_template_id,
+        prompt_version_pinned=src.prompt_version_pinned, prompt_template_values=src.prompt_template_values,
+        model_preference=src.model_preference, tools=list(src.tools or []),
+        approval_config=src.approval_config, collaboration_config=src.collaboration_config,
+        memory_notes=src.memory_notes, memory_people=src.memory_people,
+        output_schema=src.output_schema, guardrails=src.guardrails,
+        pipeline=src.pipeline or null(), max_steps=src.max_steps, max_budget=src.max_budget, is_public=False,
+    )
+    db.add(copy)
+    await db.flush()
+    kb_ids = (await db.execute(select(AgentKnowledgeBase.kb_id).where(
+        AgentKnowledgeBase.agent_id == src.id))).scalars().all()
+    for kb_id in kb_ids:
+        db.add(AgentKnowledgeBase(agent_id=copy.id, kb_id=kb_id))
+    if src.org_id and await org_role(db, current_user.id, src.org_id) == "member":
+        # Its maker manages it — as a share an admin can take back (as for a new agent).
+        db.add(AgentAssignment(org_id=src.org_id, agent_id=copy.id, user_id=current_user.id, level="manage"))
+    await db.commit()
+    await db.refresh(copy)
+    if copy.org_id:
+        await record_activity(
+            db, org_id=copy.org_id, actor_id=current_user.id, event_type="agent.created", target_type="agent",
+            target_id=copy.id, target_name=copy.name, summary=f"duplicated agent {src.name} as {copy.name}")
+        await db.commit()
+    return await _agent_response_named(db, copy)
+
+
+@router.get("/{agent_id}/overview", summary="What an agent has, how it's doing, and what deleting it stops")
+async def agent_overview(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """For its managers (docs/AGENTS_UI_PLAN.md Q1, §7): its instructions,
+    knowledge, schedules, webhooks, widget, sharing, Gallery listing and the
+    agents that run it as a step — everyone's, since deleting it stops them
+    all — and its last 7 days of runs and latest eval."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.agent_knowledge_base import AgentKnowledgeBase
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.agent_webhook import AgentWebhook
+    from app.models.agent_widget import AgentWidget
+    from app.models.eval import EvalRun, EvalSuite
+    from app.models.knowledge_base import KnowledgeBase
+    from app.models.listing import Listing, ListingStatus
+    from app.models.run import Run, RunStatus
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE)
+
+    async def count(q) -> int:
+        return (await db.execute(q)).scalar_one()
+    schedules_active = await count(select(func.count()).select_from(AgentSchedule).where(
+        AgentSchedule.agent_id == agent_id, AgentSchedule.is_active.is_(True)))
+    schedules_paused = await count(select(func.count()).select_from(AgentSchedule).where(
+        AgentSchedule.agent_id == agent_id, AgentSchedule.is_active.is_(False)))
+    webhooks = await count(select(func.count()).select_from(AgentWebhook).where(
+        AgentWebhook.agent_id == agent_id, AgentWebhook.is_active.is_(True)))
+    widget_on = await count(select(func.count()).select_from(AgentWidget).where(
+        AgentWidget.agent_id == agent_id, AgentWidget.is_active.is_(True))) > 0
+    kbs = await count(select(func.count()).select_from(AgentKnowledgeBase)
+                      .join(KnowledgeBase, KnowledgeBase.id == AgentKnowledgeBase.kb_id)
+                      .where(AgentKnowledgeBase.agent_id == agent_id, KnowledgeBase.is_active.is_(True)))
+    members = await count(select(func.count()).select_from(AgentAssignment).where(
+        AgentAssignment.agent_id == agent_id)) if agent.org_id else 0
+    published = await count(select(func.count()).select_from(Listing).where(
+        Listing.source_agent_id == agent_id, Listing.status == ListingStatus.PUBLISHED)) > 0
+    step_of = list((await db.execute(select(Agent.id, Agent.name).where(
+        step_space(agent.user_id, agent.org_id), Agent.is_active.is_(True), Agent.pipeline.is_not(None),
+        Agent.id != agent_id,
+        or_(Agent.pipeline.contains([{"agent_id": agent_id}]),
+            Agent.pipeline.contains([{"branches": [{"agent_id": agent_id}]}])),
+        accessible_agents(current_user.id, Access.USE)).limit(5))).all())
+
+    since = datetime.now(timezone.utc) - timedelta(days=7)
+    mine = and_(Run.agent_id == agent_id, Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval"))
+    week = (await db.execute(select(Run.status, func.count()).where(mine, Run.created_at >= since)
+                             .group_by(Run.status))).all()
+    errors = (await db.execute(select(Run.id, Run.created_at, Run.error_message).where(
+        mine, Run.status.in_([RunStatus.ERROR, RunStatus.TIMEOUT])).order_by(Run.created_at.desc()).limit(3))).all()
+    last_eval = (await db.execute(
+        select(EvalRun.status, EvalRun.passed, EvalRun.failed, EvalRun.total_cases, EvalRun.created_at, EvalSuite.name)
+        .join(EvalSuite, EvalSuite.id == EvalRun.suite_id)
+        .where(EvalRun.agent_id == agent_id, EvalRun.draft.is_(None))
+        .order_by(EvalRun.created_at.desc()).limit(1))).one_or_none()
+    prompt = None
+    if agent.prompt_template_id:
+        from app.models.prompt_template import PromptTemplate
+        row = (await db.execute(select(PromptTemplate.name, PromptTemplate.is_active).where(
+            PromptTemplate.id == agent.prompt_template_id))).one_or_none()
+        prompt = {"id": agent.prompt_template_id, "name": row.name if row and row.is_active else None,
+                  "missing": not (row and row.is_active)}
+    by_status = dict(week)
+    return {"status": "success", "data": {
+        "instructions": {"from_library": prompt},
+        "model_preference": agent.model_preference, "tools": len(agent.tools or []),
+        "steps": len(agent.pipeline or []), "knowledge_bases": kbs,
+        "schedules": {"active": schedules_active, "paused": schedules_paused},
+        "webhooks": webhooks, "widget_on": widget_on, "members": members, "published": published,
+        "step_of": [{"id": i, "name": n} for i, n in step_of],
+        "runs_7d": {"total": sum(by_status.values()),
+                    "failed": by_status.get(RunStatus.ERROR, 0) + by_status.get(RunStatus.TIMEOUT, 0)},
+        "last_run_at": agent.last_run_at,
+        "recent_errors": [{"run_id": r.id, "at": r.created_at, "message": (r.error_message or "")[:200]} for r in errors],
+        "last_eval": {"suite": last_eval.name, "status": last_eval.status, "passed": last_eval.passed,
+                      "failed": last_eval.failed, "total": last_eval.total_cases, "at": last_eval.created_at}
+        if last_eval else None,
+    }}
+
+
+@router.post("/{agent_id}/purge", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a deleted agent for good")
+async def purge_agent(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:write")),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """"Delete now" from the trash: its memory goes at once; it can't be restored."""
+    from app.core import agent_trash
+    agent = await agent_trash.trashed_agent_for(db, agent_id, current_user.id)
+    if agent is None or not await agent_trash.purge_now(db, agent_id):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {
+            "code": "AGENT_NOT_IN_TRASH", "message": "It isn't in the trash"})
+    await db.commit()
 
 
 async def new_agent_org(db: AsyncSession, user: User, org_agent: bool) -> tuple[str | None, OrgMember | None]:
@@ -415,7 +676,22 @@ async def get_agent(
     current_user: User = Depends(require_scope("agents:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
+    try:
+        agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.USE)
+    except HTTPException as exc:
+        # In the trash and yours to restore: 410 says when, by whom, until when.
+        from app.core import agent_trash
+        gone = await agent_trash.trashed_agent_for(db, agent_id, current_user.id) if exc.status_code == 404 else None
+        if gone is None:
+            raise
+        by = None
+        if gone.deleted_by and gone.deleted_by != current_user.id:
+            by = (await db.execute(select(User.name).where(User.id == gone.deleted_by))).scalar_one_or_none()
+        raise HTTPException(status.HTTP_410_GONE, {
+            "code": "AGENT_DELETED", "message": "This agent was deleted — it can be restored",
+            "name": gone.name, "deleted_at": gone.deleted_at.isoformat(),
+            "deleted_by": "you" if gone.deleted_by == current_user.id else by,
+            "restorable_until": agent_trash.restorable_until(gone.deleted_at).isoformat()}) from exc
     response = await _agent_response_named(db, agent)
     # What its Pro tabs go by — the same plan the server checks them against.
     from app.core.agent_access import LEVELS, access_detail, plan_of
@@ -605,6 +881,9 @@ async def update_agent(
 @router.delete("/{agent_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete an agent (soft delete)")
 async def delete_agent(
     agent_id: str,
+    now: bool = Query(False, description=(
+        "Delete it for good now: its memory goes at once and it can't be restored. "
+        "Otherwise it can be restored for 30 days (docs/AGENTS_UI_PLAN.md §7)")),
     current_user: User = Depends(require_scope("agents:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -628,9 +907,10 @@ async def delete_agent(
 
     agent_name = agent.name
     agent_org_id = agent.org_id
-    agent.is_active = False
-    # Its memory goes with it: a deleted agent's notes and saved runs serve no one.
-    await db.execute(delete(AgentMemory).where(AgentMemory.agent_id == agent.id))
+    # Into the trash: its schedules pause, its memory is kept for 30 days — or
+    # purged now (core/agent_trash).
+    from app.core import agent_trash
+    await agent_trash.delete_agent(db, agent, current_user.id, now=now)
     await db.commit()
     from app.core.widgets import forget_agent_views
     await forget_agent_views(db, agent_id)
@@ -726,7 +1006,7 @@ async def import_agent(
     created = await create_agent(body, current_user, db)
     if not (body.notes or body.memory_notes or body.memory_people):
         return created
-    from app.core import embeddings, memory
+    from app.core import embeddings
     agent = await db.get(Agent, created["data"]["id"])
     agent.memory_notes, agent.memory_people = body.memory_notes, body.memory_people
     if body.notes:

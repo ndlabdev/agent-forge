@@ -238,3 +238,29 @@ Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày v�
   - focus nút Run trên thẻ → độ mờ từ 0 lên 1;
   - agent mới ghi "Not run yet".
 - **Khảo sát axe lại toàn bộ:** danh sách, tạo mới, 18 tab × 2 agent, chế độ tối — **sạch** (trước đó 36/42 màn hình có lỗi).
+
+### AG1 — xong (2026-10-25)
+
+- **Migration `ag1t2r3a4s5h`** (mới, nullable):
+  - `agents.last_run_at` (backfill từ run: 206/274 agent trên dev);
+  - `deleted_at`, `deleted_by`, `purged_at`;
+  - index một phần `idx_agents_trash`.
+- **Thùng rác** (`core/agent_trash.py`, đúng §7):
+  - `DELETE /agents/{id}` tạm dừng lịch chạy đang bật (`agent_deleted`) và giữ memory; `?now=true` xoá memory ngay;
+  - `GET /agents/deleted` — agent bạn sẽ quản lý nếu nó còn hoạt động, kèm ai xoá, khôi phục được tới ngày nào, số lịch chạy đã tạm dừng;
+  - `POST /agents/{id}/restore` — chỉ bật lại lịch chạy bị tạm dừng do xoá, lượt kế tiếp tính từ bây giờ; trả `schedules_resumed` và `prompt_missing`; ghi nhật ký tổ chức `agent.restored`;
+  - `POST /agents/{id}/purge` — "Delete now" từ thùng rác;
+  - `GET /agents/{id}` của agent trong thùng rác trả **410 `AGENT_DELETED`** (khi nào, ai, tới ngày nào) cho người được khôi phục; người khác vẫn 404;
+  - job `purge_deleted_agents` hằng ngày lúc 04:23 UTC, có khoá Redis;
+  - quyền: `access_to(..., include_deleted=True)`;
+  - khôi phục và dọn dẹp đều nhận agent bằng một `UPDATE` có điều kiện.
+- **Danh sách:** `sort` = `newest` (mặc định của API, giữ cho client hiện có) / `recent` / `name` / `runs`; cursor theo khoá cho thứ tự thời gian, cursor offset cho tên và số run; mỗi agent có `last_run_at` và `recent_failed` (run lỗi 7 ngày, không tính eval và run con).
+- **`GET /agents/{id}/overview`** (người quản lý): prompt liên kết (còn hay đã mất), model, số tool, số bước, KB, lịch chạy đang bật / tạm dừng, webhook, widget, người được chia sẻ, bản trên Gallery, agent dùng nó làm bước, run 7 ngày, 3 lỗi gần nhất, eval gần nhất.
+- **`POST /agents/{id}/duplicate`** (người quản lý): chép cấu hình và KB trong cùng phạm vi; không chép memory, run, lịch chạy, webhook, widget, chia sẻ, Connect; thành viên tạo bản sao thì được quyền quản lý nó.
+- **Thay đổi hành vi:** `test_deleting_the_agent_deletes_its_memory` → `test_a_deleted_agent_keeps_its_memory_to_be_restored_unless_deleted_now`.
+
+**Kiểm thử:**
+- `tests/test_agents_trash_pg.py`: 13 test.
+- Đột biến **16/16** bị bắt.
+- Toàn bộ backend: **1716 qua**.
+- **Chạy thật** (dev, tài khoản demo): tạo agent + lịch chạy → xoá → thùng rác ghi "you", 1 lịch chạy tạm dừng, tới 2026-11-24 → trang trả 410 → khôi phục, lịch chạy bật lại → overview → nhân bản "(copy)" → `recent` đưa hai agent mới lên đầu → "Delete now" dọn sạch.

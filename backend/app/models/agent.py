@@ -26,6 +26,8 @@ class Agent(Base):
             postgresql_where="prompt_template_id IS NOT NULL",
         ),
         Index("idx_agents_source", "source_agent_id", postgresql_where="source_agent_id IS NOT NULL"),
+        Index("idx_agents_trash", "deleted_at",
+              postgresql_where="is_active = false AND deleted_at IS NOT NULL AND purged_at IS NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -73,6 +75,14 @@ class Agent(Base):
     review_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     total_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # When a run of it last finished: the list's "Recently used" (workers/tasks._update_agent_stats).
+    last_run_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    # The trash (docs/AGENTS_UI_PLAN.md §7): deleted when / by whom — restorable
+    # for 30 days; purged_at: its memory was removed, it can't be restored. The
+    # row stays (runs reference it, ON DELETE CASCADE).
+    deleted_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    deleted_by: Mapped[str | None] = mapped_column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    purged_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     success_rate: Mapped[float] = mapped_column(DECIMAL(5, 2), default=0, server_default="0")
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
