@@ -298,3 +298,82 @@
   - xem passage;
   - Process again: chạy lại khi đang bận → 409, sau đó sẵn sàng, tổng vẫn 1;
   - Replace: cùng id, sẵn sàng, tổng vẫn 1, tìm được nội dung mới.
+
+### KB2 — xong (2026-10-25)
+
+**Giao diện mới** (`frontend/app`):
+- **Danh sách** (`pages/knowledge-bases/index.vue`, `components/kb/Card.vue`):
+  - mỗi thẻ có: của ai · "N ready · M processing · K failed" · "Used by N agents" · dung lượng · lần sửa;
+  - nút **Fix K documents** (mở trang KB, lọc sẵn tài liệu lỗi) hoặc **Add documents** khi KB rỗng;
+  - tìm, sắp xếp có nhãn, lọc All / Mine / tổ chức;
+  - bỏ nút xoá trên thẻ (chuyển vào Settings);
+  - đủ trạng thái rỗng / không khớp / đang tải / lỗi.
+- **Tạo mới một bước** (Q1): tên, mô tả, của ai và vùng thả file trên cùng một trang. Nút "Create and add N files" tạo KB, gửi file, rồi mở trang KB.
+- **Hàng đợi tải lên** (`composables/useKbUploadQueue.ts`, `components/kb/UploadQueue.vue`):
+  - nhiều file, gửi 2 file một lúc;
+  - kiểm loại, cỡ và file rỗng trước khi gửi;
+  - mỗi dòng theo tài liệu nó trở thành (đang xử lý → sẵn sàng, N passages / lỗi bằng lời);
+  - 429 ngắn (≤ 60 giây) thì chờ rồi thử lại; dài hơn thì báo ngay "try again in N minutes";
+  - rời trang khi đang gửi thì hỏi lại.
+- **Trang KB** có tab trong URL: Documents / Try a search / Agents / Settings. Ở 390px hàng tab cuộn ngang trong chính nó.
+  - Đầu trang: của ai · số tài liệu theo trạng thái · số agent · dung lượng.
+  - Thành viên (không quản lý) thấy "View only" nhưng vẫn Try a search được (Q4).
+- **Documents** (`components/kb/DocumentTable.vue`, `DocumentActions.vue`):
+  - bảng có `scope`, ở màn hẹp thành thẻ;
+  - tìm theo tên; lọc trạng thái (link "Fix" mở sẵn bộ lọc lỗi);
+  - chọn nhiều để xoá;
+  - tài liệu lỗi hoặc kẹt: lý do bằng lời (`utils/kb.ts` map `error_code`) và hành động đúng: **Process again** / **Upload again** (giữ id, Q5) / Delete;
+  - "Process N again" khi có nhiều tài liệu lỗi;
+  - tài liệu sẵn sàng: **View** và **Replace**.
+- **View** (`components/kb/DocumentDrawer.vue`):
+  - ngăn kéo bên phải, Esc để đóng;
+  - số passage có context; model embedding;
+  - passage theo trang (20), có context thu gọn, tìm trong tài liệu;
+  - mở từ một kết quả tìm kiếm thì nhảy đúng trang và đánh dấu passage đó (dùng lại cho trích dẫn ở KB3).
+- **Try a search** (`components/kb/TrySearch.vue`, Q3):
+  - câu hỏi + số passage;
+  - các passage agent sẽ nhận: tài liệu · vị trí · độ liên quan · khớp theo từ hay theo nghĩa, bấm để mở View;
+  - "Left out" thu gọn;
+  - không có gì thì nói rõ "An agent asked this would answer without this knowledge base";
+  - gợi ý đưa câu hỏi vào Evals ("Retrieves source") của agent đang dùng KB.
+- **Agents** (`components/kb/AgentsPanel.vue`): agent đang dùng (chỉ tên agent bạn được dùng, còn lại là số); "Use in an agent" chọn trong các agent cùng phạm vi mà bạn quản lý.
+- **Settings:** của ai + Make personal; tên và mô tả; vùng xoá nêu tên agent → "Take it off N agents and delete".
+- **Tab Knowledge của agent** (`components/agent/KnowledgeTab.vue`):
+  - câu giải thích bằng lời thường;
+  - mỗi KB: số tài liệu theo trạng thái, cảnh báo khi KB rỗng / có tài liệu lỗi / khác phạm vi, link "Try a search";
+  - hộp chọn có tìm kiếm, dùng nút thật.
+  - Mô tả tab trong trang agent cũng bỏ chữ "RAG-powered".
+
+**Backend thêm:**
+- `GET /agents/{id}/knowledge-bases` trả kèm số tài liệu theo trạng thái và `used_by`.
+- CORS cho trang đọc `Retry-After` (`expose_headers`). Trước đó trình duyệt ẩn header này: mọi lần thử lại sau 429, kể cả làm mới phiên đăng nhập trong `useApi`, đều phải đoán thời gian chờ.
+
+**Tìm ra khi E2E:**
+- **Giới hạn tải lên 20 file/giờ/người dùng** (`kb_upload_rate_limit`, tính cả Process again và Replace) chạm rất nhanh khi tải nhiều file. Giao diện giờ báo rõ thời gian chờ. Có nâng giới hạn hay không là việc bạn quyết (§11).
+- **Reranker chấm 0** câu "How long do refunds take?" với đoạn "Orders can be refunded within 30 days": đoạn này nói về thời hạn được hoàn tiền, không phải hoàn tiền mất bao lâu. Đây là phán đoán của reranker, không phải lỗi; Try a search được làm ra chính để thấy những chỗ như vậy.
+- **Không phải lỗi:** component mới không hiện ở dev là do Vite giữ bản biên dịch cũ của file dùng nó. Bản build sạch không gặp.
+
+**Kiểm thử:**
+- `utils/kb.ts`: 13 test bun (map lỗi, trạng thái, số đếm, kiểm file, 429).
+- Backend:
+  - `test_kb_ui_pg.py` 20 test;
+  - thêm test CORS `Retry-After`;
+  - đột biến 2/2 bị bắt;
+  - toàn bộ backend: **1679 qua**.
+- Typecheck 0 lỗi; eslint sạch.
+- **E2E trên trình duyệt, tài khoản demo, thao tác thật:**
+  - danh sách;
+  - Tạo mới với 3 file tốt/hỏng + 1 `.exe` bị chặn trước khi gửi → "2 ready · 1 failed";
+  - Try a search ra đúng passage (relevance 80–100%), câu lạc đề → "Nothing matched";
+  - mở passage → View, đánh dấu đúng passage, Esc đóng; tìm trong tài liệu;
+  - Upload again tài liệu lỗi → cùng id, "3 ready";
+  - Use in an agent → tab Knowledge của agent hiện KB;
+  - xoá nêu tên agent → gỡ và xoá, còn 0 liên kết;
+  - 429: "try again in 34 minutes" ngay lập tức.
+  - axe sạch ở mọi màn hình (sáng và tối), 390px không cuộn ngang, không có lỗi JS.
+
+## 11. Cần bạn quyết định thêm
+
+| # | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q7 | Giới hạn tải lên hiện là **20 file/giờ/người dùng** (tính cả Process again và Replace). Có nâng không? | Nâng lên **100 file/giờ**. Hạn mức dung lượng theo gói vẫn chặn lạm dụng; tải 30 trang help center một lúc là việc bình thường. |

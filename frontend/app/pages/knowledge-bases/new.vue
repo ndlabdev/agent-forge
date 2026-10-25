@@ -1,28 +1,38 @@
 <script setup lang="ts">
-import type { KBCreate } from '~/types/knowledge-base'
 import { useCreateKBMutation } from '~/queries/useKnowledgeBases'
 
 definePageMeta({ middleware: 'auth' })
 
+// One step (docs/KNOWLEDGE_BASES_UI_PLAN.md Q1, §3.2): name it, add files,
+// Create — it is made, the files are sent, then its page shows them processed.
 const toast = useToast()
 const createKB = useCreateKBMutation()
+const queue = useKbUploadQueue()
+const busy = ref(false)
 
 async function onCreate(data: { name: string, description?: string, share_with_org?: boolean }) {
+  busy.value = true
   try {
-    const result = await createKB.mutateAsync(data)
-    toast.add({ title: 'Knowledge base created', color: 'success' })
-    await navigateTo(`/knowledge-bases/${result.data.id}`)
+    const kb = (await createKB.mutateAsync(data)).data
+    await queue.start(kb.id)
+    const failed = queue.items.value.filter(i => i.state === 'failed').length
+    toast.add(failed
+      ? { title: `${kb.name} created`, description: `${failed} file${failed === 1 ? '' : 's'} couldn't be added — add them from its page.`, color: 'warning' }
+      : { title: `${kb.name} created`, color: 'success' })
+    await navigateTo(`/knowledge-bases/${kb.id}`)
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to create knowledge base.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t create it', description: getErrorMessage(err, ''), color: 'error' })
+  } finally {
+    busy.value = false
   }
 }
+const waiting = computed(() => queue.items.value.filter(i => i.state === 'waiting').length)
 </script>
 
 <template>
   <UDashboardPanel id="kb-new">
     <template #header>
-      <UDashboardNavbar title="New Knowledge Base">
+      <UDashboardNavbar title="New knowledge base">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -30,22 +40,34 @@ async function onCreate(data: { name: string, description?: string, share_with_o
     </template>
 
     <template #body>
-      <div class="max-w-2xl">
+      <div class="primary-aa max-w-2xl space-y-5">
         <UButton
           to="/knowledge-bases"
           icon="i-lucide-arrow-left"
           color="neutral"
           variant="ghost"
           size="sm"
-          class="mb-4"
-        >
-          Back to Knowledge Bases
-        </UButton>
+          label="Knowledge Bases"
+          class="-ml-2"
+        />
 
         <KbForm
-          :loading="createKB.isPending.value"
+          :loading="busy"
+          :submit-label="waiting ? `Create and add ${waiting} file${waiting === 1 ? '' : 's'}` : 'Create knowledge base'"
           @submit="onCreate"
-        />
+        >
+          <UFormField
+            label="Documents"
+            description="Optional — you can add them later."
+          >
+            <KbUploadQueue
+              :items="queue.items.value"
+              @add="queue.add"
+              @remove="queue.remove"
+              @clear="queue.clearFinished"
+            />
+          </UFormField>
+        </KbForm>
       </div>
     </template>
   </UDashboardPanel>

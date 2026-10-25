@@ -100,7 +100,7 @@ const allNavItems = [
   { label: 'Batch', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-layers', title: 'Batch Run', description: 'Run this agent with multiple inputs at once.', minTier: 'pro' },
   { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
   { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Update agent settings, model preferences, and system prompt.' },
-  { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Assign knowledge bases for RAG-powered context retrieval.' },
+  { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Documents it reads before answering, and cites.' },
   { label: 'Versions', value: 'versions', group: 'build', icon: 'i-lucide-history', title: 'Version History', description: 'Review and restore previous configurations.' },
   { label: 'Examples', value: 'examples', group: 'improve', icon: 'i-lucide-graduation-cap', title: 'Learned Examples', description: 'Past runs the agent follows on similar tasks — learning without fine-tuning.' },
   { label: 'Memory', value: 'memory', minAccess: 'use', group: 'improve', icon: 'i-lucide-brain', title: 'Memory', description: 'Notes the agent always knows, and what it remembers about each person.' },

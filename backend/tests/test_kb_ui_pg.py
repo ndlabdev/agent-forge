@@ -487,3 +487,14 @@ async def test_a_document_left_processing_by_a_killed_worker_can_be_processed_ag
     assert r.status_code == 200 and (r.json()["data"]["status"], r.json()["data"]["stuck"]) == ("pending", False)
     files = {"file": ("c.txt", b"new", "text/plain")}
     assert (await w.client.put(f"/api/v1/knowledge-bases/{kb}/documents/{fresh}", files=files)).status_code == 409
+
+
+async def test_an_agents_knowledge_bases_come_with_their_counts(w):
+    kb = await _kb(w)
+    await _doc(w, kb)
+    await _doc(w, kb, status="error")
+    aid = await _named_agent(w, 0, "Bot")
+    await _attach(w, aid, [kb])
+    w.as_user(0)
+    d = (await w.client.get(f"/api/v1/agents/{aid}/knowledge-bases")).json()["data"][0]
+    assert (d["total_documents"], d["documents_failed"], d["used_by"], d["in_use"]) == (1, 1, 1, True)

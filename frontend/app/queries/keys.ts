@@ -156,6 +156,7 @@ export const queryKeys = {
     filtered: (filters: object) => ['knowledge-bases', filters] as const,
     detail: (id: string) => ['knowledge-bases', id] as const,
     documents: (kbId: string) => ['knowledge-bases', kbId, 'documents'] as const,
+    agents: (kbId: string) => ['knowledge-bases', kbId, 'agents'] as const,
     byAgent: (agentId: string) => ['knowledge-bases', 'agent', agentId] as const
   },
   usageAlerts: {

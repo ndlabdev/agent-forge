@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import type { KBOut } from '~/types/knowledge-base'
 import { useAgentKBsQuery, useAssignKBsMutation, useKnowledgeBasesQuery } from '~/queries/useKnowledgeBases'
 import { useUserQuery } from '~/queries/useUser'
+import { kbCounts } from '~/utils/kb'
 
+/** The knowledge bases an agent reads (docs/KNOWLEDGE_BASES_UI_PLAN.md §3.5). */
 const props = defineProps<{
   agentId: string
   /** The agent's organization (none: personal — yours): its runs read only KBs of its scope (backend core/org_scope). */
@@ -10,11 +13,12 @@ const props = defineProps<{
 const { data: me } = useUserQuery()
 
 const toast = useToast()
-const showAssignModal = ref(false)
+const picking = ref(false)
 const removingId = ref<string | null>(null)
+const find = ref('')
 
-const { data: agentKBsData, isLoading } = useAgentKBsQuery(() => props.agentId)
-const { data: allKBsData } = useKnowledgeBasesQuery({ enabled: showAssignModal })
+const { data: agentKBsData, isLoading, isError, refetch } = useAgentKBsQuery(() => props.agentId)
+const { data: allKBsData, isLoading: allLoading } = useKnowledgeBasesQuery({ enabled: picking })
 const assignMutation = useAssignKBsMutation(() => props.agentId)
 
 const assignedKBs = computed(() => agentKBsData.value?.data ?? [])
@@ -24,30 +28,40 @@ const assignedIds = computed(() => assignedKBs.value.map(kb => kb.id))
 const keptIds = computed(() => assignedKBs.value.filter(kb => kb.in_use !== false).map(kb => kb.id))
 
 // Only KBs of its scope: an organization's agent, its organization's; a personal agent, its owner's own.
-const availableKBs = computed(() =>
-  (allKBsData.value?.data ?? []).filter(kb => !assignedIds.value.includes(kb.id)
-    && (props.orgId ? kb.org_id === props.orgId : !kb.org_id && kb.user_id === me.value?.data?.id))
-)
+const availableKBs = computed(() => {
+  const q = find.value.trim().toLowerCase()
+  return (allKBsData.value?.data ?? []).filter(kb => !assignedIds.value.includes(kb.id)
+    && (props.orgId ? kb.org_id === props.orgId : !kb.org_id && kb.user_id === me.value?.data?.id)
+    && (!q || kb.name.toLowerCase().includes(q)))
+})
 
-async function onAssign(kbId: string) {
+function warning(kb: KBOut): string | null {
+  if (kb.in_use === false) {
+    return `Not used: it is ${kb.scope === 'org' ? 'an organization\'s' : 'someone\'s personal'} knowledge base, and this agent is ${props.orgId ? 'an organization\'s' : 'personal'}. Take it off, or make the KB ${props.orgId ? 'the organization\'s' : 'yours'}.`
+  }
+  if (!kb.total_documents) return kb.documents_processing ? 'Its documents are still being processed.' : 'It has no ready documents yet — the agent finds nothing in it.'
+  if (kb.documents_failed) return `${kb.documents_failed} of its documents failed — the agent doesn't find them.`
+  return null
+}
+
+async function onAssign(kb: KBOut) {
   try {
-    await assignMutation.mutateAsync({ kb_ids: [...keptIds.value, kbId] })
-    toast.add({ title: 'Knowledge base assigned', color: 'success' })
-    showAssignModal.value = false
+    await assignMutation.mutateAsync({ kb_ids: [...keptIds.value, kb.id] })
+    toast.add({ title: `It now reads ${kb.name}`, color: 'success' })
+    picking.value = false
+    find.value = ''
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to assign knowledge base.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t add it', description: getErrorMessage(err, ''), color: 'error' })
   }
 }
 
-async function onRemove(kbId: string) {
-  removingId.value = kbId
+async function onRemove(kb: KBOut) {
+  removingId.value = kb.id
   try {
-    await assignMutation.mutateAsync({ kb_ids: keptIds.value.filter(id => id !== kbId) })
-    toast.add({ title: 'Knowledge base removed', color: 'success' })
+    await assignMutation.mutateAsync({ kb_ids: keptIds.value.filter(id => id !== kb.id) })
+    toast.add({ title: `It no longer reads ${kb.name}`, color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to remove knowledge base.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t take it off', description: getErrorMessage(err, ''), color: 'error' })
   } finally {
     removingId.value = null
   }
@@ -56,156 +70,168 @@ async function onRemove(kbId: string) {
 
 <template>
   <div class="space-y-4">
-    <!-- Header -->
-    <div class="flex items-center justify-between">
-      <p class="text-sm text-muted">
-        Assigned knowledge bases provide context to your agent during runs.
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <p class="text-sm text-toned max-w-2xl">
+        Before answering, the agent looks in these knowledge bases and uses the passages that match well. It can also search them again while it works, and cites what it used.
       </p>
       <UButton
         icon="i-lucide-plus"
         size="sm"
-        @click="showAssignModal = true"
-      >
-        Assign KB
-      </UButton>
+        label="Add knowledge base"
+        @click="picking = true"
+      />
     </div>
 
-    <!-- Loading -->
     <div
       v-if="isLoading"
       class="space-y-3"
+      aria-busy="true"
     >
       <USkeleton
         v-for="i in 2"
         :key="i"
-        class="h-16 rounded-lg"
+        class="h-16 rounded-xl"
       />
     </div>
-
-    <!-- Empty -->
+    <UAlert
+      v-else-if="isError"
+      color="error"
+      variant="subtle"
+      title="Couldn't load its knowledge bases"
+      :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
+    />
     <div
-      v-else-if="assignedKBs.length === 0"
-      class="text-center py-8"
+      v-else-if="!assignedKBs.length"
+      class="rounded-xl border border-dashed border-default p-6 text-center"
     >
       <UIcon
         name="i-lucide-database"
-        class="w-8 h-8 text-muted mx-auto mb-2"
+        class="size-8 text-toned mx-auto mb-2"
       />
-      <p class="text-sm text-muted">
-        No knowledge bases assigned
+      <p class="text-sm font-medium">
+        It reads no knowledge base
       </p>
-      <p class="text-xs text-muted mt-1">
-        Assign a knowledge base to give your agent access to document context.
+      <p class="text-sm text-toned mt-1">
+        Add your help articles, policies or product docs, and it answers from them — with sources.
       </p>
     </div>
 
-    <!-- Assigned KBs -->
-    <div
+    <ul
       v-else
       class="space-y-2"
+      data-testid="agent-kbs"
     >
-      <div
+      <li
         v-for="kb in assignedKBs"
         :key="kb.id"
-        class="flex items-center gap-3 p-3 sm:p-4 rounded-lg border border-gray-200 dark:border-gray-800"
+        class="flex items-start gap-3 p-3 sm:p-4 rounded-xl border border-default"
       >
         <UIcon
           name="i-lucide-database"
-          class="w-5 h-5 text-primary shrink-0"
+          class="size-5 text-toned shrink-0 mt-0.5"
         />
-        <div class="flex-1 min-w-0">
+        <div class="flex-1 min-w-0 space-y-0.5">
           <NuxtLink
             :to="`/knowledge-bases/${kb.id}`"
-            class="text-sm font-medium hover:text-primary transition-colors"
+            class="text-sm font-medium underline-offset-2 hover:underline"
           >
             {{ kb.name }}
           </NuxtLink>
-          <p class="text-xs text-muted mt-0.5">
-            {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }} — {{ formatFileSize(kb.total_size_bytes) }}
-            <template v-if="kb.scope === 'org'">
+          <p class="text-xs text-toned">
+            {{ kbCounts(kb) }} · {{ formatFileSize(kb.total_size_bytes) }}<template v-if="kb.scope === 'org'">
               · the organization's
             </template>
           </p>
           <p
-            v-if="kb.in_use === false"
-            class="text-xs text-amber-600 dark:text-amber-400 mt-0.5"
-            data-testid="kb-not-in-use"
+            v-if="warning(kb)"
+            class="text-xs flex items-start gap-1.5"
+            :data-testid="kb.in_use === false ? 'kb-not-in-use' : 'kb-warning'"
           >
-            Not used: it is {{ kb.scope === 'org' ? "an organization's" : "someone's personal" }} knowledge base, and this agent is
-            {{ orgId ? "an organization's" : 'personal' }}. Take it off, or make the KB {{ orgId ? "the organization's" : 'yours' }}.
+            <UIcon
+              name="i-lucide-triangle-alert"
+              class="size-3.5 shrink-0 text-warning mt-px"
+            />
+            <span>{{ warning(kb) }}</span>
           </p>
+          <NuxtLink
+            :to="`/knowledge-bases/${kb.id}#search`"
+            class="text-xs text-toned underline underline-offset-2"
+          >
+            Try a search
+          </NuxtLink>
         </div>
         <UButton
           icon="i-lucide-x"
           size="xs"
-          color="error"
+          color="neutral"
           variant="ghost"
           :aria-label="`Take ${kb.name} off this agent`"
           :loading="removingId === kb.id"
           :disabled="removingId !== null && removingId !== kb.id"
-          @click="onRemove(kb.id)"
+          @click="onRemove(kb)"
         />
-      </div>
-    </div>
+      </li>
+    </ul>
 
-    <!-- Assign Modal -->
-    <UModal v-model:open="showAssignModal">
-      <template #header>
-        <div class="flex items-center gap-2">
-          <UIcon
-            name="i-lucide-database"
-            class="w-5 h-5 text-primary"
-          />
-          <h3 class="text-base font-semibold">
-            Assign Knowledge Base
-          </h3>
-        </div>
-      </template>
-
+    <UModal
+      v-model:open="picking"
+      title="Add a knowledge base"
+      :description="orgId ? 'The organization\'s knowledge bases.' : 'Your own knowledge bases.'"
+    >
       <template #body>
-        <div
-          v-if="availableKBs.length === 0"
-          class="text-center py-6"
-        >
-          <p class="text-sm text-muted">
-            No available knowledge bases.
-          </p>
-          <UButton
-            to="/knowledge-bases/new"
-            icon="i-lucide-plus"
-            size="sm"
-            variant="outline"
-            class="mt-3"
+        <div class="space-y-3">
+          <UInput
+            v-model="find"
+            icon="i-lucide-search"
+            placeholder="Search knowledge bases"
+            aria-label="Search knowledge bases"
+            class="w-full"
+          />
+          <USkeleton
+            v-if="allLoading"
+            class="h-24 rounded-lg"
+          />
+          <div
+            v-else-if="!availableKBs.length"
+            class="text-center py-4 space-y-3"
           >
-            Create Knowledge Base
-          </UButton>
-        </div>
-
-        <div
-          v-else
-          class="space-y-2"
-        >
-          <button
-            v-for="kb in availableKBs"
-            :key="kb.id"
-            type="button"
-            class="w-full text-left flex items-center gap-3 p-3 rounded-lg border border-default hover:border-primary focus-visible:outline-2 focus-visible:outline-primary transition-colors"
-            :aria-label="`Use ${kb.name}`"
-            @click="onAssign(kb.id)"
+            <p class="text-sm text-toned">
+              {{ find ? 'None matches.' : 'No other knowledge base it can read.' }}
+            </p>
+            <UButton
+              to="/knowledge-bases/new"
+              icon="i-lucide-plus"
+              size="sm"
+              variant="outline"
+              label="New knowledge base"
+            />
+          </div>
+          <ul
+            v-else
+            class="space-y-1.5 max-h-80 overflow-y-auto"
           >
-            <UIcon
-              name="i-lucide-database"
-              class="w-5 h-5 text-muted shrink-0"
-            />
-            <span class="flex-1 min-w-0">
-              <span class="block text-sm font-medium">{{ kb.name }}</span>
-              <span class="block text-xs text-toned">{{ kb.total_documents }} ready document{{ kb.total_documents !== 1 ? 's' : '' }}</span>
-            </span>
-            <UIcon
-              name="i-lucide-plus"
-              class="w-4 h-4 text-muted"
-            />
-          </button>
+            <li
+              v-for="kb in availableKBs"
+              :key="kb.id"
+            >
+              <button
+                type="button"
+                class="w-full text-left flex items-center gap-3 p-3 rounded-lg border border-default hover:border-primary focus-visible:outline-2 focus-visible:outline-primary transition-colors disabled:opacity-60"
+                :aria-label="`Add ${kb.name}`"
+                :disabled="assignMutation.isPending.value"
+                @click="onAssign(kb)"
+              >
+                <span class="flex-1 min-w-0">
+                  <span class="block text-sm font-medium truncate">{{ kb.name }}</span>
+                  <span class="block text-xs text-toned">{{ kbCounts(kb) }}</span>
+                </span>
+                <UIcon
+                  name="i-lucide-plus"
+                  class="size-4 text-toned"
+                />
+              </button>
+            </li>
+          </ul>
         </div>
       </template>
     </UModal>

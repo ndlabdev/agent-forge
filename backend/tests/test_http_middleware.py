@@ -311,3 +311,18 @@ async def test_sentry_reports_errors_and_names_transactions(sentry_events):
     names = {t["transaction"] for t in txs}
     assert "GET /api/v1/_t/item/{item_id}" in names
     assert not any("6ac0dfc0" in n for n in names)
+
+
+@pytest.mark.asyncio
+async def test_the_app_lets_its_pages_read_how_long_a_429_says_to_wait():
+    # The frontend is another origin: without exposing it, the browser hides
+    # Retry-After and every retry falls back to a guess.
+    from httpx import ASGITransport, AsyncClient
+
+    from app import create_app
+    from app.config import get_settings
+    origin = get_settings().ALLOWED_ORIGINS[0]
+    async with AsyncClient(transport=ASGITransport(app=create_app()), base_url="http://t") as c:
+        r = await c.get("/health", headers={"Origin": origin})
+    assert r.headers["access-control-allow-origin"] == origin
+    assert "retry-after" in r.headers["access-control-expose-headers"].lower()

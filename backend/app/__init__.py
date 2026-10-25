@@ -71,6 +71,9 @@ def create_app() -> FastAPI:
         # silently block the actual request, logging the user out on every
         # page reload.
         allow_headers=["Content-Type", "Authorization", "X-Requested-With"],
+        # How long a 429 says to wait — the app's retries read it (cross-origin
+        # the browser hides it otherwise).
+        expose_headers=["Retry-After"],
         allow_credentials=True,
     )
     from app.core.sentry import asgi_middleware

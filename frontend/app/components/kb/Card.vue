@@ -1,103 +1,78 @@
 <script setup lang="ts">
 import type { KBOut } from '~/types/knowledge-base'
+import { kbCounts, usedBy } from '~/utils/kb'
 
-const props = defineProps<{ kb: KBOut }>()
-defineEmits<{ delete: [id: string] }>()
+/** A knowledge base in the list (docs/KNOWLEDGE_BASES_UI_PLAN.md §3.1): whose,
+ * how many documents are ready (and what isn't), who uses it, and the next
+ * thing to do when something is off. */
+const props = defineProps<{ kb: KBOut, orgName?: string | null }>()
 
-const timeAgo = computed(() => formatTimeAgo(props.kb.created_at))
-const sizeText = computed(() => formatFileSize(props.kb.total_size_bytes))
+const failed = computed(() => props.kb.documents_failed ?? 0)
+const empty = computed(() => !props.kb.total_documents && !props.kb.documents_processing && !failed.value)
 </script>
 
 <template>
-  <div class="group relative flex flex-col rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 transition-all hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700">
-    <!-- Header -->
-    <div class="flex items-start gap-3 p-4 pb-3">
-      <div class="flex items-center justify-center w-9 h-9 rounded-lg bg-primary-50 dark:bg-primary-950 shrink-0">
-        <UIcon
-          name="i-lucide-database"
-          class="w-4.5 h-4.5 text-primary"
-        />
-      </div>
-
-      <div class="flex-1 min-w-0">
-        <NuxtLink
-          :to="`/knowledge-bases/${kb.id}`"
-          class="text-sm font-semibold truncate block hover:text-primary transition-colors"
-        >
-          {{ kb.name }}
-        </NuxtLink>
-        <div class="flex items-center gap-1.5 mt-1">
-          <UBadge
-            size="xs"
-            color="success"
-            variant="subtle"
-          >
-            {{ kb.total_documents }} doc{{ kb.total_documents !== 1 ? 's' : '' }}
-          </UBadge>
-          <UBadge
-            v-if="kb.org_id"
-            size="xs"
-            color="warning"
-            variant="subtle"
-          >
-            Organization
-          </UBadge>
-        </div>
-      </div>
-
-      <!-- Actions: yours; an organization's, for its owner and admins -->
-      <div
-        v-if="kb.can_manage !== false"
-        class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-      >
-        <UTooltip
-          arrow
-          text="Edit"
-        >
-          <UButton
+  <article
+    class="relative flex flex-col rounded-2xl border border-default bg-default transition-colors hover:border-accented focus-within:ring-2 focus-within:ring-primary"
+    data-testid="kb-card"
+  >
+    <div class="p-4 space-y-2 flex-1">
+      <div class="flex items-start justify-between gap-3">
+        <h3 class="text-sm font-semibold min-w-0">
+          <NuxtLink
             :to="`/knowledge-bases/${kb.id}`"
-            icon="i-lucide-pencil"
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            aria-label="Edit KB"
-          />
-        </UTooltip>
-        <UTooltip
-          arrow
-          text="Delete"
+            class="truncate block after:absolute after:inset-0 after:rounded-2xl focus:outline-none"
+          >
+            {{ kb.name }}
+          </NuxtLink>
+        </h3>
+        <UBadge
+          v-if="failed"
+          color="error"
+          variant="outline"
+          size="md"
+          icon="i-lucide-circle-alert"
+          class="shrink-0"
         >
-          <UButton
-            icon="i-lucide-trash-2"
-            size="xs"
-            color="error"
-            variant="ghost"
-            aria-label="Delete KB"
-            @click="$emit('delete', kb.id)"
-          />
-        </UTooltip>
+          {{ failed }} failed
+        </UBadge>
       </div>
-    </div>
-
-    <!-- Description -->
-    <div
-      v-if="kb.description"
-      class="px-4 pb-3"
-    >
-      <p class="text-xs text-muted line-clamp-2">
+      <p
+        v-if="kb.description"
+        class="text-sm text-toned line-clamp-2 wrap-break-word"
+      >
         {{ kb.description }}
       </p>
+      <p class="text-xs text-toned">
+        {{ kb.org_id ? (orgName ?? 'Organization') : 'Yours' }}<template v-if="kb.can_manage === false">
+          · view only
+        </template> · {{ kbCounts(kb) }}
+      </p>
+      <!-- Above the card's link (relative z-10): its own action. -->
+      <UButton
+        v-if="failed && kb.can_manage !== false"
+        :to="`/knowledge-bases/${kb.id}?status=error`"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        trailing-icon="i-lucide-arrow-right"
+        class="relative z-10"
+        :label="`Fix ${failed} document${failed === 1 ? '' : 's'}`"
+      />
+      <UButton
+        v-else-if="empty && kb.can_manage !== false"
+        :to="`/knowledge-bases/${kb.id}`"
+        size="xs"
+        color="neutral"
+        variant="soft"
+        icon="i-lucide-upload"
+        class="relative z-10"
+        label="Add documents"
+      />
     </div>
-
-    <!-- Footer -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
-      <span>{{ sizeText }}</span>
-      <UTooltip
-        arrow
-        :text="formatDateTime(kb.created_at)"
-      >
-        <span class="ml-auto">{{ timeAgo }}</span>
-      </UTooltip>
+    <div class="flex items-center gap-3 px-4 py-2.5 border-t border-default text-xs text-toned">
+      <span class="truncate">{{ usedBy(kb.used_by) }}</span>
+      <span class="ml-auto shrink-0">{{ formatFileSize(kb.total_size_bytes) }} · changed {{ formatTimeAgo(kb.updated_at) }}</span>
     </div>
-  </div>
+  </article>
 </template>

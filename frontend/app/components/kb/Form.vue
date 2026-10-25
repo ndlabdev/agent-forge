@@ -6,6 +6,7 @@ const props = defineProps<{
   initial?: KBOut | null
   loading?: boolean
   isEdit?: boolean
+  submitLabel?: string
 }>()
 
 const emit = defineEmits<{
@@ -50,7 +51,7 @@ function onSubmit() {
     >
       <UInput
         v-model="state.name"
-        placeholder="My Knowledge Base"
+        placeholder="Help center"
         class="w-full"
       />
     </UFormField>
@@ -61,7 +62,7 @@ function onSubmit() {
     >
       <UTextarea
         v-model="state.description"
-        placeholder="What kind of documents does this knowledge base contain?"
+        placeholder="What's in it — e.g. our help articles and refund policy"
         :rows="3"
         class="w-full"
       />
@@ -81,14 +82,15 @@ function onSubmit() {
       </div>
     </UFormField>
 
+    <slot />
+
     <div class="flex gap-3 pt-2">
       <UButton
         type="submit"
         :loading="loading"
         :icon="isEdit ? 'i-lucide-save' : 'i-lucide-plus'"
-      >
-        {{ isEdit ? 'Save Changes' : 'Create Knowledge Base' }}
-      </UButton>
+        :label="submitLabel ?? (isEdit ? 'Save changes' : 'Create knowledge base')"
+      />
     </div>
   </UForm>
 </template>

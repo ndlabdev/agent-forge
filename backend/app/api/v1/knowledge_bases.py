@@ -872,8 +872,9 @@ async def list_agent_kbs(
     in_use = set((await db.execute(org_scope.usable_kbs_of(agent))).scalars().all())
 
     managed = await _managed_orgs(db, current_user.id, {kb.org_id for kb in kbs if kb.org_id})
+    counts = await _counts(db, [kb.id for kb in kbs])
     return {
         "status": "success",
-        "data": [{**_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id),
+        "data": [{**_kb_out(kb, kb.org_id in managed if kb.org_id else kb.user_id == current_user.id, counts[kb.id]),
                   "in_use": kb.id in in_use} for kb in kbs],
     }
