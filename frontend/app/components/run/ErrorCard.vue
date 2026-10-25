@@ -1,6 +1,8 @@
 <script setup lang="ts">
 const props = defineProps<{
   errorMessage: string
+  /** What to do about it (utils/runs.errorNext). */
+  next?: { hint: string, action?: { label: string, to: string } } | null
 }>()
 
 const errorCategory = computed(() => classifyError(props.errorMessage))
@@ -26,9 +28,25 @@ const errorCategory = computed(() => classifyError(props.errorMessage))
       </UBadge>
     </div>
     <div class="p-5">
-      <p class="text-sm text-red-700 dark:text-red-300">
+      <p class="text-sm text-red-700 dark:text-red-300 wrap-break-word">
         {{ errorMessage }}
       </p>
+      <div
+        v-if="next"
+        class="mt-3 flex flex-wrap items-center gap-3 text-sm"
+        data-testid="run-error-next"
+      >
+        <span class="text-default">{{ next.hint }}</span>
+        <UButton
+          v-if="next.action"
+          :to="next.action.to"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          trailing-icon="i-lucide-arrow-right"
+          :label="next.action.label"
+        />
+      </div>
     </div>
   </div>
 </template>

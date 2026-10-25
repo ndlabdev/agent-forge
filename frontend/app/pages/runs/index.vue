@@ -1,18 +1,28 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
+import { filtersFromQuery, filtersToQuery } from '~/utils/runs'
 import { useRunsQuery } from '~/queries/useRuns'
 import { useAgentQuery } from '~/queries/useAgents'
 
 definePageMeta({ middleware: 'auth', keepalive: true })
 
-// Single reactive filters object. A schedule's card links here with ?schedule=…
+// The filters live in the URL (docs/RUNS_UI_PLAN.md R2): back, reload and a
+// shared link keep them. A schedule's card links here with ?schedule=…
 const route = useRoute()
-const filters = ref<RunFilters>({ schedule: (route.query.schedule as string | undefined) || undefined })
-watch(() => route.query.schedule, (schedule) => {
-  filters.value = { ...filters.value, schedule: (schedule as string | undefined) || undefined }
+const router = useRouter()
+const filters = ref<RunFilters>(filtersFromQuery(route.query))
+watch(filters, (f) => {
+  const query = filtersToQuery(f)
+  if (JSON.stringify(query) !== JSON.stringify(filtersToQuery(filtersFromQuery(route.query)))) {
+    router.replace({ query })
+  }
+}, { deep: true })
+watch(() => route.query, (q) => {
+  const next = filtersFromQuery(q)
+  if (JSON.stringify(filtersToQuery(next)) !== JSON.stringify(filtersToQuery(filters.value))) filters.value = next
 })
 function showAllRuns() {
-  navigateTo({ path: '/runs', query: {} })
+  filters.value = { ...filters.value, schedule: undefined }
 }
 
 // An agent you manage: you may see everyone's runs on it (backend core/run_access).
@@ -27,7 +37,7 @@ const everyone = computed({
   set: (on: boolean) => { filters.value = { ...filters.value, everyone: on || undefined } }
 })
 
-const { data: runsData, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
+const { data: runsData, isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
 const showRunModal = ref(false)
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 
@@ -41,15 +51,19 @@ const counts = computed(() => {
 const statusOptions = computed(() => [
   { label: 'All', value: undefined, count: counts.value.total },
   { label: 'Success', value: 'success', count: counts.value.success },
-  { label: 'Error', value: 'error', count: counts.value.error },
+  { label: 'Failed', value: 'error', count: counts.value.error },
   { label: 'Running', value: 'running', count: counts.value.running },
   { label: 'Awaiting approval', value: 'waiting_approval', count: counts.value.waiting_approval },
-  { label: 'Timeout', value: 'timeout', count: counts.value.timeout }
+  { label: 'Timed out', value: 'timeout', count: counts.value.timeout }
 ])
 
 function clearFilters() {
   filters.value = {}
 }
+const filtered = computed(() => {
+  const f = filters.value
+  return !!(f.q || f.source || f.agent || f.model || f.datePreset || f.status || f.schedule)
+})
 
 // Run comparison selection
 const MAX_COMPARE = 5
@@ -76,7 +90,7 @@ const compareUrl = computed(() =>
 <template>
   <UDashboardPanel id="runs">
     <template #header>
-      <UDashboardNavbar title="Run History">
+      <UDashboardNavbar title="Runs">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -143,12 +157,22 @@ const compareUrl = computed(() =>
           />
         </div>
 
+        <UAlert
+          v-else-if="isError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-x"
+          title="Couldn't load your runs"
+          :description="getErrorMessage(error, '')"
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
+        />
+
         <!-- Empty (no runs at all, no filters active) -->
         <UEmpty
-          v-else-if="counts.total === 0 && !filters.agent && !filters.model && !filters.datePreset"
+          v-else-if="counts.total === 0 && !filtered"
           icon="i-lucide-play-circle"
           title="No runs yet"
-          description="Run an agent to see results here."
+          description="Every answer an agent gives — here, in a chat, on a schedule or on your website — shows up here, with its steps and what it cost."
           :actions="[{ label: 'Go to Agents', to: '/agents', icon: 'i-lucide-bot', color: 'neutral' as const, variant: 'outline' as const }]"
         />
 

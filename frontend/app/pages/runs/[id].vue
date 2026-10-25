@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useRunQuery, useExportRun, useRerunMutation } from '~/queries/useRuns'
 import { useCreateExampleMutation } from '~/queries/useExamples'
+import { canRunAgain, errorNext, runOrigin } from '~/utils/runs'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -53,12 +54,30 @@ const exporting = ref(false)
 // Someone else's run (you manage its agent): you see it; rating, running it
 // again or keeping it as an example stay theirs.
 const isTheirs = computed(() => !!run.value?.run_by)
-// Only a run you started at the top: a step's run, an eval's case or a widget
-// visitor's question can't stand alone (docs/RUNS_UI_PLAN.md Q2).
-const canRerun = computed(() =>
-  run.value && !isTheirs.value && (run.value.status === 'error' || run.value.status === 'timeout')
-  && !run.value.parent_run_id && !['eval', 'widget'].includes(run.value.origin ?? '')
-)
+// Only a run that stands on its own: a step's run, a chat turn, an eval's case
+// or a widget visitor's question can't (docs/RUNS_UI_PLAN.md Q2).
+const canRerun = computed(() => !!run.value && canRunAgain(run.value))
+const origin = computed(() => run.value ? runOrigin(run.value) : null)
+const errorHelp = computed(() => run.value ? errorNext(run.value) : null)
+
+// Tabs (docs/RUNS_UI_PLAN.md Q3): the answer first; the rest a click away.
+const stepCount = computed(() => run.value?.pipeline_view?.total_steps ?? run.value?.steps?.length ?? 0)
+const hasSteps = computed(() => !!run.value && (stepCount.value > 0 || !!run.value.is_tree_node
+  || !!run.value.guardrail_events?.length || !!run.value.missing_tools?.length))
+const hasTrace = computed(() => !isLive.value && !!run.value?.steps?.length)
+const sourceCount = computed(() => run.value?.sources?.length ?? 0)
+const activeTab = useTabHash(new Set(['result', 'steps', 'trace', 'sources', 'details']), 'result')
+const tabs = computed(() => [
+  { label: 'Result', value: 'result' },
+  ...(hasSteps.value ? [{ label: stepCount.value ? `Steps (${stepCount.value})` : 'Steps', value: 'steps' }] : []),
+  ...(hasTrace.value ? [{ label: 'Trace', value: 'trace' }] : []),
+  ...(sourceCount.value ? [{ label: `Sources (${sourceCount.value})`, value: 'sources' }] : []),
+  { label: 'Details', value: 'details' }
+])
+// A tab this run doesn't have (an old link): the result.
+watch(tabs, (t) => {
+  if (run.value && !t.some(x => x.value === activeTab.value)) activeTab.value = 'result'
+})
 const rerunMutation = useRerunMutation()
 
 async function onRerun() {
@@ -123,23 +142,39 @@ const exportItems = computed(() => [
 <template>
   <UDashboardPanel id="run-detail">
     <template #header>
-      <UDashboardNavbar title="Run Detail">
+      <UDashboardNavbar title="Run">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
           <div class="flex items-center gap-2">
             <UButton
-              v-if="canRerun"
-              icon="i-lucide-refresh-cw"
-              color="primary"
+              v-if="run?.source === 'chat' && origin"
+              :to="origin.to"
+              icon="i-lucide-message-square"
+              color="neutral"
               variant="outline"
               size="sm"
+              label="Open conversation"
+            />
+            <UButton
+              v-if="run?.source === 'step' && origin"
+              :to="origin.to"
+              icon="i-lucide-corner-left-up"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="The run it belongs to"
+            />
+            <UButton
+              v-if="canRerun"
+              icon="i-lucide-refresh-cw"
+              size="sm"
+              class="primary-aa"
               :loading="rerunMutation.isPending.value"
+              label="Run again"
               @click="onRerun"
-            >
-              Re-run
-            </UButton>
+            />
             <UDropdownMenu
               v-if="canExport"
               :items="exportItems"
@@ -148,169 +183,225 @@ const exportItems = computed(() => [
                 icon="i-lucide-download"
                 color="neutral"
                 variant="ghost"
+                size="sm"
                 :loading="exporting"
-              >
-                Export
-              </UButton>
+                label="Export"
+              />
             </UDropdownMenu>
-            <UButton
-              to="/runs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-arrow-left"
-            >
-              Back to Runs
-            </UButton>
           </div>
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <!-- Loading -->
-      <div
-        v-if="isLoading"
-        class="max-w-3xl space-y-4"
-      >
-        <USkeleton class="h-10 w-3/4 rounded-lg" />
-        <USkeleton class="h-6 w-1/2 rounded-lg" />
-        <USkeleton class="h-40 w-full rounded-xl" />
-      </div>
-
-      <div
-        v-else-if="run"
-        class="primary-aa max-w-3xl space-y-6"
-      >
-        <RunDetailHeader :run="run" />
-
-        <UAlert
-          v-if="isTheirs"
+      <div class="primary-aa max-w-4xl space-y-5">
+        <UButton
+          to="/runs"
+          icon="i-lucide-arrow-left"
           color="neutral"
-          variant="subtle"
-          icon="i-lucide-user"
-          :title="`${run.run_by}'s run`"
-          description="You see it because you manage this agent. Rating it or running it again is theirs to do."
-          data-testid="run-by-someone-else"
+          variant="ghost"
+          size="sm"
+          label="Runs"
+          class="-ml-2"
         />
 
         <div
-          v-if="!isActiveRun && !isTheirs"
-          class="flex items-center gap-2"
+          v-if="isLoading"
+          class="space-y-4"
+          aria-busy="true"
         >
-          <span class="text-sm text-muted">Rate this run:</span>
-          <RunRatingButton
-            :run-id="runId"
-            :current-rating="run.rating ?? null"
-            :agent-id="run.agent_id"
-          />
-          <UTooltip
-            v-if="run.status === 'success' && !run.pipeline_view"
-            text="The agent follows this run's approach on similar tasks"
-          >
-            <UButton
-              :icon="savedAsExample ? 'i-lucide-check' : 'i-lucide-graduation-cap'"
-              size="xs"
-              variant="soft"
-              :color="savedAsExample ? 'success' : 'neutral'"
-              class="ml-2"
-              :loading="createExample.isPending.value"
-              :disabled="savedAsExample"
-              @click="onUseAsExample"
-            >
-              {{ savedAsExample ? 'Saved as example' : 'Use as example' }}
-            </UButton>
-          </UTooltip>
-          <AgentEvalAddCaseButton
-            v-if="run.status === 'success' && !run.parent_run_id && run.origin !== 'eval' && run.mode !== 'research'"
-            :run-id="runId"
-            :agent-id="run.agent_id"
-            class="ml-2"
-          />
+          <USkeleton class="h-10 w-3/4 rounded-lg" />
+          <USkeleton class="h-6 w-1/2 rounded-lg" />
+          <USkeleton class="h-40 w-full rounded-xl" />
         </div>
 
-        <RunPendingApproval
-          v-if="isWaiting"
-          :run-id="runId"
-          @decided="onApprovalDecided"
+        <UEmpty
+          v-else-if="!run"
+          icon="i-lucide-play-circle"
+          title="Run not found"
+          description="It may have been deleted, or you can't see it."
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }, { label: 'Runs', to: '/runs' }]"
         />
 
-        <RunLiveStream
-          v-if="isLive"
-          :run-id="runId"
-          @done="onStreamDone"
-          @paused="onStreamPaused"
-        />
+        <template v-else>
+          <RunDetailHeader :run="run" />
 
-        <!-- A multi-step agent's run: its steps, live, with the runs they made -->
-        <RunPipelineSteps
-          v-if="run.pipeline_view"
-          :steps="run.pipeline_view.steps"
-          :status="run.status"
-          :current-step="run.pipeline_view.current_step"
-          :skipped="run.pipeline_view.skipped"
-          :child-runs="(run.child_runs ?? [])"
-        />
+          <UAlert
+            v-if="isTheirs"
+            color="neutral"
+            variant="subtle"
+            icon="i-lucide-user"
+            :title="`${run.run_by}'s run`"
+            description="You see it because you manage this agent. Rating it or running it again is theirs to do."
+            data-testid="run-by-someone-else"
+          />
 
-        <RunStepsCard
-          v-if="!isLive && run.steps && run.steps.length > 0"
-          :steps="run.steps"
-        />
+          <UTabs
+            v-model="activeTab"
+            :items="tabs"
+            :content="false"
+            variant="link"
+            class="w-full min-w-0"
+            :ui="{ list: 'overflow-x-auto overflow-y-hidden', trigger: 'shrink-0' }"
+          />
 
-        <RunTraceWaterfall
-          v-if="!isLive && run.steps && run.steps.length > 0"
-          :run="run"
-        />
+          <!-- Result -->
+          <div
+            v-if="activeTab === 'result'"
+            class="space-y-5"
+          >
+            <RunPendingApproval
+              v-if="isWaiting"
+              :run-id="runId"
+              @decided="onApprovalDecided"
+            />
 
-        <RunGuardrailEvents
-          v-if="run.guardrail_events?.length"
-          :events="run.guardrail_events"
-        />
+            <RunLiveStream
+              v-if="isLive"
+              :run-id="runId"
+              @done="onStreamDone"
+              @paused="onStreamPaused"
+            />
 
-        <RunMissingTools
-          v-if="run.missing_tools?.length"
-          :names="run.missing_tools"
-          :agent-id="run.agent_id"
-        />
+            <!-- A multi-step agent's run, live: where it is -->
+            <RunPipelineSteps
+              v-if="run.pipeline_view && isActiveRun"
+              :steps="run.pipeline_view.steps"
+              :status="run.status"
+              :current-step="run.pipeline_view.current_step"
+              :skipped="run.pipeline_view.skipped"
+              :child-runs="(run.child_runs ?? [])"
+            />
 
-        <RunBrowserTimeline
-          v-if="!isLive && browserSteps.length"
-          :run-id="runId"
-          :steps="browserSteps"
-        />
+            <RunErrorCard
+              v-if="run.error_message"
+              :error-message="run.error_message"
+              :next="errorHelp"
+            />
 
-        <!-- (A multi-step agent's run shows its runs under its steps, above.) -->
-        <RunDelegationTree
-          v-if="run.is_tree_node && !run.pipeline_view"
-          :run-id="runId"
-          :live="isActiveRun"
-        />
+            <RunResultCard
+              v-if="run.result"
+              :result="run.result"
+              :output="run.output"
+            />
 
-        <RunGeneratedFiles
-          v-if="generatedFiles.length"
-          :run-id="runId"
-          :files="generatedFiles"
-        />
+            <RunGeneratedFiles
+              v-if="generatedFiles.length"
+              :run-id="runId"
+              :files="generatedFiles"
+            />
 
-        <RunResultCard
-          v-if="run.result"
-          :result="run.result"
-          :output="run.output"
-        />
+            <ArtifactList
+              v-if="!isLive"
+              :run-id="runId"
+            />
 
-        <ArtifactList
-          v-if="!isLive"
-          :run-id="runId"
-        />
+            <p
+              v-if="!isActiveRun && !run.result && !run.error_message"
+              class="text-sm text-toned"
+            >
+              It finished without an answer.
+            </p>
 
-        <RunSourcesCard
-          v-if="run.sources?.length"
-          :sources="run.sources"
-        />
+            <div
+              v-if="!isActiveRun && !isTheirs"
+              class="flex flex-wrap items-center gap-2"
+            >
+              <span class="text-sm text-toned">Rate this run:</span>
+              <RunRatingButton
+                :run-id="runId"
+                :current-rating="run.rating ?? null"
+                :agent-id="run.agent_id"
+              />
+              <UTooltip
+                v-if="run.status === 'success' && !run.pipeline_view"
+                text="The agent follows this run's approach on similar tasks"
+              >
+                <UButton
+                  :icon="savedAsExample ? 'i-lucide-check' : 'i-lucide-graduation-cap'"
+                  size="xs"
+                  variant="outline"
+                  :color="savedAsExample ? 'success' : 'neutral'"
+                  class="ml-2"
+                  :loading="createExample.isPending.value"
+                  :disabled="savedAsExample"
+                  @click="onUseAsExample"
+                >
+                  {{ savedAsExample ? 'Saved as example' : 'Use as example' }}
+                </UButton>
+              </UTooltip>
+              <AgentEvalAddCaseButton
+                v-if="run.status === 'success' && !run.parent_run_id && run.origin !== 'eval' && run.mode !== 'research'"
+                :run-id="runId"
+                :agent-id="run.agent_id"
+                class="ml-2"
+              />
+            </div>
+          </div>
 
-        <RunErrorCard
-          v-if="run.error_message"
-          :error-message="run.error_message"
-        />
+          <!-- Steps -->
+          <div
+            v-else-if="activeTab === 'steps'"
+            class="space-y-5"
+          >
+            <RunPipelineSteps
+              v-if="run.pipeline_view"
+              :steps="run.pipeline_view.steps"
+              :status="run.status"
+              :current-step="run.pipeline_view.current_step"
+              :skipped="run.pipeline_view.skipped"
+              :child-runs="(run.child_runs ?? [])"
+            />
+            <RunStepsCard
+              v-if="!isLive && run.steps && run.steps.length > 0"
+              :steps="run.steps"
+            />
+            <p
+              v-else-if="isLive && !run.pipeline_view"
+              class="text-sm text-toned"
+            >
+              Its steps show here when it has finished — follow it live on Result.
+            </p>
+            <RunGuardrailEvents
+              v-if="run.guardrail_events?.length"
+              :events="run.guardrail_events"
+            />
+            <RunMissingTools
+              v-if="run.missing_tools?.length"
+              :names="run.missing_tools"
+              :agent-id="run.agent_id"
+            />
+            <RunBrowserTimeline
+              v-if="!isLive && browserSteps.length"
+              :run-id="runId"
+              :steps="browserSteps"
+            />
+            <!-- (A multi-step agent's run shows its runs under its steps, above.) -->
+            <RunDelegationTree
+              v-if="run.is_tree_node && !run.pipeline_view"
+              :run-id="runId"
+              :live="isActiveRun"
+            />
+          </div>
+
+          <!-- Trace -->
+          <RunTraceWaterfall
+            v-else-if="activeTab === 'trace' && hasTrace"
+            :run="run"
+          />
+
+          <!-- Sources -->
+          <RunSourcesCard
+            v-else-if="activeTab === 'sources' && run.sources?.length"
+            :sources="run.sources"
+          />
+
+          <!-- Details -->
+          <RunDetailsPanel
+            v-else
+            :run="run"
+          />
+        </template>
       </div>
     </template>
   </UDashboardPanel>

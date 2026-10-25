@@ -31,6 +31,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       if (f.agent && f.everyone) params.set('everyone', 'true')
       if (f.schedule) params.set('schedule_id', f.schedule)
       if (f.status) params.set('status', f.status)
+      if (f.q?.trim()) params.set('q', f.q.trim())
+      if (f.source) params.set('source', f.source)
       if (f.model) params.set('model', f.model)
       if (from) params.set('date_from', from)
       if (to) params.set('date_to', to)

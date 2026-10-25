@@ -194,6 +194,12 @@ export interface RunOut {
   origin?: 'mcp' | 'a2a' | 'eval' | 'webhook' | 'widget' | null
   /** A run made by another run (a step, a delegation): that run. */
   parent_run_id?: string | null
+  /** Where it came from (backend api/v1/runs.RUN_SOURCES). */
+  source?: RunSource | null
+  /** A chat turn's conversation. */
+  session_id?: string | null
+  schedule_id?: string | null
+  batch_id?: string | null
   research?: ResearchOptions | null
   retrieval_usage?: RetrievalUsage | null
   /** Structured output: the parsed answer (agents with an output schema). */
@@ -226,9 +232,16 @@ export interface RunOut {
   completed_at: string | null
 }
 
+/** "manual": started here (Run, New run, Run again); "step": made by another run. */
+export type RunSource = 'manual' | 'chat' | 'schedule' | 'batch' | 'step' | 'widget' | 'webhook' | 'api' | 'eval'
+
 export interface RunFilters {
   status?: string
   agent?: string
+  /** Text in what was asked. */
+  q?: string
+  /** Where they came from (default: all but step runs). */
+  source?: Exclude<RunSource, 'eval'>
   /** Only the runs of one schedule (from its card: /runs?schedule=…). */
   schedule?: string
   model?: string

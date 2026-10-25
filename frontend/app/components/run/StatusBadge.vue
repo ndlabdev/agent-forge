@@ -9,8 +9,8 @@ const statusConfig = computed(() => {
     case 'running': return { color: 'info' as const, icon: 'i-lucide-loader-circle', label: 'Running' }
     case 'waiting_approval': return { color: 'warning' as const, icon: 'i-lucide-shield-alert', label: 'Awaiting approval' }
     case 'success': return { color: 'success' as const, icon: 'i-lucide-check-circle', label: 'Success' }
-    case 'error': return { color: 'error' as const, icon: 'i-lucide-x-circle', label: 'Error' }
-    case 'timeout': return { color: 'warning' as const, icon: 'i-lucide-timer-off', label: 'Timeout' }
+    case 'error': return { color: 'error' as const, icon: 'i-lucide-x-circle', label: 'Failed' }
+    case 'timeout': return { color: 'warning' as const, icon: 'i-lucide-timer-off', label: 'Timed out' }
     default: return { color: 'neutral' as const, icon: 'i-lucide-circle', label: props.status }
   }
 })
