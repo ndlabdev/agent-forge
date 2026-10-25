@@ -16,7 +16,7 @@ const AGENT_ENDPOINTS: EndpointDef[] = [
     method: 'GET',
     path: '/agents',
     scope: 'agents:read',
-    description: 'List all your agents with cursor pagination',
+    description: 'List your agents with cursor pagination. Filter with search, model, tool and space ("personal" or an organization id); sort=newest (default), recent (last run), name or runs',
     responseBody: `{
   "status": "success",
   "data": [
@@ -26,6 +26,10 @@ const AGENT_ENDPOINTS: EndpointDef[] = [
       "description": "...",
       "model_preference": "sonnet",
       "tools": ["web_search"],
+      "total_runs": 42,
+      "success_rate": 95.2,
+      "last_run_at": "2026-10-25T...",
+      "recent_failed": 1,
       "created_at": "2026-03-17T..."
     }
   ],
@@ -36,7 +40,7 @@ const AGENT_ENDPOINTS: EndpointDef[] = [
     method: 'GET',
     path: '/agents/{id}',
     scope: 'agents:read',
-    description: 'Get a single agent by ID',
+    description: 'Get a single agent by ID. 410 AGENT_DELETED if it was deleted and you can restore it',
     responseBody: `{
   "status": "success",
   "data": {
@@ -87,8 +91,85 @@ const AGENT_ENDPOINTS: EndpointDef[] = [
     method: 'DELETE',
     path: '/agents/{id}',
     scope: 'agents:write',
-    description: 'Delete an agent (soft delete)',
+    description: 'Delete an agent: it can be restored for 30 days (its schedules pause, its memory stays). Add ?now=true to delete it for good',
     responseBody: '204 No Content'
+  },
+  {
+    method: 'GET',
+    path: '/agents/deleted',
+    scope: 'agents:read',
+    description: 'Deleted agents you can still restore',
+    responseBody: `{
+  "status": "success",
+  "data": [
+    {
+      "id": "uuid",
+      "name": "My Agent",
+      "deleted_at": "2026-10-25T...",
+      "deleted_by": "you",
+      "restorable_until": "2026-11-24T...",
+      "schedules_paused": 1,
+      "total_runs": 42
+    }
+  ]
+}`
+  },
+  {
+    method: 'POST',
+    path: '/agents/{id}/restore',
+    scope: 'agents:write',
+    description: 'Restore a deleted agent; the schedules its deletion paused turn back on from now',
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "id": "uuid",
+    "name": "My Agent",
+    ...,
+    "restored": { "schedules_resumed": 1, "prompt_missing": false }
+  }
+}`
+  },
+  {
+    method: 'POST',
+    path: '/agents/{id}/purge',
+    scope: 'agents:write',
+    description: 'Delete a deleted agent for good: its memory is removed and it can\'t be restored',
+    responseBody: '204 No Content'
+  },
+  {
+    method: 'POST',
+    path: '/agents/{id}/duplicate',
+    scope: 'agents:write',
+    description: 'Copy an agent\'s settings and knowledge bases (not its memory, runs, schedules, webhooks, widget or sharing)',
+    responseBody: `{
+  "status": "success",
+  "data": { "id": "uuid", "name": "My Agent (copy)", ... }
+}`
+  },
+  {
+    method: 'GET',
+    path: '/agents/{id}/overview',
+    scope: 'agents:read',
+    description: 'What an agent has and how it\'s doing (for those who manage it)',
+    responseBody: `{
+  "status": "success",
+  "data": {
+    "model_preference": "sonnet",
+    "tools": 2,
+    "steps": 0,
+    "knowledge_bases": 1,
+    "schedules": { "active": 1, "paused": 0 },
+    "webhooks": 0,
+    "widget_on": false,
+    "members": 0,
+    "published": false,
+    "step_of": [],
+    "runs_7d": { "total": 12, "failed": 1 },
+    "last_run_at": "2026-10-25T...",
+    "recent_errors": [{ "run_id": "uuid", "at": "2026-10-24T...", "message": "..." }],
+    "last_eval": null
+  }
+}`
   }
 ]
 

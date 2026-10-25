@@ -45,8 +45,21 @@ export function useAdminAgentActions() {
 
   // ── Actions with confirm ────────────────────────────────
   function toggleActive(agent: AdminAgentOut) {
+    // Deleted by its owner: turning it on is their restore (docs/AGENTS_UI_PLAN.md §7).
+    if (agent.deleted === 'in_trash') {
+      requestConfirm({
+        title: 'Restore Agent',
+        subtitle: 'You can turn it off again',
+        description: `Its owner deleted "${agent.name}". Restoring it takes it out of their Recently deleted and turns back on the schedules the delete paused, from now.`,
+        confirmLabel: 'Restore',
+        confirmColor: 'success',
+        onConfirm: () => exec(agent.id, { is_active: true }, 'Agent restored')
+      })
+      return
+    }
     requestConfirm({
       title: agent.is_active ? 'Deactivate Agent' : 'Activate Agent',
+      subtitle: agent.is_active ? 'You can turn it back on' : 'You can turn it off again',
       description: agent.is_active
         ? `Are you sure you want to deactivate "${agent.name}"? It will no longer be able to run.`
         : `Are you sure you want to activate "${agent.name}"? It will be able to run again.`,
@@ -59,6 +72,7 @@ export function useAdminAgentActions() {
   function togglePublic(agent: AdminAgentOut) {
     requestConfirm({
       title: agent.is_public ? 'Remove from Marketplace' : 'Publish to Marketplace',
+      subtitle: 'You can change this back',
       description: agent.is_public
         ? `Remove "${agent.name}" from the public marketplace?`
         : `Make "${agent.name}" visible on the public marketplace?`,
@@ -77,15 +91,18 @@ export function useAdminAgentActions() {
           onSelect: () => { togglePublic(agent) }
         }
       ],
-      [
-        {
-          label: agent.is_active ? 'Deactivate' : 'Activate',
-          icon: agent.is_active ? 'i-lucide-power-off' : 'i-lucide-power',
-          color: agent.is_active ? 'error' as const : 'success' as const,
-          onSelect: () => { toggleActive(agent) }
-        }
-      ]
-    ]
+      // Deleted for good by its owner: nothing to turn back on.
+      agent.deleted === 'for_good'
+        ? []
+        : [
+            {
+              label: agent.is_active ? 'Deactivate' : agent.deleted ? 'Restore' : 'Activate',
+              icon: agent.is_active ? 'i-lucide-power-off' : agent.deleted ? 'i-lucide-undo-2' : 'i-lucide-power',
+              color: agent.is_active ? 'error' as const : 'success' as const,
+              onSelect: () => { toggleActive(agent) }
+            }
+          ]
+    ].filter(group => group.length)
   }
 
   return {

@@ -66,6 +66,8 @@ function clearFilters() {
         :items="ADMIN_AGENT_STATUS_OPTIONS"
         value-key="value"
         placeholder="Status"
+        aria-label="Status"
+        :ui="{ placeholder: 'text-toned' }"
         class="w-36"
         @update:model-value="status = $event"
       />
@@ -74,6 +76,8 @@ function clearFilters() {
         :items="ADMIN_AGENT_VISIBILITY_OPTIONS"
         value-key="value"
         placeholder="Visibility"
+        aria-label="Visibility"
+        :ui="{ placeholder: 'text-toned' }"
         class="w-40"
         @update:model-value="visibility = $event"
       />
@@ -101,6 +105,7 @@ function clearFilters() {
         variant="ghost"
         color="error"
         size="sm"
+        class="primary-aa"
         @click="clearFilters"
       />
     </div>

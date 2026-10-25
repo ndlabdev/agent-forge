@@ -32,7 +32,10 @@ listed below.
 | `approval_config` | `JSONB` (nullable) | `NULL` | Human-in-the-loop config: `{enabled, tools, timeout_seconds}`. See §9. |
 | `max_steps` | `Integer` | `10` | Maximum reasoning + tool-use steps per run before the engine aborts. |
 | `max_budget` | `DECIMAL(10,4)` | `0.50` | Per-run cost ceiling in USD. The engine stops when projected cost exceeds this. |
-| `is_active` | `Boolean` | `true` | Soft-delete flag. `false` hides the agent but preserves run history. See §11. |
+| `is_active` | `Boolean` | `true` | `false` when its owner deleted it (see §11) or an admin turned it off. Runs and history stay. |
+| `deleted_at` / `deleted_by` | `TIMESTAMP` / FK `users.id` (nullable) | `NULL` | When and by whom it was deleted; set only by a delete, cleared by a restore. See §11. |
+| `purged_at` | `TIMESTAMP` (nullable) | `NULL` | When its memory was removed for good (30 days on, or "Delete now"). It can't be restored after. |
+| `last_run_at` | `TIMESTAMP` (nullable) | `NULL` | When a run of it last finished; sorts the list by "Recently used". |
 | `is_public` | `Boolean` | `false` | If `true`, the agent appears in the marketplace and is cloneable by anyone. See §7. |
 | `clone_count` | `Integer` | `0` | Total times this agent has been cloned (atomic increment). |
 | `avg_rating` | `Numeric(3,2)` | `0` | Cached average rating from reviews. Recomputed in `backend/app/api/v1/reviews.py:54`. |
@@ -271,29 +274,90 @@ who makes it gets a *manage* share). Share it from its **Team** tab
 roles, sharing, approvals, runs, memory, API keys — is in
 [`organizations.md`](organizations.md).
 
-## 11. Soft-delete
+## 11. Deleting and restoring
 
-`DELETE /agents/{id}` **does not drop the row** — it sets `is_active=false`
-(`backend/app/api/v1/agents.py:260`) so FKs from Runs, Versions, and Reviews
-stay valid and history remains queryable. The endpoint rejects deletes when
-the agent is a step of another agent (`409 AGENT_IS_A_STEP`,
-`backend/app/api/v1/agents.py:248`).
+`DELETE /agents/{id}` puts the agent in its owner's **Recently deleted**
+for 30 days (`backend/app/core/agent_trash.py`). It **never drops the row**:
+runs reference it (`ON DELETE CASCADE`), and versions and reviews stay valid.
+The delete is refused while the agent is a step of another agent
+(`409 AGENT_IS_A_STEP`).
 
-Re-activation requires a DB update; there is no UI flow. List endpoints
-filter on `is_active = true`, and the partial indexes on `agents` are
-scoped accordingly (`backend/app/models/agent.py:12`).
+**What deleting does:**
+- sets `is_active=false`, `deleted_at` and `deleted_by`;
+- pauses its active schedules (`paused_reason = "agent_deleted"`), so none of them shows "active" while it can't run;
+- its trigger URLs, website widget and MCP / A2A stop answering, because they only serve active agents;
+- keeps its memory, knowledge bases, sharing, webhooks, widget settings and runs.
 
-## 12. API reference
+**Restoring** (`POST /agents/{id}/restore`) brings it back as it was:
+- it turns back on only the schedules the delete paused, from their next time;
+- runs missed while it was deleted aren't made up;
+- the response says how many schedules came back (`schedules_resumed`) and whether its Prompt Library prompt was deleted meanwhile (`prompt_missing`);
+- in an organization, an `agent.restored` activity is recorded.
+
+**Purging:**
+- a daily job (`purge_deleted_agents`, 04:23 UTC) removes the memory of agents deleted 30+ days ago and sets `purged_at`;
+- **Delete now** does the same at once: `DELETE /agents/{id}?now=true`, or `POST /agents/{id}/purge` from the trash;
+- after that the agent can't be restored.
+- Restore and purge each claim the agent with one conditional `UPDATE`, so they can't both win.
+
+**Who:**
+- whoever would *manage* the agent if it were active may list, restore or purge it;
+- for them, `GET /agents/{id}` answers **`410 AGENT_DELETED`** with when, by whom, and until when it can be restored;
+- anyone else gets `404`;
+- agents deleted before the trash existed (no `deleted_at`) aren't offered.
+
+**Admins** (`/admin/agents`):
+- the status shows **Deleted by owner** (still restorable) or **Deleted for good**;
+- turning on an agent in its owner's trash is the same as their restore;
+- turning on one deleted for good is refused (`409 AGENT_DELETED_FOR_GOOD`);
+- an admin turning an agent off isn't a delete: it doesn't go to anyone's trash.
+
+### In the app
+
+- **Agents list:**
+  - each card's "⋯" → Delete opens a dialog that says what stops: schedules that pause, trigger URL, widget, people it's shared with;
+  - the dialog offers "Delete it for good now";
+  - after deleting, a toast offers **Undo** for 10 seconds.
+- **Recently deleted** (link under the list, `/agents?view=deleted`): Restore, or Delete now, with the days left for each.
+- **A deleted agent's own page:** says it was deleted, by whom, and until when, with a Restore button.
+
+## 12. The Agents screens
+
+- **List (`/agents`):**
+  - filters live in the URL: `q`, `model`, `tool`, `space` (`personal` or an organization id), `sort`;
+  - `sort` is **Recently used** (default, by last run, then created), Newest, Name or Most runs;
+  - a card shows the model (or its number of steps), whose it is, its tools, "N failed this week", and "Last run X · Y% of N runs";
+  - a card's "⋯" (for its managers) has Edit, Duplicate and Delete.
+- **Duplicate:**
+  - copies the settings and knowledge bases, in the same space;
+  - doesn't copy memory, runs, schedules, webhooks, widget, sharing or Connect;
+  - an organization member who duplicates an organization's agent manages the copy.
+- **An agent's page (`/agents/{id}`):**
+  - its managers land on **Overview**: runs in the last 7 days and how many failed, its last run, its latest eval, recent errors, and what it has (instructions, model, tools, knowledge, schedules, webhooks, widget, sharing, Gallery, agents that use it as a step), each opening its tab;
+  - people it's only shared with to use land on **Run**, which lists its five latest runs;
+  - groups with something on (Automate, Improve) open by themselves, and Schedules / Knowledge / Steps show a count.
+- **Configuration:**
+  - a contents list jumps to each section;
+  - a bar fixed at the bottom says whether there are unsaved changes, with Discard, Test before saving and Save;
+  - leaving the page with unsaved changes asks first.
+- **Dashboard:** "Your agents" shows the five most recently used, with their last run and success rate.
+
+## 13. API reference
 
 ### `/agents` (`backend/app/api/v1/agents.py`)
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/agents` | Cursor-paginated list (personal + visible org agents). |
+| GET | `/agents` | Cursor-paginated list (personal + visible org agents). `search`, `model`, `tool`, `space`, `sort` (`newest` — the API default — / `recent` / `name` / `runs`). Each agent has `last_run_at` and `recent_failed`. |
 | POST | `/agents` | Create. `org_agent: true` makes it org-owned. |
-| GET | `/agents/{id}` | Fetch one. |
+| GET | `/agents/{id}` | Fetch one. `410 AGENT_DELETED` if it's in the trash and you may restore it. |
 | PUT | `/agents/{id}` | Update; snapshots versioned fields. |
-| DELETE | `/agents/{id}` | Soft-delete (`is_active=false`). |
+| DELETE | `/agents/{id}` | Into the trash for 30 days; `?now=true` deletes it for good. See §11. |
+| GET | `/agents/deleted` | Deleted agents you can still restore. |
+| POST | `/agents/{id}/restore` | Restore one from the trash. |
+| POST | `/agents/{id}/purge` | Delete one in the trash for good. |
+| GET | `/agents/{id}/overview` | What it has, how it's doing, and what deleting it stops (managers). |
+| POST | `/agents/{id}/duplicate` | Make a copy (settings and knowledge only). |
 | GET | `/agents/{id}/export` | Export portable JSON. |
 | POST | `/agents/import` | Import from exported JSON. |
 
@@ -350,7 +414,7 @@ By whoever manages the agent; the organization is the agent's.
 | POST | `/orgs/agents/{agent_id}/assign` | Share at a level (`use` / `automate` / `manage`), or change it. |
 | DELETE | `/orgs/agents/{agent_id}/assign/{user_id}` | Stop sharing (their unattended runs stop). |
 
-## 13. End-to-end workflow
+## 14. End-to-end workflow
 
 ```mermaid
 flowchart TD
@@ -372,5 +436,5 @@ flowchart TD
 ```
 
 The same agent can also be the target of approval gates (§9), sharing in
-an organization (§10), or a soft-delete (§11) — all of which preserve the
+an organization (§10), or a delete and restore (§11) — all of which preserve the
 versioned history.

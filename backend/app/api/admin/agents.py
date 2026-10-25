@@ -1,13 +1,14 @@
 """Admin agent moderation endpoints."""
 
 import math
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
+from app.core.agent_trash import restorable_until, restore_agent
 from app.core.database import get_db
 from app.models.agent import Agent
 from app.models.user import User
@@ -22,6 +23,16 @@ from app.schemas.admin import (
 from app.services import admin_service
 
 router = APIRouter()
+
+
+def _deleted(agent: Agent) -> str | None:
+    """Deleted by its owner: still in their trash, or gone for good
+    (docs/AGENTS_UI_PLAN.md §7). Not set for an agent an admin deactivated."""
+    if agent.deleted_at is None or agent.is_active:
+        return None
+    if agent.purged_at is not None or restorable_until(agent.deleted_at) <= datetime.now(timezone.utc):
+        return "for_good"
+    return "in_trash"
 
 # Mapping of sort field enum to SQLAlchemy columns
 SORT_FIELD_MAP = {
@@ -146,6 +157,7 @@ async def list_agents(
             owner_email=row.owner_email,
             user_id=row.Agent.user_id,
             created_at=row.Agent.created_at,
+            deleted=_deleted(row.Agent),
         )
         for row in rows
     ]
@@ -205,6 +217,7 @@ async def get_agent(
             user_id=agent.user_id,
             created_at=agent.created_at,
             updated_at=agent.updated_at,
+            deleted=_deleted(agent),
         ),
     }
 
@@ -235,6 +248,18 @@ async def update_agent(
 
     # Record changes for audit
     changes = {}
+    # Turning on an agent its owner deleted: the same as their restore, so its
+    # schedules come back and it leaves their trash — or, when it was deleted
+    # for good, not at all (docs/AGENTS_UI_PLAN.md §7).
+    if updates.get("is_active") is True and _deleted(agent):
+        restored = await restore_agent(db, agent.id)   # None once it's gone for good
+        if restored is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"code": "AGENT_DELETED_FOR_GOOD",
+                        "message": "Its owner deleted this agent for good; it can't be turned back on."},
+            )
+        changes["is_active"] = {"from": False, "to": True, "restored": True, **restored}
     for key, value in updates.items():
         old_value = getattr(agent, key)
         if old_value != value:
@@ -253,5 +278,10 @@ async def update_agent(
         db, admin.id, "moderate_agent", "agent", agent_id,
         request=request, changes=changes,
     )
+    if "is_active" in changes:
+        # Committed above: its widgets stop (or start) answering now, not
+        # when their cached look expires.
+        from app.core.widgets import forget_agent_views
+        await forget_agent_views(db, agent_id)
 
     return {"status": "success", "message": "Agent updated"}

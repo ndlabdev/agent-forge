@@ -1,6 +1,8 @@
 export interface ConfirmAction {
   title: string
   description: string
+  /** Under the title; the modal says "This action cannot be undone" without it. */
+  subtitle?: string
   confirmLabel: string
   confirmColor: 'error' | 'primary' | 'success' | 'warning'
   onConfirm: () => Promise<void>
@@ -208,6 +210,8 @@ export interface AdminAgentOut {
   owner_email: string
   user_id: string
   created_at: string
+  /** Deleted by its owner: still in their trash, or gone for good. */
+  deleted?: 'in_trash' | 'for_good' | null
 }
 
 export interface AdminAgentDetail extends AdminAgentOut {

@@ -82,6 +82,7 @@ function closeDetail() {
             value-key="value"
             class="w-32"
             size="sm"
+            aria-label="Agents per page"
             @update:model-value="pageSize = Number($event)"
           />
         </div>
@@ -131,6 +132,7 @@ function closeDetail() {
         :open="confirmOpen"
         :title="pendingAction?.title ?? ''"
         :description="pendingAction?.description ?? ''"
+        :subtitle="pendingAction?.subtitle"
         :confirm-label="pendingAction?.confirmLabel"
         :confirm-color="pendingAction?.confirmColor"
         :loading="isPending"

@@ -21,7 +21,7 @@ export interface ScheduleOut {
   last_status?: string | null
   consecutive_failures?: number
   /** Paused by the system, and why. */
-  paused_reason?: 'failures' | 'access_lost' | null
+  paused_reason?: 'failures' | 'access_lost' | 'agent_deleted' | null
   paused_detail?: string | null
   /** Times it came due and didn't run. */
   skipped_count?: number

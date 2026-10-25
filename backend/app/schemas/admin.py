@@ -3,7 +3,7 @@
 from datetime import datetime
 from enum import Enum
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -108,6 +108,9 @@ class AdminAgentOut(BaseModel):
     owner_email: str
     user_id: str
     created_at: datetime
+    # Deleted by its owner: "in_trash" (they can still restore it) or
+    # "for_good" (purged, or past 30 days). None when not deleted.
+    deleted: Literal["in_trash", "for_good"] | None = None
 
 
 class AdminAgentDetail(AdminAgentOut):

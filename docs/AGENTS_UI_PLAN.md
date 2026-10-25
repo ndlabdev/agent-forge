@@ -305,3 +305,41 @@ Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày v�
 - **axe sạch** trên danh sách, Configuration, Overview, Run, hộp thoại xoá, Recently deleted, trang agent đã xoá, và chế độ tối ở 390px.
 - **390px** (sáng và tối): không tràn ngang ở cả 4 màn hình.
 - Không lỗi JavaScript trên trang.
+
+### AG3 — xong (2026-10-25)
+
+- **Dashboard:** "Your agents" dùng cùng dữ liệu và thứ tự với `/agents` ("Recently used", chung cache): mỗi dòng ghi "Last run X · Y% of N runs" hoặc "Not run yet", kèm huy hiệu "N failed" khi có run lỗi trong 7 ngày. Cả trang dùng `.primary-aa` (nút, link, huy hiệu trạng thái đủ tương phản).
+- **Admin `/admin/agents` — lỗ hổng của AG1 đã bịt:**
+  - trước đây admin "Activate" một agent trong thùng rác thì `is_active` bật nhưng `deleted_at` vẫn còn, lịch chạy vẫn tạm dừng `agent_deleted`, agent rời thùng rác nhưng không ai dọn;
+  - giờ bật agent đang trong thùng rác **chính là khôi phục** (`restore_agent`): rời thùng rác, lịch chạy bật lại từ bây giờ; nhật ký admin ghi `restored` và `schedules_resumed`;
+  - agent đã xoá hẳn (đã dọn, hoặc quá 30 ngày): **409 `AGENT_DELETED_FOR_GOOD`**;
+  - admin tắt agent (kiểm duyệt) không phải là xoá, không vào thùng rác của ai;
+  - sau khi đổi `is_active`, cache widget được xoá để widget dừng hoặc chạy lại ngay.
+- **Admin — giao diện:**
+  - API trả `deleted`: `in_trash` / `for_good` / `null`; cột trạng thái và chi tiết ghi "Deleted by owner" / "Deleted for good";
+  - nút bật đổi thành **Restore** cho agent trong thùng rác, ẩn với agent đã xoá hẳn (cả trong menu);
+  - hộp xác nhận không còn ghi sai "This action cannot be undone" (thêm `subtitle` vào `ConfirmAction`);
+  - các nút chỉ có icon và các ô chọn có nhãn; placeholder và nút Clear đủ tương phản.
+- **`docs/features/agents.md`:**
+  - §2 thêm các cột `deleted_at`, `deleted_by`, `purged_at`, `last_run_at`;
+  - §11 viết lại thành "Deleting and restoring" (xoá làm gì, khôi phục, dọn dẹp, ai được, admin, trong app);
+  - §12 mới: các màn hình Agents;
+  - §13 bảng API có `sort`, `space`, 410, `?now`, `deleted`, `restore`, `purge`, `overview`, `duplicate`.
+- **Developers:**
+  - ví dụ `GET /agents` thêm bộ lọc, `sort`, `last_run_at`, `recent_failed`; `GET /agents/{id}` nêu 410; `DELETE` nêu 30 ngày và `?now=true`;
+  - thêm `GET /agents/deleted`, `POST /agents/{id}/restore`, `POST /agents/{id}/purge`, `POST /agents/{id}/duplicate`, `GET /agents/{id}/overview` — hình dạng phản hồi lấy từ API thật;
+  - chữ "Base URL" đủ tương phản.
+- `ScheduleOut.paused_reason` có thêm `agent_deleted`; danh sách lịch chạy hiện `paused_detail` sẵn có.
+
+**Kiểm thử:**
+- `test_an_admin_turning_on_a_deleted_agent_restores_it_or_refuses_if_gone_for_good`:
+  - đột biến **7/7** bị bắt;
+  - ba đột biến sống sót lúc đầu chỉ ra code thừa: kiểm tra `for_good` trùng với `restore_agent`, `pop`, `refresh` — đã bỏ;
+  - thêm ca agent bật lại kiểu cũ (`deleted_at` còn).
+- Typecheck 0 lỗi; eslint và ruff sạch.
+- **E2E:**
+  - demo: Dashboard 5 agent đúng thứ tự `sort=recent` của API;
+  - Developers có các endpoint mới;
+  - admin: agent trong thùng rác hiện "Deleted by owner" và nút Restore; agent đã xoá hẳn hiện "Deleted for good", không có nút bật, menu chỉ còn Publish;
+  - Restore → hộp xác nhận "You can turn it off again" → DB bật, `deleted_at` rỗng, lịch chạy bật lại; thùng rác của chủ không còn nó, chủ mở được trang (200); agent đã xoá hẳn vẫn 404.
+- **axe sạch** trên Dashboard, Developers, admin agents (có lọc) và hộp xác nhận, ở cả chế độ sáng và tối; Dashboard ở 390px không tràn ngang.

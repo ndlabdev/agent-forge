@@ -26,6 +26,10 @@ function getSortIcon(field: AgentSortField) {
   return props.sortOrder === 'asc' ? 'i-lucide-arrow-up' : 'i-lucide-arrow-down'
 }
 
+function toggleLabel(a: AdminAgentOut) {
+  return a.is_active ? 'Deactivate' : a.deleted ? 'Restore' : 'Activate'
+}
+
 function isSortActive(field: AgentSortField) {
   return props.sortBy === field
 }
@@ -159,13 +163,17 @@ function isSortActive(field: AgentSortField) {
       <div class="flex items-center gap-1.5">
         <span
           class="size-2 rounded-full shrink-0"
-          :class="row.original.is_active ? 'bg-green-500' : 'bg-red-500'"
+          :class="row.original.is_active ? 'bg-green-500' : row.original.deleted ? 'bg-neutral-400' : 'bg-red-500'"
         />
         <span
           class="text-xs font-medium"
-          :class="row.original.is_active ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'"
+          :class="row.original.is_active
+            ? 'text-green-700 dark:text-green-300'
+            : row.original.deleted ? 'text-toned' : 'text-red-700 dark:text-red-300'"
         >
-          {{ row.original.is_active ? 'Active' : 'Disabled' }}
+          {{ row.original.is_active ? 'Active'
+            : row.original.deleted === 'in_trash' ? 'Deleted by owner'
+              : row.original.deleted === 'for_good' ? 'Deleted for good' : 'Disabled' }}
         </span>
       </div>
     </template>
@@ -186,17 +194,22 @@ function isSortActive(field: AgentSortField) {
             size="xs"
             variant="ghost"
             color="neutral"
+            :aria-label="`View details of ${row.original.name}`"
             @click="emit('viewDetail', row.original)"
           />
         </UTooltip>
 
-        <UTooltip :text="row.original.is_active ? 'Deactivate' : 'Activate'">
+        <UTooltip
+          v-if="row.original.deleted !== 'for_good'"
+          :text="toggleLabel(row.original)"
+        >
           <UButton
-            :icon="row.original.is_active ? 'i-lucide-power-off' : 'i-lucide-power'"
+            :icon="row.original.is_active ? 'i-lucide-power-off' : row.original.deleted ? 'i-lucide-undo-2' : 'i-lucide-power'"
             size="xs"
             variant="ghost"
             :color="row.original.is_active ? 'error' : 'success'"
             :loading="updatingAgentId === row.original.id"
+            :aria-label="`${toggleLabel(row.original)} ${row.original.name}`"
             @click="emit('toggleActive', row.original)"
           />
         </UTooltip>
@@ -207,6 +220,7 @@ function isSortActive(field: AgentSortField) {
             size="xs"
             variant="ghost"
             color="neutral"
+            :aria-label="`More for ${row.original.name}`"
           />
         </UDropdownMenu>
       </div>

@@ -9,7 +9,8 @@ definePageMeta({ middleware: 'auth' })
 
 const { data: userData } = useUserQuery()
 const user = computed(() => userData.value?.data)
-const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery()
+// Same list and order as /agents (recently used first), so the two share a cache.
+const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery({ sort: 'recent' })
 const { data: runsData, isLoading: runsLoading, isError: runsError } = useRunsQuery()
 const { data: credits } = useCreditsQuery()
 const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
@@ -81,7 +82,7 @@ const stats = computed(() => [
     </template>
 
     <template #body>
-      <div class="space-y-6">
+      <div class="primary-aa space-y-6">
         <DashboardStatsGrid :stats="stats" />
 
         <DashboardQuickActions />

@@ -18,12 +18,19 @@ const { data, isLoading } = useAdminAgentDetailQuery(
 )
 const agent = computed(() => data.value?.data)
 
+const status = computed(() => {
+  const a = agent.value
+  if (!a) return ''
+  if (a.is_active) return 'Active'
+  return a.deleted === 'in_trash' ? 'Deleted by owner' : a.deleted === 'for_good' ? 'Deleted for good' : 'Disabled'
+})
+
 const infoItems = computed(() => {
   if (!agent.value) return []
   return [
     { label: 'Owner', value: agent.value.owner_email },
     { label: 'Model', value: modelLabels.value[agent.value.model_preference] || agent.value.model_preference },
-    { label: 'Status', value: agent.value.is_active ? 'Active' : 'Disabled' },
+    { label: 'Status', value: status.value },
     { label: 'Visibility', value: agent.value.is_public ? 'Public' : 'Private' },
     { label: 'Version', value: `v${agent.value.version}` },
     { label: 'Max Steps', value: String(agent.value.max_steps) },
@@ -54,11 +61,11 @@ const toolLabels = computed(() => {
         </h3>
         <UBadge
           v-if="agent"
-          :color="agent.is_active ? 'success' : 'error'"
+          :color="agent.is_active ? 'success' : agent.deleted ? 'neutral' : 'error'"
           variant="subtle"
           size="xs"
         >
-          {{ agent.is_active ? 'Active' : 'Disabled' }}
+          {{ status }}
         </UBadge>
         <UBadge
           v-if="agent?.is_public"

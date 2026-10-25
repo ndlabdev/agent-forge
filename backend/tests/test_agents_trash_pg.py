@@ -6,6 +6,7 @@ TEST_PG_URL."""
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -229,6 +230,53 @@ async def test_a_restore_and_the_purge_cant_both_win(w):
         assert await agent_trash.purge_expired(db) == 0 or (await db.get(Agent, aid)).purged_at is not None
     async with w.factory() as db:
         assert await agent_trash.restore_agent(db, aid) is None
+
+
+async def test_an_admin_turning_on_a_deleted_agent_restores_it_or_refuses_if_gone_for_good(w):
+    from app.models.admin_audit_log import AdminAuditLog
+    from app.models.agent import Agent
+    from app.models.agent_schedule import AgentSchedule
+    trashed, gone, moderated, back = (await w.agent(0), await w.agent(0), await w.agent(0), await w.agent(0))
+    sid = await _schedule(w, trashed)
+    w.as_user(0)
+    for aid in (trashed, gone):
+        await w.client.delete(f"/api/v1/agents/{aid}")
+    async with w.factory() as db:
+        await db.execute(update(Agent).where(Agent.id == gone).values(
+            deleted_at=datetime.now(timezone.utc) - timedelta(days=31)))
+        # turned back on by an admin before this: on, though deleted_at stayed
+        await db.execute(update(Agent).where(Agent.id == back).values(deleted_at=datetime.now(timezone.utc)))
+        await db.commit()
+    w.users[2].is_admin = True
+    w.as_user(2)
+    try:
+        listed = {a["id"]: a["deleted"] for a in (await w.client.get(
+            "/api/v1/admin/agents", params={"search": "", "limit": 100})).json()["data"]}
+        assert listed.get(trashed) == "in_trash" and listed.get(gone) == "for_good" and listed.get(back) is None
+        # an admin's own deactivation isn't an owner's delete
+        assert (await w.client.patch(f"/api/v1/admin/agents/{moderated}", json={"is_active": False})).status_code == 200
+        assert (await w.client.get(f"/api/v1/admin/agents/{moderated}")).json()["data"]["deleted"] is None
+        assert (await w.client.get(f"/api/v1/admin/agents/{trashed}")).json()["data"]["deleted"] == "in_trash"
+        # in the trash → the owner's restore: out of the trash, its schedule back on
+        assert (await w.client.patch(f"/api/v1/admin/agents/{trashed}", json={"is_active": True})).status_code == 200
+        async with w.factory() as db:
+            audit = (await db.execute(select(AdminAuditLog.changes).where(
+                AdminAuditLog.target_id == trashed))).scalar_one()
+        assert json.loads(audit)["is_active"] == {"from": False, "to": True, "restored": True, "schedules_resumed": 1}
+        row = await _agent_row(w, trashed)
+        assert row.is_active and row.deleted_at is None and row.deleted_by is None
+        async with w.factory() as db:
+            s = await db.get(AgentSchedule, sid)
+            assert s.is_active and s.paused_reason is None and s.next_run_at is not None
+        # deleted for good → no
+        r = await w.client.patch(f"/api/v1/admin/agents/{gone}", json={"is_active": True})
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "AGENT_DELETED_FOR_GOOD"
+        assert not (await _agent_row(w, gone)).is_active
+    finally:
+        w.users[2].is_admin = False
+    w.as_user(0)
+    assert trashed not in [t["id"] for t in (await w.client.get("/api/v1/agents/deleted")).json()["data"]]
+    assert (await w.client.get(f"/api/v1/agents/{trashed}")).status_code == 200
 
 
 # ── Sorting the list ─────────────────────────────────────────
