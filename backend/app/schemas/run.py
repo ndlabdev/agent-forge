@@ -100,6 +100,10 @@ class RunOut(BaseModel):
     rating: int | None = None
     feedback: dict[str, Any] | None = None
     schedule_id: str | None = None
+    batch_id: str | None = None
+    # Where it came from (api/v1/runs.RUN_SOURCES); a chat turn's conversation.
+    source: str | None = None
+    session_id: str | None = None
     # A run made by another run (a step, a delegation): that run.
     parent_run_id: str | None = None
     # A run made by a step of a multi-step agent's run: that step's number.
@@ -143,6 +147,11 @@ class RunListOut(BaseModel):
     origin: str | None = None
     rating: int | None = None
     schedule_id: str | None = None
+    batch_id: str | None = None
+    parent_run_id: str | None = None
+    # Where it came from (api/v1/runs.RUN_SOURCES); a chat turn's conversation.
+    source: str | None = None
+    session_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

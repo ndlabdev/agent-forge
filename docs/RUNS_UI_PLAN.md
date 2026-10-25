@@ -182,3 +182,21 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
   - run chờ phê duyệt 3 giờ hiện "3h 5m";
   - run con và run eval không có Re-run;
   - axe sạch: danh sách, chế độ Compare, chi tiết (sáng và tối).
+
+### R1 — xong (2026-10-25)
+
+- **`source` cho mỗi run** (`api/v1/runs._source_of_run`): một biểu thức SQL dùng chung cho danh sách, số đếm, trang chi tiết và chặn Run again. Lấy giá trị đầu tiên khớp, theo thứ tự `eval` → `step` → `widget` → `webhook` → `api` (mcp / a2a) → `schedule` → `batch` → `chat` (có chat message) → `manual`.
+  - Widget đứng trước chat vì hội thoại của khách trên website cũng tạo chat message.
+- **`GET /runs`:**
+  - `q` (tìm trong task, không phân biệt hoa thường, ký tự LIKE được escape, tối đa 200 ký tự);
+  - `source` (8 giá trị, không có `eval`);
+  - mặc định **ẩn run con** (Q1);
+  - số đếm theo cùng bộ lọc.
+- **List và detail trả thêm** `source`, `session_id` (cuộc hội thoại của một lượt chat — `idx_chat_messages_run`), `batch_id`, `parent_run_id`.
+- **`POST /runs/{id}/rerun`** từ chối run con, lượt chat, run eval và câu hỏi của khách widget: `409 RUN_NOT_ON_ITS_OWN`, kèm câu nói nên làm gì thay thế (Q2).
+- **Hiệu năng** trên dữ liệu dev (3.038 run của một người): lọc theo nguồn 3,6 ms, tìm kiếm 2,5 ms.
+
+**Kiểm thử:**
+- `tests/test_runs_ui_pg.py`: 11 test — nguồn của từng loại run, lọc theo nguồn và số đếm, tìm kiếm (escape, không phân biệt hoa thường, kết hợp bộ lọc), run của người khác, trang chi tiết, chặn Run again ×4, Run again run của bạn.
+- Đột biến 12/12 bị bắt. Lần đầu sống 1 ("chat trước schedule", vì không có run nào vừa là lượt chat vừa thuộc lịch chạy); đã thay bằng trường hợp có thật: run widget có chat message.
+- Toàn bộ backend: **1695 qua**.

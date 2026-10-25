@@ -51,6 +51,44 @@ runs_router = APIRouter()
 _VALID_RUN_STATUSES = RunStatus.ALL
 _DONE_STATUSES = RunStatus.TERMINAL
 
+# Where a run came from (docs/RUNS_UI_PLAN.md §3.1), first match wins.
+RUN_SOURCES = ("manual", "chat", "schedule", "batch", "step", "widget", "webhook", "api", "eval")
+
+
+def _source_of_run():
+    """SQL for a run's source. "step": made by another run (a step of a
+    multi-step agent's run, or a delegation); "chat": a turn of a
+    conversation; "manual": started here (Run, New run, Run again)."""
+    from sqlalchemy import case
+
+    from app.models.chat import ChatMessage
+    in_chat = sa_exists().where(ChatMessage.run_id == Run.id)
+    return case(
+        (Run.origin == "eval", "eval"),
+        (Run.parent_run_id.is_not(None), "step"),
+        (Run.origin == "widget", "widget"),
+        (Run.origin == "webhook", "webhook"),
+        (Run.origin.in_(("mcp", "a2a")), "api"),
+        (Run.schedule_id.is_not(None), "schedule"),
+        (Run.batch_id.is_not(None), "batch"),
+        (in_chat, "chat"),
+        else_="manual",
+    )
+
+
+_NOT_ON_ITS_OWN = {
+    "step": "This run was made by another run — run that one again instead",
+    "chat": "This was a turn of a conversation — continue it in the chat",
+    "eval": "This was a case of an eval — run the eval again",
+    "widget": "This was a website visitor's question",
+}
+
+
+def _session_of_run():
+    """The conversation a chat turn belongs to (idx_chat_messages_run)."""
+    from app.models.chat import ChatMessage
+    return select(ChatMessage.session_id).where(ChatMessage.run_id == Run.id).limit(1).scalar_subquery()
+
 
 async def _names_of_others(db: AsyncSession, user_ids: set[str], me: str) -> dict[str, str]:
     """{user id: name} for the runs of others among *user_ids* — by name, never
@@ -691,6 +729,13 @@ async def rerun(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "RUN_NOT_FAILED", "message": "Only failed or timed out runs can be re-run"},
         )
+    # Only a run that stands on its own (docs/RUNS_UI_PLAN.md Q2): a step's run
+    # would lose its place in the run that made it, a chat turn its
+    # conversation, an eval's case its suite, a widget visitor's question its visitor.
+    run_source = (await db.execute(select(_source_of_run()).where(Run.id == original.id))).scalar_one()
+    if run_source in _NOT_ON_ITS_OWN:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "RUN_NOT_ON_ITS_OWN", "message": _NOT_ON_ITS_OWN[run_source]})
 
     # Copy upload attachments — files remain at original storage_path ({user_id}/{original_run_id}/...).
     # Safe because run files are only deleted via explicit delete_run_files, not on TTL.
@@ -765,6 +810,9 @@ async def list_runs(
     date_to: str | None = Query(default=None, max_length=30),
     include_evals: bool = Query(default=False, description="Also list the runs eval suites made"),
     schedule_id: str | None = Query(default=None, max_length=50, description="Only the runs of this schedule"),
+    q: str | None = Query(default=None, max_length=200, description="Only runs whose task contains this text"),
+    source: Literal["manual", "chat", "schedule", "batch", "step", "widget", "webhook", "api"] | None = Query(
+        default=None, description="Only runs from there. Default: all but step runs (they show under the run that made them)"),
     everyone: bool = Query(default=False, description=(
         "With agent_id: everyone's runs on it — for those who manage it (core/run_access)")),
     current_user: User = Depends(require_scope("runs:read")),
@@ -790,6 +838,14 @@ async def list_runs(
         shared_filters.append(Run.agent_id == agent_id)
     if schedule_id:
         shared_filters.append(Run.schedule_id == schedule_id)
+    if q and q.strip():
+        from app.utils.query_helpers import escape_like
+        shared_filters.append(Run.task.ilike(f"%{escape_like(q.strip())}%"))
+    if source:
+        shared_filters.append(_source_of_run() == source)
+    else:
+        # A step's run shows under the run that made it (docs/RUNS_UI_PLAN.md Q1).
+        shared_filters.append(Run.parent_run_id.is_(None))
     if model:
         shared_filters.append(Run.model_used == model)
     if date_from:
@@ -838,7 +894,8 @@ async def list_runs(
 
     # Main query — defer heavy columns not needed for list view
     query = (
-        select(Run, Agent.name.label("agent_name"))
+        select(Run, Agent.name.label("agent_name"), _source_of_run().label("source"),
+               _session_of_run().label("session_id"))
         .options(defer(Run.steps), defer(Run.result))
         .outerjoin(Agent, Run.agent_id == Agent.id)
         .where(base_filter)
@@ -868,12 +925,13 @@ async def list_runs(
     items = rows[:limit]
     next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
-    names = await _names_of_others(db, {run.user_id for run, _ in items}, current_user.id)
+    names = await _names_of_others(db, {row[0].user_id for row in items}, current_user.id)
     data = []
-    for run, agent_name in items:
+    for run, agent_name, run_source, session_id in items:
         d = RunListOut.model_validate(run).model_dump()
         d["agent_name"] = agent_name
         d["run_by"] = names.get(run.user_id)
+        d["source"], d["session_id"] = run_source, session_id
         data.append(d)
 
     return {
@@ -894,7 +952,8 @@ async def get_run(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
-        select(Run, Agent.name.label("agent_name"))
+        select(Run, Agent.name.label("agent_name"), _source_of_run().label("source"),
+               _session_of_run().label("session_id"))
         .outerjoin(Agent, Run.agent_id == Agent.id)
         .where(and_(Run.id == run_id, visible_runs(current_user.id)))
     )
@@ -904,7 +963,7 @@ async def get_run(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": "RUN_NOT_FOUND", "message": "Run not found"},
         )
-    run, agent_name = row
+    run, agent_name, run_source, session_id = row
     # Is this run part of an agent-to-agent delegation tree? A child has
     # root_run_id set; a coordinator root has children. The frontend uses this to
     # avoid fetching /tree for ordinary runs. EXISTS uses idx_runs_parent.
@@ -916,6 +975,7 @@ async def get_run(
     resp = _run_response(run, agent_name)
     resp["data"]["run_by"] = (await _names_of_others(db, {run.user_id}, current_user.id)).get(run.user_id)
     resp["data"]["is_tree_node"] = is_tree_node
+    resp["data"]["source"], resp["data"]["session_id"] = run_source, session_id
     if run.prompt_template_id:
         from app.api.v1.prompt_templates import visible_templates
         from app.models.prompt_template import PromptTemplate
