@@ -180,7 +180,7 @@ async function onDiscard() {
         v-for="b in preview.blockers"
         :key="b.code"
         color="warning"
-        variant="subtle"
+        variant="outline"
         icon="i-lucide-circle-alert"
         :title="b.message"
       />

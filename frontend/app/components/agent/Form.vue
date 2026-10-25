@@ -91,10 +91,29 @@ function setMode(v: string | number) {
   mode.value = v as 'own' | 'library'
   if (v === 'library' && !linked.value) nextTick(() => linkCard.value?.openPicker())
 }
+// ── Unsaved changes (docs/AGENTS_UI_PLAN.md A8) ──
+// Leaving the page (or closing the tab) with edits asks first. Switching the
+// agent's tabs keeps them (KeepAlive). The page marks them saved once it saved.
+const snapshot = ref(JSON.stringify(form))
+const dirty = computed(() => JSON.stringify(form) !== snapshot.value)
+function markSaved() {
+  snapshot.value = JSON.stringify(form)
+}
+defineExpose({ markSaved, dirty })
+const warnUnload = (e: BeforeUnloadEvent) => {
+  if (dirty.value) e.preventDefault()
+}
+onMounted(() => window.addEventListener('beforeunload', warnUnload))
+onBeforeUnmount(() => window.removeEventListener('beforeunload', warnUnload))
+onBeforeRouteLeave(() => !dirty.value || window.confirm('You have unsaved changes to this agent. Leave without saving?'))
+
 // Instructions changed on the server (detached, restored): the form shows
 // them — unless you were editing them.
 watch(() => props.initial?.system_prompt, (now, before) => {
-  if (form.system_prompt === (before ?? '')) form.system_prompt = now ?? ''
+  if (form.system_prompt === (before ?? '')) {
+    form.system_prompt = now ?? ''
+    snapshot.value = JSON.stringify(form)
+  }
 })
 
 // Save its instructions to the Library (the saved text — not unsaved edits).
@@ -311,7 +330,10 @@ async function doSaveToLibrary() {
         : 'Yours: it runs on your credits and uses your tools and secrets.'"
     >
       <div class="flex items-center gap-3">
-        <USwitch v-model="form.org_agent" />
+        <USwitch
+          v-model="form.org_agent"
+          :aria-label="`The organization's agent (${org?.name ?? 'organization'})`"
+        />
         <span class="text-sm">{{ form.org_agent ? org?.name : 'Yours' }}</span>
       </div>
     </UFormField>

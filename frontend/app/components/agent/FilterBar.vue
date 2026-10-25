@@ -38,6 +38,7 @@ function clear() {
       <UInput
         v-model="searchInput"
         placeholder="Search agents..."
+        aria-label="Search agents"
         icon="i-lucide-search"
         class="w-full"
       />
@@ -47,6 +48,8 @@ function clear() {
         :items="agentModelFilterOptions"
         value-key="value"
         placeholder="All models"
+        aria-label="Model"
+        :ui="{ placeholder: 'text-toned' }"
         icon="i-lucide-cpu"
         class="w-full"
         @update:model-value="updateFilter('model', $event)"
@@ -57,6 +60,8 @@ function clear() {
         :items="toolFilterOptions"
         value-key="value"
         placeholder="All tools"
+        aria-label="Tool"
+        :ui="{ placeholder: 'text-toned' }"
         icon="i-lucide-wrench"
         class="w-full"
         @update:model-value="updateFilter('tool', $event)"

@@ -110,6 +110,7 @@ function handleSave() {
           <input
             v-model="form.primary_color"
             type="color"
+            aria-label="Primary color"
             class="size-9 rounded-lg border border-default cursor-pointer"
           >
           <UInput

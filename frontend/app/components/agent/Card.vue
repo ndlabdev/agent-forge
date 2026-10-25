@@ -8,7 +8,6 @@ defineEmits<{ delete: [id: string], run: [id: string] }>()
 const timeAgo = computed(() => formatTimeAgo(props.agent.created_at))
 
 const { modelLabels } = useAIModelMaps()
-const modelColor = computed(() => getModelColor(props.agent.model_preference))
 
 // agent.success_rate is already a 0–100 percentage (backend _update_agent_stats
 // / Agent.success_rate DECIMAL(5,2)). Do NOT multiply by 100.
@@ -43,7 +42,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
         <div class="flex items-center gap-1.5 mt-1">
           <UBadge
             v-if="agent.pipeline?.length"
-            size="xs"
+            size="sm"
             color="primary"
             variant="subtle"
             icon="i-lucide-list-checks"
@@ -52,9 +51,9 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
           </UBadge>
           <UBadge
             v-else
-            size="xs"
-            :color="modelColor"
-            variant="subtle"
+            size="md"
+            color="neutral"
+            variant="outline"
           >
             {{ modelLabels[agent.model_preference] ?? agent.model_preference }}
           </UBadge>
@@ -62,7 +61,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             v-if="agent.org_id"
             :color="agent.access === 'manage' ? 'warning' : 'info'"
             variant="subtle"
-            size="xs"
+            size="md"
             :title="agent.access === 'manage' ? 'The organization\'s agent — you manage it' : 'Shared with you'"
           >
             {{ agent.access === 'manage' ? 'Organization' : `Shared · ${SHARE_LEVELS.find(l => l.value === agent.access)?.label ?? 'Use'}` }}
@@ -71,7 +70,8 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
       </div>
 
       <!-- Actions -->
-      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+      <!-- Seen on hover, and when reached by keyboard (focus-within). -->
+      <div class="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity">
         <UTooltip
           arrow
           text="Run"
@@ -81,7 +81,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             size="xs"
             color="primary"
             variant="ghost"
-            aria-label="Run agent"
+            :aria-label="`Run ${agent.name}`"
             @click="$emit('run', agent.id)"
           />
         </UTooltip>
@@ -95,7 +95,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             size="xs"
             color="neutral"
             variant="ghost"
-            aria-label="Edit agent"
+            :aria-label="`Edit ${agent.name}`"
           />
         </UTooltip>
         <UTooltip
@@ -107,7 +107,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
             size="xs"
             color="error"
             variant="ghost"
-            aria-label="Delete agent"
+            :aria-label="`Delete ${agent.name}`"
             @click="$emit('delete', agent.id)"
           />
         </UTooltip>
@@ -120,7 +120,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
       :text="agent.description"
       :delay-duration="500"
     >
-      <p class="text-xs leading-4 text-muted px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
+      <p class="text-xs leading-4 text-toned px-4 pb-3 max-h-9 overflow-hidden line-clamp-2">
         {{ agent.description }}
       </p>
     </UTooltip>
@@ -133,7 +133,7 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
       <span
         v-for="(label, idx) in visibleTools"
         :key="agent.tools[idx]"
-        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 text-[11px] text-muted font-medium"
+        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-elevated text-xs text-toned font-medium"
       >
         <UIcon
           name="i-lucide-wrench"
@@ -146,14 +146,14 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
         arrow
         :text="extraToolsText"
       >
-        <span class="text-[11px] text-muted cursor-default">
+        <span class="text-xs text-toned cursor-default">
           +{{ agent.tools.length - 3 }}
         </span>
       </UTooltip>
     </div>
 
     <!-- Footer stats -->
-    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-gray-100 dark:border-gray-800 text-xs text-muted mt-auto">
+    <div class="flex items-center gap-4 px-4 py-2.5 border-t border-default text-xs text-toned mt-auto">
       <UTooltip
         arrow
         text="Total runs"
@@ -166,7 +166,10 @@ const extraToolsText = computed(() => toolLabelList.value.slice(3).join(', '))
           {{ agent.total_runs }}
         </span>
       </UTooltip>
+      <!-- A rate of nothing isn't 0%: an agent not run yet says so. -->
+      <span v-if="!agent.total_runs">Not run yet</span>
       <UTooltip
+        v-else
         arrow
         text="Success rate"
       >

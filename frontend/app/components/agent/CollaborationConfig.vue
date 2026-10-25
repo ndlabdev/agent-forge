@@ -91,7 +91,10 @@ async function onSubmit() {
     >
       <!-- Enable toggle -->
       <div class="flex items-center gap-3 mb-4">
-        <USwitch v-model="config.enabled" />
+        <USwitch
+          v-model="config.enabled"
+          aria-label="Let it delegate to other agents"
+        />
         <span class="text-sm">{{ config.enabled ? 'Enabled' : 'Disabled' }}</span>
       </div>
 

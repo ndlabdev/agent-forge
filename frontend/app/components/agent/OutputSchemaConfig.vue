@@ -128,6 +128,7 @@ const dirty = computed(() => {
     <div class="flex items-center gap-3">
       <USwitch
         v-model="enabled"
+        aria-label="Structured output"
         data-testid="output-schema-toggle"
       />
       <span class="text-sm">{{ enabled ? 'Enabled' : 'Disabled' }}</span>

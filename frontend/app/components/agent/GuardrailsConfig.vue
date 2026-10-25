@@ -195,6 +195,7 @@ async function onSave() {
       >
         <USwitch
           v-model="config.injection.lock_actions"
+          aria-label="Require approval for actions after a detection"
           data-testid="guard-lock"
         />
         <span class="text-xs">

@@ -223,18 +223,18 @@ const docCount = computed(
           name="i-lucide-paperclip"
           class="w-5 h-5 text-gray-400"
         />
-        <p class="text-sm text-gray-500 dark:text-gray-400">
+        <p class="text-sm text-toned">
           Drag & drop files or click to browse
         </p>
-        <p class="text-xs text-gray-400 dark:text-gray-500">
+        <p class="text-xs text-toned">
           PDF, TXT, CSV, Markdown — up to {{ UPLOAD_MAX_FILE_SIZE_MB }}MB
         </p>
-        <p class="text-xs text-gray-400 dark:text-gray-500">
+        <p class="text-xs text-toned">
           Images: {{ imageLimits.maxImages }} × up to {{ imageLimits.maxImageSizeMb }}MB
         </p>
         <p
           v-if="audioLimits.maxAudio > 0"
-          class="text-xs text-gray-400 dark:text-gray-500"
+          class="text-xs text-toned"
         >
           Audio (transcribed): {{ audioLimits.maxAudio }} × up to {{ audioLimits.maxAudioSizeMb }}MB
         </p>
@@ -272,7 +272,7 @@ const docCount = computed(
               class="text-sm truncate flex-1 min-w-0"
               :title="file.name"
             >{{ file.name }}</span>
-            <span class="text-xs text-gray-400 shrink-0">{{ formatFileSize(file.size) }}</span>
+            <span class="text-xs text-toned shrink-0">{{ formatFileSize(file.size) }}</span>
             <UButton
               icon="i-lucide-x"
               size="xs"
@@ -284,7 +284,7 @@ const docCount = computed(
           </div>
         </div>
 
-        <div class="flex items-center justify-between pt-1 text-[11px] text-gray-400 tabular-nums">
+        <div class="flex items-center justify-between pt-1 text-xs text-toned tabular-nums">
           <button
             v-if="files.length < UPLOAD_MAX_FILES"
             class="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
@@ -338,7 +338,7 @@ const docCount = computed(
     </p>
     <p
       v-else-if="imageQuotaReached"
-      class="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1"
+      class="text-xs text-toned flex items-center gap-1"
     >
       <UIcon
         name="i-lucide-info"

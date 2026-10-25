@@ -49,9 +49,11 @@ function onDraftTestStarted(started: { suiteId: string, runId: string }) {
   activeTab.value = 'evals'
 }
 
+const configForm = ref<{ markSaved: () => void } | null>(null)
 async function onSave(data: AgentForm) {
   try {
     await updateAgent.mutateAsync(data)
+    configForm.value?.markSaved()
     toast.add({ title: 'Agent saved', color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to save agent.')
@@ -170,7 +172,7 @@ const agentStats = computed(() =>
   agent.value
     ? [
         { label: 'Runs', value: agent.value.total_runs },
-        { label: 'Success', value: `${agent.value.success_rate}%`, color: 'text-green-600 dark:text-green-400' }
+        { label: 'Success', value: `${agent.value.success_rate}%`, color: 'text-green-700 dark:text-green-300' }
       ]
     : []
 )
@@ -371,6 +373,7 @@ const agentStats = computed(() =>
                     class="space-y-6"
                   >
                     <AgentForm
+                      ref="configForm"
                       :initial="agent"
                       :loading="updateAgent.isPending.value"
                       is-edit

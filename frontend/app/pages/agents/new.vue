@@ -39,7 +39,7 @@ async function onCreateWithSteps(data: AgentStepsData) {
       ...(data.org_agent ? { org_agent: true } : {})
     })
     toast.add({ title: 'Agent created', color: 'success' })
-    await navigateTo(`/agents/${res.data.id}`)
+    await navigateTo(`/agents/${res.data.id}#run`)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to create agent.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -60,11 +60,14 @@ function onBackToStart() {
   withSteps.value = false
 }
 
+const newForm = ref<{ markSaved: () => void } | null>(null)
 async function onCreate(data: AgentForm) {
   try {
-    await createAgent.mutateAsync(data)
-    toast.add({ title: 'Agent created', color: 'success' })
-    await navigateTo('/agents')
+    const res = await createAgent.mutateAsync(data)
+    newForm.value?.markSaved()
+    toast.add({ title: 'Agent created', description: 'Try it: give it a task.', color: 'success' })
+    // Its page, ready to try — as an agent with steps (docs/AGENTS_UI_PLAN.md A4).
+    await navigateTo(`/agents/${res.data.id}#run`)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to create agent.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -83,7 +86,7 @@ async function onCreate(data: AgentForm) {
     </template>
 
     <template #body>
-      <div class="max-w-2xl">
+      <div class="primary-aa max-w-2xl">
         <!-- An agent with steps -->
         <template v-if="withSteps">
           <UButton
@@ -226,6 +229,7 @@ async function onCreate(data: AgentForm) {
           </UButton>
 
           <AgentForm
+            ref="newForm"
             :loading="createAgent.isPending.value"
             @submit="onCreate"
           />

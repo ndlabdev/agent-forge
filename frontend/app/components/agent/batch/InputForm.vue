@@ -211,6 +211,8 @@ function onConfirmed() {
         :items="modes"
         :content="false"
         size="xs"
+        aria-label="How the inputs are given"
+        :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
         data-testid="batch-mode"
       />
     </div>

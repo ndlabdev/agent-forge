@@ -12,10 +12,11 @@ export function getStatusIndicator(status: RunStatus): { color: string, ring: st
   }
 }
 
+// Text colours that read at small sizes (AA): the 700 / 300 shades.
 export function getSuccessRateColor(rate: number): string {
-  if (rate >= 80) return 'text-emerald-600 dark:text-emerald-400'
-  if (rate >= 50) return 'text-amber-600 dark:text-amber-400'
-  return 'text-muted'
+  if (rate >= 80) return 'text-emerald-700 dark:text-emerald-300'
+  if (rate >= 50) return 'text-amber-700 dark:text-amber-300'
+  return 'text-toned'
 }
 
 export function getSuccessRateBg(rate: number): string {

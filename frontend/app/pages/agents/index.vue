@@ -85,6 +85,7 @@ async function handleImport(data: AgentExport) {
             to="/agents/new"
             size="sm"
             icon="i-lucide-plus"
+            class="primary-aa"
           >
             New Agent
           </UButton>
@@ -93,7 +94,7 @@ async function handleImport(data: AgentExport) {
     </template>
 
     <template #body>
-      <div class="space-y-5">
+      <div class="primary-aa space-y-5">
         <!-- Loading -->
         <div
           v-if="isLoading"

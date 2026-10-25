@@ -320,7 +320,7 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               class="block text-sm truncate"
               :class="selectedSuiteId === s.id ? 'font-semibold text-primary' : 'font-medium'"
             >{{ s.name }}</span>
-            <span class="block text-xs text-muted">
+            <span class="block text-xs text-toned">
               {{ s.cases.length }} case{{ s.cases.length === 1 ? '' : 's' }}<template v-if="s.auto_run"> · auto</template>
             </span>
           </button>

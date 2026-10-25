@@ -212,3 +212,29 @@ Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày v�
 - **Xoá → khôi phục → xoá lại:** thời hạn 30 ngày tính lại từ lần xoá sau.
 - **Run đang chạy lúc xoá:** giữ như hiện nay (chạy nốt).
 - **Gói bị hạ trong lúc agent nằm trong thùng rác:** tính năng Pro (widget, webhook…) vẫn bị kiểm theo gói khi dùng như mọi lúc.
+
+## 8. Tiến độ
+
+### AG0 — xong (2026-10-25)
+
+- **A1 — thẻ agent:** các nút Run / Edit / Delete hiện ra cả khi được focus bằng bàn phím (`group-focus-within`), không chỉ khi rê chuột; nhãn có tên agent ("Run Support Reply Drafter").
+- **A2 (phần nhỏ):** agent chưa chạy ghi "Not run yet" thay cho "0%"; huy hiệu 8px lên 12px; huy hiệu model neutral / outline.
+- **A4:** tạo agent (một bước hay nhiều bước) xong mở **trang agent ở tab Run**.
+- **A8 (một phần):** Configuration hỏi lại khi **rời trang** hoặc đóng / tải lại tab trình duyệt mà còn thay đổi chưa lưu (đổi tab trong trang thì `KeepAlive` giữ nguyên nội dung). Trang tạo mới cũng vậy. Thanh lưu dính đáy để AG2.
+- **A9–A10 — axe:**
+  - số "Success" ở menu bên; màu tỉ lệ thành công dùng chung (`getSuccessRateColor`, sắc 700 / 300);
+  - chữ hướng dẫn trong vùng thả file dùng chung (`FileDropZone`);
+  - 4 công tắc trong Configuration và ô soạn System prompt có nhãn;
+  - ô chọn màu của widget có nhãn;
+  - tab trong Batch, số case trong Evals, cảnh báo trong Optimize đủ tương phản;
+  - bộ lọc danh sách có nhãn; nút "New Agent" và trang tạo mới dùng `.primary-aa`.
+- **Chuyển sang AG1:** "xoá thì tạm dừng lịch chạy" — làm cùng chỗ với khôi phục (§7), vì tạm dừng và bật lại phải đi đôi với nhau.
+
+**Kiểm thử:**
+- Typecheck 0 lỗi; eslint sạch.
+- **E2E (tài khoản demo, thao tác thật):**
+  - tạo agent từ đầu → mở thẳng `/agents/…#run`, không bị hỏi lại trên đường đi;
+  - sửa Description rồi bấm sang Runs → hỏi "You have unsaved changes…" và ở lại trang; Save rồi rời → không hỏi; DB có mô tả mới;
+  - focus nút Run trên thẻ → độ mờ từ 0 lên 1;
+  - agent mới ghi "Not run yet".
+- **Khảo sát axe lại toàn bộ:** danh sách, tạo mới, 18 tab × 2 agent, chế độ tối — **sạch** (trước đó 36/42 màn hình có lỗi).

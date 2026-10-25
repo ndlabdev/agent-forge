@@ -113,6 +113,7 @@ const toolbarActions = [
       <textarea
         ref="textareaRef"
         v-model="model"
+        aria-label="System prompt"
         placeholder="You are a helpful assistant that..."
         rows="14"
         class="w-full resize-y border-0 bg-transparent px-4 py-3 text-sm outline-none placeholder:text-muted"
