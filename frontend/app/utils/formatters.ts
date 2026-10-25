@@ -1,6 +1,12 @@
+/** "850ms", "6.6s", "4m 12s", "3h 5m" — a run that waited hours for an approval reads as hours. */
 export function formatDuration(ms: number | null): string {
   if (!ms) return '\u2014'
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
+  if (ms < 1000) return `${ms}ms`
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`
+  const s = Math.round(ms / 1000)
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
+  const m = Math.round(s / 60)
+  return m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`
 }
 
 export function formatCredits(credits: number): string {

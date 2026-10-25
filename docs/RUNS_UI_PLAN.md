@@ -146,3 +146,39 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
 | Q2 | **"Run again"** chỉ cho run bạn tự bắt đầu ở cấp trên cùng (không cho lượt chat, run con, eval)? | Có — lượt chat thì "Open conversation", run con thì mở run cha |
 | Q3 | Trang chi tiết dùng **tab** (Result / Steps / Trace / Sources / Details) thay cho một cột dài? | Có, Result là tab mặc định |
 | Q4 | Đổi tên trang "Run History" thành **"Runs"** (khớp menu)? | Có |
+
+## 7. Tiến độ
+
+> Q1–Q4 đang làm theo đề xuất (mặc định); bạn có thể đổi bất kỳ lúc nào.
+
+### R0 — xong (2026-10-25)
+
+- **R3 — tự cập nhật:** danh sách làm mới mỗi 5 giây khi trong trang có run đang chờ, đang chạy hoặc đợi phê duyệt.
+- **R4 — Compare bằng checkbox thật:**
+  - mỗi thẻ có `UCheckbox` có nhãn "Compare: <task>", và cả thẻ là `<label>` của nó;
+  - đủ 5 run thì các ô còn lại bị khoá;
+  - ở chế độ thường, cả thẻ là một link (như thẻ KB và Custom Tools).
+- **R5 — thời lượng:** `formatDuration` có phút và giờ ("4m 12s", "3h 5m"), sửa cho mọi nơi dùng nó (danh sách, chi tiết, Compare, Monitoring, Analytics, admin).
+- **R7 — axe:**
+  - huy hiệu trạng thái dạng outline;
+  - pill trạng thái outline, có `aria-pressed`, số đếm 12px;
+  - ô lọc có nhãn, placeholder đậm hơn (cả ô chọn agent dùng chung);
+  - nút "New Run" và "Compare" trong `.primary-aa`;
+  - nút xem / mã nguồn / copy trong Result có tên;
+  - các huy hiệu 8–10px ở Compare, Steps và lỗi lên 12px;
+  - chip tool đỏ/xanh đậm hơn;
+  - nút "View run" trong toast thông báo là neutral.
+- **Compare:** "tốt nhất" không chỉ bằng màu (· fastest / fewest / cheapest).
+- **R10 — Re-run:** không hiện cho run con, run eval, run widget (R1 thêm lượt chat và chặn ở backend).
+- **R11:** bỏ huy hiệu "Error" lặp lại khi lỗi không thuộc loại nào.
+- **Lint:** sửa 4 lỗi lint có từ trước trong `ResultCard` và `LiveStream`.
+
+**Kiểm thử:**
+- `formatDuration`: 4 test bun.
+- Typecheck 0 lỗi; eslint sạch.
+- **E2E (tài khoản demo, thao tác thật):**
+  - chạy một run thật từ tab Run → danh sách tự đổi "Pending" sang "Success" mà không tải lại trang;
+  - Compare chỉ bằng bàn phím (Tab, Space) → 5 run được chọn, ô thứ 6 bị khoá, lựa chọn giữ nguyên qua lần làm mới → trang Compare ghi "fastest / fewest / cheapest";
+  - run chờ phê duyệt 3 giờ hiện "3h 5m";
+  - run con và run eval không có Re-run;
+  - axe sạch: danh sách, chế độ Compare, chi tiết (sáng và tối).

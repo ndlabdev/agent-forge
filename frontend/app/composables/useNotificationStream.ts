@@ -47,7 +47,8 @@ export function useNotificationStream() {
           description: n.body,
           color: n.event === 'error' || n.event === 'timeout' ? 'error' : 'success',
           actions: n.run_id
-            ? [{ label: 'View run', onClick: () => { navigateTo(`/runs/${n.run_id}`) } }]
+            // Neutral outline: on the toast's green or red, a coloured button doesn't read (AA).
+            ? [{ label: 'View run', color: 'neutral' as const, variant: 'outline' as const, onClick: () => { navigateTo(`/runs/${n.run_id}`) } }]
             : undefined
         })
       } catch (err) {

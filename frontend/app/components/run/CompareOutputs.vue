@@ -25,7 +25,7 @@ defineProps<{
           <div class="flex items-center gap-2">
             <RunStatusBadge
               :status="run.status"
-              size="xs"
+              size="sm"
             />
             <span class="text-xs text-muted">{{ run.id.slice(0, 8) }}</span>
           </div>

@@ -119,8 +119,8 @@ function retrievals(step: ExecutionStep) {
             :key="badge.name"
             class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium"
             :class="badge.failed === badge.count
-              ? 'bg-red-50 dark:bg-red-950 text-red-600 dark:text-red-400'
-              : 'bg-green-50 dark:bg-green-950 text-green-600 dark:text-green-400'"
+              ? 'bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300'
+              : 'bg-green-50 dark:bg-green-950 text-green-700 dark:text-green-300'"
             :title="badge.failed ? `${badge.failed} of ${badge.count} failed` : undefined"
           >
             <UIcon
@@ -394,7 +394,7 @@ function retrievals(step: ExecutionStep) {
               {{ toolLabel(tc.name) }}
             </span>
             <UBadge
-              size="xs"
+              size="sm"
               :color="tc.is_error ? 'error' : 'success'"
               variant="subtle"
             >

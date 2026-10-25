@@ -17,8 +17,8 @@ const errorCategory = computed(() => classifyError(props.errorMessage))
         Error
       </h3>
       <UBadge
-        v-if="errorCategory"
-        size="xs"
+        v-if="errorCategory && errorCategory !== 'other'"
+        size="sm"
         color="error"
         variant="subtle"
       >

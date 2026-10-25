@@ -39,9 +39,13 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
-    placeholderData: keepPreviousData
+    placeholderData: keepPreviousData,
+    // Runs still going on the page: keep them current (docs/RUNS_UI_PLAN.md R3).
+    refetchInterval: query => query.state.data?.pages.some(p => p.data.some(r => ACTIVE_RUN.has(r.status))) ? 5000 : false
   })
 }
+
+const ACTIVE_RUN = new Set(['pending', 'running', 'waiting_approval'])
 
 const RUN_POLL_TIMEOUT_MS = 150_000 // 2.5 minutes (backend timeout 120s + buffer)
 

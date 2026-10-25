@@ -64,8 +64,8 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
             <span class="text-sm font-semibold">Compare Runs</span>
             <UBadge
               color="neutral"
-              variant="subtle"
-              size="xs"
+              variant="outline"
+              size="md"
             >
               {{ runs.length }} runs
             </UBadge>
@@ -80,7 +80,7 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
         v-if="!runIds.length"
         icon="i-lucide-git-compare-arrows"
         title="No runs selected"
-        description="Select 2 or more runs from the Run History page to compare them."
+        description="Pick 2 or more runs on the Runs page to compare them."
         :actions="[{ label: 'Go to Runs', to: '/runs', icon: 'i-lucide-arrow-left', color: 'neutral' as const, variant: 'outline' as const }]"
       />
 
@@ -96,7 +96,7 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
       <!-- Comparison content -->
       <div
         v-else-if="runs.length >= 2"
-        class="space-y-6"
+        class="primary-aa space-y-6"
       >
         <RunCompareMetrics :runs="runs" />
         <RunCompareOutputs

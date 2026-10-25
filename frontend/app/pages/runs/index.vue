@@ -104,6 +104,7 @@ const compareUrl = computed(() =>
               :to="compareUrl"
               icon="i-lucide-git-compare-arrows"
               size="sm"
+              class="primary-aa"
               :disabled="selectedIds.size < 2"
             >
               Compare {{ selectedIds.size }} runs
@@ -112,6 +113,7 @@ const compareUrl = computed(() =>
           <UButton
             icon="i-lucide-play"
             size="sm"
+            class="primary-aa"
             @click="showRunModal = true"
           >
             New Run
@@ -121,7 +123,7 @@ const compareUrl = computed(() =>
     </template>
 
     <template #body>
-      <div class="space-y-5">
+      <div class="primary-aa space-y-5">
         <!-- Loading -->
         <div
           v-if="isLoading"
@@ -187,13 +189,14 @@ const compareUrl = computed(() =>
           <!-- Compare mode hint -->
           <div
             v-if="compareMode && runs.length > 0"
-            class="flex items-center gap-2 rounded-lg border border-primary/20 bg-primary-50 dark:bg-primary-950/30 px-4 py-2.5 text-xs text-primary"
+            class="flex items-center gap-2 rounded-lg border border-default bg-elevated/50 px-4 py-2.5 text-sm"
+            role="status"
           >
             <UIcon
               name="i-lucide-info"
-              class="size-4 shrink-0"
+              class="size-4 shrink-0 text-toned"
             />
-            Click on runs to select them for comparison (2–5 runs). {{ selectedIds.size }} selected.
+            Pick 2 to {{ MAX_COMPARE }} runs to compare — {{ selectedIds.size }} selected.
           </div>
 
           <!-- Runs list -->
@@ -207,6 +210,7 @@ const compareUrl = computed(() =>
               :run="run"
               :selectable="compareMode"
               :selected="selectedIds.has(run.id)"
+              :full="selectedIds.size >= MAX_COMPARE"
               @toggle-select="toggleSelect(run.id)"
             />
           </div>

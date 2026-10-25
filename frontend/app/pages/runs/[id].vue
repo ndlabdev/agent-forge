@@ -53,8 +53,11 @@ const exporting = ref(false)
 // Someone else's run (you manage its agent): you see it; rating, running it
 // again or keeping it as an example stay theirs.
 const isTheirs = computed(() => !!run.value?.run_by)
+// Only a run you started at the top: a step's run, an eval's case or a widget
+// visitor's question can't stand alone (docs/RUNS_UI_PLAN.md Q2).
 const canRerun = computed(() =>
   run.value && !isTheirs.value && (run.value.status === 'error' || run.value.status === 'timeout')
+  && !run.value.parent_run_id && !['eval', 'widget'].includes(run.value.origin ?? '')
 )
 const rerunMutation = useRerunMutation()
 
@@ -176,7 +179,7 @@ const exportItems = computed(() => [
 
       <div
         v-else-if="run"
-        class="max-w-3xl space-y-6"
+        class="primary-aa max-w-3xl space-y-6"
       >
         <RunDetailHeader :run="run" />
 

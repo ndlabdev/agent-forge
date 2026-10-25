@@ -29,16 +29,17 @@ function clear() {
         v-for="opt in statusOptions"
         :key="opt.label"
         size="sm"
-        :variant="filters.status === opt.value ? 'soft' : 'ghost'"
+        :variant="filters.status === opt.value ? 'outline' : 'ghost'"
         :color="filters.status === opt.value ? 'primary' : 'neutral'"
+        :aria-pressed="filters.status === opt.value"
         @click="updateFilter('status', opt.value)"
       >
         {{ opt.label }}
         <UBadge
           v-if="opt.count > 0"
-          :color="filters.status === opt.value ? 'primary' : 'neutral'"
-          variant="subtle"
-          size="sm"
+          color="neutral"
+          variant="outline"
+          size="md"
         >
           {{ opt.count }}
         </UBadge>
@@ -50,6 +51,7 @@ function clear() {
       <AgentSelectMenu
         :model-value="filters.agent ?? ''"
         placeholder="All agents"
+        aria-label="Agent"
         icon="i-lucide-bot"
         class="w-full"
         @update:model-value="updateFilter('agent', $event)"
@@ -60,7 +62,9 @@ function clear() {
         :items="modelFilterOptions"
         value-key="value"
         placeholder="All models"
+        aria-label="Model"
         icon="i-lucide-cpu"
+        :ui="{ placeholder: 'text-toned' }"
         class="w-full"
         @update:model-value="updateFilter('model', $event)"
       />
@@ -70,7 +74,9 @@ function clear() {
         :items="DATE_FILTER_OPTIONS"
         value-key="value"
         placeholder="All time"
+        aria-label="When"
         icon="i-lucide-calendar"
+        :ui="{ placeholder: 'text-toned' }"
         class="w-full"
         @update:model-value="updateFilter('datePreset', $event)"
       />

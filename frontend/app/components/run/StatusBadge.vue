@@ -17,9 +17,11 @@ const statusConfig = computed(() => {
 </script>
 
 <template>
+  <!-- Outline: the status colour as text on the page's background reads at
+       AA (on a 10% tint of itself it doesn't). -->
   <UBadge
     :color="statusConfig.color"
-    variant="subtle"
+    variant="outline"
     class="gap-1"
   >
     <UIcon

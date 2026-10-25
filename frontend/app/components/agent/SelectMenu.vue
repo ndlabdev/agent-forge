@@ -105,6 +105,7 @@ onMounted(() => {
     :icon="icon"
     value-key="value"
     :class="$props.class"
+    :ui="{ placeholder: 'text-toned' }"
     @update:model-value="onUpdate"
   />
 </template>

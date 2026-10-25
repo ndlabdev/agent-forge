@@ -5,9 +5,12 @@ const props = withDefaults(defineProps<{
   run: RunOut
   selectable?: boolean
   selected?: boolean
+  /** Compare is full: unselected ones can't be picked. */
+  full?: boolean
 }>(), {
   selectable: false,
-  selected: false
+  selected: false,
+  full: false
 })
 
 const emit = defineEmits<{ 'toggle-select': [] }>()
@@ -15,43 +18,30 @@ const emit = defineEmits<{ 'toggle-select': [] }>()
 const statusIndicator = computed(() => getStatusIndicator(props.run.status))
 
 const timeAgo = computed(() => formatTimeAgo(props.run.created_at))
-
-function handleClick(e: MouseEvent) {
-  if (props.selectable) {
-    e.preventDefault()
-    emit('toggle-select')
-  }
-}
+// Compare: a real checkbox, and the whole card is its label (docs/RUNS_UI_PLAN.md R4).
+const checkId = useId()
 </script>
 
 <template>
-  <NuxtLink
-    :to="selectable ? undefined : `/runs/${run.id}`"
-    class="group flex items-center gap-4 rounded-xl border p-4 transition-all"
+  <article
+    class="group relative flex items-center gap-4 rounded-xl border p-4 transition-all focus-within:ring-2 focus-within:ring-primary"
     :class="[
       selected
         ? 'border-primary bg-primary-50 dark:bg-primary-950/30 shadow-sm'
-        : 'border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 hover:shadow-md hover:border-gray-300 dark:hover:border-gray-700',
-      selectable ? 'cursor-pointer' : ''
+        : 'border-default bg-default hover:shadow-md hover:border-accented'
     ]"
-    @click="handleClick"
+    data-testid="run-card"
   >
     <!-- Checkbox (compare mode) -->
-    <div
+    <UCheckbox
       v-if="selectable"
-      class="flex items-center justify-center shrink-0"
-    >
-      <div
-        class="w-5 h-5 rounded border-2 flex items-center justify-center transition-colors"
-        :class="selected ? 'border-primary bg-primary text-white' : 'border-gray-300 dark:border-gray-600'"
-      >
-        <UIcon
-          v-if="selected"
-          name="i-lucide-check"
-          class="w-3 h-3"
-        />
-      </div>
-    </div>
+      :id="checkId"
+      :model-value="selected"
+      :disabled="full && !selected"
+      :aria-label="`Compare: ${run.task.slice(0, 80)}`"
+      class="relative z-10 shrink-0"
+      @update:model-value="emit('toggle-select')"
+    />
 
     <!-- Status indicator dot -->
     <div
@@ -66,10 +56,19 @@ function handleClick(e: MouseEvent) {
 
     <!-- Content -->
     <div class="flex-1 min-w-0">
-      <p class="text-sm font-medium truncate group-hover:text-primary transition-colors">
-        {{ run.task }}
+      <p class="text-sm font-medium truncate">
+        <label
+          v-if="selectable"
+          :for="checkId"
+          class="cursor-pointer after:absolute after:inset-0 after:rounded-xl"
+        >{{ run.task }}</label>
+        <NuxtLink
+          v-else
+          :to="`/runs/${run.id}`"
+          class="after:absolute after:inset-0 after:rounded-xl focus:outline-none group-hover:underline underline-offset-2"
+        >{{ run.task }}</NuxtLink>
       </p>
-      <div class="flex items-center gap-2 mt-1.5 text-xs text-muted">
+      <div class="flex items-center gap-2 mt-1.5 text-xs text-toned">
         <span
           v-if="run.mode === 'research'"
           class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 font-medium"
@@ -82,7 +81,7 @@ function handleClick(e: MouseEvent) {
         </span>
         <span
           v-if="run.agent_name"
-          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-gray-800 font-medium"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-default ring ring-inset ring-default text-default font-medium"
         >
           <UIcon
             name="i-lucide-bot"
@@ -92,7 +91,7 @@ function handleClick(e: MouseEvent) {
         </span>
         <span
           v-if="run.run_by"
-          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-900/30 font-medium"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-sky-50 dark:bg-sky-900/30 text-sky-800 dark:text-sky-200 font-medium"
         >
           <UIcon
             name="i-lucide-user"
@@ -124,5 +123,5 @@ function handleClick(e: MouseEvent) {
       name="i-lucide-chevron-right"
       class="w-4 h-4 text-muted shrink-0 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all"
     />
-  </NuxtLink>
+  </article>
 </template>

@@ -15,7 +15,7 @@ const copied = ref(false)
 const hasMarkdown = computed(() => {
   if (isJson.value) return false
   const md = props.result
-  return /[#*`\-\[\]|>]/.test(md)
+  return /[#*`\-[\]|>]/.test(md)
     && (/^#{1,6}\s/m.test(md)
       || /\*\*.+?\*\*/m.test(md)
       || /```/m.test(md)
@@ -38,7 +38,9 @@ async function onCopy() {
     await navigator.clipboard.writeText(isJson.value ? jsonText.value : props.result)
     copied.value = true
     toast.add({ title: 'Result copied to clipboard', color: 'success' })
-    setTimeout(() => { copied.value = false }, 2000)
+    setTimeout(() => {
+      copied.value = false
+    }, 2000)
   } catch {
     toast.add({ title: 'Failed to copy', color: 'error' })
   }
@@ -80,6 +82,9 @@ async function onCopy() {
         >
           <UTooltip text="Rendered">
             <button
+              type="button"
+              aria-label="Show it rendered"
+              :aria-pressed="viewMode === 'rendered'"
               class="flex items-center justify-center size-7 rounded-md text-xs transition-colors"
               :class="viewMode === 'rendered'
                 ? 'bg-white dark:bg-gray-600 shadow-sm text-foreground'
@@ -94,6 +99,9 @@ async function onCopy() {
           </UTooltip>
           <UTooltip text="Raw text">
             <button
+              type="button"
+              aria-label="Show the raw text"
+              :aria-pressed="viewMode === 'raw'"
               class="flex items-center justify-center size-7 rounded-md text-xs transition-colors"
               :class="viewMode === 'raw'
                 ? 'bg-white dark:bg-gray-600 shadow-sm text-foreground'
@@ -115,6 +123,7 @@ async function onCopy() {
             size="xs"
             variant="ghost"
             :color="copied ? 'success' : 'neutral'"
+            :aria-label="copied ? 'Copied' : (isJson ? 'Copy JSON' : 'Copy result')"
             @click="onCopy"
           />
         </UTooltip>

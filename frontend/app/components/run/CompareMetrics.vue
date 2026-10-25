@@ -65,7 +65,7 @@ const bestMetrics = computed(() => {
               <div class="flex items-center gap-2">
                 <RunStatusBadge
                   :status="run.status"
-                  size="xs"
+                  size="sm"
                 />
                 <span class="text-xs text-muted truncate">{{ run.id.slice(0, 8) }}</span>
               </div>
@@ -129,9 +129,9 @@ const bestMetrics = computed(() => {
             >
               <UBadge
                 v-if="run.model_used"
-                :color="getModelColor(run.model_used)"
-                variant="subtle"
-                size="xs"
+                color="neutral"
+                variant="outline"
+                size="md"
               >
                 {{ getModelLabel(run.model_used) }}
               </UBadge>
@@ -151,9 +151,12 @@ const bestMetrics = computed(() => {
               v-for="run in runs"
               :key="run.id"
               class="px-4 py-3 text-xs"
-              :class="bestMetrics?.fastestId === run.id ? 'text-green-600 dark:text-green-400 font-semibold' : ''"
+              :class="bestMetrics?.fastestId === run.id ? 'text-green-700 dark:text-green-300 font-semibold' : ''"
             >
-              {{ formatDuration(run.duration_ms) }}
+              {{ formatDuration(run.duration_ms) }}<span
+                v-if="bestMetrics?.fastestId === run.id"
+                class="font-normal"
+              > · fastest</span>
             </td>
           </tr>
 
@@ -166,9 +169,12 @@ const bestMetrics = computed(() => {
               v-for="run in runs"
               :key="run.id"
               class="px-4 py-3 text-xs"
-              :class="bestMetrics?.fewestTokensId === run.id ? 'text-green-600 dark:text-green-400 font-semibold' : ''"
+              :class="bestMetrics?.fewestTokensId === run.id ? 'text-green-700 dark:text-green-300 font-semibold' : ''"
             >
-              {{ run.total_tokens?.toLocaleString() ?? '—' }}
+              {{ run.total_tokens?.toLocaleString() ?? '—' }}<span
+                v-if="bestMetrics?.fewestTokensId === run.id"
+                class="font-normal"
+              > · fewest</span>
             </td>
           </tr>
 
@@ -195,9 +201,12 @@ const bestMetrics = computed(() => {
               v-for="run in runs"
               :key="run.id"
               class="px-4 py-3 text-xs"
-              :class="bestMetrics?.cheapestId === run.id ? 'text-green-600 dark:text-green-400 font-semibold' : ''"
+              :class="bestMetrics?.cheapestId === run.id ? 'text-green-700 dark:text-green-300 font-semibold' : ''"
             >
-              {{ run.credits_used != null ? formatCredits(run.credits_used) : '—' }}
+              {{ run.credits_used != null ? formatCredits(run.credits_used) : '—' }}<span
+                v-if="bestMetrics?.cheapestId === run.id"
+                class="font-normal"
+              > · cheapest</span>
             </td>
           </tr>
 

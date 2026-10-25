@@ -32,10 +32,14 @@ watch(pendingApproval, (val) => {
   approvalExpired.value = false
   if (val) {
     const timeout = ((val.data.timeout_seconds as number) || 300) * 1000
-    approvalTimer = setTimeout(() => { approvalExpired.value = true }, timeout)
+    approvalTimer = setTimeout(() => {
+      approvalExpired.value = true
+    }, timeout)
   }
 })
-onUnmounted(() => { if (approvalTimer) clearTimeout(approvalTimer) })
+onUnmounted(() => {
+  if (approvalTimer) clearTimeout(approvalTimer)
+})
 
 async function handleDecide(approvalId: string, action: 'approve' | 'reject') {
   decidingId.value = approvalId

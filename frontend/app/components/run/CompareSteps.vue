@@ -25,8 +25,8 @@ defineProps<{
           <span class="text-xs text-muted">{{ run.id.slice(0, 8) }}</span>
           <UBadge
             color="neutral"
-            variant="subtle"
-            size="xs"
+            variant="outline"
+            size="md"
           >
             {{ run.steps?.length ?? 0 }} steps
           </UBadge>
@@ -56,8 +56,8 @@ defineProps<{
                   v-for="tc in step.tool_calls"
                   :key="tc.id"
                   :color="tc.is_error ? 'error' : 'success'"
-                  variant="subtle"
-                  size="xs"
+                  variant="outline"
+                  size="md"
                 >
                   {{ tc.name }}
                 </UBadge>
