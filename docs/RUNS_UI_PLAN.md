@@ -140,6 +140,8 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
 
 ## 6. Quyết định
 
+> **Đã chốt (2026-10-25):** cả Q1–Q4 theo đề xuất.
+
 | # | Câu hỏi | Đề xuất (mặc định khi triển khai) |
 |---|---|---|
 | Q1 | Mặc định **ẩn run con** (do bước hoặc agent khác tạo) khỏi danh sách? | Có — chúng hiện dưới run cha; lọc "Step" để xem riêng |
@@ -149,7 +151,7 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
 
 ## 7. Tiến độ
 
-> Q1–Q4 đang làm theo đề xuất (mặc định); bạn có thể đổi bất kỳ lúc nào.
+> **2026-10-25: bạn xác nhận Q1–Q4 theo đề xuất** (đã có trong R1 `a9af984` và R2 `fbebe06`).
 
 ### R0 — xong (2026-10-25)
 
