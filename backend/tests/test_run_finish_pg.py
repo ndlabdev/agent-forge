@@ -133,8 +133,11 @@ async def test_successful_run_is_committed_charged_and_followed_up(ctx, monkeypa
     from app.models.notification import Notification
     from app.models.run import Run
     from app.models.user import User
+    from app.models import notification_setting
     _wrap(ctx, monkeypatch, "_record_agent_stats", "_send_run_notification", "_send_webhook_callback",
           "_queue_trace_export")
+    # As for someone who turned success alerts on (off by default).
+    monkeypatch.setitem(notification_setting.DEFAULTS, "on_success", True)
     run_id = await ctx.new_run()
     await ctx.execute(run_id)
 

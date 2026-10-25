@@ -22,8 +22,9 @@ class NotificationSetting(Base):
         String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
 
-    # Event toggles
-    on_success: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Event toggles. By default only what needs a look: failures and
+    # time-outs (docs/AGENTS_UI_PLAN.md §9, Q7) — see DEFAULTS.
+    on_success: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     on_failure: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     on_timeout: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
@@ -34,3 +35,8 @@ class NotificationSetting(Base):
 
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
     updated_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# What someone who never changed their settings for an agent gets.
+DEFAULTS = {"on_success": False, "on_failure": True, "on_timeout": True,
+            "channel_in_app": True, "channel_email": False, "channel_push": False}

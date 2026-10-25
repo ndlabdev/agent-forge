@@ -11,6 +11,26 @@ export function useAlertRulesQuery() {
   })
 }
 
+/** One agent's rules and its latest alerts (its Alerts tab). */
+export function useAgentAlertRulesQuery(agentId: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.alerts.agentRules(toValue(agentId))),
+    queryFn: () => api<ApiResponse<AlertRuleOut[]>>(`/alerts/rules?agent_id=${encodeURIComponent(toValue(agentId))}`),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
+  })
+}
+
+export function useAgentAlertEventsQuery(agentId: MaybeRefOrGetter<string>, enabled?: MaybeRefOrGetter<boolean>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.alerts.agentEvents(toValue(agentId))),
+    queryFn: () => api<AlertEventListResponse>(`/alerts/events?limit=5&agent_id=${encodeURIComponent(toValue(agentId))}`),
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined,
+    staleTime: 30_000
+  })
+}
+
 export function useAlertRuleDetailQuery(id: Ref<string>) {
   const { api } = useApi()
 

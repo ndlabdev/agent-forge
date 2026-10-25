@@ -33,13 +33,14 @@ export interface NotificationSettingOut {
   updated_at: string
 }
 
+/** Only the fields sent change. */
 export interface NotificationSettingUpdate {
-  on_success: boolean
-  on_failure: boolean
-  on_timeout: boolean
-  channel_in_app: boolean
-  channel_email: boolean
-  channel_push: boolean
+  on_success?: boolean
+  on_failure?: boolean
+  on_timeout?: boolean
+  channel_in_app?: boolean
+  channel_email?: boolean
+  channel_push?: boolean
 }
 
 export interface NotificationSettingResponse {

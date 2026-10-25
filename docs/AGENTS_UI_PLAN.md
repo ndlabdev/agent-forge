@@ -343,3 +343,111 @@ Job hằng ngày (có khoá phân tán): agent có `deleted_at` quá 30 ngày v�
   - admin: agent trong thùng rác hiện "Deleted by owner" và nút Restore; agent đã xoá hẳn hiện "Deleted for good", không có nút bật, menu chỉ còn Publish;
   - Restore → hộp xác nhận "You can turn it off again" → DB bật, `deleted_at` rỗng, lịch chạy bật lại; thùng rác của chủ không còn nó, chủ mở được trang (200); agent đã xoá hẳn vẫn 404.
 - **axe sạch** trên Dashboard, Developers, admin agents (có lọc) và hộp xác nhận, ở cả chế độ sáng và tối; Dashboard ở 390px không tràn ngang.
+
+## 9. Monitoring và Alerts (2026-10-25)
+
+Khảo sát hai tab trên tài khoản demo, agent "Browser Agent Demo" (21 run / 30 ngày): đọc code, API, ảnh chụp sáng / tối / 390px, axe. **axe sạch, 390px không tràn** — vấn đề nằm ở độ đúng của số liệu và ở chỗ người dùng không biết cài đặt có tác dụng hay không.
+
+### 9.1 Monitoring — tìm thấy
+
+| # | Vấn đề | Bằng chứng |
+|---|---|---|
+| M1 | **Trục X hiện số 0, 5, 10… 25** thay vì ngày | ảnh chụp; `x-axis="date"` nhưng chart không có `x-formatter` |
+| M2 | **Tỉ lệ thành công tính run đang chạy / đang chờ là thất bại**: `avg(status == success)` trên mọi run, kể cả chưa xong | `analytics.py` `get_agent_analytics` |
+| M3 | Ngày không có run hiện **0% thành công** → đường cong rơi xuống 0 mỗi ngày trống, trông như agent hỏng | ảnh chụp: một đỉnh 100% giữa hai đáy 0% |
+| M4 | **Số run khác tab Overview**: Overview chỉ đếm run của chính agent (không tính run eval, không tính run làm bước của agent khác); Monitoring đếm hết | `overview` dùng `parent_run_id IS NULL AND origin <> 'eval'` |
+| M5 | "Recent errors" gồm cả run **bị huỷ** (`TERMINAL - SUCCESS`) — huỷ không phải lỗi | cùng file |
+| M6 | Đường cong làm mượt (`MonotoneX`) trên dữ liệu thưa tạo đỉnh giả; ba biểu đồ riêng (run, % thành công, chi phí) phải đọc chéo | ảnh chụp |
+| M7 | Thời gian chỉ có **trung bình** (1m 5s) — một run dài kéo lệch; không có số run lỗi | |
+| M8 | Người chỉ được dùng agent chỉ thấy **run của mình** nhưng tab không nói vậy | `everyone = access >= MANAGE` |
+| M9 | Nút 7D / 30D / 90D không báo trạng thái chọn cho trình đọc màn hình; trạng thái trống không có lối đi tiếp | |
+
+### 9.2 Alerts — tìm thấy
+
+| # | Vấn đề | Bằng chứng |
+|---|---|---|
+| N1 | **Bấm nhanh hai ô thì ô sau xoá thay đổi của ô trước**: mỗi lần bấm gửi *toàn bộ* cài đặt lấy từ lần tải trước | `NotificationSettings.vue` `toggle()` |
+| N2 | **Email không gửi** nếu tắt "Email notifications" chung của tài khoản (Settings → Notifications) — tab không nói | `tasks.py`: `setting.channel_email and user.email_notifications` |
+| N3 | **Push không đến** nếu trình duyệt này chưa cho phép / chưa đăng ký — tab không nói, không có nút bật | `_send_web_push` cần subscription; đã có `usePushNotifications` |
+| N4 | Không nói **run của ai** được báo (run bạn chạy, lịch chạy / webhook của bạn), batch chỉ báo một lần khi xong, bước của agent nhiều bước chỉ vào chuông | `tasks.py` |
+| N5 | Mặc định báo **mọi run thành công** — agent chạy theo lịch tạo rất nhiều thông báo | `on_success` mặc định `true`; chưa có dòng cài đặt = báo hết |
+| N6 | **Luật cảnh báo** (`/alerts`: tỉ lệ lỗi, lỗi liên tiếp, chi phí/ngày…) gắn được với agent nhưng tab Alerts của agent **không hiện** | `AlertRule.agent_id`; tab chỉ có `NotificationSettings` |
+| N7 | Hai nhóm ô đánh dấu trơn, không có mô tả, không báo đã lưu | ảnh chụp |
+
+### 9.3 Đề xuất
+
+**MN0 — số liệu đúng (backend):**
+- chỉ đếm run của chính agent (giống Overview); trả thêm số run eval và số lần làm bước của agent khác để hiện riêng (M4);
+- tỉ lệ thành công chỉ trên run **đã xong**; ngày không có run trả `null` (M2, M3);
+- mỗi ngày trả số thành công / lỗi; thêm số lỗi, thời gian trung vị và p95 (M7);
+- "Recent errors" chỉ lỗi và quá giờ, không tính huỷ (M5);
+- trả `scope`: `everyone` / `yours` (M8).
+
+**MN1 — tab Monitoring:**
+- hàng số: Runs, Failed (kèm %), Typical time (trung vị, p95 phụ), Cost; dòng ghi "Everyone's runs" hoặc "Your runs", và "+N eval runs · ran N times as a step";
+- **một biểu đồ cột chồng** run thành công / lỗi mỗi ngày, trục X là ngày (M1, M6); biểu đồ chi phí cột; bỏ biểu đồ % thành công riêng;
+- lỗi gần đây kèm link "All failed runs" → `/runs?agent=…&status=error`;
+- chọn khoảng thời gian `aria-pressed`, nhãn "7 days / 30 days / 90 days"; trạng thái trống có nút Run (M9).
+
+**MN2 — tab Alerts:**
+- mỗi lần bấm chỉ gửi **đúng ô vừa đổi**, giữ trạng thái tại chỗ, báo "Saved" (N1);
+- ghi rõ báo về run nào (N4);
+- Email: nếu email chung đang tắt → cảnh báo kèm link tới Settings (N2);
+- Push: hiện trạng thái trình duyệt này (chưa hỗ trợ / bị chặn / chưa bật) và nút **"Allow in this browser"** (N3);
+- mục **"Alert rules for this agent"**: luật đang gắn với agent (bật / tắt, lần kích hoạt gần nhất), vài lần kích hoạt gần nhất, nút "New rule for this agent" mở `/alerts/new?agent=…` đã điền sẵn; gói Free thấy lời mời nâng cấp như các tính năng Pro khác (N6);
+- chia thành các khối có tiêu đề và mô tả (N7).
+
+**MN3 — kiểm thử và tài liệu:** test backend + đột biến, E2E thao tác thật trên tài khoản demo, axe sáng / tối, 390px; cập nhật `docs/features/agents.md` §12 và `docs/features/alerts.md`.
+
+### 9.4 Cần bạn quyết định
+
+> **2026-10-25: bạn chọn Q7–Q9 theo đề xuất.**
+
+| # | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q7 | Mặc định có còn báo **mỗi run thành công** không (N5)? Đổi mặc định ảnh hưởng người chưa từng chỉnh cài đặt | Chỉ báo **lỗi và quá giờ** theo mặc định; ai đã chỉnh thì giữ nguyên |
+| Q8 | Monitoring đếm run theo cách của Overview (không tính eval và run làm bước), hiện số kia riêng (M4)? | Có |
+| Q9 | Hiện **luật cảnh báo của agent** ngay trong tab Alerts (N6)? | Có — trang `/alerts` vẫn là nơi xem tất cả |
+
+### 9.5 Tiến độ — MN0–MN3 xong (2026-10-26)
+
+- **MN0 (backend):**
+  - `GET /analytics/agents/{id}` đếm đúng như Overview (Q8); trả thêm `scope`, `succeeded`, `failed`, `median_duration_ms`, `p95_duration_ms`, `eval_runs`, `step_runs`, `daily` (thành công / lỗi / khác / chi phí mỗi ngày);
+  - tỉ lệ thành công chỉ trên run đã xong, `null` khi chưa có (cả theo ngày); lỗi gần đây không tính run huỷ;
+  - thông báo run mặc định chỉ lỗi và quá giờ (Q7): migration `mn0n1o2t3i4f` đổi mặc định và tắt "success" ở các dòng trùng y bộ mặc định cũ (dev: 24 → 2 dòng còn bật — 2 dòng người dùng đã chỉnh); worker dùng `DEFAULTS` khi chưa có dòng;
+  - `PUT …/notification-settings` chỉ đổi trường được gửi; lần đầu hai yêu cầu cùng lúc không lỗi (`_settings_for` đọc lại dòng yêu cầu kia vừa tạo);
+  - `GET /alerts/rules` và `/alerts/events` nhận `?agent_id=` (vẫn chỉ của bạn).
+- **MN1 — Monitoring:**
+  - dòng "Everyone's / Your runs of this agent";
+  - 4 số: Runs, Failed (% của run đã xong), Typical time (trung vị, 95%), Cost (model);
+  - "Not counted above: +N eval runs · ran N times as a step";
+  - biểu đồ cột chồng mỗi ngày, trục X là ngày, số nhãn vừa bề rộng; mô tả bằng lời cho trình đọc màn hình;
+  - chi phí mỗi ngày (cột); lỗi gần đây + "All failed runs";
+  - chọn 7 / 30 / 90 ngày có `aria-pressed`; trạng thái trống có "Run it" và "Last 90 days".
+- **MN2 — Alerts:**
+  - "Run alerts": Fails / Runs out of time / Finishes successfully (tắt sẵn, có lý do) × In the app / Email / Browser push;
+  - mỗi ô lưu riêng, hiện ngay, báo "Saved";
+  - email tắt ở tài khoản → cảnh báo + link; push: chưa hỗ trợ / bị chặn / bật rồi / "Allow in this browser";
+  - "Alert rules" (Q9): luật của agent (bật / tắt, "Paused"), lần kích hoạt gần nhất, "New rule for this agent" → `/alerts/new?agent=` đã điền agent, xong quay về tab; gói Free thấy lời mời;
+  - `RuleCard` (dùng chung với `/alerts`): công tắc và nút có nhãn, luật tạm dừng ghi "Paused" thay vì làm mờ.
+- Chú thích biểu đồ (mọi biểu đồ) đủ tương phản ở chế độ tối.
+- **MN3 — tài liệu:**
+  - `docs/features/agents.md` §12 thêm Monitoring và Alerts;
+  - `docs/features/alerts.md` sửa tiền tố `/alerts` (trước ghi sai `/alert-rules`), thêm `agent_id` và tab của agent;
+  - `docs/api/reference.md` ghi cách cập nhật từng trường và mặc định.
+
+**Kiểm thử:**
+- `tests/test_agent_monitoring_pg.py`: 9 test.
+- Đột biến **19/19** bị bắt; ba đột biến sống sót lúc đầu đã được bổ sung test:
+  - thời gian của run huỷ;
+  - bước của eval;
+  - hai yêu cầu đầu tiên cùng lúc.
+- Hai test cũ giả định run thành công luôn báo, nay bật "success" như người dùng làm.
+- Typecheck 0 lỗi; eslint, ruff sạch.
+- **E2E (tài khoản demo, thao tác thật):**
+  - Monitoring khớp API (21 run, 2 lỗi, 2.7s / 1m 51s); trục X ghi ngày (Sep 27 … Oct 25; 390px còn 3 nhãn); "7 days" `aria-pressed`;
+  - agent mới: trạng thái trống → "Run it" mở tab Run;
+  - Alerts: mặc định lỗi + quá giờ; bấm liền "Finishes successfully" rồi "Email" → DB có cả hai, "Saved";
+  - tắt email tài khoản → hiện cảnh báo; bật push → báo trạng thái trình duyệt;
+  - "New rule for this agent" → form điền sẵn agent → tạo → về tab, luật hiện ra; gạt tắt → "Paused", DB tắt.
+- **axe sạch** sáng / tối, 1440 và 390px; 390px không tràn ngang; không lỗi JavaScript.

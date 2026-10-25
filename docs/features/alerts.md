@@ -179,7 +179,7 @@ would require new columns (`webhook_url`, `webhook_secret`, retry
 policy) plus a POST step in `_evaluate_alert_rules` shipping a JSON
 envelope like `{rule_id, event_id, metric, value, threshold, fired_at,
 agent_id}`. Until that lands, the only programmatic integration is
-**polling `/alert-rules/events`** with the cursor parameter.
+**polling `/alerts/events`** with the cursor parameter.
 
 ## 9. Evaluation cycle (mermaid)
 
@@ -213,17 +213,21 @@ flowchart TD
 All routes are under `/api/v1/`. Auth via `get_current_user` is required
 on every endpoint.
 
-### Alert rules — `/alert-rules`
+### Alert rules — `/alerts`
 
 | Method | Path | Purpose | Notes |
 | --- | --- | --- | --- |
-| `GET` | `/alert-rules/rules` | List the user's rules (max 50) with joined `agent_name`. | |
-| `POST` | `/alert-rules/rules` | Create a rule. | Pro/Business only; 10/hour rate-limited; 20-rule cap. |
-| `GET` | `/alert-rules/rules/{id}` | Fetch one rule. | 404 if not owned by caller. |
-| `PATCH` | `/alert-rules/rules/{id}` | Partial update. | All `AlertRuleUpdate` fields are optional. |
-| `DELETE` | `/alert-rules/rules/{id}` | Delete a rule. | `204 No Content`. Cascades to events. |
-| `GET` | `/alert-rules/events` | Paginated event history. | Cursor pagination via `cursor`+`limit` (1–50, default 20); `meta.total` returns the full count. |
-| `GET` | `/alert-rules/stats` | Aggregate stats. | See §11. |
+| `GET` | `/alerts/rules` | List the user's rules (max 50) with joined `agent_name`. | `?agent_id=` — only the rules on that agent (its Alerts tab). |
+| `POST` | `/alerts/rules` | Create a rule. | Pro/Business only; 10/hour rate-limited; 20-rule cap. |
+| `GET` | `/alerts/rules/{id}` | Fetch one rule. | 404 if not owned by caller. |
+| `PATCH` | `/alerts/rules/{id}` | Partial update. | All `AlertRuleUpdate` fields are optional. |
+| `DELETE` | `/alerts/rules/{id}` | Delete a rule. | `204 No Content`. Cascades to events. |
+| `GET` | `/alerts/events` | Paginated event history. | Cursor pagination via `cursor`+`limit` (1–50, default 20); `meta.total` returns the full count. `?agent_id=` — only alerts about that agent. |
+| `GET` | `/alerts/stats` | Aggregate stats. | See §11. |
+
+An agent's **Alerts** tab lists the rules on that agent (on / off, last
+fired), its latest alerts, and **New rule for this agent**, which opens
+`/alerts/new?agent={id}` with the agent filled in and comes back to the tab.
 
 ### Usage alerts — `/usage-alerts`
 
@@ -234,7 +238,7 @@ on every endpoint.
 
 ## 11. Stats endpoint
 
-`GET /alert-rules/stats` returns
+`GET /alerts/stats` returns
 `{total_rules, active_rules, events_24h}` for the dashboard header. The
 handler runs two scalar queries — one over `alert_rules` (with a
 `CASE WHEN is_active` aggregate) and one over `alert_events` filtered to
@@ -246,7 +250,7 @@ clients that want "agents affected" should derive it from `/events`.
 **Agent error rate > 10 % over 30 minutes:**
 
 ```json
-POST /api/v1/alert-rules/rules
+POST /api/v1/alerts/rules
 {
   "agent_id": "agt_abc",
   "name": "Support bot error spike",

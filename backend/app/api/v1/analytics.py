@@ -2,8 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import case, cast, func, select, Date as SADate, text
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import case, cast, func, or_, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, get_owned_agent
@@ -20,7 +20,9 @@ from app.schemas.analytics import (
     DailyCostItem,
     DailyErrorItem,
     DailyMetricItem,
+    DailyOutcomeItem,
     DailyRunItem,
+    DailySuccessItem,
     ErrorCategoryItem,
     ErrorTrendData,
     ModelComparisonData,
@@ -411,39 +413,51 @@ async def get_agent_analytics(
     everyone = await access_to(db, current_user.id, agent) >= Access.MANAGE
 
     period, since, _until = _validated_period(period)
-    filters = [Run.agent_id == agent_id, Run.created_at >= since]
+    base = [Run.agent_id == agent_id, Run.created_at >= since]
     if not everyone:
-        filters.append(Run.user_id == current_user.id)
+        base.append(Run.user_id == current_user.id)
+    # Its own runs, as its Overview counts them; evals and runs as a step of
+    # another agent are counted apart (docs/AGENTS_UI_PLAN.md §9, Q8).
+    filters = [*base, Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval")]
+    failed_statuses = (RunStatus.ERROR, RunStatus.TIMEOUT)
+    is_ok = Run.status == RunStatus.SUCCESS
+    is_failed = Run.status.in_(failed_statuses)
+    finished = Run.status.in_((RunStatus.SUCCESS, *failed_statuses))
 
-    # Aggregates
     agg_query = select(
         func.count().label("total_runs"),
-        func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("success_rate"),
-        func.avg(Run.duration_ms).label("avg_duration_ms"),
+        func.count().filter(is_ok).label("succeeded"),
+        func.count().filter(is_failed).label("failed"),
+        func.avg(Run.duration_ms).filter(finished).label("avg_ms"),
+        func.percentile_cont(0.5).within_group(Run.duration_ms).filter(finished).label("p50_ms"),
+        func.percentile_cont(0.95).within_group(Run.duration_ms).filter(finished).label("p95_ms"),
         func.coalesce(func.sum(Run.total_cost), 0.0).label("total_cost"),
     ).where(*filters)
+    apart_query = select(
+        func.count().filter(Run.origin == "eval").label("evals"),
+        func.count().filter(Run.parent_run_id.is_not(None), Run.origin.is_distinct_from("eval")).label("steps"),
+    ).where(*base, or_(Run.origin == "eval", Run.parent_run_id.is_not(None)))
 
-    # Daily runs + success rate + cost in a single query
-    daily_combined_query = (
+    daily_query = (
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("run_count"),
-            func.coalesce(func.avg(case((Run.status == RunStatus.SUCCESS, 1.0), else_=0.0)), 0.0).label("sr"),
+            func.count().filter(is_ok).label("ok"),
+            func.count().filter(is_failed).label("bad"),
             func.coalesce(func.sum(Run.total_cost), 0.0).label("cost"),
         )
         .where(*filters)
         .group_by(text("1")).order_by(text("1"))
     )
 
-    # Recent errors
+    # Errors and time-outs — a cancelled run isn't one.
     errors_query = (
         select(Run.id, Run.error_message, Run.created_at)
-        .where(*filters, Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}))
+        .where(*filters, is_failed)
         .order_by(Run.created_at.desc())
         .limit(10)
     )
 
-    # Model usage
     model_query = (
         select(
             func.coalesce(Run.model_used, "unknown").label("model"),
@@ -455,24 +469,42 @@ async def get_agent_analytics(
     )
 
     agg = (await db.execute(agg_query)).one()
-    daily_rows = (await db.execute(daily_combined_query)).all()
+    apart = (await db.execute(apart_query)).one()
+    daily_rows = {str(r.day): r for r in (await db.execute(daily_query)).all()}
     err_rows = (await db.execute(errors_query)).all()
     model_rows = (await db.execute(model_query)).all()
 
-    dates = _fill_daily_dates(period)
-    dr_map = {str(r.day): r.run_count for r in daily_rows}
-    dsr_map = {str(r.day): float(r.sr) for r in daily_rows}
-    dc_map = {str(r.day): float(r.cost) for r in daily_rows}
+    def ms(v) -> float | None:
+        return round(float(v)) if v is not None else None
+
+    daily: list[DailyOutcomeItem] = []
+    for d in _fill_daily_dates(period):
+        r = daily_rows.get(d)
+        daily.append(DailyOutcomeItem(
+            date=d, succeeded=r.ok if r else 0, failed=r.bad if r else 0,
+            other=(r.run_count - r.ok - r.bad) if r else 0, cost=round(float(r.cost), 6) if r else 0.0))
+    done = agg.succeeded + agg.failed
 
     return {"status": "success", "data": AgentAnalyticsData(
         period_days=period,
+        scope="everyone" if everyone else "yours",
         total_runs=agg.total_runs,
-        success_rate=round(float(agg.success_rate), 4),
-        avg_duration_ms=round(float(agg.avg_duration_ms)) if agg.avg_duration_ms else None,
+        succeeded=agg.succeeded,
+        failed=agg.failed,
+        success_rate=round(agg.succeeded / done, 4) if done else None,
+        avg_duration_ms=ms(agg.avg_ms),
+        median_duration_ms=ms(agg.p50_ms),
+        p95_duration_ms=ms(agg.p95_ms),
         total_cost=round(float(agg.total_cost), 6),
-        daily_runs=[DailyRunItem(date=d, run_count=dr_map.get(d, 0)) for d in dates],
-        daily_success_rate=[DailyMetricItem(date=d, value=round(dsr_map.get(d, 0.0), 4)) for d in dates],
-        daily_cost=[DailyMetricItem(date=d, value=round(dc_map.get(d, 0.0), 6)) for d in dates],
+        eval_runs=apart.evals,
+        step_runs=apart.steps,
+        daily=daily,
+        daily_runs=[DailyRunItem(date=x.date, run_count=x.succeeded + x.failed + x.other) for x in daily],
+        daily_success_rate=[
+            DailySuccessItem(date=x.date, value=round(x.succeeded / (x.succeeded + x.failed), 4)
+                             if x.succeeded + x.failed else None)
+            for x in daily],
+        daily_cost=[DailyMetricItem(date=x.date, value=x.cost) for x in daily],
         recent_errors=[
             RecentErrorItem(
                 run_id=r.id,

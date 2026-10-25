@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -113,6 +115,20 @@ class DailyMetricItem(BaseModel):
     value: float
 
 
+class DailySuccessItem(BaseModel):
+    date: str
+    # None on a day with no finished run — not 0%.
+    value: float | None
+
+
+class DailyOutcomeItem(BaseModel):
+    date: str
+    succeeded: int
+    failed: int    # errors and time-outs
+    other: int     # cancelled, or not finished yet
+    cost: float
+
+
 class RecentErrorItem(BaseModel):
     run_id: str
     error_message: str
@@ -121,13 +137,25 @@ class RecentErrorItem(BaseModel):
 
 
 class AgentAnalyticsData(BaseModel):
+    """An agent's own runs — not eval runs, not runs as a step of another
+    agent (counted apart) — the same runs as its Overview."""
     period_days: int
+    # "everyone": its managers see every run; "yours": others, their own.
+    scope: Literal["everyone", "yours"]
     total_runs: int
-    success_rate: float
+    succeeded: int
+    failed: int
+    # Of the finished runs (succeeded + failed); None when none finished.
+    success_rate: float | None
     avg_duration_ms: float | None
+    median_duration_ms: float | None
+    p95_duration_ms: float | None
     total_cost: float
+    eval_runs: int
+    step_runs: int
+    daily: list[DailyOutcomeItem]
     daily_runs: list[DailyRunItem]
-    daily_success_rate: list[DailyMetricItem]
+    daily_success_rate: list[DailySuccessItem]
     daily_cost: list[DailyMetricItem]
     recent_errors: list[RecentErrorItem]
     model_usage: list[ModelUsageItem]

@@ -11,13 +11,25 @@ const tierBlocked = computed(() => userTier.value === 'free')
 
 const toast = useToast()
 const router = useRouter()
+const route = useRoute()
 const createRule = useCreateAlertRuleMutation()
+
+// From an agent's Alerts tab: that agent filled in, and back there after.
+const fromAgent = computed(() => {
+  const v = route.query.agent
+  return typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v) ? v : null
+})
+const backTo = computed(() => fromAgent.value ? `/agents/${fromAgent.value}#notifications` : '/alerts')
+const fromAgentQ = useAgentQuery(() => fromAgent.value ?? '', () => !!fromAgent.value)
+const initial = computed(() => fromAgent.value
+  ? { agent_id: fromAgent.value, agent_name: fromAgentQ.data.value?.data.name ?? null }
+  : undefined)
 
 async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
   try {
     await createRule.mutateAsync(data as AlertRuleCreate)
     toast.add({ title: 'Alert rule created', color: 'success' })
-    await router.push('/alerts')
+    await router.push(backTo.value)
   } catch (err: unknown) {
     const msg = getErrorMessage(err, 'Failed to create alert rule.')
     toast.add({ title: 'Error', description: msg, color: 'error' })
@@ -35,11 +47,12 @@ async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
         <template #title>
           <div class="flex items-center gap-2.5">
             <UButton
-              to="/alerts"
+              :to="backTo"
               icon="i-lucide-arrow-left"
               color="neutral"
               variant="ghost"
               size="xs"
+              aria-label="Back"
             />
             <USeparator
               orientation="vertical"
@@ -81,6 +94,7 @@ async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
         class="max-w-2xl"
       >
         <AlertForm
+          :initial="initial"
           :loading="createRule.isPending.value"
           @submit="onSubmit"
         />

@@ -395,7 +395,7 @@ Roles and rights: [`features/organizations.md`](../features/organizations.md). "
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
 | GET | `/{agent_id}/notification-settings` | user | Get per-agent notification settings |
-| PUT | `/{agent_id}/notification-settings` | user | Update per-agent settings (upsert) |
+| PUT | `/{agent_id}/notification-settings` | user | Update per-agent settings: only the fields sent change (upsert). Defaults: failures and time-outs, in-app |
 
 ### billing (`/api/v1/billing`)
 

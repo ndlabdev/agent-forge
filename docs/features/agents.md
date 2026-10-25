@@ -341,6 +341,17 @@ The delete is refused while the agent is a step of another agent
   - a bar fixed at the bottom says whether there are unsaved changes, with Discard, Test before saving and Save;
   - leaving the page with unsaved changes asks first.
 - **Dashboard:** "Your agents" shows the five most recently used, with their last run and success rate.
+- **Monitoring** (`GET /analytics/agents/{id}?period=7|30|90`):
+  - counts the same runs as Overview: its own, not eval runs and not runs as a step of another agent (those two are counted apart: `eval_runs`, `step_runs`);
+  - its managers see everyone's runs, others their own (`scope`);
+  - shows runs, failed (errors and time-outs, as a share of *finished* runs), typical time (median, with the 95th percentile) and cost;
+  - one stacked bar chart of runs per day (succeeded / failed / cancelled or not finished), cost per day, and recent errors (a cancelled run isn't one) with a link to all its failed runs;
+  - a day with no finished run has no success rate (`null`), not 0%.
+- **Alerts:**
+  - **run alerts** — when one of *your* runs (yours, or your schedules') fails, runs out of time or finishes, by in-app, email or browser push;
+  - by default only failures and time-outs; a success alert is opt-in, and each toggle saves only itself;
+  - says when email is off for the account (Settings → Notifications), and whether push is on in this browser, with **Allow in this browser**;
+  - **alert rules** on this agent (Pro): see `alerts.md`.
 
 ## 13. API reference
 

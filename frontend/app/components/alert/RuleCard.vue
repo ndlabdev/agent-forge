@@ -4,6 +4,8 @@ import { ALERT_METRIC_LABELS, ALERT_OPERATOR_LABELS, ALERT_METRIC_ICONS } from '
 
 const props = defineProps<{
   rule: AlertRuleOut
+  /** On an agent's own Alerts tab: no agent badge, no delete. */
+  inAgent?: boolean
 }>()
 
 defineEmits<{
@@ -41,7 +43,7 @@ const iconColorClass = computed(() => {
 <template>
   <div
     class="flex items-center gap-4 px-5 py-4 bg-default transition-all"
-    :class="rule.is_active ? 'hover:bg-elevated/50' : 'opacity-50'"
+    :class="rule.is_active ? 'hover:bg-elevated/50' : ''"
   >
     <!-- Metric icon -->
     <div
@@ -64,7 +66,14 @@ const iconColorClass = computed(() => {
           {{ rule.name }}
         </NuxtLink>
         <UBadge
-          v-if="rule.agent_name"
+          v-if="!rule.is_active"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="Paused"
+        />
+        <UBadge
+          v-if="!inAgent && rule.agent_name"
           size="xs"
           color="neutral"
           variant="subtle"
@@ -72,7 +81,7 @@ const iconColorClass = computed(() => {
           {{ rule.agent_name }}
         </UBadge>
         <UBadge
-          v-else
+          v-else-if="!inAgent"
           size="xs"
           color="primary"
           variant="subtle"
@@ -81,7 +90,7 @@ const iconColorClass = computed(() => {
         </UBadge>
       </div>
 
-      <div class="flex items-center gap-2 mt-1 text-xs text-muted">
+      <div class="flex items-center gap-2 mt-1 text-xs text-toned">
         <span class="font-medium">{{ metricLabel }}</span>
         <span>{{ thresholdLabel }}</span>
         <span>&middot;</span>
@@ -91,7 +100,7 @@ const iconColorClass = computed(() => {
       <div class="flex items-center gap-3 mt-1.5">
         <span
           v-if="rule.channel_in_app"
-          class="inline-flex items-center gap-1 text-[11px] text-muted"
+          class="inline-flex items-center gap-1 text-[11px] text-toned"
         >
           <UIcon
             name="i-lucide-bell"
@@ -101,7 +110,7 @@ const iconColorClass = computed(() => {
         </span>
         <span
           v-if="rule.channel_email"
-          class="inline-flex items-center gap-1 text-[11px] text-muted"
+          class="inline-flex items-center gap-1 text-[11px] text-toned"
         >
           <UIcon
             name="i-lucide-mail"
@@ -111,7 +120,7 @@ const iconColorClass = computed(() => {
         </span>
         <span
           v-if="timeAgo"
-          class="inline-flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400"
+          class="inline-flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300"
         >
           <UIcon
             name="i-lucide-clock"
@@ -126,6 +135,7 @@ const iconColorClass = computed(() => {
     <div class="flex items-center gap-2 shrink-0">
       <USwitch
         :model-value="rule.is_active"
+        :aria-label="`${rule.name}: on`"
         @update:model-value="$emit('toggle')"
       />
       <UButton
@@ -134,8 +144,11 @@ const iconColorClass = computed(() => {
         color="neutral"
         variant="ghost"
         size="xs"
+        :aria-label="`Edit ${rule.name}`"
       />
       <UButton
+        v-if="!inAgent"
+        :aria-label="`Delete ${rule.name}`"
         icon="i-lucide-trash-2"
         color="error"
         variant="ghost"

@@ -2,7 +2,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func, case, or_, and_
+from sqlalchemy import and_, select, func, case, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_access import Access, accessible_agents
@@ -47,11 +47,15 @@ def _event_out(event: AlertEvent, rule_name: str | None = None, agent_name: str 
 async def list_rules(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    agent_id: str | None = Query(default=None, max_length=64, description="Only the rules on this agent"),
 ) -> dict:
+    where = [AlertRule.user_id == current_user.id]
+    if agent_id:
+        where.append(AlertRule.agent_id == agent_id)
     result = await db.execute(
         select(AlertRule, Agent.name)
         .outerjoin(Agent, AlertRule.agent_id == Agent.id)
-        .where(AlertRule.user_id == current_user.id)
+        .where(*where)
         .order_by(AlertRule.created_at.desc())
         .limit(50)
     )
@@ -177,8 +181,11 @@ async def list_events(
     db: AsyncSession = Depends(get_db),
     cursor: str | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=50),
+    agent_id: str | None = Query(default=None, max_length=64, description="Only alerts about this agent"),
 ) -> dict:
     base_filter = AlertEvent.user_id == current_user.id
+    if agent_id:
+        base_filter = and_(base_filter, AlertEvent.agent_id == agent_id)
 
     total_result = await db.execute(
         select(func.count()).select_from(AlertEvent).where(base_filter)

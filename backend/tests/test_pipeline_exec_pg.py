@@ -299,7 +299,10 @@ async def test_run_of_a_multi_step_agent_runs_its_steps_and_costs_nothing_itself
         assert (await db.execute(select(Agent.total_runs).where(Agent.id == run.agent_id))).scalar_one() == 1
 
 
-async def test_events_of_the_run(p):
+async def test_events_of_the_run(p, monkeypatch):
+    from app.models import notification_setting
+    # As for someone who turned success alerts on (off by default).
+    monkeypatch.setitem(notification_setting.DEFAULTS, "on_success", True)
     await p.agent("a")
     await p.agent("b")
     run = await p.run([p.step(1, "a"), p.step(2, "b")])

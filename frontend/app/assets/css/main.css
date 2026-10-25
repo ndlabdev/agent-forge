@@ -11,6 +11,8 @@
 
 /* ── nuxt-charts / unovis tooltip theming ────────────────────────── */
 :root {
+  /* Legend labels: readable text, not the library's grey (AA in both themes). */
+  --vis-legend-label-color: var(--ui-text-toned) !important;
   /* Tooltip container */
   --vis-tooltip-background-color: white !important;
   --vis-tooltip-border-radius: 12px !important;

@@ -1290,8 +1290,10 @@ async def _send_run_notification(
         )
         setting = result.scalar_one_or_none()
 
-        # No settings row = default (all events, in-app only)
-        if setting and not getattr(setting, event_field):
+        # No settings row = the defaults: failures and time-outs, in-app only
+        # (docs/AGENTS_UI_PLAN.md §9, Q7).
+        from app.models.notification_setting import DEFAULTS
+        if not (getattr(setting, event_field) if setting else DEFAULTS[event_field]):
             return
 
         title = f"{agent.name}: {_TITLE_MAP[run.status]}"

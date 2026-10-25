@@ -124,14 +124,36 @@ export interface RecentErrorItem {
   created_at: string
 }
 
+export interface DailyOutcomeItem {
+  date: string
+  succeeded: number
+  /** Errors and time-outs. */
+  failed: number
+  /** Cancelled, or not finished yet. */
+  other: number
+  cost: number
+}
+
+/** An agent's own runs — not eval runs, not runs as a step of another agent
+ * (counted apart): the same runs as its Overview. */
 export interface AgentAnalyticsData {
   period_days: number
+  /** Its managers see everyone's runs; others, their own. */
+  scope: 'everyone' | 'yours'
   total_runs: number
-  success_rate: number
+  succeeded: number
+  failed: number
+  /** Of the finished runs; null when none finished. */
+  success_rate: number | null
   avg_duration_ms: number | null
+  median_duration_ms: number | null
+  p95_duration_ms: number | null
   total_cost: number
+  eval_runs: number
+  step_runs: number
+  daily: DailyOutcomeItem[]
   daily_runs: DailyRunItem[]
-  daily_success_rate: DailyMetricItem[]
+  daily_success_rate: { date: string, value: number | null }[]
   daily_cost: DailyMetricItem[]
   recent_errors: RecentErrorItem[]
   model_usage: ModelUsageItem[]
