@@ -48,10 +48,10 @@ const shown = computed(() => {
 })
 
 // ── Fixing ───────────────────────────────────────────────
-// Processing again and replacing count as uploads (the server's hourly limit).
+// Processing again and replacing share an hourly limit by plan (backend KB_TIER_LIMITS).
 function tooMany(err: unknown): string | null {
   const e = err as { status?: number, statusCode?: number, response?: { headers?: Headers } }
-  return (e.status ?? e.statusCode) === 429 ? tryAgainIn(retryAfter(e.response?.headers?.get('retry-after'))) : null
+  return (e.status ?? e.statusCode) === 429 ? tryAgainIn(retryAfter(e.response?.headers?.get('retry-after')), 'Processing') : null
 }
 const working = ref<string | null>(null)
 async function processAgain(doc: KBDocumentOut, quiet = false): Promise<boolean> {

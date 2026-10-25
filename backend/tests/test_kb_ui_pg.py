@@ -357,7 +357,7 @@ async def test_replacing_checks_the_file_and_counts_the_old_one_out_of_storage(w
     # a plan of 1 MB, nearly full with this one file: a same-size replacement fits
 
     async def tiny(*_a, **_kw):
-        return {"max_storage_mb": 1, "max_documents_per_kb": 100, "max_knowledge_bases": 10}, \
+        return {**api.KB_TIER_LIMITS["pro"], "max_storage_mb": 1}, \
             [api.KnowledgeBase.user_id == w.users[0].id, api.KnowledgeBase.org_id.is_(None)]
     monkeypatch.setattr(api, "_limits_of", tiny)
     assert (await w.client.put(url, files={"file": ("x.txt", b"y" * 900_000, "text/plain")})).status_code == 200
@@ -515,3 +515,106 @@ async def test_the_admin_list_and_detail_count_failed_and_processing_documents(w
     pick = lambda d: (d["total_documents"], d["documents_processing"], d["documents_failed"])  # noqa: E731
     assert pick(rows[kb]) == (1, 1, 1)
     assert pick((await w.client.get(f"/api/v1/admin/knowledge-bases/{kb}")).json()["data"]) == (1, 1, 1)
+
+
+# ── Q7: uploads and processing again, limited by plan ────────
+
+
+@pytest.fixture
+def counter(monkeypatch):
+    """The hourly limit as Redis would keep it: calls per key, 429 past the limit."""
+    from fastapi import HTTPException
+
+    from app.api.v1 import knowledge_bases
+    seen: dict[str, int] = {}
+    calls: list[tuple[str, int, int]] = []
+
+    async def check(key: str, limit: int, window_seconds: int) -> None:
+        calls.append((key, limit, window_seconds))
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > limit:
+            raise HTTPException(429, {"code": "RATE_LIMITED", "message": "Too many requests"},
+                                headers={"Retry-After": "1500"})
+    monkeypatch.setattr(knowledge_bases, "check_rate_limit", check)
+    return calls
+
+
+async def test_new_files_and_processing_again_have_their_own_hourly_limits_by_plan(w, counter, monkeypatch):
+    from app.workers import tasks
+    monkeypatch.setattr(tasks.process_kb_document_task, "delay", lambda *_a: None)
+    kb = await _kb(w)
+    doc = await _doc(w, kb, path=await _file(w, kb))
+    me = w.users[0].id
+    url = f"/api/v1/knowledge-bases/{kb}/documents"
+    for tier, uploads, again in (("free", 20, 10), ("pro", 100, 30), ("business", 300, 60)):
+        w.users[0].tier = tier
+        w.as_user(0)
+        counter.clear()
+        assert (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})).status_code == 201
+        assert (await w.client.post(f"{url}/{doc}/reprocess")).status_code == 200
+        await _set_status(w, doc, "ready")
+        assert (await w.client.put(f"{url}/{doc}", files={"file": ("b.txt", b"yo", "text/plain")})).status_code == 200
+        await _set_status(w, doc, "ready")
+        assert counter == [(f"rl:kb_uploads:{me}:personal", uploads, 3600),
+                           (f"rl:kb_reprocessing:{me}:personal", again, 3600),
+                           (f"rl:kb_reprocessing:{me}:personal", again, 3600)], tier
+
+
+async def _set_status(w: World, doc: str, status: str) -> None:
+    from sqlalchemy import update
+
+    from app.models.kb_document import KBDocument
+    async with w.factory() as db:
+        await db.execute(update(KBDocument).where(KBDocument.id == doc).values(status=status))
+        await db.commit()
+
+
+async def test_an_organizations_kb_goes_by_its_plan_and_counts_apart(w, counter):
+    org = await w.org(0, [1], tier="business")
+    kb = await _kb(w, 0, share=True)
+    w.users[0].tier = "free"
+    w.as_user(0)
+    r = await w.client.post(f"/api/v1/knowledge-bases/{kb}/documents", files={"file": ("a.txt", b"hi", "text/plain")})
+    assert r.status_code == 201
+    assert counter == [(f"rl:kb_uploads:{w.users[0].id}:{org}", 300, 3600)]
+
+
+async def test_a_refused_attempt_doesnt_use_the_limit(w, counter):
+    kb = await _kb(w)
+    gone = await _doc(w, kb, status="error")
+    busy = await _doc(w, kb, status="processing", path=await _file(w, kb))
+    w.as_user(0)
+    url = f"/api/v1/knowledge-bases/{kb}/documents"
+    assert (await w.client.post(f"{url}/{gone}/reprocess")).status_code == 409
+    assert (await w.client.post(f"{url}/{busy}/reprocess")).status_code == 409
+    assert (await w.client.put(f"{url}/{busy}", files={"file": ("b.txt", b"yo", "text/plain")})).status_code == 409
+    assert counter == []
+
+
+async def test_past_the_limit_nothing_is_sent_or_changed(w, counter, monkeypatch):
+    from pathlib import Path
+
+    from app.config import get_settings
+    from app.models.kb_document import KBDocument
+    from app.workers import tasks
+    sent: list[str] = []
+    monkeypatch.setattr(tasks.process_kb_document_task, "delay", lambda doc_id: sent.append(doc_id))
+    kb = await _kb(w)
+    doc = await _doc(w, kb, path=await _file(w, kb))
+    w.users[0].tier = "free"
+    w.as_user(0)
+    url = f"/api/v1/knowledge-bases/{kb}/documents"
+    for _ in range(10):
+        assert (await w.client.post(f"{url}/{doc}/reprocess")).status_code == 200
+        await _set_status(w, doc, "ready")
+    r = await w.client.post(f"{url}/{doc}/reprocess")
+    assert r.status_code == 429 and r.headers["retry-after"] == "1500"
+    r = await w.client.put(f"{url}/{doc}", files={"file": ("b.txt", b"yo", "text/plain")})
+    assert r.status_code == 429
+    async with w.factory() as db:
+        assert (await db.get(KBDocument, doc)).status == "ready"
+    assert len(sent) == 10
+    # new files still go: their own limit
+    assert (await w.client.post(url, files={"file": ("a.txt", b"hi", "text/plain")})).status_code == 201
+    files = sorted(p.name for p in (Path(get_settings().UPLOAD_DIR) / w.users[0].id / "kb" / kb).iterdir())
+    assert len(files) == 2  # the stored one and the new upload — no replacement was written

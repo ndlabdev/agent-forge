@@ -86,9 +86,10 @@ export function retryAfter(header: string | null | undefined, fallback = 10): nu
 /** A 429 worth waiting out in the queue; longer, the file fails and says when to try. */
 export const WAIT_AT_MOST = 60
 
-export function tryAgainIn(seconds: number): string {
+/** *what*: the hourly limit hit — new files ("Upload"), or processing again ("Processing"). */
+export function tryAgainIn(seconds: number, what: 'Upload' | 'Processing' = 'Upload'): string {
   const min = Math.ceil(seconds / 60)
-  return `Upload limit reached — try again in ${min} minute${min === 1 ? '' : 's'}`
+  return `${what} limit reached — try again in ${min} minute${min === 1 ? '' : 's'}`
 }
 
 /** How well a passage matched, in words. */

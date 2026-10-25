@@ -11,7 +11,7 @@ from sqlalchemy.orm import defer
 from app.api.deps import get_active_org, require_scope, get_single_step_agent
 from app.core import org_scope
 from app.core.database import get_db
-from app.core.rate_limit import kb_create_rate_limit, kb_search_rate_limit, kb_upload_rate_limit
+from app.core.rate_limit import check_rate_limit, kb_create_rate_limit, kb_search_rate_limit
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.kb_document import KBDocument, KBDocumentStatus
 from app.models.knowledge_base import KnowledgeBase
@@ -96,6 +96,14 @@ async def _limits_of(db: AsyncSession, user: User, org_id: str | None) -> tuple[
         return KB_TIER_LIMITS.get(tier or "free", KB_TIER_LIMITS["free"]), [KnowledgeBase.org_id == org_id]
     return (KB_TIER_LIMITS.get(user.tier, KB_TIER_LIMITS["free"]),
             [KnowledgeBase.user_id == user.id, KnowledgeBase.org_id.is_(None)])
+
+
+async def _processing_limit(db: AsyncSession, user: User, kb: KnowledgeBase, kind: str) -> None:
+    """Per person per hour, by the plan of the KB's space: new files
+    ("uploads") or processing again ("reprocessing"). 429 with Retry-After."""
+    limits, _ = await _limits_of(db, user, kb.org_id)
+    await check_rate_limit(f"rl:kb_{kind}:{user.id}:{kb.org_id or 'personal'}",
+                           limit=limits[f"{kind}_per_hour"], window_seconds=3600)
 
 
 async def _get_kb(kb_id: str, user: User, db: AsyncSession, manage: bool) -> tuple[KnowledgeBase, bool]:
@@ -496,9 +504,9 @@ async def upload_document(
     file: UploadFile = File(...),
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
     kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
+    await _processing_limit(db, current_user, kb, "uploads")
     relative_path, safe_name, content_type, total_size = await _save_upload(kb, file, current_user, db)
 
     doc = KBDocument(
@@ -567,18 +575,18 @@ async def reprocess_document(
     doc_id: str,
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
     """Read, split and embed it again from its stored file (a failure that
     may not happen again, a better reader since). Its file must still be
     there — otherwise upload it again (PUT)."""
-    await _get_kb(kb_id, current_user, db, manage=True)
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
     doc = await _document(db, kb_id, doc_id, lock=True)
     if busy := _busy(doc):
         raise busy
     if await asyncio.to_thread(_stored_file, doc.storage_path) is None:
         raise HTTPException(status.HTTP_409_CONFLICT, {
             "code": "FILE_MISSING", "message": "Its file is gone — upload it again"})
+    await _processing_limit(db, current_user, kb, "reprocessing")
     await _leave_ready(db, doc)
     doc.status, doc.error_message, doc.status_at = KBDocumentStatus.PENDING, None, func.now()
     await db.commit()
@@ -595,7 +603,6 @@ async def replace_document(
     file: UploadFile = File(...),
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(kb_upload_rate_limit),
 ) -> dict:
     """A new file for the same document (Q5): sources cited from it still
     point at it. Its passages stay searchable until the new ones are ready
@@ -605,6 +612,7 @@ async def replace_document(
     doc = await _document(db, kb_id, doc_id)
     if busy := _busy(doc):
         raise busy
+    await _processing_limit(db, current_user, kb, "reprocessing")
     counted = doc.size_bytes if doc.status == KBDocumentStatus.READY else 0
     relative_path, safe_name, content_type, size = await _save_upload(kb, file, current_user, db, counted)
     # No row lock while the file streams in; checked again under one.

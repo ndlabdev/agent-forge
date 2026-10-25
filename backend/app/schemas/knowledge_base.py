@@ -2,11 +2,15 @@ from datetime import datetime
 
 from pydantic import model_validator, BaseModel, Field
 
-# Tier limits: max KBs and total storage per user
+# Plan limits (an organization's KBs go by its plan): KBs, total storage, and
+# per person per hour, new files and processing again (reprocess or replace).
+# Processing is what costs — each passage gets a helper-model call and an
+# embedding, paid by the platform: new files are also bounded by storage,
+# processing again isn't, so it is held tighter (docs/KNOWLEDGE_BASES_UI_PLAN.md Q7).
 KB_TIER_LIMITS = {
-    "free": {"max_kbs": 3, "max_storage_mb": 50},
-    "pro": {"max_kbs": 10, "max_storage_mb": 500},
-    "business": {"max_kbs": 50, "max_storage_mb": 5000},
+    "free": {"max_kbs": 3, "max_storage_mb": 50, "uploads_per_hour": 20, "reprocessing_per_hour": 10},
+    "pro": {"max_kbs": 10, "max_storage_mb": 500, "uploads_per_hour": 100, "reprocessing_per_hour": 30},
+    "business": {"max_kbs": 50, "max_storage_mb": 5000, "uploads_per_hour": 300, "reprocessing_per_hour": 60},
 }
 
 # Max document size per upload (10 MB)

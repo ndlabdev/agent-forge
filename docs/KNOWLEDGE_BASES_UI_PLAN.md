@@ -410,4 +410,23 @@
 
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
-| Q7 | Giới hạn tải lên hiện là **20 file/giờ/người dùng** (tính cả Process again và Replace). Có nâng không? | Nâng lên **100 file/giờ**. Hạn mức dung lượng theo gói vẫn chặn lạm dụng; tải 30 trang help center một lúc là việc bình thường. |
+| Q7 | Giới hạn tải lên hiện là **20 file/giờ/người dùng** (tính cả Process again và Replace). Có nâng không? | **2026-10-25, bạn đồng ý:** tách làm hai giới hạn theo gói (xem bên dưới). |
+
+### Q7 — đã làm (2026-10-25)
+
+- **Vì sao tách:** chi phí thật nằm ở việc xử lý: mỗi passage một lần gọi model phụ (viết context) và một lần embedding, nền tảng trả. File mới đã bị hạn mức dung lượng chặn; Process again và Replace thì không, nên giữ chặt hơn.
+- **Hai giới hạn mỗi giờ, cho mỗi người, theo gói của phạm vi KB:**
+
+  | Gói | File mới | Xử lý lại (Process again + Replace) |
+  |---|---|---|
+  | Free | 20 | 10 |
+  | Pro | 100 | 30 |
+  | Business | 300 | 60 |
+
+  - KB của tổ chức tính theo gói của tổ chức; bộ đếm tách theo phạm vi (`rl:kb_uploads:{người}:{tổ chức | personal}`).
+  - Lần bị từ chối vì lý do khác (đang xử lý, mất file) không bị tính.
+  - Quá giới hạn: `429` + `Retry-After`; giao diện báo "Upload / Processing limit reached — try again in N minutes".
+- **Mã:** `KB_TIER_LIMITS` (`uploads_per_hour`, `reprocessing_per_hour`), `_processing_limit` trong `api/v1/knowledge_bases.py`; bỏ `kb_upload_rate_limit`.
+- **Trang giá:** bảng so sánh thêm dòng "Documents added / processed again per hour"; `test_pricing_sync` kiểm số khớp backend.
+- **Kiểm thử:** 4 test Postgres (giới hạn theo gói, KB của tổ chức, lần bị từ chối không tính, quá giới hạn thì không gửi và không đổi gì); đột biến 9/9 bị bắt.
+- **Về lâu dài:** đếm theo số passage xử lý mỗi ngày thay vì số file (một file 1 trang và 50 trang hiện tính như nhau).

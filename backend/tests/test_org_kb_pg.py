@@ -28,6 +28,11 @@ def quiet(w, monkeypatch, tmp_path):
         if name.endswith("_rate_limit"):
             app.dependency_overrides[getattr(rate_limit, name)] = lambda: None
     monkeypatch.setattr(tasks.process_kb_document_task, "delay", lambda *_a, **_kw: None)
+    from app.api.v1 import knowledge_bases
+
+    async def no_limit(*_a: Any, **_kw: Any) -> None:
+        return None
+    monkeypatch.setattr(knowledge_bases, "check_rate_limit", no_limit)
     from app.config import get_settings
     monkeypatch.setattr(get_settings(), "UPLOAD_DIR", str(tmp_path))
 

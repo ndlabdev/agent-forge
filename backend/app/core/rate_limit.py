@@ -263,12 +263,6 @@ async def totp_setup_rate_limit(
     await check_rate_limit(f"rl:2fa_setup:{current_user.id}", limit=5, window_seconds=3600)
 
 
-async def kb_upload_rate_limit(
-    current_user: User = Depends(get_current_user_or_api_key),
-) -> None:
-    await check_rate_limit(f"rl:kb_upload:{current_user.id}", limit=20, window_seconds=3600)
-
-
 async def kb_search_rate_limit(
     current_user: User = Depends(get_current_user_or_api_key),
 ) -> None:

@@ -67,7 +67,13 @@ The worker ([`workers/tasks.py`](../../backend/app/workers/tasks.py)
 | `POST …/documents/{doc}/reprocess` | read it again from its stored file. `409 FILE_MISSING` when the file is gone, `409 DOCUMENT_BUSY` while a worker has it. A ready document leaves the totals until it is ready again |
 | `PUT …/documents/{doc}` | a new file for the same document: **the id is kept**, so sources that cite it still open it. Its old passages are searched until the new ones are ready. The plan's storage check counts the old file out |
 
-Uploads, reprocessing and replacing share one limit: 20 per hour per person.
+Each person has two hourly limits, by the plan of the KB's space (an
+organization's KBs go by its plan), counted apart per space: **new files**,
+and **processing again** (reprocess and replace together). Processing is what
+costs — a helper-model call and an embedding per passage, paid by the
+platform — and processing again isn't bounded by storage, so it is held
+tighter. An attempt refused for another reason (busy, file missing) doesn't
+count. Past the limit: `429` with `Retry-After`.
 
 ## 3. Retrieval
 
@@ -193,7 +199,8 @@ page.
 | KBs | free 3 · pro 10 · business 50 |
 | Storage | free 50 MB · pro 500 MB · business 5 GB (ready documents) |
 | KBs per agent | 10 |
-| Uploads + reprocess + replace | 20 per hour per person |
+| New files per hour (per person) | free 20 · pro 100 · business 300 |
+| Processing again per hour (reprocess + replace) | free 10 · pro 30 · business 60 |
 | Try a search | 20 per minute per person |
 | Passages before answering | 5; the tool up to 8 |
 

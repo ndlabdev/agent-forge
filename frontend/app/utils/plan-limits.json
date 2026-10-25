@@ -10,6 +10,8 @@
     "generatedImagesPerDay": 0,
     "knowledgeBases": 3,
     "knowledgeStorageMb": 50,
+    "knowledgeUploadsPerHour": 20,
+    "knowledgeReprocessingPerHour": 10,
     "researchDepths": [
       "quick"
     ],
@@ -26,6 +28,8 @@
     "generatedImagesPerDay": 30,
     "knowledgeBases": 10,
     "knowledgeStorageMb": 500,
+    "knowledgeUploadsPerHour": 100,
+    "knowledgeReprocessingPerHour": 30,
     "researchDepths": [
       "quick",
       "standard"
@@ -43,6 +47,8 @@
     "generatedImagesPerDay": 200,
     "knowledgeBases": 50,
     "knowledgeStorageMb": 5000,
+    "knowledgeUploadsPerHour": 300,
+    "knowledgeReprocessingPerHour": 60,
     "researchDepths": [
       "quick",
       "standard",
