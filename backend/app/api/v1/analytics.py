@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import case, cast, func, or_, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,7 +43,7 @@ from app.schemas.responses import (
     ModelComparisonResponse,
     ScheduledVsManualResponse,
 )
-from app.utils.error_classifier import classify_error
+from app.core.run_reasons import reason_of
 
 router = APIRouter()
 
@@ -94,7 +94,8 @@ async def get_analytics_overview(
     # Cache 60s — see PRODUCTION_AUDIT DB-4. Dashboards reload often, but the
     # 5-query aggregate is expensive. Refresh on the minute is acceptable UX.
     from app.core.response_cache import cache_get, cache_set
-    cache_key = f"analytics:overview:{user_id}:{period}:{since.isoformat()}:{until.isoformat() if until else 'now'}"
+    # By the day (a key with the time to the second never hit twice).
+    cache_key = f"analytics:overview:{user_id}:{period}:{since.date()}:{until.date() if until else 'now'}"
     cached = await cache_get(cache_key)
     if cached is not None:
         return cached
@@ -258,20 +259,25 @@ async def get_error_trends(
         select(
             cast(func.date_trunc("day", Run.created_at), SADate).label("day"),
             func.count().label("total_count"),
-            func.count(case((Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}), 1))).label("error_count"),
+            # Errors and time-outs: a cancelled run isn't one.
+            func.count(case((Run.status.in_((RunStatus.ERROR, RunStatus.TIMEOUT)), 1))).label("error_count"),
         )
         .where(*filters)
         .group_by(text("1"))
         .order_by(text("1"))
     )
 
-    error_runs_query = (
-        select(Run.error_message)
-        .where(*filters, Run.status.in_(RunStatus.TERMINAL - {RunStatus.SUCCESS}))
+    # Why they failed (core/run_reasons), counted in SQL — not every message fetched.
+    from app.core.run_reasons import reason_sql
+    reason = reason_sql().label("reason")
+    reasons_query = (
+        select(reason, func.count().label("n"))
+        .where(*filters, Run.status.in_((RunStatus.ERROR, RunStatus.TIMEOUT)))
+        .group_by(text("1"))
     )
 
     daily_rows = (await db.execute(daily_query)).all()
-    error_rows = (await db.execute(error_runs_query)).all()
+    reason_rows = (await db.execute(reasons_query)).all()
 
     daily_map = {str(r.day): (r.error_count, r.total_count) for r in daily_rows}
     daily = []
@@ -282,10 +288,7 @@ async def get_error_trends(
             error_rate=round(err / total, 4) if total else 0.0,
         ))
 
-    cat_counts: dict[str, int] = {}
-    for row in error_rows:
-        cat = classify_error(row.error_message)
-        cat_counts[cat] = cat_counts.get(cat, 0) + 1
+    cat_counts = {row.reason: row.n for row in reason_rows}
 
     return {"status": "success", "data": ErrorTrendData(
         period_days=period,
@@ -397,6 +400,32 @@ async def get_model_comparison(
     )}
 
 
+# ── The Analytics page (docs/ANALYTICS_PLAN.md §6) ──────────
+
+
+@router.get("/report", summary="Runs, failures, credits and time for a period — by day, agent, source, model and reason")
+async def get_report(
+    period: int | None = Query(default=30, description="7, 30 or 90 days to today"),
+    start: str | None = Query(default=None, max_length=10, description="YYYY-MM-DD (with end)"),
+    end: str | None = Query(default=None, max_length=10, description="YYYY-MM-DD, included"),
+    agent_id: str | None = Query(default=None, max_length=64),
+    source: str | None = Query(default=None, max_length=20),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.core import analytics
+    from app.core.dashboard import space_of
+    try:
+        win = analytics.window_of(period, start, end)
+    except analytics.BadRange as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "INVALID_RANGE", "message": str(exc)}) from exc
+    if source and source not in analytics.SOURCES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            {"code": "INVALID_SOURCE", "message": f"The source is one of {', '.join(analytics.SOURCES)}"})
+    space = await space_of(db, current_user)
+    return {"status": "success", "data": await analytics.report(db, current_user.id, space, win, agent_id, source)}
+
+
 # ── Agent Analytics ──────────────────────────────────────────
 
 
@@ -452,7 +481,7 @@ async def get_agent_analytics(
 
     # Errors and time-outs — a cancelled run isn't one.
     errors_query = (
-        select(Run.id, Run.error_message, Run.created_at)
+        select(Run.id, Run.status, Run.error_message, Run.created_at)
         .where(*filters, is_failed)
         .order_by(Run.created_at.desc())
         .limit(10)
@@ -509,7 +538,7 @@ async def get_agent_analytics(
             RecentErrorItem(
                 run_id=r.id,
                 error_message=r.error_message or "",
-                error_category=classify_error(r.error_message),
+                error_category=reason_of(r.status, r.error_message) or "other",
                 created_at=r.created_at.isoformat() if r.created_at else "",
             )
             for r in err_rows
@@ -571,105 +600,32 @@ async def export_analytics(
     period: int = Query(30),
     start_date: str | None = Query(None),
     end_date: str | None = Query(None),
+    agent_id: str | None = Query(None, max_length=64),
+    source: str | None = Query(None, max_length=20),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(export_rate_limit),
 ) -> Response:
-    """Export the caller's analytics for a period as a CSV file.
-
-    Scoped to the current user via _base_filter. CSV cells are sanitised against
-    spreadsheet formula injection (see utils.csv_export).
-    """
+    """The Analytics page's numbers as CSV (core/analytics.export_table): the
+    same runs, space, credits and time. CSV cells are sanitised against
+    spreadsheet formula injection (see utils.csv_export)."""
+    from app.core import analytics
+    from app.core.dashboard import space_of
     from app.utils.csv_export import rows_to_csv
-
-    days, since, until = _parse_date_range(period, start_date, end_date)
-    base = _base_filter(current_user.id, since, until)
-    export_truncated = False
-
-    if report == "summary":
-        agg = (
-            await db.execute(
-                select(
-                    func.count().label("total"),
-                    func.coalesce(func.sum(case((Run.status == RunStatus.SUCCESS, 1), else_=0)), 0).label("success"),
-                    func.coalesce(func.sum(case((Run.status == RunStatus.ERROR, 1), else_=0)), 0).label("error"),
-                    func.coalesce(func.sum(case((Run.status == RunStatus.TIMEOUT, 1), else_=0)), 0).label("timeout"),
-                    func.coalesce(func.sum(Run.total_tokens), 0).label("tokens"),
-                    func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
-                    func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
-                    func.avg(Run.duration_ms).label("avg_ms"),
-                ).where(*base)
-            )
-        ).one()
-        header = ["Metric", "Value"]
-        rows = [
-            ["Period (days)", days],
-            ["Total runs", agg.total],
-            ["Successful", agg.success],
-            ["Errors", agg.error],
-            ["Timeouts", agg.timeout],
-            ["Total tokens", agg.tokens],
-            ["Total cost (USD)", round(float(agg.cost), 6)],
-            ["Credits used", agg.credits],
-            ["Avg duration (ms)", round(float(agg.avg_ms or 0))],
-        ]
-        filename = "analytics-summary"
-
-    elif report == "cost_by_agent":
-        result = (
-            await db.execute(
-                select(
-                    Agent.name,
-                    func.count().label("runs"),
-                    func.coalesce(func.sum(case((Run.status == RunStatus.SUCCESS, 1), else_=0)), 0).label("success"),
-                    func.coalesce(func.sum(Run.total_tokens), 0).label("tokens"),
-                    func.coalesce(func.sum(Run.total_cost), 0).label("cost"),
-                    func.coalesce(func.sum(Run.credits_used), 0).label("credits"),
-                )
-                .join(Agent, Run.agent_id == Agent.id)
-                .where(*base)
-                .group_by(Agent.id, Agent.name)
-                .order_by(func.coalesce(func.sum(Run.total_cost), 0).desc())
-            )
-        ).all()
-        header = ["Agent", "Runs", "Successful", "Success rate (%)", "Tokens", "Cost (USD)", "Credits"]
-        rows = [
-            [
-                r.name, r.runs, r.success,
-                round(100 * r.success / r.runs, 1) if r.runs else 0,
-                r.tokens, round(float(r.cost), 6), r.credits,
-            ]
-            for r in result
-        ]
-        filename = "cost-by-agent"
-
-    else:  # runs
-        result = (
-            await db.execute(
-                select(
-                    Run.id, Run.created_at, Agent.name.label("agent_name"), Run.status,
-                    Run.model_used, Run.total_tokens, Run.total_cost, Run.credits_used, Run.duration_ms,
-                )
-                .outerjoin(Agent, Run.agent_id == Agent.id)
-                .where(*base)
-                .order_by(Run.created_at.desc())
-                .limit(_EXPORT_RUNS_MAX)
-            )
-        ).all()
-        header = ["Run ID", "Created", "Agent", "Status", "Model", "Tokens", "Cost (USD)", "Credits", "Duration (ms)"]
-        rows = [
-            [
-                r.id, r.created_at.isoformat() if r.created_at else "", r.agent_name, r.status,
-                r.model_used or "", r.total_tokens, round(float(r.total_cost or 0), 6),
-                r.credits_used, r.duration_ms or 0,
-            ]
-            for r in result
-        ]
-        filename = "runs"
-        # Surface the cap instead of silently returning a partial export.
-        if len(rows) >= _EXPORT_RUNS_MAX:
-            export_truncated = True
-
+    # The page's numbers (core/analytics): its runs, space, credits and time.
+    custom = bool(start_date and end_date)
+    try:
+        win = analytics.window_of(None if custom else (period if period in analytics.PERIODS else 30),
+                                  start_date if custom else None, end_date if custom else None)
+    except analytics.BadRange as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, {"code": "INVALID_RANGE", "message": str(exc)}) from exc
+    if source and source not in analytics.SOURCES:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                            {"code": "INVALID_SOURCE", "message": f"The source is one of {', '.join(analytics.SOURCES)}"})
+    space = await space_of(db, current_user)
+    header, rows, export_truncated = await analytics.export_table(db, current_user.id, space, win, report, agent_id, source)
+    filename = {"summary": "analytics-summary", "cost_by_agent": "by-agent", "runs": "runs"}[report]
+    days = win.days
     csv_text = rows_to_csv(header, rows)
     headers = {"Content-Disposition": f'attachment; filename="{filename}-{days}d.csv"'}
     if export_truncated:
