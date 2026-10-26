@@ -177,3 +177,111 @@ async def run_days(db: AsyncSession, space: Space, w: Window, *, agent_id: str |
         .where(*where).group_by(day).order_by(day.desc())
     )).all()
     return [{"date": d.isoformat(), "runs": n, "failed": f, "succeeded": ok} for d, n, f, ok in rows]
+
+
+# ── The period at a glance (docs/ACTIVITY_PLAN.md §10, direction B) ──
+
+STREAK = 3          # runs failed in a row before an agent "needs a look"
+ATTENTION = 6       # lines at most
+
+
+async def summary(db: AsyncSession, space: Space, w: Window, *, agent_id: str | None = None,
+                  actor_id: str | None = None) -> dict:
+    """How many changes, to how many things, of each kind, and (in an
+    organization) by whom — the filters but the kind applied, so each kind
+    says what choosing it would show."""
+    kind_sql = _kind_sql()
+    where = [_in_space(space), Activity.created_at >= w.since, Activity.created_at < w.until, kind_sql.is_not(None)]
+    if not sees_access(space):
+        where.append(kind_sql != "access")
+    if agent_id:
+        where.append(Activity.agent_id == agent_id)
+    by_kind = dict((await db.execute(
+        select(kind_sql, func.count()).where(*where, *([Activity.actor_id == actor_id] if actor_id else []))
+        .group_by(kind_sql))).all())
+    thing = func.coalesce(Activity.agent_id, Activity.target_id, Activity.id)
+    things = (await db.execute(
+        select(func.count(func.distinct(thing))).where(*where, *([Activity.actor_id == actor_id] if actor_id else []))
+    )).scalar_one()
+    people = None
+    if space.org_id:
+        rows = (await db.execute(
+            select(User.id, User.name, func.count()).select_from(Activity).join(User, User.id == Activity.actor_id)
+            .where(*where).group_by(User.id, User.name).order_by(func.count().desc()).limit(20))).all()
+        people = [{"id": i, "name": n, "changes": c} for i, n, c in rows]
+    return {"changes": sum(by_kind.values()), "things": things,
+            "by_kind": {k: by_kind.get(k, 0) for k in KINDS if k != "access" or sees_access(space)},
+            "people": people}
+
+
+def _agents_in(space: Space):
+    return Agent.org_id.is_(None) & (Agent.user_id == space.user_id) if space.org_id is None \
+        else Agent.org_id == space.org_id
+
+
+async def attention(db: AsyncSession, space: Space, w: Window, *, agent_id: str | None = None) -> list[dict]:
+    """What needs a look, as it stands: agents whose every run has failed
+    since some point in the period (STREAK or more), documents that couldn't
+    be loaded in it, schedules and webhook callbacks Heedpilot paused. Only
+    what the viewer may see; nothing when nothing is wrong."""
+    from app.core.run_reasons import reason_sql
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.agent_webhook import AgentWebhook
+    from app.models.kb_document import KBDocument, KBDocumentStatus
+    from app.models.knowledge_base import KnowledgeBase
+    from app.workers.schedule_runner import PAUSED_ACCESS, PAUSED_FAILURES
+    out: list[dict] = []
+
+    # Every run since … failed: failures after the agent's last success in the period.
+    runs = [*_own_runs(), *_space_runs(space), Run.created_at >= w.since, Run.created_at < w.until]
+    if agent_id:
+        runs.append(Run.agent_id == agent_id)
+    last_ok = (select(Run.agent_id.label("agent_id"), func.max(Run.created_at).label("at"))
+               .select_from(Run).join(Agent, Agent.id == Run.agent_id)
+               .where(*runs, Run.status == RunStatus.SUCCESS).group_by(Run.agent_id).subquery())
+    streaks = (await db.execute(
+        select(Agent.id, Agent.name, func.count(), func.min(Run.created_at),
+               func.mode().within_group(reason_sql()))
+        .select_from(Run).join(Agent, Agent.id == Run.agent_id)
+        .outerjoin(last_ok, last_ok.c.agent_id == Run.agent_id)
+        .where(*runs, Run.status.in_(FAILED), or_(last_ok.c.at.is_(None), Run.created_at > last_ok.c.at))
+        .group_by(Agent.id, Agent.name).having(func.count() >= STREAK)
+        .order_by(func.count().desc()).limit(3))).all()
+    out += [{"kind": "failing_agent", "agent_id": i, "name": n, "runs": c, "since": s, "reason": r}
+            for i, n, c, s, r in streaks]
+
+    if not agent_id:
+        kb_space = (KnowledgeBase.org_id.is_(None) & (KnowledgeBase.user_id == space.user_id)
+                    if space.org_id is None else KnowledgeBase.org_id == space.org_id)
+        docs = (await db.execute(
+            select(KnowledgeBase.id, KnowledgeBase.name, func.count())
+            .select_from(KBDocument).join(KnowledgeBase, KnowledgeBase.id == KBDocument.kb_id)
+            # By when it was added: status_at was first filled in long after older ones failed.
+            .where(kb_space, KnowledgeBase.is_active.is_(True), KBDocument.status == KBDocumentStatus.ERROR,
+                   KBDocument.created_at >= w.since, KBDocument.created_at < w.until)
+            .group_by(KnowledgeBase.id, KnowledgeBase.name).order_by(func.count().desc()).limit(3))).all()
+        out += [{"kind": "documents_failed", "kb_id": i, "name": n, "count": c} for i, n, c in docs]
+
+    mine = [] if space.everyone else [AgentSchedule.user_id == space.user_id]
+    paused = (await db.execute(
+        select(AgentSchedule.id, AgentSchedule.name, AgentSchedule.cron_expression, AgentSchedule.paused_reason,
+               Agent.id, Agent.name)
+        .select_from(AgentSchedule).join(Agent, Agent.id == AgentSchedule.agent_id)
+        .where(_agents_in(space), Agent.is_active.is_(True), AgentSchedule.is_active.is_(False),
+               AgentSchedule.paused_reason.in_((PAUSED_FAILURES, PAUSED_ACCESS)), *mine,
+               *([Agent.id == agent_id] if agent_id else []))
+        .order_by(AgentSchedule.updated_at.desc()).limit(3))).all()
+    out += [{"kind": "schedule_paused", "schedule_id": s, "name": n, "cron": c,
+             "why": "failures" if r == PAUSED_FAILURES else "access", "agent_id": a, "agent": an}
+            for s, n, c, r, a, an in paused]
+
+    mine = [] if space.everyone else [AgentWebhook.user_id == space.user_id]
+    hooks = (await db.execute(
+        select(AgentWebhook.id, Agent.id, Agent.name)
+        .select_from(AgentWebhook).join(Agent, Agent.id == AgentWebhook.agent_id)
+        .where(_agents_in(space), Agent.is_active.is_(True), AgentWebhook.is_active.is_(True),
+               AgentWebhook.callback_paused_reason.is_not(None), *mine,
+               *([Agent.id == agent_id] if agent_id else []))
+        .limit(3))).all()
+    out += [{"kind": "callback_paused", "webhook_id": h, "agent_id": a, "agent": n} for h, a, n in hooks]
+    return out[:ATTENTION]

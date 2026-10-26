@@ -353,3 +353,60 @@ async def test_a_range_of_days_and_someone_elses_own_changes_never(w):
     got = await _page(w, start=(d - timedelta(days=1)).isoformat(), end=d.isoformat())
     assert [i["summary"] for i in got["items"]] == ["in range"]
     assert [i["summary"] for i in (await _page(w, period=30, actor_id=w.users[1].id))["items"]] == ["in range", "before"]
+
+
+# ── The period at a glance (§10, direction B) ───────────────
+
+
+async def test_the_summary_counts_by_kind_thing_and_person(w):
+    org = await w.org(0, [1])
+    aid = await w.agent(0, org_id=org)
+    await _record(w, 0, org, target_id=aid, summary="made")
+    await _record(w, 0, org, "agent.updated", target_id=aid, summary="saved")
+    await _record(w, 1, org, "kb.created", target_type="knowledge_base", target_id="kb1", summary="kb")
+    await _record(w, 0, org, "secret.created", target_type="secret", target_id="s1", summary="secret")
+    w.as_user(0)
+    s = (await _page(w, period=7))["summary"]
+    assert (s["changes"], s["things"]) == (4, 3)
+    assert s["by_kind"] == {"agents": 2, "knowledge": 1, "tools": 0, "automations": 0, "access": 1, "team": 0}
+    assert [(p["name"], p["changes"]) for p in s["people"]] == [("u0", 3), ("u1", 1)]
+    w.as_user(1)
+    s = (await _page(w, period=7))["summary"]
+    assert "access" not in s["by_kind"] and s["changes"] == 3
+    w.as_user(2)
+    assert (await _page(w, period=7))["summary"]["people"] is None    # your own space
+
+
+async def test_needs_a_look_says_what_is_wrong_now(w):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.agent_schedule import AgentSchedule
+    from app.models.run import Run
+    from tests.test_kb_ui_pg import _doc, _kb
+    failing, flaky, fine = await w.agent(2), await w.agent(2), await w.agent(2)
+    now = datetime.now(timezone.utc)
+
+    def run(aid, status, mins, msg=None):
+        return Run(agent_id=aid, user_id=w.users[2].id, task="t", status=status, error_message=msg,
+                   created_at=now - timedelta(minutes=mins))
+    async with w.factory() as db:
+        db.add_all([run(failing, "success", 50), *[run(failing, "error", m, "AI provider quota is used up") for m in (40, 30, 20)],
+                    run(flaky, "error", 30), run(flaky, "error", 20),                 # 2 in a row: not yet
+                    run(fine, "error", 30), run(fine, "error", 25), run(fine, "error", 22), run(fine, "success", 10)])
+        db.add(AgentSchedule(agent_id=fine, user_id=w.users[2].id, cron_expression="0 9 * * *", task_description="t",
+                             is_active=False, paused_reason="failures", name="Morning"))
+        await db.commit()
+    kb = await _kb(w, 2, name="Docs")
+    await _doc(w, kb, 2, status="error", name="broken.pdf")
+    w.as_user(2)
+    got = (await _page(w, period=7))["summary"]["attention"]
+    kinds = {a["kind"]: a for a in got}
+    assert kinds["failing_agent"]["agent_id"] == failing and kinds["failing_agent"]["runs"] == 3
+    assert kinds["failing_agent"]["reason"] == "provider_quota"
+    assert [a["agent_id"] for a in got if a["kind"] == "failing_agent"] == [failing]
+    assert kinds["documents_failed"]["name"] == "Docs" and kinds["documents_failed"]["count"] == 1
+    assert kinds["schedule_paused"]["name"] == "Morning" and kinds["schedule_paused"]["why"] == "failures"
+    only = (await _page(w, period=7, agent_id=fine))["summary"]["attention"]
+    assert [a["kind"] for a in only] == ["schedule_paused"]
+    w.as_user(0)
+    assert (await _page(w, period=7))["summary"]["attention"] == []   # not someone else's

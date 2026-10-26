@@ -36,8 +36,8 @@ async def list_activity(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """The newest changes first, *limit* at a time (``next_cursor``). The
-    first page also has ``days``: runs and failed runs on each day of the
-    period that had any, by the viewer's days."""
+    first page also has ``days`` (runs on each of the viewer's days that had
+    any) and ``summary``: changes by kind and person, and what needs a look."""
     try:
         w = activity.window_of(period, start, end, tz)
     except ValueError as exc:
@@ -61,4 +61,8 @@ async def list_activity(
     }
     if not cursor:
         data["days"] = await activity.run_days(db, space, w, agent_id=agent_id, actor_id=actor_id)
+        data["summary"] = {
+            **await activity.summary(db, space, w, agent_id=agent_id, actor_id=actor_id),
+            "attention": await activity.attention(db, space, w, agent_id=agent_id),
+        }
     return {"status": "success", "data": data}
