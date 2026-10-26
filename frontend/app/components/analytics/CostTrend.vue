@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CurveType } from '@unovis/ts'
 import type { DailyCostItem, AnalyticsPeriod } from '~/types/analytics'
 
 const props = defineProps<{
@@ -9,16 +8,11 @@ const props = defineProps<{
   loading: boolean
 }>()
 
-const chartData = computed(() =>
-  props.daily.map(d => ({
-    date: formatShortDate(d.date),
-    Cost: Number(d.total_cost.toFixed(4))
-  }))
-)
-
-const categories = { Cost: { name: 'Cost ($)', color: '#34d399' } }
-
 const hasData = computed(() => props.totalCost > 0)
+
+// One bar per day (ChartDailyBars): a day's total, not a curve between days.
+const bars = computed(() => props.daily.map(d => ({ date: d.date, cost: d.total_cost })))
+const SERIES = [{ key: 'cost', name: 'Cost', color: '#059669' }]
 </script>
 
 <template>
@@ -67,19 +61,13 @@ const hasData = computed(() => props.totalCost > 0)
           No cost data in this period
         </p>
       </div>
-
-      <AreaChart
+      <ChartDailyBars
         v-else
-        :data="chartData"
-        :categories="categories"
-        :y-axis="['Cost']"
-        x-axis="date"
+        :daily="bars"
+        :series="SERIES"
         :height="260"
-        hide-legend
-        y-grid-line
-        :x-num-ticks="period === 7 ? 7 : period === 30 ? 8 : 6"
-        :duration="600"
-        :curve-type="CurveType.MonotoneX"
+        :integer="false"
+        :format="formatCost"
       />
     </div>
   </div>

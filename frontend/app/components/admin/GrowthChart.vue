@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { CurveType } from '@unovis/ts'
 import type { AdminGrowthData } from '~/types/admin'
 import type { GrowthTabKey } from '~/types/ui'
 
@@ -13,27 +12,19 @@ const activeTab = ref<GrowthTabKey>('users')
 const tabs: { key: GrowthTabKey, label: string, icon: string, color: string }[] = [
   { key: 'users', label: 'Users', icon: 'i-lucide-users', color: '#3b82f6' },
   { key: 'runs', label: 'Runs', icon: 'i-lucide-play-circle', color: '#8b5cf6' },
-  { key: 'agents', label: 'Agents', icon: 'i-lucide-bot', color: '#f59e0b' }
+  { key: 'agents', label: 'Agents', icon: 'i-lucide-bot', color: '#d97706' }
 ]
 
 const activeColor = computed(() => tabs.find(t => t.key === activeTab.value)?.color ?? '#3b82f6')
 
-const chartData = computed(() => {
-  const raw = props.growth[activeTab.value]
-  if (!raw.length) return []
-  return raw.map(d => ({
-    date: formatShortDate(d.date),
-    count: d.count
-  }))
-})
+// One bar per day (ChartDailyBars) — the API sends every day, 0 on quiet ones.
+const bars = computed(() => props.growth[activeTab.value].map(d => ({ date: d.date, count: d.count })))
 
 const totalForPeriod = computed(() =>
   props.growth[activeTab.value].reduce((sum, d) => sum + d.count, 0)
 )
 
-const categories = computed(() => ({
-  count: { name: tabs.find(t => t.key === activeTab.value)?.label ?? '', color: activeColor.value }
-}))
+const series = computed(() => [{ key: 'count', name: tabs.find(t => t.key === activeTab.value)?.label ?? '', color: activeColor.value }])
 </script>
 
 <template>
@@ -75,7 +66,7 @@ const categories = computed(() => ({
       </div>
 
       <div
-        v-else-if="chartData.length === 0"
+        v-else-if="totalForPeriod === 0"
         class="h-[240px] flex flex-col items-center justify-center gap-3"
       >
         <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50">
@@ -88,19 +79,11 @@ const categories = computed(() => ({
           No data in this period
         </p>
       </div>
-
-      <AreaChart
+      <ChartDailyBars
         v-else
-        :data="chartData"
-        :categories="categories"
-        :y-axis="['count']"
-        x-axis="date"
+        :daily="bars"
+        :series="series"
         :height="240"
-        hide-legend
-        y-grid-line
-        :x-num-ticks="8"
-        :duration="600"
-        :curve-type="CurveType.MonotoneX"
       />
     </div>
   </div>

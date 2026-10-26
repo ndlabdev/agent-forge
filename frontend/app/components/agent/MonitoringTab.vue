@@ -32,12 +32,9 @@ const apart = computed(() => {
   ].filter(Boolean).join(' · ')
 })
 
-// Cost per day: no bar at all on a day that cost nothing (a 0 still draws a sliver).
-const costRows = computed(() => (a.value?.daily ?? []).map(d => ({ label: formatDay(d.date), cost: d.cost || undefined })))
-const hasCost = computed(() => costRows.value.some(r => (r.cost ?? 0) > 0))
-const costBox = useTemplateRef<HTMLElement>('costBox')
-const costTicks = useDayTicks(() => costRows.value.length, costBox, period.value === 7 ? 7 : 8)
-const costLabel = (i: number) => (Number.isInteger(i) ? costRows.value[i]?.label ?? '' : '')
+const costDaily = computed(() => (a.value?.daily ?? []).map(d => ({ date: d.date, cost: d.cost })))
+const hasCost = computed(() => costDaily.value.some(d => d.cost > 0))
+const COST = [{ key: 'cost', name: 'Cost', color: '#d97706' }]
 </script>
 
 <template>
@@ -205,26 +202,14 @@ const costLabel = (i: number) => (Number.isInteger(i) ? costRows.value[i]?.label
         >
           Cost per day
         </h3>
-        <div
-          ref="costBox"
-          role="img"
-          :aria-label="`Cost per day over the last ${a.period_days} days: ${formatCost(a.total_cost)} in all.`"
-        >
-          <BarChart
-            :data="costRows"
-            :categories="{ cost: { name: 'Cost ($)', color: '#d97706' } }"
-            :y-axis="['cost']"
-            :height="140"
-            :x-formatter="costLabel"
-            :x-explicit-ticks="costTicks"
-            :y-formatter="(v: number) => formatCost(v)"
-            :y-num-ticks="3"
-            :group-padding="0.15"
-            :radius="2"
-            hide-legend
-            y-grid-line
-          />
-        </div>
+        <ChartDailyBars
+          :daily="costDaily"
+          :series="COST"
+          :height="140"
+          :integer="false"
+          :format="formatCost"
+          :label="`Cost per day over the last ${a.period_days} days: ${formatCost(a.total_cost)} in all.`"
+        />
       </section>
 
       <!-- Recent errors -->

@@ -10,14 +10,21 @@ const props = defineProps<{
 
 const chartData = computed(() =>
   props.daily.map(d => ({
-    'date': formatShortDate(d.date),
-    'Error Rate': Math.round(d.error_rate * 100)
+    'date': formatDay(d.date),
+    'Error Rate': Math.round(d.error_rate * 100),
+    // Not a series: says a 0% day had no runs at all.
+    'runs': d.total_count
   }))
 )
 
-const categories = { 'Error Rate': { name: 'Error Rate', color: '#f87171' } }
+const categories = { 'Error Rate': { name: 'Error Rate', color: '#dc2626' } }
+const tooltipTitle = (d: { date: string, runs: number }) => (d.runs ? d.date : `${d.date} · no runs`)
 
 const hasData = computed(() => props.daily.some(d => d.total_count > 0))
+
+// The day under each point, a value axis from 0 to a round number (useDayAxis).
+const chartBox = useTemplateRef<HTMLElement>('chartBox')
+const axis = useDayAxis(chartData, ['Error Rate'], chartBox, { integer: true, format: (v: number) => `${v}%` })
 </script>
 
 <template>
@@ -53,20 +60,27 @@ const hasData = computed(() => props.daily.some(d => d.total_count > 0))
           No errors in this period
         </p>
       </div>
-
-      <AreaChart
+      <div
         v-else
-        :data="chartData"
-        :categories="categories"
-        :y-axis="['Error Rate']"
-        x-axis="date"
-        :height="260"
-        hide-legend
-        y-grid-line
-        :x-num-ticks="period === 7 ? 7 : period === 30 ? 8 : 6"
-        :duration="600"
-        :curve-type="CurveType.MonotoneX"
-      />
+        ref="chartBox"
+      >
+        <AreaChart
+          :data="chartData"
+          :categories="categories"
+          :y-axis="['Error Rate']"
+          :height="260"
+          hide-legend
+          y-grid-line
+          :duration="600"
+          :curve-type="CurveType.Linear"
+          :x-formatter="axis.x"
+          :x-explicit-ticks="axis.ticks"
+          :y-domain="axis.yDomain"
+          :y-explicit-ticks="axis.yTicks"
+          :y-formatter="axis.y"
+          :tooltip-title-formatter="tooltipTitle"
+        />
+      </div>
     </div>
   </div>
 </template>

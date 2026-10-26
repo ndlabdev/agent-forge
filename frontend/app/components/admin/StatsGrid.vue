@@ -55,7 +55,7 @@ const colorMap: Record<AdminStatColor, { bg: string, icon: string }> = {
       <p
         v-if="stat.change != null"
         class="text-xs mt-1.5 tabular-nums flex items-center gap-1"
-        :class="stat.change > 0 ? 'text-green-600 dark:text-green-400' : stat.change < 0 ? 'text-red-500 dark:text-red-400' : 'text-muted'"
+        :class="stat.change > 0 ? 'text-green-700 dark:text-green-400' : stat.change < 0 ? 'text-red-700 dark:text-red-400' : 'text-toned'"
       >
         <UIcon
           v-if="stat.change !== 0"

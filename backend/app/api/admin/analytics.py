@@ -7,7 +7,7 @@ from sqlalchemy import and_, case, cast, Date, distinct, func, literal, select, 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import require_admin
-from app.core.database import get_db, get_read_db
+from app.core.database import get_read_db
 from app.models.agent import Agent
 from app.models.organization import Organization
 from app.models.run import Run, RunStatus
@@ -163,9 +163,16 @@ async def get_growth(
         union_all(users_q, runs_q, agents_q).order_by("series", "date")
     )
 
-    buckets: dict[str, list[GrowthPoint]] = {"users": [], "runs": [], "agents": []}
+    # Every day of the period, 0 on a quiet one — a chart of only the busy
+    # days draws them as neighbours (4 points for 30 days).
+    found: dict[str, dict[str, int]] = {"users": {}, "runs": {}, "agents": {}}
     for row in result.all():
-        buckets[row.series].append(GrowthPoint(date=str(row.date), count=row.count))
+        found[row.series][str(row.date)] = row.count
+    first = start_date.date()
+    days_list = [str(first + timedelta(days=i)) for i in range((datetime.now(timezone.utc).date() - first).days + 1)]
+    buckets: dict[str, list[GrowthPoint]] = {
+        series: [GrowthPoint(date=d, count=counts.get(d, 0)) for d in days_list] for series, counts in found.items()
+    }
 
     return {
         "status": "success",

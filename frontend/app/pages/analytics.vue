@@ -180,6 +180,7 @@ const exportItems = [[
                   :color="isCustom ? 'primary' : 'neutral'"
                   :variant="isCustom ? 'soft' : 'ghost'"
                   :label="isCustom ? dateRangeLabel : undefined"
+                  :aria-label="isCustom ? `Date range: ${dateRangeLabel}` : 'Choose a date range'"
                 />
 
                 <template #content>
@@ -229,6 +230,7 @@ const exportItems = [[
               color="neutral"
               variant="ghost"
               :class="{ 'animate-spin': isFetching }"
+              aria-label="Refresh"
               @click="refreshAll"
             />
           </div>

@@ -24,6 +24,16 @@ const rows = computed(() => props.spec.labels.map((label, i) => {
   return row
 }))
 
+// A stacked bar's tooltip gets the row, or a wrapper around it (the
+// library's own tooltip then prints the raw row): find the row by its label.
+function barRow(values: unknown): Record<string, string | number> | null {
+  if (!values || typeof values !== 'object') return null
+  const v = values as Record<string, unknown>
+  if ('label' in v) return v as Record<string, string | number>
+  const inner = Object.values(v).find(x => x && typeof x === 'object' && 'label' in (x as object))
+  return (inner as Record<string, string | number> | undefined) ?? null
+}
+
 const unit = computed(() => props.spec.unit)
 const fmt = (v: number) => {
   const n = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(v)
@@ -78,7 +88,15 @@ const donutCategories = computed(() => Object.fromEntries(
       :radius="3"
       :y-num-ticks="5"
       y-grid-line
-    />
+    >
+      <template #tooltip="{ values }">
+        <ChartTooltip
+          v-if="barRow(values)"
+          :title="String(barRow(values)!.label)"
+          :rows="spec.series.map((s, j) => ({ name: plain(s.name), color: PALETTE[j % PALETTE.length]!, value: fmt(Number(barRow(values)![`s${j}`] ?? 0)) }))"
+        />
+      </template>
+    </BarChart>
     <AreaChart
       v-else-if="spec.kind === 'area'"
       :data="rows"
