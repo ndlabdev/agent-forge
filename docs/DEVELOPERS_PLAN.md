@@ -151,7 +151,7 @@ Mục tiêu: ≥ 34.
 - G2 trace, G3 `?wait=` (tối đa 120 giây), G4 batch, G5 approvals, G6 `usage:read`, G7 spec có `x-scopes`.
 - Test: 15 test trong `tests/test_run_cancel_pg.py`; đột biến từng chốt chặn đều bị bắt; toàn bộ suite xanh.
 
-### DV2 + DV3 — giao diện (xong, **chờ bạn duyệt ảnh trước / sau rồi mới commit**)
+### DV2 + DV3 — giao diện (xong, bạn duyệt "ok" 2026-10-27, commit 2db0ca9)
 - Hướng A, cộng phần Get started của B. Reference đọc từ spec. Tìm kiếm, mục lục dính, code chọn agent của bạn, tải OpenAPI.
 - Trên điện thoại, mục lục nằm sau một nút.
 - E2E trên tài khoản demo:
