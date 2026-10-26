@@ -63,15 +63,12 @@ export function useAgentAssignmentsQuery(agentId: Ref<string>, enabled?: Ref<boo
  * Uses resetQueries for org.current (may be in error state with retry:false)
  * so it always refetches instead of staying stuck on a cached 404.
  */
+/** Another space: almost everything the app shows depends on it (agents,
+ * runs, Analytics, Activity, knowledge bases, keys…), so all of it is fetched
+ * again — not only the lists someone remembered to name. */
 function resetOrgQueries(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.resetQueries({ queryKey: queryKeys.org.current })
-  queryClient.invalidateQueries({ queryKey: queryKeys.org.mine })
-  queryClient.invalidateQueries({ queryKey: queryKeys.org.members })
-  queryClient.invalidateQueries({ queryKey: queryKeys.org.invitations })
-  queryClient.invalidateQueries({ queryKey: queryKeys.org.myInvitations })
-  queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
-  queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
-  queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all })
+  queryClient.invalidateQueries()
 }
 
 export function useCreateOrgMutation() {

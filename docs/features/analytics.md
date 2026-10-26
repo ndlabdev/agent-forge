@@ -49,6 +49,9 @@ The same as the Dashboard and the Runs page
 
 ## The page
 
+- **Space:** the switch at the top (Personal or an organization, as on the
+  Dashboard) changes the space for the whole app and clears the agent filter,
+  which belonged to the other space.
 - **Filters:** period (7 / 30 / 90 days, Custom…), agent and source. They live
   in the URL.
 - **Four figures:**

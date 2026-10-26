@@ -55,7 +55,7 @@ const greeting = computed(() => {
         </template>
 
         <template #right>
-          <DashboardSpaceSwitch
+          <SpaceSwitch
             v-if="d"
             :org-id="d.space.org_id"
             class="hidden md:flex"
@@ -98,7 +98,7 @@ const greeting = computed(() => {
         />
 
         <template v-else>
-          <DashboardSpaceSwitch
+          <SpaceSwitch
             :org-id="d.space.org_id"
             class="md:hidden w-full max-w-none"
           />
@@ -152,7 +152,7 @@ const greeting = computed(() => {
             </div>
           </div>
 
-          <DashboardRecentActivity v-if="d.space.org_id" />
+          <DashboardRecentActivity />
         </template>
       </div>
     </template>

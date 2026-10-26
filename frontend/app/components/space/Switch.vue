@@ -2,10 +2,12 @@
 import { useDeselectOrgMutation, useMyOrgsQuery, useSwitchOrgMutation } from '~/queries/useOrg'
 import { getErrorMessage } from '~/utils/error'
 
-/** Which space the Dashboard (and the app) shows: yours, or one of your
- * organizations — the same switch as Settings → Organization. Only for
- * someone in at least one organization. */
+/** Which space the app shows — yours, or one of your organizations — where a
+ * page shows one (Dashboard, Analytics, Activity): the same switch as
+ * Settings → Organization. Only for someone in at least one organization.
+ * Emits *switched* once the app shows the other space. */
 const props = defineProps<{ orgId: string | null }>()
+const emit = defineEmits<{ switched: [] }>()
 
 const toast = useToast()
 const { data } = useMyOrgsQuery()
@@ -20,6 +22,7 @@ async function onChange(value: string) {
   try {
     if (value === 'personal') await deselect.mutateAsync()
     else await switchOrg.mutateAsync(value)
+    emit('switched')
   } catch (err: unknown) {
     toast.add({ title: 'Couldn\'t switch', description: getErrorMessage(err, ''), color: 'error' })
   }
@@ -37,7 +40,7 @@ async function onChange(value: string) {
     aria-label="Showing"
     :loading="busy"
     class="min-w-36 max-w-56"
-    data-testid="dashboard-space"
+    data-testid="space-switch"
     @update:model-value="onChange($event as string)"
   />
 </template>

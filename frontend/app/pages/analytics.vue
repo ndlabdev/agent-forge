@@ -165,6 +165,12 @@ const exportItems = [[
           </div>
         </template>
         <template #right>
+          <SpaceSwitch
+            v-if="r"
+            :org-id="r.space.org_id"
+            class="hidden md:flex"
+            @switched="setFilter({ agent: undefined })"
+          />
           <UDropdownMenu :items="exportItems">
             <UButton
               icon="i-lucide-download"
@@ -182,6 +188,12 @@ const exportItems = [[
 
     <template #body>
       <div class="primary-aa max-w-7xl w-full mx-auto space-y-5">
+        <SpaceSwitch
+          v-if="r"
+          :org-id="r.space.org_id"
+          class="md:hidden w-full max-w-none"
+          @switched="setFilter({ agent: undefined })"
+        />
         <div
           class="flex flex-wrap items-center gap-2"
           data-testid="analytics-filters"
