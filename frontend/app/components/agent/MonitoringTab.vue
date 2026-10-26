@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import type { AnalyticsPeriod } from '~/types/analytics'
+import type { AnalyticsPeriod, RunReason } from '~/types/analytics'
 import { useAgentAnalyticsQuery } from '~/queries/useAnalytics'
 import { getErrorMessage } from '~/utils/error'
+import { RUN_REASON } from '~/utils/runs'
 
 /** How an agent's runs went over time (docs/AGENTS_UI_PLAN.md §9): its own
  * runs — the ones its Overview counts — with evals and runs as a step of
@@ -245,7 +246,7 @@ const COST = [{ key: 'cost', name: 'Cost', color: '#d97706' }]
               variant="outline"
               size="sm"
               class="shrink-0"
-              :label="err.error_category"
+              :label="RUN_REASON[err.error_category as RunReason]?.label ?? err.error_category"
             />
             <span class="text-error min-w-0 wrap-break-word line-clamp-2">{{ err.error_message || 'Failed' }}</span>
           </li>

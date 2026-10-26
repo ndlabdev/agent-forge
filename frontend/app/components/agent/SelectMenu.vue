@@ -12,6 +12,8 @@ const props = defineProps<{
   singleStepOnly?: boolean
   /** Only one space's agents: 'personal', or an organization's id (backend /agents?space=). */
   space?: string
+  /** Its name for screen readers, when no visible label names it. */
+  ariaLabel?: string
 }>()
 
 const modelValue = defineModel<string>({ default: '' })
@@ -106,6 +108,7 @@ onMounted(() => {
     value-key="value"
     :class="$props.class"
     :ui="{ placeholder: 'text-toned' }"
+    :aria-label="ariaLabel"
     @update:model-value="onUpdate"
   />
 </template>

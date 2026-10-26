@@ -248,6 +248,11 @@ export interface RunFilters {
   schedule?: string
   model?: string
   datePreset?: string
+  /** A range of whole UTC days, YYYY-MM-DD (from Analytics); wins over datePreset. */
+  from?: string
+  to?: string
+  /** Why it failed (backend core/run_reasons), with status "failed". */
+  reason?: string
   /** With an agent you manage: everyone's runs on it, not only yours. */
   everyone?: boolean
 }

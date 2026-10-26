@@ -1,26 +1,20 @@
-import type {
-  AgentAnalyticsData,
-  AnalyticsFilter,
-  AnalyticsOverview,
-  AnalyticsPeriod,
-  CostTrendData,
-  ErrorTrendData,
-  ModelComparisonData,
-  ScheduledVsManualData
-} from '~/types/analytics'
+import type { AgentAnalyticsData, AnalyticsPeriod, ReportData, ReportFilter } from '~/types/analytics'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
-function buildQueryString(filter: AnalyticsFilter): string {
-  if (filter.type === 'custom') {
-    return `start_date=${filter.range.start}&end_date=${filter.range.end}`
+/** The Analytics page's query string (docs/ANALYTICS_PLAN.md §6): a period or
+ * a date range, and optionally one agent and one source. */
+export function reportParams(f: ReportFilter): URLSearchParams {
+  const p = new URLSearchParams()
+  if (f.start && f.end) {
+    p.set('start', f.start)
+    p.set('end', f.end)
+  } else {
+    p.set('period', String(f.period ?? 30))
   }
-  return `period=${filter.period}`
-}
-
-function filterKey(filter: AnalyticsFilter): string {
-  if (filter.type === 'custom') return `${filter.range.start}_${filter.range.end}`
-  return String(filter.period)
+  if (f.agent) p.set('agent_id', f.agent)
+  if (f.source) p.set('source', f.source)
+  return p
 }
 
 export type AnalyticsReport = 'summary' | 'cost_by_agent' | 'runs'
@@ -29,16 +23,23 @@ export function useExportAnalytics() {
   const config = useRuntimeConfig()
   const { ensureToken } = useApi()
 
-  async function exportAnalytics(report: AnalyticsReport, filter: AnalyticsFilter) {
+  async function exportAnalytics(report: AnalyticsReport, filter: ReportFilter) {
     const token = await ensureToken()
-    const blob = await $fetch<Blob>(
-      `/analytics/export?report=${report}&format=csv&${buildQueryString(filter)}`,
-      {
-        baseURL: config.public.apiBase,
-        headers: { Authorization: `Bearer ${token}` },
-        responseType: 'blob'
-      }
-    )
+    // The export takes start_date / end_date for a range.
+    const p = reportParams(filter)
+    if (p.has('start')) {
+      p.set('start_date', p.get('start')!)
+      p.set('end_date', p.get('end')!)
+      p.delete('start')
+      p.delete('end')
+    }
+    p.set('report', report)
+    p.set('format', 'csv')
+    const blob = await $fetch<Blob>(`/analytics/export?${p}`, {
+      baseURL: config.public.apiBase,
+      headers: { Authorization: `Bearer ${token}` },
+      responseType: 'blob'
+    })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -50,50 +51,13 @@ export function useExportAnalytics() {
   return { exportAnalytics }
 }
 
-export function useAnalyticsOverviewQuery(filter: MaybeRef<AnalyticsFilter>) {
+/** The Analytics page in one call. */
+export function useAnalyticsReportQuery(filter: MaybeRefOrGetter<ReportFilter>) {
   const { api } = useApi()
-
   return useQuery({
-    queryKey: computed(() => queryKeys.analytics.overview(filterKey(toValue(filter)))),
-    queryFn: () =>
-      api<ApiResponse<AnalyticsOverview>>(`/analytics/overview?${buildQueryString(toValue(filter))}`),
-    placeholderData: (prev: ApiResponse<AnalyticsOverview> | undefined) => prev
-  })
-}
-
-export function useErrorTrendQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: MaybeRef<boolean>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.analytics.errorTrend(filterKey(toValue(filter)))),
-    queryFn: () =>
-      api<ApiResponse<ErrorTrendData>>(`/analytics/error-trends?${buildQueryString(toValue(filter))}`),
-    placeholderData: (prev: ApiResponse<ErrorTrendData> | undefined) => prev,
-    enabled
-  })
-}
-
-export function useCostTrendQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: MaybeRef<boolean>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.analytics.costTrend(filterKey(toValue(filter)))),
-    queryFn: () =>
-      api<ApiResponse<CostTrendData>>(`/analytics/cost-trends?${buildQueryString(toValue(filter))}`),
-    placeholderData: (prev: ApiResponse<CostTrendData> | undefined) => prev,
-    enabled
-  })
-}
-
-export function useModelComparisonQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: MaybeRef<boolean>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.analytics.modelComparison(filterKey(toValue(filter)))),
-    queryFn: () =>
-      api<ApiResponse<ModelComparisonData>>(`/analytics/model-comparison?${buildQueryString(toValue(filter))}`),
-    placeholderData: (prev: ApiResponse<ModelComparisonData> | undefined) => prev,
-    enabled
+    queryKey: computed(() => queryKeys.analytics.report(reportParams(toValue(filter)).toString())),
+    queryFn: () => api<ApiResponse<ReportData>>(`/analytics/report?${reportParams(toValue(filter))}`),
+    placeholderData: (prev: ApiResponse<ReportData> | undefined) => prev
   })
 }
 
@@ -105,17 +69,5 @@ export function useAgentAnalyticsQuery(agentId: MaybeRef<string>, period: MaybeR
     queryFn: () =>
       api<ApiResponse<AgentAnalyticsData>>(`/analytics/agents/${toValue(agentId)}?period=${toValue(period)}`),
     placeholderData: (prev: ApiResponse<AgentAnalyticsData> | undefined) => prev
-  })
-}
-
-export function useScheduledVsManualQuery(filter: MaybeRef<AnalyticsFilter>, enabled?: MaybeRef<boolean>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: computed(() => queryKeys.analytics.scheduledVsManual(filterKey(toValue(filter)))),
-    queryFn: () =>
-      api<ApiResponse<ScheduledVsManualData>>(`/analytics/scheduled-vs-manual?${buildQueryString(toValue(filter))}`),
-    placeholderData: (prev: ApiResponse<ScheduledVsManualData> | undefined) => prev,
-    enabled
   })
 }

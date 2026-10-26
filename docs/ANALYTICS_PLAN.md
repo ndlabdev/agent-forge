@@ -106,6 +106,8 @@ Mỗi dòng / ngày / lý do mở **trang Runs đã lọc sẵn**:
 
 ## 7. Cần bạn quyết định
 
+> **2026-10-26: bạn duyệt Q1–Q7 theo đề xuất.**
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Đếm run như trang Runs và Dashboard (không eval, không run bước; số eval ghi riêng)? | Có |
@@ -124,3 +126,56 @@ Mỗi dòng / ngày / lý do mở **trang Runs đã lọc sẵn**:
 | **AN1 — giao diện A** | 4 số, biểu đồ chính có tab, 4 bảng; bỏ biểu đồ tròn và tiêu đề lặp | E2E thao tác thật, axe sáng / tối, 390px |
 | **AN2 — lọc & bấm xuống** | lọc Agent / Source trong URL; theo phạm vi; trang Runs nhận `from` / `to` / `reason`; mọi dòng bấm tới run | E2E: bấm từ từng bảng → đúng số run |
 | **AN3 — kết thúc** | `docs/features/analytics.md`; ảnh trước / sau + chấm lại (≥ 36); bạn duyệt rồi mới commit | — |
+
+## 9. Tiến độ
+
+### AN0 — số đúng — xong (f2433d4)
+
+- `GET /analytics/report` (`core/analytics.py`) và lý do lỗi dùng chung (`core/run_reasons.py`, SQL + Python, một test giữ hai bản khớp nhau).
+- CSV (`/analytics/export`) cho đúng những con số của trang; error-trends không còn tính run huỷ là lỗi; khoá cache overview theo ngày.
+- **Kiểm thử:** 8 test PG (đếm như Dashboard, credit theo sổ, thời gian làm trừ chờ duyệt, nguồn / model, lý do, khoảng ngày, phạm vi + top agent, CSV gồm cả chặn công thức); đột biến **17/17** bị bắt.
+- Dev, demo, 30 ngày:
+  - 116 run, 24 lỗi (21% run đã xong), 202 credit;
+  - 9.3s trung vị (95% trong 2m 14s) — run chờ người duyệt 3 giờ không còn kéo lệch;
+  - lý do: hết giờ 13, hết quota 5, nhà cung cấp bận 4, model từ chối 1, giới hạn bước 1.
+
+### AN2 (backend) — bấm xuống chi tiết — xong (5260c12)
+
+- `/runs` nhận `reason`, `status=failed` (lỗi hoặc hết giờ).
+- `date_from` / `date_to` dạng `YYYY-MM-DD` = **cả ngày UTC** — trước đây `date_to` cắt mất ngày cuối ở 0 giờ.
+- **Test:** mỗi con số trên Analytics (tổng, lỗi, từng lý do, một ngày) bằng đúng số run trang Runs trả về; đột biến 3/3 bị bắt.
+
+### AN1 + AN2 (giao diện) + AN3 — đã làm, **chờ bạn duyệt ảnh trước / sau rồi mới commit**
+
+- **Trang mới (hướng A):**
+  - bộ lọc kỳ / Custom / agent / nguồn trong URL;
+  - 4 con số so với kỳ trước;
+  - biểu đồ theo ngày có tab Runs / Credits / Failure rate / Time — bấm một ngày mở run ngày đó;
+  - 4 bảng (theo agent, lý do lỗi, nguồn, model) — dòng nào cũng mở đúng các run;
+  - Export Summary / By agent / Every run.
+- Bỏ 12 component cũ (3 biểu đồ tròn, tiêu đề lặp).
+- **Trang Runs:**
+  - nhận `from` / `to` / `reason`;
+  - hiện thành nhãn có nút xoá và "Back to Analytics".
+- **Tab Monitoring:** lý do lỗi hiện bằng chữ (Ran out of time…) thay vì mã.
+- `ChartDailyBars`:
+  - giá trị `null` (ngày không có gì để tính tỉ lệ) không vẽ cột, tooltip "—";
+  - bấm một ngày (`pick`).
+- `AgentSelectMenu` nhận `aria-label`.
+- **Sửa khi làm:**
+  - mục "All sources" giá trị rỗng làm trang lỗi 500 (Select của reka không nhận giá trị rỗng) → giá trị `all`;
+  - trục "Time" bước theo mili-giây (16m 40s…) → bước theo phút hoặc giây (0, 20, 40, 60 min).
+- **Kiểm tra số liệu:** khảo sát ghi "Support Reply Drafter 10 run", trang ghi 8 — tài khoản demo có **3 agent cùng tên** (8 + 1 + 1); trang đúng (nhóm theo agent), truy vấn khảo sát của tôi nhóm theo tên.
+- `docs/features/analytics.md` (mới).
+- **E2E (demo, thao tác thật):**
+  - số khớp API;
+  - 4 tab có `aria-pressed`, trục ghi ngày;
+  - "Ran out of time" → Runs: 13 run, đúng bằng con số; "see them" → `status=failed`;
+  - bấm cột ngày 20/10 → run ngày đó;
+  - lọc Chat → 37; lọc Browser Agent Demo → 21 run, "Credits spent on these runs 19";
+  - Custom 20–21/10 → 104 (95 + 9);
+  - Export Summary → CSV đúng số.
+- axe sạch sáng / tối, 1440 / 390px (cả trang Runs đã lọc); 390px không tràn; không lỗi JavaScript.
+- **Chấm lại: 16 → 35 / 40:**
+  - số đúng 5, thứ bậc 4, màn đầu 4, dễ quét 4, so sánh 4, bấm xuống 5, nhất quán 5, lọc & phạm vi 4;
+  - mục tiêu 36 chưa đạt: các bảng nằm dưới màn 900 px.

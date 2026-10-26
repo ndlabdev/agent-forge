@@ -41,12 +41,8 @@ export const queryKeys = {
     export: (batchId: string) => ['batch-runs', batchId, 'export'] as const
   },
   analytics: {
-    overview: (key: string) => ['analytics', 'overview', key] as const,
-    errorTrend: (key: string) => ['analytics', 'error-trends', key] as const,
-    costTrend: (key: string) => ['analytics', 'cost-trends', key] as const,
-    modelComparison: (key: string) => ['analytics', 'model-comparison', key] as const,
-    agent: (agentId: string, key: string) => ['analytics', 'agent', agentId, key] as const,
-    scheduledVsManual: (key: string) => ['analytics', 'scheduled-vs-manual', key] as const
+    report: (key: string) => ['analytics', 'report', key] as const,
+    agent: (agentId: string, key: string) => ['analytics', 'agent', agentId, key] as const
   },
   examples: {
     byAgent: (agentId: string) => ['examples', agentId] as const,

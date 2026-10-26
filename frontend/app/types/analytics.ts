@@ -1,11 +1,3 @@
-export interface StatusCounts {
-  success: number
-  error: number
-  timeout: number
-  pending: number
-  running: number
-}
-
 export interface ModelUsageItem {
   model: string
   run_count: number
@@ -16,99 +8,7 @@ export interface DailyRunItem {
   run_count: number
 }
 
-export interface TopAgentItem {
-  agent_id: string
-  agent_name: string
-  run_count: number
-  success_rate: number
-}
-
-export interface PreviousPeriodComparison {
-  total_runs: number
-  total_tokens: number
-  total_cost: number
-  total_credits_used: number
-  success_count: number
-}
-
-export interface AnalyticsOverview {
-  period_days: number
-  total_runs: number
-  status_counts: StatusCounts
-  total_tokens: number
-  total_cost: number
-  total_credits_used: number
-  avg_duration_ms: number | null
-  model_usage: ModelUsageItem[]
-  daily_runs: DailyRunItem[]
-  top_agents: TopAgentItem[]
-  previous: PreviousPeriodComparison | null
-}
-
 export type AnalyticsPeriod = 7 | 30 | 90
-
-export interface AnalyticsDateRange {
-  start: string // YYYY-MM-DD
-  end: string // YYYY-MM-DD
-}
-
-export type AnalyticsFilter
-  = | { type: 'preset', period: AnalyticsPeriod }
-    | { type: 'custom', range: AnalyticsDateRange }
-
-// ── Error Trends ──────────────────────────────────────────────
-
-export interface DailyErrorItem {
-  date: string
-  error_count: number
-  total_count: number
-  error_rate: number
-}
-
-export interface ErrorCategoryItem {
-  category: string
-  count: number
-}
-
-export interface ErrorTrendData {
-  period_days: number
-  daily: DailyErrorItem[]
-  categories: ErrorCategoryItem[]
-}
-
-// ── Cost Trends ───────────────────────────────────────────────
-
-export interface DailyCostItem {
-  date: string
-  total_cost: number
-  total_tokens: number
-  run_count: number
-}
-
-export interface CostTrendData {
-  period_days: number
-  daily: DailyCostItem[]
-  total_cost: number
-  total_tokens: number
-  avg_cost_per_run: number
-}
-
-// ── Model Comparison ─────────────────────────────────────────
-
-export interface ModelComparisonItem {
-  model: string
-  run_count: number
-  success_rate: number
-  avg_duration_ms: number | null
-  avg_tokens: number
-  avg_cost: number
-  total_cost: number
-}
-
-export interface ModelComparisonData {
-  period_days: number
-  models: ModelComparisonItem[]
-}
 
 // ── Agent Analytics ──────────────────────────────────────────
 
@@ -159,17 +59,54 @@ export interface AgentAnalyticsData {
   model_usage: ModelUsageItem[]
 }
 
-// ── Scheduled vs Manual ─────────────────────────────────────
+// ── The Analytics page (GET /analytics/report, docs/ANALYTICS_PLAN.md §6) ──
 
-export interface TriggerTypeStats {
-  run_count: number
-  success_rate: number
-  avg_duration_ms: number | null
-  total_cost: number
+export type ReportSource = 'manual' | 'chat' | 'schedule' | 'batch' | 'widget' | 'webhook' | 'api'
+export type RunReason = 'time_limit' | 'provider_quota' | 'provider_busy' | 'model_rejected' | 'out_of_credits'
+  | 'step_limit' | 'tools_unavailable' | 'other'
+
+export interface ReportFilter {
+  period?: 7 | 30 | 90
+  /** A date range (YYYY-MM-DD, both included) instead of a period. */
+  start?: string
+  end?: string
+  agent?: string
+  source?: ReportSource
 }
 
-export interface ScheduledVsManualData {
-  period_days: number
-  scheduled: TriggerTypeStats
-  manual: TriggerTypeStats
+export interface ReportData {
+  space: { org_id: string | null, name: string | null, everyone: boolean }
+  range: { start: string, end: string, days: number }
+  filters: { agent_id: string | null, source: string | null }
+  kpis: {
+    runs: number
+    succeeded: number
+    failed: number
+    other: number
+    /** Of finished runs; null when none finished. */
+    failure_rate: number | null
+    /** By the ledger; "runs": only these runs' charges (an agent or source filter). */
+    credits: number
+    credits_scope: 'all' | 'runs'
+    provider_cost: number
+    tokens: number
+    /** Time worked — less any wait for a person to approve. */
+    median_ms: number | null
+    p95_ms: number | null
+    eval_runs: number
+    previous: { runs: number, failed: number, credits: number }
+  }
+  daily: {
+    date: string
+    succeeded: number
+    failed: number
+    other: number
+    credits: number
+    failure_rate: number | null
+    median_ms: number | null
+  }[]
+  by_agent: { total: number, top: { id: string, name: string, runs: number, failed: number, median_ms: number | null }[] }
+  by_source: { source: ReportSource, runs: number, failed: number }[]
+  by_model: { model: string, runs: number, failed: number, provider_cost: number }[]
+  by_reason: { reason: RunReason, runs: number }[]
 }

@@ -13,7 +13,8 @@
 type Series = { key: string, name: string, color: string }
 
 const props = withDefaults(defineProps<{
-  daily: ({ date: string } & Record<string, number | string>)[]
+  /** A null value (a rate on a day with nothing to rate) draws no bar and reads "—". */
+  daily: ({ date: string } & Record<string, number | string | null>)[]
   series: Series[]
   height?: number
   /** A value as text (tooltip, axis); counts by default. */
@@ -21,7 +22,11 @@ const props = withDefaults(defineProps<{
   integer?: boolean
   /** Screen-reader description; a summary of the totals by default. */
   label?: string
-}>(), { height: 200, format: undefined, integer: true, label: undefined })
+  /** A day can be clicked (see `pick`). */
+  clickable?: boolean
+}>(), { height: 200, format: undefined, integer: true, label: undefined, clickable: false })
+// A day clicked (its date, YYYY-MM-DD): a way down to that day's runs.
+const emit = defineEmits<{ pick: [date: string] }>()
 
 const value = (row: Record<string, unknown>, key: string) => Number(row[key] ?? 0) || 0
 const totals = computed(() => props.daily.map(d => props.series.reduce((n, s) => n + value(d, s.key), 0)))
@@ -29,8 +34,11 @@ const scale = computed(() => niceScale(Math.max(0, ...totals.value), { integer: 
 
 // "_room": the invisible rest of each day up to the scale's top.
 const rows = computed(() => props.daily.map((d, i) => {
-  const row: Record<string, number | string> = { label: formatDay(d.date) }
-  for (const s of props.series) row[s.key] = value(d, s.key)
+  const row: Record<string, number | string> = { label: formatDay(d.date), _date: d.date }
+  for (const s of props.series) {
+    row[s.key] = value(d, s.key)
+    if (d[s.key] === null) row[`${s.key}__none`] = 1
+  }
   row._room = scale.value.max - totals.value[i]!
   return row
 }))
@@ -58,7 +66,9 @@ function rowOf(values: unknown): Record<string, unknown> | null {
   return null
 }
 function tipRows(row: Record<string, unknown>) {
-  return props.series.map(s => ({ name: s.name, color: s.color, value: show(value(row, s.key)) }))
+  return props.series.map(s => ({
+    name: s.name, color: s.color, value: row[`${s.key}__none`] ? '—' : show(value(row, s.key))
+  }))
 }
 
 const summary = computed(() => {
@@ -94,6 +104,8 @@ const summary = computed(() => {
         :group-padding="0.15"
         :radius="2"
         y-grid-line
+        :class="clickable ? 'cursor-pointer' : ''"
+        @click="(_e: MouseEvent, values?: unknown) => { const r = rowOf(values); if (r) emit('pick', String(r._date)) }"
       >
         <template #tooltip="{ values }">
           <ChartTooltip

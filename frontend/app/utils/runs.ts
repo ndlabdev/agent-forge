@@ -3,6 +3,7 @@
  * again, what to do about an error, and the list's filters in the URL
  * (docs/RUNS_UI_PLAN.md §3).
  */
+import type { RunReason } from '~/types/analytics'
 import type { RunFilters, RunOut, RunSource } from '~/types/run'
 
 export const RUN_SOURCE: Record<RunSource, { label: string, icon: string }> = {
@@ -81,8 +82,21 @@ export function errorNext(run: Pick<RunOut, 'status' | 'error_message' | 'agent_
   return null
 }
 
+/** Why a run failed (backend core/run_reasons): Analytics' "Why runs failed"
+ * and the Runs page's reason filter. */
+export const RUN_REASON: Record<RunReason, { label: string, hint: string }> = {
+  time_limit: { label: 'Ran out of time', hint: 'A shorter task, fewer steps or a faster model; your plan sets the limit' },
+  provider_quota: { label: 'AI provider quota used up', hint: 'Not the agent — the provider account; or use your own key' },
+  provider_busy: { label: 'AI provider busy', hint: 'Not the agent — overloaded or rate-limited; try again later' },
+  model_rejected: { label: 'Model rejected the request', hint: 'Often an image, file or tool it doesn\'t support' },
+  out_of_credits: { label: 'Out of credits', hint: 'Add credits to keep it running' },
+  step_limit: { label: 'Hit its step limit', hint: 'Raise its max steps, or make the task smaller' },
+  tools_unavailable: { label: 'Tools unavailable', hint: 'A tool it uses couldn\'t be reached' },
+  other: { label: 'Other', hint: 'Open the runs to read their errors' }
+}
+
 // ── Filters in the URL ───────────────────────────────────────
-const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule'] as const
+const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule', 'from', 'to', 'reason'] as const
 const TIME = 'time'
 
 type Query = Record<string, string | null | (string | null)[] | undefined>
@@ -102,6 +116,12 @@ export function filtersFromQuery(query: Query): RunFilters {
   if (t) f.datePreset = t
   if (one('everyone') === '1') f.everyone = true
   if (f.source && !SOURCE_FILTERS.some(s => s.value === f.source)) delete f.source
+  const day = /^\d{4}-\d{2}-\d{2}$/
+  if (!(f.from && day.test(f.from) && f.to && day.test(f.to))) {
+    delete f.from
+    delete f.to
+  }
+  if (f.reason && !(f.reason in RUN_REASON)) delete f.reason
   return f
 }
 

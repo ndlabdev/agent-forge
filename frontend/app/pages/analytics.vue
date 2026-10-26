@@ -1,137 +1,132 @@
 <script setup lang="ts">
 import type { CalendarDate } from '@internationalized/date'
 import { DateFormatter, getLocalTimeZone, today as calToday } from '@internationalized/date'
-import type { AnalyticsFilter, AnalyticsPeriod } from '~/types/analytics'
-import { useAnalyticsOverviewQuery, useExportAnalytics, type AnalyticsReport } from '~/queries/useAnalytics'
+import type { ReportFilter, ReportSource } from '~/types/analytics'
+import { useAnalyticsReportQuery, useExportAnalytics, type AnalyticsReport } from '~/queries/useAnalytics'
+import { getErrorMessage } from '~/utils/error'
+import { RUN_REASON, RUN_SOURCE } from '~/utils/runs'
 
 definePageMeta({ middleware: 'auth' })
 
+// docs/ANALYTICS_PLAN.md (direction A): the period in four figures, one chart
+// by day, and four tables whose every row opens its runs. The same runs,
+// space and credits as the Dashboard; filters live in the URL.
+const route = useRoute()
+const router = useRouter()
 const toast = useToast()
+const { modelLabels } = useAIModelMaps()
 
-// ── Filter state ────────────────────────────────────────────
-const presetPeriod = ref<AnalyticsPeriod>(30)
-const customRange = shallowRef<{ start: CalendarDate, end: CalendarDate } | null>(null)
-const isCustom = computed(() => customRange.value !== null)
+const PERIODS = [7, 30, 90] as const
+const SOURCES: ReportSource[] = ['manual', 'chat', 'schedule', 'batch', 'widget', 'webhook', 'api']
+const isDay = (v: unknown): v is string => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)
 
-const filter = computed<AnalyticsFilter>(() => {
-  if (customRange.value) {
-    return {
-      type: 'custom',
-      range: {
-        start: customRange.value.start.toString(),
-        end: customRange.value.end.toString()
-      }
-    }
+const filter = computed<ReportFilter>(() => {
+  const q = route.query
+  const period = Number(q.period)
+  return {
+    ...(isDay(q.start) && isDay(q.end) ? { start: q.start, end: q.end } : { period: (PERIODS as readonly number[]).includes(period) ? period as 7 | 30 | 90 : 30 }),
+    ...(typeof q.agent === 'string' && q.agent ? { agent: q.agent.slice(0, 64) } : {}),
+    ...(typeof q.source === 'string' && (SOURCES as string[]).includes(q.source) ? { source: q.source as ReportSource } : {})
   }
-  return { type: 'preset', period: presetPeriod.value }
 })
-
-function selectPreset(p: AnalyticsPeriod) {
-  presetPeriod.value = p
-  customRange.value = null
+function setFilter(next: Partial<Record<'period' | 'start' | 'end' | 'agent' | 'source', string | undefined>>) {
+  const q: Record<string, string> = {}
+  for (const [k, v] of Object.entries({ ...route.query, ...next })) {
+    if (typeof v === 'string' && v) q[k] = v
+  }
+  if (q.period === '30') delete q.period
+  router.replace({ query: q })
 }
 
-// ── Date range picker ───────────────────────────────────────
+const { data, isLoading, isError, error, refetch } = useAnalyticsReportQuery(filter)
+const r = computed(() => data.value?.data)
+
+// ── Date range ───────────────────────────────────────────────
 const df = new DateFormatter('en-US', { dateStyle: 'medium' })
-const calendarRange = shallowRef({
+const calendarRange = shallowRef<{ start: CalendarDate, end: CalendarDate }>({
   start: calToday(getLocalTimeZone()).subtract({ days: 29 }),
   end: calToday(getLocalTimeZone())
 })
 const datePickerOpen = ref(false)
-
 function applyDateRange() {
-  customRange.value = { ...calendarRange.value }
+  setFilter({ start: calendarRange.value.start.toString(), end: calendarRange.value.end.toString(), period: undefined })
   datePickerOpen.value = false
 }
-
-const dateRangeLabel = computed(() => {
-  if (!customRange.value) return ''
-  const s = customRange.value.start.toDate(getLocalTimeZone())
-  const e = customRange.value.end.toDate(getLocalTimeZone())
-  return `${df.format(s)} – ${df.format(e)}`
+const isCustom = computed(() => !!filter.value.start)
+const rangeLabel = computed(() => {
+  if (!r.value) return ''
+  const d = (s: string) => {
+    const [y, m, dd] = s.split('-').map(Number)
+    return df.format(new Date(y!, m! - 1, dd!))
+  }
+  return `${d(r.value.range.start)} – ${d(r.value.range.end)}`
 })
 
-// ── Queries ─────────────────────────────────────────────────
-const queryClient = useQueryClient()
-const { data, isLoading, isFetching } = useAnalyticsOverviewQuery(filter)
-const overview = computed(() => data.value?.data)
-const overviewReady = computed(() => !isLoading.value && !!data.value)
-const hasData = computed(() => !isLoading.value && (overview.value?.total_runs ?? 0) > 0)
+// ── Filters ─────────────────────────────────────────────────
+// "all", not "": a select item can't have an empty value.
+const sourceItems = [{ label: 'All sources', value: 'all' }, ...SOURCES.map(s => ({ label: RUN_SOURCE[s].label, value: s }))]
+const agentName = computed(() => r.value?.by_agent.top.find(a => a.id === filter.value.agent)?.name)
+const hasFilters = computed(() => !!(filter.value.agent || filter.value.source))
 
-function refreshAll() {
-  queryClient.invalidateQueries({ queryKey: ['analytics'] })
+const whose = computed(() => {
+  const s = r.value?.space
+  if (!s) return ''
+  return s.org_id ? (s.everyone ? `Everyone's runs in ${s.name}` : `Your runs in ${s.name}`) : 'Your runs of your own agents'
+})
+
+// ── Ways down to the runs (the Runs page's filters) ──────────
+function runsTo(extra: Record<string, string | undefined> = {}) {
+  const q: Record<string, string> = {}
+  if (r.value) {
+    q.from = r.value.range.start
+    q.to = r.value.range.end
+  }
+  if (filter.value.agent) q.agent = filter.value.agent
+  if (filter.value.source) q.source = filter.value.source
+  for (const [k, v] of Object.entries(extra)) if (v) q[k] = v
+  return { path: '/runs', query: q }
+}
+const href = (to: ReturnType<typeof runsTo>) => router.resolve(to).fullPath
+function openDay(date: string) {
+  router.push(runsTo({ from: date, to: date }))
 }
 
-// ── Period label ────────────────────────────────────────────
-const periodLabel = computed(() => {
-  if (isCustom.value) return dateRangeLabel.value
-  return `Last ${presetPeriod.value} days`
+const pct = (n: number, of: number) => (of ? `${Math.round(100 * n / of)}%` : '—')
+
+const agentRows = computed(() => (r.value?.by_agent.top ?? []).map(a => ({
+  key: a.id,
+  label: a.name,
+  to: href(runsTo({ agent: a.id })),
+  cells: [{ text: formatNumber(a.runs) }, { text: formatNumber(a.failed), tone: a.failed ? 'error' as const : 'muted' as const }, { text: formatDuration(a.median_ms), tone: 'muted' as const }]
+})))
+const reasonRows = computed(() => (r.value?.by_reason ?? []).map(x => ({
+  key: x.reason,
+  label: RUN_REASON[x.reason]?.label ?? x.reason,
+  hint: RUN_REASON[x.reason]?.hint,
+  to: href(runsTo({ status: 'failed', reason: x.reason })),
+  cells: [{ text: formatNumber(x.runs) }, { text: pct(x.runs, r.value!.kpis.failed), tone: 'muted' as const }]
+})))
+const sourceRows = computed(() => (r.value?.by_source ?? []).map(x => ({
+  key: x.source,
+  label: RUN_SOURCE[x.source]?.label ?? x.source,
+  to: href(runsTo({ source: x.source })),
+  cells: [{ text: formatNumber(x.runs) }, { text: formatNumber(x.failed), tone: x.failed ? 'error' as const : 'muted' as const }]
+})))
+const quietSources = computed(() => {
+  const seen = new Set((r.value?.by_source ?? []).map(x => x.source))
+  return SOURCES.filter(s => !seen.has(s)).map(s => RUN_SOURCE[s].label.toLowerCase())
 })
+const modelRows = computed(() => (r.value?.by_model ?? []).map(x => ({
+  key: x.model,
+  label: x.model === 'none' ? 'No model answered' : (modelLabels.value[x.model] ?? x.model),
+  hint: x.model === 'none' ? 'Failed before a model replied' : undefined,
+  to: href(runsTo(x.model === 'none' ? { status: 'failed' } : { model: x.model })),
+  cells: [{ text: formatNumber(x.runs) }, { text: formatNumber(x.failed), tone: x.failed ? 'error' as const : 'muted' as const }, { text: x.provider_cost ? formatCost(x.provider_cost) : '$0', tone: 'muted' as const }]
+})))
 
-const periodDays = computed(() => overview.value?.period_days ?? presetPeriod.value)
-
-// ── Comparison helpers ──────────────────────────────────────
-function pctChange(current: number, previous: number): number | null {
-  if (!previous) return current > 0 ? 100 : null
-  return Math.round(((current - previous) / previous) * 100)
-}
-
-// ── Stat cards with comparison ──────────────────────────────
-const periodOptions = Object.freeze([
-  { label: '7D', value: 7 as AnalyticsPeriod },
-  { label: '30D', value: 30 as AnalyticsPeriod },
-  { label: '90D', value: 90 as AnalyticsPeriod }
-])
-
-const statCards = computed(() => {
-  const prev = overview.value?.previous
-  return [
-    {
-      label: 'Total Runs',
-      value: overview.value?.total_runs ?? 0,
-      icon: 'i-lucide-play-circle',
-      color: 'blue' as const,
-      change: prev ? pctChange(overview.value?.total_runs ?? 0, prev.total_runs) : null
-    },
-    {
-      label: 'Tokens Used',
-      value: formatNumber(overview.value?.total_tokens ?? 0),
-      icon: 'i-lucide-cpu',
-      color: 'violet' as const,
-      change: prev ? pctChange(overview.value?.total_tokens ?? 0, prev.total_tokens) : null
-    },
-    {
-      label: 'Credits Spent',
-      value: overview.value?.total_credits_used ?? 0,
-      icon: 'i-lucide-coins',
-      color: 'amber' as const,
-      change: prev ? pctChange(overview.value?.total_credits_used ?? 0, prev.total_credits_used) : null
-    },
-    {
-      label: 'Avg Duration',
-      value: formatDuration(overview.value?.avg_duration_ms ?? null),
-      icon: 'i-lucide-timer',
-      color: 'green' as const
-    }
-  ]
-})
-
-const successRate = computed(() => {
-  if (!overview.value?.total_runs) return null
-  const s = overview.value.status_counts?.success ?? 0
-  return Math.round((s / overview.value.total_runs) * 100)
-})
-
-const prevSuccessRate = computed(() => {
-  const prev = overview.value?.previous
-  if (!prev?.total_runs) return null
-  return Math.round((prev.success_count / prev.total_runs) * 100)
-})
-
-// ── CSV export (server-side: correct quoting + formula-injection safe) ──
+// ── CSV (the same numbers) ───────────────────────────────────
 const { exportAnalytics } = useExportAnalytics()
 const isExporting = ref(false)
-
 async function runExport(report: AnalyticsReport) {
   if (isExporting.value) return
   isExporting.value = true
@@ -143,236 +138,211 @@ async function runExport(report: AnalyticsReport) {
     isExporting.value = false
   }
 }
-
 const exportItems = [[
   { label: 'Summary', icon: 'i-lucide-file-text', onSelect: () => runExport('summary') },
-  { label: 'Cost by agent', icon: 'i-lucide-users', onSelect: () => runExport('cost_by_agent') },
-  { label: 'Runs (detailed)', icon: 'i-lucide-list', onSelect: () => runExport('runs') }
+  { label: 'By agent', icon: 'i-lucide-bot', onSelect: () => runExport('cost_by_agent') },
+  { label: 'Every run', icon: 'i-lucide-list', onSelect: () => runExport('runs') }
 ]]
 </script>
 
 <template>
   <UDashboardPanel id="analytics">
     <template #header>
-      <UDashboardNavbar title="Analytics">
+      <UDashboardNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-        <template #right>
-          <div class="flex items-center gap-2">
-            <!-- Period presets -->
-            <div class="flex items-center gap-0.5 rounded-lg border border-default p-0.5">
-              <UButton
-                v-for="opt in periodOptions"
-                :key="opt.value"
-                :label="opt.label"
-                size="xs"
-                :color="!isCustom && presetPeriod === opt.value ? 'primary' : 'neutral'"
-                :variant="!isCustom && presetPeriod === opt.value ? 'soft' : 'ghost'"
-                @click="selectPreset(opt.value)"
-              />
-
-              <!-- Custom date range -->
-              <UPopover v-model:open="datePickerOpen">
-                <UButton
-                  icon="i-lucide-calendar"
-                  size="xs"
-                  :color="isCustom ? 'primary' : 'neutral'"
-                  :variant="isCustom ? 'soft' : 'ghost'"
-                  :label="isCustom ? dateRangeLabel : undefined"
-                  :aria-label="isCustom ? `Date range: ${dateRangeLabel}` : 'Choose a date range'"
-                />
-
-                <template #content>
-                  <div class="p-3 space-y-3">
-                    <UCalendar
-                      v-model="calendarRange"
-                      range
-                      :number-of-months="2"
-                    />
-                    <div class="flex justify-end gap-2">
-                      <UButton
-                        label="Cancel"
-                        size="xs"
-                        color="neutral"
-                        variant="ghost"
-                        @click="datePickerOpen = false"
-                      />
-                      <UButton
-                        label="Apply"
-                        size="xs"
-                        @click="applyDateRange"
-                      />
-                    </div>
-                  </div>
-                </template>
-              </UPopover>
-            </div>
-
-            <!-- Actions -->
-            <UDropdownMenu
-              :items="exportItems"
-              :popper="{ placement: 'bottom-end' }"
-            >
-              <UButton
-                icon="i-lucide-download"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                :loading="isExporting"
-                :disabled="!hasData"
-                aria-label="Export analytics as CSV"
-              />
-            </UDropdownMenu>
-            <UButton
-              icon="i-lucide-refresh-cw"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :class="{ 'animate-spin': isFetching }"
-              aria-label="Refresh"
-              @click="refreshAll"
-            />
+        <template #title>
+          <div class="min-w-0">
+            <h1 class="text-lg font-semibold leading-tight">
+              Analytics
+            </h1>
+            <p class="text-xs text-toned truncate">
+              {{ whose }}<template v-if="rangeLabel">
+                · {{ rangeLabel }}
+              </template>
+            </p>
           </div>
+        </template>
+        <template #right>
+          <UDropdownMenu :items="exportItems">
+            <UButton
+              icon="i-lucide-download"
+              size="sm"
+              color="neutral"
+              variant="outline"
+              label="Export"
+              :loading="isExporting"
+              :disabled="!r?.kpis.runs"
+            />
+          </UDropdownMenu>
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <!-- Empty state -->
-      <div
-        v-if="!isLoading && !hasData"
-        class="flex flex-col items-center justify-center py-24 gap-4"
-      >
-        <div class="flex items-center justify-center size-16 rounded-2xl bg-muted/50">
-          <UIcon
-            name="i-lucide-bar-chart-3"
-            class="size-8 text-muted"
+      <div class="primary-aa max-w-7xl w-full mx-auto space-y-5">
+        <div
+          class="flex flex-wrap items-center gap-2"
+          data-testid="analytics-filters"
+        >
+          <div
+            role="group"
+            aria-label="Period"
+            class="flex items-center gap-0.5 rounded-lg bg-elevated p-0.5"
+          >
+            <UButton
+              v-for="p in PERIODS"
+              :key="p"
+              size="xs"
+              color="neutral"
+              :label="`${p} days`"
+              :variant="!isCustom && filter.period === p ? 'solid' : 'ghost'"
+              :aria-pressed="!isCustom && filter.period === p"
+              @click="setFilter({ period: String(p), start: undefined, end: undefined })"
+            />
+            <UPopover v-model:open="datePickerOpen">
+              <UButton
+                icon="i-lucide-calendar"
+                size="xs"
+                color="neutral"
+                :variant="isCustom ? 'solid' : 'ghost'"
+                :aria-pressed="isCustom"
+                :label="isCustom ? rangeLabel : 'Custom…'"
+              />
+              <template #content>
+                <div class="p-3 space-y-3">
+                  <UCalendar
+                    v-model="calendarRange"
+                    range
+                    :number-of-months="2"
+                  />
+                  <div class="flex justify-end gap-2">
+                    <UButton
+                      label="Cancel"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      @click="datePickerOpen = false"
+                    />
+                    <UButton
+                      label="Apply"
+                      size="xs"
+                      @click="applyDateRange"
+                    />
+                  </div>
+                </div>
+              </template>
+            </UPopover>
+          </div>
+          <AgentSelectMenu
+            :model-value="filter.agent ?? ''"
+            :default-label="agentName"
+            :space="r?.space.org_id ?? 'personal'"
+            placeholder="All agents"
+            class="w-52"
+            aria-label="Agent"
+            @update:model-value="setFilter({ agent: $event || undefined })"
+          />
+          <USelect
+            :model-value="filter.source ?? 'all'"
+            :items="sourceItems"
+            value-key="value"
+            aria-label="Source"
+            class="w-40"
+            @update:model-value="setFilter({ source: $event === 'all' ? undefined : $event as string })"
+          />
+          <UButton
+            v-if="hasFilters"
+            size="xs"
+            color="neutral"
+            variant="link"
+            icon="i-lucide-x"
+            label="Clear filters"
+            @click="setFilter({ agent: undefined, source: undefined })"
           />
         </div>
-        <div class="text-center">
-          <h2 class="text-lg font-semibold">
-            No analytics data yet
-          </h2>
-          <p class="text-sm text-muted mt-1 max-w-sm">
-            Run your first agent to start seeing analytics data here. Data will appear as your agents complete their tasks.
-          </p>
-        </div>
-        <UButton
-          to="/agents"
-          label="Go to Agents"
-          icon="i-lucide-bot"
-          size="sm"
-        />
-      </div>
 
-      <!-- Analytics content -->
-      <div
-        v-else
-        class="space-y-6"
-      >
-        <!-- Overview header -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h1 class="text-xl font-semibold">
-              Usage Overview
-            </h1>
-            <p class="text-sm text-muted mt-0.5">
-              {{ periodLabel }} performance
-            </p>
-          </div>
-          <div
-            v-if="!isLoading && successRate !== null"
-            class="flex items-center gap-2 rounded-lg border border-default bg-default px-4 py-2.5"
-          >
-            <div class="flex items-center justify-center size-8 rounded-lg bg-green-100 dark:bg-green-900/30">
-              <UIcon
-                name="i-lucide-trending-up"
-                class="size-4 text-green-600 dark:text-green-400"
-              />
-            </div>
-            <div>
-              <p class="text-lg font-bold tabular-nums">
-                {{ successRate }}%
-              </p>
-              <p class="text-xs text-muted">
-                success rate
-                <template v-if="prevSuccessRate !== null">
-                  <span
-                    class="ml-1"
-                    :class="successRate! >= prevSuccessRate ? 'text-green-600 dark:text-green-400' : 'text-red-500 dark:text-red-400'"
-                  >
-                    ({{ successRate! >= prevSuccessRate ? '+' : '' }}{{ successRate! - prevSuccessRate }}%)
-                  </span>
-                </template>
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Stat Cards -->
         <div
           v-if="isLoading"
-          class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4"
+          class="space-y-5"
+          aria-busy="true"
         >
-          <USkeleton
-            v-for="i in 4"
-            :key="i"
-            class="h-24 rounded-xl"
-          />
-        </div>
-        <DashboardStatsGrid
-          v-else
-          :stats="statCards"
-        />
-
-        <!-- Runs per Day -->
-        <AnalyticsRunsPerDay
-          :daily-runs="overview?.daily_runs ?? []"
-          :total-runs="overview?.total_runs ?? 0"
-          :period="periodDays"
-          :loading="isLoading"
-        />
-
-        <!-- Model Usage + Status Distribution -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-          <AnalyticsModelUsage
-            :items="overview?.model_usage ?? []"
-            :loading="isLoading"
-          />
-          <AnalyticsStatusDistribution
-            :status-counts="overview?.status_counts"
-            :total-runs="overview?.total_runs ?? 0"
-            :loading="isLoading"
-          />
+          <USkeleton class="h-32 rounded-xl" />
+          <USkeleton class="h-72 rounded-xl" />
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <USkeleton class="h-56 rounded-xl" />
+            <USkeleton class="h-56 rounded-xl" />
+          </div>
         </div>
 
-        <!-- Top Agents -->
-        <AnalyticsTopAgents
-          :agents="overview?.top_agents ?? []"
-          :loading="isLoading"
+        <UAlert
+          v-else-if="isError || !r"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-x"
+          title="Couldn't load the analytics"
+          :description="getErrorMessage(error, '')"
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
         />
 
-        <!-- Below-fold sections (each owns its query, deferred until overview loads) -->
-        <LazyAnalyticsErrorAnalysis
-          :filter="filter"
-          :enabled="overviewReady"
+        <UEmpty
+          v-else-if="!r.kpis.runs"
+          icon="i-lucide-chart-column"
+          :title="hasFilters ? 'No runs match these filters' : 'No runs in this period'"
+          :description="r.kpis.eval_runs ? `${r.kpis.eval_runs} eval runs aren't counted here.` : 'Run an agent, chat with one or put one on a schedule — its runs show here.'"
+          :actions="hasFilters
+            ? [{ label: 'Clear filters', color: 'neutral' as const, variant: 'outline' as const, onClick: () => setFilter({ agent: undefined, source: undefined }) }]
+            : [{ label: 'Your agents', to: '/agents', icon: 'i-lucide-bot' }]"
         />
 
-        <LazyAnalyticsCostTokens
-          :filter="filter"
-          :enabled="overviewReady"
-        />
+        <template v-else>
+          <AnalyticsKpis
+            :kpis="r.kpis"
+            :days="r.range.days"
+            :failed-to="href(runsTo({ status: 'failed' }))"
+          />
 
-        <LazyAnalyticsModelComparison
-          :filter="filter"
-          :enabled="overviewReady"
-        />
+          <AnalyticsTrend
+            :daily="r.daily"
+            @pick="openDay"
+          />
 
-        <LazyAnalyticsScheduledVsManual
-          :filter="filter"
-          :enabled="overviewReady"
-        />
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+            <AnalyticsBreakdown
+              title="By agent"
+              :count="r.by_agent.total"
+              :columns="[{ label: 'Agent' }, { label: 'Runs', align: 'right' }, { label: 'Failed', align: 'right' }, { label: 'Typical time', align: 'right' }]"
+              :rows="agentRows"
+              empty="No agent ran."
+              :more="r.by_agent.total > agentRows.length ? { text: `and ${r.by_agent.total - agentRows.length} more — all runs`, to: href(runsTo()) } : undefined"
+              testid="analytics-by-agent"
+            />
+            <AnalyticsBreakdown
+              title="Why runs failed"
+              :count="r.kpis.failed"
+              :columns="[{ label: 'Reason' }, { label: 'Runs', align: 'right' }, { label: 'Share', align: 'right' }]"
+              :rows="reasonRows"
+              empty="None failed."
+              testid="analytics-by-reason"
+            />
+            <AnalyticsBreakdown
+              title="Where runs came from"
+              :columns="[{ label: 'Source' }, { label: 'Runs', align: 'right' }, { label: 'Failed', align: 'right' }]"
+              :rows="sourceRows"
+              empty="No runs."
+              :more="quietSources.length && !filter.source ? { text: `None from: ${quietSources.join(', ')}`, to: '/agents' } : undefined"
+              testid="analytics-by-source"
+            />
+            <AnalyticsBreakdown
+              title="By model"
+              :columns="[{ label: 'Model' }, { label: 'Runs', align: 'right' }, { label: 'Failed', align: 'right' }, { label: 'Provider cost', align: 'right' }]"
+              :rows="modelRows"
+              empty="No runs."
+              testid="analytics-by-model"
+            />
+          </div>
+        </template>
       </div>
     </template>
   </UDashboardPanel>

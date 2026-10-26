@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
-import { filtersFromQuery, filtersToQuery } from '~/utils/runs'
+import type { RunReason } from '~/types/analytics'
+import { RUN_REASON, filtersFromQuery, filtersToQuery } from '~/utils/runs'
 import { useRunsQuery } from '~/queries/useRuns'
 import { useAgentQuery } from '~/queries/useAgents'
 
@@ -62,7 +63,7 @@ function clearFilters() {
 }
 const filtered = computed(() => {
   const f = filters.value
-  return !!(f.q || f.source || f.agent || f.model || f.datePreset || f.status || f.schedule)
+  return !!(f.q || f.source || f.agent || f.model || f.datePreset || f.status || f.schedule || f.from || f.reason)
 })
 
 // Run comparison selection
@@ -195,6 +196,68 @@ const compareUrl = computed(() =>
             >
               Show all runs
             </UButton>
+          </div>
+          <!-- From Analytics: a range of days, failed runs, a reason (docs/ANALYTICS_PLAN.md AN2) -->
+          <div
+            v-if="filters.from || filters.reason || filters.status === 'failed'"
+            class="flex flex-wrap items-center gap-2 text-sm"
+            data-testid="runs-analytics-filters"
+          >
+            <UBadge
+              v-if="filters.from && filters.to"
+              color="neutral"
+              variant="outline"
+              size="md"
+            >
+              {{ filters.from === filters.to ? formatDay(filters.from) : `${formatDay(filters.from)} – ${formatDay(filters.to)}` }}
+              <UButton
+                size="xs"
+                variant="link"
+                color="neutral"
+                icon="i-lucide-x"
+                :aria-label="`Any day, not only ${filters.from} to ${filters.to}`"
+                class="-me-1"
+                @click="filters = { ...filters, from: undefined, to: undefined }"
+              />
+            </UBadge>
+            <UBadge
+              v-if="filters.status === 'failed'"
+              color="neutral"
+              variant="outline"
+              size="md"
+            >
+              Failed (errors and time-outs)
+              <UButton
+                size="xs"
+                variant="link"
+                color="neutral"
+                icon="i-lucide-x"
+                aria-label="Any status"
+                class="-me-1"
+                @click="filters = { ...filters, status: undefined, reason: undefined }"
+              />
+            </UBadge>
+            <UBadge
+              v-if="filters.reason"
+              color="neutral"
+              variant="outline"
+              size="md"
+            >
+              Why: {{ RUN_REASON[filters.reason as RunReason]?.label ?? filters.reason }}
+              <UButton
+                size="xs"
+                variant="link"
+                color="neutral"
+                icon="i-lucide-x"
+                aria-label="Any reason"
+                class="-me-1"
+                @click="filters = { ...filters, reason: undefined }"
+              />
+            </UBadge>
+            <NuxtLink
+              to="/analytics"
+              class="text-xs text-toned underline underline-offset-2"
+            >Back to Analytics</NuxtLink>
           </div>
           <RunFilterBar
             v-model="filters"

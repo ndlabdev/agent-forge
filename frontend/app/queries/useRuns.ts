@@ -25,7 +25,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
     queryKey: computed(() => queryKeys.runs.filtered(toValue(filters))),
     queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
       const f = toValue(filters)
-      const { from, to } = resolveDatePreset(f.datePreset)
+      // A range of days (from Analytics) wins over a preset.
+      const { from, to } = f.from && f.to ? { from: f.from, to: f.to } : resolveDatePreset(f.datePreset)
       const params = new URLSearchParams({ limit: '20' })
       if (f.agent) params.set('agent_id', f.agent)
       if (f.agent && f.everyone) params.set('everyone', 'true')
@@ -34,6 +35,7 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       if (f.q?.trim()) params.set('q', f.q.trim())
       if (f.source) params.set('source', f.source)
       if (f.model) params.set('model', f.model)
+      if (f.reason) params.set('reason', f.reason)
       if (from) params.set('date_from', from)
       if (to) params.set('date_to', to)
       if (pageParam) params.set('cursor', pageParam)
