@@ -1,6 +1,6 @@
 import type { GuardrailEvent } from '~/types/guardrails'
 
-export type RunStatus = 'pending' | 'running' | 'waiting_approval' | 'success' | 'error' | 'timeout'
+export type RunStatus = 'pending' | 'running' | 'waiting_approval' | 'success' | 'error' | 'timeout' | 'cancelled'
 
 /** One knowledge retrieval: pre-retrieval for the task, or a search_knowledge call. */
 export interface RetrievalTrace {

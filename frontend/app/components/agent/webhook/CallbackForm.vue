@@ -7,7 +7,8 @@ import { useUpdateWebhookMutation, useTestWebhookMutation } from '~/queries/useW
 const EVENTS = [
   { key: 'success', label: 'Run completed successfully', icon: 'i-lucide-circle-check' },
   { key: 'error', label: 'Run failed with error', icon: 'i-lucide-circle-x' },
-  { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' }
+  { key: 'timeout', label: 'Run timed out', icon: 'i-lucide-clock' },
+  { key: 'cancelled', label: 'Run stopped', icon: 'i-lucide-circle-stop' }
 ] as const
 
 // Which runs send a callback, by where they came from (backend core/webhooks.SOURCES).

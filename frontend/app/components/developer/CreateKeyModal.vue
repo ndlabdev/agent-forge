@@ -25,7 +25,7 @@ const state = reactive<PlatformKeyForm>({
 // reaches nothing else, whichever organization is selected in the app.
 const { data: myOrgs } = useMyOrgsQuery()
 const spaceItems = computed(() => [
-  { label: 'Personal — your own agents', value: '' },
+  { label: 'Personal — your own agents', value: 'personal' },
   ...(myOrgs.value?.data ?? []).map(o => ({ label: `${o.name} — its agents`, value: o.id }))
 ])
 watch(() => state.org_id, () => {
@@ -157,11 +157,11 @@ function resetForm() {
           description="An organization's key runs only its agents, on its credits — and stops working if you leave it."
         >
           <USelect
-            :model-value="state.org_id ?? ''"
+            :model-value="state.org_id ?? 'personal'"
             :items="spaceItems"
             value-key="value"
             class="w-full"
-            @update:model-value="(v: string) => state.org_id = v || null"
+            @update:model-value="(v: string) => state.org_id = v === 'personal' ? null : v"
           />
         </UFormField>
 

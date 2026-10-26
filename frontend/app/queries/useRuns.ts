@@ -195,6 +195,23 @@ export function useStartRunMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+// Stop a run (POST /runs/{id}/cancel): one that hasn't started or waits for an
+// approval stops at once (200, its credits back); a running one after the step
+// it is on (202).
+export function useCancelRunMutation() {
+  const { api } = useApi()
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (runId: string) =>
+      api<ApiResponse<{ id: string, status: string }>>(`/runs/${runId}/cancel`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
+      queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
+    }
+  })
+}
+
 export function useRerunMutation() {
   const { api } = useApi()
   const queryClient = useQueryClient()

@@ -25,7 +25,9 @@ async function highlight() {
 
   html.value = highlighter.codeToHtml(props.code, {
     lang: shikiLang,
-    theme: 'github-dark'
+    theme: 'github-dark',
+    // The theme's comments (#6a737d) read below AA on its background.
+    colorReplacements: { '#6a737d': '#8b949e' }
   })
 }
 

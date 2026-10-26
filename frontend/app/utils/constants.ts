@@ -310,6 +310,7 @@ export const ADMIN_RUN_STATUS_OPTIONS = [
   { label: 'Running', value: 'running' },
   { label: 'Awaiting approval', value: 'waiting_approval' },
   { label: 'Timeout', value: 'timeout' },
+  { label: 'Stopped', value: 'cancelled' },
   { label: 'Pending', value: 'pending' }
 ]
 
@@ -570,7 +571,10 @@ export const VALID_SCOPES = [
   'chat:update',
   'chat:delete',
   'evals:read',
-  'evals:run'
+  'evals:run',
+  'approvals:read',
+  'approvals:write',
+  'usage:read'
 ] as const
 
 export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
@@ -587,7 +591,10 @@ export const SCOPE_LABELS: Record<PlatformKeyScope, string> = {
   'chat:update': 'Update Chat Sessions',
   'chat:delete': 'Delete Chat Sessions',
   'evals:read': 'Read Eval Suites and Results',
-  'evals:run': 'Run and Edit Eval Suites'
+  'evals:run': 'Run and Edit Eval Suites',
+  'approvals:read': 'Read Approval Requests',
+  'approvals:write': 'Approve or Reject Tool Calls',
+  'usage:read': 'Read Usage and Credits'
 }
 
 // ── HTTP Method Colors ─────────────────────────────────────

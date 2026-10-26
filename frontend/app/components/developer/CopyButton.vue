@@ -8,8 +8,10 @@ const { copy, copied } = useClipboard()
 
 <template>
   <button
+    type="button"
+    :aria-label="copied ? 'Copied' : 'Copy'"
     class="flex items-center justify-center size-7 rounded-md transition-colors"
-    :class="copied ? 'text-emerald-400' : 'text-gray-500 hover:text-gray-300'"
+    :class="copied ? 'text-emerald-400' : 'text-gray-300 hover:text-white'"
     :title="copied ? 'Copied!' : 'Copy'"
     @click="copy(text)"
   >

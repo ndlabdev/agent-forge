@@ -13,6 +13,9 @@ export type PlatformKeyScope
     | 'chat:delete'
     | 'evals:read'
     | 'evals:run'
+    | 'approvals:read'
+    | 'approvals:write'
+    | 'usage:read'
 
 export interface PlatformKey {
   id: string

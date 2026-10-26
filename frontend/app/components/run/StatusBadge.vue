@@ -11,6 +11,7 @@ const statusConfig = computed(() => {
     case 'success': return { color: 'success' as const, icon: 'i-lucide-check-circle', label: 'Success' }
     case 'error': return { color: 'error' as const, icon: 'i-lucide-x-circle', label: 'Failed' }
     case 'timeout': return { color: 'warning' as const, icon: 'i-lucide-timer-off', label: 'Timed out' }
+    case 'cancelled': return { color: 'neutral' as const, icon: 'i-lucide-circle-stop', label: 'Stopped' }
     default: return { color: 'neutral' as const, icon: 'i-lucide-circle', label: props.status }
   }
 })

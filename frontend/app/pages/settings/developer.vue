@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useApiBase } from '~/queries/useDeveloper'
 import type { PlatformKey, PlatformKeyCreated } from '~/types/platform-key'
 import type { PlatformKeyForm } from '~/validations/platform-key'
 import { usePlatformKeysQuery, useCreatePlatformKeyMutation, useDeletePlatformKeyMutation } from '~/queries/usePlatformKeys'
@@ -55,7 +56,9 @@ async function handleDelete() {
   }
 }
 
-const { curlExample } = useDeveloperExamples()
+const base = useApiBase()
+const curlExample = `curl -H "X-API-Key: $HEEDPILOT_API_KEY" \\
+  ${base}/agents`
 
 const securityFeatures = [
   { icon: 'i-lucide-hash', title: 'SHA-256 Hashed', desc: 'Only hash stored in DB' },

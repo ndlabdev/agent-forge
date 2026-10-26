@@ -164,6 +164,9 @@ export const queryKeys = {
     all: ['platform-keys'] as const,
     stats: (keyId: string) => ['platform-keys', keyId, 'stats'] as const
   },
+  developer: {
+    spec: ['developer', 'spec'] as const
+  },
   activity: {
     all: ['activity'] as const,
     filtered: (filter: object) => ['activity', 'page', filter] as const,

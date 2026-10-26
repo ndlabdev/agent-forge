@@ -1,5 +1,4 @@
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { PlatformKeyScope } from '~/types/platform-key'
 
 export type BadgeColor = 'primary' | 'secondary' | 'success' | 'info' | 'warning' | 'error' | 'neutral'
 
@@ -54,14 +53,3 @@ export type TwoFactorStep = 'password' | 'scan' | 'verify' | 'backup'
 export type GrowthTabKey = 'users' | 'runs' | 'agents'
 
 // ── Developer docs ──────────────────────────────────────────
-
-export interface EndpointDef {
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WebSocket'
-  path: string
-  // Free-form so we can document JWT-only endpoints (no platform scope) and
-  // WebSocket connects whose auth flow is described in the description.
-  scope: PlatformKeyScope | string
-  description: string
-  requestBody?: string
-  responseBody: string
-}

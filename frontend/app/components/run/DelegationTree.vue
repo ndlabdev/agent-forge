@@ -19,7 +19,8 @@ const STATUS_COLOR: Record<RunStatus, BadgeColor> = {
   waiting_approval: 'warning',
   success: 'success',
   error: 'error',
-  timeout: 'warning'
+  timeout: 'warning',
+  cancelled: 'neutral'
 }
 
 function statusColor(s: RunStatus): BadgeColor {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { useRunQuery, useExportRun, useRerunMutation } from '~/queries/useRuns'
+import { useCancelRunMutation, useRunQuery, useExportRun, useRerunMutation } from '~/queries/useRuns'
 import { useCreateExampleMutation } from '~/queries/useExamples'
 import { canRunAgain, errorNext, runOrigin } from '~/utils/runs'
 
@@ -20,6 +20,8 @@ const isActiveRun = computed(() =>
   status.value === 'pending' || status.value === 'running' || status.value === 'waiting_approval'
 )
 const canExport = computed(() => run.value && !isActiveRun.value)
+// A multi-step agent's run costs what its steps' runs cost.
+const credits = computed(() => run.value?.pipeline_view?.credits ?? run.value?.credits_used ?? 0)
 
 // Set right after an approval decision: the run is still 'waiting_approval'
 // in the cached record until the resume task picks it up, but its events
@@ -79,6 +81,33 @@ watch(tabs, (t) => {
   if (run.value && !t.some(x => x.value === activeTab.value)) activeTab.value = 'result'
 })
 const rerunMutation = useRerunMutation()
+
+// Stop: your own run that is still going and isn't a step of another (that
+// one stops with the run it belongs to).
+const cancelMutation = useCancelRunMutation()
+const stopping = ref(false)
+const canStop = computed(() => !!run.value && isActiveRun.value && !isTheirs.value
+  && run.value.source !== 'step' && !run.value.parent_run_id)
+
+async function onStop() {
+  try {
+    const res = await cancelMutation.mutateAsync(runId)
+    if (res.data.status === 'cancelled') {
+      toast.add({ title: 'Run stopped', description: 'Nothing was charged.', color: 'success' })
+      forceLive.value = false
+      await refetch()
+    } else {
+      stopping.value = true
+      toast.add({ title: 'Stopping', description: 'It ends after the step it is on, charged as a finished run.', color: 'info' })
+    }
+  } catch (err: unknown) {
+    if (getErrorCode(err) === 'RUN_FINISHED') {
+      await refetch()
+      return
+    }
+    toast.add({ title: 'Couldn\'t stop the run', description: getErrorMessage(err), color: 'error' })
+  }
+}
 
 async function onRerun() {
   try {
@@ -165,6 +194,17 @@ const exportItems = computed(() => [
               variant="outline"
               size="sm"
               label="The run it belongs to"
+            />
+            <UButton
+              v-if="canStop"
+              icon="i-lucide-circle-stop"
+              color="error"
+              variant="outline"
+              size="sm"
+              :loading="cancelMutation.isPending.value || stopping"
+              :label="stopping ? 'Stopping…' : 'Stop'"
+              data-testid="run-stop"
+              @click="onStop"
             />
             <UButton
               v-if="canRerun"
@@ -273,8 +313,18 @@ const exportItems = computed(() => [
               :child-runs="(run.child_runs ?? [])"
             />
 
+            <!-- Stopped by a person: not a failure. -->
+            <UAlert
+              v-if="run.status === 'cancelled'"
+              color="neutral"
+              variant="subtle"
+              icon="i-lucide-circle-stop"
+              title="This run was stopped before it finished"
+              :description="credits ? 'It was charged for the work it had done.' : 'Nothing was charged.'"
+              data-testid="run-stopped"
+            />
             <RunErrorCard
-              v-if="run.error_message"
+              v-else-if="run.error_message"
               :error-message="run.error_message"
               :next="errorHelp"
             />
@@ -304,7 +354,7 @@ const exportItems = computed(() => [
             </p>
 
             <div
-              v-if="!isActiveRun && !isTheirs"
+              v-if="!isActiveRun && !isTheirs && run.status !== 'cancelled'"
               class="flex flex-wrap items-center gap-2"
             >
               <span class="text-sm text-toned">Rate this run:</span>

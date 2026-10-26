@@ -82,6 +82,7 @@ const isExpired = computed(() =>
       color="error"
       variant="ghost"
       size="sm"
+      :aria-label="`Delete ${platformKey.name}`"
       class="shrink-0"
       @click="emit('delete')"
     />
