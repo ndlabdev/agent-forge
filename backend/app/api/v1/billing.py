@@ -10,7 +10,7 @@ from sqlalchemy import select, update, func as sa_func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, require_org_owner
+from app.api.deps import get_current_user, require_org_owner, require_scope
 from app.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limit import checkout_rate_limit, stripe_portal_rate_limit
@@ -964,9 +964,15 @@ async def _handle_invoice_payment_failed(invoice: dict, db: AsyncSession) -> Non
 async def get_transactions(
     page: int = Query(default=1, ge=1),
     limit: int = Query(default=10, ge=1, le=100),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("usage:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    """Your own credits: the ledger, newest first, and the balance (meta.balance)."""
+    from app.core import key_scope
+    scope = key_scope.current()
+    if scope is not None and scope.org_id is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "PERSONAL_ONLY", "message": "These are your own credits: use a key of your own space"})
     base = CreditTransaction.user_id == current_user.id
 
     total = (await db.execute(
@@ -996,5 +1002,5 @@ async def get_transactions(
             }
             for t in items
         ],
-        "meta": {"total": total, "page": page, "limit": limit},
+        "meta": {"total": total, "page": page, "limit": limit, "balance": current_user.credits},
     }

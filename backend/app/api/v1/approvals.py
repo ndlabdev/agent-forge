@@ -4,10 +4,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
+from app.api.deps import require_scope
+from app.core import key_scope
 from app.core.agent_access import Access, accessible_agents
 from app.core.database import get_db
 from app.core.redis_client import get_redis
@@ -33,20 +34,27 @@ def _managed(user_id: str):
     return select(Agent.id).where(Agent.is_active.is_(True), accessible_agents(user_id, Access.MANAGE))
 
 
+def _in_key_scope():
+    """Requests of agents the request's API key reaches (any, signed in)."""
+    if key_scope.current() is None:
+        return true()
+    return ApprovalRequest.agent_id.in_(select(Agent.id).where(key_scope.agents_sql()))
+
+
 def _decidable(user_id: str):
     """Requests the person decides: those of their own runs — unless the run's
     agent is managed by others (for_managers) — and those for_managers on an
     agent they manage (docs/ORG_PLAN.md F7)."""
-    return or_(
+    return and_(_in_key_scope(), or_(
         and_(ApprovalRequest.user_id == user_id, ApprovalRequest.for_managers.is_(False)),
         and_(ApprovalRequest.for_managers.is_(True), ApprovalRequest.agent_id.in_(_managed(user_id))),
-    )
+    ))
 
 
 def _visible(user_id: str):
     """What the person sees: what they decide, and their own runs' requests
     waiting for the agent's managers."""
-    return or_(ApprovalRequest.user_id == user_id, _decidable(user_id))
+    return and_(_in_key_scope(), or_(ApprovalRequest.user_id == user_id, _decidable(user_id)))
 
 
 async def _out(db: AsyncSession, user_id: str, approvals: list[ApprovalRequest]) -> list[dict]:
@@ -71,7 +79,7 @@ async def _out(db: AsyncSession, user_id: str, approvals: list[ApprovalRequest])
 
 @router.get("", summary="List approval requests", response_model=ApprovalRequestListResponse)
 async def list_approvals(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("approvals:read")),
     db: AsyncSession = Depends(get_db),
     status_filter: Literal["pending", "approved", "rejected", "expired", "all"] = "pending",
     run_id: str | None = Query(default=None, max_length=64),
@@ -91,7 +99,7 @@ async def list_approvals(
 
 @router.get("/count", summary="Count pending approvals")
 async def count_pending_approvals(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("approvals:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
@@ -109,7 +117,7 @@ async def count_pending_approvals(
 @router.get("/{approval_id}", summary="Get one approval with context", response_model=ApprovalDetailResponse)
 async def get_approval(
     approval_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("approvals:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Approval + the agent / run context needed to decide it. Backs the
@@ -145,7 +153,7 @@ async def get_approval(
 async def decide_approval(
     approval_id: str,
     body: ApprovalDecision,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("approvals:write")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(

@@ -57,7 +57,7 @@ RESULT_SCHEMA = {
     "type": "object",
     "properties": {
         "run_id": {"type": "string"},
-        "status": {"type": "string", "enum": ["completed", "failed", "running", "waiting_approval"]},
+        "status": {"type": "string", "enum": ["completed", "failed", "cancelled", "running", "waiting_approval"]},
         # Absent rather than null: one `type` per property keeps the schema
         # portable to single-type dialects (e.g. Gemini function declarations).
         "answer": {"type": "string"},

@@ -336,7 +336,7 @@ async def test_a_run_tells_its_batch_when_it_ends(w, monkeypatch):
 @pytest_asyncio.fixture()
 async def api(w, monkeypatch):
     from app import create_app
-    from app.api.deps import get_current_user
+    from app.api.deps import get_current_user, get_current_user_or_api_key
     from app.api.v1 import batch_runs
     from app.core.database import get_db
 
@@ -353,6 +353,7 @@ async def api(w, monkeypatch):
     app = create_app()
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[get_current_user] = lambda: current["user"]
+    app.dependency_overrides[get_current_user_or_api_key] = lambda: current["user"]  # routes taking API keys
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         client.as_user = lambda i: current.__setitem__("user", w.users[i])  # type: ignore[attr-defined]
         yield client

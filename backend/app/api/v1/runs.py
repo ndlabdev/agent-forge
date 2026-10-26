@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, and_, or_, exists as sa_exists
+from sqlalchemy import func, select, and_, or_, update, exists as sa_exists
 from sqlalchemy.orm import defer
 
 from app.api.deps import get_current_user, get_owned_agent, get_single_step_agent, require_scope
@@ -324,11 +324,20 @@ async def _preflight_and_create_run(
     return run
 
 
+# POST /agents/{id}/run?wait= (docs/DEVELOPERS_PLAN.md G3).
+RUN_WAIT_MAX_SECONDS = 120
+_RUN_WAIT_POLL_SECONDS = 1.0
+
+
 @agents_router.post("/{agent_id}/run", status_code=status.HTTP_201_CREATED, summary="Start a new agent run", response_model=RunResponse)
 async def create_run(
     agent_id: str,
     body: RunCreate,
     request: Request,
+    response: Response,
+    wait: int = Query(0, ge=0, le=RUN_WAIT_MAX_SECONDS, description=(
+        "Wait up to this many seconds for the run to end and answer with it: 200 when it ended, "
+        "202 when it is still working (or waits for an approval). 0: answer at once, 201")),
     current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(run_rate_limit),
@@ -340,7 +349,26 @@ async def create_run(
         agent_id, body.task, current_user, db, debug=body.debug, mode=body.mode, research=research,
         signed_in=memory.signed_in(request),
     )
+    if not wait:
+        return _run_response(run)
+    run = await _wait_for_end(db, run.id, wait)
+    response.status_code = status.HTTP_200_OK if run.status in RunStatus.TERMINAL else status.HTTP_202_ACCEPTED
     return _run_response(run)
+
+
+async def _wait_for_end(db: AsyncSession, run_id: str, seconds: int) -> Run:
+    """The run once it has ended — or as it is after *seconds*, or once it
+    waits for a person (nothing will change until someone decides)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    while True:
+        # Read afresh each time; the connection goes back to the pool between looks.
+        run = (await db.execute(select(Run).where(Run.id == run_id)
+                                .execution_options(populate_existing=True))).scalar_one()
+        await db.commit()
+        if run.status in RunStatus.TERMINAL or run.status == RunStatus.WAITING_APPROVAL or loop.time() >= deadline:
+            return run
+        await asyncio.sleep(_RUN_WAIT_POLL_SECONDS)
 
 
 @agents_router.post("/{agent_id}/research/plan", summary="Draft a Deep Research plan to review before running")
@@ -597,7 +625,7 @@ async def _load_user_secret_values(db: AsyncSession, user_id: str, agent_org_id:
 @runs_router.get("/{run_id}/trace", summary="Get debug trace for a run")
 async def get_run_trace(
     run_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
@@ -733,6 +761,77 @@ async def get_run_tree(
             "nodes": nodes,
         },
     }
+
+
+@runs_router.post("/{run_id}/cancel", summary="Stop a run")
+async def cancel_run(
+    run_id: str,
+    response: Response,
+    current_user: User = Depends(require_scope("runs:create")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Stop one of your runs (core/run_cancel). One that hasn't started, or
+    waits for an approval, stops now and costs nothing: 200, ``cancelled``.
+    One that is working stops after the step it is on: 202, ``stopping`` — ask
+    for the run until its status is ``cancelled``. Having called the model, it
+    is charged as a finished run. A step of a multi-step run stops with it."""
+    from datetime import timezone
+
+    from app.core import run_cancel
+    from app.models.approval_request import ApprovalRequest, ApprovalStatus
+    from app.workers import tasks
+
+    run = (await db.execute(select(Run).where(Run.id == run_id, own_runs(current_user.id)))).scalar_one_or_none()
+    if run is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "RUN_NOT_FOUND", "message": "Run not found"})
+    if run.parent_run_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "RUN_IS_A_STEP", "message": "This run is part of another run: stop that one"})
+    if run.status in RunStatus.TERMINAL:
+        raise HTTPException(status.HTTP_409_CONFLICT, {
+            "code": "RUN_FINISHED", "message": f"It has already ended ({run.status})"})
+
+    # Not started, or waiting for a person: claimed and stopped here, at once.
+    waiting = run.status == RunStatus.WAITING_APPROVAL
+    claimed = (await db.execute(
+        update(Run).where(Run.id == run.id, Run.status == run.status, Run.status.in_(
+            (RunStatus.PENDING, RunStatus.WAITING_APPROVAL)))
+        .values(status=RunStatus.CANCELLED, error_message="Stopped", resume_state=None,
+                completed_at=datetime.now(timezone.utc))
+        .returning(Run.id))).first()
+    if claimed is None:
+        # Working (or it just started): stop it after its current step.
+        await run_cancel.request(run.id)
+        logger.info("run_stop_requested run=%s user=%s", run.id, current_user.id)
+        response.status_code = status.HTTP_202_ACCEPTED
+        return {"status": "success", "data": {"id": run.id, "status": "stopping"}}
+
+    await db.refresh(run)
+    if waiting:
+        # Its reservation goes back; the approval it waited for is no longer asked.
+        await tasks._refund_run_reservation(db, run)
+        await db.execute(update(ApprovalRequest).where(
+            ApprovalRequest.run_id == run.id, ApprovalRequest.status == ApprovalStatus.PENDING,
+        ).values(status=ApprovalStatus.EXPIRED))
+    from app.models.chat import ChatMessage
+    message_id = (await db.execute(
+        select(ChatMessage.id).where(ChatMessage.run_id == run.id).limit(1))).scalar_one_or_none()
+    if message_id:
+        await tasks._finalize_chat_message(db, message_id, run)
+    await db.commit()
+    logger.info("run_cancelled run=%s user=%s was=%s", run.id, current_user.id,
+                "waiting_approval" if waiting else "pending")
+    try:
+        from app.core.redis_client import get_redis
+        await tasks._make_emit(await get_redis(), run.id)("done", {"status": RunStatus.CANCELLED, "result": "Stopped"})
+    except Exception:
+        logger.warning("run_cancel_emit_failed run=%s", run.id, exc_info=True)
+    await tasks._after_run(run.id)  # its batch, eval or schedule hears it ended
+    if run.origin != tasks.EVAL_ORIGIN:  # a webhook that asked for "cancelled" hears it too
+        agent = await db.get(Agent, run.agent_id)
+        if agent is not None:
+            await tasks._send_webhook_callback(db, run, agent, message_id)
+    return {"status": "success", "data": {"id": run.id, "status": RunStatus.CANCELLED}}
 
 
 @runs_router.post("/{run_id}/rerun", status_code=status.HTTP_201_CREATED, summary="Re-run a failed/timed out run", response_model=RunResponse)

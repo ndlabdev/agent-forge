@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import and_, select, func, update
+from sqlalchemy import and_, select, func, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_owned_agent, require_scope
 from app.core.agent_access import Access
-from app.core import batch_table, run_cost
+from app.core import batch_table, key_scope, run_cost
 from app.core.database import get_db
 from app.core.llm_router import get_models
 from app.core.rate_limit import check_rate_limit
@@ -98,8 +98,15 @@ async def _require_room(db: AsyncSession, user_id: str) -> None:
         )
 
 
+def _in_key_scope():
+    """Batches of agents the request's API key reaches (any, signed in)."""
+    if key_scope.current() is None:
+        return true()
+    return BatchRun.agent_id.in_(select(Agent.id).where(key_scope.agents_sql()))
+
+
 async def _owned_batch(db: AsyncSession, batch_id: str, user_id: str, *, lock: bool = False) -> BatchRun:
-    query = select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == user_id))
+    query = select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == user_id, _in_key_scope()))
     batch = (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
     if not batch:
         raise HTTPException(
@@ -125,7 +132,7 @@ async def _start(batch_id: str) -> None:
 async def estimate_batch(
     agent_id: str,
     body: BatchEstimateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     ctx = await _get_preflight_context(agent_id, current_user, db)
@@ -153,7 +160,7 @@ async def estimate_batch(
 async def create_batch_run(
     agent_id: str,
     body: BatchRunCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await check_rate_limit(f"rl:batch:{current_user.id}", limit=5, window_seconds=60)
@@ -233,11 +240,11 @@ async def create_batch_run(
 
 @batch_router.get("", summary="List batch runs", response_model=BatchRunListResponse)
 async def list_batch_runs(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
     agent_id: str | None = None,
 ) -> dict:
-    query = select(BatchRun).where(BatchRun.user_id == current_user.id)
+    query = select(BatchRun).where(BatchRun.user_id == current_user.id, _in_key_scope())
     if agent_id:
         query = query.where(BatchRun.agent_id == agent_id)
     query = query.order_by(BatchRun.created_at.desc()).limit(50)
@@ -254,11 +261,11 @@ async def list_batch_runs(
 @batch_router.get("/{batch_id}", summary="Get batch run details", response_model=BatchRunDetailResponse)
 async def get_batch_run(
     batch_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     result = await db.execute(
-        select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == current_user.id))
+        select(BatchRun).where(and_(BatchRun.id == batch_id, BatchRun.user_id == current_user.id, _in_key_scope()))
     )
     batch = result.scalar_one_or_none()
     if not batch:
@@ -276,7 +283,7 @@ async def get_batch_run(
 @batch_router.post("/{batch_id}/cancel", summary="Cancel remaining batch items", response_model=BatchRunResponse)
 async def cancel_batch_run(
     batch_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     # The batch's row is locked first — as handing out items does — so an item
@@ -341,7 +348,7 @@ async def _reopen(
 @batch_router.post("/{batch_id}/resume", summary="Continue a stopped batch", response_model=BatchRunResponse)
 async def resume_batch_run(
     batch_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """A batch that stopped (out of credits, …) runs the tasks it still has pending."""
@@ -367,7 +374,7 @@ async def resume_batch_run(
 @batch_router.post("/{batch_id}/retry", summary="Run the failed tasks of a batch again", response_model=BatchRunResponse)
 async def retry_batch_run(
     batch_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Tasks that ended in an error or a timeout run once more, each as a new
@@ -421,7 +428,7 @@ async def list_batch_items(
     limit: int = Query(default=100, ge=1, le=200),
     item_status: Literal["pending", "running", "success", "error", "timeout", "cancelled"] | None = Query(
         default=None, alias="status"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     await _owned_batch(db, batch_id, current_user.id)
@@ -477,7 +484,7 @@ async def _export_rows(batch_id: str) -> AsyncIterator[tuple[BatchRunItem, str |
 async def export_batch_run(
     batch_id: str,
     format: Literal["csv", "json"] = Query(default="json"),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     batch = await _owned_batch(db, batch_id, current_user.id)
@@ -524,7 +531,7 @@ async def export_batch_run(
 @batch_router.delete("/{batch_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a batch and its rows")
 async def delete_batch_run(
     batch_id: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("runs:create")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Removes the batch, its tasks and the rows they were made from. The runs

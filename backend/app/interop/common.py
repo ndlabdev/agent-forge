@@ -266,7 +266,7 @@ async def run_result(db: AsyncSession, run_id: str, user_id: str, base_url: str)
         select(ChatMessage.session_id).where(ChatMessage.run_id == run.id)
     )).scalar_one_or_none()
     status = {RunStatus.SUCCESS: "completed", RunStatus.ERROR: "failed", RunStatus.TIMEOUT: "failed",
-              RunStatus.WAITING_APPROVAL: "waiting_approval"}.get(run.status, "running")
+              RunStatus.CANCELLED: "cancelled", RunStatus.WAITING_APPROVAL: "waiting_approval"}.get(run.status, "running")
     sources = [
         {k: v for k, v in {"id": s.get("id"), "title": s.get("title") or s.get("filename"),
                            "url": s.get("url"), "snippet": (s.get("snippet") or "")[:300] or None}.items() if v}

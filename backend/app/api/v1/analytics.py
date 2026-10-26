@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import case, cast, func, or_, select, Date as SADate, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user, get_owned_agent
+from app.api.deps import get_current_user, require_scope, get_owned_agent
 from app.core.agent_access import Access
 from app.core.database import get_db
 from app.core.rate_limit import export_rate_limit
@@ -410,11 +410,16 @@ async def get_report(
     end: str | None = Query(default=None, max_length=10, description="YYYY-MM-DD, included"),
     agent_id: str | None = Query(default=None, max_length=64),
     source: str | None = Query(default=None, max_length=20),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_scope("usage:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    from app.core import analytics
+    from app.core import analytics, key_scope
     from app.core.dashboard import space_of
+    # A key that reaches only some agents reports on one of them, not the whole space.
+    limited = key_scope.current()
+    if limited is not None and limited.agent_ids is not None and agent_id not in limited.agent_ids:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, {
+            "code": "KEY_LIMITED_TO_AGENTS", "message": "This key reaches only some agents: pass one of them as agent_id"})
     try:
         win = analytics.window_of(period, start, end)
     except analytics.BadRange as exc:

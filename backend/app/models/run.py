@@ -18,6 +18,9 @@ class RunStatus:
     # Run.resume_state, no worker is held, and credits stay reserved. A decision
     # (or expiry) re-enqueues the run, which continues from the snapshot.
     WAITING_APPROVAL = "waiting_approval"
+    # Stopped by a person (POST /runs/{id}/cancel): before it started, while
+    # it waited for an approval, or after the step it was on (core/run_cancel).
+    CANCELLED = "cancelled"
 
     # Occupying a worker (or queued for one). Stale-run recovery and the
     # stuck-run reaper act on these only — never on a paused run.
@@ -30,7 +33,7 @@ class RunStatus:
     # unanswered, would lock every other run of the account out. How many runs
     # of one agent may wait at once is limited instead (MAX_WAITING_PER_AGENT).
     COUNTED = IN_PROGRESS
-    TERMINAL = frozenset({SUCCESS, ERROR, TIMEOUT})
+    TERMINAL = frozenset({SUCCESS, ERROR, TIMEOUT, CANCELLED})
     ALL = ACTIVE | TERMINAL
 
 # Runs of one agent that may be waiting for a person's approval at the same

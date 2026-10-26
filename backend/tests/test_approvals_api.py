@@ -18,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, get_current_user_or_api_key
 from app.core.database import Base, get_db
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest
@@ -91,6 +91,7 @@ async def client(db: AsyncSession, monkeypatch) -> AsyncGenerator[tuple[AsyncCli
 
     app.dependency_overrides[get_db] = _get_db
     app.dependency_overrides[get_current_user] = lambda: current["user"]
+    app.dependency_overrides[get_current_user_or_api_key] = lambda: current["user"]  # routes taking API keys
 
     calls: dict = {"enqueued": [], "published": []}
     monkeypatch.setattr(tasks.resume_agent_run_task, "delay", lambda run_id: calls["enqueued"].append(run_id))

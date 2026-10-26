@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from sqlalchemy import select
 
-from app.core import examples, guardrails, kb, llm_router, memory, query_embedding, rag_usage, run_timing, structured, transcription
+from app.core import examples, guardrails, kb, llm_router, memory, query_embedding, rag_usage, run_cancel, run_timing, structured, transcription
 from app.core.citations import SourceRegistry, format_sources, public_view
 from app.core.providers import LLMResponse, get_adapter
 from app.core.providers.base import ToolCall
@@ -1037,6 +1037,10 @@ class AgentEngine:
                 start_step = pending["step_num"] + 1
 
             for step_num in range(start_step, effective_max_steps + 1):
+                # Someone stopped the run (or the run it is part of): end it
+                # between two steps, never half-way through one.
+                if await run_cancel.requested(run.id, getattr(run, "parent_run_id", None)):
+                    raise run_cancel.RunCancelled(worked=step_num > 1)
                 await _emit("step_start", {"step": step_num, "model": model})
 
                 # Compress old tool results if history is getting large

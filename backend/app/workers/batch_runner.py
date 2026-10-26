@@ -266,8 +266,11 @@ async def on_run_ended(run_id: str) -> None:
             return
         batch_id = run.batch_id
         succeeded = run.status == RunStatus.SUCCESS
+        stopped = run.status == RunStatus.CANCELLED  # someone stopped this task's run
         if succeeded:
             item_status, error = BatchItemStatus.SUCCESS, None
+        elif stopped:
+            item_status, error = BatchItemStatus.CANCELLED, (run.error_message or "Stopped")[:500]
         else:
             item_status = BatchItemStatus.TIMEOUT if run.status == RunStatus.TIMEOUT else BatchItemStatus.ERROR
             error = (run.error_message or "Run did not complete")[:500]
@@ -283,10 +286,10 @@ async def on_run_ended(run_id: str) -> None:
             await db.rollback()
             return
         batch_items_total.labels(item_status).inc()
-        counter = BatchRun.completed_count if succeeded else BatchRun.failed_count
+        counter = BatchRun.completed_count if succeeded else BatchRun.cancelled_count if stopped else BatchRun.failed_count
         await db.execute(update(BatchRun).where(BatchRun.id == batch_id).values({counter.key: counter + 1}))
 
-        reason = None if succeeded else _stop_reason(run.error_message)
+        reason = None if succeeded or stopped else _stop_reason(run.error_message)
         if reason:
             batch = (await db.execute(
                 select(BatchRun).where(BatchRun.id == batch_id).with_for_update())).scalar_one()

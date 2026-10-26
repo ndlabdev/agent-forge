@@ -144,8 +144,12 @@ class ResearchPipeline:
         plan: dict | None = None,
         context: str = "",
         answers: list[dict] | None = None,
+        stopped: Callable[[], Awaitable[bool]] | None = None,
     ) -> None:
         self.question = question.strip()
+        # Someone stopped the run: checked as each phase begins (core/run_cancel).
+        self._stopped = stopped
+        self._phases = 0  # begun so far: stopped before the first, nothing was done
         self.plan = plan  # reviewed by the user → used as is, no planning call
         self.context = context
         self.answers = answers or []
@@ -173,6 +177,10 @@ class ResearchPipeline:
     # ── helpers ─────────────────────────────────────────────
 
     async def _progress(self, phase: str, message: str, **data: Any) -> None:
+        if self._stopped is not None and await self._stopped():
+            from app.core.run_cancel import RunCancelled
+            raise RunCancelled(worked=self._phases > 0)
+        self._phases += 1
         if self._emit:
             try:
                 await self._emit("research_progress", {"phase": phase, "message": message, **data})

@@ -565,7 +565,7 @@ def test_a_key_may_hold_every_scope():
     the schema capped them at 10, so creating a key with defaults always failed."""
     from app.schemas.platform_key import VALID_SCOPES, PlatformKeyCreate
     key = PlatformKeyCreate(name="k", scopes=sorted(VALID_SCOPES), agent_ids=["a1"])
-    assert len(key.scopes) == len(VALID_SCOPES) == 14 and key.agent_ids == ["a1"]
+    assert len(key.scopes) == len(VALID_SCOPES) == 17 and key.agent_ids == ["a1"]
 
 
 # ── MCP Apps: artifacts in the client's conversation ─────────

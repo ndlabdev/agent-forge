@@ -272,6 +272,7 @@ class TransactionListMeta(BaseModel):
     total: int
     page: int
     limit: int
+    balance: int | None = None  # your credits now
 
 
 class TransactionListResponse(SuccessResponse):

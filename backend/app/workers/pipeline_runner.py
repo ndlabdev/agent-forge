@@ -41,7 +41,7 @@ from langgraph.types import Command
 from redis.exceptions import LockError
 from sqlalchemy import func, or_, select, update
 
-from app.core import checkpointer, pipeline_graph
+from app.core import checkpointer, pipeline_graph, run_cancel
 from app.core.pipeline_graph import ChildResult, ChildSpec
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
@@ -178,6 +178,9 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
 
 
 async def _run_child(run: Run, redis_conn: aioredis.Redis, spec: ChildSpec) -> ChildResult:
+    # Stopped: no further step starts (core/run_cancel).
+    if await run_cancel.requested(run.id):
+        raise run_cancel.RunCancelled()
     child_id, pending = await _child_to_run(run, spec)
     if pending:
         await tasks._execute_inner(child_id, redis_conn)
@@ -234,6 +237,9 @@ async def execute(
             return  # ended, or paused, while this task waited for the lease
         try:
             await _advance(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend)
+        except run_cancel.RunCancelled:
+            await _end(run, agent, user, redis_conn, emit, chat_message_id,
+                       status=RunStatus.CANCELLED, error="Stopped", state={})
         except RETRYABLE:
             # Still RUNNING: the retry (or the sweep) continues from the checkpoint.
             logger.warning("pipeline_interrupted run=%s", run_id, exc_info=True)
@@ -268,15 +274,19 @@ async def _advance(
 
     now = datetime.now(timezone.utc)
     async with _session() as db:
-        await db.execute(
+        started = (await db.execute(
             update(Run).where(Run.id == run.id, Run.status.not_in(RunStatus.TERMINAL)).values(
                 status=RunStatus.RUNNING, mode=MODE, pipeline=run.pipeline,
                 started_at=func.coalesce(Run.started_at, now),
                 # For the stuck-run reaper: this run lives as long as its steps may take.
                 timeout_at=now + timedelta(milliseconds=pipeline_graph.WALL_BUDGET_MS),
-            )
-        )
+            ).returning(Run.id)
+        )).first()
         await db.commit()
+    if started is None:
+        # Stopped (POST /runs/{id}/cancel) while it waited to start: no step runs.
+        logger.info("pipeline_skipped run=%s reason=stopped_before_start", run.id)
+        return
     run.started_at = run.started_at or now
     await emit("status_change", {"status": "running"})
 
@@ -323,6 +333,11 @@ async def _advance(
         graph_input = pipeline_graph.initial_state(steps, run.task)
 
     state = await graph.ainvoke(graph_input, config, durability="sync")
+    if await run_cancel.requested(run.id):
+        # Stopped while a step ran: that step ended as cancelled, so did the run.
+        await _end(run, agent, user, redis_conn, emit, chat_message_id,
+                   status=RunStatus.CANCELLED, error="Stopped", state=state)
+        return
     interrupts = state.get("__interrupt__")
     if interrupts:
         await _pause(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend, interrupts[0].value, state)

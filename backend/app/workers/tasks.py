@@ -19,7 +19,7 @@ from sqlalchemy import case, func, or_, select, text, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
-from app.core import guardrails, run_events, run_timing
+from app.core import guardrails, run_cancel, run_events, run_timing
 from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
 from app.core.run_state import EngineSuspended
 from app.core.chunking import chunk_document
@@ -501,6 +501,26 @@ async def _execute_inner(
             for_managers = await approval_for_managers(db, run.user_id, agent)
             approval_notification = _suspend_run(
                 db, run, agent, exc, byok=bool(user_api_key), for_managers=for_managers)
+
+        except run_cancel.RunCancelled as exc:
+            # Stopped by a person between two steps. Once it has called the
+            # model it is charged as a finished run is (what it streamed was
+            # work done); stopped before its first step, it costs nothing.
+            run.status = RunStatus.CANCELLED
+            run.resume_state = None
+            run.error_message = "Stopped"
+            run.duration_ms = _now_ms() - start_ms
+            run.completed_at = datetime.now(timezone.utc)
+            agent_stats_success = None
+            if exc.worked:
+                run.credits_used = 0 if user_api_key else credit_cost
+                if credit_txn:
+                    credit_txn.type = "deduction"
+                    credit_txn.description = f"Agent run (stopped): {agent.name} ({model})"
+            else:
+                await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
+            done_event = {"status": "cancelled", "result": "Stopped"}
+            logger.info("run_cancelled run=%s worked=%s duration=%dms", run.id, exc.worked, run.duration_ms)
 
         except TimeoutError as exc:
             run.status = RunStatus.TIMEOUT
@@ -993,10 +1013,21 @@ async def _prepare_new_run(
         )
         db.add(credit_txn)
 
-    # Mark run as running — commit credit reservation + status together
-    run.status = RunStatus.RUNNING
-    run.started_at = datetime.now(timezone.utc)
-    run.timeout_at = datetime.now(timezone.utc) + timedelta(seconds=TIMEOUT_SECONDS)
+    # Mark run as running — commit credit reservation + status together. Only
+    # one still to run: stopped while it was set up (POST /runs/{id}/cancel),
+    # the reservation is rolled back with it and it doesn't start.
+    now = datetime.now(timezone.utc)
+    started = (await db.execute(
+        update(Run).where(Run.id == run.id, Run.status.in_(RunStatus.IN_PROGRESS))
+        .values(status=RunStatus.RUNNING, started_at=now, timeout_at=now + timedelta(seconds=TIMEOUT_SECONDS))
+        .returning(Run.id)
+    )).first()
+    if started is None:
+        run_id = run.id
+        await db.rollback()
+        logger.info("execute_skipped run=%s reason=stopped_before_start", run_id)
+        return None
+    run.status, run.started_at, run.timeout_at = RunStatus.RUNNING, now, now + timedelta(seconds=TIMEOUT_SECONDS)
     await db.commit()
     await emit("status_change", {"status": "running"})
     logger.info("run_started run=%s agent=%s model=%s user=%s", run.id, agent.id, model, user.id)

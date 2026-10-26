@@ -38,6 +38,7 @@ async def execute(
 ):
     """Run Deep Research for *run* and return an EngineResult. *history* is
     the chat conversation a research turn continues."""
+    from app.core import run_cancel
     from app.core.engine import EngineResult
     from app.core.research.llm import build
     from app.core.org_scope import usable_kbs_of
@@ -64,6 +65,7 @@ async def execute(
         question=run.task, depth=depth, llm=build(model, user_api_key), kb_ids=kb_ids, emit=emit,
         max_seconds=settings.RESEARCH_MAX_SECONDS, plan=plan,
         context=planner.conversation_context(history), answers=planner.clean_answers(options.get("answers")),
+        stopped=lambda: run_cancel.requested(run.id, getattr(run, "parent_run_id", None)),
     )
     from app.core.metrics import research_duration_seconds, research_pages_total, research_runs_total
     try:

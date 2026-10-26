@@ -88,7 +88,7 @@ async def finished_threads(older_than_days: int, limit: int = 500) -> list[str]:
             SELECT t.thread_id FROM (SELECT DISTINCT thread_id FROM checkpoints) t
             LEFT JOIN runs r ON r.id = t.thread_id
             WHERE r.id IS NULL
-               OR (r.status IN ('success', 'error', 'timeout')
+               OR (r.status IN ('success', 'error', 'timeout', 'cancelled')
                    AND r.completed_at < now() - make_interval(days => %s))
             LIMIT %s
             """,

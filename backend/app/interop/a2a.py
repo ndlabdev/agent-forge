@@ -182,7 +182,7 @@ def agent_card(agent: Agent, base: str) -> dict:
 
 def _state_of(run: Run) -> str:
     return {RunStatus.PENDING: "submitted", RunStatus.RUNNING: "working", RunStatus.SUCCESS: "completed",
-            RunStatus.ERROR: "failed", RunStatus.TIMEOUT: "failed",
+            RunStatus.ERROR: "failed", RunStatus.TIMEOUT: "failed", RunStatus.CANCELLED: "canceled",
             RunStatus.WAITING_APPROVAL: "working"}.get(run.status, "working")
 
 

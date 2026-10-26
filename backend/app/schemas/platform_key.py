@@ -13,6 +13,10 @@ VALID_SCOPES = {
     "chat:create", "chat:read", "chat:update", "chat:delete",
     # Eval suites and their runs — e.g. a CI job that runs a suite after a deploy.
     "evals:read", "evals:run",
+    # Deciding approvals from your own tools (a chat bot, a ticket queue).
+    "approvals:read", "approvals:write",
+    # What runs cost: Analytics' report, the credit balance and its ledger.
+    "usage:read",
 }
 
 
