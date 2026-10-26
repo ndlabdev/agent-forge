@@ -296,6 +296,12 @@ async def clear_memories(
     gone = len((await db.execute(delete(AgentMemory).where(*which).returning(AgentMemory.id))).all())
     from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "agent_memory_cleared", details=f"agent={agent.id} kind={kind} rows={gone}")
+    if kind != "person" and gone:  # what it knows about one person stays between them
+        from app.utils.activity import record_activity
+        await record_activity(db, org_id=agent.org_id, actor_id=current_user.id, event_type="agent.memory_cleared",
+                              target_type="agent", target_id=agent.id, target_name=agent.name,
+                              summary=f"cleared {gone} {kind} memories of {agent.name}",
+                              metadata={"kind": kind, "count": gone})
     await db.commit()
     logger.info("memories_cleared agent=%s kind=%s user=%s", agent.id, kind, current_user.id)
 

@@ -4,6 +4,7 @@ import secrets as stdlib_secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from secrets import token_hex
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket, status
 from fastapi.responses import HTMLResponse
@@ -78,6 +79,19 @@ async def _require_paid(db: AsyncSession, agent: Agent, user: User) -> None:
 # ── Management endpoints (authenticated) ─────────────────────
 
 
+
+async def _note(db: AsyncSession, agent: Any, widget: AgentWidget, user_id: str, event: str, summary: str,
+                **meta: Any) -> None:
+    """A change to a website widget, on the Activity page of its agent's space (never its key)."""
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=agent.org_id, actor_id=user_id, event_type=event, target_type="widget",
+                          target_id=widget.id, target_name=agent.name, agent_id=agent.id, summary=summary,
+                          metadata={"agent": agent.name, **meta})
+
+
+def _widget_changes(widget: AgentWidget, values: dict[str, Any]) -> list[str]:
+    return sorted(f for f, v in values.items() if v is not None and getattr(widget, f) != v)
+
 @management_router.get("/{agent_id}/widget", summary="Get widget config", response_model=WidgetResponse)
 async def get_widget(
     agent_id: str,
@@ -104,9 +118,13 @@ async def create_or_update_widget(
 
     widget = await _find_widget(agent_id, current_user.id, db)
     if widget:
+        changed = _widget_changes(widget, {
+            "allowed_domains": body.allowed_domains, "config": body.config.model_dump(),
+            "visitor_tools": visitor_tools, "daily_limit": body.daily_limit})
         widget.allowed_domains = body.allowed_domains
         widget.config = body.config.model_dump()
     else:
+        changed = None
         widget = AgentWidget(
             agent_id=agent_id,
             user_id=current_user.id,
@@ -117,6 +135,12 @@ async def create_or_update_widget(
         db.add(widget)
     widget.visitor_tools = visitor_tools
     widget.daily_limit = body.daily_limit
+    await db.flush()
+    if changed is None:
+        await _note(db, agent, widget, current_user.id, "widget.created", f"made a website widget for {agent.name}")
+    elif changed:
+        await _note(db, agent, widget, current_user.id, "widget.updated", f"edited the website widget of {agent.name}",
+                    changed=changed)
 
     await db.commit()
     await db.refresh(widget)
@@ -134,6 +158,10 @@ async def update_widget(
 ) -> dict:
     agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
+    was_active = widget.is_active
+    changed = _widget_changes(widget, {
+        "allowed_domains": body.allowed_domains, "config": body.config.model_dump() if body.config else None,
+        "visitor_tools": body.visitor_tools, "daily_limit": body.daily_limit})
 
     if body.allowed_domains is not None:
         widget.allowed_domains = body.allowed_domains
@@ -147,6 +175,12 @@ async def update_widget(
         widget.visitor_tools = _check_visitor_tools(agent, body.visitor_tools)
     if body.daily_limit is not None:
         widget.daily_limit = body.daily_limit
+    if was_active != widget.is_active:
+        await _note(db, agent, widget, current_user.id, "widget.enabled" if widget.is_active else "widget.disabled",
+                    f"turned {'on' if widget.is_active else 'off'} the website widget of {agent.name}")
+    if changed:
+        await _note(db, agent, widget, current_user.id, "widget.updated", f"edited the website widget of {agent.name}",
+                    changed=changed)
 
     await db.commit()
     await db.refresh(widget)
@@ -160,10 +194,11 @@ async def delete_widget(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
+    agent = await get_owned_agent(agent_id, current_user.id, db, user=current_user, need=Access.AUTOMATE)
     widget = await _get_owned_widget(agent_id, current_user.id, db)
 
     key = widget.widget_key
+    await _note(db, agent, widget, current_user.id, "widget.deleted", f"deleted the website widget of {agent.name}")
     await db.delete(widget)
     await db.commit()
     await widgets.forget_public_view(key)
@@ -181,6 +216,7 @@ async def regenerate_widget_key(
 
     old_key = widget.widget_key
     widget.widget_key = stdlib_secrets.token_urlsafe(32)
+    await _note(db, agent, widget, current_user.id, "widget.rotated", f"made a new key for the website widget of {agent.name}")
     await db.commit()
     await db.refresh(widget)
     await widgets.forget_public_view(old_key)

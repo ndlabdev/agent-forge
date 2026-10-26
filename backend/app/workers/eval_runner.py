@@ -312,8 +312,20 @@ async def _end(db: AsyncSession, eval_run: EvalRun) -> tuple[str, str, str]:
     results = list((await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id))).scalars())
     regressions, _, _ = await compare(db, eval_run, results)
     suite_name = (await db.execute(select(EvalSuite.name).where(EvalSuite.id == eval_run.suite_id))).scalar_one_or_none()
-    tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id,
-                             regressed=sum(1 for v in regressions.values() if v == "regressed"))
+    regressed = sum(1 for v in regressions.values() if v == "regressed")
+    tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id, regressed=regressed)
+    if not eval_run.draft:  # a test of unsaved changes changed nothing
+        agent = (await db.execute(select(Agent.org_id, Agent.name).where(Agent.id == eval_run.agent_id))).one_or_none()
+        if agent is not None:
+            from app.utils.activity import record_activity
+            await record_activity(
+                db, org_id=agent.org_id, actor_id=eval_run.user_id, event_type="eval.finished", target_type="eval",
+                target_id=eval_run.id, target_name=suite_name or "eval", agent_id=eval_run.agent_id,
+                summary=f"tested {agent.name} with {suite_name or 'an eval'}: {eval_run.passed or 0} of "
+                        f"{eval_run.total_cases or 0} passed",
+                metadata={"status": eval_run.status, "passed": eval_run.passed or 0, "failed": eval_run.failed or 0,
+                          "total": eval_run.total_cases or 0, "regressed": regressed, "agent": agent.name,
+                          "suite_id": eval_run.suite_id})
     # The newest evals of a suite are kept; older ones go with their case
     # results (their runs stay, as any run does).
     old = select(EvalRun.id).where(EvalRun.suite_id == eval_run.suite_id, EvalRun.status.in_(EvalStatus.TERMINAL)) \

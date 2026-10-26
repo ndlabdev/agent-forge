@@ -22,6 +22,7 @@ from app.core.rate_limit import (
 )
 from app.models.prompt_template import PromptTemplate, PromptTemplateVersion
 from app.models.user import User
+from app.utils.activity import record_activity
 from app.utils.audit import record_audit
 from app.schemas.prompt_template import (
     PromptRenderRequest,
@@ -485,6 +486,10 @@ async def delete_template(
         db, current_user.id, "prompt.deleted", request=request,
         details=f"template_id={template_id} name={template.name!r} detached={detached}",
     )
+    await record_activity(
+        db, org_id=template.org_id, actor_id=current_user.id, event_type="prompt.deleted", target_type="prompt",
+        target_id=template_id, target_name=template.name, summary=f"deleted prompt {template.name}",
+        metadata={"detached": detached} if detached else None)
     await db.delete(template)
     await db.commit()
     # Cached version texts of a deleted prompt are never read again (the
@@ -853,6 +858,10 @@ async def _after_release(
     the live version (not pinned) — except *user*. Returns how many were told."""
     await record_audit(db, user.id, "prompt.released", request=request,
                        details=f"template_id={template.id} from=v{previous} to=v{version}")
+    await record_activity(
+        db, org_id=template.org_id, actor_id=user.id, event_type="prompt.released", target_type="prompt",
+        target_id=template.id, target_name=template.name, summary=f"made version {version} of prompt {template.name} live",
+        metadata={"version": version, "from_version": previous})
     from html import escape
 
     from app.core.agent_access import managers_of_many

@@ -364,14 +364,12 @@ async def restore_agent(
         raise HTTPException(status.HTTP_404_NOT_FOUND, {
             "code": "AGENT_NOT_IN_TRASH",
             "message": "It can't be restored: it isn't in the trash (restored already, or deleted for good)"})
+    await record_activity(
+        db, org_id=agent.org_id, actor_id=current_user.id, event_type="agent.restored", target_type="agent",
+        target_id=agent_id, target_name=agent.name, summary=f"restored agent {agent.name}")
     await db.commit()
     from app.core.widgets import forget_agent_views
     await forget_agent_views(db, agent_id)
-    if agent.org_id:
-        await record_activity(
-            db, org_id=agent.org_id, actor_id=current_user.id, event_type="agent.restored", target_type="agent",
-            target_id=agent_id, target_name=agent.name, summary=f"restored agent {agent.name}")
-        await db.commit()
     await db.refresh(agent)
     # What it relied on and is gone now: its Prompt Library prompt (its tools
     # say so on the agent's page — GET /tools/status).
@@ -420,13 +418,12 @@ async def duplicate_agent(
     if src.org_id and await org_role(db, current_user.id, src.org_id) == "member":
         # Its maker manages it — as a share an admin can take back (as for a new agent).
         db.add(AgentAssignment(org_id=src.org_id, agent_id=copy.id, user_id=current_user.id, level="manage"))
+    await record_activity(
+        db, org_id=copy.org_id, actor_id=current_user.id, event_type="agent.created", target_type="agent",
+        target_id=copy.id, target_name=copy.name, summary=f"duplicated agent {src.name} as {copy.name}",
+        metadata={"via": "duplicate", "from": src.name})
     await db.commit()
     await db.refresh(copy)
-    if copy.org_id:
-        await record_activity(
-            db, org_id=copy.org_id, actor_id=current_user.id, event_type="agent.created", target_type="agent",
-            target_id=copy.id, target_name=copy.name, summary=f"duplicated agent {src.name} as {copy.name}")
-        await db.commit()
     return await _agent_response_named(db, copy)
 
 
@@ -524,6 +521,9 @@ async def purge_agent(
     if agent is None or not await agent_trash.purge_now(db, agent_id):
         raise HTTPException(status.HTTP_404_NOT_FOUND, {
             "code": "AGENT_NOT_IN_TRASH", "message": "It isn't in the trash"})
+    await record_activity(
+        db, org_id=agent.org_id, actor_id=current_user.id, event_type="agent.purged", target_type="agent",
+        target_id=agent_id, target_name=agent.name, summary=f"deleted agent {agent.name} for good")
     await db.commit()
 
 
@@ -589,17 +589,15 @@ async def create_agent(
         # Its maker manages it — as a share an admin can take back (core/agent_access).
         await db.flush()
         db.add(AgentAssignment(org_id=org_id, agent_id=agent.id, user_id=current_user.id, level="manage"))
+    await db.flush()
+    await record_activity(
+        db, org_id=agent.org_id, actor_id=current_user.id,
+        event_type="agent.created", target_type="agent",
+        target_id=agent.id, target_name=agent.name,
+        summary=f"created agent {agent.name}",
+    )
     await db.commit()
     await db.refresh(agent)
-
-    if agent.org_id:
-        await record_activity(
-            db, org_id=agent.org_id, actor_id=current_user.id,
-            event_type="agent.created", target_type="agent",
-            target_id=agent.id, target_name=agent.name,
-            summary=f"created agent {agent.name}",
-        )
-        await db.commit()
 
     return await _agent_response_named(db, agent)
 
@@ -836,7 +834,8 @@ async def update_agent(
     # (a form saved as it was makes no version).
     from app.core import agent_history
     await agent_history.lock(db, agent)
-    if agent_history.changed(agent, updates):
+    kept_changes = sorted(agent_history.changed(agent, updates))
+    if kept_changes:
         await agent_history.keep_current(db, agent)
 
     for field, value in updates.items():
@@ -860,20 +859,20 @@ async def update_agent(
                    if g else "off")
         await record_audit(db, current_user.id, "agent_guardrails_updated", details=f"agent={agent.id} {summary}")
 
+    # A save that changed nothing it keeps (the form saved as it was) isn't a change.
+    if kept_changes:
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id,
+            event_type="agent.updated", target_type="agent",
+            target_id=agent.id, target_name=agent.name,
+            summary=f"saved agent {agent.name} as version {agent.version}",
+            metadata={"version": agent.version, "changed": kept_changes},
+        )
     await db.commit()
     await db.refresh(agent)
     if "name" in updates:
         from app.core.widgets import forget_agent_views
         await forget_agent_views(db, agent.id)
-
-    if agent.org_id:
-        await record_activity(
-            db, org_id=agent.org_id, actor_id=current_user.id,
-            event_type="agent.updated", target_type="agent",
-            target_id=agent.id, target_name=agent.name,
-            summary=f"updated agent {agent.name}",
-        )
-        await db.commit()
 
     return await _agent_response_named(db, agent)
 
@@ -911,18 +910,15 @@ async def delete_agent(
     # purged now (core/agent_trash).
     from app.core import agent_trash
     await agent_trash.delete_agent(db, agent, current_user.id, now=now)
+    await record_activity(
+        db, org_id=agent_org_id, actor_id=current_user.id,
+        event_type="agent.purged" if now else "agent.trashed", target_type="agent",
+        target_id=agent_id, target_name=agent_name,
+        summary=f"deleted agent {agent_name} for good" if now else f"moved agent {agent_name} to the trash",
+    )
     await db.commit()
     from app.core.widgets import forget_agent_views
     await forget_agent_views(db, agent_id)
-
-    if agent_org_id:
-        await record_activity(
-            db, org_id=agent_org_id, actor_id=current_user.id,
-            event_type="agent.deleted", target_type="agent",
-            target_id=agent_id, target_name=agent_name,
-            summary=f"deleted agent {agent_name}",
-        )
-        await db.commit()
 
 
 @router.get("/{agent_id}/export", summary="Export agent configuration as portable JSON", response_model=AgentExportResponse)
@@ -999,6 +995,11 @@ async def import_agent(
             pipeline=agent_bundle.rewire(steps, {key: copy.id for key, copy in copies.items()}),
         )
         db.add(agent)
+        await db.flush()
+        await record_activity(
+            db, org_id=None, actor_id=current_user.id, event_type="agent.created", target_type="agent",
+            target_id=agent.id, target_name=agent.name, summary=f"imported agent {agent.name}",
+            metadata={"via": "import", "steps": len(steps)})
         await db.commit()
         await db.refresh(agent)
         return await _agent_response_named(db, agent)

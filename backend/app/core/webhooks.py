@@ -346,6 +346,7 @@ async def deliver(delivery_id: str) -> str | None:
             webhook.consecutive_failures = (webhook.consecutive_failures or 0) + 1
             if webhook.consecutive_failures >= MAX_FAILED_DELIVERIES and not webhook.callback_paused_reason:
                 _pause_callback(db, webhook, sent.error or "failed")
+                await _note_callback_paused(db, webhook)
         await db.execute(update(WebhookDelivery).where(WebhookDelivery.id == delivery_id).values(**values))
         await db.commit()
     log = logger.info if sent.ok else logger.warning
@@ -354,6 +355,20 @@ async def deliver(delivery_id: str) -> str | None:
     if retry_in is not None:
         await enqueue(delivery_id, countdown=retry_in)
     return values["state"]
+
+
+async def _note_callback_paused(db: AsyncSession, webhook: AgentWebhook) -> None:
+    """Heedpilot paused a webhook's callback: on the Activity page of its
+    agent's space, as its member's (never the endpoint or its error)."""
+    from app.models.agent import Agent
+    from app.utils.activity import record_activity
+    agent = await db.get(Agent, webhook.agent_id)
+    if agent is not None:
+        await record_activity(db, org_id=agent.org_id, actor_id=webhook.user_id, event_type="webhook.callback_paused",
+                              target_type="webhook", target_id=webhook.id, target_name=agent.name, agent_id=agent.id,
+                              summary=f"the webhook callback of {agent.name} was paused after "
+                                      f"{webhook.consecutive_failures} failed deliveries",
+                              metadata={"agent": agent.name, "by": "heedpilot", "failures": webhook.consecutive_failures})
 
 
 def _pause_callback(db: AsyncSession, webhook: AgentWebhook, last_error: str) -> None:

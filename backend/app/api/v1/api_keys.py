@@ -56,6 +56,10 @@ async def create_api_key(
 
     from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "api_key_created", request, details=f"provider={body.provider}")
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=None, actor_id=current_user.id, event_type="provider_key.added",
+                          target_type="provider_key", target_name=body.provider,
+                          summary=f"added your own {body.provider} key")
 
     await db.commit()
     await db.refresh(api_key)
@@ -90,6 +94,10 @@ async def delete_api_key(
 
     from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "api_key_revoked", request, details=f"provider={provider}")
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=None, actor_id=current_user.id, event_type="provider_key.removed",
+                          target_type="provider_key", target_name=provider,
+                          summary=f"removed your own {provider} key")
 
     await db.commit()
     logger.info("api_key_deleted user=%s key=%s provider=%s", current_user.id, key_id, provider)

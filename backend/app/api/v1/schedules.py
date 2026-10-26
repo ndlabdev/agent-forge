@@ -76,6 +76,20 @@ async def _get_owned_schedule(
     return schedule
 
 
+
+async def _note(db: AsyncSession, schedule: AgentSchedule, user_id: str, event: str, verb: str, **meta) -> None:
+    """A change to a schedule, on the Activity page of its agent's space."""
+    from app.utils.activity import record_activity
+    agent = (await db.execute(select(Agent.org_id, Agent.name).where(Agent.id == schedule.agent_id))).one_or_none()
+    if agent is None:
+        return
+    name = schedule.name or schedule.cron_expression
+    await record_activity(db, org_id=agent.org_id, actor_id=user_id, event_type=event, target_type="schedule",
+                          target_id=schedule.id, target_name=name, agent_id=schedule.agent_id,
+                          summary=f"{verb} schedule {name} of {agent.name}",
+                          metadata={"agent": agent.name, "cron": schedule.cron_expression,
+                                    "timezone": schedule.timezone, **meta})
+
 @router.get(
     "/{agent_id}/schedules",
     summary="List schedules for an agent",
@@ -241,6 +255,8 @@ async def create_schedule(
         position=next_position,
     )
     db.add(schedule)
+    await db.flush()
+    await _note(db, schedule, current_user.id, "schedule.created", "added")
     await db.commit()
     await db.refresh(schedule)
 
@@ -299,10 +315,13 @@ async def update_schedule(
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db)
 
     updates = body.model_dump(exclude_unset=True)
+    changed = sorted(f for f, v in updates.items() if (v is not None or f == "name") and getattr(schedule, f) != v)
     for field, value in updates.items():
         # Only the name may be cleared; a null for anything else changes nothing.
         if value is not None or field == "name":
             setattr(schedule, field, value)
+    if changed:
+        await _note(db, schedule, current_user.id, "schedule.updated", "edited", changed=changed)
 
     # Recompute next_run_at if cron or timezone changed
     if "cron_expression" in updates or "timezone" in updates:
@@ -329,6 +348,7 @@ async def delete_schedule(
 ) -> None:
     await _limit_writes(current_user.id)
     schedule = await _get_owned_schedule(schedule_id, agent_id, current_user.id, db, org_owner_too=True)
+    await _note(db, schedule, current_user.id, "schedule.deleted", "deleted")
     await db.delete(schedule)
     await db.commit()
 
@@ -368,10 +388,12 @@ async def toggle_schedule(
         schedule.paused_reason = None
         schedule.paused_detail = None
         schedule.skip_notified = False
+        await _note(db, schedule, current_user.id, "schedule.resumed", "resumed")
     elif not want and schedule.is_active:
         schedule.is_active = False
         schedule.next_run_at = None
         schedule.paused_reason = None  # paused by a person
+        await _note(db, schedule, current_user.id, "schedule.paused", "paused")
 
     await db.commit()
     await db.refresh(schedule)

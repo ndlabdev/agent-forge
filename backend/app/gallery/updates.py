@@ -187,6 +187,11 @@ async def apply(db: AsyncSession, install: ListingInstall, listing: Listing, use
             tests_updated = True
 
     install.version = new.version
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=agent.org_id, actor_id=user.id, event_type="agent.updated", target_type="agent",
+                          target_id=agent.id, target_name=agent.name,
+                          summary=f"updated agent {agent.name} to version {new.version} of {listing.name} from the Gallery",
+                          metadata={"version": agent.version, "via": "gallery", "listing": listing.name})
     await db.commit()
     await db.refresh(agent)
     return {"agent": agent, "saved_version": saved_version, "tests_updated": tests_updated,

@@ -450,15 +450,13 @@ async def install_listing(
 
     db.add(ListingInstall(listing_id=listing.id, version=version.version, user_id=current_user.id,
                           org_id=org_id, agent_id=agent.id))
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=org_id, actor_id=current_user.id, event_type="agent.created",
+                          target_type="agent", target_id=agent.id, target_name=agent.name,
+                          summary=f"added agent {agent.name} from the Gallery",
+                          metadata={"via": "gallery", "listing": listing.name})
     await db.commit()
     await db.refresh(agent)
-
-    if org_id:
-        from app.utils.activity import record_activity
-        await record_activity(db, org_id=org_id, actor_id=current_user.id, event_type="agent.created",
-                              target_type="agent", target_id=agent.id, target_name=agent.name,
-                              summary=f"added agent {agent.name} from the Gallery")
-        await db.commit()
 
     response = await _agent_response_named(db, agent)
     response["meta"] = {
@@ -632,6 +630,15 @@ async def publish_listing(
     agent, prompt_id, org_id = await _what_to_publish(db, current_user, body)
     listing, version = await community.submit(db, current_user, agent=agent, prompt_id=prompt_id, org_id=org_id,
                                               meta=body.model_dump(), changelog=body.changelog)
+    from app.utils.activity import record_activity
+    await record_activity(
+        db, org_id=org_id, actor_id=current_user.id,
+        event_type="agent.published" if agent is not None else "prompt.published",
+        target_type="agent" if agent is not None else "prompt",
+        target_id=agent.id if agent is not None else prompt_id, target_name=listing.name,
+        summary=f"sent {listing.name} to the Gallery (version {version.version})",
+        metadata={"version": version.version, "slug": listing.slug})
+    await db.commit()
     return {"status": "success", "data": {
         "slug": listing.slug, "listing_status": listing.status, "version": version.version,
         "review_status": version.review_status, "flags": review.flags(version.scan_report or {}),

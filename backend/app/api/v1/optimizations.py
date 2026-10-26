@@ -122,7 +122,7 @@ async def apply_optimization(
     agent = await get_single_step_agent(agent_id, current_user.id, db, user=current_user)
     opt = await _owned(db, agent_id, opt_id, current_user)
     try:
-        agent = await service.apply(db, opt, agent, body.candidate, body.prompt)
+        agent = await service.apply(db, opt, agent, body.candidate, body.prompt, actor_id=current_user.id)
     except service.OptimizeConflict as exc:
         raise _conflict(exc) from exc
     return {"status": "success", "data": {**_out(opt, detail=False), "agent_version": agent.version}}

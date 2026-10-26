@@ -79,11 +79,10 @@ async def _managed_secret(secret_id: str, user: User, db: AsyncSession) -> Secre
 
 
 async def _log(db: AsyncSession, user: User, secret: Secret, event: str, what: str) -> None:
-    """An organization's secret changed: its activity feed says who and which (never the value)."""
-    if secret.org_id:
-        await record_activity(db, org_id=secret.org_id, actor_id=user.id, event_type=f"secret.{event}",
-                              target_type="secret", target_id=secret.id, target_name=secret.name,
-                              summary=f"{what} the secret {secret.name}")
+    """A secret changed: the Activity page of its space says who and which (never the value)."""
+    await record_activity(db, org_id=secret.org_id, actor_id=user.id, event_type=f"secret.{event}",
+                          target_type="secret", target_id=secret.id, target_name=secret.name,
+                          summary=f"{what} the secret {secret.name}")
 
 
 @router.get("", summary="List secrets", response_model=SecretListResponse)

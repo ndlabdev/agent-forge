@@ -131,7 +131,7 @@ async def start(db: AsyncSession, agent: Agent, user: User) -> AgentOptimization
 
 
 async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidate: int,
-                prompt: str | None = None) -> Agent:
+                prompt: str | None = None, actor_id: str | None = None) -> Agent:
     """Set the candidate's prompt (optionally edited by the user) as a new
     agent version; the old one stays in version history (restorable)."""
     if opt.status != OptimizationStatus.READY:
@@ -152,6 +152,11 @@ async def apply(db: AsyncSession, opt: AgentOptimization, agent: Agent, candidat
     agent.system_prompt = new_prompt
     opt.status = OptimizationStatus.APPLIED
     opt.applied_version, opt.applied_candidate = agent.version, candidate
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=agent.org_id, actor_id=actor_id or opt.user_id, event_type="agent.optimized",
+                          target_type="agent", target_id=agent.id, target_name=agent.name,
+                          summary=f"applied an Auto-Optimize revision to {agent.name} as version {agent.version}",
+                          metadata={"version": agent.version, "optimization_id": opt.id})
     await db.commit()
     await db.refresh(agent)
     return agent

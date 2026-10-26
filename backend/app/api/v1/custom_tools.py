@@ -93,6 +93,14 @@ def _used_by_column():
             .correlate(CustomTool).scalar_subquery())
 
 
+
+async def _note(db: AsyncSession, tool: CustomTool, user_id: str, event: str, summary: str, **meta) -> None:
+    """A change to a custom tool, on the Activity page of its space."""
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=tool.org_id, actor_id=user_id, event_type=event, target_type="custom_tool",
+                          target_id=tool.id, target_name=tool.display_name or tool.name, summary=summary,
+                          metadata=meta or None)
+
 @router.get("", summary="List custom tools")
 async def list_custom_tools(
     search: str | None = Query(default=None, max_length=200),
@@ -244,6 +252,8 @@ async def create_custom_tool(
         raise _name_exists(body.name)
     await record_audit(db, current_user.id, "custom_tool.created", request=request,
                        details=f"tool={tool.id} name={tool.name!r} org={org_id} method={tool.http_method}")
+    await _note(db, tool, current_user.id, "custom_tool.created",
+                f"created custom tool {tool.display_name or tool.name}", method=tool.http_method)
     await db.commit()
     await db.refresh(tool)
     return _tool_response(tool)
@@ -309,9 +319,13 @@ async def update_custom_tool(
     if "ask_before" in changed and updates.get("ask_before") is False:
         await record_audit(db, current_user.id, "custom_tool.runs_without_asking", request=request,
                            details=f"tool={tool.id} name={tool.name!r} org={tool.org_id}")
+        await _note(db, tool, current_user.id, "custom_tool.unattended",
+                    f"let custom tool {tool.display_name or tool.name} run without asking")
     if changed:
         await record_audit(db, current_user.id, "custom_tool.updated", request=request,
                            details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} changed={','.join(changed)}")
+        await _note(db, tool, current_user.id, "custom_tool.updated",
+                    f"edited custom tool {tool.display_name or tool.name}", changed=changed)
 
     await db.commit()
     await db.refresh(tool)
@@ -357,6 +371,8 @@ async def delete_custom_tool(
     tool.is_active = False
     await record_audit(db, current_user.id, "custom_tool.deleted", request=request,
                        details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} detached={detached}")
+    await _note(db, tool, current_user.id, "custom_tool.deleted", f"deleted custom tool {tool.display_name or tool.name}",
+                **({"agents": detached} if detached else {}))
     await db.commit()
 
 

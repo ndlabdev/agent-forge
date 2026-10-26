@@ -60,6 +60,15 @@ async def _org_names(db: AsyncSession, org_ids: set[str]) -> dict[str, str]:
     return dict((await db.execute(select(Organization.id, Organization.name).where(Organization.id.in_(org_ids)))).all())
 
 
+
+async def _note(db: AsyncSession, key: PlatformApiKey, user_id: str, event: str, summary: str) -> None:
+    """A platform API key made, replaced or revoked, on the Activity page of
+    its space — its name and first characters, never the key."""
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=key.org_id, actor_id=user_id, event_type=event, target_type="api_key",
+                          target_id=key.id, target_name=key.name, summary=summary,
+                          metadata={"prefix": key.key_prefix, "scopes": list(key.scopes or [])})
+
 @router.get("", summary="List platform API keys", response_model=PlatformKeyListResponse)
 async def list_platform_keys(
     current_user: User = Depends(get_current_user),
@@ -132,6 +141,8 @@ async def create_platform_key(
         org_id=body.org_id,
     )
     db.add(key)
+    await db.flush()
+    await _note(db, key, current_user.id, "api_key.created", f"made API key {key.name}")
     await db.commit()
     await db.refresh(key)
 
@@ -217,6 +228,8 @@ async def rotate_platform_key(
         org_id=old_key.org_id,
     )
     db.add(new_key)
+    await db.flush()
+    await _note(db, new_key, current_user.id, "api_key.rotated", f"replaced API key {new_key.name} with a new one")
     await db.commit()
     await db.refresh(new_key)
 
@@ -248,5 +261,6 @@ async def delete_platform_key(
         )
 
     logger.info("Platform API key deleted: user=%s key_id=%s", current_user.id, key_id)
+    await _note(db, key, current_user.id, "api_key.revoked", f"revoked API key {key.name}")
     await db.delete(key)
     await db.commit()

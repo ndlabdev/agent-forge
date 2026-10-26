@@ -8,7 +8,7 @@ from app.api.v1 import (
     two_factor, mcp_servers, alert_rules, developer_docs,
     secrets, trace_exports, widgets, batch_runs, approvals, chat, dashboard,
     prompt_templates, eval_harness, optimizations, interop,
-    artifacts, gallery,
+    artifacts, gallery, activity,
 )
 
 router = APIRouter()
@@ -43,6 +43,7 @@ router.include_router(knowledge_bases.router, prefix="/knowledge-bases", tags=["
 router.include_router(knowledge_bases.agent_kb_router, prefix="/agents", tags=["knowledge-bases"])
 router.include_router(usage_alerts.router, prefix="/usage-alerts", tags=["usage-alerts"])
 router.include_router(org_activities.router, prefix="/org-activities", tags=["org-activities"])
+router.include_router(activity.router, prefix="/activity", tags=["activity"])
 router.include_router(platform_keys.router, prefix="/platform-keys", tags=["platform-keys"])
 router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["mcp-servers"])
 router.include_router(alert_rules.router, prefix="/alerts", tags=["alerts"])

@@ -123,6 +123,19 @@ def _pause(schedule: AgentSchedule, reason: str, detail: str) -> None:
     schedule.paused_detail = detail[:500]
 
 
+async def _note_paused(db: AsyncSession, schedule: AgentSchedule, agent: Agent | None, why: str, **meta) -> None:
+    """Heedpilot paused a schedule: on the Activity page of its agent's space,
+    as its maker's (whose schedule it is). Never the run's error text."""
+    if agent is None:
+        return
+    from app.utils.activity import record_activity
+    name = schedule.name or schedule.cron_expression
+    await record_activity(db, org_id=agent.org_id, actor_id=schedule.user_id, event_type="schedule.auto_paused",
+                          target_type="schedule", target_id=schedule.id, target_name=name, agent_id=agent.id,
+                          summary=f"schedule {name} of {agent.name} was paused: {why}",
+                          metadata={"agent": agent.name, "by": "heedpilot", "why": why, **meta})
+
+
 def _label(schedule: AgentSchedule, agent_name: str) -> str:
     # Notification text can reach an email digest: names are escaped.
     return html_escape((schedule.name or agent_name or "schedule")[:80])
@@ -246,6 +259,7 @@ async def _hand_out(db: AsyncSession, schedule: AgentSchedule, user: User, agent
         _pause(schedule, PAUSED_ACCESS, "You no longer have access to this agent.")
         _notify(db, schedule, agent, f"Schedule '{_label(schedule, agent.name)}' paused",
                 "It stopped because you no longer have access to the agent.")
+        await _note_paused(db, schedule, agent, "its maker no longer has access to the agent")
         logger.info("schedule_paused_access schedule=%s user=%s", schedule.id, schedule.user_id)
         return None
     late = now - schedule.next_run_at
@@ -315,6 +329,8 @@ async def on_run_ended(run_id: str) -> None:
             agent = await db.get(Agent, schedule.agent_id)
             reason = html_escape((run.error_message or "The runs failed")[:300])
             _pause(schedule, PAUSED_FAILURES, reason)
+            await _note_paused(db, schedule, agent, f"{schedule.consecutive_failures} failed runs in a row",
+                               failures=schedule.consecutive_failures)
             _notify(db, schedule, agent,
                     f"Schedule '{_label(schedule, agent.name if agent else '')}' paused after "
                     f"{schedule.consecutive_failures} failed runs",

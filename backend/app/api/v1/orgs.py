@@ -95,6 +95,8 @@ async def create_org(
 
     # Auto-switch to the new org
     current_user.active_org_id = org.id
+    await record_activity(db, org_id=org.id, actor_id=current_user.id, event_type="org.created", target_type="org",
+                          target_id=org.id, target_name=org.name, summary=f"created the organization {org.name}")
 
     await db.commit()
     await db.refresh(org)
@@ -605,6 +607,9 @@ async def leave_org(
     from app.core.agent_access import stop_for_org_exit
     await stop_for_org_exit(db, org.id, current_user.id)
     await db.delete(member)
+    await record_activity(db, org_id=org.id, actor_id=current_user.id, event_type="member.left", target_type="member",
+                          target_id=current_user.id, target_name=_named(current_user),
+                          summary=f"{_named_first(current_user)} left the organization")
 
     # Clear active org
     current_user.active_org_id = None

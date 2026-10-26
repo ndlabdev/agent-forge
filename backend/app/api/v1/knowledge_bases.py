@@ -32,6 +32,7 @@ from app.schemas.knowledge_base import (
     LOADED_DOCUMENT_TYPES,
     MAX_DOCUMENT_SIZE_MB,
 )
+from app.utils.activity import record_activity
 from app.utils.pagination import decode_cursor, encode_cursor
 
 logger = logging.getLogger(__name__)
@@ -135,6 +136,12 @@ async def _get_kb(kb_id: str, user: User, db: AsyncSession, manage: bool) -> tup
 # ── CRUD ──────────────────────────────────────────────────────
 
 
+
+async def _note(db: AsyncSession, kb: KnowledgeBase, user_id: str, event: str, summary: str, **meta) -> None:
+    """A change to a knowledge base, on the Activity page of its space."""
+    await record_activity(db, org_id=kb.org_id, actor_id=user_id, event_type=event, target_type="knowledge_base",
+                          target_id=kb.id, target_name=kb.name, summary=summary, metadata=meta or None)
+
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create knowledge base")
 async def create_kb(
     body: KBCreate,
@@ -178,6 +185,8 @@ async def create_kb(
         description=body.description,
     )
     db.add(kb)
+    await db.flush()
+    await _note(db, kb, current_user.id, "kb.created", f"created knowledge base {kb.name}")
     await db.commit()
     await db.refresh(kb)
     return _kb_response(kb)
@@ -279,8 +288,14 @@ async def update_kb(
 ) -> dict:
     kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
     update_data = body.model_dump(exclude_unset=True)
+    before = kb.name
+    changed = sorted(k for k, v in update_data.items() if getattr(kb, k) != v)
     for key, value in update_data.items():
         setattr(kb, key, value)
+    if changed:
+        await _note(db, kb, current_user.id, "kb.updated",
+                    f"renamed knowledge base {before} to {kb.name}" if kb.name != before
+                    else f"edited knowledge base {kb.name}", changed=changed, **({"from": before} if kb.name != before else {}))
     await db.commit()
     await db.refresh(kb)
     return _kb_response(kb, True, (await _counts(db, [kb.id]))[kb.id])
@@ -346,6 +361,8 @@ async def delete_kb(
     from app.core.kb import delete_kb_chunks
     await db.execute(delete(AgentKnowledgeBase).where(AgentKnowledgeBase.kb_id == kb_id))
     await delete_kb_chunks(db, kb_id)
+    await _note(db, kb, current_user.id, "kb.deleted", f"deleted knowledge base {kb.name}",
+                **({"agents": len(agents)} if agents else {}))
     await db.commit()
 
     # Clean up stored files in background
@@ -383,6 +400,8 @@ async def make_kb_personal(
         AgentKnowledgeBase.kb_id == kb.id,
         AgentKnowledgeBase.agent_id.in_(select(Agent.id).where(Agent.org_id.is_not(None))),
     ).returning(AgentKnowledgeBase.agent_id))).scalars().all()
+    await _note(db, kb, current_user.id, "kb.made_personal", f"took knowledge base {kb.name} out of the organization",
+                **({"agents": len(taken_off)} if taken_off else {}))
     kb.org_id = None
     await db.commit()
     await db.refresh(kb)
@@ -527,6 +546,9 @@ async def upload_document(
         status=KBDocumentStatus.PENDING,
     )
     db.add(doc)
+    await db.flush()
+    await _note(db, kb, current_user.id, "kb.document_added", f"added {safe_name} to {kb.name}",
+                filename=safe_name, document_id=doc.id)
     await db.commit()
     await db.refresh(doc)
 
@@ -631,10 +653,12 @@ async def replace_document(
             await asyncio.to_thread(new.unlink, True)
         raise busy or HTTPException(status.HTTP_409_CONFLICT, {
             "code": "DOCUMENT_BUSY", "message": "It changed while uploading — try again"})
-    old_path = doc.storage_path
+    old_path, old_name = doc.storage_path, doc.filename
     await _leave_ready(db, doc)
     doc.storage_path, doc.filename, doc.content_type, doc.size_bytes = relative_path, safe_name, content_type, size
     doc.status, doc.error_message, doc.status_at = KBDocumentStatus.PENDING, None, func.now()
+    await _note(db, kb, current_user.id, "kb.document_replaced", f"replaced {old_name} in {kb.name} with {safe_name}",
+                filename=safe_name, document_id=doc.id, **({"from": old_name} if old_name != safe_name else {}))
     await db.commit()
     await db.refresh(doc)
     old = await asyncio.to_thread(_stored_file, old_path)
@@ -764,7 +788,7 @@ async def delete_document(
     current_user: User = Depends(require_scope("kb:write")),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    await _get_kb(kb_id, current_user, db, manage=True)
+    kb, _ = await _get_kb(kb_id, current_user, db, manage=True)
 
     result = await db.execute(
         select(KBDocument).where(KBDocument.id == doc_id, KBDocument.kb_id == kb_id)
@@ -789,6 +813,8 @@ async def delete_document(
         )
 
     await db.delete(doc)
+    await _note(db, kb, current_user.id, "kb.document_removed", f"removed {doc.filename} from {kb.name}",
+                filename=doc.filename)
     await db.commit()
 
     # Chunks/vectors went with the document row (FK ON DELETE CASCADE).

@@ -60,6 +60,16 @@ def _webhook_out(webhook: AgentWebhook, token: str | None = None) -> dict:
     }
 
 
+
+async def _note(db: AsyncSession, agent: Any, hook: AgentWebhook, user_id: str, event: str, summary: str,
+                **meta: Any) -> None:
+    """A change to a webhook, on the Activity page of its agent's space —
+    never its URL, token or secret."""
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=agent.org_id, actor_id=user_id, event_type=event, target_type="webhook",
+                          target_id=hook.id, target_name=agent.name, agent_id=agent.id, summary=summary,
+                          metadata={"agent": agent.name, **meta})
+
 @management_router.get(
     "/{agent_id}/webhooks",
     summary="Get webhook config for an agent",
@@ -111,6 +121,9 @@ async def enable_webhook(
         token, token_hash, hint = webhooks.new_token()
         webhook = AgentWebhook(agent_id=agent_id, user_id=current_user.id, trigger_token_hash=token_hash, token_hint=hint)
         db.add(webhook)
+        await db.flush()
+    if not webhook.is_active or token:
+        await _note(db, agent, webhook, current_user.id, "webhook.enabled", f"turned on a webhook for {agent.name}")
     webhook.is_active = True
     await db.commit()
     await db.refresh(webhook)
@@ -143,6 +156,8 @@ async def update_webhook(
         )
 
     updates = body.model_dump(exclude_unset=True)
+    was_active = webhook.is_active
+    before = {f: getattr(webhook, f) for f in ("callback_url", "events", "sources", "return_result", "task_template")}
 
     if "callback_url" in updates:
         if updates["callback_url"]:
@@ -183,6 +198,16 @@ async def update_webhook(
     webhook.callback_paused_reason = None
     webhook.consecutive_failures = 0
 
+    changed = sorted(f for f, v in before.items() if getattr(webhook, f) != v)
+    if "callback_secret" in updates:
+        changed.append("callback_secret")
+    if was_active != webhook.is_active:
+        await _note(db, agent, webhook, current_user.id, "webhook.enabled" if webhook.is_active else "webhook.disabled",
+                    f"turned {'on' if webhook.is_active else 'off'} the webhook of {agent.name}")
+    if changed:
+        await _note(db, agent, webhook, current_user.id, "webhook.updated", f"edited the webhook of {agent.name}",
+                    changed=changed)
+
     await db.commit()
     await db.refresh(webhook)
 
@@ -200,7 +225,7 @@ async def regenerate_token(
     db: AsyncSession = Depends(get_db),
     _: None = Depends(webhook_regenerate_rate_limit),
 ) -> dict:
-    await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.AUTOMATE)
 
     result = await db.execute(
         select(AgentWebhook).where(
@@ -219,6 +244,7 @@ async def regenerate_token(
 
     # The old URL stops working now; the new one is shown this once.
     token, webhook.trigger_token_hash, webhook.token_hint = webhooks.new_token()
+    await _note(db, agent, webhook, current_user.id, "webhook.rotated", f"made a new trigger URL for {agent.name}")
     await db.commit()
     await db.refresh(webhook)
 
@@ -459,6 +485,8 @@ async def disable_member_webhook(
                 body=html_escape(f"The owner of the organization turned off your webhook on {agent.name}: "
                                  "its trigger URL starts nothing and no callbacks are sent.")[:500]))
         logger.info("webhook_disabled_by_org_owner webhook=%s by=%s", hook.id, current_user.id)
+        await _note(db, agent, hook, current_user.id, "webhook.disabled",
+                    f"turned off a member's webhook on {agent.name}", member=hook.user_id)
         await db.commit()
     return {"status": "success", "data": {"id": hook.id, "is_active": False}}
 

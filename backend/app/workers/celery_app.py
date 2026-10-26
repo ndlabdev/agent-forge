@@ -91,6 +91,11 @@ celery_app.conf.update(
             "task": "cleanup_orphan_uploads",
             "schedule": 3600.0,
         },
+        # Daily at 03:39 UTC — Activity lines older than a year (docs/ACTIVITY_PLAN.md Q6).
+        "prune-activities": {
+            "task": "prune_activities",
+            "schedule": crontab(hour="3", minute="39"),
+        },
         # Daily at 03:33 UTC — prune audit-log entries past the retention window.
         "prune-audit-logs": {
             "task": "prune_audit_logs",
@@ -197,6 +202,7 @@ _QUEUES = {
         # Evals (workers/eval_runner.py): the same kind of short nudges.
         "run_eval", "auto_eval",
         "sweep_webhook_deliveries", "prune_widget_records", "check_mcp_servers", "purge_deleted_agents",
+        "prune_activities",
     ],
     # Document ingestion (parsing, chunking, embeddings) and anything new.
     "default": ["process_kb_document", "store_run_memory", "score_eval_case"],

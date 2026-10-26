@@ -143,6 +143,14 @@ def _name_exists(name: str) -> HTTPException:
         "code": "NAME_EXISTS", "message": f"An MCP server named '{name}' already exists here"})
 
 
+
+async def _note(db: AsyncSession, server: McpServer, user_id: str, event: str, summary: str, **meta) -> None:
+    """A change to an MCP server or its tools, on the Activity page of its
+    space. Never its address's secrets: its name only."""
+    from app.utils.activity import record_activity
+    await record_activity(db, org_id=server.org_id, actor_id=user_id, event_type=event, target_type="mcp_server",
+                          target_id=server.id, target_name=server.name, summary=summary, metadata=meta or None)
+
 @router.get("", summary="List MCP servers")
 async def list_mcp_servers(
     search: str | None = Query(default=None, max_length=200),
@@ -319,6 +327,7 @@ async def oauth_finish(
         raise _oauth_failed(exc) from exc
     await record_audit(db, current_user.id, "mcp_server.signed_in", request=request,
                        details=f"server={server.id} issuer={server.oauth_issuer}")
+    await _note(db, server, current_user.id, "mcp.signed_in", f"signed in to MCP server {server.name}")
     await db.commit()
     report = await discovery.discover(db, server)
     await db.refresh(server)
@@ -453,6 +462,8 @@ async def create_mcp_server(
     except IntegrityError:
         await db.rollback()
         raise _name_exists(body.name)
+    await _note(db, server, current_user.id, "mcp.connected", f"connected MCP server {server.name}")
+    await db.commit()
     await db.refresh(server)
     if body.tools_on is None:
         return {"status": "success", "data": _server_out(server)}
@@ -574,10 +585,14 @@ async def update_mcp_server(
         if new_type == "oauth":
             updates["auth_config_encrypted"] = None
     _ALLOWED_UPDATE_FIELDS = {"name", "url", "transport", "auth_type", "auth_config_encrypted", "headers_encrypted"}
+    changed = sorted({"auth_config_encrypted": "auth", "headers_encrypted": "headers"}.get(f, f)
+                     for f, v in updates.items() if f in _ALLOWED_UPDATE_FIELDS and getattr(server, f) != v)
     for field, value in updates.items():
         if field not in _ALLOWED_UPDATE_FIELDS:
             continue
         setattr(server, field, value)
+    if changed:
+        await _note(db, server, current_user.id, "mcp.updated", f"edited MCP server {server.name}", changed=changed)
 
     try:
         await db.commit()
@@ -618,6 +633,8 @@ async def delete_mcp_server(
     detached = await mcp_usage.detach_all(db, server, current_user.id) if in_use else 0
     await record_audit(db, current_user.id, "mcp_server.deleted", request=request,
                        details=f"server={server.id} name={server.name!r} detached={detached}")
+    await _note(db, server, current_user.id, "mcp.removed", f"removed MCP server {server.name}",
+                **({"agents": detached} if detached else {}))
     server.is_active = False
     # Its sign-in goes with it.
     server.oauth_token_encrypted = None
@@ -733,12 +750,17 @@ async def toggle_mcp_tool(
         if tool.state != "approved" or tool.approved_hash != tool.current_hash:
             await _approve(db, current_user, request, server, tool)
         tool.is_enabled = True
-    elif body.is_enabled is False:
+    elif body.is_enabled is False and tool.is_enabled:
         tool.is_enabled = False
+        await _note(db, server, current_user.id, "mcp.tool_disabled", f"turned off {tool.name} on {server.name}",
+                    tool=tool.name)
     if body.ask_before is not None:
         if body.ask_before is False:
             await record_audit(db, current_user.id, "mcp_tool.runs_without_asking", request=request,
                                details=f"server={server.id} tool={tool.name!r}")
+        if body.ask_before is False and tool.ask_before is not False:
+            await _note(db, server, current_user.id, "mcp.tool_unattended",
+                        f"let {tool.name} on {server.name} run without asking", tool=tool.name)
         tool.ask_before = body.ask_before
     await db.commit()
     await db.refresh(tool)
@@ -751,6 +773,9 @@ async def _approve(db: AsyncSession, user: User, request: Request, server: McpSe
     await record_audit(db, user.id, "mcp_tool.approved", request=request,
                        details=f"server={server.id} tool={tool.name!r} was={tool.state} "
                                f"hash={tool.current_hash} flags={[f['code'] for f in tool.flags or []]}")
+    await _note(db, server, user.id, "mcp.tool_approved",
+                f"approved {tool.name} on {server.name}" + (" after it changed" if tool.state == "changed" else ""),
+                tool=tool.name, **({"changed": True} if tool.state == "changed" else {}))
     mcp_trust.approve(tool)
 
 
@@ -782,6 +807,7 @@ async def oauth_disconnect(
 ) -> dict:
     server = await _managed_server(server_id, current_user, db)
     await record_audit(db, current_user.id, "mcp_server.signed_out", request=request, details=f"server={server.id}")
+    await _note(db, server, current_user.id, "mcp.signed_out", f"signed out of MCP server {server.name}")
     await mcp_oauth.disconnect(db, server)
     await db.refresh(server)
     return {"status": "success", "data": _server_detail_out(server, await _counts(db, server.id))}

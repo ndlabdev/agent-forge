@@ -38,7 +38,6 @@ from app.schemas.pipeline import has_approval_step
 from app.models.user import User
 from app.models.usage_alert import UsageAlert
 from app.models.user_api_key import UserApiKey
-from app.utils.activity import record_activity
 from app.utils.audit import record_audit
 from app.utils.crypto import decrypt_api_key_async
 from app.utils.email import send_email
@@ -639,25 +638,6 @@ async def _finish_run(
     # Tool-generated files must persist for user download.
     if user_upload_paths:
         await asyncio.to_thread(_cleanup_specific_files, user_upload_paths)
-
-    # Record org activity (decoupled — never fails the run)
-    if agent.org_id:
-        try:
-            event_map = {
-                RunStatus.SUCCESS: "run.completed",
-                RunStatus.ERROR: "run.failed",
-                RunStatus.TIMEOUT: "run.timeout",
-            }
-            await record_activity(
-                db, org_id=agent.org_id, actor_id=user.id,
-                event_type=event_map.get(run.status, "run.completed"),
-                target_type="run", target_id=run.id, target_name=agent.name,
-                summary=f"run of {agent.name} {run.status}",
-                metadata={"duration_ms": run.duration_ms, "model": run.model_used},
-            )
-            await db.commit()
-        except Exception:
-            logger.debug("activity_record_failed run=%s", run.id, exc_info=True)
 
     if not measurement:
         # Send notification (decoupled — never fails the run). A batch tells its
@@ -2002,6 +1982,43 @@ async def _prune_audit_logs() -> None:
         logger.info("prune_audit_logs removed=%d older_than_days=%d", deleted, _AUDIT_LOG_RETENTION_DAYS)
 
 
+ACTIVITY_RETENTION_DAYS = 365   # docs/ACTIVITY_PLAN.md Q6
+_ACTIVITY_PRUNE_BATCH = 5000
+
+
+@celery_app.task(
+    name="prune_activities",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def prune_activities_task() -> None:
+    """The Activity page keeps a year of changes; older lines go."""
+    run_async(_prune_activities())
+
+
+async def _prune_activities() -> int:
+    from app.models.activity import Activity
+
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:prune_activities", "1", nx=True, ex=600):
+        logger.debug("Skipping prune_activities — another instance holds the lock")
+        return 0
+    cutoff = datetime.now(timezone.utc) - timedelta(days=ACTIVITY_RETENTION_DAYS)
+    removed = 0
+    async with _get_session_factory()() as db:
+        while True:  # in batches: no long lock on a big table
+            old = select(Activity.id).where(Activity.created_at < cutoff).limit(_ACTIVITY_PRUNE_BATCH)
+            gone = (await db.execute(delete(Activity).where(Activity.id.in_(old.scalar_subquery())))).rowcount or 0
+            await db.commit()
+            removed += gone
+            if gone < _ACTIVITY_PRUNE_BATCH:
+                break
+    if removed:
+        logger.info("prune_activities removed=%d older_than_days=%d", removed, ACTIVITY_RETENTION_DAYS)
+    return removed
+
+
 @celery_app.task(
     name="prune_widget_records",
     autoretry_for=(ConnectionError, OSError),
@@ -2124,6 +2141,19 @@ async def _extract_kb_text(doc) -> tuple[str, str]:
     return text, doc.content_type
 
 
+async def _note_document_failed(db: AsyncSession, doc: dict, message: str) -> None:
+    """A document that couldn't be loaded, on the Activity page of its
+    knowledge base's space. *doc*: its fields, read before any rollback."""
+    from app.models.knowledge_base import KnowledgeBase
+    from app.utils.activity import record_activity
+    kb = await db.get(KnowledgeBase, doc["kb_id"])
+    if kb is not None:
+        await record_activity(db, org_id=kb.org_id, actor_id=doc["user_id"], event_type="kb.document_failed",
+                              target_type="knowledge_base", target_id=kb.id, target_name=kb.name,
+                              summary=f"{doc['filename']} couldn't be loaded into {kb.name}",
+                              metadata={"filename": doc["filename"], "document_id": doc["id"], "reason": message[:200]})
+
+
 async def _process_kb_document(doc_id: str) -> None:
     from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
@@ -2147,6 +2177,7 @@ async def _process_kb_document(doc_id: str) -> None:
         doc.status = KBDocumentStatus.PROCESSING
         doc.status_at = datetime.now(timezone.utc)
         await db.commit()
+        noted = {"id": doc.id, "kb_id": doc.kb_id, "user_id": doc.user_id, "filename": doc.filename}
 
         async def finish(**values: Any) -> bool:
             """Only the processing → ready/error change counts: another run of
@@ -2166,6 +2197,7 @@ async def _process_kb_document(doc_id: str) -> None:
                 # kept its old ones until now).
                 if await finish(status=KBDocumentStatus.ERROR, error_message=message):
                     await db.execute(delete(KBChunk).where(KBChunk.doc_id == doc_id))
+                    await _note_document_failed(db, noted, message)
                 await db.commit()
 
             if not text or not text.strip():
@@ -2222,8 +2254,10 @@ async def _process_kb_document(doc_id: str) -> None:
             await db.rollback()
             # Its passages go too: a document in error isn't searched (one
             # being replaced kept its old passages until now).
-            if await finish(status=KBDocumentStatus.ERROR, error_message=_kb_error_message(exc)):
+            message = _kb_error_message(exc)
+            if await finish(status=KBDocumentStatus.ERROR, error_message=message):
                 await db.execute(delete(KBChunk).where(KBChunk.doc_id == doc_id))
+                await _note_document_failed(db, noted, message)
             await db.commit()
 
 

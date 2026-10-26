@@ -170,16 +170,15 @@ async def restore_version(
         for field, value in restored.items():
             setattr(agent, field, value)
         _settle_approval(agent)  # tools may have changed
+        await record_activity(
+            db, org_id=agent.org_id, actor_id=current_user.id,
+            event_type="agent.rolled_back", target_type="agent",
+            target_id=agent.id, target_name=agent.name,
+            summary=f"brought agent {agent.name} back to version {version_number}",
+            metadata={"version": agent.version, "from_version": version_number},
+        )
         await db.commit()
         await db.refresh(agent)
-        if agent.org_id:
-            await record_activity(
-                db, org_id=agent.org_id, actor_id=current_user.id,
-                event_type="agent.updated", target_type="agent",
-                target_id=agent.id, target_name=agent.name,
-                summary=f"restored agent {agent.name} to version {version_number}",
-            )
-            await db.commit()
 
     return {**await _agent_response_named(db, agent), "left_out": left_out}
 
