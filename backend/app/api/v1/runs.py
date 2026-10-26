@@ -51,6 +51,24 @@ runs_router = APIRouter()
 _VALID_RUN_STATUSES = RunStatus.ALL
 _DONE_STATUSES = RunStatus.TERMINAL
 
+
+def _status_is(run_status: str):
+    """A status filter; "failed" is an error or a time-out (as Analytics counts it)."""
+    if run_status == "failed":
+        return Run.status.in_((RunStatus.ERROR, RunStatus.TIMEOUT))
+    return Run.status == run_status
+
+
+def _moment(value: str, end: bool = False) -> datetime:
+    """A date filter's moment, in UTC: a day (YYYY-MM-DD) starts at 00:00 UTC
+    (with *end*: the next day's start); a time without a zone is UTC."""
+    from datetime import timedelta, timezone
+    if len(value) == 10:
+        d = datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+        return d + timedelta(days=1) if end else d
+    t = datetime.fromisoformat(value)
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
 # Where a run came from (docs/RUNS_UI_PLAN.md §3.1), first match wins.
 RUN_SOURCES = ("manual", "chat", "schedule", "batch", "step", "widget", "webhook", "api", "eval")
 
@@ -826,7 +844,10 @@ async def list_runs(
     cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=20, ge=1, le=100),
     agent_id: str | None = Query(default=None, max_length=50),
-    run_status: str | None = Query(default=None, alias="status", max_length=20, description="Filter by status: pending, running, success, error, timeout"),
+    run_status: str | None = Query(default=None, alias="status", max_length=20, description="Filter by status: pending, running, success, error, timeout — or failed: error or timeout"),
+    reason: Literal["time_limit", "provider_quota", "provider_busy", "model_rejected", "out_of_credits", "step_limit",
+                    "tools_unavailable", "other"] | None = Query(
+        default=None, description="Why it failed (core/run_reasons): only failed runs with this reason"),
     model: str | None = Query(default=None, max_length=100),
     date_from: str | None = Query(default=None, max_length=30),
     date_to: str | None = Query(default=None, max_length=30),
@@ -872,7 +893,7 @@ async def list_runs(
         shared_filters.append(Run.model_used == model)
     if date_from:
         try:
-            shared_filters.append(Run.created_at >= datetime.fromisoformat(date_from))
+            shared_filters.append(Run.created_at >= _moment(date_from))
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -880,14 +901,19 @@ async def list_runs(
             )
     if date_to:
         try:
-            shared_filters.append(Run.created_at <= datetime.fromisoformat(date_to))
+            # A day (YYYY-MM-DD) is all of it: up to the next day's start.
+            shared_filters.append(Run.created_at < _moment(date_to, end=True) if len(date_to) == 10
+                                  else Run.created_at <= _moment(date_to))
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail={"code": "INVALID_DATE", "message": "Invalid date_to format. Use ISO 8601."},
             )
 
-    if run_status and run_status not in _VALID_RUN_STATUSES:
+    if reason:
+        from app.core.run_reasons import reason_sql
+        shared_filters.append(reason_sql() == reason)
+    if run_status and run_status not in _VALID_RUN_STATUSES and run_status != "failed":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "INVALID_STATUS", "message": f"Invalid status. Must be one of: {', '.join(sorted(_VALID_RUN_STATUSES))}"},
@@ -909,7 +935,7 @@ async def list_runs(
         total_query = select(func.count()).select_from(Run).where(base_filter)
         for f in shared_filters:
             total_query = total_query.where(f)
-        total_query = total_query.where(Run.status == run_status)
+        total_query = total_query.where(_status_is(run_status))
         total = (await db.execute(total_query)).scalar() or 0
     else:
         total = sum(counts.values())
@@ -929,7 +955,7 @@ async def list_runs(
         query = query.where(f)
 
     if run_status:
-        query = query.where(Run.status == run_status)
+        query = query.where(_status_is(run_status))
 
     if cursor:
         cursor_ts, cursor_id = decode_cursor(cursor)

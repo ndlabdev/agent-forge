@@ -224,3 +224,34 @@ async def test_csv_has_the_pages_numbers(w, no_export_limit):
     assert "Why it failed" in head and len(rows) == 2
     assert rows[bad]["Why it failed"] == "provider_busy" and rows[ok]["Credits"] == "4"
     assert rows[ok]["Source"] == "manual" and rows[ok]["Time worked (ms)"] == "4000"
+
+
+# ── Down to the runs: the Runs page shows the very runs counted ──
+
+
+async def test_each_number_opens_the_same_runs_on_the_runs_page(w):
+    aid = await w.agent(0)
+    yesterday = NOW() - timedelta(days=1)
+    await _add(w, *[_run(w, aid, status=s, error_message=m) for s, m, _ in REASON_CASES],
+               _run(w, aid), _run(w, aid, status="cancelled"),
+               _run(w, aid, created_at=yesterday.replace(hour=23, minute=59)),
+               _run(w, aid, status="timeout", created_at=yesterday.replace(hour=0, minute=1)))
+    w.as_user(0)
+    d = await _report(w)
+
+    async def listed(**params) -> int:
+        r = await w.client.get("/api/v1/runs", params={"limit": 100, **params})
+        assert r.status_code == 200, r.text
+        return len(r.json()["data"])
+
+    rng = {"date_from": d["range"]["start"], "date_to": d["range"]["end"]}
+    assert await listed(**rng) == d["kpis"]["runs"]
+    assert await listed(status="failed", **rng) == d["kpis"]["failed"]
+    for x in d["by_reason"]:
+        assert await listed(status="failed", reason=x["reason"], **rng) == x["runs"], x
+    day = str(yesterday.date())
+    on_day = next(x for x in d["daily"] if x["date"] == day)
+    # a whole day: 00:01 and 23:59 both in
+    assert await listed(date_from=day, date_to=day) == on_day["succeeded"] + on_day["failed"] + on_day["other"] == 2
+    r = await w.client.get("/api/v1/runs", params={"reason": "nonsense"})
+    assert r.status_code == 422
