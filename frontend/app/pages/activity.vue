@@ -6,7 +6,7 @@ definePageMeta({ middleware: 'auth' })
 
 const filters = reactive<OrgActivityFilters>({})
 
-const { data, isLoading, hasNextPage, isFetchingNextPage, fetchNextPage } = useOrgActivitiesQuery(filters)
+const { data, isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useOrgActivitiesQuery(filters)
 
 const activities = computed(() =>
   data.value?.pages.flatMap(p => p.data) ?? []
@@ -51,7 +51,20 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
       <div class="max-w-3xl space-y-4">
         <ActivityFilterBar v-model:target-type="filters.targetType" />
 
-        <div class="rounded-xl border border-default bg-default overflow-hidden">
+        <UAlert
+          v-if="isError"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-x"
+          title="Couldn't load the activity"
+          :description="getErrorMessage(error, '')"
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
+        />
+
+        <div
+          v-else
+          class="rounded-xl border border-default bg-default overflow-hidden"
+        >
           <ActivityList
             :activities="activities"
             :has-next-page="hasNextPage"

@@ -3,9 +3,9 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
-class OrgActivityOut(BaseModel):
+class ActivityOut(BaseModel):
     id: str
-    org_id: str
+    org_id: str | None
     actor_id: str
     actor_name: str | None = None
     actor_avatar: str | None = None
@@ -13,6 +13,7 @@ class OrgActivityOut(BaseModel):
     target_type: str
     target_id: str | None
     target_name: str | None
+    agent_id: str | None = None
     summary: str
     metadata: dict | None = Field(None, validation_alias="metadata_")
     created_at: datetime

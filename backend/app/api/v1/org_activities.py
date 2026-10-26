@@ -1,15 +1,15 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.api.deps import get_active_org, get_current_user
 from app.core.database import get_db
-from app.models.org_activity import OrgActivity
+from app.models.activity import Activity
 from app.models.user import User
-from app.schemas.org_activity import OrgActivityOut
+from app.schemas.activity import ActivityOut
 from app.utils.pagination import decode_cursor, encode_cursor
 
 logger = logging.getLogger(__name__)
@@ -19,13 +19,13 @@ router = APIRouter()
 
 def _apply_filters(query, event_type: str | None, target_type: str | None):
     if event_type:
-        query = query.where(OrgActivity.event_type == event_type)
+        query = query.where(Activity.event_type == event_type)
     if target_type:
-        query = query.where(OrgActivity.target_type == target_type)
+        query = query.where(Activity.target_type == target_type)
     return query
 
 
-@router.get("", summary="List org activity feed")
+@router.get("", summary="List the activity of the selected space")
 async def list_org_activities(
     event_type: str | None = Query(None),
     target_type: str | None = Query(None),
@@ -34,21 +34,19 @@ async def list_org_activities(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    # The space selected in the app: an organization's changes, or your own.
     membership = await get_active_org(current_user, db)
-    if not membership:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No active organization")
-
-    _, org = membership
-    org_id = org.id
+    in_space = (Activity.org_id == membership[1].id if membership
+                else (Activity.org_id.is_(None)) & (Activity.actor_id == current_user.id))
 
     # Base query with actor join
     Actor = aliased(User, name="actor")
 
     query = (
-        select(OrgActivity, Actor.name.label("actor_name"), Actor.avatar_url.label("actor_avatar"))
-        .join(Actor, OrgActivity.actor_id == Actor.id)
-        .where(OrgActivity.org_id == org_id)
-        .order_by(OrgActivity.created_at.desc(), OrgActivity.id.desc())
+        select(Activity, Actor.name.label("actor_name"), Actor.avatar_url.label("actor_avatar"))
+        .join(Actor, Activity.actor_id == Actor.id)
+        .where(in_space)
+        .order_by(Activity.created_at.desc(), Activity.id.desc())
     )
 
     query = _apply_filters(query, event_type, target_type)
@@ -57,10 +55,10 @@ async def list_org_activities(
     if cursor:
         cursor_ts, cursor_id = decode_cursor(cursor)
         query = query.where(
-            (OrgActivity.created_at < cursor_ts)
+            (Activity.created_at < cursor_ts)
             | (
-                (OrgActivity.created_at == cursor_ts)
-                & (OrgActivity.id < cursor_id)
+                (Activity.created_at == cursor_ts)
+                & (Activity.id < cursor_id)
             )
         )
 
@@ -76,15 +74,15 @@ async def list_org_activities(
     if not cursor:
         count_query = (
             select(func.count())
-            .select_from(OrgActivity)
-            .where(OrgActivity.org_id == org_id)
+            .select_from(Activity)
+            .where(in_space)
         )
         count_query = _apply_filters(count_query, event_type, target_type)
         total = (await db.execute(count_query)).scalar() or 0
 
     data = []
     for activity, actor_name, actor_avatar in rows:
-        out = OrgActivityOut.model_validate(activity).model_dump()
+        out = ActivityOut.model_validate(activity).model_dump()
         out["actor_name"] = actor_name
         out["actor_avatar"] = actor_avatar
         data.append(out)

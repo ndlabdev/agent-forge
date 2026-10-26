@@ -30,7 +30,7 @@ from app.models.agent_example import AgentExample
 from app.models.agent_knowledge_base import AgentKnowledgeBase
 from app.models.agent_optimization import AgentOptimization
 from app.models.usage_alert import UsageAlert
-from app.models.org_activity import OrgActivity
+from app.models.activity import Activity
 from app.models.platform_api_key import PlatformApiKey
 from app.models.alert_rule import AlertRule, AlertEvent
 from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
@@ -85,7 +85,7 @@ __all__ = [
     "AgentKnowledgeBase",
     "AgentOptimization",
     "UsageAlert",
-    "OrgActivity",
+    "Activity",
     "PlatformApiKey",
     "AlertRule",
     "AlertEvent",

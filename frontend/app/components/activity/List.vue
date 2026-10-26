@@ -58,7 +58,7 @@ const emit = defineEmits<{
       No activity yet
     </p>
     <p class="text-xs text-muted mt-1.5 max-w-xs mx-auto leading-relaxed">
-      Team actions like creating agents, running tasks, and managing members will appear here.
+      Changes to your agents, knowledge bases, tools and team will appear here.
     </p>
   </div>
 
