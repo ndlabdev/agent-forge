@@ -231,3 +231,28 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 - Monitoring sau khi dùng biểu đồ chung: vẫn đạt.
 - **axe sạch** sáng / tối, 1440 / 390px; 390px không tràn; không lỗi JavaScript.
 - **Ghi chú môi trường:** dev server frontend treo vì chokidar lỗi trên một file tạm khi ghi file — khởi động lại container `frontend` là chạy lại.
+
+### DB3 — đổi phạm vi, Get started — xong (2026-10-26)
+
+- **Đổi phạm vi ngay trên Dashboard** (`DashboardSpaceSwitch`):
+  - chỉ hiện khi bạn thuộc ít nhất một tổ chức;
+  - Personal / từng tổ chức, đúng thao tác của Settings → Organization (`switch` / `deselect`);
+  - navbar trên màn rộng, đầu trang trên điện thoại;
+  - đổi xong, Dashboard và danh sách agent tải lại (`resetOrgQueries` thêm `dashboard`).
+- **Get started** (Q5):
+  - 4 bước, mỗi bước tự đánh dấu từ dữ liệu thật: tạo agent (Gallery) → giao việc → thêm tài liệu → cho chạy tự động (lịch / webhook / widget);
+  - bước kế tiếp được làm nổi; "N of 4 done";
+  - "Hide" lưu trong trình duyệt theo user (A5); tự ẩn khi xong cả 4.
+- **Recent activity** (tổ chức): rộng hết hàng.
+- **Sửa khi làm:**
+  - nút chuông thông báo có tên ("Notifications, N unread") — bộ lọc axe của tôi bỏ sót nó vì nhận nhầm là lỗi của khung giao diện;
+  - nút đóng banner "verify your email" có tên ("Dismiss").
+
+**Kiểm thử — E2E, tài khoản mới tạo bằng form đăng ký thật:**
+- **Get started:** "0 of 4 done"; attention "Nothing needs you right now."; không có bộ chọn phạm vi (chưa thuộc tổ chức nào).
+- Có agent đầu tiên → "1 of 4 done".
+- **Hide:** ẩn ngay, tải lại vẫn ẩn; trình duyệt khác vẫn hiện.
+- **Đổi phạm vi:** thêm một tổ chức → bộ chọn hiện "Personal" → chọn tổ chức → "Everyone's runs in Dash Org …", chip credit của tổ chức, DB `active_org_id` đúng, có Recent Activity → chọn lại Personal → DB `null`.
+- **390px tối:** không tràn, bộ chọn hiện trong trang.
+- axe: chỉ còn lỗi đã biết của menu bên (reka `aria-controls=""`); không lỗi JavaScript.
+- Tài khoản thử: `dash-e2e-…@example.com`, giữ lại để bạn xem; mật khẩu chỉ ở scratchpad `dash_e2e_account.json`.

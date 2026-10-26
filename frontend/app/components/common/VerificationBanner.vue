@@ -52,6 +52,7 @@ function resend() {
       color="neutral"
       icon="i-lucide-x"
       class="shrink-0"
+      aria-label="Dismiss"
       @click="dismissed = true"
     />
   </div>

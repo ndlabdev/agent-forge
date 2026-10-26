@@ -50,6 +50,11 @@ const greeting = computed(() => {
         </template>
 
         <template #right>
+          <DashboardSpaceSwitch
+            v-if="d"
+            :org-id="d.space.org_id"
+            class="hidden md:flex"
+          />
           <UButton
             to="/agents/new"
             size="sm"
@@ -101,16 +106,16 @@ const greeting = computed(() => {
         />
 
         <template v-else>
-          <p
-            v-if="d.space.org_id"
-            class="text-sm text-toned -mb-2"
-          >
-            Showing <span class="font-medium text-default">{{ d.space.name }}</span>.
-            <NuxtLink
-              to="/settings/organization"
-              class="underline underline-offset-2"
-            >Switch</NuxtLink>
-          </p>
+          <DashboardSpaceSwitch
+            :org-id="d.space.org_id"
+            class="md:hidden w-full max-w-none"
+          />
+
+          <DashboardGettingStarted
+            v-if="user"
+            :steps="d.getting_started"
+            :user-id="user.id"
+          />
 
           <DashboardAttention :items="d.attention" />
 

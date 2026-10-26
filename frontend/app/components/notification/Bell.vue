@@ -55,6 +55,7 @@ async function onMarkAllRead() {
         color="neutral"
         variant="ghost"
         size="sm"
+        :aria-label="unreadCount ? `Notifications, ${unreadCount} unread` : 'Notifications'"
       />
     </UChip>
 
