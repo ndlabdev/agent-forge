@@ -497,11 +497,17 @@ Public surface (no JWT — widget-key gated, IP rate-limited; see [features/widg
 | ------ | ---- | ---- | ------- |
 | GET | `` | user | List the current user's security events (cursor) |
 
+### activity (`/api/v1/activity`)
+
+| Method | Path | Auth | Purpose |
+| ------ | ---- | ---- | ------- |
+| GET | `` | user | What changed in the selected space (`period` or `start`/`end`, `tz`, `kind`, `agent_id`, `actor_id`, cursor) and each day's runs — docs/features/activity.md |
+
 ### org_activities (`/api/v1/org-activities`)
 
 | Method | Path | Auth | Purpose |
 | ------ | ---- | ---- | ------- |
-| GET | `` | user (in org) | Activity feed for the active organization (cursor, event/target filters) |
+| GET | `` | user | The older feed: the selected space's lines as recorded (cursor, event/target filters) |
 
 ### secrets (`/api/v1/secrets`)
 

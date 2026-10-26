@@ -251,6 +251,8 @@ export interface RunFilters {
   /** A range of whole UTC days, YYYY-MM-DD (from Analytics); wins over datePreset. */
   from?: string
   to?: string
+  /** 'local': from / to are the viewer's own days (from Activity), not UTC ones. */
+  days?: 'local'
   /** Why it failed (backend core/run_reasons), with status "failed". */
   reason?: string
   /** With an agent you manage: everyone's runs on it, not only yours. */

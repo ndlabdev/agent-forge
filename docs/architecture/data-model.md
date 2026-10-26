@@ -9,7 +9,7 @@ AgentForge persists all state in a single Postgres primary, accessed from the Fa
 | Domain | Tables |
 | --- | --- |
 | Identity & Auth | `users`, `oauth_accounts`, `user_api_keys` |
-| Multi-tenant | `organizations`, `org_members`, `org_invitations`, `org_activities` |
+| Multi-tenant | `organizations`, `org_members`, `org_invitations`, `activities` |
 | Agents | `agents`, `agent_versions`, `agent_templates`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_examples` (Learned Examples, pgvector embedding), `agent_schedules`, `agent_webhooks`, `agent_widgets` |
 | Runs & Tasks | `runs`, `batch_runs`, `batch_run_items`, `chat_sessions`, `chat_messages` |
 | Tools | `tools`, `custom_tools`, `mcp_servers`, `mcp_server_tools`, `secrets` |
@@ -141,9 +141,9 @@ erDiagram
 Pulled directly from `ondelete=` clauses in each model. Read this as "deleting a row of `<owner>` triggers ...".
 
 - **User deletion** (`users.id`):
-  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `org_activities`, `credit_transactions`, `batch_runs`, organizations they own.
+  - **CASCADE**: `oauth_accounts`, `user_api_keys`, `org_members`, `agents`, `runs`, `chat_sessions`, `chat_messages` (via session), `knowledge_bases`, `kb_documents`, `secrets`, `custom_tools`, `mcp_servers`, `workflows`, `workflow_runs`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `agent_assignments`, `agent_memories` (via agent), `agent_examples` (via agent; `run_id` SET NULL), `reviews`, `notifications`, `notification_settings`, `usage_alerts`, `alert_rules`, `alert_events`, `audit_logs`, `admin_audit_logs`, `approval_requests`, `platform_api_keys`, `activities`, `credit_transactions`, `batch_runs`, organizations they own.
   - **SET NULL**: `org_invitations.invited_by`.
-- **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `org_activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
+- **Organization deletion**: CASCADE on `org_members`, `org_invitations`, `activities`, `secrets` (with org scope). SET NULL on `agents.org_id`, `knowledge_bases.org_id`, `custom_tools.org_id`, `mcp_servers.org_id`, `credit_transactions.org_id`, `users.active_org_id`.
 - **Agent deletion**: CASCADE on `runs`, `chat_sessions`, `agent_versions`, `agent_assignments`, `agent_knowledge_bases`, `agent_memories`, `agent_schedules`, `agent_webhooks`, `agent_widgets`, `notification_settings`, `alert_rules`, `approval_requests`, `reviews`. SET NULL on `notifications.agent_id`, `alert_events.agent_id`.
 - **Run deletion**: CASCADE on `approval_requests`. SET NULL on `chat_messages.run_id`, `credit_transactions.run_id`, `notifications.run_id`, `webhook_deliveries.run_id`, `batch_run_items.run_id`, `agent_memories.run_id`, `runs.schedule_id`, `runs.workflow_run_id`. The SET NULL pattern preserves audit history when the source run is purged.
 - **Knowledge base deletion**: CASCADE on `kb_documents`, `kb_chunks`, `agent_knowledge_bases`. KBs are soft-deleted in the app, so the API also deletes the KB's `kb_chunks` explicitly.
@@ -169,7 +169,7 @@ AgentForge does **not** use a `deleted_at` timestamp anywhere. Soft delete is co
 - `alert_rules.is_active`, `usage_alerts` (per-channel toggles)
 - `user_api_keys.is_active`, `platform_api_keys.is_active`, `agent_webhooks.is_active`, `secrets.is_active`
 
-Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `org_activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents` / `kb_chunks`, all `ab_test_*` / `batch_run_*` / `workflow_runs` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
+Everything else hard-deletes: `runs`, `chat_messages` / `chat_sessions`, `notifications`, `audit_logs`, `admin_audit_logs`, `credit_transactions`, `activities`, `webhook_deliveries`, `model_lifecycle_events`, `kb_documents` / `kb_chunks`, all `ab_test_*` / `batch_run_*` / `workflow_runs` rows, `alert_events`, `org_members` / `org_invitations`, `oauth_accounts`. Many of these are append-only event ledgers where deletion only happens via parent CASCADE or retention jobs.
 
 ## 7. JSON columns
 
@@ -189,7 +189,7 @@ All JSON columns use Postgres `JSONB`. Notable shapes:
 - **`mcp_servers.headers`** — static HTTP headers added to MCP calls.
 - **`platform_api_keys.scopes`**, **`agent_webhooks.events`** / **`sources`** — string arrays.
 - **`users.backup_codes`** — array of hashed TOTP recovery codes.
-- **`agent_memories.metadata`**, **`org_activities.metadata`**, **`model_lifecycle_events.details`** — open-ended event/context dicts.
+- **`agent_memories.metadata`**, **`activities.metadata`**, **`model_lifecycle_events.details`** — open-ended event/context dicts.
 
 ## 8. Index strategy
 
@@ -215,7 +215,7 @@ Two patterns recur and matter most in prod:
 - `idx_chat_sessions_user_recency (user_id, last_message_at)` — sidebar ordering.
 - `idx_credit_transactions_user_type_created` — filtered billing history.
 - `idx_alert_events_user_created_id (user_id, created_at, id)` — keyset pagination.
-- `idx_org_activities_org_created (org_id, created_at)` — team activity feed.
+- `idx_activities_org_created (org_id, created_at)`, `idx_activities_personal (actor_id, created_at) WHERE org_id IS NULL`, `idx_activities_agent (agent_id, created_at)` — the Activity page (docs/features/activity.md).
 
 **Specialty indexes**:
 

@@ -19,7 +19,7 @@ schedules, approval gates).
 - **Backend** — `/api/v1/agents`, `/api/v1/agents/{id}/knowledge-bases`,
   `/api/v1/agents/{id}/schedules`
 - **Postgres** — `agents`, `agent_versions`, `agent_knowledge_bases`,
-  `agent_schedules`, `org_activities` tables
+  `agent_schedules`, `activities` tables
 - **Tools registry** — DB-backed `tools` table + per-user `custom_tools`,
   read via `get_active_tool_names`
 
@@ -93,9 +93,9 @@ member of any org but checked the box, the endpoint 400s with `NOT_IN_ORG`.
 changes", and the live row IS version 1. The first snapshot happens on the
 next `PUT /agents/{id}` that mutates a versioned field (`agents.py:201`
 `VERSIONED_FIELDS` covers system_prompt, model_preference, tools, max_steps,
-max_budget). After commit, if the agent is org-scoped, an
-`org_activities` row is written (`event_type=agent.created`) so the org
-activity feed sees it.
+max_budget). With it, an `activities` row is written
+(`event_type=agent.created`) in the agent's space — the organization's, or
+its maker's own — for the Activity page (docs/features/activity.md).
 
 **Optional follow-ups.**
 
@@ -152,7 +152,7 @@ activity feed sees it.
 ## Observability
 
 - Logs: `agent_created` is not explicitly logged by the create endpoint
-  (audit comes from `org_activities`). Grep `org_activities` table for
+  (audit comes from `activities`). Grep the `activities` table for
   `event_type='agent.created'` to find org-visible creations. For personal
   agents, the only audit trail is the row's `created_at`.
 - Metrics: agent create traffic shows in the `http_requests_total` Prometheus

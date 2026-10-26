@@ -234,7 +234,7 @@ its plan.
 | GET | `/orgs/invitations/mine` · POST `…/mine/{id}/accept` · DELETE `…/mine/{id}` | the invitee (verified) |
 | POST · DELETE · GET | `/orgs/agents/{id}/assign`, `/assign/{user_id}`, `/assignments` | who manages the agent |
 | GET | `/orgs/usage` | a member (everyone's: owner, admins) |
-| GET | `/org-activities` | a member |
+| GET | `/activity` (and the older `/org-activities`) | a member — keys and access: owner, admins |
 | POST · GET | `/billing/org/*` | owner |
 
 ## 14. Code

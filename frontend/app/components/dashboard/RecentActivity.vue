@@ -1,123 +1,70 @@
 <script setup lang="ts">
-import { useRecentActivitiesQuery } from '~/queries/useOrgActivities'
-import { getActivityBadgeColor, getActivityEventLabel, getActivityIcon, getActivityIconClass } from '~/utils/activityConstants'
+import { useRecentActivityQuery } from '~/queries/useActivity'
+import { groupActivity, groupLine, sentence, showsActor } from '~/utils/activity'
 
-const { data, isLoading } = useRecentActivitiesQuery(5)
-const activities = computed(() => data.value?.data ?? [])
+/** The latest changes in the selected space, grouped as on the Activity
+ * page (docs/ACTIVITY_PLAN.md Q7). Nothing to show: nothing shown. */
+const LINES = 5
+const { data, isLoading } = useRecentActivityQuery()
+const page = computed(() => data.value?.data)
+const inOrg = computed(() => !!page.value?.space.org_id)
+const groups = computed(() => groupActivity(page.value?.items ?? []).slice(0, LINES))
 </script>
 
 <template>
-  <div class="rounded-xl border border-default bg-default overflow-hidden">
-    <div class="flex items-center justify-between px-5 py-3.5 border-b border-default">
-      <div class="flex items-center gap-2">
-        <div class="flex items-center justify-center size-6 rounded-md bg-primary-500/10 dark:bg-primary-400/10">
-          <UIcon
-            name="i-lucide-activity"
-            class="size-3.5 text-primary-500 dark:text-primary-400"
-          />
-        </div>
-        <h3 class="text-sm font-semibold">
-          Recent Activity
-        </h3>
-      </div>
-      <NuxtLink to="/activity">
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="xs"
-          trailing-icon="i-lucide-arrow-right"
-        >
-          View all
-        </UButton>
-      </NuxtLink>
+  <section
+    v-if="isLoading || groups.length"
+    class="rounded-xl border border-default bg-default overflow-hidden"
+    aria-labelledby="dash-changes"
+    data-testid="dashboard-recent-activity"
+  >
+    <div class="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-default">
+      <h2
+        id="dash-changes"
+        class="text-sm font-semibold"
+      >
+        What changed
+      </h2>
+      <UButton
+        to="/activity"
+        variant="link"
+        color="neutral"
+        size="xs"
+        trailing-icon="i-lucide-arrow-right"
+        label="All activity"
+      />
     </div>
-
-    <!-- Skeleton -->
     <div
       v-if="isLoading"
-      class="divide-y divide-default"
+      class="px-4 sm:px-5 py-3 space-y-3"
+      aria-busy="true"
     >
-      <div
-        v-for="i in 5"
+      <USkeleton
+        v-for="i in 3"
         :key="i"
-        class="px-5 py-3 flex items-center gap-3"
-      >
-        <USkeleton class="size-7 rounded-lg shrink-0" />
-        <div class="flex-1 space-y-1.5">
-          <div class="flex items-center gap-2">
-            <USkeleton class="h-3.5 w-20 rounded" />
-            <USkeleton class="h-4 w-12 rounded-full" />
-          </div>
-          <USkeleton class="h-3 w-3/5 rounded" />
-        </div>
-        <USkeleton class="h-3 w-10 rounded shrink-0" />
-      </div>
+        class="h-4 rounded"
+        :class="i % 2 ? 'w-4/5' : 'w-3/5'"
+      />
     </div>
-
-    <!-- Empty -->
-    <div
-      v-else-if="activities.length === 0"
-      class="px-5 py-10 text-center"
-    >
-      <div class="flex items-center justify-center size-10 rounded-xl bg-muted/40 mx-auto mb-3">
-        <UIcon
-          name="i-lucide-activity"
-          class="size-4.5 text-muted"
-        />
-      </div>
-      <p class="text-xs font-medium">
-        No activity yet
-      </p>
-      <p class="text-[11px] text-muted mt-0.5">
-        Team actions will show up here
-      </p>
-    </div>
-
-    <!-- List -->
-    <div
+    <ul
       v-else
       class="divide-y divide-default"
     >
-      <div
-        v-for="activity in activities"
-        :key="activity.id"
-        class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-muted/30"
+      <li
+        v-for="g in groups"
+        :key="g.key"
+        class="flex items-baseline gap-3 px-4 sm:px-5 py-2.5 text-sm"
+        :class="g.tone === 'warning' ? 'bg-warning/10' : ''"
       >
-        <!-- Event icon -->
-        <div
-          class="flex items-center justify-center size-7 rounded-lg shrink-0"
-          :class="getActivityIconClass(activity.event_type)"
-        >
-          <UIcon
-            :name="getActivityIcon(activity.event_type)"
-            class="size-3.5"
-          />
-        </div>
-
-        <!-- Content -->
-        <div class="flex-1 min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="text-xs font-semibold truncate">
-              {{ activity.actor_name ?? 'Unknown' }}
-            </span>
-            <UBadge
-              size="xs"
-              variant="subtle"
-              :color="getActivityBadgeColor(activity.event_type)"
-            >
-              {{ getActivityEventLabel(activity.event_type) }}
-            </UBadge>
-          </div>
-          <p class="text-[11px] text-muted truncate mt-0.5">
-            {{ activity.summary }}
-          </p>
-        </div>
-
-        <!-- Time -->
-        <span class="text-[11px] text-muted tabular-nums shrink-0">
-          {{ formatTimeAgo(activity.created_at) }}
-        </span>
-      </div>
-    </div>
-  </div>
+        <p class="flex-1 min-w-0">
+          <span
+            v-if="showsActor(g, inOrg)"
+            class="font-semibold"
+          >{{ `${g.actor} ` }}</span>
+          <ActivitySentence :parts="sentence(groupLine(g).parts, showsActor(g, inOrg))" />
+        </p>
+        <span class="text-xs text-toned tabular-nums shrink-0">{{ formatTimeAgo(g.last) }}</span>
+      </li>
+    </ul>
+  </section>
 </template>

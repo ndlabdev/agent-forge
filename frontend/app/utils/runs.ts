@@ -96,7 +96,7 @@ export const RUN_REASON: Record<RunReason, { label: string, hint: string }> = {
 }
 
 // ── Filters in the URL ───────────────────────────────────────
-const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule', 'from', 'to', 'reason'] as const
+const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule', 'from', 'to', 'reason', 'days'] as const
 const TIME = 'time'
 
 type Query = Record<string, string | null | (string | null)[] | undefined>
@@ -121,6 +121,7 @@ export function filtersFromQuery(query: Query): RunFilters {
     delete f.from
     delete f.to
   }
+  if (f.days !== 'local' || !f.from) delete f.days
   if (f.reason && !(f.reason in RUN_REASON)) delete f.reason
   return f
 }

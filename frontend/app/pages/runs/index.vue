@@ -197,7 +197,7 @@ const compareUrl = computed(() =>
               Show all runs
             </UButton>
           </div>
-          <!-- From Analytics: a range of days, failed runs, a reason (docs/ANALYTICS_PLAN.md AN2) -->
+          <!-- From Analytics or Activity: a range of days, failed runs, a reason (docs/ANALYTICS_PLAN.md AN2) -->
           <div
             v-if="filters.from || filters.reason || filters.status === 'failed'"
             class="flex flex-wrap items-center gap-2 text-sm"
@@ -217,7 +217,7 @@ const compareUrl = computed(() =>
                 icon="i-lucide-x"
                 :aria-label="`Any day, not only ${filters.from} to ${filters.to}`"
                 class="-me-1"
-                @click="filters = { ...filters, from: undefined, to: undefined }"
+                @click="filters = { ...filters, from: undefined, to: undefined, days: undefined }"
               />
             </UBadge>
             <UBadge
@@ -255,9 +255,9 @@ const compareUrl = computed(() =>
               />
             </UBadge>
             <NuxtLink
-              to="/analytics"
+              :to="filters.days === 'local' ? '/activity' : '/analytics'"
               class="text-xs text-toned underline underline-offset-2"
-            >Back to Analytics</NuxtLink>
+            >{{ filters.days === 'local' ? 'Back to Activity' : 'Back to Analytics' }}</NuxtLink>
           </div>
           <RunFilterBar
             v-model="filters"

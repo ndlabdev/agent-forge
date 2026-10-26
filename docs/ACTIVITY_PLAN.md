@@ -5,7 +5,7 @@
 >
 > **Canvas (khảo sát + 3 hướng):** https://claude.ai/artifact/E4UZUi1pjNkxMCFewgm5yX
 >
-> Chưa sửa code — chờ bạn trả lời §7.
+> 2026-10-26: bạn duyệt Q1–Q7 theo đề xuất. Đã làm AC0–AC3; giao diện chờ bạn duyệt ảnh trước / sau rồi mới commit (§9).
 
 ## 1. Vì sao trang "lỗi toàn bộ"
 
@@ -135,6 +135,8 @@ Phạm vi xem:
 
 ## 7. Cần bạn quyết định
 
+> **2026-10-26: bạn duyệt Q1–Q7 theo đề xuất.**
+
 | # | Câu hỏi | Đề xuất |
 |---|---|---|
 | Q1 | Chọn hướng nào? | **A**: timeline theo ngày, gộp loạt thao tác, một dòng run mỗi ngày |
@@ -157,4 +159,61 @@ Phạm vi xem:
 
 ## 9. Tiến độ
 
-Chưa bắt đầu — chờ §7.
+### AC0 — hết lỗi — xong (5ec9cfd)
+- `/org-activities` theo không gian: ở Personal trả việc của chính bạn thay vì 400; bảng đổi tên `activities` (`org_id` NULL = của riêng bạn), thêm `agent_id` và index.
+- Trang báo lỗi và có "Try again".
+
+### AC1 + AC2 — ghi đủ, API — xong (98b52e1, c24ea80)
+- Ghi mọi thay đổi trong bảng §5 (chỉ tên, không bao giờ giá trị khoá / URL / nội dung); bỏ 2 dòng mỗi run.
+- Dựng lại 90 ngày từ các bảng đã có (gắn `from_records`, không ghi trùng dòng đã có); dọn dòng cũ hơn 1 năm mỗi đêm.
+- `GET /activity`: lọc kỳ / loại / agent / người, theo ngày giờ của người xem, dòng run mỗi ngày đếm như Dashboard; Keys & access chỉ owner / admin.
+- 16 test PG; thử đột biến (bỏ chặn quyền, bỏ múi giờ, lộ giá trị khoá, ghi lại lần lưu không đổi, ghi trùng lịch sử…) đều bị bắt.
+- **Khác với §5:** prompt (phát hành / xoá) nằm ở nhóm **Agents**, không phải Keys & access — để thành viên vẫn thấy prompt mà agent của họ dùng đổi.
+
+### AC3 + AC4 — giao diện, tài liệu — đã làm, **chờ bạn duyệt ảnh trước / sau rồi mới commit**
+- Hướng A: ngày theo giờ của bạn, dòng run có "see them" mở đúng các run của ngày đó (trang Runs nhận `days=local`, có "Back to Activity"), loạt thao tác gộp (cùng người, cùng loại, cách nhau ≤ 30 phút, kể cả xen kẽ loại khác), "Show all N", đỏ / hổ phách, lọc trong URL, "Earlier changes".
+- Widget "What changed" trên Dashboard ở mọi không gian.
+- `docs/features/activity.md`.
+
+**Mockup có 3 chỗ sai, dữ liệu thật cho thấy:**
+- 26/10/2026 là **thứ Hai**, không phải Chủ nhật.
+- Tối 25/10: 14 agent được tạo rồi **xoá hẳn ngay** (Delete now), không phải "chuyển 13 vào thùng rác" — `deleted_at` và `purged_at` cùng một lúc.
+- Đếm lịch sử từ `status_at` của tài liệu lỗi thì sai (cột được điền sau, ngày 25/10) — dùng `created_at`.
+
+## 10. Vòng 2 — giao diện chưa ưng (2026-10-26)
+
+> **Canvas vòng 2:** https://claude.ai/artifact/8iKQz2zzwvReUYDNd1uR7D — dữ liệu thật của tài khoản chính (Personal, 30 ngày: 171 thay đổi, 631 run, 297 lỗi) và của AgentForge Team (5 thay đổi trong 90 ngày).
+
+**Chấm lại vòng 1: 25 / 40.** Lần trước tôi tự chấm 34 là quá tay. Số liệu đúng và ghi đủ, nhưng các điểm dưới đây đều yếu:
+- Chữ dính: "Long Dang Nguyen**knowledge** base…". Vue bỏ mất dấu cách sau tên; lỗi này đã sửa.
+- Câu đọc như log máy: "knowledge base X: created, then document added".
+- Không có icon theo loại hay avatar, mọi dòng cùng cỡ.
+- Dòng chữ dài tới 1.700 px.
+- Bộ lọc chiếm 2 hàng.
+- "Show all 2" bắt bấm thêm chỉ để thấy 2 việc.
+- Ngày không có thay đổi vẫn lặp tiêu đề.
+- Không có bức tranh chung của cả kỳ.
+
+| | A · Feed | B · Tóm tắt + timeline | C · Theo đối tượng |
+|---|---|---|---|
+| Bố cục | Cột hẹp 760 px; icon theo loại; tên đối tượng in đậm; giờ bên phải; một nút "Filter" | Như A, thêm cột trái: tổng số thay đổi, số theo từng loại (bấm để lọc), số run, "Needs a look" | Mỗi agent / KB một thẻ, liệt kê việc đã xảy ra với nó; có nút "By day" |
+| Ít dữ liệu (tổ chức) | Một dòng giữa trang trống | Cột tóm tắt vẫn cho bức tranh: "5 changes by 2 people" | Vài thẻ |
+| Nhiều dữ liệu | Tốt | Tốt | 73 thẻ, thành một bức tường |
+| Câu hỏi "hôm thứ Ba có gì" | ✓✓ | ✓✓ | ✗ |
+| Câu hỏi "agent X bị đổi gì" | ✓ (lọc agent) | ✓ (lọc agent) | ✓✓ |
+
+**Đề xuất: B.** Cả ba hướng dùng chung các thay đổi sau:
+- **R2. Gộp theo ngày.** Gộp theo (ngày, người, loại) thay vì cửa sổ 30 phút. Câu viết theo kiểu con người: "Made 8 agents — Memory · Shop helper ×3…", "Ran 15 tests on Eval · Mailer — 8 passed in full; saved it 4 times, v2 → v5".
+- **R3. Nhóm nhỏ không cần bấm.** Nhóm có từ 3 việc trở xuống hiện thẳng ra.
+- **R4. Gộp chuỗi ngày yên lặng.** Các ngày liền nhau không có thay đổi nào gộp thành một dòng: "Oct 16 – Today · nothing changed · 31 runs, 18 failed →".
+- **R5. Icon theo loại, cột hẹp.** Mỗi dòng có icon theo loại; khi ở trong tổ chức thì có thêm avatar. Cột nội dung rộng tối đa khoảng 760 px.
+- **R6. Bỏ hàng chip.** Các loại nằm trong cột tóm tắt, kèm số đếm. Trên điện thoại, phần tóm tắt nằm trên đầu.
+- **R7. "Needs a look".** Chỉ hiện khi có việc cần xem: run lỗi liên tục, tài liệu nạp lỗi, lịch chạy bị tạm dừng. Ví dụ thật: Meeting Summarizer lỗi cả 17 run từ 17/10 vì hết quota nhà cung cấp AI.
+
+Chờ bạn chọn hướng và duyệt R2–R7. Giao diện vòng 1 (AC3) chưa commit.
+
+### Vòng 2 — đã làm (2026-10-26), **chờ bạn duyệt ảnh trước / sau rồi mới commit giao diện**
+- Bạn duyệt hướng B và R2–R7.
+- Backend (đã commit): trang đầu của `GET /activity` có `summary`: số thay đổi theo loại / người và "Needs a look" (agent lỗi liên tiếp, tài liệu nạp lỗi, lịch chạy / callback bị Heedpilot tạm dừng). 18 test PG.
+- Giao diện: hai cột; gộp theo (ngày, người, loại); câu kể theo từng đối tượng; chuỗi ngày yên lặng gộp một dòng; icon theo loại; mặc định 30 ngày.
+- Sửa thêm: "Needs a look" tính tài liệu lỗi theo ngày thêm vào (cột `status_at` của tài liệu cũ bị điền hàng loạt ngày 25/10 nên không dùng được).

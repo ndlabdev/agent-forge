@@ -18,6 +18,18 @@ function resolveDatePreset(preset?: string) {
   }
 }
 
+/** Whole days: UTC ones as they are (the server reads YYYY-MM-DD so); the
+ * viewer's own as the moments they start and end. */
+function dayRange(from: string, to: string, local: boolean) {
+  if (!local) return { from, to }
+  const [y, m, d] = from.split('-').map(Number)
+  const [y2, m2, d2] = to.split('-').map(Number)
+  return {
+    from: new Date(y!, m! - 1, d!).toISOString(),
+    to: new Date(new Date(y2!, m2! - 1, d2! + 1).getTime() - 1).toISOString()
+  }
+}
+
 export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
   const { api } = useApi()
 
@@ -25,8 +37,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
     queryKey: computed(() => queryKeys.runs.filtered(toValue(filters))),
     queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
       const f = toValue(filters)
-      // A range of days (from Analytics) wins over a preset.
-      const { from, to } = f.from && f.to ? { from: f.from, to: f.to } : resolveDatePreset(f.datePreset)
+      // A range of days (from Analytics, or the viewer's own from Activity) wins over a preset.
+      const { from, to } = f.from && f.to ? dayRange(f.from, f.to, f.days === 'local') : resolveDatePreset(f.datePreset)
       const params = new URLSearchParams({ limit: '20' })
       if (f.agent) params.set('agent_id', f.agent)
       if (f.agent && f.everyone) params.set('everyone', 'true')

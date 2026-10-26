@@ -164,9 +164,10 @@ export const queryKeys = {
     all: ['platform-keys'] as const,
     stats: (keyId: string) => ['platform-keys', keyId, 'stats'] as const
   },
-  orgActivities: {
-    all: ['org-activities'] as const,
-    filtered: (filters: object) => ['org-activities', filters] as const
+  activity: {
+    all: ['activity'] as const,
+    filtered: (filter: object) => ['activity', 'page', filter] as const,
+    recent: (limit: number) => ['activity', 'recent', limit] as const
   },
   mcpServers: {
     all: ['mcp-servers'] as const,
