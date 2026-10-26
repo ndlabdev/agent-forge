@@ -261,3 +261,32 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 
 - `docs/features/dashboard.md` (mới): bốn câu hỏi của trang, phạm vi (cái gì theo Personal / tổ chức), 8 loại "Needs your attention" (nguồn, ai thấy, đi đâu), cách tính số và credit, Get started, độ mới dữ liệu, API, file.
 - Developers: **không thêm** — endpoint chỉ dành cho phiên đăng nhập (JWT), khoá API không gọi được.
+
+## 9. Vòng 2 — phương pháp làm giao diện tốt hơn (2026-10-26)
+
+> Bạn: "Giao diện UI/UX của dashboard chưa thật sự tốt lắm, cần một phương pháp cải tiến tốt hơn."
+
+**Vì sao vòng 1 chưa tốt:** tôi đi từ dữ liệu / API ra giao diện và chỉ kiểm độ **đúng** (số khớp API, axe, E2E). Không chấm phần **nhìn**, không đưa phương án để bạn chọn trước khi code.
+
+**Phương pháp vòng 2:**
+1. **Kịch bản:** sáng mở app 10 giây; có sự cố; người mới.
+2. **Thang điểm** 8 tiêu chí × 5, chấm trên ảnh chụp 1440 × 900 — trước khi sửa.
+   - Hiện tại **17 / 40**: thứ bậc 2, màn đầu 2, dễ quét 2, nút gần nội dung 2, ngữ cảnh 1, nhất quán 3, trạng thái trống 2, điện thoại 3.
+3. **3 hướng mockup** bằng dữ liệu thật của tài khoản demo, trên canvas: https://claude.ai/artifact/TtBQefjBzWBMeQFkirLtmx
+   - **A · Focus** — việc cần làm trên cùng (nền vàng, nút sát chữ), dải số liệu có biểu đồ nhỏ, run gần đây dạng bảng căn cột, agent có thanh sức khoẻ.
+   - **B · Agent board** — thẻ từng agent (khoẻ / có lỗi, Run / Chat), việc cần làm dạng chip, số tuần ở cột phải.
+   - **C · Inbox** — dòng sự kiện theo ngày, "Waiting for you" ghim trên, run giống nhau gộp một dòng, số liệu cột phải.
+4. **Quy tắc chung**, dùng lại cho cả app:
+   - một kiểu thẻ;
+   - thang chữ 12 / 13 / 15 / 28 (số 32);
+   - khoảng cách 8 px;
+   - màu trạng thái có cả độ sáng khác nhau.
+5. **Code hướng bạn chọn** → ảnh trước / sau cùng khung 1440 và 390 → chấm lại thang điểm (mục tiêu ≥ 36 / 40) → axe, E2E như cũ.
+6. **Bạn duyệt ảnh trước / sau rồi mới commit.**
+
+**Sửa trong lúc làm mockup** (kiểm dữ liệu trước khi đưa lên):
+- "Across 6 agents" → thật là 51;
+- "Ran this week · 2" → thật là 55.
+- Hai con số này tôi đã ghi khi chưa kiểm; đã sửa trước khi gửi.
+
+**Phát hiện thêm từ ảnh:** tổ chức mới tạo (gói free, 0 credit) bị báo "Credits running low" — cảnh báo vô ích; tên tổ chức lặp hai lần. Sẽ sửa cùng vòng 2.
