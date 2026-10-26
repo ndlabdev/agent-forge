@@ -256,3 +256,8 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 - **390px tối:** không tràn, bộ chọn hiện trong trang.
 - axe: chỉ còn lỗi đã biết của menu bên (reka `aria-controls=""`); không lỗi JavaScript.
 - Tài khoản thử: `dash-e2e-…@example.com`, giữ lại để bạn xem; mật khẩu chỉ ở scratchpad `dash_e2e_account.json`.
+
+### DB4 — tài liệu — xong (2026-10-26)
+
+- `docs/features/dashboard.md` (mới): bốn câu hỏi của trang, phạm vi (cái gì theo Personal / tổ chức), 8 loại "Needs your attention" (nguồn, ai thấy, đi đâu), cách tính số và credit, Get started, độ mới dữ liệu, API, file.
+- Developers: **không thêm** — endpoint chỉ dành cho phiên đăng nhập (JWT), khoá API không gọi được.
