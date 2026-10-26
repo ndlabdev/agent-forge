@@ -25,7 +25,7 @@ const LINES: Record<AttentionKind, (i: AttentionItem) => Line> = {
   failed_runs: i => ({
     icon: 'i-lucide-circle-x', tone: 'error',
     title: `${s(i.count, 'run')} of yours failed in the last 24 hours${i.agents && i.agents > 1 ? `, on ${i.agents} agents` : ''}`,
-    action: { label: 'Failed runs', to: '/runs?status=error' },
+    action: { label: 'See failed runs', to: '/runs?status=error' },
     example: e => ({ text: `${e.name} — ${e.count}`, to: `/agents/${e.id}#monitoring` })
   }),
   paused_schedules: i => ({
@@ -46,13 +46,13 @@ const LINES: Record<AttentionKind, (i: AttentionItem) => Line> = {
   mcp_servers: i => ({
     icon: 'i-lucide-plug-zap', tone: 'error',
     title: `${s(i.count, 'MCP server')} ${i.count === 1 ? 'needs' : 'need'} a look — agents using ${i.count === 1 ? 'its' : 'their'} tools get errors`,
-    action: { label: 'MCP servers', to: '/mcp-servers' },
+    action: { label: 'Open MCP servers', to: '/mcp-servers' },
     example: e => ({ text: `${e.name} — ${e.reason === 'needs_sign_in' ? 'sign in again' : 'stopped working'}`, to: `/mcp-servers/${e.id}` })
   }),
   alerts_fired: i => ({
     icon: 'i-lucide-bell-ring', tone: 'warning',
     title: `${s(i.count, 'alert')} fired in the last 24 hours`,
-    action: { label: 'Alerts', to: '/alerts' },
+    action: { label: 'See alerts', to: '/alerts' },
     example: e => ({ text: e.name })
   }),
   webhook_callbacks: i => ({
@@ -70,92 +70,84 @@ const LINES: Record<AttentionKind, (i: AttentionItem) => Line> = {
 }
 
 const lines = computed(() => props.items.map(i => ({ item: i, ...LINES[i.kind](i) })))
-const TONE = { error: 'text-error', warning: 'text-warning', info: 'text-info' }
+const DOT = { error: 'bg-error', warning: 'bg-warning', info: 'bg-info' }
+const title = computed(() => {
+  const n = props.items.length
+  return `${n} ${n === 1 ? 'thing needs' : 'things need'} you`
+})
 </script>
 
 <template>
   <section
-    class="rounded-xl border border-default"
+    v-if="lines.length"
+    class="rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40 px-4 sm:px-5 py-4"
     aria-labelledby="dash-attention-title"
     data-testid="dashboard-attention"
   >
     <h2
       id="dash-attention-title"
-      class="px-4 sm:px-5 pt-4 text-sm font-semibold"
+      class="text-sm font-semibold text-amber-900 dark:text-amber-200"
     >
-      Needs your attention
+      {{ title }}
     </h2>
-    <p
-      v-if="!lines.length"
-      class="px-4 sm:px-5 pt-1 pb-4 text-sm text-toned flex items-center gap-2"
-    >
-      <UIcon
-        name="i-lucide-circle-check"
-        class="size-4 text-success shrink-0"
-      />
-      Nothing needs you right now.
-    </p>
-    <ul
-      v-else
-      class="divide-y divide-default mt-2"
-    >
+    <ul class="mt-3 space-y-3">
       <li
-        v-for="l in lines"
+        v-for="(l, n) in lines"
         :key="l.item.kind"
-        class="px-4 sm:px-5 py-3 flex flex-wrap items-start gap-x-3 gap-y-2"
         :data-kind="l.item.kind"
+        class="flex items-start gap-3"
       >
-        <UIcon
-          :name="l.icon"
-          class="size-5 shrink-0 mt-0.5"
-          :class="TONE[l.tone]"
+        <span
+          class="size-2 rounded-full shrink-0 mt-1.5"
+          :class="DOT[l.tone]"
+          aria-hidden="true"
         />
-        <div class="flex-1 min-w-48">
-          <p class="text-sm font-medium">
-            {{ l.title }}
-          </p>
-          <ul
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <p class="text-sm font-medium text-default">
+              {{ l.title }}
+            </p>
+            <UButton
+              size="xs"
+              :label="l.action.label"
+              :to="l.action.to"
+              :variant="n === 0 ? 'solid' : 'outline'"
+              :class="n === 0
+                ? 'bg-amber-700 hover:bg-amber-800 text-white dark:bg-amber-600 dark:hover:bg-amber-500 dark:text-amber-950'
+                : 'ring-amber-700/60 text-amber-900 hover:bg-amber-100 dark:ring-amber-500/60 dark:text-amber-100 dark:hover:bg-amber-900/40'"
+            />
+          </div>
+          <p
             v-if="l.item.examples.length"
-            class="mt-1 space-y-0.5"
+            class="mt-1 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center gap-x-1.5 gap-y-1"
           >
-            <li
-              v-for="(e, n) in l.item.examples"
-              :key="`${e.id}-${n}`"
-              class="text-xs text-toned flex flex-wrap items-center gap-1.5"
+            <template
+              v-for="(e, k) in l.item.examples"
+              :key="`${e.id}-${k}`"
             >
+              <span
+                v-if="k"
+                aria-hidden="true"
+              >·</span>
               <NuxtLink
                 v-if="l.example(e).to"
                 :to="l.example(e).to!"
-                class="underline underline-offset-2 wrap-break-word min-w-0"
+                class="underline underline-offset-2 wrap-break-word"
               >{{ l.example(e).text }}</NuxtLink>
               <span
                 v-else
-                class="wrap-break-word min-w-0"
+                class="wrap-break-word"
               >{{ l.example(e).text }}</span>
-              <UBadge
+              <span
                 v-if="e.space"
-                color="neutral"
-                variant="outline"
-                size="sm"
-                :label="e.space"
-              />
-            </li>
-            <li
-              v-if="l.item.kind !== 'failed_runs' && l.item.kind !== 'kb_documents' && l.item.count > l.item.examples.length"
-              class="text-xs text-toned"
-            >
-              and {{ l.item.count - l.item.examples.length }} more
-            </li>
-          </ul>
+                class="rounded border border-amber-700/40 px-1"
+              >{{ e.space }}</span>
+            </template>
+            <span v-if="l.item.kind !== 'failed_runs' && l.item.kind !== 'kb_documents' && l.item.count > l.item.examples.length">
+              · and {{ l.item.count - l.item.examples.length }} more
+            </span>
+          </p>
         </div>
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="outline"
-          :label="l.action.label"
-          :to="l.action.to"
-          class="shrink-0"
-        />
       </li>
     </ul>
   </section>

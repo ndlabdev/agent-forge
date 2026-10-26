@@ -65,12 +65,18 @@ class DailyOut(BaseModel):
     other: int
 
 
+class PreviousOut(BaseModel):
+    runs: int
+    failed: int
+
+
 class NumbersOut(BaseModel):
     runs: int
     succeeded: int
     failed: int
     success_rate: float | None
     daily: list[DailyOut]
+    previous: PreviousOut
 
 
 class CreditsOut(BaseModel):
@@ -78,6 +84,7 @@ class CreditsOut(BaseModel):
     tier: str
     monthly: int
     used: int
+    previous_used: int
     used_by: Literal["everyone", "you"]
     can_top_up: bool
 

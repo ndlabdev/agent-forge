@@ -48,6 +48,13 @@ class Space:
     owner: bool = False
 
 
+def window(days: int) -> tuple[datetime, datetime]:
+    """The period — *days* whole UTC days, today included — and the start of
+    the one before it, of the same length. Runs and credits both use it."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return since, since - timedelta(days=days)
+
+
 def _own_runs():
     """Runs as the Runs page lists them by default."""
     return [Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval")]
@@ -193,11 +200,17 @@ async def attention(db: AsyncSession, user: User) -> list[dict]:
     low: list[tuple[dict, str | None]] = []
     if user.credits < threshold:
         low.append(({"id": None, "name": "Your credits", "count": user.credits}, None))
+    # An organization only once it spends: a new one at 0 credits isn't news.
+    from app.core.org_usage import counts as spends
+    from app.models.credit_transaction import CreditTransaction as T
+    in_use = exists().where(T.org_id == Organization.id, spends, T.created_at >= now - timedelta(days=30))
     for oid, name, credits in (await db.execute(
             select(Organization.id, Organization.name, Organization.credits)
-            .where(Organization.owner_id == uid, Organization.is_active.is_(True), Organization.credits < threshold)
+            .where(Organization.owner_id == uid, Organization.is_active.is_(True), Organization.credits < threshold,
+                   in_use)
             .order_by(Organization.name).limit(EXAMPLES))).all():
-        low.append(({"id": oid, "name": name, "count": credits}, oid))
+        # Its name says where it is: no space label beside it.
+        low.append(({"id": oid, "name": name, "count": credits}, None))
     add("low_credits", len(low), low, threshold=threshold)
 
     names = await _org_names(db, {oid for _, oid in spaces})
@@ -216,7 +229,7 @@ async def credits(db: AsyncSession, user: User, space: Space, days: int) -> dict
     from app.api.v1.billing import PLAN_CONFIG
     from app.core.org_usage import counts, spent
     from app.models.credit_transaction import CreditTransaction as T
-    since = datetime.now(timezone.utc) - timedelta(days=days)
+    since, before = window(days)
     if space.org_id is None:
         balance, tier = user.credits, user.tier
         where = [T.user_id == user.id, T.org_id.is_(None)]
@@ -226,13 +239,17 @@ async def credits(db: AsyncSession, user: User, space: Space, days: int) -> dict
         where = [T.org_id == space.org_id]
         if not space.everyone:
             where.append(T.user_id == user.id)
-    used = (await db.execute(select(func.coalesce(func.sum(spent), 0))
-                             .where(*where, T.created_at >= since, counts))).scalar_one()
+    used, previous = (await db.execute(select(
+        func.coalesce(func.sum(spent).filter(T.created_at >= since), 0),
+        func.coalesce(func.sum(spent).filter(T.created_at < since), 0))
+        .where(*where, T.created_at >= before, counts))).one()
     return {
         "balance": balance,
         "tier": tier,
         "monthly": PLAN_CONFIG.get(tier, {}).get("monthly_credits", 0),
         "used": int(used or 0),
+        # The period before, as long: to compare with.
+        "previous_used": int(previous or 0),
         # Spending of everyone in it, or only yours (a member of an organization).
         "used_by": "everyone" if space.everyone else "you",
         "can_top_up": space.owner,
@@ -241,7 +258,7 @@ async def credits(db: AsyncSession, user: User, space: Space, days: int) -> dict
 
 async def numbers(db: AsyncSession, space: Space, days: int) -> dict:
     """Runs in the period: how many, how many succeeded / failed, by day."""
-    since = (datetime.now(timezone.utc) - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    since, before = window(days)
     ok = Run.status == RunStatus.SUCCESS
     bad = Run.status.in_(FAILED)
     rows = (await db.execute(
@@ -260,6 +277,10 @@ async def numbers(db: AsyncSession, space: Space, days: int) -> dict:
                       "other": (r.n - r.ok - r.bad) if r else 0})
     succeeded = sum(d["succeeded"] for d in daily)
     failed = sum(d["failed"] for d in daily)
+    prev = (await db.execute(
+        select(func.count().label("n"), func.count().filter(bad).label("bad"))
+        .select_from(Run).join(Agent, Agent.id == Run.agent_id)
+        .where(*_space_runs(space), *_own_runs(), Run.created_at >= before, Run.created_at < since))).one()
     return {
         "runs": sum(d["succeeded"] + d["failed"] + d["other"] for d in daily),
         "succeeded": succeeded,
@@ -267,6 +288,8 @@ async def numbers(db: AsyncSession, space: Space, days: int) -> dict:
         # Of the finished runs; None when none finished.
         "success_rate": round(succeeded / (succeeded + failed), 4) if succeeded + failed else None,
         "daily": daily,
+        # The period before, as long: to compare with.
+        "previous": {"runs": prev.n, "failed": prev.bad},
     }
 
 

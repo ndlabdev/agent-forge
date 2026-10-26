@@ -290,3 +290,23 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 - Hai con số này tôi đã ghi khi chưa kiểm; đã sửa trước khi gửi.
 
 **Phát hiện thêm từ ảnh:** tổ chức mới tạo (gói free, 0 credit) bị báo "Credits running low" — cảnh báo vô ích; tên tổ chức lặp hai lần. Sẽ sửa cùng vòng 2.
+
+### Vòng 2 — đã code hướng A (2026-10-26) — chờ bạn duyệt
+
+- **Chọn A làm nền** — tốt nhất cho kịch bản "10 giây buổi sáng" và "có sự cố"; lấy nhãn sức khoẻ agent từ B; thêm: người mới không thấy trang toàn số 0. B không co giãn khi có 94 agent; C cần một hệ thống gom sự kiện mới ở backend và trùng vai trò trang Runs.
+- **Backend:**
+  - `numbers.previous`, `credits.previous_used` — kỳ trước cùng độ dài;
+  - run và credit dùng **chung một cửa sổ** (trước đây run theo ngày UTC, credit lùi 7 × 24 giờ);
+  - tổ chức chỉ bị báo sắp hết credit **khi đã chi tiêu trong 30 ngày**, và không lặp tên tổ chức.
+  - Đột biến 7/7 bị bắt (2 đột biến sống sót lúc đầu → đã thêm dữ liệu trước kỳ trước).
+- **Giao diện:**
+  - dải vàng "N things need you" với nút ngay sau câu;
+  - dải 3 số liệu (Runs + cột mini, Failed + thanh %, Credits + thanh còn lại), mỗi số so với kỳ trước;
+  - bảng run gần đây căn cột, run chậm tô vàng;
+  - agent có thanh sức khoẻ;
+  - "Now & next" một dòng khi trống, "Nothing needs you right now." khi không có việc;
+  - tiêu đề "Dashboard" + lời chào / phạm vi; chip credit bỏ khỏi navbar (đã ở ô Credits).
+- **Chấm lại: 17 → 35 / 40** (mục tiêu 36 chưa đạt — thẻ phía dưới còn cùng độ nặng, Get started còn thẻ lồng thẻ). Ảnh trước / sau: canvas, bảng "Kết quả".
+- **Kiểm thử:**
+  - E2E thao tác thật: 30 days `aria-pressed`; "see them" → `/runs?status=error`; "Review" → `/approvals`; "Open MCP servers" → `/mcp-servers`; dòng run → trang run; lịch chạy mỗi giờ hiện ở "Coming up"; đổi phạm vi sang tổ chức và về Personal;
+  - axe sạch sáng / tối 1440 / 390; 390px không tràn; không lỗi JavaScript.

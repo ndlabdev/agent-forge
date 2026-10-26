@@ -70,14 +70,16 @@ async def test_runs_are_counted_as_the_runs_page_counts_them(w):
     (parent,) = await _add(w, _run(w, aid))
     await _add(w, _run(w, aid, status="error"), _run(w, aid, status="timeout"), _run(w, aid, status="running"),
                _run(w, aid, status="cancelled"), _run(w, aid, origin="eval"), _run(w, aid, parent_run_id=parent),
-               _run(w, aid, created_at=NOW() - timedelta(days=10)))
+               _run(w, aid, created_at=NOW() - timedelta(days=10)),
+               _run(w, aid, created_at=NOW() - timedelta(days=20)))     # before the period before
     w.as_user(0)
     n = (await _summary(w))["numbers"]
     # 1 + error + timeout + running + cancelled; not the eval, the step, nor 10 days ago
     assert (n["runs"], n["succeeded"], n["failed"]) == (5, 1, 2)
     assert n["success_rate"] == round(1 / 3, 4)          # of the finished ones
     assert len(n["daily"]) == 7 and n["daily"][-1]["other"] == 2
-    assert (await _summary(w, 30))["numbers"]["runs"] == 6
+    assert n["previous"] == {"runs": 1, "failed": 0}      # 10 days ago: the 7 days before
+    assert (await _summary(w, 30))["numbers"]["runs"] == 7
     r = await w.client.get("/api/v1/dashboard/summary", params={"period": 14})
     assert r.status_code == 422
 
@@ -111,6 +113,7 @@ async def test_personal_shows_your_own_agents_runs_an_organization_its_own(w):
 
 async def test_an_admin_sees_everyone_s_like_the_owner_but_only_the_owner_buys_credits(w):
     org = await w.org(0, [1, 2], credits=5)
+    await _spent(w, org)
     await _role(w, org, 2, "admin")
     aid = await w.agent(0, org_id=org)
     await _add(w, _run(w, aid, who=1), _run(w, aid, who=0))
@@ -138,7 +141,8 @@ async def test_credits_are_the_space_s_wallet_and_spending_by_the_ledger_rule(w)
                tx(u0, "refund", -3),                          # a failed run's hold, turned into a refund: nothing
                tx(u0, "refund", 1),                           # an image cheaper than held: 1 back
                tx(u0, "purchase", 100),                       # not spending
-               tx(u0, "deduction", -50, days=9),              # before the period
+               tx(u0, "deduction", -50, days=9),              # the period before
+               tx(u0, "deduction", -100, days=20),            # before that: neither
                tx(u0, "deduction", -7, org), tx(u1, "deduction", -11, org))
     w.as_user(0)
     c = (await _summary(w))["credits"]
@@ -151,8 +155,8 @@ async def test_credits_are_the_space_s_wallet_and_spending_by_the_ledger_rule(w)
     w.as_user(0)
     c = (await _summary(w))["credits"]
     # 5 + 3 held - 1 given back; the failed run's returned hold isn't spending
-    assert (c["balance"], c["monthly"], c["used"]) == (500, 1200, 7)
-    assert (await _summary(w, 30))["credits"]["used"] == 57
+    assert (c["balance"], c["monthly"], c["used"], c["previous_used"]) == (500, 1200, 7, 50)
+    assert (await _summary(w, 30))["credits"]["used"] == 157
 
 
 # ── Needs your attention ─────────────────────────────────────
@@ -255,17 +259,30 @@ async def test_mcp_servers_broken_or_signed_out_alert_events_and_webhook_callbac
     assert not {"mcp_servers", "alerts_fired", "webhook_callbacks"} & {i["kind"] for i in s["attention"]}
 
 
+async def _spent(w: World, org: str, who: int = 0, days: int = 1) -> None:
+    from app.models.credit_transaction import CreditTransaction as T
+    await _add(w, T(user_id=w.users[who].id, org_id=org, type="deduction", amount=-1, balance_after=0,
+                    created_at=NOW() - timedelta(days=days)))
+
+
 async def test_low_credits_yours_by_your_threshold_and_organizations_you_top_up(w):
     from app.models.usage_alert import UsageAlert
     from app.models.user import User
     org = await w.org(0, [1], credits=5)
+    w.as_user(0)
+    # a new organization that hasn't spent anything yet isn't news
+    assert _kind(await _summary(w), "low_credits") is None
+    await _spent(w, org, days=40)
+    assert _kind(await _summary(w), "low_credits") is None
+    await _spent(w, org)
     async with w.factory() as db:
         await db.execute(update(User).where(User.id == w.users[1].id).values(credits=15))
         await db.commit()
     w.users[1].credits = 15
     w.as_user(0)                     # 500 of their own; the organization has 5 and they top it up
     item = _kind(await _summary(w), "low_credits")
-    assert [(e["id"], e["count"], e["space"]) for e in item["examples"]] == [(org, 5, "o")]
+    # its name says where it is: no space label beside it
+    assert [(e["id"], e["name"], e["count"], e["space"]) for e in item["examples"]] == [(org, "o", 5, None)]
     w.as_user(1)                     # a member: only their own, 15 < 20
     item = _kind(await _summary(w), "low_credits")
     assert [(e["id"], e["count"]) for e in item["examples"]] == [(None, 15)] and item["threshold"] == 20
@@ -326,3 +343,4 @@ async def test_in_an_organization_a_member_sees_their_own_schedules_its_owner_al
     assert [u["task"] for u in (await _summary(w))["upcoming"]] == ["of u0", "of u1"]
     w.as_user(1)
     assert [u["task"] for u in (await _summary(w))["upcoming"]] == ["of u1"]
+

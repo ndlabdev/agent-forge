@@ -22,6 +22,9 @@ const space = computed(() => d.value ? (d.value.space.org_id ?? 'personal') : un
 const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery(computed(() => ({ sort: 'recent' as const, space: space.value })))
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
 
+// Nothing run yet (a new account): no figures of zeros — Get started leads.
+const hasActivity = computed(() => !!d.value && (d.value.getting_started.run || d.value.numbers.runs > 0))
+
 const greeting = computed(() => {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
@@ -40,12 +43,14 @@ const greeting = computed(() => {
 
         <template #title>
           <div class="min-w-0">
-            <p class="text-xs text-toned font-medium">
-              {{ greeting }},
-            </p>
-            <h1 class="text-lg font-semibold leading-tight truncate">
-              {{ user?.name || 'Welcome back' }}
+            <h1 class="text-lg font-semibold leading-tight">
+              Dashboard
             </h1>
+            <p class="text-xs text-toned truncate">
+              {{ greeting }}, {{ user?.name || 'welcome back' }}<template v-if="d">
+                · {{ d.space.org_id ? d.space.name : 'Personal' }}
+              </template>
+            </p>
           </div>
         </template>
 
@@ -62,37 +67,24 @@ const greeting = computed(() => {
             class="primary-aa hidden sm:inline-flex"
             label="New agent"
           />
-          <NuxtLink
-            v-if="d"
-            to="/settings/billing"
-            class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-default text-xs font-semibold tabular-nums hover:bg-elevated"
-            :aria-label="`${formatNumber(d.credits.balance)} credits ${d.space.org_id ? `in ${d.space.name}` : 'of your own'}`"
-            data-testid="dashboard-credits"
-          >
-            <UIcon
-              name="i-lucide-coins"
-              class="size-3.5 text-toned"
-            />
-            {{ formatNumber(d.credits.balance) }}
-          </NuxtLink>
           <NotificationBell />
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <div class="primary-aa space-y-6">
+      <div class="primary-aa max-w-7xl w-full mx-auto space-y-5">
         <div
           v-if="isLoading"
-          class="space-y-4"
+          class="space-y-5"
           aria-busy="true"
         >
-          <USkeleton class="h-24 rounded-xl" />
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <USkeleton class="h-28 rounded-xl" />
-            <USkeleton class="h-28 rounded-xl" />
+          <USkeleton class="h-28 rounded-xl" />
+          <USkeleton class="h-36 rounded-xl" />
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <USkeleton class="h-72 rounded-xl lg:col-span-2" />
+            <USkeleton class="h-72 rounded-xl" />
           </div>
-          <USkeleton class="h-64 rounded-xl" />
         </div>
 
         <UAlert
@@ -118,28 +110,41 @@ const greeting = computed(() => {
           />
 
           <DashboardAttention :items="d.attention" />
+          <p
+            v-if="!d.attention.length && hasActivity"
+            class="flex items-center gap-2 text-sm text-toned"
+            data-testid="dashboard-all-clear"
+          >
+            <UIcon
+              name="i-lucide-circle-check"
+              class="size-4 text-success"
+            />
+            Nothing needs you right now.
+          </p>
 
-          <DashboardNowNext
-            :running="d.running"
-            :upcoming="d.upcoming"
-          />
-
-          <DashboardNumbers
+          <DashboardKpis
+            v-if="hasActivity"
             v-model:period="period"
             :numbers="d.numbers"
             :credits="d.credits"
             :space="d.space"
           />
 
-          <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-            <div class="lg:col-span-3">
-              <DashboardRecentRuns
-                :runs="d.recent_runs"
-                :is-loading="false"
-                :error="false"
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+            <DashboardRecentRuns
+              v-if="d.recent_runs.length"
+              :runs="d.recent_runs"
+              class="lg:col-span-2"
+            />
+            <div
+              class="space-y-5"
+              :class="d.recent_runs.length ? '' : 'lg:col-span-3 grid grid-cols-1 md:grid-cols-2 gap-5 space-y-0'"
+            >
+              <DashboardNowNext
+                v-if="hasActivity || d.upcoming.length"
+                :running="d.running"
+                :upcoming="d.upcoming"
               />
-            </div>
-            <div class="lg:col-span-2">
               <DashboardAgentsList
                 :agents="agents"
                 :is-loading="agentsLoading"

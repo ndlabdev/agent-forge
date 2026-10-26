@@ -2,11 +2,12 @@
 import type { DashboardSummary } from '~/types/dashboard'
 import type { RunStatus } from '~/types/run'
 
-/** What runs now and what runs next, in the selected space. */
-defineProps<{
+/** What runs now and next — one line when there's nothing. */
+const props = defineProps<{
   running: DashboardSummary['running']
   upcoming: DashboardSummary['upcoming']
 }>()
+const quiet = computed(() => !props.running.runs.length && !props.upcoming.length)
 
 // "09:00", "tomorrow 09:00" — the next 24 hours, in your time.
 function when(iso: string) {
@@ -17,31 +18,35 @@ function when(iso: string) {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-    <section
-      class="rounded-xl border border-default p-4"
-      aria-labelledby="dash-now-title"
-      data-testid="dashboard-now"
+  <section
+    class="rounded-xl border border-default bg-default px-4 sm:px-5 py-3"
+    aria-labelledby="dash-now-title"
+    data-testid="dashboard-now"
+  >
+    <h2
+      id="dash-now-title"
+      class="text-sm font-semibold"
     >
-      <h2
-        id="dash-now-title"
-        class="text-sm font-semibold"
+      Now &amp; next
+    </h2>
+    <p
+      v-if="quiet"
+      class="mt-1 text-sm text-toned"
+    >
+      Nothing running · no schedules in the next 24 h
+    </p>
+    <template v-else>
+      <p
+        v-if="running.working || running.waiting"
+        class="mt-1 text-xs text-toned"
       >
-        Right now
-      </h2>
-      <p class="text-xs text-toned mt-0.5">
-        <template v-if="running.working || running.waiting">
-          {{ running.working }} running<template v-if="running.waiting">
-            · {{ running.waiting }} waiting for a person
-          </template>
-        </template>
-        <template v-else>
-          Nothing running.
+        {{ running.working }} running<template v-if="running.waiting">
+          · {{ running.waiting }} waiting for a person
         </template>
       </p>
       <ul
         v-if="running.runs.length"
-        class="mt-3 space-y-2"
+        class="mt-2 space-y-1.5"
       >
         <li
           v-for="r in running.runs"
@@ -58,28 +63,22 @@ function when(iso: string) {
           >{{ r.agent_name }}: {{ r.task }}</NuxtLink>
         </li>
       </ul>
-    </section>
-
-    <section
-      class="rounded-xl border border-default p-4"
-      aria-labelledby="dash-next-title"
-      data-testid="dashboard-next"
-    >
-      <h2
-        id="dash-next-title"
-        class="text-sm font-semibold"
+      <p
+        v-if="upcoming.length"
+        class="mt-3 text-xs font-medium text-toned"
       >
         Coming up
-      </h2>
+      </p>
       <p
-        v-if="!upcoming.length"
-        class="text-xs text-toned mt-0.5"
+        v-else
+        class="mt-2 text-xs text-toned"
       >
-        No schedules in the next 24 hours.
+        No schedules in the next 24 h
       </p>
       <ul
-        v-else
-        class="mt-3 space-y-2"
+        v-if="upcoming.length"
+        class="mt-1 space-y-1.5"
+        data-testid="dashboard-next"
       >
         <li
           v-for="u in upcoming"
@@ -93,6 +92,6 @@ function when(iso: string) {
           >{{ u.agent_name }}: {{ u.task }}</NuxtLink>
         </li>
       </ul>
-    </section>
-  </div>
+    </template>
+  </section>
 </template>

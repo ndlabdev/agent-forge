@@ -51,9 +51,12 @@ says "Nothing needs you right now."
 | `mcp_servers` | servers needing a new sign-in, or failing | who manages the server | the server |
 | `alerts_fired` | your alert rules that fired in the last 24 h | you | `/alerts` |
 | `webhook_callbacks` | webhook callbacks paused after failing | who manages the agent | the agent's Webhooks tab |
-| `low_credits` | a wallet under your low-credit threshold (`usage_alerts.low_credit_threshold`, default 20) | yours: you; an organization's: **its owner** (the only one who can buy its credits) | `/settings/billing` |
+| `low_credits` | a wallet under your low-credit threshold (`usage_alerts.low_credit_threshold`, default 20) | yours: you; an organization's: **its owner** (the only one who can buy its credits), and only once it spends — a new organization at 0 credits isn't news | `/settings/billing` |
 
 ## 3. The numbers
+
+The period is 7 or 30 whole UTC days, today included, for runs and credits alike. Each figure is compared with the period before, of the same length (`numbers.previous`, `credits.previous_used`).
+
 
 - **Runs**: how many, and how many succeeded.
 - **Failed**: errors and time-outs, shown as a share of *finished* runs. A run
@@ -65,9 +68,7 @@ says "Nothing needs you right now."
   - a positive `refund` is subtracted.
 - **Credits left**, and the plan's monthly credits. The "Add credits" link
   shows only for someone who can buy credits for that wallet.
-- **Runs per day**: a stacked bar chart (succeeded / failed / cancelled or not
-  finished) with dates on its axis. It is the same component as an agent's
-  Monitoring tab (`RunOutcomeChart`).
+- **Runs per day**: small stacked bars beside the runs figure (`RunMiniBars`); an agent's Monitoring tab keeps the full chart (`RunOutcomeChart`).
 
 ## 4. Get started
 

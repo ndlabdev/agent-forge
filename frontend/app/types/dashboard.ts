@@ -45,8 +45,18 @@ export interface DashboardSummary {
     failed: number
     success_rate: number | null
     daily: { date: string, succeeded: number, failed: number, other: number }[]
+    /** The period before, as long: to compare with. */
+    previous: { runs: number, failed: number }
   }
-  credits: { balance: number, tier: string, monthly: number, used: number, used_by: 'everyone' | 'you', can_top_up: boolean }
+  credits: {
+    balance: number
+    tier: string
+    monthly: number
+    used: number
+    previous_used: number
+    used_by: 'everyone' | 'you'
+    can_top_up: boolean
+  }
   recent_runs: DashboardRun[]
   getting_started: { agent: boolean, run: boolean, knowledge: boolean, automation: boolean }
 }

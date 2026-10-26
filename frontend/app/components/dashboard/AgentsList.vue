@@ -1,117 +1,105 @@
 <script setup lang="ts">
 import type { AgentOut } from '~/types/agent'
 
-// Recently used first, like /agents (docs/AGENTS_UI_PLAN.md §4).
+/** Recently used first, like /agents — each with how healthy it is: its
+ * success rate as a bar, its failures this week, when it last ran. */
 defineProps<{
   agents: AgentOut[]
   isLoading: boolean
 }>()
 
-function stats(a: AgentOut) {
-  if (!a.total_runs) return 'Not run yet'
-  const parts = a.last_run_at ? [`Last run ${formatTimeAgo(a.last_run_at)}`] : []
-  parts.push(`${Math.round(a.success_rate)}% of ${a.total_runs} run${a.total_runs === 1 ? '' : 's'}`)
-  return parts.join(' · ')
+function health(a: AgentOut) {
+  const rate = Math.round(a.success_rate)
+  if (!a.total_runs) return { rate: null, bar: '', text: 'text-toned' }
+  if (rate >= 95 && !a.recent_failed) return { rate, bar: 'bg-success', text: 'text-success' }
+  if (rate >= 80) return { rate, bar: 'bg-warning', text: 'text-warning' }
+  return { rate, bar: 'bg-error', text: 'text-error' }
+}
+function line(a: AgentOut) {
+  if (!a.total_runs) return a.last_run_at ? `No finished runs · last tried ${formatTimeAgo(a.last_run_at)}` : 'Not run yet'
+  return [
+    `${a.total_runs} run${a.total_runs === 1 ? '' : 's'}`,
+    a.recent_failed ? `${a.recent_failed} failed this week` : '',
+    a.last_run_at ? `last ${formatTimeAgo(a.last_run_at)}` : ''
+  ].filter(Boolean).join(' · ')
 }
 </script>
 
 <template>
-  <div class="h-full flex flex-col rounded-xl border border-default bg-default">
-    <div class="flex items-center justify-between px-5 py-4 border-b border-default">
-      <h2 class="text-sm font-semibold">
+  <section
+    class="rounded-xl border border-default bg-default"
+    aria-labelledby="dash-agents-title"
+  >
+    <div class="flex items-center justify-between px-4 sm:px-5 py-3">
+      <h2
+        id="dash-agents-title"
+        class="text-sm font-semibold"
+      >
         Your agents
       </h2>
-      <UButton
-        v-if="agents.length > 0"
+      <NuxtLink
         to="/agents"
-        variant="link"
-        size="xs"
-        trailing-icon="i-lucide-arrow-right"
-        class="primary-aa"
+        class="text-xs font-medium text-primary underline-offset-2 hover:underline"
         aria-label="All agents"
-      >
-        All
-      </UButton>
+      >All →</NuxtLink>
     </div>
 
     <div
       v-if="isLoading"
-      class="p-5 space-y-3"
+      class="px-4 sm:px-5 pb-4 space-y-3"
     >
       <USkeleton
         v-for="i in 3"
         :key="i"
-        class="h-12 rounded-lg"
+        class="h-10 rounded-lg"
       />
     </div>
 
-    <div
+    <p
       v-else-if="agents.length === 0"
-      class="p-10 text-center"
+      class="px-4 sm:px-5 pb-4 text-sm text-toned"
     >
-      <UIcon
-        name="i-lucide-bot"
-        class="size-8 text-toned mx-auto mb-3"
-      />
-      <p class="text-sm font-medium">
-        No agents yet
-      </p>
-      <p class="text-xs text-toned mt-1">
-        Start from one in the Gallery, or make your own.
-      </p>
-      <UButton
+      No agents yet. <NuxtLink
         to="/agents/new"
-        size="sm"
-        variant="soft"
-        class="mt-4 primary-aa"
-        icon="i-lucide-plus"
-      >
-        New agent
-      </UButton>
-    </div>
+        class="underline underline-offset-2"
+      >Make one</NuxtLink>
+    </p>
 
     <ul
       v-else
-      class="divide-y divide-default"
+      class="px-4 sm:px-5 pb-4 space-y-3.5"
       data-testid="dashboard-agents"
     >
       <li
         v-for="agent in agents.slice(0, 5)"
         :key="agent.id"
       >
-        <NuxtLink
-          :to="`/agents/${agent.id}`"
-          class="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-elevated/50"
+        <div class="flex items-baseline justify-between gap-3">
+          <NuxtLink
+            :to="`/agents/${agent.id}`"
+            class="text-sm font-medium truncate hover:underline underline-offset-2"
+          >{{ agent.name }}</NuxtLink>
+          <span
+            class="text-sm font-semibold tabular-nums shrink-0"
+            :class="health(agent).text"
+          >{{ health(agent).rate === null ? '—' : `${health(agent).rate}%` }}</span>
+        </div>
+        <div
+          v-if="health(agent).rate !== null"
+          class="mt-1 h-1 rounded-full bg-elevated"
+          role="img"
+          :aria-label="`${health(agent).rate}% of its runs succeeded`"
         >
-          <div class="flex items-center justify-center size-8 rounded-lg bg-primary-100 dark:bg-primary-900/30 shrink-0">
-            <UIcon
-              name="i-lucide-bot"
-              class="size-4 text-primary"
-            />
-          </div>
-          <div class="flex-1 min-w-0">
-            <p class="text-sm font-medium truncate">
-              {{ agent.name }}
-            </p>
-            <p class="text-xs text-toned truncate">
-              {{ stats(agent) }}
-            </p>
-          </div>
-          <UBadge
-            v-if="agent.recent_failed"
-            color="error"
-            variant="outline"
-            size="sm"
-            class="shrink-0"
-            :label="`${agent.recent_failed} failed`"
-            :title="`${agent.recent_failed} failed run${agent.recent_failed === 1 ? '' : 's'} in the last 7 days`"
+          <div
+            class="h-1 rounded-full"
+            :class="health(agent).bar"
+            :style="{ width: `${health(agent).rate}%` }"
           />
-          <UIcon
-            name="i-lucide-chevron-right"
-            class="size-4 text-toned shrink-0"
-          />
-        </NuxtLink>
+        </div>
+        <p class="mt-1 text-xs text-toned truncate">
+          {{ line(agent) }}
+        </p>
       </li>
     </ul>
-  </div>
+  </section>
 </template>
