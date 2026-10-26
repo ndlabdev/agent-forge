@@ -68,6 +68,12 @@ const sourceItems = [{ label: 'All sources', value: 'all' }, ...SOURCES.map(s =>
 const agentName = computed(() => r.value?.by_agent.top.find(a => a.id === filter.value.agent)?.name)
 const hasFilters = computed(() => !!(filter.value.agent || filter.value.source))
 
+// Another space selected (the switch is in the sidebar): an agent of the one
+// before doesn't belong here.
+watch(() => r.value?.space.org_id, (now, before) => {
+  if (before !== undefined && now !== before && filter.value.agent) setFilter({ agent: undefined })
+})
+
 const whose = computed(() => {
   const s = r.value?.space
   if (!s) return ''
@@ -165,12 +171,6 @@ const exportItems = [[
           </div>
         </template>
         <template #right>
-          <SpaceSwitch
-            v-if="r"
-            :org-id="r.space.org_id"
-            class="hidden md:flex"
-            @switched="setFilter({ agent: undefined })"
-          />
           <UDropdownMenu :items="exportItems">
             <UButton
               icon="i-lucide-download"
@@ -188,12 +188,6 @@ const exportItems = [[
 
     <template #body>
       <div class="primary-aa max-w-7xl w-full mx-auto space-y-5">
-        <SpaceSwitch
-          v-if="r"
-          :org-id="r.space.org_id"
-          class="md:hidden w-full max-w-none"
-          @switched="setFilter({ agent: undefined })"
-        />
         <div
           class="flex flex-wrap items-center gap-2"
           data-testid="analytics-filters"

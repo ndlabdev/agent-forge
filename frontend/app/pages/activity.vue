@@ -93,6 +93,14 @@ const entries = computed<Entry[]>(() => {
   return out
 })
 
+// Another space selected (the switch is in the sidebar): an agent or a person
+// of the one before doesn't belong here.
+watch(() => space.value?.org_id, (now, before) => {
+  if (before !== undefined && now !== before && (filter.value.agent || filter.value.person)) {
+    setFilter({ agent: undefined, person: undefined })
+  }
+})
+
 const subtitle = computed(() => (space.value?.org_id
   ? `What changed in ${space.value.org_name ?? 'the organization'}`
   : 'What changed in your own space'))
@@ -115,25 +123,11 @@ const subtitle = computed(() => (space.value?.org_id
             </p>
           </div>
         </template>
-        <template #right>
-          <SpaceSwitch
-            v-if="space"
-            :org-id="space.org_id"
-            class="hidden md:flex"
-            @switched="setFilter({ agent: undefined, person: undefined })"
-          />
-        </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
       <div class="primary-aa max-w-6xl w-full mx-auto space-y-5">
-        <SpaceSwitch
-          v-if="space"
-          :org-id="space.org_id"
-          class="md:hidden w-full max-w-none"
-          @switched="setFilter({ agent: undefined, person: undefined })"
-        />
         <div
           class="flex flex-wrap items-center gap-2"
           data-testid="activity-filters"

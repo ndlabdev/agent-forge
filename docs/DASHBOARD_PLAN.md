@@ -234,7 +234,7 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 
 ### DB3 — đổi phạm vi, Get started — xong (2026-10-26)
 
-- **Đổi phạm vi ngay trên Dashboard** (`SpaceSwitch (components/space/Switch.vue — also on Analytics and Activity)`):
+- **Đổi phạm vi ngay trên Dashboard** (`SpaceSwitch (components/space/Switch.vue — since 2026-10-26 once, in the sidebar of layouts/default, for every page)`):
   - chỉ hiện khi bạn thuộc ít nhất một tổ chức;
   - Personal / từng tổ chức, đúng thao tác của Settings → Organization (`switch` / `deselect`);
   - navbar trên màn rộng, đầu trang trên điện thoại;

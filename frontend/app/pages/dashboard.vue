@@ -55,11 +55,6 @@ const greeting = computed(() => {
         </template>
 
         <template #right>
-          <SpaceSwitch
-            v-if="d"
-            :org-id="d.space.org_id"
-            class="hidden md:flex"
-          />
           <UButton
             to="/agents/new"
             size="sm"
@@ -98,11 +93,6 @@ const greeting = computed(() => {
         />
 
         <template v-else>
-          <SpaceSwitch
-            :org-id="d.space.org_id"
-            class="md:hidden w-full max-w-none"
-          />
-
           <DashboardGettingStarted
             v-if="user"
             :steps="d.getting_started"

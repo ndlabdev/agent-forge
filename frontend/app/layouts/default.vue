@@ -103,6 +103,8 @@ const searchGroups = computed(() => [{
       </template>
 
       <template #default="{ collapsed }">
+        <SpaceSwitch :collapsed="collapsed" />
+
         <UDashboardSearchButton
           :collapsed="collapsed"
           class="bg-transparent ring-default"

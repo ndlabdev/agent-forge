@@ -75,10 +75,9 @@ removes older ones in batches.
 Two columns (docs/ACTIVITY_PLAN.md §10, direction B). On a phone the summary
 comes first.
 
-**Space:** the switch at the top (Personal or an organization, as on the
-Dashboard and Analytics) changes the space for the whole app; the agent and
-person filters, which belonged to the other space, are cleared. Switching
-fetches everything the app shows again.
+**Space:** "Showing" at the top of the sidebar (Personal or an organization)
+changes the space for the whole app; agent and person filters of the other
+space are cleared. Switching fetches everything the app shows again.
 
 **Filters** (in the URL): period (7, 30 — the default — or 90 days) and agent
 above; kind and person in the summary.
