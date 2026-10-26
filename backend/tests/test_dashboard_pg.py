@@ -109,14 +109,19 @@ async def test_personal_shows_your_own_agents_runs_an_organization_its_own(w):
     assert s["numbers"]["runs"] == 1 and [r["agent_id"] for r in s["recent_runs"]] == [mine]
 
 
-async def test_an_admin_sees_everyone_s_like_the_owner(w):
-    org = await w.org(0, [1, 2])
+async def test_an_admin_sees_everyone_s_like_the_owner_but_only_the_owner_buys_credits(w):
+    org = await w.org(0, [1, 2], credits=5)
     await _role(w, org, 2, "admin")
     aid = await w.agent(0, org_id=org)
     await _add(w, _run(w, aid, who=1), _run(w, aid, who=0))
     w.as_user(2)
     s = await _summary(w)
     assert s["space"]["everyone"] and s["numbers"]["runs"] == 2
+    # billing: require_org_owner — an admin can't top it up, so isn't told it's low
+    assert s["credits"]["can_top_up"] is False and _kind(s, "low_credits") is None
+    w.as_user(0)
+    s = await _summary(w)
+    assert s["credits"]["can_top_up"] is True and _kind(s, "low_credits")["examples"][0]["id"] == org
 
 
 async def test_credits_are_the_space_s_wallet_and_spending_by_the_ledger_rule(w):

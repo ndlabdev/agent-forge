@@ -158,7 +158,7 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 | MCP server hỏng / cần đăng nhập lại | `mcp_servers.needs_sign_in` hoặc `last_error`, còn hoạt động | người quản lý server (như `tools/mcp/health.managers`) | ≥ 1 |
 | Luật cảnh báo vừa kích hoạt | `alert_events` của bạn trong 24 giờ | bạn | ≥ 1 |
 | Callback webhook bị dừng | `agent_webhooks.callback_paused_reason` trên agent bạn quản lý | người quản lý agent | ≥ 1 |
-| Sắp hết credit | ví cá nhân < ngưỡng "low credit" của bạn (`usage_alerts.low_credit_threshold`, mặc định 20); ví tổ chức < cùng ngưỡng — chỉ owner/admin (người nạp được) | như cột trước | dưới ngưỡng |
+| Sắp hết credit | ví cá nhân < ngưỡng "low credit" của bạn (`usage_alerts.low_credit_threshold`, mặc định 20); ví tổ chức < cùng ngưỡng — **chỉ owner**: chỉ owner mua được credit cho tổ chức (`/billing/org/checkout` dùng `require_org_owner`; ban đầu tôi ghi owner/admin — sai, đã sửa khi làm DB2) | như cột trước | dưới ngưỡng |
 
 ### 7.3 Điều chỉnh so với §3–§5
 

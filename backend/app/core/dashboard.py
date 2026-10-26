@@ -44,6 +44,8 @@ class Space:
     org_id: str | None
     org_name: str | None
     everyone: bool
+    # Only an organization's owner buys its credits (billing: require_org_owner).
+    owner: bool = False
 
 
 def _own_runs():
@@ -76,9 +78,9 @@ async def space_of(db: AsyncSession, user: User) -> Space:
     from app.api.deps import get_active_org
     active = await get_active_org(user, db)
     if active is None:
-        return Space(user.id, None, None, True)
+        return Space(user.id, None, None, True, True)
     member, org = active
-    return Space(user.id, org.id, org.name, member.role in MANAGERS)
+    return Space(user.id, org.id, org.name, member.role in MANAGERS, member.role == "owner")
 
 
 async def _org_names(db: AsyncSession, ids: set[str | None]) -> dict[str, str]:
@@ -183,7 +185,8 @@ async def attention(db: AsyncSession, user: User) -> list[dict]:
                               .where(*hooks_where).order_by(Agent.name).limit(EXAMPLES))).all()
     add("webhook_callbacks", hooks_n, [({"id": r.id, "name": r.name}, r.org_id) for r in hooks])
 
-    # Credits running low: yours, and those of organizations you top up.
+    # Credits running low: yours, and those of organizations you own — only
+    # their owner can buy them credits.
     threshold = (await db.execute(select(UsageAlert.low_credit_threshold)
                                   .where(UsageAlert.user_id == uid))).scalar_one_or_none()
     threshold = LOW_CREDITS_DEFAULT if threshold is None else threshold
@@ -192,7 +195,7 @@ async def attention(db: AsyncSession, user: User) -> list[dict]:
         low.append(({"id": None, "name": "Your credits", "count": user.credits}, None))
     for oid, name, credits in (await db.execute(
             select(Organization.id, Organization.name, Organization.credits)
-            .where(Organization.id.in_(_managed_orgs(uid)), Organization.credits < threshold)
+            .where(Organization.owner_id == uid, Organization.is_active.is_(True), Organization.credits < threshold)
             .order_by(Organization.name).limit(EXAMPLES))).all():
         low.append(({"id": oid, "name": name, "count": credits}, oid))
     add("low_credits", len(low), low, threshold=threshold)
@@ -232,7 +235,7 @@ async def credits(db: AsyncSession, user: User, space: Space, days: int) -> dict
         "used": int(used or 0),
         # Spending of everyone in it, or only yours (a member of an organization).
         "used_by": "everyone" if space.everyone else "you",
-        "can_top_up": space.org_id is None or space.everyone,
+        "can_top_up": space.owner,
     }
 
 
