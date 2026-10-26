@@ -19,12 +19,6 @@ const PERIODS: { label: string, value: AnalyticsPeriod }[] = [
   { label: '90 days', value: 90 }
 ]
 
-// "2026-10-25" is a day, not a UTC midnight: read it as a local date.
-function day(d: string) {
-  const [y, m, dd] = d.split('-').map(Number)
-  return new Date(y!, m! - 1, dd!).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-}
-
 const failedShare = computed(() => {
   const x = a.value
   return x && x.succeeded + x.failed ? Math.round(100 * x.failed / (x.succeeded + x.failed)) : 0
@@ -38,43 +32,12 @@ const apart = computed(() => {
   ].filter(Boolean).join(' · ')
 })
 
-// Status colours that hold 3:1 against the card in both themes.
-const outcomeCategories = {
-  succeeded: { name: 'Succeeded', color: '#059669' },
-  failed: { name: 'Failed', color: '#dc2626' },
-  other: { name: 'Cancelled or not finished', color: '#64748b' }
-}
-const rows = computed(() => (a.value?.daily ?? []).map(d => ({
-  // No bar at all on a day that cost nothing (a 0 still draws a sliver).
-  label: day(d.date), succeeded: d.succeeded, failed: d.failed, other: d.other, cost: d.cost || undefined
-})))
-const hasOther = computed(() => rows.value.some(r => r.other > 0))
-type Outcome = keyof typeof outcomeCategories
-const outcomeKeys = computed((): Outcome[] => hasOther.value ? ['succeeded', 'failed', 'other'] : ['succeeded', 'failed'])
-const shownCategories = computed(() => Object.fromEntries(outcomeKeys.value.map(k => [k, outcomeCategories[k]])))
-const xLabel = (i: number) => (Number.isInteger(i) ? rows.value[i]?.label ?? '' : '')
-// As many day labels as fit: about one per 80px of chart.
-const chartBox = useTemplateRef<HTMLElement>('chartBox')
-const { width: chartWidth } = useElementSize(chartBox)
-const xTicks = computed(() => {
-  const n = rows.value.length
-  const fit = Math.max(2, Math.floor((chartWidth.value || 640) / 80))
-  const step = Math.max(1, Math.ceil(n / Math.min(fit, period.value === 7 ? 7 : 8)))
-  return Array.from({ length: n }, (_, i) => i).filter(i => (n - 1 - i) % step === 0)
-})
-const hasCost = computed(() => rows.value.some(r => (r.cost ?? 0) > 0))
-
-// What the chart shows, in words — for screen readers and as a check.
-const busiest = computed(() => rows.value.reduce<{ label: string, n: number } | null>((best, r) => {
-  const n = r.succeeded + r.failed + r.other
-  return n > (best?.n ?? 0) ? { label: r.label, n } : best
-}, null))
-const chartSummary = computed(() => {
-  const x = a.value
-  if (!x) return ''
-  return `Runs per day over the last ${x.period_days} days: ${x.total_runs} in all, ${x.failed} failed.`
-    + (busiest.value ? ` Busiest: ${busiest.value.label}, ${busiest.value.n} runs.` : '')
-})
+// Cost per day: no bar at all on a day that cost nothing (a 0 still draws a sliver).
+const costRows = computed(() => (a.value?.daily ?? []).map(d => ({ label: formatDay(d.date), cost: d.cost || undefined })))
+const hasCost = computed(() => costRows.value.some(r => (r.cost ?? 0) > 0))
+const costBox = useTemplateRef<HTMLElement>('costBox')
+const costTicks = useDayTicks(() => costRows.value.length, costBox, period.value === 7 ? 7 : 8)
+const costLabel = (i: number) => (Number.isInteger(i) ? costRows.value[i]?.label ?? '' : '')
 </script>
 
 <template>
@@ -227,25 +190,7 @@ const chartSummary = computed(() => {
         >
           Runs per day
         </h3>
-        <div
-          ref="chartBox"
-          role="img"
-          :aria-label="chartSummary"
-        >
-          <BarChart
-            :data="rows"
-            :categories="shownCategories"
-            :y-axis="outcomeKeys"
-            :height="200"
-            stacked
-            :x-formatter="xLabel"
-            :x-explicit-ticks="xTicks"
-            :y-num-ticks="4"
-            :group-padding="0.15"
-            :radius="2"
-            y-grid-line
-          />
-        </div>
+        <RunOutcomeChart :daily="a.daily" />
       </section>
 
       <!-- Cost per day -->
@@ -261,16 +206,17 @@ const chartSummary = computed(() => {
           Cost per day
         </h3>
         <div
+          ref="costBox"
           role="img"
           :aria-label="`Cost per day over the last ${a.period_days} days: ${formatCost(a.total_cost)} in all.`"
         >
           <BarChart
-            :data="rows"
+            :data="costRows"
             :categories="{ cost: { name: 'Cost ($)', color: '#d97706' } }"
             :y-axis="['cost']"
             :height="140"
-            :x-formatter="xLabel"
-            :x-explicit-ticks="xTicks"
+            :x-formatter="costLabel"
+            :x-explicit-ticks="costTicks"
             :y-formatter="(v: number) => formatCost(v)"
             :y-num-ticks="3"
             :group-padding="0.15"

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type { RunOut } from '~/types/run'
+import type { DashboardRun } from '~/types/dashboard'
+import type { RunSource, RunStatus } from '~/types/run'
 import { RUN_SOURCE } from '~/utils/runs'
 
 defineProps<{
-  runs: RunOut[]
+  runs: DashboardRun[]
   isLoading: boolean
   error: boolean
 }>()
@@ -13,7 +14,7 @@ defineProps<{
   <div class="h-full flex flex-col rounded-xl border border-default bg-default">
     <div class="flex items-center justify-between px-5 py-4 border-b border-default">
       <h2 class="text-sm font-semibold">
-        Recent Runs
+        Recent runs
       </h2>
       <UButton
         v-if="runs.length > 0"
@@ -21,6 +22,7 @@ defineProps<{
         variant="link"
         size="xs"
         trailing-icon="i-lucide-arrow-right"
+        aria-label="View all runs"
       >
         View all
       </UButton>
@@ -43,9 +45,9 @@ defineProps<{
     >
       <UIcon
         name="i-lucide-alert-triangle"
-        class="size-8 text-red-400 mx-auto mb-3"
+        class="size-8 text-error mx-auto mb-3"
       />
-      <p class="text-sm text-muted">
+      <p class="text-sm text-toned">
         Failed to load recent runs
       </p>
     </div>
@@ -61,7 +63,7 @@ defineProps<{
       <p class="text-sm font-medium">
         No runs yet
       </p>
-      <p class="text-xs text-muted mt-1">
+      <p class="text-xs text-toned mt-1">
         Run an agent, chat with one or put one on a schedule — its runs show here.
       </p>
     </div>
@@ -83,15 +85,15 @@ defineProps<{
           <div class="flex flex-wrap items-center gap-x-1.5 mt-1 text-xs text-toned">
             <span v-if="run.agent_name">{{ run.agent_name }}</span>
             <span v-if="run.agent_name">&middot;</span>
-            <template v-if="run.source && run.source !== 'manual'">
-              <span>{{ RUN_SOURCE[run.source].label }}</span>
+            <template v-if="run.source && run.source !== 'manual' && RUN_SOURCE[run.source as RunSource]">
+              <span>{{ RUN_SOURCE[run.source as RunSource].label }}</span>
               <span>&middot;</span>
             </template>
             <span>{{ formatTimeAgo(run.created_at) }}</span>
             <span v-if="run.duration_ms">&middot; {{ formatDuration(run.duration_ms) }}</span>
           </div>
         </div>
-        <RunStatusBadge :status="run.status" />
+        <RunStatusBadge :status="run.status as RunStatus" />
       </NuxtLink>
     </div>
   </div>

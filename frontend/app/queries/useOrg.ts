@@ -71,6 +71,7 @@ function resetOrgQueries(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: queryKeys.org.myInvitations })
   queryClient.invalidateQueries({ queryKey: queryKeys.user.me })
   queryClient.invalidateQueries({ queryKey: queryKeys.agents.all })
+  queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all })
 }
 
 export function useCreateOrgMutation() {

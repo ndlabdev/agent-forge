@@ -50,6 +50,13 @@ export function formatNumber(n: number): string {
   return String(n)
 }
 
+/** "2026-10-25" is a day, not a UTC midnight: read it as a local date (a
+ * time zone behind UTC would otherwise show the day before). */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split('-').map(Number)
+  return new Date(y!, m! - 1, d!).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
 export function formatShortDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 }

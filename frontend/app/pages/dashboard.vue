@@ -1,24 +1,26 @@
 <script setup lang="ts">
 import { useAgentsQuery } from '~/queries/useAgents'
-import { useAnalyticsOverviewQuery } from '~/queries/useAnalytics'
-import { useCreditsQuery } from '~/queries/useCredits'
-import { useRunsQuery } from '~/queries/useRuns'
+import { useDashboardSummaryQuery } from '~/queries/useDashboard'
 import { useUserQuery } from '~/queries/useUser'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
 
+// docs/DASHBOARD_PLAN.md: what needs you → what runs now and next → how the
+// period went → back to what you were doing. Numbers, runs, agents and credits
+// are the selected space's (yours, or an organization's); what needs you is
+// from everywhere.
 const { data: userData } = useUserQuery()
 const user = computed(() => userData.value?.data)
-// Same list and order as /agents (recently used first), so the two share a cache.
-const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery({ sort: 'recent' })
-const { data: runsData, isLoading: runsLoading, isError: runsError } = useRunsQuery()
-const { data: credits } = useCreditsQuery()
-const { data: analyticsData, isLoading: analyticsLoading, isError: analyticsError } = useAnalyticsOverviewQuery({ type: 'preset', period: 30 })
 
+const period = ref<7 | 30>(7)
+const { data, isLoading, isError, error, refetch } = useDashboardSummaryQuery(period)
+const d = computed(() => data.value?.data)
+
+// Same list and order as /agents (recently used first), in the same space.
+const space = computed(() => d.value ? (d.value.space.org_id ?? 'personal') : undefined)
+const { data: agentsData, isLoading: agentsLoading } = useAgentsQuery(computed(() => ({ sort: 'recent' as const, space: space.value })))
 const agents = computed(() => agentsData.value?.pages.flatMap(p => p.data) ?? [])
-const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
-const recentRuns = computed(() => runs.value.slice(0, 5))
-const analyticsOverview = computed(() => analyticsData.value?.data)
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -26,33 +28,6 @@ const greeting = computed(() => {
   if (hour < 18) return 'Good afternoon'
   return 'Good evening'
 })
-
-const stats = computed(() => [
-  {
-    label: 'Credits',
-    value: credits.value ?? 0,
-    icon: 'i-lucide-coins',
-    color: 'amber' as const
-  },
-  {
-    label: 'Agents',
-    value: agentsData.value?.pages[0]?.meta?.total ?? 0,
-    icon: 'i-lucide-bot',
-    color: 'blue' as const
-  },
-  {
-    label: 'Total Runs',
-    value: analyticsOverview.value?.total_runs ?? 0,
-    icon: 'i-lucide-play-circle',
-    color: 'green' as const
-  },
-  {
-    label: 'Tier',
-    value: user.value?.tier ?? '\u2014',
-    icon: 'i-lucide-award',
-    color: 'violet' as const
-  }
-])
 </script>
 
 <template>
@@ -64,18 +39,37 @@ const stats = computed(() => [
         </template>
 
         <template #title>
-          <div>
-            <p class="text-xs text-muted font-medium">
+          <div class="min-w-0">
+            <p class="text-xs text-toned font-medium">
               {{ greeting }},
             </p>
-            <h1 class="text-lg font-semibold leading-tight">
+            <h1 class="text-lg font-semibold leading-tight truncate">
               {{ user?.name || 'Welcome back' }}
             </h1>
           </div>
         </template>
 
         <template #right>
-          <BillingCreditBalance compact />
+          <UButton
+            to="/agents/new"
+            size="sm"
+            icon="i-lucide-plus"
+            class="primary-aa hidden sm:inline-flex"
+            label="New agent"
+          />
+          <NuxtLink
+            v-if="d"
+            to="/settings/billing"
+            class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-default text-xs font-semibold tabular-nums hover:bg-elevated"
+            :aria-label="`${formatNumber(d.credits.balance)} credits ${d.space.org_id ? `in ${d.space.name}` : 'of your own'}`"
+            data-testid="dashboard-credits"
+          >
+            <UIcon
+              name="i-lucide-coins"
+              class="size-3.5 text-toned"
+            />
+            {{ formatNumber(d.credits.balance) }}
+          </NuxtLink>
           <NotificationBell />
         </template>
       </UDashboardNavbar>
@@ -83,55 +77,73 @@ const stats = computed(() => [
 
     <template #body>
       <div class="primary-aa space-y-6">
-        <DashboardStatsGrid :stats="stats" />
-
-        <DashboardQuickActions />
-
-        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div class="lg:col-span-3">
-            <DashboardActivityChart
-              :daily-runs="analyticsOverview?.daily_runs ?? []"
-              :loading="analyticsLoading"
-              :error="analyticsError"
-            />
-          </div>
-
-          <div class="lg:col-span-2">
-            <DashboardStatusOverview
-              :status-counts="analyticsOverview?.status_counts"
-              :total-runs="analyticsOverview?.total_runs ?? 0"
-              :loading="analyticsLoading"
-              :error="analyticsError"
-            />
-          </div>
-        </div>
-
-        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
-          <div class="lg:col-span-3">
-            <DashboardRecentRuns
-              :runs="recentRuns"
-              :is-loading="runsLoading"
-              :error="runsError"
-            />
-          </div>
-
-          <div class="lg:col-span-2">
-            <DashboardAgentsList
-              :agents="agents"
-              :is-loading="agentsLoading"
-            />
-          </div>
-        </div>
-
-        <!-- Recent Activity (org users only) -->
         <div
-          v-if="user?.active_org_id"
-          class="grid grid-cols-1 lg:grid-cols-5 gap-6"
+          v-if="isLoading"
+          class="space-y-4"
+          aria-busy="true"
         >
-          <div class="lg:col-span-3">
-            <DashboardRecentActivity />
+          <USkeleton class="h-24 rounded-xl" />
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <USkeleton class="h-28 rounded-xl" />
+            <USkeleton class="h-28 rounded-xl" />
           </div>
+          <USkeleton class="h-64 rounded-xl" />
         </div>
+
+        <UAlert
+          v-else-if="isError || !d"
+          color="error"
+          variant="subtle"
+          icon="i-lucide-circle-x"
+          title="Couldn't load your dashboard"
+          :description="getErrorMessage(error, '')"
+          :actions="[{ label: 'Try again', color: 'neutral', variant: 'outline', onClick: () => { refetch() } }]"
+        />
+
+        <template v-else>
+          <p
+            v-if="d.space.org_id"
+            class="text-sm text-toned -mb-2"
+          >
+            Showing <span class="font-medium text-default">{{ d.space.name }}</span>.
+            <NuxtLink
+              to="/settings/organization"
+              class="underline underline-offset-2"
+            >Switch</NuxtLink>
+          </p>
+
+          <DashboardAttention :items="d.attention" />
+
+          <DashboardNowNext
+            :running="d.running"
+            :upcoming="d.upcoming"
+          />
+
+          <DashboardNumbers
+            v-model:period="period"
+            :numbers="d.numbers"
+            :credits="d.credits"
+            :space="d.space"
+          />
+
+          <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+            <div class="lg:col-span-3">
+              <DashboardRecentRuns
+                :runs="d.recent_runs"
+                :is-loading="false"
+                :error="false"
+              />
+            </div>
+            <div class="lg:col-span-2">
+              <DashboardAgentsList
+                :agents="agents"
+                :is-loading="agentsLoading"
+              />
+            </div>
+          </div>
+
+          <DashboardRecentActivity v-if="d.space.org_id" />
+        </template>
       </div>
     </template>
   </UDashboardPanel>

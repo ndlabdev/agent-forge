@@ -202,3 +202,32 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 - `tests/test_dashboard_pg.py`: 14 test.
 - Đột biến **28/28** bị bắt; đột biến sống sót lúc đầu ("thành viên thấy lịch chạy của người khác") đã được bổ sung test.
 - Chú thích test credit sửa theo đúng sổ: run lỗi đổi chính dòng `reservation` thành `refund`.
+
+### DB2 — bố cục mới — xong (2026-10-26)
+
+- **Một request** `/dashboard/summary` thay cho `/analytics/overview` + `/runs`; danh sách agent theo cùng phạm vi (`/agents?sort=recent&space=`).
+- Hỏi lại **mỗi lần quay về** (`staleTime: 0`, vẫn hiện dữ liệu cũ trong lúc chờ) và mỗi 30 giây khi tab đang mở — duyệt một tool call xong quay lại là thấy ngay (A1).
+- **Thứ tự:**
+  - Needs your attention: 8 loại, có ví dụ và nút đi thẳng; không có gì → "Nothing needs you right now.";
+  - Right now / Coming up;
+  - Last 7 / 30 days: Runs, Failed (% run đã xong), Credits used / còn lại / mức gói / Add credits;
+  - biểu đồ cột chồng có ngày;
+  - Recent runs + Your agents;
+  - Recent activity (tổ chức).
+- **Biểu đồ chung** `RunOutcomeChart` (+ `formatDay`, `useDayTicks`) — tab Monitoring dùng chung, không còn chép code.
+- **Navbar:** "New agent"; chip credit là **ví của phạm vi đang chọn** (trước luôn là ví cá nhân).
+- **Bỏ:** thẻ Credits / Agents / Total Runs / Tier, các nút Browse Templates / Run History / Analytics, `QuickActions`, `ActivityChart`, `StatusOverview` (chỉ Dashboard dùng). `StatsGrid` giữ — trang Analytics dùng.
+- **Điện thoại:** hai thẻ số một hàng, thẻ credit cả hàng.
+- **Sửa khi làm:** owner mới mua được credit tổ chức → cảnh báo "credit tổ chức sắp hết" và "Add credits" chỉ cho owner (d61238e).
+
+**Kiểm thử:**
+- Typecheck 0 lỗi, eslint sạch.
+- **E2E (demo, thao tác thật):**
+  - attention khớp API (1 tool call, 5 MCP server);
+  - "Review" → `/approvals`; ví dụ MCP → trang server đó;
+  - lịch chạy mỗi giờ tạo cho phép thử hiện ở "Coming up";
+  - số liệu khớp API (116 / 92 / 24, credit 202 / 518 / 1,200);
+  - trục X là ngày; "30 days" `aria-pressed`.
+- Monitoring sau khi dùng biểu đồ chung: vẫn đạt.
+- **axe sạch** sáng / tối, 1440 / 390px; 390px không tràn; không lỗi JavaScript.
+- **Ghi chú môi trường:** dev server frontend treo vì chokidar lỗi trên một file tạm khi ghi file — khởi động lại container `frontend` là chạy lại.
