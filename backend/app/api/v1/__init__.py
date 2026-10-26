@@ -6,7 +6,7 @@ from app.api.v1 import (
     agent_versions, webhooks,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
     two_factor, mcp_servers, alert_rules, developer_docs,
-    secrets, trace_exports, widgets, batch_runs, approvals, chat,
+    secrets, trace_exports, widgets, batch_runs, approvals, chat, dashboard,
     prompt_templates, eval_harness, optimizations, interop,
     artifacts, gallery,
 )
@@ -59,5 +59,6 @@ router.include_router(widgets.public_router, prefix="/widget", tags=["widgets"])
 router.include_router(batch_runs.agents_router, prefix="/agents", tags=["batch-runs"])
 router.include_router(batch_runs.batch_router, prefix="/batch-runs", tags=["batch-runs"])
 router.include_router(approvals.router, prefix="/approvals", tags=["approvals"])
+router.include_router(dashboard.router, prefix="/dashboard", tags=["dashboard"])
 router.include_router(prompt_templates.router, prefix="/prompt-templates", tags=["prompts"])
 router.include_router(artifacts.router, prefix="/artifacts", tags=["artifacts"])

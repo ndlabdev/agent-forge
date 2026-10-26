@@ -130,3 +130,75 @@ Mỗi giai đoạn: rà soát an toàn / bảo mật / hiệu năng rồi commit
 | Q4 | Bỏ thẻ **Credits / Agents / Tier** và nút **Run History / Analytics**, thay bằng số liệu theo kỳ + "Credits used of plan"? | Có |
 | Q5 | Thêm khối **Get started** cho tài khoản mới (ẩn khi xong hoặc khi bấm ẩn)? | Có |
 | Q6 | "Right now" tự cập nhật thế nào? | Hỏi lại mỗi 30 giây khi tab đang mở (không mở thêm kết nối realtime) |
+
+## 7. Phân tích kỹ trước khi làm (2026-10-26)
+
+> Bạn yêu cầu phân tích kỹ rồi triển khai tuần tự → Q1–Q6 **theo đề xuất**, với các điều chỉnh dưới đây. Mỗi điều chỉnh có lý do từ code / dữ liệu.
+
+### 7.1 Phạm vi — cái gì theo "Personal / tổ chức", cái gì không
+
+- `users.active_org_id` là tổ chức đang chọn — theo `core/org_scope.py`, nó **chỉ quyết định app hiện gì**, không ảnh hưởng lúc chạy. Dashboard theo nó là đúng nghĩa (Q2).
+- **Theo phạm vi:** số liệu, biểu đồ, credit, run gần đây, agent, đang chạy, sắp chạy.
+  - Personal: run *bạn* chạy trên agent cá nhân; credit cá nhân.
+  - Tổ chức: owner / admin thấy **mọi run và credit** của tổ chức; thành viên khác thấy **của mình** — cùng quy tắc với tab Monitoring và trang chi tiêu của tổ chức (`core/org_usage.py`).
+- **Không theo phạm vi: "Needs your attention".**
+  - Lý do: đang xem tổ chức mà lịch chạy cá nhân hỏng thì vẫn phải biết.
+  - Mỗi dòng ghi nó thuộc phạm vi nào (khi bạn có tổ chức).
+- Đổi phạm vi ngay trên Dashboard (nếu bạn thuộc ít nhất một tổ chức) bằng đúng thao tác của Settings → Organization (`switch` / `deselect`).
+- Chip credit trên navbar hiện **ví của phạm vi đang chọn** (hiện tại luôn là ví cá nhân — chip chỉ có ở Dashboard).
+
+### 7.2 Từng mục "Needs your attention" — nguồn, ai thấy, khi nào hiện
+
+| Mục | Nguồn | Ai | Hiện khi |
+|---|---|---|---|
+| Tool call chờ duyệt | `approval_requests` pending, `_decidable` (như `/approvals/count`) | người được duyệt | ≥ 1 |
+| Agent lỗi | run của bạn (không eval, không run bước), lỗi / quá giờ trong **24 giờ**, gom theo agent, 3 agent nhiều nhất | bạn | ≥ 1 |
+| Lịch chạy bị dừng | `agent_schedules` của bạn, `paused_reason` ∈ {failures, access_lost}, agent còn hoạt động (không tính `agent_deleted` — agent đang trong thùng rác) | chủ lịch | ≥ 1 |
+| Tài liệu KB lỗi / kẹt | `kb_documents` `error`, hoặc `stuck` (pending/processing quá 35 phút) | người quản lý KB (cá nhân: chủ; tổ chức: owner/admin) | ≥ 1 |
+| MCP server hỏng / cần đăng nhập lại | `mcp_servers.needs_sign_in` hoặc `last_error`, còn hoạt động | người quản lý server (như `tools/mcp/health.managers`) | ≥ 1 |
+| Luật cảnh báo vừa kích hoạt | `alert_events` của bạn trong 24 giờ | bạn | ≥ 1 |
+| Callback webhook bị dừng | `agent_webhooks.callback_paused_reason` trên agent bạn quản lý | người quản lý agent | ≥ 1 |
+| Sắp hết credit | ví cá nhân < ngưỡng "low credit" của bạn (`usage_alerts.low_credit_threshold`, mặc định 20); ví tổ chức < cùng ngưỡng — chỉ owner/admin (người nạp được) | như cột trước | dưới ngưỡng |
+
+### 7.3 Điều chỉnh so với §3–§5
+
+| # | Kế hoạch cũ | Sau phân tích | Lý do |
+|---|---|---|---|
+| A1 | Cache `summary` 30s trong Redis | **Không cache phía server**; client `staleTime` 30s; mọi truy vấn có giới hạn và chỉ mục | duyệt một tool call xong quay lại Dashboard vẫn thấy "2 waiting" tới 30–60s — sai đúng lúc người dùng vừa hành động |
+| A2 | "Credits used of plan · resets …" | Bỏ **ngày nạp lại**; giữ "N credits a month on Pro" | ngày nạp lại chỉ có khi gọi Stripe (`/billing/subscription` gọi `stripe.Subscription.retrieve`) — không gọi dịch vụ ngoài mỗi lần mở trang chủ |
+| A3 | "Credits used" | Dùng **đúng quy tắc** `org_usage.counts / spent`: deduction, usage, reservation là chi; refund âm (run lỗi trả lại) không tính; refund dương trừ đi | sổ credit có 5 loại giao dịch; cộng `amount` thô sẽ sai (dev: 1.587 refund âm) |
+| A4 | DB0 sửa nhanh trên các khối cũ | **Gộp DB0 vào DB2** | DB2 thay các khối đó; sửa trục X / % thành công trên khối sắp bỏ là việc bỏ đi. Riêng biểu đồ: tách biểu đồ cột của Monitoring thành component chung, dùng cho cả hai |
+| A5 | Get started lưu "đã ẩn" | Lưu trong trình duyệt (`localStorage`, theo user) | chỉ là tiện ích hiển thị; không cần migration. Các bước tự đánh dấu từ dữ liệu thật |
+| A6 | "Recent runs" lấy từ `/runs` | Lấy trong `summary` theo phạm vi | `/runs` không lọc được theo phạm vi |
+
+### 7.4 Thứ tự làm
+
+1. **DB1 — `GET /dashboard/summary`** (backend + test PG + đột biến).
+2. **DB2 — bố cục mới** (gồm cả D1–D6, D9–D11), biểu đồ chung.
+3. **DB3 — đổi phạm vi trên Dashboard, Get started, Recent activity rộng.**
+4. **DB4 — tài liệu** (`docs/features/dashboard.md`, Developers).
+
+## 8. Tiến độ
+
+### DB1 — `GET /dashboard/summary` — xong (2026-10-26)
+
+- `app/core/dashboard.py` (logic) + `app/api/v1/dashboard.py` (router) + `app/schemas/dashboard.py`.
+- `period` = 7 hoặc 30; giá trị khác → 422 `INVALID_PERIOD`.
+- Chỉ phiên đăng nhập (`get_current_user` — JWT); khoá API không gọi được → không đưa vào Developers.
+- Trả về:
+  - `space`: phạm vi đang chọn;
+  - `attention`: 8 loại, mỗi loại có số và tối đa 3 ví dụ, mỗi ví dụ ghi tổ chức (nếu có);
+  - `running` (đang chạy / chờ người), `upcoming` (24 giờ tới);
+  - `numbers`: run, thành công, lỗi, tỉ lệ trên run đã xong, theo ngày;
+  - `credits`: ví của phạm vi, mức của gói, đã chi theo quy tắc `org_usage`, ai được nạp;
+  - `recent_runs`, `getting_started`.
+- Dev, tài khoản demo:
+  - 7 ngày: 116 run (không tính eval / run bước), 92 thành công, 24 lỗi, 79% trên run đã xong (trang cũ ghi 77% trên 163 run trong 30 ngày, trộn cả hai);
+  - credit đã chi 202;
+  - attention: 1 tool call chờ duyệt, 5 MCP server hỏng.
+  - ~30 ms khi đã nạp.
+
+**Kiểm thử:**
+- `tests/test_dashboard_pg.py`: 14 test.
+- Đột biến **28/28** bị bắt; đột biến sống sót lúc đầu ("thành viên thấy lịch chạy của người khác") đã được bổ sung test.
+- Chú thích test credit sửa theo đúng sổ: run lỗi đổi chính dòng `reservation` thành `refund`.
