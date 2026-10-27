@@ -85,6 +85,11 @@ def _incident_out(inc: AlertIncident, rule: AlertRule, agent_name: str | None) -
     }
 
 
+def _not_migrated():
+    """An incident since incidents began — not one made from older alerts."""
+    return func.coalesce(AlertIncident.context["migrated"].astext, "false") != "true"
+
+
 async def _owned_rule(db: AsyncSession, rule_id: str, user: User) -> AlertRule:
     rule = (await db.execute(select(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user.id)))\
         .scalar_one_or_none()
@@ -270,6 +275,7 @@ async def list_incidents(
     state: str = Query(default="all", pattern="^(open|ended|all)$"),
     agent_id: str | None = Query(default=None, max_length=64),
     rule_id: str | None = Query(default=None, max_length=64),
+    since_incidents: bool = Query(default=False, description="Leave out those made from the alerts sent before incidents"),
     cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=20, ge=1, le=50),
 ) -> dict:
@@ -282,6 +288,8 @@ async def list_incidents(
         where.append(_in_space(AlertIncident, (await _space(db, current_user)).org_id))
     if rule_id:
         where.append(AlertIncident.rule_id == rule_id)
+    if since_incidents:
+        where.append(_not_migrated())
     if state == "open":
         where.append(AlertIncident.ended_at.is_(None))
     elif state == "ended":
@@ -363,8 +371,17 @@ async def get_summary(
     open_n = (await db.execute(select(func.count()).select_from(AlertIncident).where(
         AlertIncident.user_id == current_user.id, _in_space(AlertIncident, space.org_id),
         AlertIncident.ended_at.is_(None)))).scalar_one()
+    # The alerts sent before incidents, put together per rule (Q2).
+    before = (await db.execute(
+        select(AlertRule.id, AlertRule.name, func.count(), func.sum(AlertIncident.reminders + 1),
+               func.min(AlertIncident.started_at), func.max(AlertIncident.ended_at))
+        .join(AlertRule, AlertRule.id == AlertIncident.rule_id)
+        .where(AlertIncident.user_id == current_user.id, _in_space(AlertIncident, space.org_id), ~_not_migrated())
+        .group_by(AlertRule.id, AlertRule.name).order_by(func.max(AlertIncident.ended_at).desc()))).all()
     return {"status": "success", "data": {
         "open_incidents": open_n, "rules": rules[0], "rules_on": rules[1],
+        "before": [{"rule_id": i, "rule_name": n, "incidents": c, "alerts": a, "first": f, "last": la}
+                   for i, n, c, a, f, la in before],
         "unwatched": await alerts.unwatched(db, current_user.id, space.org_id, datetime.now(timezone.utc)),
         "tier": await _tier(db, current_user, space.org_id),
     }}

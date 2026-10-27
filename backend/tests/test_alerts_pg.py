@@ -372,6 +372,26 @@ async def test_a_preview_replays_the_rule_on_the_last_30_days(w):
     assert (r.json()["data"]["incidents"], r.json()["data"]["open_now"]) == (1, 0)
 
 
+async def test_older_alerts_are_summed_per_rule_and_left_out_of_the_history_on_request(w):
+    from app.models.alert_rule import AlertIncident
+    aid = await w.agent(0)
+    rule = await _rule(w, agent_id=aid)
+    async with w.factory() as db:
+        for i in range(3):
+            db.add(AlertIncident(rule_id=rule, user_id=w.users[0].id, agent_id=None, value=20, peak=20, reminders=i,
+                                 started_at=_ago(days=10 - i), ended_at=_ago(days=9 - i),
+                                 context={"migrated": True, "message": "old words"}))
+        db.add(AlertIncident(rule_id=rule, user_id=w.users[0].id, agent_id=aid, value=0, peak=3,
+                             started_at=_ago(days=1), ended_at=_ago(hours=20), context={"in_a_row": 3}))
+        await db.commit()
+    w.as_user(0)
+    s = (await w.client.get("/api/v1/alerts/summary")).json()["data"]
+    assert [(b["rule_id"], b["incidents"], b["alerts"]) for b in s["before"]] == [(rule, 3, 6)]
+    items = (await w.client.get("/api/v1/alerts/incidents?state=ended&since_incidents=true")).json()["data"]
+    assert [i["migrated"] for i in items] == [False]
+    assert len((await w.client.get("/api/v1/alerts/incidents?state=ended")).json()["data"]) == 4
+
+
 async def test_the_summary_names_busy_agents_no_rule_of_yours_names(w):
     busy, watched, idle = await w.agent(0), await w.agent(0), await w.agent(0)
     await _runs(w, busy, *[{"status": "success"} for _ in range(12)], *[_fail() for _ in range(2)])
