@@ -1,7 +1,7 @@
 /** GET /dashboard/summary (docs/DASHBOARD_PLAN.md §7). */
 
 export type AttentionKind = 'approvals' | 'failed_runs' | 'paused_schedules' | 'kb_documents' | 'mcp_servers'
-  | 'alerts_fired' | 'webhook_callbacks' | 'low_credits'
+  | 'alerts_open' | 'webhook_callbacks' | 'low_credits'
 
 export interface AttentionExample {
   id: string | null

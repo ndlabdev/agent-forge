@@ -106,7 +106,8 @@ async def attention(db: AsyncSession, user: User) -> list[dict]:
     from app.api.v1.approvals import _decidable
     from app.models.agent_schedule import AgentSchedule
     from app.models.agent_webhook import AgentWebhook
-    from app.models.alert_rule import AlertEvent
+    from app.core.alerts import headline
+    from app.models.alert_rule import AlertIncident, AlertRule
     from app.models.approval_request import ApprovalRequest, ApprovalStatus
     from app.models.kb_document import KBDocument, KBDocumentStatus
     from app.models.knowledge_base import KnowledgeBase
@@ -175,12 +176,15 @@ async def attention(db: AsyncSession, user: User) -> list[dict]:
     add("mcp_servers", mcp_n, [({"id": r.id, "name": r.name, "reason": "needs_sign_in" if r.needs_sign_in else "error"},
                                 r.org_id) for r in mcp])
 
-    # Your alert rules that fired in the last 24 hours.
-    fired_where = [AlertEvent.user_id == uid, AlertEvent.created_at >= day_ago]
-    fired_n = (await db.execute(select(func.count()).select_from(AlertEvent).where(*fired_where))).scalar_one()
-    fired = (await db.execute(select(AlertEvent.id, AlertEvent.message, AlertEvent.created_at).where(*fired_where)
-                              .order_by(AlertEvent.created_at.desc()).limit(EXAMPLES))).all()
-    add("alerts_fired", fired_n, [({"id": r.id, "name": r.message[:140], "at": r.created_at}, None) for r in fired])
+    # Your alert rules' incidents still open (docs/ALERTS_PLAN.md A2).
+    open_where = [AlertIncident.user_id == uid, AlertIncident.ended_at.is_(None)]
+    open_n = (await db.execute(select(func.count()).select_from(AlertIncident).where(*open_where))).scalar_one()
+    open_incs = (await db.execute(
+        select(AlertIncident, AlertRule, Agent.name).join(AlertRule, AlertRule.id == AlertIncident.rule_id)
+        .outerjoin(Agent, Agent.id == AlertIncident.agent_id).where(*open_where)
+        .order_by(AlertIncident.started_at.desc()).limit(EXAMPLES))).all()
+    add("alerts_open", open_n, [({"id": i.id, "name": headline(r, n or "An agent", i.value)[:140], "at": i.started_at},
+                                 i.org_id) for i, r, n in open_incs])
 
     # Callbacks a webhook stopped sending, on agents you manage.
     hooks_where = [AgentWebhook.is_active.is_(True), AgentWebhook.callback_paused_reason.is_not(None),

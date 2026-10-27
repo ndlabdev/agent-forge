@@ -49,7 +49,7 @@ says "Nothing needs you right now."
 | `paused_schedules` | your schedules stopped after failures or after losing access (not those of an agent in the trash) | the schedule's owner | the agent's Schedules tab |
 | `kb_documents` | documents that couldn't be read, or are stuck (pending or processing for more than 35 min) | who manages the knowledge base | the knowledge base |
 | `mcp_servers` | servers needing a new sign-in, or failing | who manages the server | the server |
-| `alerts_fired` | your alert rules that fired in the last 24 h | you | `/alerts` |
+| `alerts_open` | your alert rules' incidents still open | you | `/alerts` |
 | `webhook_callbacks` | webhook callbacks paused after failing | who manages the agent | the agent's Webhooks tab |
 | `low_credits` | a wallet under your low-credit threshold (`usage_alerts.low_credit_threshold`, default 20) | yours: you; an organization's: **its owner** (the only one who can buy its credits), and only once it spends — a new organization at 0 credits isn't news | `/settings/billing` |
 

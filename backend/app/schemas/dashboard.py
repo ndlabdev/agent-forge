@@ -26,7 +26,7 @@ class AttentionExample(BaseModel):
 
 class AttentionItem(BaseModel):
     kind: Literal["approvals", "failed_runs", "paused_schedules", "kb_documents", "mcp_servers",
-                  "alerts_fired", "webhook_callbacks", "low_credits"]
+                  "alerts_open", "webhook_callbacks", "low_credits"]
     count: int
     examples: list[AttentionExample]
     agents: int | None = None

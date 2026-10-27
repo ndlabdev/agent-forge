@@ -229,9 +229,9 @@ async def test_kb_documents_failed_or_stuck_in_knowledge_bases_you_manage(w):
     assert _kind(await _summary(w), "kb_documents") is None
 
 
-async def test_mcp_servers_broken_or_signed_out_alert_events_and_webhook_callbacks(w):
+async def test_mcp_servers_broken_or_signed_out_open_alerts_and_webhook_callbacks(w):
     from app.models.agent_webhook import AgentWebhook
-    from app.models.alert_rule import AlertEvent, AlertRule
+    from app.models.alert_rule import AlertIncident, AlertRule
     from app.models.mcp_server import McpServer
     aid = await w.agent(0)
     u0 = w.users[0].id
@@ -243,20 +243,21 @@ async def test_mcp_servers_broken_or_signed_out_alert_events_and_webhook_callbac
                             callback_paused_reason="It answered 500 three times"))
     (rule,) = await _add(w, AlertRule(user_id=u0, agent_id=aid, name="r", metric="error_rate", operator="gt",
                                       threshold=20, window_minutes=60, cooldown_minutes=60))
-    await _add(w, AlertEvent(rule_id=rule, user_id=u0, agent_id=aid, metric="error_rate", metric_value=50,
-                             threshold=20, operator="gt", message="now"),
-               AlertEvent(rule_id=rule, user_id=u0, agent_id=aid, metric="error_rate", metric_value=50,
-                          threshold=20, operator="gt", message="yesterday", created_at=NOW() - timedelta(hours=30)))
+    await _add(w, AlertIncident(rule_id=rule, user_id=u0, agent_id=aid, value=50, peak=50),
+               AlertIncident(rule_id=rule, user_id=u0, agent_id=None, value=40, peak=60,
+                             started_at=NOW() - timedelta(hours=30), ended_at=NOW() - timedelta(hours=29)))
     w.as_user(0)
     s = await _summary(w)
     mcp = _kind(s, "mcp_servers")
     assert mcp["count"] == 2 and {(e["name"], e["reason"]) for e in mcp["examples"]} == {
         ("Docs", "needs_sign_in"), ("Search", "error")}
-    assert [e["name"] for e in _kind(s, "alerts_fired")["examples"]] == ["now"]
+    agent_name = (await w.client.get(f"/api/v1/agents/{aid}")).json()["data"]["name"]
+    assert [e["name"] for e in _kind(s, "alerts_open")["examples"]] == [
+        f"{agent_name}: 50% of runs failed in the last hour"]
     assert [e["id"] for e in _kind(s, "webhook_callbacks")["examples"]] == [aid]
     w.as_user(1)
     s = await _summary(w)
-    assert not {"mcp_servers", "alerts_fired", "webhook_callbacks"} & {i["kind"] for i in s["attention"]}
+    assert not {"mcp_servers", "alerts_open", "webhook_callbacks"} & {i["kind"] for i in s["attention"]}
 
 
 async def _spent(w: World, org: str, who: int = 0, days: int = 1) -> None:

@@ -32,7 +32,7 @@ from app.models.agent_optimization import AgentOptimization
 from app.models.usage_alert import UsageAlert
 from app.models.activity import Activity
 from app.models.platform_api_key import PlatformApiKey
-from app.models.alert_rule import AlertRule, AlertEvent
+from app.models.alert_rule import AlertRule, AlertEvent, AlertIncident
 from app.models.eval import EvalSuite, EvalRun, EvalCaseResult
 from app.models.secret import Secret
 from app.models.agent_widget import AgentWidget, WidgetUsage, WidgetVisitor
@@ -89,6 +89,7 @@ __all__ = [
     "PlatformApiKey",
     "AlertRule",
     "AlertEvent",
+    "AlertIncident",
     "Secret",
     "AgentWidget",
     "WidgetUsage",

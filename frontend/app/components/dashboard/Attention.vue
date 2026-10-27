@@ -49,9 +49,9 @@ const LINES: Record<AttentionKind, (i: AttentionItem) => Line> = {
     action: { label: 'Open MCP servers', to: '/mcp-servers' },
     example: e => ({ text: `${e.name} — ${e.reason === 'needs_sign_in' ? 'sign in again' : 'stopped working'}`, to: `/mcp-servers/${e.id}` })
   }),
-  alerts_fired: i => ({
+  alerts_open: i => ({
     icon: 'i-lucide-bell-ring', tone: 'warning',
-    title: `${s(i.count, 'alert')} fired in the last 24 hours`,
+    title: `${s(i.count, 'alert')} still open`,
     action: { label: 'See alerts', to: '/alerts' },
     example: e => ({ text: e.name })
   }),

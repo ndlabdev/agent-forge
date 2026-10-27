@@ -2770,7 +2770,9 @@ def evaluate_alert_rules_task() -> None:
 
 
 async def _evaluate_alert_rules() -> None:
-    from app.models.alert_rule import AlertEvent, AlertRule
+    """Check the rules (core/alerts.py): incidents begin, remind and end; the
+    alerts they make go out in the app and, after the commit, by email."""
+    from app.core import alerts
 
     redis_conn = await _get_redis()
     lock_key = "lock:evaluate_alert_rules"
@@ -2779,255 +2781,25 @@ async def _evaluate_alert_rules() -> None:
         return
 
     try:
-        now = datetime.now(timezone.utc)
-
         async with _get_session_factory()() as db:
             try:
-                # Fetch all active rules with user email for notifications
-                result = await db.execute(
-                    select(AlertRule, User.email, Agent.name)
-                    .join(User, AlertRule.user_id == User.id)
-                    .outerjoin(Agent, AlertRule.agent_id == Agent.id)
-                    .where(AlertRule.is_active.is_(True), User.is_active.is_(True))
-                )
-                rows = result.all()
-
-                if not rows:
-                    return
-
-                fired = 0
-                pending_emails: list[tuple[str, str, str]] = []  # (to, subject, html)
-                for rule, user_email, agent_name in rows:
-                    try:
-                        # Cooldown check
-                        if rule.last_triggered_at:
-                            cooldown_end = rule.last_triggered_at + timedelta(minutes=rule.cooldown_minutes)
-                            if now < cooldown_end:
-                                continue
-
-                        # Compute metric value
-                        metric_value = await _compute_metric(db, rule, now)
-                        if metric_value is None:
-                            continue
-
-                        # Check threshold
-                        if not _check_threshold(metric_value, rule.operator, rule.threshold):
-                            continue
-
-                        # Fire alert
-                        label = agent_name or "All agents"
-                        message = _build_alert_message(rule.metric, metric_value, rule.operator, rule.threshold, label)
-
-                        event = AlertEvent(
-                            rule_id=rule.id,
-                            user_id=rule.user_id,
-                            agent_id=rule.agent_id,
-                            metric=rule.metric,
-                            metric_value=metric_value,
-                            threshold=rule.threshold,
-                            operator=rule.operator,
-                            message=message,
-                        )
-                        db.add(event)
-
-                        # Update cooldown
-                        rule.last_triggered_at = now
-
-                        # In-app notification
-                        if rule.channel_in_app:
-                            notif = Notification(
-                                user_id=rule.user_id,
-                                agent_id=rule.agent_id,
-                                event="alert_triggered",
-                                title=f"Alert: {rule.name}",
-                                body=message,
-                            )
-                            db.add(notif)
-
-                        # Queue email notification (sent after commit)
-                        if rule.channel_email and user_email:
-                            frontend_url = html_escape(settings.FRONTEND_URL)
-                            html = f"""
-                            <div style="font-family:-apple-system,sans-serif;max-width:500px;margin:0 auto">
-                              <h2 style="color:#ef4444">Alert Triggered</h2>
-                              <p style="font-weight:600;font-size:16px">{html_escape(rule.name)}</p>
-                              <p style="color:#6b7280">{html_escape(message)}</p>
-                              <p style="margin-top:20px">
-                                <a href="{frontend_url}/alerts"
-                                   style="display:inline-block;padding:10px 20px;background:#6366f1;color:#fff;border-radius:8px;text-decoration:none">
-                                  View Alerts
-                                </a>
-                              </p>
-                            </div>
-                            """
-                            pending_emails.append((user_email, f"Heedpilot Alert: {rule.name}", html))
-
-                        fired += 1
-                        logger.info("alert_fired rule=%s metric=%s value=%.2f threshold=%.2f",
-                                    rule.id, rule.metric, metric_value, rule.threshold)
-
-                    except Exception:
-                        logger.warning("alert_eval_error rule=%s", rule.id, exc_info=True)
-
+                checked = await alerts.check_all(db, datetime.now(timezone.utc))
                 await db.commit()
-
-                # Send emails concurrently after commit so slow SMTP doesn't block
-                if pending_emails:
-                    results = await asyncio.gather(
-                        *(send_email(to, subj, html) for to, subj, html in pending_emails),
-                        return_exceptions=True,
-                    )
-                    for i, exc in enumerate(results):
-                        if isinstance(exc, Exception):
-                            logger.warning("Failed to send alert email to=%s", pending_emails[i][0], exc_info=exc)
-
-                if fired:
-                    logger.info("alert_evaluation_complete fired=%d total_rules=%d", fired, len(rows))
-
             except Exception:
                 logger.exception("Failed to evaluate alert rules")
+                return
+        if checked.emails:
+            results = await asyncio.gather(*(send_email(n.to, n.subject, n.html) for n in checked.emails),
+                                           return_exceptions=True)
+            for n, exc in zip(checked.emails, results):
+                if isinstance(exc, Exception):
+                    logger.warning("Failed to send alert email to=%s", n.to, exc_info=exc)
+        if checked.fired or checked.resolved or checked.reminded:
+            logger.info("alert_evaluation_complete started=%d reminded=%d resolved=%d",
+                        checked.fired, checked.reminded, checked.resolved)
     finally:
         # Release lock so next beat invocation can run at the intended 120s interval
         await redis_conn.delete(lock_key)
-
-
-# An error rate over fewer finished runs than this is no rate (1 of 1 isn't 100%).
-ALERT_MIN_RUNS = 5
-_ALERT_FINISHED = (RunStatus.SUCCESS, RunStatus.ERROR, RunStatus.TIMEOUT)  # a stopped run is neither
-
-
-async def _compute_metric(db: AsyncSession, rule: "AlertRule", now: datetime) -> float | None:
-    """Compute the metric value for a given rule. Counts the runs its owner
-    sees (their own; everyone's on an agent they manage) — not an eval's, nor
-    the runs a run makes for its steps or delegations."""
-    from sqlalchemy import func as sa_func
-    from app.core.run_access import visible_runs
-    from app.models.alert_rule import AlertMetric, AlertRule  # noqa: F811
-
-    window_start = now - timedelta(minutes=rule.window_minutes)
-    counted = [visible_runs(rule.user_id), Run.parent_run_id.is_(None),
-               or_(Run.origin.is_(None), Run.origin != EVAL_ORIGIN)]
-    if rule.agent_id:
-        counted.append(Run.agent_id == rule.agent_id)
-
-    if rule.metric == AlertMetric.ERROR_RATE:
-        result = await db.execute(
-            select(
-                sa_func.count().label("total"),
-                sa_func.count(case(
-                    (Run.status.in_([RunStatus.ERROR, RunStatus.TIMEOUT]), 1)
-                )).label("errors"),
-            ).where(
-                *counted,
-                Run.created_at >= window_start,
-                Run.status.in_(_ALERT_FINISHED),
-            )
-        )
-        row = result.one()
-        if row.total < ALERT_MIN_RUNS:
-            return None
-        return (row.errors / row.total) * 100  # percentage
-
-    if rule.metric == AlertMetric.CONSECUTIVE_FAILURES:
-        # Newest first by when it ended — or began, for an old run that has no
-        # end time (DESC would put those NULLs first, as the latest runs).
-        result = await db.execute(
-            select(Run.status).where(
-                *counted,
-                Run.status.in_(_ALERT_FINISHED),
-            ).order_by(sa_func.coalesce(Run.completed_at, Run.created_at).desc()).limit(20)
-        )
-        statuses = [r[0] for r in result.all()]
-        count = 0
-        for s in statuses:
-            if s in (RunStatus.ERROR, RunStatus.TIMEOUT):
-                count += 1
-            else:
-                break
-        return float(count) if count > 0 else None
-
-    if rule.metric == AlertMetric.COST_PER_DAY:
-        # What the provider charged: a step's run included (its parent costs nothing itself).
-        day_start = now - timedelta(hours=24)
-        where = [visible_runs(rule.user_id), Run.created_at >= day_start]
-        if rule.agent_id:
-            where.append(Run.agent_id == rule.agent_id)
-        result = await db.execute(select(sa_func.coalesce(sa_func.sum(Run.total_cost), 0.0)).where(*where))
-        return float(result.scalar() or 0.0)
-
-    if rule.metric == AlertMetric.AVG_DURATION:
-        result = await db.execute(
-            select(sa_func.avg(Run.duration_ms)).where(
-                *counted,
-                Run.created_at >= window_start,
-                Run.status.in_(_ALERT_FINISHED),
-                Run.duration_ms.isnot(None),
-            )
-        )
-        val = result.scalar()
-        return float(val) if val is not None else None
-
-    if rule.metric == AlertMetric.RUN_COUNT:
-        result = await db.execute(
-            select(sa_func.count()).select_from(Run).where(
-                *counted,
-                Run.created_at >= window_start,
-            )
-        )
-        return float(result.scalar() or 0)
-
-    return None
-
-
-def _check_threshold(value: float, operator: str, threshold: float) -> bool:
-    """Check if value crosses threshold."""
-    from app.models.alert_rule import AlertOperator
-
-    if operator == AlertOperator.GT:
-        return value > threshold
-    if operator == AlertOperator.GTE:
-        return value >= threshold
-    if operator == AlertOperator.LT:
-        return value < threshold
-    if operator == AlertOperator.LTE:
-        return value <= threshold
-    return False
-
-
-_METRIC_LABELS = {
-    "error_rate": "Error rate",
-    "consecutive_failures": "Consecutive failures",
-    "cost_per_day": "Daily cost",
-    "avg_duration": "Avg duration",
-    "run_count": "Run count",
-}
-
-_OPERATOR_LABELS = {
-    "gt": ">",
-    "gte": ">=",
-    "lt": "<",
-    "lte": "<=",
-}
-
-
-def _build_alert_message(metric: str, value: float, operator: str, threshold: float, agent_label: str) -> str:
-    metric_label = _METRIC_LABELS.get(metric, metric)
-    op_label = _OPERATOR_LABELS.get(operator, operator)
-
-    if metric == "error_rate":
-        val_str = f"{value:.1f}%"
-        thr_str = f"{threshold:.1f}%"
-    elif metric == "cost_per_day":
-        val_str = f"${value:.4f}"
-        thr_str = f"${threshold:.4f}"
-    elif metric == "avg_duration":
-        val_str = f"{value:.0f}ms"
-        thr_str = f"{threshold:.0f}ms"
-    else:
-        val_str = f"{value:.0f}"
-        thr_str = f"{threshold:.0f}"
-
-    return f"{metric_label} for {agent_label} is {val_str} ({op_label} {thr_str} threshold)"
 
 
 # ── Evals ────────────────────────────────────────────────────
