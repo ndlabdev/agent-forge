@@ -877,6 +877,7 @@ def _suspend_run(
             agent_id=agent.id,
             run_id=run.id,
             event="approval_needed",
+            link=f"/approvals/{ap['id']}",
             title=f"Approval needed: {ap['tool_name']}",
             body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
         )
@@ -1320,44 +1321,13 @@ async def _send_run_notification(
                 title=title,
                 body=body,
             )
+            # Reaches the bell at once (core/notify.py); a step of a
+            # multi-step agent's run is listed there, not popped up.
+            notif._live = {"pipeline_step": run.pipeline_step}
             db.add(notif)
-            await db.commit()  # python-side default makes notif.id available without a refresh
-
-            # Push to the user's real-time stream so the bell updates instantly
-            # instead of waiting for the 30s poll. Best-effort — a pub/sub failure
-            # must not break the run or block email below. created_at is stamped
-            # client-side (the stream only triggers a refetch, never reads it).
-            if redis_conn is not None:
-                try:
-                    await _publish(redis_conn, f"user:{user.id}", "notification", {
-                        "id": notif.id,
-                        "title": notif.title,
-                        "body": notif.body,
-                        "event": notif.event,
-                        "run_id": notif.run_id,
-                        # A step of a multi-step agent's run: listed in the
-                        # bell, not popped up.
-                        "pipeline_step": run.pipeline_step,
-                        "agent_id": notif.agent_id,
-                        "is_read": False,
-                        "created_at": datetime.now(timezone.utc).isoformat(),
-                    })
-                except Exception:
-                    logger.warning("notification_publish_failed run=%s", run.id, exc_info=True)
-
-            # Prune old notifications — keep max 200 per user (ID-based to avoid
-            # off-by-one when multiple notifications share the same timestamp)
-            _MAX_NOTIFICATIONS = 200
-            excess_ids = (
-                select(Notification.id)
-                .where(Notification.user_id == user.id)
-                .order_by(Notification.created_at.desc(), Notification.id.desc())
-                .offset(_MAX_NOTIFICATIONS)
-            )
-            await db.execute(
-                delete(Notification).where(Notification.id.in_(excess_ids))
-            )
             await db.commit()
+
+            # How many are kept: the prune_notifications beat task (core/notify.py).
 
         # Email notification (check global toggle + per-agent setting)
         if setting and setting.channel_email and user.email and user.email_notifications:
@@ -1466,7 +1436,8 @@ async def _notify_managers(
         for manager_id in await managers_of(db, agent):
             if manager_id != run.user_id:
                 notification = Notification(user_id=manager_id, agent_id=agent.id, run_id=run.id,
-                                            event="approval_needed", title=title, body=body)
+                                            event="approval_needed", title=title, body=body,
+                                            link=f"/approvals/{approval_id}")
                 db.add(notification)
                 told.append(notification)
         await db.commit()
@@ -1500,20 +1471,7 @@ async def _notify_approval_needed(
     # (title / body given: the request isn't a tool call — an approval step.)
     title = title or f"Approval needed: {tool_name}"
     body = body or f"Agent '{agent_name}' wants to call '{tool_name}'. Review and approve or reject."
-    try:
-        if notification_id:
-            conn = await _get_redis()
-            await _publish(conn, f"user:{user_id}", "notification", {
-                "id": notification_id,
-                "title": title,
-                "body": body,
-                "event": "approval_needed",
-                "run_id": run_id,
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            })
-    except Exception:
-        logger.warning("approval_notification_publish_failed run=%s", run_id, exc_info=True)
+    # (The bell heard of it when its Notification was committed: core/notify.py.)
     try:
         await _send_web_push(
             db, user_id, title, body, run_id,
@@ -1886,16 +1844,7 @@ async def _remind_of_waiting_steps(db: AsyncSession, redis_conn: aioredis.Redis)
             body=f"The run stops if nobody answers in about {left} minutes.",
         )
         db.add(note)
-        await db.flush()
-        try:
-            await _publish(redis_conn, f"user:{row.user_id}", "notification", {
-                "id": note.id, "title": note.title, "body": note.body, "event": note.event,
-                "run_id": note.run_id, "agent_id": note.agent_id, "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            })
-        except Exception:
-            logger.debug("approval_reminder_publish_failed approval=%s", row.id, exc_info=True)
-    await db.commit()
+    await db.commit()  # the bell hears of them on commit (core/notify.py)
     if due:
         logger.info("approval_reminders_sent count=%d", len(due))
     return len(due)
@@ -1978,6 +1927,33 @@ async def _cleanup_orphan_uploads() -> None:
 # ── Audit log retention ────────────────────────────────────
 
 _AUDIT_LOG_RETENTION_DAYS = 180
+
+
+@celery_app.task(
+    name="prune_notifications",
+    autoretry_for=(ConnectionError, OSError),
+    retry_backoff=True,
+    retry_kwargs={"max_retries": 3},
+)
+def prune_notifications_task() -> None:
+    """Keep each person's newest 500 notifications, none older than 90 days
+    (core/notify.py; docs/NOTIFICATIONS_PLAN.md Q6)."""
+    run_async(_prune_notifications())
+
+
+async def _prune_notifications() -> None:
+    from app.core import notify
+    redis_conn = await _get_redis()
+    if not await redis_conn.set("lock:prune_notifications", "1", nx=True, ex=600):
+        return
+    try:
+        async with _get_session_factory()() as db:
+            gone = await notify.prune(db)
+            await db.commit()
+        if gone:
+            logger.info("notifications_pruned count=%d", gone)
+    finally:
+        await redis_conn.delete("lock:prune_notifications")
 
 
 @celery_app.task(

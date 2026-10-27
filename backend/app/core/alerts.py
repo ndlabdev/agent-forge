@@ -378,7 +378,7 @@ def _tell(db: AsyncSession, rule: AlertRule, inc: AlertIncident, email: str | No
                       metric_value=inc.value, message=f"{title}. {body}".strip() if body else title))
     inc.last_notified_at = now
     if rule.channel_in_app:
-        db.add(Notification(user_id=rule.user_id, agent_id=inc.agent_id,
+        db.add(Notification(user_id=rule.user_id, agent_id=inc.agent_id, link=f"/alerts?incident={inc.id}",
                             event="alert_resolved" if kind == AlertEventKind.RESOLVED else "alert_triggered",
                             title=title[:200], body=body or rule.name))
     if rule.channel_email and email:

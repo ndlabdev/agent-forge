@@ -253,6 +253,11 @@ async def p(migrated, monkeypatch):
     monkeypatch.setattr(tasks, "_get_redis", get_redis)
     monkeypatch.setattr(tasks, "_execute_inner", h.execute_inner)
     monkeypatch.setattr(tasks, "_publish", publish)
+
+    async def deliver(channel: str, event: str, data: dict) -> None:  # a notification, on commit
+        await publish(None, channel, event, data)
+    from app.core import notify
+    monkeypatch.setattr(notify, "_deliver", deliver)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda rid: h.follow_ups.append(("memory", rid)))
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda rid: h.follow_ups.append(("trace", rid)))
     monkeypatch.setattr(checkpointer, "dsn", lambda: PG_URL.replace("+asyncpg", ""))
@@ -312,6 +317,8 @@ async def test_events_of_the_run(p, monkeypatch):
                                   ("step_start", 2, None), ("step_done", 2, "success")]
     assert p.events[run.id][-1][1] == {"status": "success", "result": "b:in"}
     # It finishes like any run: a notification, a trace export, no memory.
+    from app.core import notify
+    await notify.settled()
     assert [e for e, _ in p.user_events] == ["notification"]
     assert ("memory", run.id) not in p.follow_ups
 

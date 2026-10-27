@@ -59,7 +59,8 @@ async def managers(db: Any, server: Any) -> list[str]:
 async def tell(db: Any, server: Any, event: str, title: str, body: str) -> None:
     from app.models.notification import Notification
     for user_id in await managers(db, server):
-        db.add(Notification(user_id=user_id, event=event, title=title[:200], body=body[:500]))
+        db.add(Notification(user_id=user_id, event=event, title=title[:200], body=body[:500],
+                            link=f"/mcp-servers/{server.id}"))
 
 
 async def notify(db: Any, server: Any, state: str, why: str) -> None:

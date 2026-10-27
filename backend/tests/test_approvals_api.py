@@ -233,9 +233,8 @@ class TestPushPayloads:
         assert p["tag"] == "approval-ap-1"
         assert p["require_interaction"] is True
         assert "email_send" in p["title"]
-        channel, msg = published[0]
-        assert channel == "user:u1"
-        assert msg["event"] == "notification" and msg["data"]["id"] == "n-1"
+        # The bell hears of it when its Notification is committed (core/notify; tests/test_notify_pg.py).
+        assert published == []
 
     async def test_notify_never_raises(self, monkeypatch):
         async def boom(*_a, **_kw):

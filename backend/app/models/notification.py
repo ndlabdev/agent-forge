@@ -31,5 +31,12 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Where it leads, when the place that made it knows better than its kind
+    # (an alert's incident, an MCP server): core/notify.link_for.
+    link: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
     created_at: Mapped[TIMESTAMP] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())
+
+
+# Every committed Notification reaches its person's live channel (the hook).
+from app.core import notify as _notify  # noqa: E402,F401

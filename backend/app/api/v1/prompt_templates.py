@@ -877,7 +877,7 @@ async def _after_release(
                 continue
             told.add(user_id)
             db.add(Notification(
-                user_id=user_id, agent_id=agent.id, event="prompt_released",
+                user_id=user_id, agent_id=agent.id, event="prompt_released", link=f"/prompt-library/{template.id}",
                 title=f"Prompt “{template.name[:80]}” is now v{version}"[:200],
                 body=(f"{agent.name[:80]} follows its live version and uses v{version} "
                       f"from its next run (it was v{previous}).")[:500]))

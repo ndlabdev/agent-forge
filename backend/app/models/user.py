@@ -47,6 +47,9 @@ class User(Base):
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     backup_codes: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Kinds of notification turned off in the app ("Turn off this kind";
+    # docs/NOTIFICATIONS_PLAN.md N5): still made, never listed or counted.
+    notification_mutes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     email_digest: Mapped[str] = mapped_column(String(10), default="off", server_default="'off'")
     # Scheduled analytics report: "off" | "weekly" | "monthly"
     email_report_frequency: Mapped[str] = mapped_column(String(10), default="off", server_default="off")

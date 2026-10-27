@@ -254,7 +254,7 @@ async def offer_prompt_updates(db: AsyncSession, listing: Listing) -> int:
         template.updated_at = func.now()
         install.version = new.version
         db.add(Notification(
-            user_id=install.user_id, event="gallery_update",
+            user_id=install.user_id, event="gallery_update", link=f"/prompt-library/{template.id}",
             title=f"Update for your prompt {template.name[:80]}: {listing.name[:60]} version {new.version}"[:200],
             body=(f"It's draft v{newest + 1} in your Prompt Library — compare it with your live version and release "
                   "it when you're ready. Nothing changed for your agents.")[:500]))

@@ -474,7 +474,7 @@ async def _pause(
                 user_id=run.user_id, agent_id=agent.id, run_id=run.id,
                 event="approval_waiting" if for_managers else "approval_needed",
                 title=f"{'Waiting for approval' if for_managers else 'Approval needed'}: {agent.name}",
-                body=message[:500],
+                body=message[:500], link=None if for_managers else f"/approvals/{request_id}",
             )
             db.add(notification)
         await db.execute(

@@ -102,6 +102,11 @@ async def ctx(migrated, monkeypatch):
                     select(Run.status).where(Run.id == channel[4:]))).scalar_one()
 
     monkeypatch.setattr(tasks, "_publish", publish)
+
+    async def deliver(channel: str, event: str, data: dict) -> None:  # a notification, on commit
+        await publish(None, channel, event, data)
+    from app.core import notify
+    monkeypatch.setattr(notify, "_deliver", deliver)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda run_id: c.calls.append(("memory", run_id)))
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda run_id: c.calls.append(("trace", run_id)))
     monkeypatch.setattr(tasks, "_cleanup_specific_files", lambda paths: c.calls.append(("cleanup", list(paths))))
@@ -156,6 +161,8 @@ async def test_successful_run_is_committed_charged_and_followed_up(ctx, monkeypa
     # `done` is the last event of the run and is sent after the commit.
     assert ctx.run_events(run_id)[-1] == "done"
     assert ctx.run_status_at_done == "success"
+    from app.core import notify
+    await notify.settled()
     assert ("user:" + ctx.user.id, "notification") in [(ch, ev) for ch, ev, _ in ctx.events]
     # Follow-ups, in order.
     # Nothing is copied into the agent's memory (retired 2026-10-13).

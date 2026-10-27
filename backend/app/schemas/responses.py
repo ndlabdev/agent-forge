@@ -38,7 +38,6 @@ from app.schemas.widget import WidgetOut, WidgetPublicConfig
 from app.schemas.approval import ApprovalDetailOut, ApprovalRequestOut
 from app.schemas.batch_run import BatchRunOut, BatchRunDetailOut, BatchRunEstimate
 from app.schemas.auth import TokenData, TwoFactorChallengeData, TwoFactorSetupData, TwoFactorBackupCodesData
-from app.schemas.notification import NotificationOut
 from app.schemas.notification_setting import NotificationSettingOut
 from app.schemas.run import RunListOut, RunOut
 from app.schemas.schedule import ScheduleOut
@@ -325,17 +324,6 @@ class NotificationSettingResponse(SuccessResponse):
 
 
 # ── Notifications ────────────────────────────────────────────
-
-
-class NotificationListMeta(BaseModel):
-    next_cursor: str | None
-    total: int
-    unread: int
-
-
-class NotificationListResponse(SuccessResponse):
-    data: list[NotificationOut]
-    meta: NotificationListMeta
 
 
 class UnreadCountResponse(SuccessResponse):

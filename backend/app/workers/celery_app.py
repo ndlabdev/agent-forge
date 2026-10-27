@@ -150,6 +150,11 @@ celery_app.conf.update(
             "task": "send_reports",
             "schedule": crontab(hour="9", minute="5"),
         },
+        # Notifications: each person's newest 500, none older than 90 days.
+        "prune-notifications": {
+            "task": "prune_notifications",
+            "schedule": crontab(hour="4", minute="41"),
+        },
         "evaluate-alert-rules": {
             "task": "evaluate_alert_rules",
             "schedule": 120.0,
@@ -194,7 +199,7 @@ _QUEUES = {
     "notifications": ["send_email_digests", "send_reports", "export_run_trace", "deliver_schedule_result",
                       "deliver_webhook"],
     "maintenance": [
-        "cleanup_orphan_uploads", "prune_audit_logs", "reap_stuck_runs", "evaluate_alert_rules",
+        "cleanup_orphan_uploads", "prune_audit_logs", "prune_notifications", "reap_stuck_runs", "evaluate_alert_rules",
         "process_due_schedules", "process_paused_runs", "daily_model_health_check", "weekly_model_catalog_poll",
         "reindex_rag", "prune_run_checkpoints", "prune_agent_memories", "sweep_eval_runs", "resume_stale_pipeline_runs",
         # Batches: short nudges, never queued behind the long runs they hand out.
