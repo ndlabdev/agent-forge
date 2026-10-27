@@ -50,3 +50,10 @@ def test_spending_is_over_a_day_whatever_the_window():
     found = _sim(runs, metric="credits_per_day", operator="gt", threshold=100, window_minutes=5)
     [[began, ended]] = found["a"]
     assert began == T0 + timedelta(minutes=180) and ended == T0 + timedelta(days=1)  # the first run left the day
+
+
+def test_why_runs_failed_is_told_only_for_a_rule_about_failures():
+    from app.core.alerts import detail
+    ctx = {"reasons": [{"code": "step_limit", "count": 1}], "failed": 2, "schedules_on": 1}
+    assert "Most often" in detail(ctx, "consecutive_failures") and "Most often" in detail(ctx, "error_rate")
+    assert "Most often" not in detail(ctx, "run_count") and "1 schedule is still on" in detail(ctx, "run_count")

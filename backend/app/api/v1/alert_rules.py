@@ -79,7 +79,7 @@ def _incident_out(inc: AlertIncident, rule: AlertRule, agent_name: str | None) -
         # numbers — as they stand, or for one that ended, at their worst.
         "headline": (inc.context or {}).get("message") if migrated
         else alerts.headline(rule, name, inc.peak if inc.ended_at else inc.value),
-        "detail": "" if migrated else alerts.detail(inc.context),
+        "detail": "" if migrated else alerts.detail(inc.context, rule.metric),
         "context": inc.context or {}, "migrated": migrated, "muted": inc.muted, "reminders": inc.reminders,
         "last_notified_at": inc.last_notified_at,
     }

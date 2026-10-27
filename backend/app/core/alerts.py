@@ -102,8 +102,9 @@ def headline(rule: AlertRule, agent: str, value: float) -> str:
     return f"{agent}: {v} runs in the last {w}"
 
 
-def detail(context: dict | None) -> str:
-    """Why, and since when — from an incident's context."""
+def detail(context: dict | None, metric: str | None = None) -> str:
+    """Why, and since when — from an incident's context. Why runs failed only
+    for a rule about failures (not, say, an agent that stopped running)."""
     if not context:
         return ""
     parts = []
@@ -112,7 +113,7 @@ def detail(context: dict | None) -> str:
         since = f"{since:%b} {since.day}"
         parts.append(f"Every run has failed since {since}.")
     reasons = context.get("reasons") or []
-    if reasons:
+    if reasons and metric in (None, AlertMetric.CONSECUTIVE_FAILURES, AlertMetric.ERROR_RATE):
         top = reasons[0]
         parts.append(f"Most often: {REASON_LABELS.get(top['code'], top['code'])} "
                      f"({top['count']:,} of {context.get('failed', 0):,} failures in 30 days).")
@@ -313,7 +314,7 @@ async def check_rule(db: AsyncSession, rule: AlertRule, email: str | None,
             await db.flush()
             rule.last_triggered_at = now
             if not quiet:
-                _tell(db, rule, inc, email, AlertEventKind.STARTED, headline(rule, name, value), detail(ctx), now, out)
+                _tell(db, rule, inc, email, AlertEventKind.STARTED, headline(rule, name, value), detail(ctx, rule.metric), now, out)
             out.fired += 1
             logger.info("alert_started rule=%s agent=%s value=%.2f", rule.id, agent_id, value)
         else:
@@ -328,7 +329,7 @@ async def check_rule(db: AsyncSession, rule: AlertRule, email: str | None,
                 if not first:
                     inc.reminders += 1
                 _tell(db, rule, inc, email, AlertEventKind.STARTED if first else AlertEventKind.REMINDER,
-                      headline(rule, name, value), detail(inc.context), now, out)
+                      headline(rule, name, value), detail(inc.context, rule.metric), now, out)
                 out.reminded += 1
         values[agent_id] = value  # as told (a streak: the whole of it)
         still_open += 1
