@@ -205,7 +205,6 @@ async def offer_prompt_updates(db: AsyncSession, listing: Listing) -> int:
     no longer theirs; when it already has that text (the install just catches
     up); and, until a later sync, when it has its maximum of open drafts.
     docs/PROMPT_LIBRARY_PLAN.md PL5. The caller commits. Returns drafts made."""
-    from html import escape
 
     from sqlalchemy import func
 
@@ -256,7 +255,7 @@ async def offer_prompt_updates(db: AsyncSession, listing: Listing) -> int:
         install.version = new.version
         db.add(Notification(
             user_id=install.user_id, event="gallery_update",
-            title=f"Update for your prompt {escape(template.name[:80])}: {escape(listing.name[:60])} version {new.version}"[:200],
+            title=f"Update for your prompt {template.name[:80]}: {listing.name[:60]} version {new.version}"[:200],
             body=(f"It's draft v{newest + 1} in your Prompt Library — compare it with your live version and release "
                   "it when you're ready. Nothing changed for your agents.")[:500]))
         made += 1
@@ -273,11 +272,10 @@ async def notify_installers(db: AsyncSession, listing: Listing, version: int, ch
         .join(Agent, and_(Agent.id == ListingInstall.agent_id, Agent.is_active.is_(True)))
         .where(ListingInstall.listing_id == listing.id, ListingInstall.version < version)
     )).all()
-    from html import escape
     for user_id, agent_id, name in rows:
         db.add(Notification(
             user_id=user_id, agent_id=agent_id, event="gallery_update",
-            title=f"Update for {escape(name[:80])}: {escape(listing.name[:60])} version {version}"[:200],
+            title=f"Update for {name[:80]}: {listing.name[:60]} version {version}"[:200],
             body=(changelog or "A new version is in the Gallery. Review what changes before you update.")[:500],
         ))
     return len(rows)

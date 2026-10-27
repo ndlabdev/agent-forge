@@ -49,8 +49,6 @@ async def detach(db: AsyncSession, agents: list[Agent], names: set[str], actor_i
     """Take *names* out of *agents* (and out of what they ask before) — each
     change kept in the agent's History — and tell their managers (not
     *actor_id*). The caller commits."""
-    from html import escape
-
     from app.core import agent_history
     from app.core.agent_access import managers_of_many
     managers = await managers_of_many(db, agents)
@@ -71,6 +69,6 @@ async def detach(db: AsyncSession, agents: list[Agent], names: set[str], actor_i
                 continue
             db.add(Notification(
                 user_id=user_id, agent_id=agent.id, event=event, title=title[:200],
-                body=(f"{escape(agent.name[:80])} lost {len(removed)} of its tools. "
+                body=(f"{agent.name[:80]} lost {len(removed)} of its tools. "
                       "The agent's History has the change.")[:500]))
     return len(agents)

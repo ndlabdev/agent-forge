@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from html import escape
 from typing import Any
 
 from sqlalchemy import and_, exists, or_, select, update
@@ -71,10 +70,10 @@ async def notify(db: Any, server: Any, state: str, why: str) -> None:
         return
     if server.notified_status == state and server.notified_at and now - server.notified_at < NOTIFY_EVERY:
         return
-    name = escape(server.name[:80])
+    name = server.name[:80]
     title, body = _SAY[state]
     await tell(db, server, f"mcp_server_{state}", title.format(name=name),
-               body.format(name=name, why=escape(why[:200].rstrip("."))))
+               body.format(name=name, why=why[:200].rstrip(".")))
     server.notified_status, server.notified_at = state, now
 
 

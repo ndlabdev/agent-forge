@@ -313,7 +313,6 @@ async def _agents_using(db: AsyncSession, kb_id: str, extra=None, limit: int = 5
 
 async def _tell_agent_managers(db: AsyncSession, agents: list, actor_id: str, kb_name: str) -> None:
     """Each agent's managers (not who deleted it) hear it lost the knowledge base."""
-    from html import escape
 
     from app.core.agent_access import managers_of_many
     from app.models.notification import Notification
@@ -324,8 +323,8 @@ async def _tell_agent_managers(db: AsyncSession, agents: list, actor_id: str, kb
                 continue
             db.add(Notification(
                 user_id=user_id, agent_id=agent.id, event="kb_removed",
-                title=f"Knowledge base “{escape(kb_name[:80])}” was deleted"[:200],
-                body=(f"{escape(agent.name[:80])} no longer reads it. Attach another one from the agent's "
+                title=f"Knowledge base “{kb_name[:80]}” was deleted"[:200],
+                body=(f"{agent.name[:80]} no longer reads it. Attach another one from the agent's "
                       "Knowledge tab if it still needs one.")[:500]))
 
 

@@ -862,7 +862,6 @@ async def _after_release(
         db, org_id=template.org_id, actor_id=user.id, event_type="prompt.released", target_type="prompt",
         target_id=template.id, target_name=template.name, summary=f"made version {version} of prompt {template.name} live",
         metadata={"version": version, "from_version": previous})
-    from html import escape
 
     from app.core.agent_access import managers_of_many
     from app.models.notification import Notification
@@ -879,8 +878,8 @@ async def _after_release(
             told.add(user_id)
             db.add(Notification(
                 user_id=user_id, agent_id=agent.id, event="prompt_released",
-                title=f"Prompt “{escape(template.name[:80])}” is now v{version}"[:200],
-                body=(f"{escape(agent.name[:80])} follows its live version and uses v{version} "
+                title=f"Prompt “{template.name[:80]}” is now v{version}"[:200],
+                body=(f"{agent.name[:80]} follows its live version and uses v{version} "
                       f"from its next run (it was v{previous}).")[:500]))
     return len(told)
 

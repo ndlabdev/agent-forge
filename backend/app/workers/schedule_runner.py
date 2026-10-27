@@ -137,8 +137,8 @@ async def _note_paused(db: AsyncSession, schedule: AgentSchedule, agent: Agent |
 
 
 def _label(schedule: AgentSchedule, agent_name: str) -> str:
-    # Notification text can reach an email digest: names are escaped.
-    return html_escape((schedule.name or agent_name or "schedule")[:80])
+    # Plain text (the app shows notifications as text); an email escapes it.
+    return (schedule.name or agent_name or "schedule")[:80]
 
 
 # ── Handing out due schedules ────────────────────────────────
@@ -327,14 +327,14 @@ async def on_run_ended(run_id: str) -> None:
         deliver = schedule.deliver == "email" and (schedule.deliver_on == "always" or failed)
         if failed and schedule.consecutive_failures >= MAX_FAILURES_IN_A_ROW and schedule.is_active:
             agent = await db.get(Agent, schedule.agent_id)
-            reason = html_escape((run.error_message or "The runs failed")[:300])
+            reason = (run.error_message or "The runs failed")[:300]
             _pause(schedule, PAUSED_FAILURES, reason)
             await _note_paused(db, schedule, agent, f"{schedule.consecutive_failures} failed runs in a row",
                                failures=schedule.consecutive_failures)
             _notify(db, schedule, agent,
                     f"Schedule '{_label(schedule, agent.name if agent else '')}' paused after "
                     f"{schedule.consecutive_failures} failed runs",
-                    f"Last error: {reason}. Fix the cause, then resume it.")
+                    f"Last error: {reason.rstrip('. ')}. Fix the cause, then resume it.")
             logger.warning("schedule_paused_failures schedule=%s failures=%d", schedule.id,
                            schedule.consecutive_failures)
         await db.commit()
@@ -386,7 +386,7 @@ async def deliver_result(run_id: str) -> bool:
     link = f"{settings.FRONTEND_URL}/runs/{run.id}"
     subject = f"{(schedule.name or agent.name or 'Schedule')[:80]}: {'done' if ok else 'failed'}"
     html = (
-        f"<h2>{label}</h2>"
+        f"<h2>{html_escape(label)}</h2>"
         f"<p>{html_escape(agent.name or '')} · {'Succeeded' if ok else 'Failed'}</p>"
         f"<div style=\"white-space:pre-wrap;font-family:inherit\">{html_escape(text[:RESULT_CHARS])}</div>"
         + ("<p><em>Shortened — the whole answer is on the run page.</em></p>" if cut else "")

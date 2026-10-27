@@ -32,7 +32,6 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from html import escape as html_escape
 from typing import Any
 
 import httpx
@@ -377,8 +376,8 @@ def _pause_callback(db: AsyncSession, webhook: AgentWebhook, last_error: str) ->
     db.add(Notification(
         user_id=webhook.user_id, agent_id=webhook.agent_id, event="webhook_paused",
         title="Webhook callback paused",
-        body=html_escape(f"{webhook.consecutive_failures} deliveries in a row failed (last: {last_error}). "
-                         "Fix the endpoint, then save the webhook to turn the callback back on.")[:500]))
+        body=(f"{webhook.consecutive_failures} deliveries in a row failed (last: {last_error}). "
+              "Fix the endpoint, then save the webhook to turn the callback back on.")[:500]))
     logger.warning("webhook_callback_paused webhook=%s failures=%d", webhook.id, webhook.consecutive_failures)
 
 

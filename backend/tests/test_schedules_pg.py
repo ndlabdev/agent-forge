@@ -252,7 +252,8 @@ async def test_five_failures_in_a_row_pause_the_schedule_and_say_so_once(w):
         await w.due(s["id"])
         await w.tick()
         run = (await w.runs(s["id"]))[-1]
-        await w.end(run.id, status, "AI provider quota is used up" if status != "success" else None)
+        # The app's words end with a period; an agent name may hold quotes.
+        await w.end(run.id, status, "AI provider quota isn't left." if status != "success" else None)
         await w.end(run.id, status)  # the hook runs again (a retry): counted once
     after = await w.get(s["id"])
     # error, error, success (reset), then five failures in a row → paused.
@@ -261,6 +262,8 @@ async def test_five_failures_in_a_row_pause_the_schedule_and_say_so_once(w):
     assert after.next_run_at is None and "quota" in after.paused_detail
     notes = await w.notices()
     assert len(notes) == 1 and "paused after 5 failed runs" in notes[0].title
+    # Plain text, one period: "Last error: AI provider quota isn't left. Fix the cause…"
+    assert "isn't left. Fix the cause" in notes[0].body and ".." not in notes[0].body and "&#" not in notes[0].body
     await w.due(s["id"])  # paused: never handed out
     assert await w.tick() == 0
 
@@ -635,7 +638,7 @@ async def test_the_result_is_emailed_to_the_schedules_maker_escaped(w, monkeypat
     from app.models.run import Run
     sent = await _emailed(w, monkeypatch)
     agent = await w.agent()
-    s = await w.schedule(agent, name="Brief", deliver="email")
+    s = await w.schedule(agent, name="Brief <b>", deliver="email")
     await w.due(s["id"])
     await w.tick()
     [run] = await w.runs(s["id"])
@@ -646,7 +649,8 @@ async def test_the_result_is_emailed_to_the_schedules_maker_escaped(w, monkeypat
     await w.end(run.id, "success")  # the hook again: one email
     await _drain(w)
     [(to, subject, html)] = sent
-    assert to == w.users[0].email and subject == "Brief: done"
+    assert to == w.users[0].email and subject == "Brief <b>: done"
+    assert "<h2>Brief &lt;b&gt;</h2>" in html
     assert "<script>" not in html and "&lt;script&gt;" in html and "Shortened" in html and f"/runs/{run.id}" in html
 
 

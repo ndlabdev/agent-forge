@@ -364,10 +364,9 @@ async def delete_custom_tool(
             "message": f"More than {tool_usage.MAX_DETACH} agents use this tool"})
     detached = 0
     if in_use:
-        from html import escape
         detached = await tool_usage.detach(
             db, await _agents_using(db, tool), {tool.name}, current_user.id, event="custom_tool_removed",
-            title=f"Custom tool “{escape(tool.display_name[:80])}” was deleted")
+            title=f"Custom tool “{tool.display_name[:80]}” was deleted")
     tool.is_active = False
     await record_audit(db, current_user.id, "custom_tool.deleted", request=request,
                        details=f"tool={tool.id} name={tool.name!r} org={tool.org_id} detached={detached}")

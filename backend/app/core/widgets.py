@@ -24,7 +24,6 @@ import logging
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
-from html import escape as html_escape
 from urllib.parse import urlparse
 
 from sqlalchemy import and_, case, func, select, update
@@ -118,7 +117,7 @@ async def notify_usage(db: AsyncSession, widget: AgentWidget, agent_name: str, m
         .values(notified=reached).returning(WidgetUsage.widget_id))).scalar_one_or_none()
     if told is None:
         return
-    name = html_escape(agent_name[:80])
+    name = agent_name[:80]
     if reached >= 100:
         title, body = (f"Widget of {name} reached today's limit",
                        f"It took {limit} messages today, its daily limit. Visitors are told to try again "

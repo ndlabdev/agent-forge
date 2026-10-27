@@ -94,11 +94,10 @@ def definitions(tools: list[Any]) -> dict[str, dict]:
 
 async def _tell_managers(db: AsyncSession, server: McpServer, changed: list[str]) -> None:
     """Who manages the server hears that tools changed and are held back."""
-    from html import escape
     names = ", ".join(changed[:5]) + (f" and {len(changed) - 5} more" if len(changed) > 5 else "")
     await health.tell(
-        db, server, "mcp_tools_changed", f"Tools changed on {escape(server.name[:80])}",
-        f"{escape(names)} changed since you approved {'them' if len(changed) > 1 else 'it'}. "
+        db, server, "mcp_tools_changed", f"Tools changed on {server.name[:80]}",
+        f"{names} changed since you approved {'them' if len(changed) > 1 else 'it'}. "
         "They're held back from your agents until you review them (MCP Servers → Tools).")
 
 

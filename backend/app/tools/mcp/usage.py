@@ -11,7 +11,6 @@ so a tool that stopped working still shows who loses it.
 from __future__ import annotations
 
 import logging
-from html import escape
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -85,6 +84,6 @@ async def detach_all(db: AsyncSession, server: McpServer, actor_id: str) -> int:
     names = set(await call_names(db, server.id))
     agents = await agents_using(db, server)
     count = await shared.detach(db, agents, names, actor_id, event="mcp_tools_removed",
-                                title=f"MCP server “{escape(server.name[:80])}” was deleted")
+                                title=f"MCP server “{server.name[:80]}” was deleted")
     logger.info("mcp_server_detached server=%s agents=%d", server.id, count)
     return count
