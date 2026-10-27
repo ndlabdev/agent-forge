@@ -5,7 +5,7 @@ import {
   useNotificationSettingsQuery,
   useUpdateNotificationSettingsMutation
 } from '~/queries/useNotifications'
-import { useAgentAlertEventsQuery, useAgentAlertRulesQuery, useUpdateAlertRuleMutation } from '~/queries/useAlerts'
+import { useAgentAlertRulesQuery, useAlertIncidentsQuery, useUpdateAlertRuleMutation } from '~/queries/useAlerts'
 import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
@@ -65,14 +65,16 @@ async function allowPush() {
 // Alert rules on this agent (Pro): they watch a number over a time window.
 const tierBlocked = computed(() => (user.value?.tier ?? 'free') === 'free')
 const rulesQ = useAgentAlertRulesQuery(() => props.agentId, computed(() => !!user.value && !tierBlocked.value))
-const eventsQ = useAgentAlertEventsQuery(() => props.agentId, computed(() => !!user.value && !tierBlocked.value))
+// Its incidents (from its own rules and from rules on every agent), open first.
+const incidentsQ = useAlertIncidentsQuery(() => ({ state: 'all' as const, agent_id: props.agentId, limit: 5 }),
+  computed(() => !!user.value && !tierBlocked.value))
 const rules = computed(() => rulesQ.data.value?.data ?? [])
-const events = computed(() => eventsQ.data.value?.data ?? [])
+const incidents = computed(() => incidentsQ.data.value?.pages[0]?.data ?? [])
 const toggleRule = useUpdateAlertRuleMutation()
 async function onToggle(rule: AlertRuleOut) {
   try {
     await toggleRule.mutateAsync({ id: rule.id, data: { is_active: !rule.is_active } })
-    toast.add({ title: rule.is_active ? `${rule.name} paused` : `${rule.name} on`, color: 'success' })
+    toast.add({ title: rule.is_active ? 'Rule off' : 'Rule on', color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Couldn\'t change it', description: getErrorMessage(err, ''), color: 'error' })
   }
@@ -301,7 +303,7 @@ async function onToggle(rule: AlertRuleOut) {
         </p>
 
         <div
-          v-if="events.length"
+          v-if="incidents.length"
           class="space-y-2"
         >
           <div class="flex items-center justify-between gap-3">
@@ -311,24 +313,21 @@ async function onToggle(rule: AlertRuleOut) {
             <NuxtLink
               to="/alerts"
               class="text-xs underline underline-offset-2"
-            >All alert rules</NuxtLink>
+            >All alerts</NuxtLink>
           </div>
-          <ul class="rounded-xl border border-default divide-y divide-default">
-            <li
-              v-for="e in events"
-              :key="e.id"
-              class="p-3 text-sm flex flex-wrap gap-x-3 gap-y-1"
-            >
-              <span class="text-toned shrink-0">{{ formatTimeAgo(e.created_at) }}</span>
-              <span class="min-w-0 wrap-break-word">{{ e.message }}</span>
-            </li>
-          </ul>
+          <ol class="rounded-xl border border-default divide-y divide-default">
+            <AlertIncidentRow
+              v-for="inc in incidents"
+              :key="inc.id"
+              :incident="inc"
+            />
+          </ol>
         </div>
         <p
           v-else-if="rules.length"
           class="text-xs text-toned"
         >
-          None of them has fired yet. <NuxtLink
+          None of them has gone off yet. <NuxtLink
             to="/alerts"
             class="underline underline-offset-2"
           >All alert rules</NuxtLink>

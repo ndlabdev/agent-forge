@@ -185,11 +185,12 @@ export const queryKeys = {
     all: ['alerts'] as const,
     rules: ['alerts', 'rules'] as const,
     detail: (id: string) => ['alerts', 'rules', id] as const,
-    events: ['alerts', 'events'] as const,
-    // Under rules / events, so what refreshes those refreshes these too.
+    // Under rules, so what refreshes those refreshes this too.
     agentRules: (agentId: string) => ['alerts', 'rules', 'agent', agentId] as const,
-    agentEvents: (agentId: string) => ['alerts', 'events', 'agent', agentId] as const,
-    stats: ['alerts', 'stats'] as const
+    summary: ['alerts', 'summary'] as const,
+    incidents: (filters: object) => ['alerts', 'incidents', filters] as const,
+    incident: (id: string) => ['alerts', 'incident', id] as const,
+    preview: (spec: object) => ['alerts', 'preview', spec] as const
   },
   chat: {
     all: ['chat'] as const,

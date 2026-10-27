@@ -115,3 +115,51 @@ Canvas: https://claude.ai/artifact/LzG7QGCdj1LzxNnG899DNi. Có 5 board: khảo s
 | Q5 | Thêm kênh webhook / Slack (JSON có chữ ký, như callback của webhook)? | Để sau. Giai đoạn này chỉ trong app + email |
 | Q6 | Rule trên agent của tổ chức: người quản lý nhận cảnh báo cho run của mọi người? | Có |
 | Q7 | Meeting Summarizer: tạm dừng các lịch chạy của nó? (Lịch vẫn đang bật, lỗi vì hết quota) | Hỏi bạn; tôi không tự tắt |
+
+**Bạn chọn "theo phương án đề xuất" (2026-10-27).**
+- Q1: hướng A, cộng dòng "chưa ai canh".
+- Q2: gộp alert cũ thành sự cố, không xoá.
+- Q3: rule cũ giữ nguyên tính bằng $.
+- Q4: đưa cảnh báo credit về trang này.
+- Q5: webhook để sau.
+- Q6: người quản lý agent nhận cảnh báo cho run của mọi người.
+- Q7: không tắt lịch chạy của Meeting Summarizer.
+
+## 8. Tiến độ
+
+### AL0: sửa lỗi (xong, 244975e)
+- Chuỗi run lỗi xếp theo lúc run kết thúc (hoặc bắt đầu, nếu không có giờ kết thúc).
+- Bỏ run của eval và run con khỏi mọi phép đếm.
+- Tỉ lệ lỗi cần ít nhất 5 run.
+- Đếm run của mọi người trên agent bạn quản lý.
+
+### AL1 + AL2: engine sự cố, không gian, xem trước (xong; b28d6ab, b84d3fe, e20d898)
+- Engine nằm ở `core/alerts.py`. Mỗi sự cố bắt đầu, nhắc lại và kết thúc. Rule "mọi agent" mở một sự cố riêng cho mỗi agent.
+- Có tạm im theo rule và tắt nhắc theo sự cố.
+- Rule thuộc một không gian.
+- Thêm "credit / ngày" và "agent ngừng chạy".
+- Có phần xem trước 30 ngày, và mục tổng quan (agent chưa ai canh, alert cũ gộp theo rule).
+- Migration gộp 794 alert cũ thành 66 sự cố. Đã thử trên bản sao dữ liệu thật, cả downgrade lẫn upgrade.
+- Chạy thật trên tài khoản chính, engine mở đúng 2 sự cố:
+  - Meeting Summarizer: 1.787 run lỗi liên tiếp kể từ 3/3, lý do hết quota, 8 lịch chạy vẫn bật.
+  - Sched · Fails: 5 run lỗi liên tiếp kể từ 14/10. Hệ thống cũ chưa từng báo sự cố này.
+- Mỗi sự cố chỉ báo một lần.
+- Test:
+  - 18 test PG và 5 test mô phỏng;
+  - 8 đột biến đều bị bắt;
+  - toàn bộ suite: 1805 test đạt.
+
+### AL3 + AL4: giao diện (xong, bạn duyệt "Commit" 2026-10-27)
+- Trang theo hướng A: sự cố đang mở trước, rule viết thành câu, lịch sử theo sự cố, mục Credits.
+- Form tạo rule theo 6 loại, kèm khung xem trước.
+- Trang của rule liệt kê các sự cố của nó.
+- Tab Alerts của agent hiện sự cố của agent đó.
+- Dashboard hiện "alert đang mở".
+- E2E trên tài khoản demo, toàn bộ thao tác thật, không có lỗi console.
+- Axe sạch ở 1440 / 390 px, sáng / tối; không cuộn ngang.
+- Lỗi tìm thấy và đã sửa:
+  - ô số trong form credit làm tròn theo bước (20 thành 21);
+  - phần xem trước hiện số cũ khi đổi agent;
+  - ô "remind me" không có tên cho trình đọc màn hình;
+  - "đang mở từ" sai với rule ngừng chạy.
+- Chấm lại: **36 / 40** (trước đó 11).

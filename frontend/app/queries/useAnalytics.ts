@@ -61,13 +61,15 @@ export function useAnalyticsReportQuery(filter: MaybeRefOrGetter<ReportFilter>) 
   })
 }
 
-export function useAgentAnalyticsQuery(agentId: MaybeRef<string>, period: MaybeRef<AnalyticsPeriod> = 30) {
+export function useAgentAnalyticsQuery(agentId: MaybeRef<string>, period: MaybeRef<AnalyticsPeriod> = 30,
+  enabled?: MaybeRefOrGetter<boolean>) {
   const { api } = useApi()
 
   return useQuery({
     queryKey: computed(() => queryKeys.analytics.agent(toValue(agentId), String(toValue(period)))),
     queryFn: () =>
       api<ApiResponse<AgentAnalyticsData>>(`/analytics/agents/${toValue(agentId)}?period=${toValue(period)}`),
-    placeholderData: (prev: ApiResponse<AgentAnalyticsData> | undefined) => prev
+    placeholderData: (prev: ApiResponse<AgentAnalyticsData> | undefined) => prev,
+    enabled: enabled != null ? computed(() => toValue(enabled)) : undefined
   })
 }

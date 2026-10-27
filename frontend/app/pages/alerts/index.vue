@@ -1,70 +1,73 @@
 <script setup lang="ts">
 import type { AlertRuleOut } from '~/types/alert'
-import { useAlertRulesQuery, useAlertEventsQuery, useAlertStatsQuery, useDeleteAlertRuleMutation, useUpdateAlertRuleMutation } from '~/queries/useAlerts'
+import {
+  useAlertIncidentsQuery, useAlertRulesQuery, useAlertSummaryQuery, useDeleteAlertRuleMutation, useUpdateAlertRuleMutation
+} from '~/queries/useAlerts'
 import { useUserQuery } from '~/queries/useUser'
+import { ruleSentence, shortDate } from '~/utils/alerts'
+import { getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
 
+// docs/ALERTS_PLAN.md, direction A: what needs attention now (open incidents,
+// why, since when), your rules as sentences with where each stands, the busy
+// agents no rule names, the history as incidents — and, in your own space,
+// your credits. All of it in the space selected in the app.
 const toast = useToast()
+const route = useRoute()
+const { data: me } = useUserQuery()
+const personal = computed(() => !me.value?.data?.active_org_id)
 
-// ── Tier gate ───────────────────────────────────────────────
-const { data: userData } = useUserQuery()
-const userTier = computed(() => userData.value?.data?.tier ?? 'free')
-const tierBlocked = computed(() => userTier.value === 'free')
+const summaryQ = useAlertSummaryQuery()
+const summary = computed(() => summaryQ.data.value?.data)
+const tierBlocked = computed(() => summary.value?.tier === 'free')
+const ready = computed(() => !!summary.value && !tierBlocked.value)
 
-const { data: rulesData, isLoading: rulesLoading } = useAlertRulesQuery()
-const { data: statsData } = useAlertStatsQuery()
+const rulesQ = useAlertRulesQuery(ready)
+const rules = computed(() => rulesQ.data.value?.data ?? [])
+const ruleById = computed(() => new Map(rules.value.map(r => [r.id, r])))
+const lastChecked = computed(() => rules.value.map(r => r.last_checked_at).filter(Boolean).sort().at(-1))
 
-const deleteRule = useDeleteAlertRuleMutation()
+const openQ = useAlertIncidentsQuery({ state: 'open', limit: 20 }, ready)
+const open = computed(() => openQ.data.value?.pages.flatMap(p => p.data) ?? [])
+// Since incidents began; the alerts sent before are summed per rule (summary.before).
+const endedQ = useAlertIncidentsQuery({ state: 'ended', limit: 20, since_incidents: true }, ready)
+const ended = computed(() => endedQ.data.value?.pages.flatMap(p => p.data) ?? [])
+const endedTotal = computed(() => endedQ.data.value?.pages[0]?.meta.total ?? 0)
+
+// From an alert's email: that incident, at the top.
+const focus = computed(() => typeof route.query.incident === 'string' ? route.query.incident : undefined)
+const openSorted = computed(() => [...open.value].sort((a, b) => Number(b.id === focus.value) - Number(a.id === focus.value)))
+
 const toggleRule = useUpdateAlertRuleMutation()
-
-const rules = computed(() => rulesData.value?.data ?? [])
-const stats = computed(() => statsData.value?.data ?? null)
-
-const activeTab = ref('rules')
-const tabs = [
-  { label: 'Rules', value: 'rules', icon: 'i-lucide-shield-check' },
-  { label: 'History', value: 'history', icon: 'i-lucide-history' }
-]
-
-// Defer events query until History tab is first opened
-const historyOpened = ref(false)
-watch(activeTab, (tab) => {
-  if (tab === 'history') historyOpened.value = true
-})
-
-const {
-  data: eventsData,
-  isLoading: eventsLoading,
-  hasNextPage,
-  isFetchingNextPage,
-  fetchNextPage
-} = useAlertEventsQuery(historyOpened)
-const events = computed(() => eventsData.value?.pages.flatMap(p => p.data) ?? [])
-
+const deleteRule = useDeleteAlertRuleMutation()
 const deleteTarget = ref<AlertRuleOut | null>(null)
+
+async function onToggle(rule: AlertRuleOut) {
+  try {
+    await toggleRule.mutateAsync({ id: rule.id, data: { is_active: !rule.is_active } })
+    toast.add({ title: rule.is_active ? 'Rule off' : 'Rule on', description: rule.is_active ? 'Its open alerts ended without a word.' : undefined, color: 'success' })
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t change it', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
 
 async function onDelete() {
   if (!deleteTarget.value) return
   try {
     await deleteRule.mutateAsync(deleteTarget.value.id)
-    toast.add({ title: 'Alert rule deleted', color: 'success' })
+    toast.add({ title: 'Rule deleted', color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to delete rule.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
+    toast.add({ title: 'Couldn\'t delete it', description: getErrorMessage(err, ''), color: 'error' })
   } finally {
     deleteTarget.value = null
   }
 }
 
-async function onToggle(rule: AlertRuleOut) {
-  try {
-    await toggleRule.mutateAsync({ id: rule.id, data: { is_active: !rule.is_active } })
-    toast.add({ title: rule.is_active ? 'Rule paused' : 'Rule activated', color: 'success' })
-  } catch (err: unknown) {
-    const msg = getErrorMessage(err, 'Failed to toggle rule.')
-    toast.add({ title: 'Error', description: msg, color: 'error' })
-  }
+function timeAgo(iso?: string | null) {
+  // Mid-sentence: "checked just now", not "checked Just now".
+  const text = iso ? formatTimeAgo(iso) : ''
+  return text.charAt(0).toLowerCase() + text.slice(1)
 }
 </script>
 
@@ -76,219 +79,236 @@ async function onToggle(rule: AlertRuleOut) {
           <UDashboardSidebarCollapse />
         </template>
         <template #right>
-          <UButton
-            to="/alerts/new"
-            icon="i-lucide-plus"
-            size="sm"
-          >
-            New Rule
-          </UButton>
+          <div class="flex items-center gap-2">
+            <UButton
+              v-if="personal"
+              to="#credits"
+              icon="i-lucide-coins"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              label="Credit alerts"
+              class="hidden sm:inline-flex"
+            />
+            <UButton
+              v-if="!tierBlocked"
+              to="/alerts/new"
+              icon="i-lucide-plus"
+              size="sm"
+              label="New rule"
+              class="primary-aa"
+            />
+          </div>
         </template>
       </UDashboardNavbar>
     </template>
 
     <template #body>
-      <!-- Tier gate: Pro+ required -->
-      <div
-        v-if="tierBlocked"
-        class="flex flex-col items-center justify-center gap-3 rounded-xl border border-default bg-muted/20 p-8 text-center"
-      >
-        <UIcon
-          name="i-lucide-lock"
-          class="size-8 text-muted"
+      <div class="primary-aa w-full max-w-5xl space-y-9">
+        <USkeleton
+          v-if="summaryQ.isLoading.value"
+          class="h-40 rounded-2xl"
         />
-        <div>
-          <p class="text-sm font-semibold">
-            Upgrade to Pro
-          </p>
-          <p class="text-xs text-muted mt-1">
-            Set up monitoring rules to track agent performance and get alerts.
-          </p>
-        </div>
-        <UButton
-          to="/settings/billing"
-          size="sm"
-          color="primary"
-        >
-          View Plans
-        </UButton>
-      </div>
 
-      <template v-else>
-        <!-- Stats -->
-        <div
-          v-if="stats"
-          class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6"
-        >
-          <div class="rounded-xl border border-default bg-default p-4 transition-shadow hover:shadow-sm">
-            <div class="flex items-center gap-3">
-              <div class="flex items-center justify-center size-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/30 shrink-0">
-                <UIcon
-                  name="i-lucide-shield-check"
-                  class="size-5 text-emerald-600 dark:text-emerald-400"
-                />
-              </div>
-              <div>
-                <p class="text-2xl font-bold tabular-nums">
-                  {{ stats.active_rules }}
-                </p>
-                <p class="text-xs text-muted">
-                  Active Rules
-                </p>
-              </div>
-            </div>
-          </div>
+        <UEmpty
+          v-else-if="tierBlocked"
+          icon="i-lucide-lock"
+          title="Alerts on your agents come with Pro and Business"
+          description="Hear when an agent keeps failing, slows down, spends too much or stops running."
+          :actions="[{ label: 'See plans', to: '/settings/billing' }]"
+        />
 
-          <div class="rounded-xl border border-default bg-default p-4 transition-shadow hover:shadow-sm">
-            <div class="flex items-center gap-3">
-              <div class="flex items-center justify-center size-10 rounded-xl bg-blue-100 dark:bg-blue-900/30 shrink-0">
-                <UIcon
-                  name="i-lucide-list"
-                  class="size-5 text-blue-600 dark:text-blue-400"
-                />
-              </div>
-              <div>
-                <p class="text-2xl font-bold tabular-nums">
-                  {{ stats.total_rules }}
-                </p>
-                <p class="text-xs text-muted">
-                  Total Rules
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-default bg-default p-4 transition-shadow hover:shadow-sm">
-            <div class="flex items-center gap-3">
-              <div class="flex items-center justify-center size-10 rounded-xl bg-amber-100 dark:bg-amber-900/30 shrink-0">
-                <UIcon
-                  name="i-lucide-bell-ring"
-                  class="size-5 text-amber-600 dark:text-amber-400"
-                />
-              </div>
-              <div>
-                <p class="text-2xl font-bold tabular-nums">
-                  {{ stats.events_24h }}
-                </p>
-                <p class="text-xs text-muted">
-                  Alerts (24h)
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Tabs -->
-        <div class="flex items-center gap-1 rounded-lg border border-default p-1 w-fit mb-6">
-          <UButton
-            v-for="tab in tabs"
-            :key="tab.value"
-            :icon="tab.icon"
-            :variant="activeTab === tab.value ? 'soft' : 'ghost'"
-            :color="activeTab === tab.value ? 'primary' : 'neutral'"
-            size="xs"
-            @click="activeTab = tab.value"
-          >
-            {{ tab.label }}
-          </UButton>
-        </div>
-
-        <!-- Rules Tab -->
-        <div v-show="activeTab === 'rules'">
-          <div
-            v-if="rulesLoading"
+        <template v-else-if="summary">
+          <!-- 1. What needs attention now -->
+          <section
+            aria-labelledby="alerts-now"
             class="space-y-3"
           >
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2
+                id="alerts-now"
+                class="text-xl font-semibold"
+              >
+                Needs attention
+              </h2>
+              <span class="text-sm text-toned">
+                {{ open.length ? `${open.length} open` : 'nothing open' }}<template v-if="lastChecked"> · checked {{ timeAgo(lastChecked) }}</template>
+              </span>
+            </div>
             <USkeleton
-              v-for="i in 3"
-              :key="i"
-              class="h-24 rounded-xl"
+              v-if="openQ.isLoading.value"
+              class="h-44 rounded-2xl"
             />
-          </div>
-
-          <UEmpty
-            v-else-if="rules.length === 0"
-            icon="i-lucide-shield-check"
-            title="No alert rules yet"
-            description="Create your first alert rule to get notified when agents need attention."
-            :actions="[
-              { label: 'Create Rule', to: '/alerts/new', icon: 'i-lucide-plus' }
-            ]"
-          />
-
-          <div
-            v-else
-            class="rounded-xl border border-default overflow-hidden divide-y divide-default"
-          >
-            <AlertRuleCard
-              v-for="rule in rules"
-              :key="rule.id"
-              :rule="rule"
-              @toggle="onToggle(rule)"
-              @delete="deleteTarget = rule"
-            />
-          </div>
-        </div>
-
-        <!-- History Tab -->
-        <div v-if="activeTab === 'history'">
-          <div
-            v-if="eventsLoading"
-            class="space-y-3"
-          >
-            <USkeleton
-              v-for="i in 5"
-              :key="i"
-              class="h-18 rounded-xl"
-            />
-          </div>
-
-          <UEmpty
-            v-else-if="events.length === 0"
-            icon="i-lucide-history"
-            title="No alert events yet"
-            description="Alert events will appear here when your rules are triggered."
-          />
-
-          <template v-else>
-            <div class="space-y-3">
-              <AlertEventCard
-                v-for="event in events"
-                :key="event.id"
-                :event="event"
+            <div
+              v-else-if="!open.length"
+              class="rounded-2xl border border-default px-5 py-4 flex items-center gap-3"
+            >
+              <UIcon
+                name="i-lucide-circle-check"
+                class="size-5 text-success shrink-0"
+              />
+              <p>
+                {{ summary.rules_on ? 'All quiet: none of your rules holds right now.' : 'No rule is on, so nothing is being watched.' }}
+                <span class="text-toned">Rules are checked every 2 minutes.</span>
+              </p>
+            </div>
+            <div
+              v-else
+              class="space-y-3"
+            >
+              <AlertIncidentCard
+                v-for="inc in openSorted"
+                :key="inc.id"
+                :incident="inc"
+                :rule="ruleById.get(inc.rule_id)"
               />
             </div>
+          </section>
 
-            <div
-              v-if="hasNextPage"
-              class="flex justify-center pt-4"
-            >
-              <UButton
-                variant="soft"
-                color="neutral"
-                size="sm"
-                :loading="isFetchingNextPage"
-                icon="i-lucide-chevrons-down"
-                @click="fetchNextPage()"
+          <!-- 2. Rules, as sentences -->
+          <section
+            aria-labelledby="alerts-rules"
+            class="space-y-3"
+          >
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2
+                id="alerts-rules"
+                class="text-xl font-semibold"
               >
-                Load more
-              </UButton>
+                Rules
+              </h2>
+              <span
+                v-if="summary.rules"
+                class="text-sm text-toned"
+              >{{ summary.rules }} · {{ summary.rules_on }} on</span>
             </div>
-          </template>
-        </div>
+            <USkeleton
+              v-if="rulesQ.isLoading.value"
+              class="h-32 rounded-xl"
+            />
+            <UEmpty
+              v-else-if="!rules.length"
+              icon="i-lucide-bell-plus"
+              title="No rules in this space yet"
+              description="Say when you want to hear about your agents: failures in a row, too many failed runs, slow runs, credits spent, or an agent that stops running."
+              :actions="[{ label: 'New rule', to: '/alerts/new', icon: 'i-lucide-plus' }]"
+            />
+            <div
+              v-else
+              class="rounded-xl border border-default overflow-hidden divide-y divide-default"
+            >
+              <AlertRuleCard
+                v-for="rule in rules"
+                :key="rule.id"
+                :rule="rule"
+                @toggle="onToggle(rule)"
+                @delete="deleteTarget = rule"
+              />
+            </div>
+            <div
+              v-if="summary.unwatched.length"
+              class="rounded-xl border border-dashed border-default px-4 py-3 space-y-2"
+              data-testid="alerts-unwatched"
+            >
+              <p class="text-sm">
+                <b>Busy agents no rule of yours names</b> — add one:
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <UButton
+                  v-for="u in summary.unwatched"
+                  :key="u.agent_id"
+                  :to="`/alerts/new?agent=${u.agent_id}`"
+                  icon="i-lucide-plus"
+                  color="neutral"
+                  variant="outline"
+                  size="sm"
+                  :label="`${u.agent_name} · ${formatNumber(u.runs)} runs in 30 days${u.failed ? `, ${u.failed} failed` : ''}`"
+                />
+              </div>
+            </div>
+          </section>
 
-        <!-- Delete confirmation -->
-        <CommonConfirmModal
-          :open="!!deleteTarget"
-          title="Delete Alert Rule"
-          :description="`Are you sure you want to delete &quot;${deleteTarget?.name}&quot;? This will also delete all associated alert history.`"
-          confirm-label="Delete"
-          confirm-color="error"
-          :loading="deleteRule.isPending.value"
-          @close="deleteTarget = null"
-          @confirm="onDelete"
-        />
-      </template>
+          <!-- 3. History, as incidents -->
+          <section
+            aria-labelledby="alerts-history"
+            class="space-y-3"
+          >
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <h2
+                id="alerts-history"
+                class="text-xl font-semibold"
+              >
+                History
+              </h2>
+              <span class="text-sm text-toned">{{ endedTotal ? `${endedTotal} ended, newest first` : 'nothing has ended since alerts became incidents' }}</span>
+            </div>
+            <ol
+              v-if="ended.length"
+              class="rounded-xl border border-default divide-y divide-default"
+            >
+              <AlertIncidentRow
+                v-for="inc in ended"
+                :key="inc.id"
+                :incident="inc"
+              />
+            </ol>
+            <div
+              v-if="summary.before.length"
+              class="rounded-xl border border-default px-4 py-3 space-y-1.5"
+              data-testid="alerts-before"
+            >
+              <p class="text-sm text-toned">
+                Before alerts became incidents, each rule's alerts, put together:
+              </p>
+              <ul class="text-sm space-y-1">
+                <li
+                  v-for="b in summary.before"
+                  :key="b.rule_id"
+                >
+                  <b class="font-semibold">{{ b.rule_name }}</b>
+                  <span class="text-toned"> — went off {{ formatNumber(b.incidents) }} time{{ b.incidents === 1 ? '' : 's' }}, {{ shortDate(b.first) }} to {{ shortDate(b.last) }}; {{ formatNumber(b.alerts) }} alert{{ b.alerts === 1 ? '' : 's' }}</span>
+                </li>
+              </ul>
+            </div>
+            <UButton
+              v-if="endedQ.hasNextPage.value"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :loading="endedQ.isFetchingNextPage.value"
+              label="Show more"
+              @click="endedQ.fetchNextPage()"
+            />
+          </section>
+
+          <!-- 4. Your credits (your own space) -->
+          <section
+            v-if="personal"
+            id="credits"
+            aria-labelledby="alerts-credits"
+            class="space-y-3 scroll-mt-4"
+          >
+            <h2
+              id="alerts-credits"
+              class="text-xl font-semibold"
+            >
+              Credits
+            </h2>
+            <AlertCreditAlerts />
+          </section>
+        </template>
+      </div>
+
+      <CommonConfirmModal
+        :open="!!deleteTarget"
+        title="Delete this rule?"
+        :description="deleteTarget ? `“${ruleSentence(deleteTarget)}” goes, with its history.` : ''"
+        confirm-label="Delete"
+        confirm-color="error"
+        :loading="deleteRule.isPending.value"
+        @close="deleteTarget = null"
+        @confirm="onDelete"
+      />
     </template>
   </UDashboardPanel>
 </template>
