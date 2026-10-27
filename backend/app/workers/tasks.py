@@ -2891,13 +2891,24 @@ async def _evaluate_alert_rules() -> None:
         await redis_conn.delete(lock_key)
 
 
+# An error rate over fewer finished runs than this is no rate (1 of 1 isn't 100%).
+ALERT_MIN_RUNS = 5
+_ALERT_FINISHED = (RunStatus.SUCCESS, RunStatus.ERROR, RunStatus.TIMEOUT)  # a stopped run is neither
+
+
 async def _compute_metric(db: AsyncSession, rule: "AlertRule", now: datetime) -> float | None:
-    """Compute the metric value for a given rule."""
+    """Compute the metric value for a given rule. Counts the runs its owner
+    sees (their own; everyone's on an agent they manage) — not an eval's, nor
+    the runs a run makes for its steps or delegations."""
     from sqlalchemy import func as sa_func
+    from app.core.run_access import visible_runs
     from app.models.alert_rule import AlertMetric, AlertRule  # noqa: F811
 
     window_start = now - timedelta(minutes=rule.window_minutes)
-    agent_filter = (Run.agent_id == rule.agent_id) if rule.agent_id else (Run.user_id == rule.user_id)
+    counted = [visible_runs(rule.user_id), Run.parent_run_id.is_(None),
+               or_(Run.origin.is_(None), Run.origin != EVAL_ORIGIN)]
+    if rule.agent_id:
+        counted.append(Run.agent_id == rule.agent_id)
 
     if rule.metric == AlertMetric.ERROR_RATE:
         result = await db.execute(
@@ -2907,24 +2918,24 @@ async def _compute_metric(db: AsyncSession, rule: "AlertRule", now: datetime) ->
                     (Run.status.in_([RunStatus.ERROR, RunStatus.TIMEOUT]), 1)
                 )).label("errors"),
             ).where(
-                agent_filter,
-                Run.user_id == rule.user_id,
+                *counted,
                 Run.created_at >= window_start,
-                Run.status.in_(RunStatus.TERMINAL),
+                Run.status.in_(_ALERT_FINISHED),
             )
         )
         row = result.one()
-        if row.total == 0:
+        if row.total < ALERT_MIN_RUNS:
             return None
         return (row.errors / row.total) * 100  # percentage
 
     if rule.metric == AlertMetric.CONSECUTIVE_FAILURES:
+        # Newest first by when it ended — or began, for an old run that has no
+        # end time (DESC would put those NULLs first, as the latest runs).
         result = await db.execute(
             select(Run.status).where(
-                agent_filter,
-                Run.user_id == rule.user_id,
-                Run.status.in_(RunStatus.TERMINAL),
-            ).order_by(Run.completed_at.desc()).limit(20)
+                *counted,
+                Run.status.in_(_ALERT_FINISHED),
+            ).order_by(sa_func.coalesce(Run.completed_at, Run.created_at).desc()).limit(20)
         )
         statuses = [r[0] for r in result.all()]
         count = 0
@@ -2936,23 +2947,20 @@ async def _compute_metric(db: AsyncSession, rule: "AlertRule", now: datetime) ->
         return float(count) if count > 0 else None
 
     if rule.metric == AlertMetric.COST_PER_DAY:
+        # What the provider charged: a step's run included (its parent costs nothing itself).
         day_start = now - timedelta(hours=24)
-        result = await db.execute(
-            select(sa_func.coalesce(sa_func.sum(Run.total_cost), 0.0)).where(
-                agent_filter,
-                Run.user_id == rule.user_id,
-                Run.created_at >= day_start,
-            )
-        )
+        where = [visible_runs(rule.user_id), Run.created_at >= day_start]
+        if rule.agent_id:
+            where.append(Run.agent_id == rule.agent_id)
+        result = await db.execute(select(sa_func.coalesce(sa_func.sum(Run.total_cost), 0.0)).where(*where))
         return float(result.scalar() or 0.0)
 
     if rule.metric == AlertMetric.AVG_DURATION:
         result = await db.execute(
             select(sa_func.avg(Run.duration_ms)).where(
-                agent_filter,
-                Run.user_id == rule.user_id,
+                *counted,
                 Run.created_at >= window_start,
-                Run.status.in_(RunStatus.TERMINAL),
+                Run.status.in_(_ALERT_FINISHED),
                 Run.duration_ms.isnot(None),
             )
         )
@@ -2962,8 +2970,7 @@ async def _compute_metric(db: AsyncSession, rule: "AlertRule", now: datetime) ->
     if rule.metric == AlertMetric.RUN_COUNT:
         result = await db.execute(
             select(sa_func.count()).select_from(Run).where(
-                agent_filter,
-                Run.user_id == rule.user_id,
+                *counted,
                 Run.created_at >= window_start,
             )
         )
