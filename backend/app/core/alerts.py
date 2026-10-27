@@ -511,7 +511,10 @@ async def preview(db: AsyncSession, rule: AlertRule, now: datetime) -> dict:
                      agent_ids=[rule.agent_id] if rule.agent_id else ())
     names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(list(found))))).all()) if found else {}
     agents = sorted(({"agent_id": a, "agent_name": names.get(a), "incidents": len(incs),
-                      "open": incs[-1][1] is None, "first": incs[0][0].isoformat()} for a, incs in found.items()),
+                      "open": incs[-1][1] is None, "first": incs[0][0].isoformat(),
+                      # when the one still open began (the replay's start, if it held all along)
+                      "since": incs[-1][0].isoformat() if incs[-1][1] is None else None}
+                     for a, incs in found.items()),
                     key=lambda x: (-x["incidents"], x["agent_name"] or ""))
     in_period = [r for r in runs if r.created >= start]
     return {

@@ -364,6 +364,9 @@ async def test_a_preview_replays_the_rule_on_the_last_30_days(w):
     p = r.json()["data"]
     assert (p["incidents"], p["open_now"], p["agent_count"], p["runs"], p["failed"]) == (2, 1, 2, 10, 8)
     assert {(x["agent_id"], x["open"]) for x in p["agents"]} == {(a, True), (b, False)}
+    # The one still on says when it began (its 3rd failure in a row).
+    [on] = [x for x in p["agents"] if x["open"]]
+    assert on["since"] and datetime.fromisoformat(on["since"]) < _ago(days=4)
     r = await w.client.post("/api/v1/alerts/rules/preview", json={"agent_id": b, "metric": "consecutive_failures",
                                                                   "operator": "gte", "threshold": 3})
     assert (r.json()["data"]["incidents"], r.json()["data"]["open_now"]) == (1, 0)
