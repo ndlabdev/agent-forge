@@ -5,6 +5,8 @@ interface WebSocketBaseOptions {
   path: string
   onMessage: (event: MessageEvent) => void
   onDone?: () => void
+  /** Each time it (re)connects: what was published while it wasn't is not replayed. */
+  onOpen?: () => void
 }
 
 export function useWebSocketBase(options: WebSocketBaseOptions) {
@@ -32,6 +34,7 @@ export function useWebSocketBase(options: WebSocketBaseOptions) {
     ws.onopen = () => {
       isConnected.value = true
       retries = 0
+      options.onOpen?.()
     }
 
     ws.onmessage = (e: MessageEvent) => {

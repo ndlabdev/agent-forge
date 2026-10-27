@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
+import { useUnreadCountQuery } from '~/queries/useNotifications'
 import { useUserQuery } from '~/queries/useUser'
 
 const open = ref(false)
@@ -49,11 +50,21 @@ const mainLinks: NavigationMenuItem[] = [
   { label: 'Developers', icon: 'i-lucide-terminal', to: '/developers', onSelect: close }
 ]
 
+const unreadQ = useUnreadCountQuery()
+const unreadBadge = computed(() => {
+  const d = unreadQ.data.value?.data
+  if (!d?.count) return undefined
+  // Neutral and solid: a count this small reads at AA only so (white on red doesn't).
+  return { label: d.count > 99 ? '99+' : String(d.count), color: 'neutral' as const, variant: 'solid' as const }
+})
+
 const bottomLinks = computed<NavigationMenuItem[]>(() => {
   const links: NavigationMenuItem[] = [{
     label: 'Notifications',
     icon: 'i-lucide-bell',
     to: '/notifications',
+    // What's unread (the bell says in red when some need you).
+    badge: unreadBadge.value,
     onSelect: () => { open.value = false }
   }, {
     label: 'Settings',
@@ -94,12 +105,19 @@ const searchGroups = computed(() => [{
       }"
     >
       <template #header="{ collapsed }">
-        <NuxtLink
-          to="/dashboard"
-          class="w-full"
+        <div
+          class="flex w-full items-center gap-1"
+          :class="collapsed ? 'flex-col' : ''"
         >
-          <AppLogo :hide-text="collapsed" />
-        </NuxtLink>
+          <NuxtLink
+            to="/dashboard"
+            class="min-w-0 flex-1"
+          >
+            <AppLogo :hide-text="collapsed" />
+          </NuxtLink>
+          <!-- The bell, on every page (docs/NOTIFICATIONS_PLAN.md Q5) -->
+          <NotificationBell />
+        </div>
       </template>
 
       <template #default="{ collapsed }">

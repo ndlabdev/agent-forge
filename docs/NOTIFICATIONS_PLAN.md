@@ -110,3 +110,41 @@ Canvas: https://claude.ai/artifact/EwWN2bJgrBYpz7GSbXePhJ. Có 4 board: khảo s
 | Q4 | Thông báo cũ: điền bù liên kết cho những cái suy ra được? | Có, không xoá gì |
 | Q5 | Chuông đặt ở đâu trên mọi trang? | Góc trên của sidebar, cạnh tên app; trên điện thoại, trong thanh trên cùng |
 | Q6 | Giữ tối đa bao nhiêu thông báo mỗi người? | 500, và 90 ngày |
+
+**Bạn chọn "dựa theo đề xuất và triển khai" (2026-10-27).**
+- Q1: hướng A, có gộp lặp lại.
+- Q2: "run thành công" vẫn tắt mặc định, thêm nút "Tắt loại này".
+- Q3: vẫn báo từng run lỗi, gộp theo ngày.
+- Q4: liên kết cho thông báo cũ, không xoá gì.
+- Q5: chuông ở góc trên của sidebar.
+- Q6: 500 thông báo, 90 ngày.
+
+## 8. Tiến độ
+
+### NT0: sửa lỗi (xong, 1f18c4a)
+- Thông báo trong app là text thô. 11 chỗ từng escape HTML vào text thông báo; email vẫn tự escape.
+- "Lịch chạy tạm dừng" không còn hai dấu chấm.
+
+### NT1 + NT2: danh mục, liên kết, realtime, API (xong; d19476d, 478dd1e)
+- Danh mục loại nằm ở `core/notify.py`, gồm 36 loại. Một test kiểm tra mọi `event=` trong code đều có trong danh mục.
+- Mỗi thông báo có liên kết. Các thông báo cũ dùng liên kết suy ra từ loại, agent và run.
+- Mọi loại thông báo đều được đẩy ngay lập tức, qua một hook chạy sau khi commit.
+- Giữ 500 thông báo mỗi người, trong 90 ngày.
+- API: gộp theo (loại, đối tượng, ngày theo múi giờ của người xem); lọc; tắt theo loại; đánh dấu đã đọc theo id hoặc nhóm; xoá thông báo đã đọc.
+- Migration gỡ escape trong dữ liệu cũ.
+- Một lỗi tìm thấy khi E2E: hook publish lên Redis cache, trong khi socket lắng nghe Redis pub/sub, nên không ai nhận được gì. Đã sửa và có test hồi quy.
+- Thêm: khi socket kết nối lại, app tự làm mới số đếm và danh sách.
+
+### NT3 + NT4: giao diện (xong, bạn duyệt "Commit" 2026-10-27)
+- Trang theo hướng A:
+  - nhóm ở bên trái, kèm số chưa đọc;
+  - tìm kiếm, lọc theo agent, chỉ chưa đọc;
+  - mỗi ngày một mục, việc lặp lại gộp "×N";
+  - mỗi dòng có liên kết và menu "Tắt loại này" (có hoàn tác).
+- Chuông ở sidebar trên mọi trang: "Needs you" đứng đầu. Mục Notifications có số chưa đọc.
+- Toast cho nhóm "Needs you" và "Runs", nút "Open" dẫn tới đúng chỗ.
+- Settings: thêm mục "Shown in the app".
+- **Khác với Q5:** trên điện thoại, chuông nằm ở đầu menu (không nằm trên thanh trên cùng của từng trang); mục Notifications trong menu có số chưa đọc.
+- E2E trên tài khoản demo đã thao tác thật đủ các bước, kể cả bước realtime từ beat task thật. Không có lỗi console.
+- Axe sạch ở 1440 / 390 px, sáng / tối.
+- Chấm lại: **36 / 40** (trước đó 12).

@@ -86,6 +86,8 @@ async function handleSendTestEmail() {
         </template>
 
         <template v-else-if="user">
+          <SettingsNotificationInApp />
+
           <SettingsNotificationEmailToggle
             :user="user"
             :is-pending="isPending"

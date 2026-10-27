@@ -1,136 +1,120 @@
 <script setup lang="ts">
-import {
-  useNotificationsQuery,
-  useMarkReadMutation
-} from '~/queries/useNotifications'
+import type { NotificationFilters, NotificationOut } from '~/types/notification'
+import { useMarkReadMutation, useMuteKindMutation, useNotificationsQuery } from '~/queries/useNotifications'
+import { getErrorMessage } from '~/utils/error'
 
-const props = defineProps<{
-  unreadOnly: boolean
-}>()
+/** The list, a section a day (in your time zone), repeats put together. */
+const props = defineProps<{ filters: NotificationFilters }>()
+const emit = defineEmits<{ clear: [] }>()
 
-const unreadOnlyRef = toRef(props, 'unreadOnly')
+const toast = useToast()
+const q = useNotificationsQuery(() => props.filters)
+const items = computed(() => q.data.value?.pages.flatMap(p => p.data) ?? [])
+const filtered = computed(() => !!(props.filters.group || props.filters.kind || props.filters.agent_id
+  || props.filters.q?.trim() || props.filters.unread_only))
 
-const {
-  data: listData,
-  isLoading,
-  hasNextPage,
-  isFetchingNextPage,
-  fetchNextPage
-} = useNotificationsQuery(unreadOnlyRef)
-const markRead = useMarkReadMutation()
-
-const emit = defineEmits<{
-  showAll: []
-}>()
-
-const notifications = computed(() => listData.value?.pages.flatMap(p => p.data) ?? [])
-const total = computed(() => listData.value?.pages[0]?.meta?.total ?? 0)
-
-async function onMarkRead(id: string) {
-  await markRead.mutateAsync(id)
+function dayLabel(day: string): string {
+  const today = new Date()
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const yesterday = new Date(today.getTime() - 86_400_000)
+  const date = new Date(`${day}T12:00:00`)
+  const named = date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+  if (day === iso(today)) return `Today · ${named}`
+  if (day === iso(yesterday)) return `Yesterday · ${named}`
+  return named
 }
+const days = computed(() => {
+  const out: { day: string, label: string, items: NotificationOut[] }[] = []
+  for (const n of items.value) {
+    const last = out[out.length - 1]
+    if (last && last.day === n.day) last.items.push(n)
+    else out.push({ day: n.day, label: dayLabel(n.day), items: [n] })
+  }
+  return out
+})
 
-function handleFetchNext() {
-  void fetchNextPage()
+const markRead = useMarkReadMutation()
+const mute = useMuteKindMutation()
+async function onRead(ids: string[]) {
+  try {
+    await markRead.mutateAsync(ids)
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t mark it read', description: getErrorMessage(err, ''), color: 'error' })
+  }
+}
+async function onMute(kind: string, label: string) {
+  try {
+    await mute.mutateAsync({ kind, muted: true })
+    toast.add({
+      title: `“${label}” turned off in the app`,
+      description: 'Settings › Notifications turns it back on.',
+      color: 'success',
+      actions: [{ label: 'Undo', color: 'neutral', variant: 'outline', onClick: () => { mute.mutate({ kind, muted: false }) } }]
+    })
+  } catch (err: unknown) {
+    toast.add({ title: 'Couldn\'t turn it off', description: getErrorMessage(err, ''), color: 'error' })
+  }
 }
 </script>
 
 <template>
-  <!-- Loading -->
   <div
-    v-if="isLoading"
-    class="space-y-px"
+    v-if="q.isLoading.value"
+    class="space-y-2"
+    aria-busy="true"
   >
-    <div
-      v-for="i in 6"
+    <USkeleton
+      v-for="i in 5"
       :key="i"
-      class="flex items-center gap-4 px-4 py-4"
-    >
-      <USkeleton class="size-9 rounded-lg shrink-0" />
-      <div class="flex-1 space-y-2">
-        <USkeleton class="h-3.5 w-1/3 rounded" />
-        <USkeleton class="h-3 w-2/3 rounded" />
-      </div>
-      <USkeleton class="h-3 w-16 rounded" />
-    </div>
+      class="h-16 rounded-xl"
+    />
   </div>
 
-  <!-- Empty state (no notifications at all) -->
+  <UEmpty
+    v-else-if="!items.length && filtered"
+    icon="i-lucide-search-x"
+    :title="filters.unread_only ? 'Nothing unread here' : 'Nothing matches'"
+    description="Try another group, agent or word."
+    :actions="[{ label: 'Show everything', color: 'neutral', variant: 'outline', onClick: () => emit('clear') }]"
+  />
+  <UEmpty
+    v-else-if="!items.length"
+    icon="i-lucide-bell"
+    title="No notifications"
+    description="You'll hear here when a run fails, a tool waits for your approval, an alert goes off, or something your agents use changes."
+  />
+
   <div
-    v-else-if="total === 0 && !unreadOnly"
-    class="flex flex-col items-center justify-center py-24"
+    v-else
+    class="space-y-5"
   >
-    <div class="flex items-center justify-center size-14 rounded-2xl bg-muted/50 mb-4">
-      <UIcon
-        name="i-lucide-bell-off"
-        class="size-7 text-muted"
-      />
-    </div>
-    <p class="text-sm font-medium">
-      No notifications yet
-    </p>
-    <p class="text-xs text-muted mt-1">
-      Notifications will appear here when your agents complete runs.
-    </p>
-  </div>
-
-  <template v-else>
-    <!-- Notification list -->
-    <div
-      v-if="notifications.length > 0"
-      class="rounded-xl border border-default bg-default overflow-hidden divide-y divide-default"
+    <section
+      v-for="d in days"
+      :key="d.day"
+      :aria-label="d.label"
+      class="space-y-2"
     >
-      <NotificationItem
-        v-for="n in notifications"
-        :key="n.id"
-        :notification="n"
-        @mark-read="onMarkRead"
-      />
-    </div>
-
-    <!-- No unread results -->
-    <div
-      v-if="notifications.length === 0 && unreadOnly"
-      class="flex flex-col items-center justify-center py-24"
-    >
-      <div class="flex items-center justify-center size-14 rounded-2xl bg-emerald-100 dark:bg-emerald-900/30 mb-4">
-        <UIcon
-          name="i-lucide-circle-check"
-          class="size-7 text-emerald-500 dark:text-emerald-400"
+      <h2 class="text-xs font-semibold uppercase tracking-wide text-toned">
+        {{ d.label }}
+      </h2>
+      <ul class="rounded-xl border border-default divide-y divide-default overflow-hidden">
+        <NotificationItem
+          v-for="n in d.items"
+          :key="n.id"
+          :notification="n"
+          @read="onRead"
+          @mute="onMute"
         />
-      </div>
-      <p class="text-sm font-medium">
-        All caught up!
-      </p>
-      <p class="text-xs text-muted mt-1">
-        No unread notifications.
-      </p>
-      <UButton
-        class="mt-4"
-        color="neutral"
-        variant="soft"
-        size="sm"
-        @click="emit('showAll')"
-      >
-        View all notifications
-      </UButton>
-    </div>
-
-    <!-- Load more -->
-    <div
-      v-if="hasNextPage"
-      class="flex justify-center pt-4"
-    >
-      <UButton
-        variant="soft"
-        color="neutral"
-        size="sm"
-        :loading="isFetchingNextPage"
-        icon="i-lucide-chevrons-down"
-        @click="handleFetchNext"
-      >
-        Load more
-      </UButton>
-    </div>
-  </template>
+      </ul>
+    </section>
+    <UButton
+      v-if="q.hasNextPage.value"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      :loading="q.isFetchingNextPage.value"
+      label="Show older"
+      @click="q.fetchNextPage()"
+    />
+  </div>
 </template>

@@ -1,90 +1,94 @@
 <script setup lang="ts">
-import type { NotificationOut } from '~/types/notification'
-import {
-  NOTIFICATION_EVENT_COLORS,
-  NOTIFICATION_EVENT_LABELS,
-  NOTIFICATION_EVENT_ICONS,
-  NOTIFICATION_EVENT_ICON_CLASSES
-} from '~/utils/constants'
+import type { NotificationOut, NotificationTone } from '~/types/notification'
 
-const props = defineProps<{
-  notification: NotificationOut
-}>()
+/** One line of the list (docs/NOTIFICATIONS_PLAN.md, direction A): what kind,
+ * what about — repeats as "×4" — and where it leads. Opening it marks it read;
+ * its menu turns the kind off in the app. */
+const props = defineProps<{ notification: NotificationOut, compact?: boolean }>()
+const emit = defineEmits<{ read: [ids: string[]], mute: [kind: string, label: string] }>()
 
-const emit = defineEmits<{
-  markRead: [id: string]
-}>()
-
-function handleClick() {
-  if (!props.notification.is_read) {
-    emit('markRead', props.notification.id)
-  }
+const TONE: Record<NotificationTone, string> = {
+  error: 'bg-error/10 text-error',
+  warning: 'bg-warning/10 text-warning',
+  success: 'bg-success/10 text-success',
+  info: 'bg-info/10 text-info',
+  neutral: 'bg-elevated text-toned'
 }
+const n = computed(() => props.notification)
+const linkTag = resolveComponent('NuxtLink')
+const unread = computed(() => n.value.unread > 0)
+const when = computed(() => new Date(n.value.created_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))
+
+function open() {
+  if (unread.value) emit('read', n.value.ids)
+}
+const menu = computed(() => [[
+  ...(unread.value ? [{ label: n.value.count > 1 ? 'Mark these read' : 'Mark read', icon: 'i-lucide-check', onSelect: () => emit('read', n.value.ids) }] : []),
+  { label: `Turn off “${n.value.label}” in the app`, icon: 'i-lucide-bell-off', onSelect: () => emit('mute', n.value.event, n.value.label) }
+]])
 </script>
 
 <template>
-  <div
-    class="flex items-start gap-3.5 px-4 sm:px-5 py-4 transition-colors"
-    :class="[
-      !notification.is_read
-        ? 'bg-primary-50/40 dark:bg-primary-950/15 cursor-pointer hover:bg-primary-50/70 dark:hover:bg-primary-950/25'
-        : 'hover:bg-muted/30'
-    ]"
-    @click="handleClick"
+  <li
+    class="flex items-start gap-3 px-4 py-3"
+    :class="unread ? 'bg-primary/5' : ''"
+    data-testid="notification"
   >
-    <!-- Event icon -->
-    <div
-      class="flex items-center justify-center size-9 rounded-lg shrink-0 mt-0.5"
-      :class="NOTIFICATION_EVENT_ICON_CLASSES[notification.event] ?? 'text-muted bg-muted/50'"
+    <span
+      class="flex items-center justify-center size-8 rounded-lg shrink-0 mt-0.5"
+      :class="TONE[n.tone] ?? TONE.neutral"
+      aria-hidden="true"
     >
       <UIcon
-        :name="NOTIFICATION_EVENT_ICONS[notification.event] ?? 'i-lucide-bell'"
-        class="size-4.5"
+        :name="n.icon"
+        class="size-4"
       />
-    </div>
+    </span>
 
-    <!-- Content -->
     <div class="flex-1 min-w-0">
-      <div class="flex items-center gap-2 mb-0.5">
-        <p class="text-sm font-semibold truncate">
-          {{ notification.title }}
-        </p>
+      <p class="flex flex-wrap items-center gap-x-2 text-xs font-semibold text-toned">
+        {{ n.label }}
         <span
-          v-if="!notification.is_read"
-          class="size-2 rounded-full bg-primary shrink-0"
-        />
-      </div>
-      <p class="text-xs text-muted line-clamp-2">
-        {{ notification.body }}
+          v-if="unread"
+          class="size-2 rounded-full bg-primary"
+        ><span class="sr-only">unread</span></span>
       </p>
-      <div class="flex items-center gap-2 mt-2">
-        <UBadge
-          :color="NOTIFICATION_EVENT_COLORS[notification.event] ?? 'neutral'"
-          variant="subtle"
-          size="xs"
-        >
-          {{ NOTIFICATION_EVENT_LABELS[notification.event] ?? notification.event }}
-        </UBadge>
-        <span class="text-[11px] text-muted tabular-nums">
-          {{ formatTimeAgo(notification.created_at) }}
-        </span>
-      </div>
+      <component
+        :is="n.link ? linkTag : 'p'"
+        :to="n.link ?? undefined"
+        class="block font-semibold leading-snug wrap-anywhere"
+        :class="n.link ? 'hover:underline underline-offset-2' : ''"
+        @click="open"
+      >
+        {{ n.title }}
+        <span
+          v-if="n.count > 1"
+          class="ms-1 inline-block rounded-full bg-elevated px-2 text-xs font-semibold text-toned align-middle"
+          :aria-label="`${n.count} times`"
+        >×{{ n.count }}</span>
+      </component>
+      <p
+        v-if="n.body && !compact"
+        class="text-sm text-toned line-clamp-2 wrap-anywhere"
+      >
+        {{ n.body }}
+      </p>
     </div>
 
-    <!-- Action -->
-    <NuxtLink
-      v-if="notification.run_id"
-      :to="`/runs/${notification.run_id}`"
-      class="shrink-0 mt-0.5"
-      @click.stop
-    >
-      <UButton
-        icon="i-lucide-arrow-up-right"
-        color="neutral"
-        variant="ghost"
-        size="xs"
-        aria-label="View run"
-      />
-    </NuxtLink>
-  </div>
+    <div class="flex items-center gap-1 shrink-0">
+      <span class="text-xs text-toned tabular-nums">{{ compact ? formatTimeAgo(n.created_at) : when }}</span>
+      <UDropdownMenu
+        v-if="!compact"
+        :items="menu"
+      >
+        <UButton
+          icon="i-lucide-ellipsis"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          :aria-label="`More for: ${n.title}`"
+        />
+      </UDropdownMenu>
+    </div>
+  </li>
 </template>

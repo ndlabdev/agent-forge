@@ -43,6 +43,7 @@ defineEmits<{
         <USwitch
           :model-value="user.email_notifications"
           :loading="isPending"
+          aria-label="Email notifications"
           @update:model-value="$emit('toggle', $event)"
         />
       </div>

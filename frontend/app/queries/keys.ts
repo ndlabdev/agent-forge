@@ -61,8 +61,11 @@ export const queryKeys = {
   },
   notifications: {
     all: ['notifications'] as const,
-    list: (unreadOnly: boolean) => ['notifications', { unreadOnly }] as const,
+    list: (filters: object) => ['notifications', 'list', filters] as const,
     unread: ['notifications', 'unread'] as const,
+    // Not under 'notifications' alone: a new notification refetches lists and
+    // counts, not the catalogue.
+    kinds: ['notification-kinds'] as const,
     settings: (agentId: string) => ['notifications', 'settings', agentId] as const
   },
   agentVersions: {

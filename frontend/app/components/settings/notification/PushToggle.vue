@@ -64,6 +64,7 @@ async function onToggle(value: boolean) {
         <USwitch
           :model-value="isSubscribed"
           :loading="isBusy"
+          aria-label="Browser push notifications"
           @update:model-value="onToggle"
         />
       </div>

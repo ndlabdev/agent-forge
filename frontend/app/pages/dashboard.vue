@@ -62,7 +62,6 @@ const greeting = computed(() => {
             class="primary-aa hidden sm:inline-flex"
             label="New agent"
           />
-          <NotificationBell />
         </template>
       </UDashboardNavbar>
     </template>
