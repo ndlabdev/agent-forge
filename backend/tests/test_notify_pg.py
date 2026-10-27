@@ -61,6 +61,26 @@ def test_where_a_notification_leads():
 # ── Live and kept (N3, Q6) ───────────────────────────────────
 
 
+@pytest.mark.asyncio
+async def test_the_live_channel_is_the_pubsub_redis_the_socket_listens_on(monkeypatch):
+    from app.core import notify, redis_client
+    sent: list[tuple[str, str]] = []
+
+    class PubSub:
+        async def publish(self, channel: str, body: str) -> None:
+            sent.append((channel, body))
+
+    async def pubsub() -> PubSub:
+        return PubSub()
+
+    async def cache() -> None:
+        raise AssertionError("published to the cache Redis")
+    monkeypatch.setattr(redis_client, "get_pubsub_redis", pubsub)
+    monkeypatch.setattr(redis_client, "get_redis", cache)
+    await notify._deliver("user:u1", "notification", {"id": "n1"})
+    assert sent and sent[0][0] == "user:u1"
+
+
 @pg
 @pytest.mark.asyncio
 async def test_every_committed_notification_reaches_the_live_channel_and_a_rolled_back_one_doesnt(w, monkeypatch):

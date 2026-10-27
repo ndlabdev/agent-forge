@@ -188,9 +188,11 @@ def _send(session: Session) -> None:
 
 
 async def _deliver(channel: str, event_name: str, data: dict) -> None:
+    # The pub/sub Redis, the one the /notifications/ws socket listens on — not
+    # the cache (REDIS_PUBSUB_URL may be another server).
     from app.core import run_events
-    from app.core.redis_client import get_redis
-    await run_events.publish(await get_redis(), channel, event_name, data)
+    from app.core.redis_client import get_pubsub_redis
+    await run_events.publish(await get_pubsub_redis(), channel, event_name, data)
 
 
 async def _publish(items: list[tuple[str, dict]]) -> None:
