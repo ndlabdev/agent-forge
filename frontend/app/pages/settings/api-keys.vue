@@ -70,7 +70,7 @@ const securityFeatures = [
 <template>
   <UDashboardPanel id="api-keys">
     <template #header>
-      <UDashboardNavbar title="API Keys">
+      <AppNavbar title="API Keys">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -85,7 +85,7 @@ const securityFeatures = [
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

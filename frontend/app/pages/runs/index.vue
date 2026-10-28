@@ -95,7 +95,7 @@ const compareUrl = computed(() =>
 <template>
   <UDashboardPanel id="runs">
     <template #header>
-      <UDashboardNavbar title="Runs">
+      <AppNavbar title="Runs">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -138,7 +138,7 @@ const compareUrl = computed(() =>
             New Run
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

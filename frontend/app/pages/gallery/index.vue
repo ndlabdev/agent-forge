@@ -58,7 +58,7 @@ function clearFilters() {
 <template>
   <UDashboardPanel id="gallery">
     <template #header>
-      <UDashboardNavbar title="Gallery">
+      <AppNavbar title="Gallery">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -72,7 +72,7 @@ function clearFilters() {
             label="Your listings"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

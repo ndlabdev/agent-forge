@@ -149,7 +149,7 @@ const features = [
 <template>
   <UDashboardPanel id="observability">
     <template #header>
-      <UDashboardNavbar title="Observability">
+      <AppNavbar title="Observability">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -164,7 +164,7 @@ const features = [
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

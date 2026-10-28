@@ -84,7 +84,7 @@ const toRelease = ref<number | null>(null)
 <template>
   <UDashboardPanel id="prompt-compare">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -101,7 +101,7 @@ const toRelease = ref<number | null>(null)
             <span class="text-sm font-semibold truncate">Compare versions{{ template ? ` · ${template.name}` : '' }}</span>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

@@ -171,7 +171,7 @@ const exportItems = computed(() => [
 <template>
   <UDashboardPanel id="run-detail">
     <template #header>
-      <UDashboardNavbar title="Run">
+      <AppNavbar title="Run">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -230,7 +230,7 @@ const exportItems = computed(() => [
             </UDropdownMenu>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

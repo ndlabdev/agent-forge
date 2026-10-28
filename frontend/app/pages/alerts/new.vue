@@ -38,7 +38,7 @@ async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
 <template>
   <UDashboardPanel id="alert-new">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -59,7 +59,7 @@ async function onSubmit(data: AlertRuleCreate | AlertRuleUpdate) {
             <span class="text-sm font-semibold">New rule</span>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

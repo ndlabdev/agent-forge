@@ -42,7 +42,7 @@ function clearFilters() {
 <template>
   <UDashboardPanel id="knowledge-bases">
     <template #header>
-      <UDashboardNavbar title="Knowledge Bases">
+      <AppNavbar title="Knowledge Bases">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -55,7 +55,7 @@ function clearFilters() {
             class="primary-aa"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

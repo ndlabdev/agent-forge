@@ -217,7 +217,7 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
 <template>
   <UDashboardPanel id="mcp-server-detail">
     <template #header>
-      <UDashboardNavbar :title="server?.name ?? 'MCP server'">
+      <AppNavbar :title="server?.name ?? 'MCP server'">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -245,7 +245,7 @@ const menu = [[{ label: 'Delete server', icon: 'i-lucide-trash-2', color: 'error
             />
           </UDropdownMenu>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

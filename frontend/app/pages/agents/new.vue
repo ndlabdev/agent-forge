@@ -78,11 +78,11 @@ async function onCreate(data: AgentForm) {
 <template>
   <UDashboardPanel id="agents-new">
     <template #header>
-      <UDashboardNavbar title="New Agent">
+      <AppNavbar title="New Agent">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

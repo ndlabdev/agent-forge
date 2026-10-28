@@ -60,7 +60,7 @@ async function onDelete() {
 <template>
   <UDashboardPanel id="alert-edit">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -105,7 +105,7 @@ async function onDelete() {
             />
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

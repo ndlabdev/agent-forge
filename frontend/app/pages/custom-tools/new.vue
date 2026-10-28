@@ -14,11 +14,11 @@ async function onSaved(tool: CustomToolOut) {
 <template>
   <UDashboardPanel id="custom-tools-new">
     <template #header>
-      <UDashboardNavbar title="New custom tool">
+      <AppNavbar title="New custom tool">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
     <template #body>
       <div class="primary-aa space-y-4">

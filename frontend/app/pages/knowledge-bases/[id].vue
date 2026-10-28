@@ -118,11 +118,11 @@ async function deleteKB() {
 <template>
   <UDashboardPanel id="kb-detail">
     <template #header>
-      <UDashboardNavbar :title="kb?.name ?? 'Knowledge base'">
+      <AppNavbar :title="kb?.name ?? 'Knowledge base'">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

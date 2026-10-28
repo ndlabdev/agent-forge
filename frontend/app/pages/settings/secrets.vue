@@ -146,7 +146,7 @@ const securityFeatures = [
 <template>
   <UDashboardPanel id="secrets">
     <template #header>
-      <UDashboardNavbar title="Secrets">
+      <AppNavbar title="Secrets">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -161,7 +161,7 @@ const securityFeatures = [
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

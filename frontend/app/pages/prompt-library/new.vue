@@ -72,7 +72,7 @@ function focusFirstError(event: FormErrorEvent) {
 <template>
   <UDashboardPanel id="prompt-new">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -89,7 +89,7 @@ function focusFirstError(event: FormErrorEvent) {
             <span class="text-sm font-semibold">New prompt</span>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

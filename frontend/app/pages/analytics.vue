@@ -154,7 +154,7 @@ const exportItems = [[
 <template>
   <UDashboardPanel id="analytics">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -183,7 +183,7 @@ const exportItems = [[
             />
           </UDropdownMenu>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

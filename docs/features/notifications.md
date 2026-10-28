@@ -7,14 +7,14 @@ are in [`docs/NOTIFICATIONS_PLAN.md`](../NOTIFICATIONS_PLAN.md).
 
 ## Where you see them
 
-- **The bell**, at the top of the sidebar on every page. Its count is what's
+- **The bell**, at the top right of every page's bar, after "Showing" (the
+  space), on a phone too (`components/AppNavbar.vue`). Its count is what's
   unread (red when some need you). The popover shows:
   - what needs you first;
   - then the latest;
   - each one click from where it leads.
 
-  On a phone the bell is at the top of the menu, and the menu's
-  **Notifications** entry shows the unread count.
+  The sidebar's **Notifications** entry shows the unread count too.
 - **The Notifications page**:
   - **Groups**, with unread counts:
     - **Needs you:** approvals, alerts, schedules or webhooks that stopped,

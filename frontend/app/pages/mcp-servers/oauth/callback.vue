@@ -49,11 +49,11 @@ onMounted(async () => {
 <template>
   <UDashboardPanel id="mcp-oauth-callback">
     <template #header>
-      <UDashboardNavbar title="Signing in">
+      <AppNavbar title="Signing in">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
     <template #body>
       <div class="primary-aa max-w-xl">

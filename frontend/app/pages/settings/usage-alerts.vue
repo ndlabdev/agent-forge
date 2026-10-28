@@ -5,7 +5,7 @@ definePageMeta({ middleware: 'auth' })
 <template>
   <UDashboardPanel id="usage-alerts-settings">
     <template #header>
-      <UDashboardNavbar title="Usage Alerts">
+      <AppNavbar title="Usage Alerts">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -20,7 +20,7 @@ definePageMeta({ middleware: 'auth' })
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

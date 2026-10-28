@@ -53,7 +53,7 @@ function formatDate(value: string) {
 <template>
   <UDashboardPanel id="gallery-listing">
     <template #header>
-      <UDashboardNavbar :title="listing?.name ?? 'Gallery'">
+      <AppNavbar :title="listing?.name ?? 'Gallery'">
         <template #leading>
           <UDashboardSidebarCollapse />
           <UButton
@@ -65,7 +65,7 @@ function formatDate(value: string) {
             aria-label="Back to the Gallery"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

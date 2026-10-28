@@ -53,7 +53,7 @@ function hideIntro() {
 <template>
   <UDashboardPanel id="prompt-library">
     <template #header>
-      <UDashboardNavbar title="Prompt Library">
+      <AppNavbar title="Prompt Library">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -74,7 +74,7 @@ function hideIntro() {
             class="primary-aa"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

@@ -133,7 +133,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <UDashboardPanel id="prompt-edit">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -150,7 +150,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             <span class="text-sm font-semibold truncate">{{ template?.name ?? 'Prompt' }} · new version from v{{ fromN }}</span>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

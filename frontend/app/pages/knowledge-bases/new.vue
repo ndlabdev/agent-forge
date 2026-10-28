@@ -32,11 +32,11 @@ const waiting = computed(() => queue.items.value.filter(i => i.state === 'waitin
 <template>
   <UDashboardPanel id="kb-new">
     <template #header>
-      <UDashboardNavbar title="New knowledge base">
+      <AppNavbar title="New knowledge base">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

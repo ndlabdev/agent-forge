@@ -35,7 +35,7 @@ function clearFilters() {
 <template>
   <UDashboardPanel id="custom-tools">
     <template #header>
-      <UDashboardNavbar title="Custom Tools">
+      <AppNavbar title="Custom Tools">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -49,7 +49,7 @@ function clearFilters() {
             class="primary-aa"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

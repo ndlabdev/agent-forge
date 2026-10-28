@@ -67,7 +67,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
 <template>
   <UDashboardPanel id="organization">
     <template #header>
-      <UDashboardNavbar title="Organization">
+      <AppNavbar title="Organization">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -82,7 +82,7 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

@@ -21,7 +21,7 @@ function share(credits: number) {
 <template>
   <UDashboardPanel id="organization-usage">
     <template #header>
-      <UDashboardNavbar title="Organization usage">
+      <AppNavbar title="Organization usage">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -36,7 +36,7 @@ function share(credits: number) {
             Organization
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

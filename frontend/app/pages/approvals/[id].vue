@@ -67,7 +67,7 @@ async function decide(action: 'approve' | 'reject') {
 <template>
   <UDashboardPanel id="approval-review">
     <template #header>
-      <UDashboardNavbar title="Review approval">
+      <AppNavbar title="Review approval">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -80,7 +80,7 @@ async function decide(action: 'approve' | 'reject') {
             aria-label="All approvals"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

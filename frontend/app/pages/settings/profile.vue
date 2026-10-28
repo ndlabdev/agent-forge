@@ -14,7 +14,7 @@ const showProfileModal = ref(false)
 <template>
   <UDashboardPanel id="profile">
     <template #header>
-      <UDashboardNavbar title="Profile">
+      <AppNavbar title="Profile">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -29,7 +29,7 @@ const showProfileModal = ref(false)
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

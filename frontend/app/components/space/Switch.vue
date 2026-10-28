@@ -4,11 +4,10 @@ import { useUserQuery } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
 /** Which space the app shows — yours, or one of your organizations. It sits
- * once in the sidebar (layouts/default): most pages show the selected space
+ * in every page's top bar (AppNavbar): most pages show the selected space
  * (Dashboard, Agents, the Library, Analytics, Activity, secrets). The same
- * switch as Settings → Organization; only for someone in an organization. */
-defineProps<{ collapsed?: boolean }>()
-
+ * switch as Settings → Organization; only for someone in an organization.
+ * Its name shows from lg up; below, the icon alone. */
 const toast = useToast()
 const { data: me } = useUserQuery()
 const { data } = useMyOrgsQuery()
@@ -33,57 +32,41 @@ async function choose(value: string) {
   }
 }
 
-const items = computed(() => [
-  { label: 'Personal', value: 'personal', icon: 'i-lucide-user' },
-  ...orgs.value.map(o => ({ label: o.name, value: o.id, icon: 'i-lucide-building-2' }))
+const menu = computed(() => [
+  [{ label: 'Showing', type: 'label' as const }],
+  [{ label: 'Personal', value: 'personal', icon: 'i-lucide-user' },
+    ...orgs.value.map(o => ({ label: o.name, value: o.id, icon: 'i-lucide-building-2' }))
+  ].map(i => ({
+    label: i.label,
+    icon: i.icon,
+    type: 'checkbox' as const,
+    checked: i.value === current.value,
+    onSelect: () => choose(i.value)
+  }))
 ])
-const menu = computed(() => [items.value.map(i => ({
-  label: i.label,
-  icon: i.icon,
-  type: 'checkbox' as const,
-  checked: i.value === current.value,
-  onSelect: () => choose(i.value)
-}))])
 </script>
 
 <template>
-  <template v-if="orgs.length">
-    <UDropdownMenu
-      v-if="collapsed"
-      :items="menu"
-      :content="{ side: 'right', align: 'start' }"
+  <UDropdownMenu
+    v-if="orgs.length"
+    :items="menu"
+    :content="{ align: 'end', side: 'bottom' }"
+    :ui="{ content: 'min-w-56' }"
+  >
+    <UButton
+      :icon="current === 'personal' ? 'i-lucide-user' : 'i-lucide-building-2'"
+      trailing-icon="i-lucide-chevron-down"
+      color="neutral"
+      variant="outline"
+      size="sm"
+      :loading="busy"
+      :aria-label="`Showing ${currentName} — switch`"
+      class="max-w-56"
+      :ui="{ trailingIcon: 'hidden lg:inline-flex' }"
+      data-testid="space-switch"
     >
-      <UButton
-        :icon="current === 'personal' ? 'i-lucide-user' : 'i-lucide-building-2'"
-        color="neutral"
-        variant="outline"
-        square
-        :loading="busy"
-        :aria-label="`Showing ${currentName} — switch`"
-        data-testid="space-switch"
-      />
-    </UDropdownMenu>
-    <div
-      v-else
-      class="w-full space-y-1"
-    >
-      <p
-        id="space-switch-label"
-        class="px-1 text-xs text-toned"
-      >
-        Showing
-      </p>
-      <USelect
-        :model-value="current"
-        :items="items"
-        value-key="value"
-        :icon="current === 'personal' ? 'i-lucide-user' : 'i-lucide-building-2'"
-        :loading="busy"
-        aria-labelledby="space-switch-label"
-        class="w-full"
-        data-testid="space-switch"
-        @update:model-value="choose($event as string)"
-      />
-    </div>
-  </template>
+      <span class="hidden lg:inline text-toned font-normal">Showing</span>
+      <span class="hidden lg:inline truncate">{{ currentName }}</span>
+    </UButton>
+  </UDropdownMenu>
 </template>

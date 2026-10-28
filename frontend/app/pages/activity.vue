@@ -109,7 +109,7 @@ const subtitle = computed(() => (space.value?.org_id
 <template>
   <UDashboardPanel id="activity">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -123,7 +123,7 @@ const subtitle = computed(() => (space.value?.org_id
             </p>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

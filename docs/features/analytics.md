@@ -49,8 +49,8 @@ The same as the Dashboard and the Runs page
 
 ## The page
 
-- **Space:** "Showing" at the top of the sidebar (Personal or an
-  organization) changes the space for the whole app; an agent filter of the
+- **Space:** "Showing" at the top right of every page (Personal or
+  an organization) changes the space for the whole app; an agent filter of the
   other space is cleared.
 - **Filters:** period (7 / 30 / 90 days, Custom…), agent and source. They live
   in the URL.

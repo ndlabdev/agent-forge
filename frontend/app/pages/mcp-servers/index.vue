@@ -40,7 +40,7 @@ function clearFilters() {
 <template>
   <UDashboardPanel id="mcp-servers">
     <template #header>
-      <UDashboardNavbar title="MCP Servers">
+      <AppNavbar title="MCP Servers">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -54,7 +54,7 @@ function clearFilters() {
             class="primary-aa"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

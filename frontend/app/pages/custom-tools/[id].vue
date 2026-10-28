@@ -86,11 +86,11 @@ const ms = (v: number | null | undefined) => v == null ? '—' : v < 1000 ? `${v
 <template>
   <UDashboardPanel id="custom-tool-detail">
     <template #header>
-      <UDashboardNavbar :title="tool?.display_name ?? 'Custom tool'">
+      <AppNavbar :title="tool?.display_name ?? 'Custom tool'">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

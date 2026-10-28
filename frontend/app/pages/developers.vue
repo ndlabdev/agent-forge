@@ -50,7 +50,7 @@ const where = computed(() => (op.value ? op.value.title : GUIDES.find(g => g.id 
 <template>
   <UDashboardPanel id="developers">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -74,7 +74,7 @@ const where = computed(() => (op.value ? op.value.title : GUIDES.find(g => g.id 
             label="API keys"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

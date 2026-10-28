@@ -103,7 +103,7 @@ async function handleImport(data: AgentExport) {
 <template>
   <UDashboardPanel id="agents">
     <template #header>
-      <UDashboardNavbar title="Agents">
+      <AppNavbar title="Agents">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -124,7 +124,7 @@ async function handleImport(data: AgentExport) {
             label="New agent"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

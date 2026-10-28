@@ -17,7 +17,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
 <template>
   <UDashboardPanel id="audit-log">
     <template #header>
-      <UDashboardNavbar title="Audit Log">
+      <AppNavbar title="Audit Log">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -32,7 +32,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

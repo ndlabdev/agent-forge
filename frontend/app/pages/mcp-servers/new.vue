@@ -161,11 +161,11 @@ onBeforeRouteLeave(() => !dirty.value || window.confirm('Leave without adding th
 <template>
   <UDashboardPanel id="mcp-servers-new">
     <template #header>
-      <UDashboardNavbar title="Add an MCP server">
+      <AppNavbar title="Add an MCP server">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

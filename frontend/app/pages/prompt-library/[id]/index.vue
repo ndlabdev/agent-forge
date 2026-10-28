@@ -193,7 +193,7 @@ const menu = computed(() => [[
 <template>
   <UDashboardPanel id="prompt-detail">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -210,7 +210,7 @@ const menu = computed(() => [[
             <span class="text-sm font-semibold truncate">{{ template?.name || 'Prompt' }}</span>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

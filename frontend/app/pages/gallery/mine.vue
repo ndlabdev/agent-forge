@@ -44,7 +44,7 @@ function sourceLink(item: MyListing): string | null {
 <template>
   <UDashboardPanel id="gallery-mine">
     <template #header>
-      <UDashboardNavbar title="Your listings">
+      <AppNavbar title="Your listings">
         <template #leading>
           <UDashboardSidebarCollapse />
           <UButton
@@ -56,7 +56,7 @@ function sourceLink(item: MyListing): string | null {
             aria-label="Back to the Gallery"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

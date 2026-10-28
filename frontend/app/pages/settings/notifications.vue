@@ -59,7 +59,7 @@ async function handleSendTestEmail() {
 <template>
   <UDashboardPanel id="notifications-settings">
     <template #header>
-      <UDashboardNavbar title="Notifications">
+      <AppNavbar title="Notifications">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -74,7 +74,7 @@ async function handleSendTestEmail() {
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

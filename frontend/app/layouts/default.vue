@@ -105,24 +105,13 @@ const searchGroups = computed(() => [{
       }"
     >
       <template #header="{ collapsed }">
-        <div
-          class="flex w-full items-center gap-1"
-          :class="collapsed ? 'flex-col' : ''"
-        >
-          <NuxtLink
-            to="/dashboard"
-            class="min-w-0 flex-1"
-          >
-            <AppLogo :hide-text="collapsed" />
-          </NuxtLink>
-          <!-- The bell, on every page (docs/NOTIFICATIONS_PLAN.md Q5) -->
-          <NotificationBell />
-        </div>
+        <!-- The space shown and the bell are in every page's top bar (AppNavbar) -->
+        <NuxtLink to="/dashboard">
+          <AppLogo :hide-text="collapsed" />
+        </NuxtLink>
       </template>
 
       <template #default="{ collapsed }">
-        <SpaceSwitch :collapsed="collapsed" />
-
         <UDashboardSearchButton
           :collapsed="collapsed"
           class="bg-transparent ring-default"

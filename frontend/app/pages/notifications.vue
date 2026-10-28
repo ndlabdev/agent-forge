@@ -73,7 +73,7 @@ async function onClearRead() {
 <template>
   <UDashboardPanel id="notifications">
     <template #header>
-      <UDashboardNavbar title="Notifications">
+      <AppNavbar title="Notifications">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -105,7 +105,7 @@ async function onClearRead() {
             </UDropdownMenu>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

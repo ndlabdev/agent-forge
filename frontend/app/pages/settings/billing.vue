@@ -90,7 +90,7 @@ function buyPack(pack: string) {
 <template>
   <UDashboardPanel id="billing">
     <template #header>
-      <UDashboardNavbar title="Plans & Billing">
+      <AppNavbar title="Plans & Billing">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -105,7 +105,7 @@ function buyPack(pack: string) {
             Settings
           </UButton>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

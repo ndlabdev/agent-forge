@@ -268,7 +268,7 @@ const agentStats = computed(() =>
   <div class="primary-aa contents">
     <UDashboardPanel id="agent-detail">
       <template #header>
-        <UDashboardNavbar>
+        <AppNavbar>
           <template #leading>
             <UDashboardSidebarCollapse />
           </template>
@@ -327,7 +327,7 @@ const agentStats = computed(() =>
               />
             </UDropdownMenu>
           </template>
-        </UDashboardNavbar>
+        </AppNavbar>
       </template>
 
       <template #body>

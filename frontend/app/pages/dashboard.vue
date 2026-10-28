@@ -36,7 +36,7 @@ const greeting = computed(() => {
 <template>
   <UDashboardPanel id="home">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -63,7 +63,7 @@ const greeting = computed(() => {
             label="New agent"
           />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

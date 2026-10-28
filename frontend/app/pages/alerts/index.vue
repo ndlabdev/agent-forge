@@ -74,7 +74,7 @@ function timeAgo(iso?: string | null) {
 <template>
   <UDashboardPanel id="alerts">
     <template #header>
-      <UDashboardNavbar title="Alerts">
+      <AppNavbar title="Alerts">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -100,7 +100,7 @@ function timeAgo(iso?: string | null) {
             />
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

@@ -27,11 +27,11 @@ async function handleDecide(id: string, action: 'approve' | 'reject', comment?: 
 <template>
   <UDashboardPanel id="approvals">
     <template #header>
-      <UDashboardNavbar title="Approvals">
+      <AppNavbar title="Approvals">
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

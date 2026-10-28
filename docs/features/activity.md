@@ -75,7 +75,7 @@ removes older ones in batches.
 Two columns (docs/ACTIVITY_PLAN.md §10, direction B). On a phone the summary
 comes first.
 
-**Space:** "Showing" at the top of the sidebar (Personal or an organization)
+**Space:** "Showing" at the top right of every page (Personal or an organization)
 changes the space for the whole app; agent and person filters of the other
 space are cleared. Switching fetches everything the app shows again.
 

@@ -43,7 +43,7 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
 <template>
   <UDashboardPanel id="run-compare">
     <template #header>
-      <UDashboardNavbar>
+      <AppNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
         </template>
@@ -72,7 +72,7 @@ const hasSteps = computed(() => runs.value.some(r => r.steps?.length))
             </UBadge>
           </div>
         </template>
-      </UDashboardNavbar>
+      </AppNavbar>
     </template>
 
     <template #body>

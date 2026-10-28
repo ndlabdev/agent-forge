@@ -145,6 +145,7 @@ Canvas: https://claude.ai/artifact/EwWN2bJgrBYpz7GSbXePhJ. Có 4 board: khảo s
 - Toast cho nhóm "Needs you" và "Runs", nút "Open" dẫn tới đúng chỗ.
 - Settings: thêm mục "Shown in the app".
 - **Khác với Q5:** trên điện thoại, chuông nằm ở đầu menu (không nằm trên thanh trên cùng của từng trang); mục Notifications trong menu có số chưa đọc.
+- **Sau đó (2026-10-28, bạn yêu cầu):** chuông và "Showing" (chọn space) chuyển từ sidebar lên header của mọi trang, góc phải, cả trên điện thoại (`AppNavbar`).
 - E2E trên tài khoản demo đã thao tác thật đủ các bước, kể cả bước realtime từ beat task thật. Không có lỗi console.
 - Axe sạch ở 1440 / 390 px, sáng / tối.
 - Chấm lại: **36 / 40** (trước đó 12).
