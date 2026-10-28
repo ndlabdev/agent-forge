@@ -1,6 +1,8 @@
 export const queryKeys = {
   user: {
-    me: ['user', 'me'] as const
+    me: ['user', 'me'] as const,
+    summary: ['user', 'settings-summary'] as const,
+    sessions: ['user', 'sessions'] as const
   },
   agents: {
     all: ['agents'] as const,
@@ -56,8 +58,10 @@ export const queryKeys = {
     byAgent: (agentId: string) => ['schedules', agentId] as const
   },
   billing: {
-    transactions: (page: number) => ['billing', 'transactions', page] as const,
-    subscription: ['billing', 'subscription'] as const
+    all: ['billing'] as const,
+    summary: ['billing', 'summary'] as const,
+    activity: ['billing', 'activity'] as const,
+    checkout: (sessionId: string) => ['billing', 'checkout', sessionId] as const
   },
   notifications: {
     all: ['notifications'] as const,
@@ -98,13 +102,12 @@ export const queryKeys = {
     myInvitations: ['invitations', 'mine'] as const,
     invitationByLink: (token: string) => ['invitations', 'link', token] as const,
     assignments: (agentId: string) => ['org', 'assignments', agentId] as const,
-    subscription: ['org', 'subscription'] as const,
     deletePreview: ['org', 'delete-preview'] as const,
     usage: (days: number) => ['org', 'usage', days] as const
   },
   auditLogs: {
     all: ['audit-logs'] as const,
-    list: (action?: string) => ['audit-logs', { action: action ?? null }] as const
+    list: (filters: object) => ['audit-logs', filters] as const
   },
   tools: {
     active: ['tools', 'active'] as const

@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useUnreadCountQuery } from '~/queries/useNotifications'
-import { useUserQuery } from '~/queries/useUser'
+import { useUpdateProfileMutation, useUserQuery } from '~/queries/useUser'
+import { viewerTimeZone } from '~/queries/useActivity'
 
 const open = ref(false)
 
 const { data: userData } = useUserQuery()
 const isAdmin = computed(() => userData.value?.data?.is_admin ?? false)
+
+// No time zone yet: this browser's, once (docs/SETTINGS_PLAN.md S4). Emails go
+// out at 9:00 in it; Settings › Preferences changes it.
+const updateProfile = useUpdateProfileMutation()
+const zoneSet = ref(false)
+watch(() => userData.value?.data, (u) => {
+  if (!u || u.timezone || zoneSet.value) return
+  zoneSet.value = true
+  const zone = viewerTimeZone()
+  if (zone && zone !== 'UTC') updateProfile.mutate({ timezone: zone })
+}, { immediate: true })
 
 // Real-time notification stream (bell updates instantly when a run finishes).
 useNotificationStream()
@@ -157,7 +169,9 @@ const searchGroups = computed(() => [{
 
     <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
       <CommonVerificationBanner />
-      <div class="flex-1 overflow-auto">
+      <!-- The page's own body scrolls, not this: its top bar (the space shown,
+           the bell) stays in view, and what is sticky in a page sticks. -->
+      <div class="flex flex-1 min-h-0 overflow-hidden [&>*]:min-h-0">
         <slot />
       </div>
     </div>

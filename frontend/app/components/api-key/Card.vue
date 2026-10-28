@@ -38,14 +38,14 @@ defineEmits<{
           <UBadge
             color="info"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             {{ PROVIDER_LABELS[apiKey.provider] ?? apiKey.provider }}
           </UBadge>
           <UBadge
             :color="apiKey.is_active ? 'success' : 'neutral'"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             {{ apiKey.is_active ? 'Active' : 'Disabled' }}
           </UBadge>

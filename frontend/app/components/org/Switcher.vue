@@ -128,7 +128,7 @@ async function onDeselect() {
           <UBadge
             :color="org.role === 'owner' ? 'primary' : 'neutral'"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             {{ org.role }}
           </UBadge>

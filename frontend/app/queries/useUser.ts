@@ -63,22 +63,6 @@ export function useChangePasswordMutation() {
   })
 }
 
-export function useRevokeSessionsMutation() {
-  const { api } = useApi()
-  const accessToken = useState<string | null>('access-token', () => null)
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: () =>
-      api<MessageResponse>('/users/me/revoke-sessions', { method: 'POST' }),
-    onSuccess: () => {
-      accessToken.value = null
-      queryClient.clear()
-      navigateTo('/login')
-    }
-  })
-}
-
 export function useSendTestEmailMutation() {
   const { api } = useApi()
 

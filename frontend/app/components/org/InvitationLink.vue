@@ -65,7 +65,7 @@ async function copy() {
         @click="copy"
       />
     </div>
-    <p class="text-[11px] text-muted">
+    <p class="text-xs text-toned">
       Shown only now. It works for 7 days; "Send again" makes a new one.
     </p>
   </div>

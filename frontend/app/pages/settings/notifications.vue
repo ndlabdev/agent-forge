@@ -2,8 +2,6 @@
 import { useUserQuery, useUpdateProfileMutation, useSendTestEmailMutation } from '~/queries/useUser'
 import { getErrorMessage } from '~/utils/error'
 
-definePageMeta({ middleware: 'auth' })
-
 const toast = useToast()
 const { data: userData, isLoading } = useUserQuery()
 const user = computed(() => userData.value?.data)
@@ -57,68 +55,52 @@ async function handleSendTestEmail() {
 </script>
 
 <template>
-  <UDashboardPanel id="notifications-settings">
-    <template #header>
-      <AppNavbar title="Notifications">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-        <template #right>
-          <UButton
-            to="/settings"
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-          >
-            Settings
-          </UButton>
-        </template>
-      </AppNavbar>
-    </template>
+  <div>
+    <SettingsPageHeader
+      title="Notifications"
+      description="What the app shows you, and what reaches you by email or push."
+      scope="Only you"
+    />
+    <div class="max-w-2xl space-y-6">
+      <!-- Loading -->
+      <template v-if="isLoading">
+        <USkeleton class="h-20 rounded-xl" />
+        <USkeleton class="h-40 rounded-xl" />
+      </template>
 
-    <template #body>
-      <div class="max-w-2xl space-y-6">
-        <!-- Loading -->
-        <template v-if="isLoading">
-          <USkeleton class="h-20 rounded-xl" />
-          <USkeleton class="h-40 rounded-xl" />
-        </template>
+      <template v-else-if="user">
+        <SettingsNotificationInApp />
 
-        <template v-else-if="user">
-          <SettingsNotificationInApp />
+        <SettingsNotificationEmailToggle
+          :user="user"
+          :is-pending="isPending"
+          @toggle="toggleEmailNotifications"
+        />
 
-          <SettingsNotificationEmailToggle
-            :user="user"
-            :is-pending="isPending"
-            @toggle="toggleEmailNotifications"
-          />
+        <SettingsNotificationPushToggle />
 
-          <SettingsNotificationPushToggle />
+        <SettingsNotificationDigestSelector
+          :user="user"
+          :is-pending="isPending"
+          @select="updateDigest"
+        />
 
-          <SettingsNotificationDigestSelector
-            :user="user"
-            :is-pending="isPending"
-            @select="updateDigest"
-          />
+        <SettingsNotificationReportSelector
+          :user="user"
+          :is-pending="isPending"
+          @select="updateReport"
+        />
 
-          <SettingsNotificationReportSelector
-            :user="user"
-            :is-pending="isPending"
-            @select="updateReport"
-          />
+        <SettingsNotificationTestEmail
+          :user="user"
+          :is-sending="isSendingTest"
+          @send="handleSendTestEmail"
+        />
 
-          <SettingsNotificationTestEmail
-            :user="user"
-            :is-sending="isSendingTest"
-            @send="handleSendTestEmail"
-          />
+        <SettingsNotificationAgentSettingsInfo />
 
-          <SettingsNotificationAgentSettingsInfo />
-
-          <SettingsNotificationHistoryLink />
-        </template>
-      </div>
-    </template>
-  </UDashboardPanel>
+        <SettingsNotificationHistoryLink />
+      </template>
+    </div>
+  </div>
 </template>

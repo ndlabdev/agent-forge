@@ -9,7 +9,9 @@ const toast = useToast()
 const disableMutation = useDisable2FAMutation()
 const form = reactive({ password: '' })
 
-watch(open, (v) => { if (!v) form.password = '' })
+watch(open, (v) => {
+  if (!v) form.password = ''
+})
 
 async function onSubmit(event: FormSubmitEvent<TwoFactorPasswordForm>) {
   try {

@@ -12,6 +12,8 @@ export interface UserOut {
   email_notifications: boolean
   email_digest: 'off' | 'daily' | 'weekly'
   email_report_frequency: 'off' | 'weekly' | 'monthly'
+  /** IANA name; digests and reports go out at 9:00 in it. null: UTC. */
+  timezone: string | null
   is_verified: boolean
   is_admin: boolean
   has_password: boolean
@@ -30,6 +32,7 @@ export interface UserUpdate {
   email_notifications?: boolean
   email_digest?: 'off' | 'daily' | 'weekly'
   email_report_frequency?: 'off' | 'weekly' | 'monthly'
+  timezone?: string
 }
 
 export interface ChangePasswordRequest {

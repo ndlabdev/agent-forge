@@ -1,3 +1,5 @@
+import type { AuditGroup, AuditItem } from '~/types/settings'
+
 export interface ConfirmAction {
   title: string
   description: string
@@ -282,8 +284,16 @@ export interface AdminUserEventOut {
   user_id: string
   user_email: string
   action: string
+  /** From the security log's catalogue (utils/audit.KINDS). */
+  label: string
+  group: AuditGroup
+  icon: string
+  tone: AuditItem['tone']
   ip_address: string | null
   user_agent: string | null
+  /** "Chrome on macOS" */
+  device: string | null
+  details: string | null
   created_at: string
 }
 

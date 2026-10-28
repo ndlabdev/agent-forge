@@ -1,38 +1,24 @@
 <script setup lang="ts">
-definePageMeta({ middleware: 'auth' })
 </script>
 
 <template>
-  <UDashboardPanel id="usage-alerts-settings">
-    <template #header>
-      <AppNavbar title="Usage Alerts">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-        <template #right>
-          <UButton
-            to="/settings"
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-          >
-            Settings
-          </UButton>
-        </template>
-      </AppNavbar>
-    </template>
-
-    <template #body>
-      <div class="max-w-2xl space-y-3">
+  <div>
+    <SettingsPageHeader
+      title="Usage alerts"
+      description="Be told when your credits run low, and cap what a month may spend."
+      scope="Your own credits, not an organization's"
+    >
+      <template #below>
         <p class="text-sm text-toned">
-          Your own credits. These are also on the <NuxtLink
+          Also on the <NuxtLink
             to="/alerts#credits"
-            class="underline"
+            class="underline underline-offset-2"
           >Alerts page</NuxtLink>, with the rules on your agents.
         </p>
-        <AlertCreditAlerts />
-      </div>
-    </template>
-  </UDashboardPanel>
+      </template>
+    </SettingsPageHeader>
+    <div class="max-w-2xl">
+      <AlertCreditAlerts />
+    </div>
+  </div>
 </template>

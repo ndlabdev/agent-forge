@@ -48,7 +48,7 @@ const levelLabel = (name: string) => SHARE_LEVELS.find(l => l.value === name)?.l
           <UBadge
             :color="ROLE_BADGE_COLORS[r.name]"
             variant="subtle"
-            size="xs"
+            size="sm"
           >
             {{ ROLE_LABELS[r.name] }}
           </UBadge>

@@ -1,7 +1,6 @@
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou, DeletePreview, OrgUsage } from '~/types/org'
-import type { CheckoutResponse, SubscriptionResponse, PortalResponse } from '~/types/billing'
 import { queryKeys } from '~/queries/keys'
 
 // ── Queries ─────────────────────────────────────────────────
@@ -299,53 +298,6 @@ export function useUnassignAgentMutation() {
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.org.assignments(variables.agentId) })
     }
-  })
-}
-
-// ── Org Billing ─────────────────────────────────────────────
-
-export function useOrgCheckoutMutation() {
-  const { api } = useApi()
-
-  return useMutation({
-    mutationFn: (pack: string) =>
-      api<CheckoutResponse>('/billing/org/checkout', {
-        method: 'POST',
-        body: { pack }
-      })
-  })
-}
-
-export function useOrgSubscribeMutation() {
-  const { api } = useApi()
-
-  return useMutation({
-    mutationFn: (plan: 'pro' | 'business') =>
-      api<CheckoutResponse>('/billing/org/subscribe', {
-        method: 'POST',
-        body: { plan }
-      })
-  })
-}
-
-export function useOrgPortalMutation() {
-  const { api } = useApi()
-
-  return useMutation({
-    mutationFn: () =>
-      api<PortalResponse>('/billing/org/portal', {
-        method: 'POST'
-      })
-  })
-}
-
-export function useOrgSubscriptionQuery(enabled?: Ref<boolean>) {
-  const { api } = useApi()
-
-  return useQuery({
-    queryKey: queryKeys.org.subscription,
-    queryFn: () => api<SubscriptionResponse>('/billing/org/subscription'),
-    enabled
   })
 }
 

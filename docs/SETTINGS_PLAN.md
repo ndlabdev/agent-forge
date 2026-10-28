@@ -6,7 +6,7 @@ Làm theo cách đã dùng cho các trang trước: kịch bản → chấm đi�
 
 **Canvas (hiện trạng + 3 hướng):** https://claude.ai/artifact/39MaXfANb87j5Zw1QrePGq
 
-Chưa sửa code. Đang chờ bạn trả lời §7.
+Đã làm xong ST0–ST3; giao diện chờ bạn duyệt (§8).
 
 Tôi đã đọc 12 trang trong `pages/settings/` và các component, API phía sau. Ảnh "trước" chụp từ tài khoản demo, dữ liệu thật, ở 1440 px và 390 px, có chạy axe.
 
@@ -155,6 +155,28 @@ Canvas có 5 board: hiện trạng, A (desktop và điện thoại), B, C. Tất
 | Q6 | Trên desktop, `/settings` mở trang nào? | Mở Profile, menu nằm bên trái. Trên điện thoại, `/settings` là danh sách menu |
 | Q7 | Billing (trang dài: gói, mua credit, giá model, lịch sử, FAQ) có làm lại trong đợt này không? | Không. Chỉ đưa vào khung mới và sửa lỗi axe; làm lại Billing ở một đợt riêng |
 
+**Bạn chọn "theo đề xuất, triển khai toàn bộ" (2026-10-28):** Q1 A · Q2 đổi tên như đề xuất · Q3 có · Q4 có · Q5 có · Q6 Profile (điện thoại: danh sách) · Q7 Billing chỉ vào khung mới và sửa axe.
+
 ## 8. Tiến độ
 
-Chưa bắt đầu.
+### ST1 — API (xong)
+- **S1:** mỗi phiên lưu trình duyệt, IP và lúc đăng nhập. Có `GET /users/me/sessions` và `POST /users/me/sessions/sign-out {ids}` (đăng xuất nhiều phiên một lần, không bao giờ phiên đang dùng). "Sign out everywhere" có thêm `?others_only=true`.
+- **S2:** danh mục `utils/audit.KINDS` (6 nhóm). `GET /audit-logs` gộp theo ngày và lọc theo một hoặc nhiều nhóm; thêm `GET /audit-logs/kinds`. Từ nay ghi thêm:
+  - đăng nhập bằng 2FA, mã dự phòng, Google, GitHub;
+  - mã 2FA sai;
+  - tạo, xoay, thu hồi Heedpilot API key;
+  - thêm, đổi giá trị, xoá secret;
+  - đăng xuất một thiết bị.
+- **S3:** `GET /users/me/settings-summary`.
+- **S4:** cột `users.timezone` (migration `st1t2z3o4n5e`). Digest và report gửi lúc 9 giờ theo múi giờ của từng người.
+- **S5 (lỗi thật):** audit log và admin log ghi IP của proxy, không phải IP người dùng. Nay đọc qua `client_ip()`, chỉ tin proxy trong danh sách.
+- **Phát hiện khi chạy E2E:** tài khoản demo có khoảng 370 phiên còn hạn. Mỗi lần đăng nhập tạo một phiên sống 7 ngày, và đăng nhập lại trên cùng trình duyệt không xoá phiên cũ. Vì vậy giao diện gộp phiên theo thiết bị + IP, và API đăng xuất nhận nhiều phiên một lần.
+
+### ST0 + ST2 + ST3 — giao diện (xong, chờ bạn duyệt)
+- Khung `pages/settings.vue`: menu, tìm kiếm, trạng thái ngắn ở từng mục; trên điện thoại `/settings` là danh sách menu.
+- Trang mới: Security, Preferences.
+- Profile sửa trực tiếp; Audit log gộp theo nhóm và theo ngày.
+- Bỏ thẻ giới thiệu và 4 ô ở 4 trang; mỗi trang có dòng phạm vi.
+- Đổi tên các mục, URL giữ nguyên.
+- Sửa lỗi axe (đã sạch trên 14 trang).
+- Tài liệu: `docs/features/settings.md`.

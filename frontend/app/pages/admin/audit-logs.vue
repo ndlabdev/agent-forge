@@ -20,7 +20,7 @@ const activeTab = ref('user-events')
     </template>
 
     <template #body>
-      <div class="space-y-6">
+      <div class="primary-aa space-y-6">
         <UTabs
           v-model="activeTab"
           :items="tabs"

@@ -5,8 +5,6 @@ import type { PlatformKeyForm } from '~/validations/platform-key'
 import { usePlatformKeysQuery, useCreatePlatformKeyMutation, useDeletePlatformKeyMutation } from '~/queries/usePlatformKeys'
 import { getErrorMessage } from '~/utils/error'
 
-definePageMeta({ middleware: 'auth' })
-
 const toast = useToast()
 
 const { data, isLoading } = usePlatformKeysQuery()
@@ -59,197 +57,124 @@ async function handleDelete() {
 const base = useApiBase()
 const curlExample = `curl -H "X-API-Key: $HEEDPILOT_API_KEY" \\
   ${base}/agents`
-
-const securityFeatures = [
-  { icon: 'i-lucide-hash', title: 'SHA-256 Hashed', desc: 'Only hash stored in DB' },
-  { icon: 'i-lucide-eye-off', title: 'Shown Once', desc: 'Plaintext never stored' },
-  { icon: 'i-lucide-shield-check', title: 'Scoped Access', desc: 'Fine-grained permissions' },
-  { icon: 'i-lucide-timer', title: 'Expiration', desc: 'Optional auto-expiry' }
-]
 </script>
 
 <template>
-  <UDashboardPanel id="developer-keys">
-    <template #header>
-      <AppNavbar title="Platform API Keys">
-        <template #leading>
-          <UDashboardSidebarCollapse />
+  <div>
+    <div class="max-w-3xl space-y-6">
+      <SettingsPageHeader
+        title="Heedpilot API keys"
+        description="Keys for calling your agents and runs from your own code, CI or other apps."
+        scope="Each key works in one space: yours, or an organization you're in."
+      >
+        <template #below>
+          <p class="text-xs text-toned">
+            Shown once when made; only a SHA-256 hash is stored. Each has scopes, and can expire.
+          </p>
         </template>
-        <template #right>
-          <UButton
-            to="/settings"
-            icon="i-lucide-arrow-left"
-            color="neutral"
-            variant="ghost"
-            size="sm"
-          >
-            Settings
-          </UButton>
-        </template>
-      </AppNavbar>
-    </template>
+        <UButton
+          label="Create a key"
+          icon="i-lucide-plus"
+          size="sm"
+          @click="showCreateModal = true"
+        />
+      </SettingsPageHeader>
 
-    <template #body>
-      <div class="max-w-3xl space-y-6">
-        <!-- Status Overview -->
-        <div class="rounded-xl border border-default bg-default p-5 sm:p-6">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div class="flex items-center gap-4">
-              <div class="flex items-center justify-center size-12 rounded-xl bg-primary-50 dark:bg-primary-950/40 shrink-0">
-                <UIcon
-                  name="i-lucide-terminal"
-                  class="size-6 text-primary"
-                />
-              </div>
-              <div>
-                <div class="flex items-center gap-2">
-                  <h2 class="text-lg font-bold">
-                    Platform API Keys
-                  </h2>
-                  <UBadge
-                    v-if="keys.length"
-                    color="neutral"
-                    variant="subtle"
-                    size="xs"
-                  >
-                    {{ keys.length }} key{{ keys.length === 1 ? '' : 's' }}
-                  </UBadge>
-                </div>
-                <p class="text-sm text-muted mt-0.5">
-                  Generate API keys for programmatic access to your agents and runs
-                </p>
-              </div>
-            </div>
-            <UButton
-              label="Create Key"
-              icon="i-lucide-plus"
-              size="sm"
-              class="shrink-0"
-              @click="showCreateModal = true"
-            />
-          </div>
-        </div>
-
-        <!-- Security Features -->
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div
-            v-for="feat in securityFeatures"
-            :key="feat.icon"
-            class="flex flex-col items-center text-center gap-2 rounded-xl border border-default bg-default p-4"
-          >
-            <div class="flex items-center justify-center size-10 rounded-xl bg-primary-50 dark:bg-primary-950/40">
-              <UIcon
-                :name="feat.icon"
-                class="size-5 text-primary"
-              />
-            </div>
-            <div>
-              <p class="text-xs font-semibold">
-                {{ feat.title }}
-              </p>
-              <p class="text-[11px] text-muted leading-tight mt-0.5">
-                {{ feat.desc }}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <!-- Loading -->
-        <div
-          v-if="isLoading"
-          class="space-y-3"
-        >
-          <USkeleton class="h-24 rounded-xl" />
-          <USkeleton class="h-24 rounded-xl" />
-        </div>
-
-        <template v-else>
-          <!-- Keys List -->
-          <div v-if="keys.length">
-            <div class="flex items-center gap-2 px-1 mb-3">
-              <h2 class="text-sm font-semibold">
-                Your Keys
-              </h2>
-            </div>
-            <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
-              <DeveloperKeyCard
-                v-for="key in keys"
-                :key="key.id"
-                :platform-key="key"
-                @delete="openDelete(key)"
-              />
-            </div>
-          </div>
-
-          <!-- Empty State -->
-          <div
-            v-if="!keys.length"
-            class="rounded-xl border border-dashed border-default p-8 sm:p-12 text-center"
-          >
-            <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50 mx-auto">
-              <UIcon
-                name="i-lucide-terminal"
-                class="size-6 text-muted"
-              />
-            </div>
-            <p class="text-sm font-medium mt-4">
-              No API keys yet
-            </p>
-            <p class="text-xs text-muted mt-1 max-w-xs mx-auto">
-              Create an API key to access your agents and runs programmatically via the REST API.
-            </p>
-            <UButton
-              label="Create Your First Key"
-              icon="i-lucide-plus"
-              class="mt-5"
-              @click="showCreateModal = true"
-            />
-          </div>
-
-          <!-- Usage Example -->
-          <div class="rounded-xl border border-default bg-default p-5">
-            <h3 class="text-sm font-semibold mb-3">
-              Quick Start
-            </h3>
-            <DeveloperCodeBlock
-              :code="curlExample"
-              lang="bash"
-            />
-            <p class="text-xs text-muted mt-3">
-              See the <NuxtLink
-                to="/developers"
-                class="text-primary hover:underline"
-              >
-                API Documentation
-              </NuxtLink> for full endpoint reference and code examples.
-            </p>
-          </div>
-        </template>
+      <!-- Loading -->
+      <div
+        v-if="isLoading"
+        class="space-y-3"
+      >
+        <USkeleton class="h-24 rounded-xl" />
+        <USkeleton class="h-24 rounded-xl" />
       </div>
 
-      <!-- Modals -->
-      <DeveloperCreateKeyModal
-        :open="showCreateModal"
-        :loading="createMutation.isPending.value"
-        @close="showCreateModal = false"
-        @submit="handleCreate"
-      />
+      <template v-else>
+        <!-- Keys List -->
+        <div v-if="keys.length">
+          <div class="flex items-center gap-2 px-1 mb-3">
+            <h2 class="text-sm font-semibold">
+              Your Keys
+            </h2>
+          </div>
+          <div class="rounded-xl border border-default bg-default divide-y divide-default overflow-hidden">
+            <DeveloperKeyCard
+              v-for="key in keys"
+              :key="key.id"
+              :platform-key="key"
+              @delete="openDelete(key)"
+            />
+          </div>
+        </div>
 
-      <DeveloperKeyRevealModal
-        v-if="revealedKey"
-        :open="showRevealModal"
-        :plain-key="revealedKey.plain_key"
-        :key-name="revealedKey.name"
-        @close="showRevealModal = false; revealedKey = null"
-      />
+        <!-- Empty State -->
+        <div
+          v-if="!keys.length"
+          class="rounded-xl border border-dashed border-default p-8 sm:p-12 text-center"
+        >
+          <div class="flex items-center justify-center size-12 rounded-xl bg-muted/50 mx-auto">
+            <UIcon
+              name="i-lucide-terminal"
+              class="size-6 text-muted"
+            />
+          </div>
+          <p class="text-sm font-medium mt-4">
+            No API keys yet
+          </p>
+          <p class="text-xs text-muted mt-1 max-w-xs mx-auto">
+            Create an API key to access your agents and runs programmatically via the REST API.
+          </p>
+          <UButton
+            label="Create your first key"
+            icon="i-lucide-plus"
+            class="mt-5"
+            @click="showCreateModal = true"
+          />
+        </div>
 
-      <DeveloperDeleteKeyModal
-        :open="showDeleteModal"
-        :key-name="deleteTarget?.name ?? ''"
-        :loading="deleteMutation.isPending.value"
-        @close="showDeleteModal = false; deleteTarget = null"
-        @confirm="handleDelete"
-      />
-    </template>
-  </UDashboardPanel>
+        <!-- Usage Example -->
+        <div class="rounded-xl border border-default bg-default p-5">
+          <h3 class="text-sm font-semibold mb-3">
+            Quick Start
+          </h3>
+          <DeveloperCodeBlock
+            :code="curlExample"
+            lang="bash"
+          />
+          <p class="text-xs text-muted mt-3">
+            See the <NuxtLink
+              to="/developers"
+              class="text-primary underline underline-offset-2"
+            >
+              API Documentation
+            </NuxtLink> for full endpoint reference and code examples.
+          </p>
+        </div>
+      </template>
+    </div>
+
+    <!-- Modals -->
+    <DeveloperCreateKeyModal
+      :open="showCreateModal"
+      :loading="createMutation.isPending.value"
+      @close="showCreateModal = false"
+      @submit="handleCreate"
+    />
+
+    <DeveloperKeyRevealModal
+      v-if="revealedKey"
+      :open="showRevealModal"
+      :plain-key="revealedKey.plain_key"
+      :key-name="revealedKey.name"
+      @close="showRevealModal = false; revealedKey = null"
+    />
+
+    <DeveloperDeleteKeyModal
+      :open="showDeleteModal"
+      :key-name="deleteTarget?.name ?? ''"
+      :loading="deleteMutation.isPending.value"
+      @close="showDeleteModal = false; deleteTarget = null"
+      @confirm="handleDelete"
+    />
+  </div>
 </template>

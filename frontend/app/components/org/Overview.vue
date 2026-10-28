@@ -36,7 +36,7 @@ const createdAt = computed(() =>
               <UBadge
                 :color="tier.color"
                 variant="subtle"
-                size="xs"
+                size="sm"
                 class="shrink-0"
               >
                 <UIcon

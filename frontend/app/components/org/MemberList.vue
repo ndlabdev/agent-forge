@@ -117,7 +117,7 @@ const roleOptions = computed(() => ASSIGNABLE_ROLES
           </p>
           <span
             v-if="member.user_id === currentUserId"
-            class="text-[10px] font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full shrink-0"
+            class="text-xs font-medium text-primary bg-primary/10 px-1.5 py-0.5 rounded-full shrink-0"
           >
             you
           </span>
@@ -148,7 +148,7 @@ const roleOptions = computed(() => ASSIGNABLE_ROLES
         v-else
         :color="ROLE_BADGE_COLORS[member.role]"
         variant="subtle"
-        size="xs"
+        size="sm"
         class="shrink-0 capitalize"
       >
         {{ ROLE_LABELS[member.role] ?? member.role }}

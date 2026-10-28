@@ -1,27 +1,35 @@
 <script setup lang="ts">
 import type { AdminUserEventOut } from '~/types/admin'
 import type { ApiResponse } from '~/types/api'
-import { getAuditActionInfo, AUDIT_ACTION_LABELS } from '~/utils/constants'
+import type { AuditItem } from '~/types/settings'
 import { queryKeys } from '~/queries/keys'
 
-const USER_ACTION_OPTIONS = Object.entries(AUDIT_ACTION_LABELS).map(([value, { label }]) => ({ label, value }))
+// The same catalogue as Settings › Audit log (backend utils/audit.KINDS).
+const GROUP_OPTIONS = [
+  { label: 'Security', value: 'security' },
+  { label: 'Sign-ins', value: 'signin' },
+  { label: 'Tools', value: 'tools' },
+  { label: 'Agents', value: 'agents' },
+  { label: 'Prompts', value: 'prompts' },
+  { label: 'Organization', value: 'org' }
+]
 
 const filterEmail = ref('')
 const debouncedEmail = refDebounced(filterEmail, 400)
-const filterAction = ref<string | undefined>()
+const filterGroup = ref<string | undefined>()
 
-const hasActiveFilters = computed(() => !!filterEmail.value || filterAction.value !== undefined)
+const hasActiveFilters = computed(() => !!filterEmail.value || filterGroup.value !== undefined)
 
 function clearFilters() {
   filterEmail.value = ''
-  filterAction.value = undefined
+  filterGroup.value = undefined
 }
 
 const { api } = useApi()
 
 const queryParams = computed(() => ({
   ...(debouncedEmail.value ? { search: debouncedEmail.value } : {}),
-  ...(filterAction.value ? { action: filterAction.value } : {})
+  ...(filterGroup.value ? { group: filterGroup.value } : {})
 }))
 
 const {
@@ -42,6 +50,9 @@ const {
 })
 
 const events = computed(() => data.value?.pages.flatMap(p => p.data) ?? [])
+function asItem(e: AdminUserEventOut): AuditItem {
+  return { ...e, count: 1, first_at: e.created_at, day: e.created_at.slice(0, 10) }
+}
 const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
 </script>
 
@@ -60,7 +71,7 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
         v-if="total > 0"
         color="neutral"
         variant="subtle"
-        size="xs"
+        size="md"
       >
         {{ total }} total
       </UBadge>
@@ -73,15 +84,18 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
           v-model="filterEmail"
           icon="i-lucide-search"
           placeholder="Search by email..."
+          aria-label="Search by email"
           class="flex-1 min-w-48"
         />
         <USelect
-          :model-value="filterAction"
-          :items="USER_ACTION_OPTIONS"
+          :model-value="filterGroup"
+          :items="GROUP_OPTIONS"
           value-key="value"
-          placeholder="All Actions"
+          placeholder="All groups"
+          aria-label="Group"
+          :ui="{ placeholder: 'text-toned' }"
           class="w-48"
-          @update:model-value="filterAction = $event || undefined"
+          @update:model-value="filterGroup = $event || undefined"
         />
         <UButton
           v-if="hasActiveFilters"
@@ -113,52 +127,17 @@ const total = computed(() => data.value?.pages[0]?.meta?.total ?? 0)
       </div>
 
       <!-- Events List -->
-      <div
+      <ul
         v-else-if="events.length"
         class="divide-y divide-default"
       >
-        <div
+        <SettingsAuditRow
           v-for="entry in events"
           :key="entry.id"
-          class="flex items-center gap-3 px-4 py-3 hover:bg-muted/30 transition-colors"
-        >
-          <div
-            class="flex items-center justify-center size-8 rounded-lg shrink-0"
-            :class="getAuditActionInfo(entry.action).bg"
-          >
-            <UIcon
-              :name="getAuditActionInfo(entry.action).icon"
-              class="size-4"
-              :class="getAuditActionInfo(entry.action).color"
-            />
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <span class="text-xs font-medium">
-                {{ getAuditActionInfo(entry.action).label }}
-              </span>
-              <span class="text-xs text-muted truncate max-w-48">
-                {{ entry.user_email }}
-              </span>
-            </div>
-            <div class="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted flex-wrap">
-              <UIcon
-                name="i-lucide-clock"
-                class="size-3 shrink-0"
-              />
-              <span>{{ formatDateTimeShort(entry.created_at) }}</span>
-              <template v-if="entry.ip_address">
-                <span class="text-muted/40">&middot;</span>
-                <span class="">{{ entry.ip_address }}</span>
-              </template>
-              <template v-if="formatUserAgent(entry.user_agent)">
-                <span class="text-muted/40">&middot;</span>
-                <span>{{ formatUserAgent(entry.user_agent) }}</span>
-              </template>
-            </div>
-          </div>
-        </div>
-      </div>
+          :item="asItem(entry)"
+          :who="entry.user_email"
+        />
+      </ul>
 
       <!-- Empty State -->
       <div

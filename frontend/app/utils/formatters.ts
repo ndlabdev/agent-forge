@@ -90,12 +90,6 @@ export function formatDateTimeFull(dateStr: string): string {
   })
 }
 
-export function formatUserAgent(ua: string | null): string | null {
-  if (!ua) return null
-  const match = ua.match(/(Chrome|Firefox|Safari|Edge|Opera)\/[\d.]+/)
-  return match ? match[0] : ua.slice(0, 50)
-}
-
 export function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`

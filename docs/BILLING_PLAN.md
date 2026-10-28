@@ -140,4 +140,22 @@ Mục tiêu: ≥ 34.
 
 ## 9. Tiến độ
 
-Chưa bắt đầu.
+### BL0 — lỗi về tiền (xong, 7c788b6)
+- Đọc được cả hai cấu trúc Stripe (invoice → subscription, dòng hoá đơn → price, subscription → ngày hết kỳ). Đây là E1–E3: với cấu trúc mới trước đây **không cộng credit hằng tháng** và `/billing/subscription` lỗi.
+- Chặn đăng ký trùng khi subscription còn sống: active, trialing, past_due, unpaid (E6).
+- **Lỗi mới tìm được:** thanh toán chậm (chuyển khoản) không bao giờ được cộng credit, vì code chỉ nghe `checkout.session.completed`, lúc đó tiền chưa về. Nay nghe thêm `checkout.session.async_payment_succeeded`, vẫn chỉ cộng một lần.
+- Test dựng từ object thật của thư viện; 6 mutation đều bị bắt.
+
+### BL1 — API (xong, 392041a)
+- `GET /billing/summary`, `GET /billing/activity`, `GET /billing/checkout/{session}`.
+- Cổng Stripe mở thẳng tới bước đổi gói / huỷ / sửa thẻ; nếu cài đặt của Stripe không cho thì mở trang đầu.
+- Gói credit gắn với khách hàng Stripe và có hoá đơn.
+- Stripe lỗi trả 502, nói rõ không tính tiền.
+- Sổ giao dịch cá nhân không còn dòng của tổ chức.
+- Test PG cho phân quyền (owner, admin, member, người mua); các mutation đều bị bắt.
+
+### BL2 + BL3 — giao diện (xong, chờ bạn duyệt)
+- Hướng A, theo "Showing": thẻ credit, thẻ gói, "Credit đi đâu", sổ theo ngày, các hộp chọn gói, mua credit, "How credits work" (FAQ đã sửa đúng với code).
+- Quay về từ Stripe: chờ đến khi credit vào thật; xử lý cả trường hợp ngân hàng đang xử lý, thất bại, không tìm thấy giao dịch, chờ quá lâu.
+- Gói đang huỷ có nút "Keep the plan".
+- Tài liệu: `docs/features/billing.md`.

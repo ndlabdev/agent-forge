@@ -43,11 +43,11 @@ const rows = computed<RowVM[]>(() => {
 <template>
   <section class="space-y-4">
     <div class="px-1">
-      <h2 class="text-sm font-semibold">
-        Model Pricing
-      </h2>
-      <p class="text-xs text-muted mt-0.5">
-        Credits consumed per agent run
+      <h3 class="text-sm font-semibold text-highlighted">
+        What a run costs
+      </h3>
+      <p class="text-xs text-toned mt-0.5">
+        Credits a run of each model spends
       </p>
     </div>
 
@@ -81,8 +81,8 @@ const rows = computed<RowVM[]>(() => {
         <div class="flex items-center gap-3 shrink-0">
           <UBadge
             :color="model.color"
-            variant="subtle"
-            size="xs"
+            variant="outline"
+            size="md"
             class="hidden sm:inline-flex"
           >
             {{ model.badge }}

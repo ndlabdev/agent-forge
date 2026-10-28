@@ -30,14 +30,14 @@ const isExpired = computed(() =>
           v-if="isExpired"
           color="error"
           variant="subtle"
-          size="xs"
+          size="sm"
         >
           Expired
         </UBadge>
       </div>
 
       <div class="flex items-center gap-2 text-xs text-muted">
-        <code class=" text-[11px] bg-muted/30 px-1.5 py-0.5 rounded">{{ platformKey.key_prefix }}...</code>
+        <code class="text-xs bg-muted/30 px-1.5 py-0.5 rounded">{{ platformKey.key_prefix }}...</code>
         <span class="hidden sm:inline">&middot;</span>
         <span class="hidden sm:inline">Created {{ formatTimeAgo(platformKey.created_at) }}</span>
         <template v-if="platformKey.last_used_at">
@@ -52,14 +52,14 @@ const isExpired = computed(() =>
           :key="scope"
           color="neutral"
           variant="subtle"
-          size="xs"
+          size="sm"
         >
           {{ scope }}
         </UBadge>
         <UBadge
           :color="platformKey.org_id ? 'warning' : 'neutral'"
           variant="outline"
-          size="xs"
+          size="sm"
           :icon="platformKey.org_id ? 'i-lucide-building-2' : 'i-lucide-user'"
           data-testid="key-space"
         >
@@ -69,7 +69,7 @@ const isExpired = computed(() =>
           v-if="platformKey.agent_ids?.length"
           color="info"
           variant="subtle"
-          size="xs"
+          size="sm"
           icon="i-lucide-plug"
         >
           {{ platformKey.agent_ids.length }} agent{{ platformKey.agent_ids.length === 1 ? '' : 's' }} only

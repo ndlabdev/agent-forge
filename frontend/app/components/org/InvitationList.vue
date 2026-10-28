@@ -145,7 +145,7 @@ function isExpiringSoon(expiresAt: string) {
         v-else
         :color="isExpiringSoon(inv.expires_at) ? 'warning' : 'info'"
         variant="subtle"
-        size="xs"
+        size="sm"
         class="shrink-0"
       >
         pending

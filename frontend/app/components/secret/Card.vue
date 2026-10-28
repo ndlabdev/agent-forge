@@ -42,9 +42,9 @@ const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.
             {{ secret.name }}
           </span>
           <UBadge
-            :color="secret.is_active ? 'success' : 'neutral'"
-            variant="subtle"
-            size="xs"
+            color="neutral"
+            :variant="secret.is_active ? 'subtle' : 'outline'"
+            size="md"
           >
             {{ secret.is_active ? 'Active' : 'Disabled' }}
           </UBadge>
@@ -100,6 +100,7 @@ const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.
         >
           <UButton
             icon="i-lucide-user-round"
+            :aria-label="`Make ${secret.name} yours again`"
             size="sm"
             variant="ghost"
             color="neutral"
@@ -110,6 +111,7 @@ const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.
         <UTooltip text="Update value">
           <UButton
             icon="i-lucide-pencil"
+            :aria-label="`Update the value of ${secret.name}`"
             size="sm"
             variant="ghost"
             color="neutral"
@@ -120,6 +122,7 @@ const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.
         <UTooltip :text="secret.is_active ? 'Disable' : 'Enable'">
           <UButton
             :icon="secret.is_active ? 'i-lucide-pause' : 'i-lucide-play'"
+            :aria-label="`${secret.is_active ? 'Disable' : 'Enable'} ${secret.name}`"
             size="sm"
             variant="ghost"
             color="neutral"
@@ -130,6 +133,7 @@ const canTakeBack = computed(() => props.secret.scope === 'org' && props.secret.
         <UTooltip text="Delete">
           <UButton
             icon="i-lucide-trash-2"
+            :aria-label="`Delete ${secret.name}`"
             size="sm"
             variant="ghost"
             color="error"
