@@ -292,3 +292,120 @@ async def test_unconfirmable_lapse_keeps_tier(db, monkeypatch):
 
     await billing._handle_subscription_updated(_sub("sub_10", "cus_s10", "unpaid"), db)
     assert (await db.execute(select(User.tier).where(User.id == user.id))).scalar_one() == "pro"
+
+
+# ── Stripe's current API shape (docs/BILLING_PLAN.md E1–E3) ───
+#
+# Since API 2025-03-31 an invoice names its subscription under
+# parent.subscription_details, a line names its price under
+# pricing.price_details, and a subscription's period end is on its items.
+# Built with the library's own objects, as construct_event would.
+
+import stripe  # noqa: E402
+
+
+def _invoice_new(invoice_id, customer, *, reason="subscription_cycle", price=PRO_PRICE, expanded=False):
+    sub = {"id": "sub_new", "object": "subscription"} if expanded else "sub_new"
+    return stripe.Invoice.construct_from({
+        "id": invoice_id, "object": "invoice", "customer": customer, "billing_reason": reason,
+        "parent": {"type": "subscription_details", "subscription_details": {"subscription": sub}},
+        "lines": {"object": "list", "data": [{
+            "id": "il_1", "object": "line_item",
+            "pricing": {"type": "price_details", "price_details": {"price": price, "product": "prod_1"}},
+        }]},
+    }, "sk_test")
+
+
+@pytest.mark.asyncio
+async def test_new_shape_invoice_grants_the_first_month(db):
+    user = await _mk_user(db, tier="pro", credits=0, customer="cus_n1")
+    await billing._handle_invoice_paid(_invoice_new("in_n1", "cus_n1", reason="subscription_create"), db)
+    assert await _credits(db, user.id) == 1200
+
+
+@pytest.mark.asyncio
+async def test_new_shape_invoice_cycle_is_idempotent(db):
+    user = await _mk_user(db, tier="pro", credits=5, customer="cus_n2")
+    inv = _invoice_new("in_n2", "cus_n2", expanded=True)
+    await billing._handle_invoice_paid(inv, db)
+    await billing._handle_invoice_paid(inv, db)
+    assert await _credits(db, user.id) == 1205
+
+
+@pytest.mark.asyncio
+async def test_new_shape_plan_comes_from_the_line_price(db):
+    # invoice.paid before customer.subscription.created: the tier is still free.
+    user = await _mk_user(db, tier="free", credits=0, customer="cus_n3")
+    await billing._handle_invoice_paid(
+        _invoice_new("in_n3", "cus_n3", reason="subscription_create", price=BUSINESS_PRICE), db)
+    assert await _credits(db, user.id) == 4000
+
+
+@pytest.mark.asyncio
+async def test_new_shape_proration_is_not_granted(db):
+    user = await _mk_user(db, tier="pro", credits=0, customer="cus_n4")
+    await billing._handle_invoice_paid(_invoice_new("in_n4", "cus_n4", reason="subscription_update"), db)
+    assert await _credits(db, user.id) == 0
+
+
+@pytest.mark.asyncio
+async def test_an_invoice_that_bills_no_subscription_grants_nothing(db):
+    user = await _mk_user(db, tier="pro", credits=0, customer="cus_n5")
+    one_off = stripe.Invoice.construct_from({"id": "in_n5", "object": "invoice", "customer": "cus_n5",
+                                             "billing_reason": "manual", "parent": None}, "sk_test")
+    await billing._handle_invoice_paid(one_off, db)
+    assert await _credits(db, user.id) == 0
+
+
+def test_period_end_in_either_shape():
+    old = stripe.Subscription.construct_from({"id": "s", "object": "subscription", "current_period_end": 1790000000}, "k")
+    new = stripe.Subscription.construct_from({"id": "s", "object": "subscription", "items": {"object": "list", "data": [
+        {"id": "si", "object": "subscription_item", "current_period_end": 1791000000}]}}, "k")
+    assert billing._period_end(old) == 1790000000
+    assert billing._period_end(new) == 1791000000
+    assert billing._period_end(stripe.Subscription.construct_from({"id": "s", "object": "subscription"}, "k")) is None
+
+
+@pytest.mark.asyncio
+async def test_subscription_status_reads_the_current_shape(monkeypatch):
+    from types import SimpleNamespace
+    sub = stripe.Subscription.construct_from({
+        "id": "sub_x", "object": "subscription", "status": "active", "cancel_at_period_end": True,
+        "items": {"object": "list", "data": [{"id": "si", "object": "subscription_item", "current_period_end": 1791000000}]},
+    }, "sk_test")
+    monkeypatch.setattr(stripe.Subscription, "retrieve", staticmethod(lambda *_a, **_kw: sub))
+    me = SimpleNamespace(stripe_subscription_id="sub_x", tier="pro", subscription_status="active")
+    out = (await billing.get_subscription(current_user=me))["data"]
+    assert out == {"plan": "pro", "status": "active", "current_period_end": "2026-10-03T04:00:00+00:00",
+                   "cancel_at_period_end": True}
+
+
+@pytest.mark.parametrize("status, live", [
+    ("active", True), ("trialing", True), ("past_due", True), ("unpaid", True),
+    ("incomplete", False), ("incomplete_expired", False), ("canceled", False), (None, False),
+])
+def test_a_second_checkout_is_blocked_while_a_subscription_lives(status, live):
+    assert billing._has_live_subscription("sub_1", status) is live
+    assert billing._has_live_subscription(None, status) is False
+
+
+@pytest.mark.asyncio
+async def test_a_delayed_payment_is_granted_when_it_succeeds(db, monkeypatch):
+    from types import SimpleNamespace
+    user = await _mk_user(db, credits=0, customer="cus_n6")
+    monkeypatch.setattr(billing.settings, "STRIPE_WEBHOOK_SECRET", "whsec_test")
+
+    def deliver(event_type, paid):
+        evt = {"type": event_type, "data": {"object": _checkout("cs_async", user.id, 500, paid=paid)}}
+        monkeypatch.setattr(stripe.Webhook, "construct_event", staticmethod(lambda *_a, **_kw: evt))
+
+        async def body():
+            return b"{}"
+        return billing.stripe_webhook(SimpleNamespace(body=body, headers={"stripe-signature": "t"}), db)
+
+    await deliver("checkout.session.completed", paid=False)                # the debit hasn't cleared
+    assert await _credits(db, user.id) == 0
+    await deliver("checkout.session.async_payment_succeeded", paid=True)   # now it has
+    assert await _credits(db, user.id) == 500
+    await deliver("checkout.session.async_payment_succeeded", paid=True)   # delivered twice
+    assert await _credits(db, user.id) == 500

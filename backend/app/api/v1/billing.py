@@ -59,6 +59,16 @@ PLAN_CONFIG: dict[str, dict] = {
 _ENTITLED_SUB_STATUSES = frozenset({"active", "trialing", "past_due"})
 
 
+# A subscription in these states still exists and bills (or will retry): a
+# second checkout would charge twice. "incomplete" (first payment never made)
+# is not here — it expires by itself, and a new checkout is the way to retry.
+_LIVE_SUB_STATUSES = frozenset({"active", "trialing", "past_due", "unpaid"})
+
+
+def _has_live_subscription(subscription_id: str | None, status: str | None) -> bool:
+    return bool(subscription_id) and status in _LIVE_SUB_STATUSES
+
+
 def _entitled_tier(plan: str | None, status: str | None) -> str | None:
     """Resolve the tier a subscription should grant given its Stripe status.
 
@@ -188,11 +198,11 @@ async def create_subscription(
             detail={"code": "PLAN_NOT_CONFIGURED", "message": f"Plan '{body.plan}' is not configured"},
         )
 
-    # Block if user already has an active subscription
-    if current_user.subscription_status == "active":
+    # One subscription at a time: change or fix it in the portal instead.
+    if _has_live_subscription(current_user.stripe_subscription_id, current_user.subscription_status):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "ALREADY_SUBSCRIBED", "message": "You already have an active subscription. Use the portal to manage it."},
+            detail={"code": "ALREADY_SUBSCRIBED", "message": "You already have a subscription. Change it from Manage billing."},
         )
 
     customer_id = await _get_or_create_stripe_customer(current_user, db)
@@ -282,15 +292,16 @@ async def get_subscription(
             },
         }
 
-    period_end = datetime.fromtimestamp(sub.current_period_end, tz=timezone.utc) if sub.current_period_end else None
+    end = _period_end(sub)
+    period_end = datetime.fromtimestamp(end, tz=timezone.utc) if end else None
 
     return {
         "status": "success",
         "data": {
             "plan": current_user.tier if current_user.tier != "free" else None,
-            "status": sub.status,
+            "status": sub.get("status"),
             "current_period_end": period_end.isoformat() if period_end else None,
-            "cancel_at_period_end": sub.cancel_at_period_end,
+            "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
         },
     }
 
@@ -387,10 +398,10 @@ async def org_subscribe(
             detail={"code": "PLAN_NOT_CONFIGURED", "message": f"Plan '{body.plan}' is not configured"},
         )
 
-    if org.subscription_status == "active":
+    if _has_live_subscription(org.stripe_subscription_id, org.subscription_status):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "ALREADY_SUBSCRIBED", "message": "Org already has an active subscription. Use the portal."},
+            detail={"code": "ALREADY_SUBSCRIBED", "message": "The organization already has a subscription. Change it from Manage billing."},
         )
 
     customer_id = await _get_or_create_org_stripe_customer(org, current_user, db)
@@ -480,15 +491,16 @@ async def org_subscription(
             },
         }
 
-    period_end = datetime.fromtimestamp(sub.current_period_end, tz=timezone.utc) if sub.current_period_end else None
+    end = _period_end(sub)
+    period_end = datetime.fromtimestamp(end, tz=timezone.utc) if end else None
 
     return {
         "status": "success",
         "data": {
             "plan": org.tier,
-            "status": sub.status,
+            "status": sub.get("status"),
             "current_period_end": period_end.isoformat() if period_end else None,
-            "cancel_at_period_end": sub.cancel_at_period_end,
+            "cancel_at_period_end": bool(sub.get("cancel_at_period_end")),
         },
     }
 
@@ -520,7 +532,9 @@ async def stripe_webhook(
 
     event_type = event["type"]
 
-    if event_type == "checkout.session.completed":
+    if event_type in ("checkout.session.completed", "checkout.session.async_payment_succeeded"):
+        # A delayed payment (a bank debit) completes "unpaid" and is granted when
+        # it succeeds; the reference (the session id) keeps it to one grant.
         await _handle_checkout_completed(event["data"]["object"], db)
     elif event_type == "customer.subscription.created":
         await _handle_subscription_created(event["data"]["object"], db)
@@ -554,6 +568,54 @@ async def _commit_idempotent(db: AsyncSession, reference_id: str) -> bool:
         return False
 
 
+# ── Reading Stripe objects across API versions ────────────────
+#
+# Since API 2025-03-31 (the library pins 2026-02-25.clover) Stripe moved:
+# - invoice.subscription → invoice.parent.subscription_details.subscription;
+# - an invoice line's price → line.pricing.price_details.price (an id);
+# - subscription.current_period_end → each item's current_period_end.
+# A webhook endpoint sends the shape of ITS API version, which may be either,
+# so every read below accepts both (docs/BILLING_PLAN.md E1–E3).
+
+
+def _id_of(value: object) -> str | None:
+    """A Stripe reference: an id string, or an expanded object with an id."""
+    if isinstance(value, str):
+        return value or None
+    if isinstance(value, dict):
+        return value.get("id") or None
+    return None
+
+
+def _invoice_subscription_id(invoice: dict) -> str | None:
+    """The subscription an invoice bills, in either shape."""
+    old = _id_of(invoice.get("subscription"))
+    if old:
+        return old
+    details = ((invoice.get("parent") or {}).get("subscription_details") or {})
+    return _id_of(details.get("subscription"))
+
+
+def _line_price_id(line: dict) -> str | None:
+    """An invoice line's price, in either shape."""
+    for value in (line.get("price"), line.get("plan"),
+                  ((line.get("pricing") or {}).get("price_details") or {}).get("price")):
+        price_id = _id_of(value)
+        if price_id:
+            return price_id
+    return None
+
+
+def _period_end(sub: dict) -> int | None:
+    """When a subscription's current period ends (unix seconds), in either shape."""
+    end = sub.get("current_period_end")
+    if end:
+        return int(end)
+    items = ((sub.get("items") or {}).get("data")) or []
+    ends = [int(i.get("current_period_end")) for i in items if i.get("current_period_end")]
+    return max(ends) if ends else None
+
+
 def _plan_from_invoice(invoice: dict) -> str | None:
     """Map a subscription invoice's line price_id to a known plan.
 
@@ -562,7 +624,7 @@ def _plan_from_invoice(invoice: dict) -> str | None:
     (event ordering is not guaranteed)."""
     lines = (invoice.get("lines") or {}).get("data") or []
     for line in lines:
-        price_id = (line.get("price") or {}).get("id") or (line.get("plan") or {}).get("id")
+        price_id = _line_price_id(line)
         if price_id:
             mapped = _plan_from_price_id(price_id)
             if mapped:
@@ -833,7 +895,7 @@ async def _handle_subscription_deleted(subscription: dict, db: AsyncSession) -> 
 
 async def _handle_invoice_paid(invoice: dict, db: AsyncSession) -> None:
     """Top up monthly credits on recurring invoice payment."""
-    subscription_id = invoice.get("subscription")
+    subscription_id = _invoice_subscription_id(invoice)
     if not subscription_id:
         return
 

@@ -14,7 +14,7 @@ Tôi đã rà soát:
 
 **Canvas (hiện trạng + 3 hướng):** https://claude.ai/artifact/AAerQzzvxW4pew73bUCSSx
 
-Chưa sửa code. Đang chờ bạn trả lời §7.
+Bạn chọn theo mọi đề xuất (2026-10-28): làm kỹ, cẩn thận vì liên quan tới thanh toán và cộng credit.
 
 ## 1. Lỗi phải sửa (không phụ thuộc giao diện)
 
@@ -126,6 +126,8 @@ Mục tiêu: ≥ 34.
 | Q6 | Câu "hoàn tiền subscription trong 7 ngày, liên hệ support" có phải chính sách thật không? | Bạn xác nhận; nếu không chắc thì bỏ câu đó |
 | Q7 | Tài khoản cấp tay: ghi "Pro, cấp bởi Heedpilot, không có credit hằng tháng"? | Có |
 | Q8 | Làm S1–S2 (E1–E6) ngay, trước giao diện? | Có: đây là lỗi về tiền |
+
+**Bạn chọn theo đề xuất (2026-10-28):** Q1 A · Q2 theo "Showing", owner quản lý · Q3 cổng Stripe · Q4 có hoá đơn · Q5 cộng dồn, sửa FAQ · Q6 bỏ câu 7 ngày (chưa xác nhận là chính sách) · Q7 có · Q8 có.
 
 ## 8. Các giai đoạn
 
