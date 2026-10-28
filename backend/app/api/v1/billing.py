@@ -20,7 +20,6 @@ from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.responses import (
     CheckoutResponse,
-    PortalResponse,
     SubscriptionResponse,
     TransactionListResponse,
 )
@@ -98,6 +97,50 @@ def _plan_from_price_id(price_id: str) -> str | None:
     return None
 
 
+async def _stripe(call):
+    """Run a Stripe call off the event loop. Stripe failing (unreachable,
+    declined, misconfigured) is a 502 that says so, never a bare 500; the
+    reason is logged, not shown."""
+    loop = asyncio.get_running_loop()
+    try:
+        return await loop.run_in_executor(None, call)
+    except stripe.StripeError as exc:
+        logger.warning("stripe_call_failed code=%s type=%s", getattr(exc, "code", None), type(exc).__name__)
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, {
+            "code": "STRIPE_ERROR", "message": "Stripe couldn't do that just now. Nothing was charged; please try again."})
+
+
+class PortalRequest(BaseModel):
+    """Open Manage billing straight at one step: choosing another plan, cancelling,
+    or a new card. None: its start page (invoices, receipts, card, plan)."""
+    flow: Literal["change_plan", "cancel", "payment_method"] | None = None
+
+
+async def _portal(customer_id: str, subscription_id: str | None, flow: str | None) -> dict:
+    """A Stripe customer portal session, at *flow* when it can be (docs/BILLING_PLAN.md
+    S3). Stripe refuses a flow its portal settings don't allow (plan changes off,
+    no products): then the start page, and the app says so."""
+    back = f"{settings.FRONTEND_URL}/settings/billing?portal=return"
+    flow_data = None
+    if flow == "payment_method":
+        flow_data = {"type": "payment_method_update"}
+    elif flow in ("change_plan", "cancel") and subscription_id:
+        kind = "subscription_update" if flow == "change_plan" else "subscription_cancel"
+        flow_data = {"type": kind, kind: {"subscription": subscription_id},
+                     "after_completion": {"type": "redirect", "redirect": {"return_url": back}}}
+    if flow_data:
+        try:
+            loop = asyncio.get_running_loop()
+            session = await loop.run_in_executor(None, lambda: stripe.billing_portal.Session.create(
+                api_key=settings.STRIPE_SECRET_KEY, customer=customer_id, return_url=back, flow_data=flow_data))
+            return {"url": session.url, "flow": flow}
+        except stripe.InvalidRequestError as exc:
+            logger.warning("stripe_portal_flow_refused flow=%s code=%s", flow, getattr(exc, "code", None))
+    session = await _stripe(lambda: stripe.billing_portal.Session.create(
+        api_key=settings.STRIPE_SECRET_KEY, customer=customer_id, return_url=back))
+    return {"url": session.url, "flow": None, "flow_unavailable": bool(flow)}
+
+
 class CheckoutRequest(BaseModel):
     pack: Literal["100", "500", "1500"]
 
@@ -113,6 +156,7 @@ class SubscribeRequest(BaseModel):
 async def create_checkout_session(
     body: CheckoutRequest,
     current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
     _: None = Depends(checkout_rate_limit),
 ) -> dict:
     if not settings.STRIPE_SECRET_KEY:
@@ -129,13 +173,16 @@ async def create_checkout_session(
         )
 
     credits, price_cents, label = pack
+    # Your Stripe customer, so the receipt (an invoice) is in Manage billing
+    # with your plan's (docs/BILLING_PLAN.md Q4).
+    customer_id = await _get_or_create_stripe_customer(current_user, db)
 
-    loop = asyncio.get_running_loop()
-    session = await loop.run_in_executor(
-        None,
+    session = await _stripe(
         lambda: stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
             mode="payment",
+            customer=customer_id,
+            invoice_creation={"enabled": True},
             line_items=[{
                 "price_data": {
                     "currency": "usd",
@@ -146,7 +193,7 @@ async def create_checkout_session(
             }],
             metadata={"user_id": current_user.id, "credits": str(credits)},
             client_reference_id=current_user.id,
-            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
+            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
         ),
     )
@@ -162,9 +209,7 @@ async def _get_or_create_stripe_customer(user: User, db: AsyncSession) -> str:
     if user.stripe_customer_id:
         return user.stripe_customer_id
 
-    loop = asyncio.get_running_loop()
-    customer = await loop.run_in_executor(
-        None,
+    customer = await _stripe(
         lambda: stripe.Customer.create(
             api_key=settings.STRIPE_SECRET_KEY,
             email=user.email,
@@ -207,9 +252,7 @@ async def create_subscription(
 
     customer_id = await _get_or_create_stripe_customer(current_user, db)
 
-    loop = asyncio.get_running_loop()
-    session = await loop.run_in_executor(
-        None,
+    session = await _stripe(
         lambda: stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
             mode="subscription",
@@ -224,11 +267,14 @@ async def create_subscription(
     return {"status": "success", "data": {"url": session.url}}
 
 
-@router.post("/portal", summary="Create Stripe customer portal session", response_model=PortalResponse)
+@router.post("/portal", summary="Open Manage billing (Stripe's customer portal)")
 async def create_portal_session(
+    body: PortalRequest | None = None,
     current_user: User = Depends(get_current_user),
     _: None = Depends(stripe_portal_rate_limit),
 ) -> dict:
+    """Any customer may open it — past due (to fix the card) as much as active;
+    a pack's buyer finds the receipts there."""
     if not settings.STRIPE_SECRET_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -238,20 +284,11 @@ async def create_portal_session(
     if not current_user.stripe_customer_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "NO_CUSTOMER", "message": "No billing account found. Subscribe to a plan first."},
+            detail={"code": "NO_CUSTOMER", "message": "No billing account yet: it starts with a plan or a credit pack."},
         )
 
-    loop = asyncio.get_running_loop()
-    portal_session = await loop.run_in_executor(
-        None,
-        lambda: stripe.billing_portal.Session.create(
-            api_key=settings.STRIPE_SECRET_KEY,
-            customer=current_user.stripe_customer_id,
-            return_url=f"{settings.FRONTEND_URL}/settings/billing",
-        ),
-    )
-
-    return {"status": "success", "data": {"url": portal_session.url}}
+    data = await _portal(current_user.stripe_customer_id, current_user.stripe_subscription_id, body.flow if body else None)
+    return {"status": "success", "data": data}
 
 
 @router.get("/subscription", summary="Get current subscription status", response_model=SubscriptionResponse)
@@ -314,9 +351,7 @@ async def _get_or_create_org_stripe_customer(org: Organization, user: User, db: 
     if org.stripe_customer_id:
         return org.stripe_customer_id
 
-    loop = asyncio.get_running_loop()
-    customer = await loop.run_in_executor(
-        None,
+    customer = await _stripe(
         lambda: stripe.Customer.create(
             api_key=settings.STRIPE_SECRET_KEY,
             email=user.email,
@@ -352,13 +387,14 @@ async def org_checkout(
         )
 
     credits, price_cents, label = pack
+    customer_id = await _get_or_create_org_stripe_customer(org, current_user, db)
 
-    loop = asyncio.get_running_loop()
-    session = await loop.run_in_executor(
-        None,
+    session = await _stripe(
         lambda: stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
             mode="payment",
+            customer=customer_id,
+            invoice_creation={"enabled": True},
             line_items=[{
                 "price_data": {
                     "currency": "usd",
@@ -369,7 +405,7 @@ async def org_checkout(
             }],
             metadata={"org_id": org.id, "credits": str(credits), "user_id": current_user.id},
             client_reference_id=org.id,
-            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success",
+            success_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=success&session_id={{CHECKOUT_SESSION_ID}}",
             cancel_url=f"{settings.FRONTEND_URL}/settings/billing?checkout=cancel",
         ),
     )
@@ -406,9 +442,7 @@ async def org_subscribe(
 
     customer_id = await _get_or_create_org_stripe_customer(org, current_user, db)
 
-    loop = asyncio.get_running_loop()
-    session = await loop.run_in_executor(
-        None,
+    session = await _stripe(
         lambda: stripe.checkout.Session.create(
             api_key=settings.STRIPE_SECRET_KEY,
             mode="subscription",
@@ -423,8 +457,9 @@ async def org_subscribe(
     return {"status": "success", "data": {"url": session.url}}
 
 
-@router.post("/org/portal", summary="Stripe portal for org", response_model=PortalResponse)
+@router.post("/org/portal", summary="Open Manage billing for the organization")
 async def org_portal(
+    body: PortalRequest | None = None,
     owner_data: tuple[User, OrgMember, Organization] = Depends(require_org_owner),
     _: None = Depends(stripe_portal_rate_limit),
 ) -> dict:
@@ -438,20 +473,11 @@ async def org_portal(
     if not org.stripe_customer_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"code": "NO_CUSTOMER", "message": "No billing account found for this org"},
+            detail={"code": "NO_CUSTOMER", "message": "No billing account yet: it starts with a plan or a credit pack."},
         )
 
-    loop = asyncio.get_running_loop()
-    portal_session = await loop.run_in_executor(
-        None,
-        lambda: stripe.billing_portal.Session.create(
-            api_key=settings.STRIPE_SECRET_KEY,
-            customer=org.stripe_customer_id,
-            return_url=f"{settings.FRONTEND_URL}/settings/billing",
-        ),
-    )
-
-    return {"status": "success", "data": {"url": portal_session.url}}
+    data = await _portal(org.stripe_customer_id, org.stripe_subscription_id, body.flow if body else None)
+    return {"status": "success", "data": data}
 
 
 @router.get("/org/subscription", summary="Get org subscription status", response_model=SubscriptionResponse)
@@ -1035,7 +1061,8 @@ async def get_transactions(
     if scope is not None and scope.org_id is not None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, {
             "code": "PERSONAL_ONLY", "message": "These are your own credits: use a key of your own space"})
-    base = CreditTransaction.user_id == current_user.id
+    # Your own credits: not your charges in an organization (its balance, not yours).
+    base = (CreditTransaction.user_id == current_user.id) & CreditTransaction.org_id.is_(None)
 
     total = (await db.execute(
         select(sa_func.count()).select_from(CreditTransaction).where(base)
@@ -1066,3 +1093,174 @@ async def get_transactions(
         ],
         "meta": {"total": total, "page": page, "limit": limit, "balance": current_user.credits},
     }
+
+
+# ── The page: summary, activity, a checkout's outcome (docs/BILLING_PLAN.md S4–S6) ──
+
+
+async def _space(user: User, db: AsyncSession) -> tuple[Organization | None, str | None]:
+    """The space the page shows — the organization you work in ("Showing"),
+    else yours — and your role in it."""
+    from app.api.deps import get_active_org
+    org_data = await get_active_org(user, db)
+    if not org_data:
+        return None, None
+    member, org = org_data
+    return org, member.role
+
+
+async def _live_subscription(subscription_id: str | None) -> dict:
+    """Renewal and cancellation of a live subscription, from Stripe; {} if it
+    can't be read (the page then shows what is stored)."""
+    if not subscription_id or not settings.STRIPE_SECRET_KEY:
+        return {}
+    try:
+        loop = asyncio.get_running_loop()
+        sub = await loop.run_in_executor(None, lambda: stripe.Subscription.retrieve(
+            subscription_id, api_key=settings.STRIPE_SECRET_KEY))
+    except stripe.StripeError:
+        logger.warning("stripe_subscription_unreadable sub=%s", subscription_id)
+        return {}
+    end = _period_end(sub)
+    return {"status": sub.get("status"),
+            "period_end": datetime.fromtimestamp(end, tz=timezone.utc).isoformat() if end else None,
+            "cancel_at_period_end": bool(sub.get("cancel_at_period_end"))}
+
+
+@router.get("/summary", summary="What Plan & credits shows")
+async def billing_summary(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The space you work in (yours, or the organization's under Showing):
+    balance; plan and where it comes from (Stripe, given by Heedpilot, free);
+    renewal; spending (7 and 30 days, a day, how long the balance lasts, by
+    agent); what you may do (an organization's owner manages it, others see
+    it — and its spending only their own); the credit packs; whether payments
+    are on at all."""
+    from app.api.v1.usage_alerts import _DEFAULTS
+    from app.core import billing_view as view
+    from app.models.usage_alert import UsageAlert
+
+    org, role = await _space(current_user, db)
+    now = datetime.now(timezone.utc)
+    if org:
+        manage = role == "owner"
+        sees_all = role in ("owner", "admin")
+        where = view.ledger_of(user_id=None if sees_all else current_user.id, org_id=org.id)
+        holder = org
+    else:
+        manage, sees_all = True, True
+        where = view.ledger_of(user_id=current_user.id, org_id=None)
+        holder = current_user
+
+    source = view.plan_source(holder.tier, holder.stripe_subscription_id, holder.subscription_status, _LIVE_SUB_STATUSES)
+    live = await _live_subscription(holder.stripe_subscription_id) if source == "stripe" else {}
+    status_now = live.get("status") or holder.subscription_status
+    canceling = bool(live.get("cancel_at_period_end"))
+    monthly = PLAN_CONFIG.get(holder.tier, {}).get("monthly_credits") if source == "stripe" else None
+    spend = await view.spending(db, where, now=now)
+    low = None
+    if not org:
+        alert = (await db.execute(select(UsageAlert).where(UsageAlert.user_id == current_user.id))).scalar_one_or_none() or _DEFAULTS
+        low = alert.low_credit_threshold if alert.low_credit_enabled else None
+
+    return {"status": "success", "data": {
+        "space": "org" if org else "personal",
+        "org": {"id": org.id, "name": org.name, "role": role} if org else None,
+        "can_manage": manage,
+        "spending_scope": "everyone" if sees_all else "yours",
+        "payments_enabled": bool(settings.STRIPE_SECRET_KEY),
+        "plans_enabled": bool(settings.STRIPE_SECRET_KEY and settings.STRIPE_PRO_PRICE_ID and settings.STRIPE_BUSINESS_PRICE_ID),
+        "has_billing_account": bool(holder.stripe_customer_id) and manage,
+        "balance": holder.credits,
+        "plan": {
+            "tier": holder.tier,
+            "source": source,
+            "status": status_now if source == "stripe" else None,
+            "renews_at": live.get("period_end") if source == "stripe" and not canceling else None,
+            "ends_at": live.get("period_end") if canceling else None,
+            "monthly_credits": monthly,
+            "next_credits_at": live.get("period_end") if monthly and not canceling and status_now in ("active", "trialing") else None,
+        },
+        "low_credit_threshold": low,
+        "spending": {**spend, "lasts_days": view.lasts_days(holder.credits, spend["per_day"])},
+        "packs": [{"key": k, "credits": c, "price_cents": cents} for k, (c, cents, _) in CREDIT_PACKS.items()],
+    }}
+
+
+@router.get("/activity", summary="Credit activity, a day at a time")
+async def billing_activity(
+    tz: str = Query("UTC", max_length=64, description="The viewer's time zone: what a day is"),
+    before: str | None = Query(None, max_length=10, description="Days before this one (YYYY-MM-DD), for the next page"),
+    days: int = Query(14, ge=1, le=60),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The space's credits, newest day first: a day's spending as one line
+    (charges, credits, failed runs given back) and each credit added on its
+    own line. Yours has none of an organization's; an organization's members
+    other than its owner and admins see their own charges in it."""
+    from datetime import date as _date
+    from zoneinfo import ZoneInfo
+    from app.core import billing_view as view
+    try:
+        ZoneInfo(tz)
+    except Exception:
+        raise HTTPException(422, {"code": "BAD_TIMEZONE", "message": "Unknown time zone"})
+    try:
+        before_day = _date.fromisoformat(before) if before else None
+    except ValueError:
+        raise HTTPException(422, {"code": "BAD_DATE", "message": "before is a date, YYYY-MM-DD"})
+    org, role = await _space(current_user, db)
+    if org:
+        where = view.ledger_of(user_id=None if role in ("owner", "admin") else current_user.id, org_id=org.id)
+    else:
+        where = view.ledger_of(user_id=current_user.id, org_id=None)
+    return {"status": "success", "data": await view.activity(db, where, tz=tz, before=before_day, days=days)}
+
+
+@router.get("/checkout/{session_id}", summary="Whether a purchase has been credited")
+async def checkout_outcome(
+    session_id: str,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """After Stripe sends you back: "credited" once the webhook added the
+    credits (how many, the balance), "processing" while a delayed payment
+    clears, "pending" until then, "unpaid" if it didn't go through. Only a
+    purchase of yours, or of an organization you own."""
+    if not session_id.startswith("cs_") or len(session_id) > 255:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "No such purchase"})
+    # The page asks every 2 s for a while; this keeps a loop from asking Stripe forever.
+    from app.core.rate_limit import check_rate_limit
+    await check_rate_limit(f"rl:checkout-outcome:{current_user.id}", limit=90, window_seconds=60)
+    from app.api.deps import get_active_org
+    owned = set()
+    org_data = await get_active_org(current_user, db)
+    if org_data and org_data[0].role == "owner":
+        owned.add(org_data[1].id)
+
+    granted = (await db.execute(select(CreditTransaction).where(CreditTransaction.reference_id == session_id))).scalar_one_or_none()
+    if granted:
+        mine = granted.org_id in owned if granted.org_id else granted.user_id == current_user.id
+        if not mine:
+            raise HTTPException(404, {"code": "NOT_FOUND", "message": "No such purchase"})
+        return {"status": "success", "data": {"state": "credited", "credits": granted.amount,
+                                              "balance": granted.balance_after, "org_id": granted.org_id}}
+    if not settings.STRIPE_SECRET_KEY:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "No such purchase"})
+    try:
+        loop = asyncio.get_running_loop()
+        session = await loop.run_in_executor(None, lambda: stripe.checkout.Session.retrieve(
+            session_id, api_key=settings.STRIPE_SECRET_KEY))
+    except stripe.StripeError:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "No such purchase"})
+    meta = session.get("metadata") or {}
+    mine = meta.get("org_id") in owned if meta.get("org_id") else meta.get("user_id") == current_user.id
+    if not mine:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "No such purchase"})
+    paid = session.get("payment_status")
+    state = "pending" if paid == "paid" else "processing" if session.get("status") == "complete" else "unpaid"
+    return {"status": "success", "data": {"state": state, "credits": int(meta.get("credits") or 0) or None,
+                                          "balance": None, "org_id": meta.get("org_id")}}
