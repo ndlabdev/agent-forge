@@ -273,3 +273,26 @@ async def test_digests_and_reports_go_out_at_nine_in_each_persons_time_zone(w, m
     await tasks._send_email_digests()
     await tasks._send_reports()
     assert sent == [utc_user.email, utc_user.email]
+
+
+# ── Admin › Audit logs › User events: the same catalogue, email search ──
+
+
+@pg
+@pytest.mark.asyncio
+async def test_admin_user_events_say_what_each_is_and_find_people_by_email(w):
+    await _log(w, 0, {"action": "login"}, {"action": "secret.created", "details": "BANK_PIN"})
+    await _log(w, 1, {"action": "login_failed", "user_agent": "python-httpx/0.28.1"})
+    w.as_user(2)
+    assert (await w.client.get("/api/v1/admin/audit-logs/user-events")).status_code == 403   # admins only
+    w.users[0].is_admin = True
+    w.as_user(0)
+    get = lambda **p: w.client.get("/api/v1/admin/audit-logs/user-events", params=p)  # noqa: E731
+    mine = (await get(search=w.users[0].email[:8])).json()
+    assert {(e["label"], e["group"], e["device"]) for e in mine["data"]} == {
+        ("Signed in", "signin", "Chrome on macOS"), ("Secret added", "security", "Chrome on macOS")}
+    assert mine["meta"]["total"] == 2
+    failed = (await get(group="security", search=w.users[1].email)).json()["data"]
+    assert [(e["label"], e["device"], e["tone"]) for e in failed] == [("Failed sign-in", "python-httpx 0.28", "error")]
+    assert (await get(search="100%_")).json()["meta"]["total"] == 0           # LIKE wildcards are literal
+    assert (await get(group="nope")).status_code == 422
