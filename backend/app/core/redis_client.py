@@ -90,14 +90,18 @@ def _rt_index(user_id: str) -> str:
     return f"rts:{user_id}"
 
 
-async def store_refresh_token(user_id: str, token: str, sid: str) -> None:
-    """Record *token* as the current refresh token of session *sid* (rotating it)."""
+async def store_refresh_token(user_id: str, token: str, sid: str, device: dict[str, str] | None = None) -> None:
+    """Record *token* as the current refresh token of session *sid* (rotating it).
+    *device*, for a new session: where it signed in from (`ua`, `ip`, `at`) —
+    shown to the person in Settings › Security, gone when the session ends."""
     redis = await get_redis()
     key = _rt_key(user_id, sid)
     previous = await redis.hget(key, "cur")
     mapping = {"cur": hash_token(token), "rot": str(int(datetime.now(timezone.utc).timestamp()))}
     if previous:
         mapping["prev"] = previous
+    if device:
+        mapping.update({k: v for k, v in device.items() if k in ("ua", "ip", "at") and v})
     ttl = settings.JWT_REFRESH_TOKEN_EXPIRES
     pipe = redis.pipeline()
     pipe.hset(key, mapping=mapping)
@@ -171,6 +175,22 @@ async def check_refresh_token(user_id: str, sid: str | None, token: str) -> str:
             and datetime.now(timezone.utc).timestamp() - rotated <= _RT_GRACE_SECONDS:
         return "grace"
     return "reused"
+
+
+async def list_sessions(user_id: str) -> list[dict[str, str]]:
+    """The user's live sessions: `sid`, and `ua` / `ip` / `at` (signed in) when
+    they were recorded, `rot` (last refreshed, i.e. last active within an
+    access token's life). Sessions from before devices were kept have no `at`."""
+    redis = await get_redis()
+    sids = sorted(await redis.smembers(_rt_index(user_id)))
+    if not sids:
+        return []
+    pipe = redis.pipeline()
+    for sid in sids:
+        pipe.hgetall(_rt_key(user_id, sid))
+    rows = await pipe.execute()
+    return [{"sid": sid, **{k: v for k, v in row.items() if k in ("ua", "ip", "at", "rot")}}
+            for sid, row in zip(sids, rows) if row and row.get("cur")]
 
 
 async def revoke_refresh_session(user_id: str, sid: str) -> None:

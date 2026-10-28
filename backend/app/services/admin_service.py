@@ -32,8 +32,9 @@ async def record_admin_action(
         changes: Optional dict of changes made (before/after).
     """
     ip_address = None
-    if request and request.client:
-        ip_address = request.client.host
+    if request:
+        from app.core.rate_limit import client_ip
+        ip_address = client_ip(request)
 
     entry = AdminAuditLog(
         admin_id=admin_id,

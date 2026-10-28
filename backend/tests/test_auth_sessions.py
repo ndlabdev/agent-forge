@@ -431,3 +431,104 @@ async def test_lost_rotation_race_doesnt_rotate_twice(world, monkeypatch):
         assert r1.cookies["refresh_token"] == r2.cookies["refresh_token"]  # one rotation, handed to both
         newest = r1.cookies["refresh_token"]
         assert (await refresh(a, token=newest, w=world)).status_code == 200
+
+
+# ── Settings › Security: where you're signed in (docs/SETTINGS_PLAN.md S1) ──
+
+def _auth(access):
+    return {"Authorization": f"Bearer {access}"}
+
+
+async def sessions(c, access):
+    r = await c.get("/api/v1/users/me/sessions", headers=_auth(access))
+    assert r.status_code == 200, r.text
+    return r.json()["data"]
+
+
+@pytest.mark.asyncio
+async def test_sessions_list_each_device_this_one_first(world):
+    async with world["device"]() as a, world["device"]() as b:
+        a.headers["user-agent"] = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                                   "(KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36")
+        access_a = await login(a, world)
+        await login(b, world)
+        listed = await sessions(a, access_a)
+        assert len(listed) == 2
+        assert listed[0]["current"] is True and listed[0]["device"] == "Chrome on macOS"
+        assert listed[1]["current"] is False and listed[1]["device"].startswith("python-httpx")
+        assert all(s["signed_in_at"] and s["last_active_at"] and s["ip"] for s in listed)
+        # The sid itself never leaves the server.
+        raw = set(world["redis"].sets[next(k for k in world["redis"].sets if k.startswith("rts:"))])
+        assert not {s["id"] for s in listed} & raw
+
+
+async def sign_out(c, access, ids):
+    return await c.post("/api/v1/users/me/sessions/sign-out", headers=_auth(access), json={"ids": ids})
+
+
+@pytest.mark.asyncio
+async def test_signing_out_some_devices_ends_only_those(world):
+    async with world["device"]() as a, world["device"]() as b, world["device"]() as c, world["device"]() as d:
+        access_a = await login(a, world)
+        access_b = await login(b, world)
+        access_c = await login(c, world)
+        access_d = await login(d, world)
+        mine = next(s for s in await sessions(a, access_a) if s["current"])
+        # Not this one: that is Log out.
+        r = await sign_out(a, access_a, [mine["id"]])
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "CURRENT_SESSION"
+        b_id = next(s for s in await sessions(b, access_b) if s["current"])["id"]
+        c_id = next(s for s in await sessions(c, access_c) if s["current"])["id"]
+        # B and C together (one browser signed in twice); this one in the list is skipped.
+        r = await sign_out(a, access_a, [b_id, c_id, mine["id"]])
+        assert r.status_code == 200 and r.json()["data"]["signed_out"] == 2, r.text
+        for dev, acc in ((b, access_b), (c, access_c)):
+            assert await me(dev, acc) == 401 and (await refresh(dev)).status_code == 401
+        assert await me(a, access_a) == 200 and await me(d, access_d) == 200
+        assert len(await sessions(a, access_a)) == 2
+        # Gone already, or never yours: 404.
+        assert (await sign_out(a, access_a, [b_id])).status_code == 404
+        assert (await sign_out(a, access_a, ["not-a-session"])).status_code == 404
+        assert (await sign_out(a, access_a, [])).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_sign_out_other_devices_keeps_this_one(world):
+    async with world["device"]() as a, world["device"]() as b:
+        access_a = await login(a, world)
+        access_b = await login(b, world)
+        r = await a.post("/api/v1/users/me/revoke-sessions?others_only=true", headers=_auth(access_a))
+        assert r.status_code == 200, r.text
+        assert await me(b, access_b) == 401 and (await refresh(b)).status_code == 401
+        assert await me(a, access_a) == 200 and (await refresh(a)).status_code == 200
+        assert [s["current"] for s in await sessions(a, access_a)] == [True]
+
+
+@pytest.mark.asyncio
+async def test_sessions_from_before_devices_were_kept_are_listed_without_one(world):
+    async with world["device"]() as a:
+        access_a = await login(a, world)
+        for h in world["redis"].h.values():  # as stored before S1
+            for f in ("ua", "ip", "at"):
+                h.pop(f, None)
+        listed = await sessions(a, access_a)
+        assert listed[0]["device"] is None and listed[0]["signed_in_at"] is None and listed[0]["current"]
+
+
+@pytest.mark.asyncio
+async def test_sessions_of_someone_else_are_not_yours(world):
+    from app.models.user import User
+    from app.utils.security import hash_password
+    other = f"{uuid.uuid4().hex[:8]}@example.com"
+    async with Session() as db:
+        db.add(User(email=other, name="O", tier="pro", credits=10, is_active=True, is_verified=True,
+                    password_hash=hash_password(PASSWORD)))
+        await db.commit()
+    async with world["device"]() as a, world["device"]() as o:
+        access_a = await login(a, world)
+        r = await o.post("/api/v1/auth/login", json={"email": other, "password": PASSWORD})
+        access_o = r.json()["data"]["access_token"]
+        theirs = (await sessions(o, access_o))[0]["id"]
+        assert len(await sessions(a, access_a)) == 1
+        assert (await sign_out(a, access_a, [theirs])).status_code == 404
+        assert await me(o, access_o) == 200

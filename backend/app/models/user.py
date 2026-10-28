@@ -50,6 +50,9 @@ class User(Base):
     # Kinds of notification turned off in the app ("Turn off this kind";
     # docs/NOTIFICATIONS_PLAN.md N5): still made, never listed or counted.
     notification_mutes: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    # IANA name; digests and reports go out at 9:00 in it (None: UTC). The app
+    # sets it from the browser the first time (docs/SETTINGS_PLAN.md S4).
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     email_digest: Mapped[str] = mapped_column(String(10), default="off", server_default="'off'")
     # Scheduled analytics report: "off" | "weekly" | "monthly"
     email_report_frequency: Mapped[str] = mapped_column(String(10), default="off", server_default="off")

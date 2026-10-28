@@ -75,6 +75,14 @@ def _get_client_ip(request: Request) -> str:
     return hops[-1] if hops else immediate
 
 
+def client_ip(request: Request) -> str | None:
+    """The real client address (behind trusted proxies), for what is shown to
+    people: the audit log, signed-in devices. None without a client."""
+    if not request.client:
+        return None
+    return _get_client_ip(request)[:45]
+
+
 @lru_cache(maxsize=1)
 def _trusted_networks() -> tuple:
     nets = []

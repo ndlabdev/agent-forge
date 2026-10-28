@@ -2418,6 +2418,15 @@ async def _reindex_rag() -> dict:
 # ── Email digests ─────────────────────────────────────────────
 
 
+def _local_now(now: datetime, tz: str | None) -> datetime:
+    """*now* where the person is (their users.timezone; UTC if none or unknown)."""
+    from zoneinfo import ZoneInfo
+    try:
+        return now.astimezone(ZoneInfo(tz)) if tz else now
+    except (ValueError, LookupError):
+        return now
+
+
 @celery_app.task(
     name="send_email_digests",
     autoretry_for=(ConnectionError, OSError),
@@ -2427,9 +2436,9 @@ async def _reindex_rag() -> dict:
 def send_email_digests_task() -> None:
     """Send daily/weekly email digest summaries to opted-in users.
 
-    Runs every hour via Beat. Internally checks:
-    - Daily digest: fires once per day at 9:00 UTC
-    - Weekly digest: fires on Monday at 9:00 UTC
+    Runs every hour via Beat. Each person gets theirs at 9:00 in their own
+    time zone (users.timezone, else UTC): the daily one every day, the weekly
+    one on Monday.
     """
     run_async(_send_email_digests())
 
@@ -2447,16 +2456,9 @@ async def _send_email_digests() -> None:
 
     now = datetime.now(timezone.utc)
 
-    # Only fire at 9:00 UTC hour
-    if now.hour != 9:
-        return
-
     async with _get_session_factory()() as db:
         try:
-            # Determine which digest types to send this hour
-            digest_types = ["daily"]
-            if now.weekday() == 0:  # Monday
-                digest_types.append("weekly")
+            digest_types = ["daily", "weekly"]
 
             # Fetch opted-in users in keyset-paginated batches, selecting only the
             # columns the digest needs — so a large user base never loads every
@@ -2466,7 +2468,7 @@ async def _send_email_digests() -> None:
             last_id = ""
             while True:
                 batch_result = await db.execute(
-                    select(User.id, User.email, User.email_digest).where(
+                    select(User.id, User.email, User.email_digest, User.timezone).where(
                         User.email_digest.in_(digest_types),
                         User.email_notifications.is_(True),
                         User.email.isnot(None),
@@ -2480,6 +2482,10 @@ async def _send_email_digests() -> None:
                 last_id = users[-1].id
 
                 for user in users:
+                    # 9:00 where they are; the weekly one on their Monday.
+                    local = _local_now(now, user.timezone)
+                    if local.hour != 9 or (user.email_digest == "weekly" and local.weekday() != 0):
+                        continue
                     try:
                         # Determine time window
                         if user.email_digest == "weekly":
@@ -2600,37 +2606,32 @@ async def _send_reports() -> None:
         return
 
     now = datetime.now(timezone.utc)
-    if now.hour != 9:  # fire once per day, 9:00 UTC
-        return
 
-    # Weekly reports on Monday; monthly on the 1st. A user has a single frequency,
-    # so each opted-in user is selected (and emailed) at most once per run.
-    frequencies: list[str] = []
-    if now.weekday() == 0:
-        frequencies.append("weekly")
-    if now.day == 1:
-        frequencies.append("monthly")
-    if not frequencies:
-        return
-
+    # Hourly; each person's at 9:00 in their own time zone — weekly on their
+    # Monday, monthly on their 1st. A user has a single frequency, so each is
+    # emailed at most once a day.
     async with _get_session_factory()() as db:
         try:
+            # Only the columns needed: this runs every hour over everyone opted in.
             users = (
                 await db.execute(
-                    select(User).where(
-                        User.email_report_frequency.in_(frequencies),
+                    select(User.id, User.email, User.timezone, User.email_report_frequency).where(
+                        User.email_report_frequency.in_(["weekly", "monthly"]),
                         User.email_notifications.is_(True),
                         User.email.isnot(None),
                         User.is_active.is_(True),
                     )
                 )
-            ).scalars().all()
+            ).all()
             if not users:
                 return
 
             for user in users:
+                local = _local_now(now, user.timezone)
+                freq = user.email_report_frequency
+                if local.hour != 9 or (local.weekday() != 0 if freq == "weekly" else local.day != 1):
+                    continue
                 try:
-                    freq = user.email_report_frequency
                     days = 7 if freq == "weekly" else 30
                     since = now - timedelta(days=days)
 

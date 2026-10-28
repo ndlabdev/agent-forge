@@ -44,12 +44,21 @@ def session_of(request: Request) -> str | None:
         return None
 
 
-async def issue_tokens(user: User, response: Response, sid: str | None = None) -> dict:
+def device_of(request: Request) -> dict[str, str]:
+    """Where a new session signs in from: its user agent, address and time."""
+    from datetime import datetime, timezone
+    from app.core.rate_limit import client_ip
+    return {"ua": (request.headers.get("user-agent") or "")[:300], "ip": client_ip(request) or "",
+            "at": str(int(datetime.now(timezone.utc).timestamp()))}
+
+
+async def issue_tokens(user: User, response: Response, request: Request, sid: str | None = None) -> dict:
     """A new login session (sid=None) or the next tokens of session *sid* (refresh)."""
+    device = None if sid else device_of(request)
     sid = sid or uuid.uuid4().hex
     access_token = create_access_token(user.id, user.email, sid=sid)
     refresh_token = create_refresh_token(user.id, sid=sid)
-    await store_refresh_token(user.id, refresh_token, sid)
+    await store_refresh_token(user.id, refresh_token, sid, device)
     set_refresh_cookie(response, refresh_token)
     return {
         "status": "success",

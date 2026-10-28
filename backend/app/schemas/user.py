@@ -12,6 +12,20 @@ class UserUpdate(BaseModel):
     email_report_frequency: str | None = Field(None, pattern=r"^(off|weekly|monthly)$")
     # How you show on public pages (Gallery listings, reviews); "" goes back to the default.
     public_name: str | None = Field(None, max_length=60)
+    # IANA time zone ("Asia/Ho_Chi_Minh"): digests and reports go out at 9:00 in it.
+    timezone: str | None = Field(None, min_length=1, max_length=64)
+
+    @field_validator("timezone")
+    @classmethod
+    def timezone_ok(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        from zoneinfo import ZoneInfo
+        try:
+            ZoneInfo(v)
+        except (ValueError, LookupError):  # ZoneInfoNotFoundError is a KeyError
+            raise ValueError("an IANA time zone, like Asia/Ho_Chi_Minh") from None
+        return v
 
     @field_validator("public_name")
     @classmethod
@@ -54,6 +68,7 @@ class UserOut(BaseModel):
     email_notifications: bool
     email_digest: str
     email_report_frequency: str = "off"
+    timezone: str | None = None
     is_verified: bool
     is_admin: bool = False
     has_password: bool = True

@@ -1,11 +1,13 @@
 import logging
 import mimetypes
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, RedirectResponse
-from sqlalchemy import and_, delete, func, select
+from sqlalchemy import and_, delete, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -17,7 +19,7 @@ from app.core.database import get_db
 from app.core.llm_router import TIER_CONCURRENT_LIMITS
 from app.core.marketplace_safety import shown_name
 from app.core.rate_limit import change_password_rate_limit, check_rate_limit, test_email_rate_limit
-from app.core.redis_client import revoke_refresh_token
+from app.core.redis_client import list_sessions, revoke_refresh_session, revoke_refresh_token
 from app.models.agent import Agent
 from app.models.agent_schedule import AgentSchedule
 from app.models.notification import Notification
@@ -29,7 +31,7 @@ from app.schemas.responses import MessageResponse, QuotasResponse, UserResponse
 from app.schemas.user import ChangePasswordRequest, DeleteAccountRequest, UserOut, UserUpdate
 from app.services import user_service
 from app.utils.email import send_email
-from app.utils.security import hash_password, verify_password
+from app.utils.security import hash_password, hash_token, verify_password
 from app.utils.storage import generate_download_url, get_storage, LocalStorageBackend
 
 settings = get_settings()
@@ -78,6 +80,8 @@ async def update_profile(
         current_user.email_report_frequency = body.email_report_frequency
     if body.public_name is not None:
         current_user.public_name = body.public_name or None
+    if body.timezone is not None:
+        current_user.timezone = body.timezone
 
     await db.commit()
     await db.refresh(current_user)
@@ -326,16 +330,154 @@ async def send_test_email(
 @router.post("/me/revoke-sessions", summary="Revoke all active sessions", response_model=MessageResponse)
 async def revoke_all_sessions(
     request: Request,
+    others_only: bool = Query(default=False, description="Keep this device signed in"),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    from app.api.v1._auth_helpers import session_of
     from app.utils.audit import record_audit
-    await record_audit(db, str(current_user.id), "sessions_revoked", request)
+    keep = session_of(request) if others_only else None
+    await record_audit(db, str(current_user.id), "sessions_revoked", request,
+                       details="every other device" if keep else None)
     await db.commit()
 
-    await revoke_refresh_token(str(current_user.id))
-    logger.info("sessions_revoked user=%s", current_user.id)
+    await revoke_refresh_token(str(current_user.id), except_sid=keep)
+    logger.info("sessions_revoked user=%s others_only=%s", current_user.id, bool(keep))
+    if keep:
+        return {"status": "success", "message": "Signed out of every other device."}
     return {"status": "success", "message": "All sessions have been revoked. Please log in again."}
+
+
+def _session_id(sid: str) -> str:
+    """What the app calls a session: a digest of its sid, which stays server-side."""
+    return hash_token(f"session:{sid}")[:24]
+
+
+def _when(ts: str | None) -> datetime | None:
+    return datetime.fromtimestamp(int(ts), timezone.utc) if ts and ts.isdigit() else None
+
+
+@router.get("/me/sessions", summary="Where you are signed in")
+async def list_my_sessions(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Your live sessions, this one first, then by last activity: the device
+    (from its browser), the address and time it signed in from, and when it
+    was last active (its last token refresh, so within 15 minutes). Sessions
+    from before devices were recorded have no device."""
+    from app.api.v1._auth_helpers import session_of
+    from app.utils.user_agent import describe
+    current = session_of(request)
+    items = [{
+        "id": _session_id(s["sid"]),
+        "current": s["sid"] == current,
+        "device": describe(s.get("ua")),
+        "ip": s.get("ip") or None,
+        "signed_in_at": _when(s.get("at")),
+        "last_active_at": _when(s.get("rot")),
+    } for s in await list_sessions(str(current_user.id))]
+    items.sort(key=lambda i: (not i["current"], -(i["last_active_at"].timestamp() if i["last_active_at"] else 0)))
+    return {"status": "success", "data": items}
+
+
+class _SessionIds(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=500)
+
+
+@router.post("/me/sessions/sign-out", summary="Sign out some of your sessions")
+async def sign_out_sessions(
+    body: _SessionIds,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Ends those sessions at once: their refresh tokens, and the access tokens
+    they issued. Never this one — that is Log out. The app sends a device's
+    sessions together (one browser signed in several times)."""
+    from app.api.v1._auth_helpers import session_of
+    from app.utils.audit import record_audit
+    from app.utils.user_agent import describe
+    user_id = str(current_user.id)
+    current = session_of(request)
+    wanted = set(body.ids)
+    found = [s for s in await list_sessions(user_id) if _session_id(s["sid"]) in wanted]
+    ending = [s for s in found if s["sid"] != current]
+    if not ending:
+        if found:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "CURRENT_SESSION", "message": "This is the device you're using: log out instead"})
+        raise HTTPException(status.HTTP_404_NOT_FOUND, {"code": "SESSION_NOT_FOUND", "message": "Already signed out"})
+    for s in ending:
+        await revoke_refresh_session(user_id, s["sid"])
+    first = ending[0]
+    device = describe(first.get("ua")) or "A device signed in earlier"
+    where = f"{device} ({first['ip']})" if first.get("ip") else device
+    many = f", {len(ending)} sessions" if len(ending) > 1 else ""
+    await record_audit(db, user_id, "session_revoked", request, details=f"{where}{many}")
+    await db.commit()
+    logger.info("sessions_signed_out user=%s count=%d", user_id, len(ending))
+    return {"status": "success", "data": {"signed_out": len(ending)}}
+
+
+@router.get("/me/settings-summary", summary="What Settings shows next to each item")
+async def settings_summary(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """One look at your settings (docs/SETTINGS_PLAN.md S3): two-factor, keys,
+    secrets, trace export, credit alerts, failed sign-ins, the organization
+    you work in — counted in one query, plus your sessions."""
+    from datetime import timedelta
+    from app.api.deps import get_active_org
+    from app.api.v1.usage_alerts import _DEFAULTS
+    from app.models.audit_log import AuditLog
+    from app.models.platform_api_key import PlatformApiKey
+    from app.models.secret import Secret
+    from app.models.trace_export import TraceExport
+    from app.models.usage_alert import UsageAlert
+    from app.models.org_member import OrgMember
+
+    from app.core.org_scope import seen_org
+    uid = current_user.id
+    org_data = await get_active_org(current_user, db)
+    org_id = org_data[1].id if org_data else None
+    shared_org = seen_org(org_data)  # a viewer doesn't see the organization's secrets
+
+    def n(stmt):
+        return stmt.scalar_subquery()
+
+    since = datetime.now(timezone.utc) - timedelta(days=30)
+    row = (await db.execute(select(
+        n(select(func.count()).select_from(UserApiKey).where(UserApiKey.user_id == uid, UserApiKey.is_active.is_(True))),
+        n(select(func.count()).select_from(Secret).where(Secret.user_id == uid, Secret.org_id.is_(None))),
+        n(select(func.count()).select_from(Secret).where(Secret.org_id == shared_org)) if shared_org else literal(0),
+        n(select(func.count()).select_from(PlatformApiKey).where(PlatformApiKey.user_id == uid, PlatformApiKey.is_active.is_(True))),
+        n(select(func.count()).select_from(TraceExport).where(TraceExport.user_id == uid, TraceExport.enabled.is_(True))),
+        n(select(func.count()).select_from(AuditLog).where(
+            AuditLog.user_id == uid, AuditLog.action == "login_failed", AuditLog.created_at >= since)),
+        n(select(func.count()).select_from(OrgMember).where(OrgMember.org_id == org_id)) if org_id else literal(0),
+    ))).one()
+    alert = (await db.execute(select(UsageAlert).where(UsageAlert.user_id == uid))).scalar_one_or_none() or _DEFAULTS
+    sessions = await list_sessions(str(uid))
+    return {"status": "success", "data": {
+        "two_factor": bool(current_user.totp_enabled),
+        "has_password": current_user.password_hash is not None,
+        "provider_keys": row[0],
+        "secrets": row[1],
+        "org_secrets": row[2],
+        "platform_keys": row[3],
+        "trace_exports": row[4],
+        "failed_sign_ins_30d": row[5],
+        "sessions": len(sessions),
+        "credits": current_user.credits,
+        "low_credit": alert.low_credit_threshold if alert.low_credit_enabled else None,
+        "monthly_budget": alert.monthly_budget_limit if alert.monthly_budget_enabled else None,
+        "email_notifications": current_user.email_notifications,
+        "email_digest": current_user.email_digest,
+        "timezone": current_user.timezone,
+        "org": {"id": org_id, "name": org_data[1].name, "role": org_data[0].role, "members": row[6]} if org_data else None,
+    }}
 
 
 @router.delete("/me", summary="Permanently delete account", response_model=MessageResponse)

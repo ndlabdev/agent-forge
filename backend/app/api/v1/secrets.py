@@ -1,6 +1,6 @@
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +13,9 @@ from app.models.secret import Secret
 from app.schemas.secret import SecretCreate, SecretUpdate, SecretOut
 from app.schemas.responses import SecretResponse, SecretListResponse
 from app.utils.activity import record_activity
+from app.utils.audit import record_audit
 from app.utils.crypto import encrypt_api_key
+
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -104,6 +106,7 @@ async def list_secrets(
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create a secret", response_model=SecretResponse)
 async def create_secret(
     body: SecretCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(secret_create_rate_limit),
@@ -135,6 +138,7 @@ async def create_secret(
     db.add(secret)
     await db.flush()
     await _log(db, current_user, secret, "created", "added")
+    await record_audit(db, current_user.id, "secret.created", request, details=secret.name)
     await db.commit()
     await db.refresh(secret)
     logger.info("secret_created user=%s name=%s org=%s", current_user.id, body.name, org_id)
@@ -146,6 +150,7 @@ async def create_secret(
 async def update_secret(
     secret_id: str,
     body: SecretUpdate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -159,6 +164,8 @@ async def update_secret(
         secret.browser_domains = body.browser_domains
 
     await _log(db, current_user, secret, "updated", "changed")
+    if body.value is not None:
+        await record_audit(db, current_user.id, "secret.updated", request, details=secret.name)
     await db.commit()
     await db.refresh(secret)
     logger.info("secret_updated user=%s secret=%s", current_user.id, secret_id)
@@ -169,11 +176,13 @@ async def update_secret(
 @router.delete("/{secret_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a secret")
 async def delete_secret(
     secret_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     secret = await _managed_secret(secret_id, current_user, db)
     await _log(db, current_user, secret, "deleted", "deleted")
+    await record_audit(db, current_user.id, "secret.deleted", request, details=secret.name)
     await db.delete(secret)
     await db.commit()
     logger.info("secret_deleted user=%s secret=%s name=%s", current_user.id, secret_id, secret.name)

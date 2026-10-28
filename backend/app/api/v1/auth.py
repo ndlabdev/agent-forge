@@ -115,7 +115,7 @@ async def register(
     await _send_verification_email(user)
     logger.info("user_registered user=%s", user.id)
 
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)
 
 
 @router.post("/login", summary="Log in with email and password")
@@ -142,7 +142,8 @@ async def login(
             from app.utils.audit import record_audit
             await record_audit(db, user.id, "login_failed", request)
             await db.commit()
-        logger.warning("login_failed ip=%s", request.client.host if request.client else "unknown")
+        from app.core.rate_limit import client_ip
+        logger.warning("login_failed ip=%s", client_ip(request) or "unknown")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
@@ -167,7 +168,7 @@ async def login(
     await db.commit()
 
     logger.info("login_success user=%s", user.id)
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)
 
 
 @router.post("/refresh", summary="Refresh access token", response_model=TokenResponse)
@@ -241,7 +242,7 @@ async def refresh(
         )
 
     if sid is None:  # legacy token: moved to a session of its own
-        return await issue_tokens(user, response)
+        return await issue_tokens(user, response, request)
     # Rotate within the session: the presented token becomes the previous one.
     # A token still in grace (another tab rotated a moment ago) gets an access
     # token only — rotating again would turn the other tabs' tokens into
@@ -591,6 +592,7 @@ async def google_oauth() -> RedirectResponse:
 
 @router.post("/google/callback", summary="Google OAuth callback", response_model=TokenResponse)
 async def google_callback(
+    request: Request,
     code: str = Query(max_length=4096),
     state: str = Query(max_length=4096),
     response: Response = None,
@@ -654,8 +656,11 @@ async def google_callback(
     if user.totp_enabled:
         return await issue_2fa_challenge(user, provider="google")
 
+    from app.utils.audit import record_audit
+    await record_audit(db, user.id, "login", request, details="google")
+    await db.commit()
     logger.info("oauth_login provider=google user=%s", user.id)
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)
 
 
 # ── GitHub OAuth ──────────────────────────────────────────────
@@ -681,6 +686,7 @@ async def github_oauth() -> RedirectResponse:
 
 @router.post("/github/callback", summary="GitHub OAuth callback", response_model=TokenResponse)
 async def github_callback(
+    request: Request,
     code: str = Query(max_length=4096),
     state: str = Query(max_length=4096),
     response: Response = None,
@@ -753,5 +759,8 @@ async def github_callback(
     if user.totp_enabled:
         return await issue_2fa_challenge(user, provider="github")
 
+    from app.utils.audit import record_audit
+    await record_audit(db, user.id, "login", request, details="github")
+    await db.commit()
     logger.info("oauth_login provider=github user=%s", user.id)
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)

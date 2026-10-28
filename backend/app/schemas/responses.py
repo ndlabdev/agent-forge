@@ -4,7 +4,6 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from app.schemas.audit_log import AuditLogOut
 from app.schemas.agent import AgentExport, AgentOut
 from app.schemas.platform_key import (
     PlatformKeyCreated,
@@ -441,19 +440,6 @@ class InvitationForYouListResponse(SuccessResponse):
 
 class OrgWithRoleListResponse(SuccessResponse):
     data: list[OrgWithRoleOut]
-
-
-# ── Audit Logs ────────────────────────────────────────────────
-
-
-class AuditLogListMeta(BaseModel):
-    next_cursor: str | None
-    total: int
-
-
-class AuditLogListResponse(SuccessResponse):
-    data: list[AuditLogOut]
-    meta: AuditLogListMeta
 
 
 # ── Org Activities ─────────────────────────────────────────────

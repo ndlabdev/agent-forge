@@ -144,11 +144,12 @@ celery_app.conf.update(
             "task": "prune_widget_records",
             "schedule": crontab(hour="4", minute="23"),
         },
-        # Scheduled analytics reports — fires 09:05 UTC; the task self-gates to
-        # weekly (Mon) / monthly (1st) per each user's preference.
+        # Scheduled analytics reports — hourly at :05; the task sends each
+        # person's at 9:05 in their own time zone, weekly (their Monday) or
+        # monthly (their 1st).
         "send-reports": {
             "task": "send_reports",
-            "schedule": crontab(hour="9", minute="5"),
+            "schedule": crontab(minute="5"),
         },
         # Notifications: each person's newest 500, none older than 90 days.
         "prune-notifications": {

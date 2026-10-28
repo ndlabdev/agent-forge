@@ -37,6 +37,7 @@ from app.schemas.responses import (
     TwoFactorSetupResponse,
     TokenResponse,
 )
+from app.utils.audit import record_audit
 from app.utils.crypto import decrypt_api_key_async, encrypt_api_key
 from app.utils.security import decode_token, hash_token
 
@@ -181,7 +182,6 @@ async def confirm_2fa(
     current_user.backup_codes = _hash_backup_codes(backup_codes)
     current_user.totp_enabled = True
 
-    from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "2fa_enabled", request)
 
     await db.commit()
@@ -217,7 +217,6 @@ async def disable_2fa(
     current_user.totp_secret = None
     current_user.backup_codes = None
 
-    from app.utils.audit import record_audit
     await record_audit(db, current_user.id, "2fa_disabled", request)
 
     await db.commit()
@@ -282,6 +281,9 @@ async def verify_2fa(
     totp = pyotp.TOTP(secret)
 
     if not totp.verify(body.code, valid_window=1):
+        # The password was right; a wrong code is worth the owner knowing.
+        await record_audit(db, user.id, "login_failed", request, details="wrong two-factor code")
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CODE", "message": "Invalid verification code"},
@@ -289,11 +291,12 @@ async def verify_2fa(
 
     # Record login after successful 2FA
     user.last_login_at = datetime.now(timezone.utc)
+    await record_audit(db, user.id, "login", request, details="two-factor code")
     await db.commit()
 
     logger.info("2fa_verify_success user=%s", user_id)
 
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)
 
 
 @router.post("/2fa/verify-backup", summary="Complete login with backup code", response_model=TokenResponse)
@@ -315,6 +318,8 @@ async def verify_2fa_backup(
 
     idx = _verify_backup_code(body.backup_code, user.backup_codes)
     if idx is None:
+        await record_audit(db, user.id, "login_failed", request, details="wrong backup code")
+        await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CODE", "message": "Invalid backup code"},
@@ -327,8 +332,9 @@ async def verify_2fa_backup(
 
     # Record login after successful 2FA
     user.last_login_at = datetime.now(timezone.utc)
+    await record_audit(db, user.id, "login", request, details="backup code")
     await db.commit()
 
     logger.info("2fa_backup_verify_success user=%s remaining_codes=%d", user_id, len(codes))
 
-    return await issue_tokens(user, response)
+    return await issue_tokens(user, response, request)

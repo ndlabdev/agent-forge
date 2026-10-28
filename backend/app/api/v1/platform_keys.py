@@ -2,7 +2,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,10 +61,15 @@ async def _org_names(db: AsyncSession, org_ids: set[str]) -> dict[str, str]:
 
 
 
-async def _note(db: AsyncSession, key: PlatformApiKey, user_id: str, event: str, summary: str) -> None:
+async def _note(db: AsyncSession, key: PlatformApiKey, user_id: str, event: str, summary: str,
+                request: Request) -> None:
     """A platform API key made, replaced or revoked, on the Activity page of
-    its space — its name and first characters, never the key."""
+    its space — its name and first characters, never the key — and in your
+    security log (Settings › Audit log)."""
     from app.utils.activity import record_activity
+    from app.utils.audit import record_audit
+    await record_audit(db, user_id, "platform_key." + event.split(".", 1)[1], request,
+                       details=f"{key.name} ({key.key_prefix}…)")
     await record_activity(db, org_id=key.org_id, actor_id=user_id, event_type=event, target_type="api_key",
                           target_id=key.id, target_name=key.name, summary=summary,
                           metadata={"prefix": key.key_prefix, "scopes": list(key.scopes or [])})
@@ -91,6 +96,7 @@ async def list_platform_keys(
 @router.post("", status_code=status.HTTP_201_CREATED, summary="Create a platform API key", response_model=PlatformKeyCreatedResponse)
 async def create_platform_key(
     body: PlatformKeyCreate,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(api_key_create_rate_limit),
@@ -142,7 +148,7 @@ async def create_platform_key(
     )
     db.add(key)
     await db.flush()
-    await _note(db, key, current_user.id, "api_key.created", f"made API key {key.name}")
+    await _note(db, key, current_user.id, "api_key.created", f"made API key {key.name}", request)
     await db.commit()
     await db.refresh(key)
 
@@ -190,6 +196,7 @@ async def get_platform_key_stats(
 @router.post("/{key_id}/rotate", summary="Rotate a platform API key", response_model=PlatformKeyCreatedResponse)
 async def rotate_platform_key(
     key_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(api_key_create_rate_limit),
@@ -229,7 +236,7 @@ async def rotate_platform_key(
     )
     db.add(new_key)
     await db.flush()
-    await _note(db, new_key, current_user.id, "api_key.rotated", f"replaced API key {new_key.name} with a new one")
+    await _note(db, new_key, current_user.id, "api_key.rotated", f"replaced API key {new_key.name} with a new one", request)
     await db.commit()
     await db.refresh(new_key)
 
@@ -244,6 +251,7 @@ async def rotate_platform_key(
 @router.delete("/{key_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Revoke a platform API key")
 async def delete_platform_key(
     key_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -261,6 +269,6 @@ async def delete_platform_key(
         )
 
     logger.info("Platform API key deleted: user=%s key_id=%s", current_user.id, key_id)
-    await _note(db, key, current_user.id, "api_key.revoked", f"revoked API key {key.name}")
+    await _note(db, key, current_user.id, "api_key.revoked", f"revoked API key {key.name}", request)
     await db.delete(key)
     await db.commit()
