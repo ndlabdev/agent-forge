@@ -21,7 +21,7 @@ useSeoMeta({
   ogImage: `${siteUrl}/og/home.png`,
   ogImageWidth: 1200,
   ogImageHeight: 630,
-  ogImageAlt: `${BRAND}: AI agents you can trust in production`,
+  ogImageAlt: `${BRAND}: put AI agents to work — and stay in control`,
   twitterCard: 'summary_large_image',
   twitterTitle: `${BRAND} — ${title}`,
   twitterDescription: description,

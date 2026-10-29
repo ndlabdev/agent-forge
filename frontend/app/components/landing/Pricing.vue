@@ -12,7 +12,7 @@ const nameOf = (key: string | null) => PLANS.find(plan => plan.key === key)?.nam
 const NOTES = [
   { icon: 'i-lucide-coins', text: 'A run costs 1 credit on a fast model, 3 on Sonnet-class models, 5 on Opus-class.' },
   { icon: 'i-lucide-key-round', text: 'Use your own Anthropic, OpenAI or Google key, and those runs cost no model credits.' },
-  { icon: 'i-lucide-arrow-up-right', text: 'Start free, then upgrade any time from Billing in the app.' }
+  { icon: 'i-lucide-arrow-up-right', text: 'Start free, then upgrade any time from Plan & credits in the app.' }
 ]
 </script>
 

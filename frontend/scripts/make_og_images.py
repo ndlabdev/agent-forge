@@ -40,7 +40,7 @@ def icon(name: str, size: int, color: str) -> str:
 def approval_card() -> str:
     steps = "".join(
         f'<div class="step">{icon("check", 22, "#10b981")}<span><code>{tool}</code>{html.escape(text)}</span></div>'
-        for tool, text in [("web_search", "Looked up order #4821"), ("database_query", "Found the refund policy")]
+        for tool, text in [("http_request", "Looked up order #4821"), ("search_knowledge", "Found the refund policy")]
     )
     return f"""
     <div class="card">
@@ -68,8 +68,8 @@ def price_cards() -> str:
 PAGES = {
     "home": {
         "eyebrow": "Human approval built in",
-        "title": "AI agents you can trust in production",
-        "lead": "Tools, knowledge and memory — and a person approves anything risky.",
+        "title": "Put AI agents to work — and stay in control",
+        "lead": "They do the recurring work, ask before anything risky, and tell you when something breaks.",
         "visual": approval_card,
     },
     "pricing": {

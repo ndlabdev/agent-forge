@@ -2,4 +2,4 @@
 // place. Technical identifiers that integrations rely on (webhook headers,
 // trace attributes, key prefixes) keep their own names.
 export const BRAND = 'Heedpilot'
-export const BRAND_TAGLINE = 'AI agents you can trust in production'
+export const BRAND_TAGLINE = 'Put AI agents to work — and stay in control'

@@ -20,113 +20,147 @@ export const WORKS_WITH: { icon: string, label: string }[] = [
   { icon: 'i-simple-icons-opentelemetry', label: 'OpenTelemetry' }
 ]
 
-/** S4 — what goes wrong without it, and what changes. */
-export const PROBLEMS: { problem: string, answer: string, icon: string }[] = [
+/**
+ * What you get (docs/LANDING_V2_PLAN.md §4): the five things a customer gets,
+ * the outcome first and then what in the app does it. Every mechanism listed
+ * is in the app today; no numbers it can't back.
+ */
+export const VALUES: { id: string, eyebrow: string, title: string, text: string, how: string, icon: string }[] = [
   {
+    id: 'time',
+    icon: 'i-lucide-calendar-clock',
+    eyebrow: 'Time back',
+    title: 'The recurring work runs without you',
+    text: 'Replies drafted, leads researched, reports written, the week’s news summed up — on a schedule, from your systems, or 500 tasks at a time.',
+    how: 'Tools, your documents and memory · schedules, webhooks, batches, a chat widget, an API'
+  },
+  {
+    id: 'safe',
     icon: 'i-lucide-shield-check',
-    problem: 'An agent sends the wrong email, or spends money, while nobody is watching.',
-    answer: 'Risky steps wait for a person — approve from your phone. Guardrails keep personal data away from the model, and every run has a budget.'
+    eyebrow: 'Fewer mistakes',
+    title: 'Nothing risky happens without a yes',
+    text: 'The agent stops before the actions you choose — an email, a payment, a deletion — and waits for you, on your laptop or your phone. Personal data can be kept from the model.',
+    how: 'Approval steps · guardrails · a step and cost limit on every run'
   },
   {
-    icon: 'i-lucide-chart-line',
-    problem: 'You change a prompt and can’t tell if the agent got better or worse.',
-    answer: 'Evals score every version on your own test cases, and Auto-Optimize proposes a better prompt — tested before you apply it.'
+    id: 'cost',
+    icon: 'i-lucide-wallet',
+    eyebrow: 'Predictable cost',
+    title: 'You know what each run costs',
+    text: 'Credits per model, a cost limit per run, an alert when credits run low — or your own model keys, and no credits for those runs.',
+    how: 'Per-run limit · usage alerts · spending by agent and person · your own keys'
   },
   {
-    icon: 'i-lucide-users',
-    problem: 'Everyone keeps their own copy of the agent, and nobody knows what it costs.',
-    answer: 'Share agents across your team with roles and levels, use one pool of credits, and see spending by person and by agent.'
+    id: 'better',
+    icon: 'i-lucide-flask-conical',
+    eyebrow: 'Better over time',
+    title: 'Change a prompt and know it helped',
+    text: 'Your own test cases score a change before you save it, and the agent learns from the answers you liked.',
+    how: 'Evals · version history · learned examples · Auto-Optimize'
+  },
+  {
+    id: 'calm',
+    icon: 'i-lucide-siren',
+    eyebrow: 'Calm in production',
+    title: 'Hear about a problem before your customers do',
+    text: 'An agent that starts failing, stops running, slows down or spends more in a day than you set opens an alert and tells you. Every step is traced.',
+    how: 'Alerts and incidents · notifications and push · step traces · analytics'
   }
 ]
 
 /**
- * S5 — what sets it apart from a chat assistant. Only features that run and
- * have been checked: a passing test suite now and a reviewed test-case list
- * (docs/features/*-test-cases.md), re-run on 2026-10-20. Left out until they
- * are: Auto-Optimize and the browser agent (live runs on 2026-10-20 found
- * issues — docs/PENDING_DECISIONS.md E3–E6). Learned examples passed their
- * live check that day.
+ * Who it's for: the work a team repeats, each with official Gallery templates
+ * (utils/gallery-official.json — what each says it does, its tools and what it
+ * asks before) and where the agent asks you. Checked against the listings.
  */
-export const FEATURES: (LandingItem & { tags: string[] })[] = [
+export const AUDIENCES: { id: string, label: string, title: string, slugs: string[], asks: string }[] = [
   {
-    icon: 'i-lucide-calendar-clock',
-    title: 'Runs without you',
-    text: 'On a schedule in your time zone, from a signed webhook, or across a batch of up to 500 tasks. Scheduled results arrive by email; webhook results come back to your system.',
-    tags: ['Schedules', 'Webhooks', 'Batches of 500']
+    id: 'support',
+    label: 'Support',
+    title: 'Answer customers faster, from your own help docs',
+    slugs: ['support-reply-drafter', 'support-ticket-triage'],
+    asks: 'The drafter writes and you send — or give it email and have every reply wait for your yes.'
   },
   {
-    icon: 'i-lucide-shield-check',
-    title: 'Waits for a yes',
-    text: 'Pick the actions that need approval. The run saves its place and frees its worker, then carries on from exactly there — the risky step runs once if approved, never if not.',
-    tags: ['Approval steps', 'Resumes where it stopped']
+    id: 'sales',
+    label: 'Sales & marketing',
+    title: 'Research before the call, write after it',
+    slugs: ['lead-researcher', 'sales-email-writer', 'seo-blog-writer'],
+    asks: 'Sales Email Writer asks you before each email it sends.'
   },
   {
-    icon: 'i-lucide-route',
-    title: 'Any model, cost under control',
-    text: 'Claude, GPT and Gemini in one place. The router picks a model for each task, runs on your own API key use no credits, and every run stops at the budget you set.',
-    tags: ['3 providers', 'Your own keys', 'Per-run budget']
+    id: 'ops',
+    label: 'Research & operations',
+    title: 'The weekly digest, the meeting follow-up, the market scan',
+    slugs: ['weekly-news-digest', 'meeting-action-tracker', 'competitor-analysis'],
+    asks: 'The digest and the meeting tracker ask before anything goes out by email or Slack.'
   },
   {
-    icon: 'i-lucide-flask-conical',
-    title: 'Proof before every change',
-    text: 'Score each version on your own test cases, with checks and an AI judge. Test a change before you save it, compare versions line by line, and restore an old one in a click.',
-    tags: ['Evals', 'Version history']
+    id: 'eng',
+    label: 'Product & engineering',
+    title: 'Review code, size up a dependency, wire up an API',
+    slugs: ['code-reviewer', 'github-repo-scout', 'api-integration-builder'],
+    asks: 'Calls to GitHub and to an outside API wait for you — and your own code can call any agent over the API or MCP.'
+  }
+]
+
+/** A run, end to end — the Weekly News Digest template (asks before its email). */
+export const RUN_STEPS: (LandingItem & { example: string })[] = [
+  {
+    icon: 'i-lucide-play',
+    title: 'Something starts it',
+    text: 'A schedule in your time zone, a webhook from your systems, a chat on your site, the API — or you.',
+    example: 'Every Monday, 8:00'
+  },
+  {
+    icon: 'i-lucide-cog',
+    title: 'It does the work',
+    text: 'It uses its tools, your documents and what it remembers, step by step, within its step and cost limit.',
+    example: 'web_search · the week’s news on your topic'
+  },
+  {
+    icon: 'i-lucide-hand',
+    title: 'It asks you',
+    text: 'Before the actions you chose, it waits — on your laptop or your phone. Rejected, it doesn’t happen.',
+    example: '“Email the digest to the team?” · Approve'
+  },
+  {
+    icon: 'i-lucide-send',
+    title: 'It delivers',
+    text: 'By email, back to your system with a signed callback, in the chat, or as a live document.',
+    example: 'email_send · the digest goes out'
   },
   {
     icon: 'i-lucide-activity',
-    title: 'Every step on the record',
-    text: 'Each run is traced — model calls, tool calls, tokens and cost — and can stream to Langfuse or any OpenTelemetry backend. Guardrails keep personal data out of the model.',
-    tags: ['Step traces', 'Cost per run', 'OpenTelemetry']
-  },
-  {
-    icon: 'i-lucide-plug-zap',
-    title: 'Plugs into what you use',
-    text: 'Call agents over a REST API with scoped keys, put one on your site as a chat widget, or let Claude Code, Cursor, VS Code and other agents use them over MCP and A2A.',
-    tags: ['REST API', 'Chat widget', 'MCP', 'A2A']
+    title: 'You see how it went',
+    text: 'Every step traced, with tokens, cost and time. An alert if it starts failing; evals before you change it.',
+    example: 'Steps, tokens, cost and time — per run'
   }
 ]
 
-/** S5, under the grid — what any agent needs, built in (checked the same way). */
-export const BUILT_IN: { icon: string, label: string }[] = [
-  { icon: 'i-lucide-wrench', label: '20+ built-in tools' },
-  { icon: 'i-lucide-puzzle', label: 'Your own HTTP tools' },
-  { icon: 'i-lucide-book-open', label: 'Knowledge bases with citations' },
-  { icon: 'i-lucide-git-branch', label: 'Multi-step agents' },
-  { icon: 'i-lucide-telescope', label: 'Deep Research' },
-  { icon: 'i-lucide-brain', label: 'Memory for each person' },
-  { icon: 'i-lucide-graduation-cap', label: 'Learns from your 👍 runs' },
-  { icon: 'i-lucide-file-chart-column', label: 'Live documents and charts' }
-]
-
-/** S6 — how it works, in three steps. */
-export const STEPS: LandingItem[] = [
-  {
-    icon: 'i-lucide-hammer',
-    title: 'Build',
-    text: 'Start from a template or a prompt. Pick its tools and its model — Claude, GPT or Gemini, or the router chooses.'
-  },
-  {
-    icon: 'i-lucide-plug',
-    title: 'Connect',
-    text: 'Give it your documents, your API keys (kept encrypted) and the actions that need your approval.'
-  },
-  {
-    icon: 'i-lucide-play',
-    title: 'Run & watch',
-    text: 'Run it by hand, on a schedule or from your systems. Every step is traced; risky ones wait for you.'
-  }
+/** Compared with a chat assistant and with building it yourself — by kind, no product names (Q3). */
+export const COMPARE: { row: string, chat: string, diy: string, us: string }[] = [
+  { row: 'Works without you', chat: 'Only when you ask, one chat at a time', diy: 'You build the scheduler, the queue and the retries', us: 'Schedules, signed webhooks, batches of 500' },
+  { row: 'Asks before risky actions', chat: '—', diy: 'You build saving a run, the approval screen and resuming', us: 'Approve on your phone; the run carries on from there' },
+  { row: 'Uses your documents', chat: 'Files you add to a chat or a project', diy: 'You build ingestion and retrieval', us: 'Knowledge bases with citations' },
+  { row: 'Proof a change helped', chat: '—', diy: 'You write an eval harness', us: 'Evals on your test cases, version history' },
+  { row: 'Hear when it breaks', chat: '—', diy: 'You wire up monitoring and alerts', us: 'Alerts, incidents, step traces, push' },
+  { row: 'Team and spending', chat: 'A seat per person', diy: 'You build roles and billing', us: 'Roles, shared credits, spending by person and agent' },
+  { row: 'In front of customers', chat: '—', diy: 'You build the widget and the API', us: 'Chat widget, REST API, MCP and A2A' },
+  { row: 'Full control of code and hosting', chat: '—', diy: 'Yes — it’s all yours to run', us: 'Hosted for you; your own model keys, traces to your own tools' }
 ]
 
 /** S7 — deeper looks; each has its own picture (components/landing/visual/*). */
-export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: string[] }[] = [
+export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: string[], wide?: boolean }[] = [
   {
-    id: 'trust',
-    eyebrow: 'Trust',
-    title: 'Let it act — on your terms',
+    id: 'production',
+    wide: true,
+    eyebrow: 'Production',
+    title: 'Know it’s working — and hear the moment it isn’t',
     points: [
-      'Approval for the tools and steps you choose; risky browser actions always ask.',
-      'Guardrails find personal data — emails, phone and card numbers, IDs, secrets — and hide it from the model, mask it or block it; prompt injections are flagged.',
-      'API keys and secrets stay encrypted (AES-256-GCM); each run has a step and cost limit.'
+      'Alert rules on any agent: failures in a row, an error rate, no runs for a day, slow runs, or spending above what you set.',
+      'An alert opens an incident that says why, reminds you while it lasts, and closes when the agent recovers.',
+      'You hear in the app, by email or by push — what needs you comes first. Analytics and every run’s trace show where time and credits go.'
     ]
   },
   {
@@ -134,7 +168,7 @@ export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: s
     eyebrow: 'Quality',
     title: 'Know when it gets better — or worse',
     points: [
-      'Evals run your test cases against every version and show what changed.',
+      'Evals run your test cases against every version and show what changed; test a change before you save it.',
       'Auto-Optimize learns from thumbs-down answers and failing cases, and tests its prompt before you apply it.',
       'Every run is traced step by step — and can go to Langfuse or any OpenTelemetry backend.'
     ]
@@ -145,27 +179,10 @@ export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: s
     title: 'One workspace for the whole team',
     points: [
       'Owner, Admin, Member and Viewer roles; share each agent to use, to automate, or to manage.',
-      'One pool of credits, with spending by person and by agent.',
+      'One pool of credits and its own plan, with spending by person and by agent.',
       'Approvals go to whoever manages the agent; every change is in the activity log.'
     ]
-  },
-  {
-    id: 'ship',
-    eyebrow: 'Ship',
-    title: 'Put it where the work is',
-    points: [
-      'A chat widget for your website — one script tag.',
-      'Webhooks to start runs from your systems, with signed callbacks for the results.',
-      'Scoped API keys, and an MCP server for Claude Code, Cursor and VS Code.'
-    ]
   }
-]
-
-/** S8 — official Gallery listings, picked for the page; their text comes from
- * the listings themselves (utils/galleryPublic), each links to its page. */
-export const USE_CASE_SLUGS = [
-  'deep-research-report', 'competitor-analysis', 'meeting-action-tracker',
-  'pdf-report-analyzer', 'support-reply-drafter', 'sales-email-writer'
 ]
 
 /** S9 — security, only what the app does today; no certifications it doesn't hold (§11.5). */
@@ -178,17 +195,17 @@ export const SECURITY: LandingItem[] = [
   {
     icon: 'i-lucide-smartphone',
     title: 'Two-factor sign-in',
-    text: 'Authenticator-app codes at sign-in, and one click to sign out of every device.'
+    text: 'Authenticator-app codes at sign-in. See every device you’re signed in on, and sign any of them out.'
   },
   {
     icon: 'i-lucide-scan-eye',
     title: 'Personal data guardrails',
-    text: 'Emails, phone and card numbers, IDs and secrets are found, then hidden from the model, masked or blocked.'
+    text: 'Emails, phone and card numbers, IDs and secrets are found, then hidden from the model, masked or blocked. Turn on injection checks to flag instructions hidden in what tools bring back.'
   },
   {
     icon: 'i-lucide-shield-alert',
     title: 'Approval before risky actions',
-    text: 'The tools you choose wait for a yes; the browser agent always asks before anything it can’t take back.'
+    text: 'The tools you choose wait for a yes; the browser agent asks before clicks that pay, delete, send or submit.'
   },
   {
     icon: 'i-lucide-users',
@@ -198,7 +215,7 @@ export const SECURITY: LandingItem[] = [
   {
     icon: 'i-lucide-scroll-text',
     title: 'Audit log',
-    text: 'Sign-ins, failed sign-ins, password and API-key changes are logged; team changes go to the organization’s activity feed.'
+    text: 'Sign-ins and failed ones, password and two-factor changes, devices signed out, keys, secrets and tools allowed to run without asking; team changes go to the organization’s activity feed.'
   },
   {
     icon: 'i-lucide-network',
@@ -232,11 +249,19 @@ export const FAQ: { q: string, a: string }[] = [
   },
   {
     q: 'Can I cancel at any time?',
-    a: 'Yes, from Billing, through Stripe’s customer portal. When the subscription ends you move to the Free plan and keep the credits you have. Monthly credits you don’t use carry over.'
+    a: 'Yes, from Settings › Plan & credits: Change plan opens Stripe’s customer portal. The plan stays until the period ends, then you move to Free and keep the credits you have. Monthly credits you don’t use carry over.'
   },
   {
     q: 'How does it work for a team?',
     a: 'Create an organization, invite people as Owner, Admin, Member or Viewer, and share agents with them. The organization has its own plan and one pool of credits, with spending shown by person and by agent.'
+  },
+  {
+    q: 'Do I need to write code?',
+    a: 'No. Start from a template or describe the agent, then pick its tools, its documents and the actions that need your approval. Developers can also call agents over the REST API, start them from webhooks, or use them from Claude Code, Cursor or VS Code over MCP.'
+  },
+  {
+    q: 'What if an agent breaks at night?',
+    a: 'Put alert rules on it — failures in a row, an error rate, no runs for a day, slow runs or daily spending. When one fires, an incident opens and tells you in the app, by email or by push, and reminds you until the agent recovers (Pro and Business).'
   },
   {
     q: 'What is MCP?',

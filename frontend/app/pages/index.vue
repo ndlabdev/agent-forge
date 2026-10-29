@@ -4,12 +4,13 @@ import { PLANS } from '~/utils/plans'
 import { SESSION_HINT_COOKIE } from '~/utils/sessionHint'
 
 // The landing page — prerendered for search engines and link previews
-// (docs/LANDING_PLAN.md §3: S1–S14, without S11 until there are real reviews).
+// (docs/LANDING_PLAN.md §3; v2 order and copy: docs/LANDING_V2_PLAN.md §5).
 definePageMeta({ layout: 'marketing' })
 
-const title = 'AI agents you can trust in production'
-const description = 'Build agents with tools, knowledge and memory, run them on schedules, webhooks or your website — and approve anything risky from your phone.'
+const title = 'Put AI agents to work — and stay in control'
+const description = 'Agents that answer customers, research leads and write the weekly report on their own — and ask before anything risky. You hear the moment something goes wrong.'
 const siteUrl = useRuntimeConfig().public.siteUrl as string
+const HERO_CHIPS = ['Claude, GPT and Gemini — or your own keys', 'Approve from your phone', 'Alerts when something breaks']
 
 useSeoMeta({
   title,
@@ -25,7 +26,7 @@ useSeoMeta({
   ogImage: `${siteUrl.replace(/\/+$/, '')}/og/home.png`,
   ogImageWidth: 1200,
   ogImageHeight: 630,
-  ogImageAlt: `${BRAND}: AI agents you can trust in production — a run waiting for a person to approve an email`,
+  ogImageAlt: `${BRAND}: put AI agents to work and stay in control — a run waiting for a person to approve an email`,
   twitterImage: `${siteUrl.replace(/\/+$/, '')}/og/home.png`
 })
 
@@ -76,7 +77,7 @@ useHead({
 
 <template>
   <div>
-    <!-- S2 Hero: what it is, for whom, why trust it — and the product doing it -->
+    <!-- Hero: the work it does, the control you keep — and the product doing it -->
     <!-- Pulled up under the see-through header, so the colour starts at the very top -->
     <section class="relative -mt-16 overflow-hidden pt-16">
       <div
@@ -111,28 +112,42 @@ useHead({
               class="justify-center"
             />
             <UButton
-              to="#how-it-works"
+              to="/templates"
               size="xl"
               color="neutral"
               variant="outline"
-              label="See how it works"
+              label="Start from a template"
               class="justify-center"
             />
           </div>
-          <p class="mt-6 text-sm text-muted">
-            Works with Claude, GPT and Gemini — or your own API keys.
-          </p>
+          <ul
+            class="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-2 text-sm text-muted lg:justify-start"
+            aria-label="In short"
+          >
+            <li
+              v-for="chip in HERO_CHIPS"
+              :key="chip"
+              class="flex items-center gap-1.5"
+            >
+              <UIcon
+                name="i-lucide-check"
+                class="size-4 text-primary"
+                aria-hidden="true"
+              />
+              {{ chip }}
+            </li>
+          </ul>
         </div>
         <LandingHeroDemo />
       </div>
     </section>
 
     <LandingWorksWith />
-    <LandingProblems />
-    <LandingFeatures />
-    <LandingHowItWorks />
+    <LandingValue />
+    <LandingWhoFor />
+    <LandingRunLoop />
     <LandingDeepDives />
-    <LandingUseCases />
+    <LandingCompare />
 
     <LandingSecurity />
     <LandingPricing />

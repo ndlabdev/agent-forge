@@ -12,17 +12,16 @@ interface Step {
 }
 
 const steps: Step[] = [
-  { icon: 'i-lucide-search', tool: 'web_search', text: 'Looked up order #4821 on the store' },
-  { icon: 'i-lucide-database', tool: 'database_query', text: 'Found the refund policy for this product' },
-  { icon: 'i-lucide-brain', tool: 'reasoning', text: 'Drafted a reply offering a full refund' }
+  { icon: 'i-lucide-globe', tool: 'http_request', text: 'Looked up order #4821 in the store’s API' },
+  { icon: 'i-lucide-book-open', tool: 'search_knowledge', text: 'Found the refund policy in the Help Center (cited)' }
 ]
 
-// 0..3: steps shown · 4: waiting for approval · 5: approved · 6: done
+// 0..2: steps shown · 3: waiting for approval · 4: approved · 5: done
 const stage = ref(steps.length + 3)
 const reduced = ref(true)
 let timer: ReturnType<typeof setTimeout> | undefined
 
-const DURATIONS = [700, 900, 900, 900, 2200, 1100, 3200]
+const DURATIONS = [700, 900, 900, 2200, 1100, 3200]
 
 function next() {
   stage.value = stage.value >= DURATIONS.length - 1 ? 0 : stage.value + 1
@@ -138,7 +137,7 @@ const done = computed(() => stage.value >= steps.length + 3)
               name="i-lucide-circle-check"
               class="size-4"
             />
-            Email sent · 4 steps · 3 credits
+            Email sent · 3 steps, one approved
           </p>
         </Transition>
       </div>

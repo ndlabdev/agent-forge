@@ -10,7 +10,7 @@ Từng câu được đối chiếu với code hiện tại: tool registry, guar
 
 **Canvas (hiện trạng + phương án):** https://claude.ai/artifact/TL6VmwdHoMxGUWqRmzKZbd: rà soát, bố cục v2, hero A, What you get, Who it's for, A run end to end, Production, bảng so sánh. Nội dung dùng mẫu thật trong Gallery; chỗ trong ngoặc vuông […] là ví dụ hoặc chỗ đặt ảnh thật.
 
-Chưa sửa code. Đang chờ bạn trả lời §6.
+Bạn chọn "theo đề xuất, sửa lại landing page" (2026-10-28).
 
 ## 1. Câu chữ chưa đúng (phải sửa)
 
@@ -107,6 +107,8 @@ Mục tiêu độ dài: khoảng 7.500 px trên desktop.
 | Q5 | Bỏ lưới 6 thẻ Features và dải "Built in", gộp vào bảng so sánh và deep dives? | Có: hết lặp ý, ngắn hơn |
 | Q6 | Sửa L1–L8 ngay, trước phần thiết kế mới? | Có: đây là những câu sai sự thật |
 
+**Bạn chọn theo đề xuất (2026-10-28):** Q1 A · Q2 đội nhỏ và startup (support, sales, vận hành), dev là nhóm thứ hai · Q3 gọi theo loại · Q4 ảnh thật · Q5 bỏ Features và Built in · Q6 có.
+
 ## 7. Các giai đoạn
 
 | Giai đoạn | Việc | Kiểm thử |
@@ -118,4 +120,37 @@ Mục tiêu độ dài: khoảng 7.500 px trên desktop.
 
 ## 8. Tiến độ
 
-Chưa bắt đầu.
+**LV0–LV3 đã làm (2026-10-28), bạn bảo commit (2026-10-29).** Ảnh `approval.webp` sẽ được chụp lại sau khi sửa thẻ duyệt (JSON thô trong "Tool input"). Trang review: https://claude.ai/artifact/EetteTmpCcBCa7Z3vuHXgH
+
+**Đã thêm:**
+- Hero A, nút phụ "Start from a template", 3 chip;
+- What you get (`Value.vue`, giữ anchor `#features`);
+- Who it's for (`WhoFor.vue`, tab, giữ anchor `#use-cases`);
+- A run, end to end (`RunLoop.vue`, ảnh thật `approval.webp`, giữ anchor `#how-it-works`);
+- deep dive Production (ảnh thật `alerts.webp`, toàn chiều rộng);
+- bảng so sánh (`Compare.vue`);
+- 2 câu FAQ.
+
+**Đã bỏ:**
+- Problems, Features (gồm dải Built in), HowItWorks;
+- UseCases: đã nằm trong Who it's for. Menu Templates nay mở `/templates`;
+- deep dive Trust (trùng với What you get, ảnh duyệt thật và Security) và Ship (trùng với bảng so sánh, các bước của một run và FAQ).
+
+**Đã sửa:**
+- L1–L8; Pricing không còn nói "from Billing";
+- tagline toàn site, footer, alt OG và ảnh OG (`scripts/make_og_images.py`).
+
+**Kiểm thử:**
+- axe sạch ở 1440 / 390, sáng và tối; không cuộn ngang;
+- tabs dùng được bằng bàn phím; SSR có đủ các panel;
+- ESLint và typecheck sạch;
+- chưa chạy Lighthouse.
+
+**Chấm lại:** 33 / 40.
+
+**Độ dài:** 10.127 px trên desktop (trước 9.296), 15.357 px trên điện thoại (trước 14.900). Chưa đạt mục tiêu 7.500.
+
+**Có thể cắt thêm:**
+- deep dive Teams;
+- Security gom còn 4 mục;
+- khối Pricing thay bằng một dòng dẫn sang /pricing.

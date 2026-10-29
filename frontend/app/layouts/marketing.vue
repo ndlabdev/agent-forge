@@ -8,7 +8,7 @@ useHead({ meta: [{ name: 'robots', content: 'index, follow', key: 'robots' }] })
 const nav = [
   { label: 'Features', to: '/#features' },
   { label: 'How it works', to: '/#how-it-works' },
-  { label: 'Templates', to: '/#use-cases' },
+  { label: 'Templates', to: '/templates' },
   { label: 'Pricing', to: '/pricing' }
 ]
 
@@ -18,7 +18,7 @@ const footer = [
     links: [
       { label: 'Features', to: '/#features' },
       { label: 'How it works', to: '/#how-it-works' },
-      { label: 'Templates', to: '/#use-cases' },
+      { label: 'Templates', to: '/templates' },
       { label: 'Pricing', to: '/pricing' }
     ]
   },
@@ -161,7 +161,7 @@ onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
           <div class="space-y-3">
             <AppLogo />
             <p class="max-w-xs text-sm text-muted">
-              AI agents you can trust in production — with a person in the loop where it matters.
+              Put AI agents to work — and stay in control. A person approves what matters; you hear when something breaks.
             </p>
           </div>
           <!-- Columns: side by side from md; folded on a phone -->
