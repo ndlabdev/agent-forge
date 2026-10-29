@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useApprovalsQuery, useDecideApprovalMutation } from '~/queries/useApprovals'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -17,7 +17,12 @@ async function handleDecide(id: string, action: 'approve' | 'reject', comment?: 
     await decideMutation.mutateAsync({ id, action, comment })
     toast.add({ title: action === 'approve' ? 'Approved' : 'Rejected', color: 'success' })
   } catch (err: unknown) {
-    toast.add({ title: 'Error', description: getErrorMessage(err), color: 'error' })
+    const code = getErrorCode(err)
+    toast.add({
+      title: code === 'APPROVAL_EXPIRED' ? 'Expired' : code === 'ALREADY_DECIDED' ? 'Already decided' : 'Error',
+      description: getErrorMessage(err),
+      color: code === 'APPROVAL_EXPIRED' || code === 'ALREADY_DECIDED' ? 'warning' : 'error'
+    })
   } finally {
     decidingId.value = null
   }

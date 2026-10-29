@@ -20,11 +20,12 @@ export interface ApprovalRequest {
   is_yours?: boolean
   /** Whose run it is, by name, when it isn't yours. */
   requested_by?: string | null
+  /** The agent whose run asks. */
+  agent_name?: string | null
 }
 
 /** One approval with the context needed to decide it (GET /approvals/:id). */
 export interface ApprovalDetail extends ApprovalRequest {
-  agent_name: string | null
   run_task: string | null
   run_status: string | null
   expires_at: string

@@ -90,4 +90,20 @@ Dù chọn hướng nào:
 
 ## 6. Tiến độ
 
-Chưa bắt đầu.
+Bạn chọn theo đề xuất (2026-10-29): Q1 A, Q2 có, Q3 không hiện nội dung, Q4 làm sau.
+
+- **AP0, commit `21135e5`:**
+  - che `webhook_url`, `service_account_key`, `presigned_url`, cả trong list;
+  - bộ dọn hết hạn approval inline sau hạn 60 giây, và mọi approval của run đã kết thúc;
+  - duyệt approval quá hạn hoặc của run đã kết thúc trả `APPROVAL_EXPIRED`;
+  - chuông và push dùng tên tool dễ đọc (`core/tool_label.py`);
+  - danh sách approval có `agent_name`.
+  - Kiểm thử: 1868 test backend qua (cả Postgres); mutation test bắt được cả hai lỗi cũ.
+- **AP1–AP3, chưa commit, chờ bạn duyệt:**
+  - `utils/approvalSummary.ts` (9 unit test bằng bun, trên input thật) và `components/approval/Summary.vue`;
+  - thẻ duyệt, trang chi tiết, live stream; xử lý `APPROVAL_EXPIRED`; trạng thái Expired ngay khi quá hạn; tương phản;
+  - ảnh landing `approval.webp` mới: email thật của Weekly News Digest.
+  - Kiểm thử: E2E 19/19 trên tài khoản demo với LLM thật (Gemini; Anthropic và OpenAI đã hết credit); axe sạch ở thẻ và trang chi tiết.
+  - Trang review: https://claude.ai/artifact/CZp7KkT8AHLjaXgJV2Qrpd
+- **Chấm lại:** 36/40.
+- **Phát hiện mới:** chat của agent nhiều bước không hiện approval của bước con. Đề xuất làm thành việc riêng.

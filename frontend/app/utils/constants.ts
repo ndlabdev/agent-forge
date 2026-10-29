@@ -775,12 +775,17 @@ export const BATCH_ITEM_STATUS_COLORS: Record<BatchItemStatus, BadgeColor> = {
 
 // ── Approvals ──────────────────────────────────────────────
 
-export const APPROVAL_STATUS_COLORS: Record<ApprovalStatus, BadgeColor> = {
-  pending: 'warning',
-  approved: 'success',
-  rejected: 'error',
-  expired: 'neutral'
+/** An approval's status as a pill — AA contrast in both themes (a subtle warning badge isn't, on light). */
+export const APPROVAL_STATUS_PILL: Record<ApprovalStatus, { label: string, class: string }> = {
+  pending: { label: 'Pending', class: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300' },
+  approved: { label: 'Approved', class: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300' },
+  rejected: { label: 'Rejected', class: 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300' },
+  expired: { label: 'Expired', class: 'bg-slate-100 text-slate-700 dark:bg-slate-500/20 dark:text-slate-300' }
 }
+
+/** Approve / Reject with AA contrast on light too (the success / error defaults fall short there). */
+export const APPROVE_BUTTON_CLASS = 'bg-emerald-700 hover:bg-emerald-800 text-white dark:bg-emerald-400 dark:hover:bg-emerald-300 dark:text-emerald-950'
+export const REJECT_BUTTON_CLASS = 'text-red-700 ring-red-300 hover:bg-red-50 dark:text-red-300 dark:ring-red-400/50 dark:hover:bg-red-500/10'
 
 export const APPROVAL_TIMEOUT_OPTIONS = [
   { value: 60, label: '1 minute' },

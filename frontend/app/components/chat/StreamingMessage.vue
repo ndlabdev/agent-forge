@@ -208,7 +208,7 @@ function toolIconClass(t: ToolActivity): string {
         <span>{{ statusLabel }}</span>
         <span
           v-if="lastStep > 0"
-          class="text-muted/60"
+          class="text-muted"
         >· step {{ lastStep }}</span>
       </div>
     </div>

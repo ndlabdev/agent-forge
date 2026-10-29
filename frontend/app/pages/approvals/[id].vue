@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { useApprovalQuery, useDecideApprovalMutation } from '~/queries/useApprovals'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 import { formatDateTime } from '~/utils/formatters'
-import { APPROVAL_STATUS_COLORS } from '~/utils/constants'
+import { APPROVAL_STATUS_PILL, APPROVE_BUTTON_CLASS, REJECT_BUTTON_CLASS } from '~/utils/constants'
+import { summarizeApproval } from '~/utils/approvalSummary'
 
 // Opened from an approval push notification — designed to be decided on a
 // phone in a few seconds: context up top, two large buttons pinned below.
@@ -19,7 +20,16 @@ const pendingAction = ref<'approve' | 'reject' | null>(null)
 // Rejecting an approval step: what should change, for the step that is redone.
 const note = ref('')
 
-const isPending = computed(() => approval.value?.status === 'pending')
+// Past its time it waits for nobody, even before the sweep marks it expired.
+const now = useNow({ interval: 30_000 })
+const overdue = computed(() => !!approval.value && new Date(approval.value.expires_at).getTime() <= now.value.getTime())
+const shownStatus = computed(() => approval.value?.status === 'pending' && overdue.value ? 'expired' : approval.value?.status ?? 'pending')
+const isPending = computed(() => shownStatus.value === 'pending')
+const pill = computed(() => APPROVAL_STATUS_PILL[shownStatus.value])
+
+const { toolLabels } = useToolMaps()
+const toolName = computed(() => approval.value ? toolLabels.value[approval.value.tool_name] ?? approval.value.tool_name : '')
+const summary = computed(() => approval.value ? summarizeApproval(approval.value.tool_name, approval.value.tool_input, toolName.value) : null)
 // Someone who only uses the agent sees it waits; its managers decide.
 const canDecide = computed(() => approval.value?.can_decide !== false)
 // An approval step of a multi-step agent's run — not a tool call of an agent run.
@@ -30,9 +40,9 @@ const stepApproval = computed(() => {
 })
 const statusMessage = computed(() => {
   if (!approval.value) return ''
-  if (!stepApproval.value) return STATUS_MESSAGE[approval.value.status]
-  if (approval.value.status === 'approved') return 'Approved — the run continued.'
-  return approval.value.status === 'expired'
+  if (!stepApproval.value) return STATUS_MESSAGE[shownStatus.value]
+  if (shownStatus.value === 'approved') return 'Approved — the run continued.'
+  return shownStatus.value === 'expired'
     ? 'Expired — nobody decided in time, so the run stopped.'
     : 'Rejected — the run took its rejection path.'
 })
@@ -41,7 +51,7 @@ const showTask = ref(false)
 const STATUS_MESSAGE: Record<string, string> = {
   approved: 'Approved — the run continues with this tool.',
   rejected: 'Rejected — the run continues without this tool.',
-  expired: 'Expired — the tool was skipped and the run continued.'
+  expired: 'Expired — nobody decided in time, so the tool was not used.'
 }
 
 async function decide(action: 'approve' | 'reject') {
@@ -51,11 +61,12 @@ async function decide(action: 'approve' | 'reject') {
     await decideMutation.mutateAsync({ id: approval.value.id, action, comment: stepApproval.value ? note.value : undefined })
     toast.add({ title: action === 'approve' ? 'Approved' : 'Rejected', color: 'success' })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err)
+    const code = getErrorCode(err)
+    const settled = code === 'ALREADY_DECIDED' || code === 'APPROVAL_EXPIRED'
     toast.add({
-      title: msg.toLowerCase().includes('already') ? 'Already decided' : 'Error',
-      description: msg,
-      color: msg.toLowerCase().includes('already') ? 'warning' : 'error'
+      title: code === 'APPROVAL_EXPIRED' ? 'Expired' : code === 'ALREADY_DECIDED' ? 'Already decided' : 'Error',
+      description: getErrorMessage(err),
+      color: settled ? 'warning' : 'error'
     })
   } finally {
     pendingAction.value = null
@@ -118,18 +129,16 @@ async function decide(action: 'approve' | 'reject') {
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <p class="text-xs text-muted">
-                  {{ stepApproval ? 'Waiting for your approval' : `${approval.agent_name || 'Agent'} wants to run` }}
+                  {{ stepApproval ? 'Waiting for your approval' : `${approval.agent_name || 'The agent'} · ${toolName}` }}
                 </p>
-                <p class="text-lg font-semibold break-all">
-                  {{ stepApproval ? stepApproval.name : approval.tool_name }}
+                <p class="text-lg font-semibold [overflow-wrap:anywhere]">
+                  {{ stepApproval ? stepApproval.name : summary?.sentence }}
                 </p>
               </div>
-              <UBadge
-                :color="APPROVAL_STATUS_COLORS[approval.status]"
-                variant="subtle"
-              >
-                {{ approval.status }}
-              </UBadge>
+              <span
+                class="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium"
+                :class="pill.class"
+              >{{ pill.label }}</span>
             </div>
 
             <p
@@ -163,15 +172,16 @@ async function decide(action: 'approve' | 'reject') {
             </p>
           </div>
 
-          <!-- Tool input -->
+          <!-- What the tool call will do -->
           <div
-            v-else
-            class="rounded-xl border border-default p-4 space-y-2"
+            v-else-if="summary"
+            class="rounded-xl border border-default p-4"
           >
-            <p class="text-[10px] font-semibold text-muted uppercase tracking-wider">
-              Tool input
-            </p>
-            <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-72 overflow-y-auto">{{ JSON.stringify(approval.tool_input, null, 2) }}</pre>
+            <ApprovalSummary
+              :summary="summary"
+              :input="approval.tool_input"
+              :asking="isPending"
+            />
           </div>
 
           <!-- Run context -->
@@ -251,9 +261,10 @@ async function decide(action: 'approve' | 'reject') {
           <UButton
             label="Reject"
             color="error"
-            variant="soft"
+            variant="outline"
             size="xl"
             icon="i-lucide-x"
+            :class="REJECT_BUTTON_CLASS"
             block
             :loading="pendingAction === 'reject'"
             :disabled="pendingAction !== null"
@@ -261,9 +272,9 @@ async function decide(action: 'approve' | 'reject') {
           />
           <UButton
             label="Approve"
-            color="success"
             size="xl"
             icon="i-lucide-check"
+            :class="APPROVE_BUTTON_CLASS"
             block
             :loading="pendingAction === 'approve'"
             :disabled="pendingAction !== null"

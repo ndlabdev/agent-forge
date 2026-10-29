@@ -1,18 +1,13 @@
 <script setup lang="ts">
 import type { ApprovalRequest } from '~/types/approval'
 import { formatShortDate } from '~/utils/formatters'
-import { APPROVAL_STATUS_COLORS } from '~/utils/constants'
+import { APPROVAL_STATUS_PILL, APPROVE_BUTTON_CLASS, REJECT_BUTTON_CLASS } from '~/utils/constants'
+import { summarizeApproval } from '~/utils/approvalSummary'
 
 const props = defineProps<{
   approval: ApprovalRequest
   loading: boolean
 }>()
-
-// A tool that asks for approval of one particular call (the browser) says why.
-const why = computed(() => {
-  const w = (props.approval.tool_input as Record<string, unknown> | null)?.why
-  return typeof w === 'string' ? w : null
-})
 
 // An approval step of a multi-step agent's run: what to approve is a
 // message, not a tool call.
@@ -25,6 +20,14 @@ const stepMessage = computed(() => {
 // An MCP tool's call name (mcp_<handle>_<tool>) reads as "tool · Server (MCP)".
 const { toolLabels } = useToolMaps()
 const toolName = computed(() => toolLabels.value[props.approval.tool_name] ?? props.approval.tool_name)
+// What the call will do, in a sentence and fields — not its JSON (docs/APPROVAL_CARD_PLAN.md).
+const summary = computed(() => summarizeApproval(props.approval.tool_name, props.approval.tool_input, toolName.value))
+// Past its time it waits for nobody, even before the sweep marks it expired.
+const now = useNow({ interval: 30_000 })
+const overdue = computed(() =>
+  new Date(props.approval.created_at).getTime() + props.approval.timeout_seconds * 1000 <= now.value.getTime())
+const status = computed(() => props.approval.status === 'pending' && overdue.value ? 'expired' : props.approval.status)
+const pill = computed(() => APPROVAL_STATUS_PILL[status.value])
 
 const emit = defineEmits<{
   approve: []
@@ -47,41 +50,32 @@ function onReject() {
 
 <template>
   <div class="rounded-xl border border-default bg-default p-4 space-y-3">
-    <div class="flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="flex items-center justify-center size-9 rounded-xl bg-orange-100 dark:bg-orange-900/30">
-          <UIcon
-            name="i-lucide-shield-alert"
-            class="size-4.5 text-orange-600 dark:text-orange-400"
-          />
-        </div>
-        <div>
-          <p class="text-sm font-semibold">
-            {{ stepMessage ? stepMessage.name : toolName }}
-          </p>
-          <p class="text-xs text-muted">
-            Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}
-          </p>
-        </div>
+    <div class="flex items-start gap-3">
+      <div class="flex items-center justify-center size-9 shrink-0 rounded-xl bg-orange-100 dark:bg-orange-900/30">
+        <UIcon
+          name="i-lucide-shield-alert"
+          class="size-4.5 text-orange-600 dark:text-orange-400"
+        />
       </div>
-
-      <UBadge
-        :color="APPROVAL_STATUS_COLORS[approval.status]"
-        variant="subtle"
-        size="xs"
-      >
-        {{ approval.status }}
-      </UBadge>
+      <div class="min-w-0 flex-1">
+        <p class="text-sm font-semibold [overflow-wrap:anywhere]">
+          {{ stepMessage ? stepMessage.name : summary.sentence }}
+        </p>
+        <p class="text-xs text-muted">
+          <template v-if="!stepMessage">
+            {{ toolName }} &middot;
+          </template>
+          <template v-if="approval.agent_name && !stepMessage">
+            {{ approval.agent_name }} &middot;
+          </template>
+          Step {{ approval.step }} &middot; {{ formatShortDate(approval.created_at) }}
+        </p>
+      </div>
+      <span
+        class="shrink-0 rounded-md px-2 py-0.5 text-xs font-medium"
+        :class="pill.class"
+      >{{ pill.label }}</span>
     </div>
-
-    <UAlert
-      v-if="why"
-      color="warning"
-      variant="subtle"
-      icon="i-lucide-mouse-pointer-click"
-      :title="why"
-      description="This may not be undoable. Approve only if you want the agent to do it."
-    />
 
     <p
       v-if="stepMessage"
@@ -90,16 +84,12 @@ function onReject() {
       {{ stepMessage.message }}
     </p>
 
-    <!-- Tool input preview -->
-    <div
+    <ApprovalSummary
       v-else
-      class="bg-muted/30 rounded-lg p-3"
-    >
-      <p class="text-[10px] font-semibold text-muted uppercase tracking-wider mb-1">
-        Tool Input
-      </p>
-      <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto">{{ JSON.stringify(approval.tool_input, null, 2) }}</pre>
-    </div>
+      :summary="summary"
+      :input="approval.tool_input"
+      :asking="status === 'pending'"
+    />
 
     <p
       v-if="approval.is_yours === false"
@@ -110,7 +100,7 @@ function onReject() {
 
     <!-- Someone who only uses the agent: its managers decide -->
     <p
-      v-if="approval.status === 'pending' && approval.can_decide === false"
+      v-if="status === 'pending' && approval.can_decide === false"
       class="flex items-center gap-1.5 text-xs text-muted"
       data-testid="approval-waiting-managers"
     >
@@ -123,7 +113,7 @@ function onReject() {
 
     <!-- Actions (only for pending) -->
     <div
-      v-else-if="approval.status === 'pending'"
+      v-else-if="status === 'pending'"
       class="flex items-center gap-2"
     >
       <template v-if="!rejecting">
@@ -131,7 +121,7 @@ function onReject() {
           label="Approve"
           icon="i-lucide-check"
           size="sm"
-          color="success"
+          :class="APPROVE_BUTTON_CLASS"
           :loading="loading"
           @click="emit('approve')"
         />
@@ -141,6 +131,7 @@ function onReject() {
           size="sm"
           color="error"
           variant="outline"
+          :class="REJECT_BUTTON_CLASS"
           :loading="loading"
           @click="onReject"
         />

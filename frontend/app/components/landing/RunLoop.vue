@@ -2,8 +2,8 @@
 import { RUN_STEPS } from '~/utils/landing'
 
 // A run, end to end (replaces "How it works"; keeps its #how-it-works anchor):
-// five steps with the Weekly News Digest template as the example, then a real
-// approval from the app (public/landing/approval.webp, the demo account).
+// five steps with the Weekly News Digest template as the example, then its
+// real email approval from the app (public/landing/approval.webp, the demo account).
 const ASK = 2
 </script>
 
@@ -55,15 +55,15 @@ const ASK = 2
       <figure class="mx-auto mt-14 max-w-3xl">
         <img
           src="/landing/approval.webp"
-          width="1580"
-          height="735"
+          width="1536"
+          height="836"
           loading="lazy"
           decoding="async"
-          alt="An approval card in Heedpilot: the Web Browser step is pending — the agent wants to click “Submit order”, which may not be undoable — with Approve and Reject buttons."
+          alt="An approval card in Heedpilot: the Weekly News Digest's send step wants to email team@example.com the “Weekly AI Agents News Digest” — the recipient, subject and message shown, with Approve and Reject buttons."
           class="w-full rounded-2xl border border-default shadow-xl shadow-primary/5"
         >
         <figcaption class="mt-3 text-center text-sm text-muted">
-          From the app: the browser agent stopped before a “Submit order” click, waiting for a yes.
+          From the app: the Weekly News Digest’s email, waiting for a yes before it goes out.
         </figcaption>
       </figure>
     </div>

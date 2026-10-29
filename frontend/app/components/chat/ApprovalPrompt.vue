@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ApprovalRequest } from '~/types/approval'
 import { useDecideApprovalMutation } from '~/queries/useApprovals'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 
 // Inline decision for a chat turn paused on a tool approval. After a decision
 // the run resumes and its events continue on the turn's existing stream.
@@ -14,11 +14,11 @@ async function decide(action: 'approve' | 'reject', comment?: string) {
   try {
     await decideMutation.mutateAsync({ id: props.approval.id, action, comment })
   } catch (err: unknown) {
-    const msg = getErrorMessage(err)
+    const code = getErrorCode(err)
     toast.add({
-      title: msg.toLowerCase().includes('already') ? 'Already decided' : 'Error',
-      description: msg,
-      color: msg.toLowerCase().includes('already') ? 'warning' : 'error'
+      title: code === 'APPROVAL_EXPIRED' ? 'Expired' : code === 'ALREADY_DECIDED' ? 'Already decided' : 'Error',
+      description: getErrorMessage(err),
+      color: code === 'APPROVAL_EXPIRED' || code === 'ALREADY_DECIDED' ? 'warning' : 'error'
     })
   }
 }

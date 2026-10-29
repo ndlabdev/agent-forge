@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { useDecideApprovalMutation } from '~/queries/useApprovals'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
+import { APPROVE_BUTTON_CLASS, REJECT_BUTTON_CLASS } from '~/utils/constants'
+import { summarizeApproval } from '~/utils/approvalSummary'
 
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ done: [], paused: [] }>()
@@ -22,6 +24,16 @@ const pendingApproval = computed(() => {
   }
   return null
 })
+
+// What the waiting call will do, as the approval card says it (utils/approvalSummary).
+const { toolLabels } = useToolMaps()
+const approvalTool = computed(() => {
+  const name = String(pendingApproval.value?.data.tool ?? '')
+  return toolLabels.value[name] ?? name
+})
+const approvalSummary = computed(() => pendingApproval.value
+  ? summarizeApproval(String(pendingApproval.value.data.tool ?? ''), pendingApproval.value.data.input, approvalTool.value)
+  : null)
 
 // Auto-expire approval card after timeout (default 5 min)
 const approvalExpired = ref(false)
@@ -49,7 +61,8 @@ async function handleDecide(approvalId: string, action: 'approve' | 'reject') {
     toast.add({ title: action === 'approve' ? 'Tool approved' : 'Tool rejected', color: 'success' })
   } catch (err: unknown) {
     const msg = getErrorMessage(err)
-    if (msg.includes('already') || msg.includes('expired')) {
+    const code = getErrorCode(err)
+    if (code === 'ALREADY_DECIDED' || code === 'APPROVAL_EXPIRED') {
       decidedIds.value = { ...decidedIds.value, [approvalId]: true }
       toast.add({ title: 'Approval expired', description: 'The agent timed out waiting. Try running again.', color: 'warning' })
     } else {
@@ -144,16 +157,20 @@ watch([() => events.value.length, streamingText], async () => {
           />
         </div>
         <div class="flex-1 min-w-0">
-          <p class="text-sm font-semibold">
-            Approval needed: {{ pendingApproval.data.tool }}
+          <p class="text-sm font-semibold [overflow-wrap:anywhere]">
+            {{ approvalSummary?.sentence }}
           </p>
           <p class="text-xs text-muted mt-0.5">
-            Agent is paused waiting for your decision. Approve to execute or reject to skip.
+            {{ approvalTool }} · the agent waits for your decision. Approve to go ahead, reject to skip it.
           </p>
 
-          <!-- Tool input preview -->
-          <div class="mt-2 bg-white dark:bg-gray-900 rounded-md border border-default p-2.5">
-            <pre class="text-xs font-mono whitespace-pre-wrap break-all max-h-24 overflow-y-auto text-muted">{{ JSON.stringify(pendingApproval.data.input, null, 2) }}</pre>
+          <div class="mt-3 rounded-md border border-default bg-default p-3">
+            <ApprovalSummary
+              v-if="approvalSummary"
+              :summary="approvalSummary"
+              :input="pendingApproval.data.input"
+              asking
+            />
           </div>
 
           <div class="flex items-center gap-2 mt-3">
@@ -161,7 +178,7 @@ watch([() => events.value.length, streamingText], async () => {
               label="Approve"
               icon="i-lucide-check"
               size="sm"
-              color="success"
+              :class="APPROVE_BUTTON_CLASS"
               :loading="decidingId === (pendingApproval.data.approval_id as string)"
               @click="handleDecide(pendingApproval.data.approval_id as string, 'approve')"
             />
@@ -171,6 +188,7 @@ watch([() => events.value.length, streamingText], async () => {
               size="sm"
               color="error"
               variant="outline"
+              :class="REJECT_BUTTON_CLASS"
               :loading="decidingId === (pendingApproval.data.approval_id as string)"
               @click="handleDecide(pendingApproval.data.approval_id as string, 'reject')"
             />
@@ -185,7 +203,7 @@ watch([() => events.value.length, streamingText], async () => {
       class="rounded-lg border border-muted bg-muted/20 p-3 text-center"
     >
       <p class="text-xs text-muted">
-        Approval for <span class="font-semibold">{{ pendingApproval.data.tool }}</span> has timed out.
+        Approval for <span class="font-semibold">{{ approvalTool }}</span> has timed out.
         The agent continued without executing this tool.
       </p>
     </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useDecideApprovalMutation, useRunPendingApprovalsQuery } from '~/queries/useApprovals'
-import { getErrorMessage } from '~/utils/error'
+import { getErrorCode, getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ runId: string }>()
 const emit = defineEmits<{ decided: [] }>()
@@ -37,8 +37,13 @@ async function decide(action: 'approve' | 'reject', comment?: string) {
     emit('decided')
   } catch (err: unknown) {
     const msg = getErrorMessage(err)
-    if (msg.toLowerCase().includes('already')) {
-      toast.add({ title: 'Already decided', description: 'This request was decided elsewhere or has expired.', color: 'warning' })
+    const code = getErrorCode(err)
+    if (code === 'ALREADY_DECIDED' || code === 'APPROVAL_EXPIRED') {
+      toast.add({
+        title: code === 'APPROVAL_EXPIRED' ? 'Expired' : 'Already decided',
+        description: code === 'APPROVAL_EXPIRED' ? msg : 'This request was decided elsewhere or has expired.',
+        color: 'warning'
+      })
       emit('decided')
     } else {
       toast.add({ title: 'Error', description: msg, color: 'error' })

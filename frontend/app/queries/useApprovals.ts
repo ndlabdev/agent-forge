@@ -73,7 +73,8 @@ export function useDecideApprovalMutation() {
         method: 'POST',
         body: { action, ...(action === 'reject' && comment?.trim() ? { comment: comment.trim() } : {}) }
       }),
-    onSuccess: () => {
+    // Also on an error: it may have been decided elsewhere or have expired (APPROVAL_EXPIRED).
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.list })
       queryClient.invalidateQueries({ queryKey: queryKeys.approvals.count })
     }
