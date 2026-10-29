@@ -198,3 +198,27 @@ Sau đó chạy Evals luôn và cho xem kết quả trước khi lưu. Tận d�
 - Năng lực enterprise: [Dataiku](https://dataiku.com/blog/best-enterprise-agentic-ai-platforms), [Ampcome](https://www.ampcome.com/post/cio-guide-enterprise-ai-agent-platform-selection), [Capgemini](https://www.capgemini.com/wp-content/uploads/2026/04/Agentic_Control_and_Management_One_Pager.pdf), [Vellum](https://www.vellum.ai/md/blog/top-13-ai-agent-builder-platforms-for-enterprises)
 
 Nhiều chi tiết (tên model "GPT-6 Astra", tin OpenAI Agent Builder ngừng, giá và số tích hợp) chưa đối chiếu được với thông báo chính thức.
+
+---
+
+## 7. Tiến độ
+
+Bạn chọn theo đề xuất (2026-10-29). Mình hiểu như sau:
+- Q1: sửa ngay.
+- Q2: thị trường quốc tế trước, theo danh sách connector ở Q3.
+- Q3: danh sách §2.1.
+- Q4: chấp nhận polling.
+- Q5: hộp thư trước, vì khách chính là support.
+
+**P0 xong (chưa push):**
+
+| Việc | Commit | Kiểm thử |
+|---|---|---|
+| C1: sandbox `code_execute` (`infra/sandbox`) | `df46469` | 12 bài thử tấn công trên container thật. Code chỉ đọc được biến môi trường của chính nó; không ra được internet, postgres, redis hay backend; không kill được server; không đọc được thư mục của lần chạy khác. Memory bomb, fork bomb và vòng lặp vô hạn đều bị chặn |
+| C2: Slack, GitHub, Sheets lấy bí mật từ Secrets | `fff9b20` | Unit test; test phạm vi trên Postgres; Gallery cập nhật hướng dẫn |
+| C3: chuyển provider khi hết quota | `5e94d89` | Unit test và test Postgres; mutation test. Chạy thật: Anthropic hết quota thì bước sau tự sang Gemini; OpenAI bị đánh dấu khi tới lượt |
+| Approval của bước con hiện trong chat | `c4249b4` | Test API. **Chưa E2E thật được**: Anthropic và OpenAI hết credit, còn Gemini chậm (một lượt gọi 71 giây) nên bước "Find news" hết giờ ở mốc 120 giây |
+
+Toàn bộ test backend qua: 1892 test. Docker compose (dev và prod) có thêm service `sandbox` và mạng `sandbox_net`. Production cần thêm `SANDBOX_TOKEN` vào `.env`.
+
+**Tiếp theo: P1 Connections**, làm theo cách cũ: rà soát, mockup để bạn chọn, rồi mới code.
