@@ -64,8 +64,10 @@ async def count_using(db: AsyncSession, server: McpServer) -> int:
 def used_by_column() -> Any:
     """Correlated count, per server row of a list: the live agents of its
     scope that have one of its tools (agents.tools has a GIN index)."""
+    # Correlated to the server of the row (without it the subquery read every
+    # server's tools, and any agent with any MCP tool counted for all of them).
     names = select(func.cast(func.array_agg(McpServerTool.call_name), ARRAY(Text))).where(
-        McpServerTool.server_id == McpServer.id).scalar_subquery()
+        McpServerTool.server_id == McpServer.id).correlate(McpServer).scalar_subquery()
     scope = and_(
         Agent.is_active.is_(True),
         func.coalesce(Agent.org_id, "") == func.coalesce(McpServer.org_id, ""),
