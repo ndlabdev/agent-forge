@@ -137,4 +137,60 @@ Gmail và Outlook đọc/gửi bằng hộp thư của chính người dùng th�
 
 ## 8. Tiến độ
 
-Chưa code. Chờ Q1–Q6.
+Bạn chọn theo đề xuất (2026-10-29): Q1 A · Q2 hộp thư của agent trước · Q4 U1 + U2 · Q5 mục Apps · Q6 theo không gian. Q3 (tài khoản thử) và key: xem §9.
+
+**CN0 (2026-10-29):** chạy kiểm tra cách đăng nhập từ dev stack, không cần tài khoản.
+- **Tự kết nối được, không cần key của mình:**
+  - Linear, Notion, Jira & Confluence (Atlassian), Sentry: CIMD hoặc DCR;
+  - Stripe, Intercom: DCR. Intercom: tài liệu chính thức nói chỉ hỗ trợ workspace host ở Mỹ.
+- **Cần client đăng ký trước** (không có DCR hay CIMD): HubSpot (`mcp.hubspot.com`), Slack (`mcp.slack.com/mcp`), GitHub (`api.githubcopilot.com/mcp/`, issuer `github.com/login/oauth`), Asana (`mcp.asana.com/v2/mcp`).
+- **Không đưa vào danh mục:**
+  - Zendesk: `mcp.zendesk.com` có metadata CIMD, nhưng Zendesk chưa công bố tài liệu;
+  - Gmail: bản preview của Google trả issuer không khớp.
+- **Kiểm thật:** bấm Connect với Linear chuyển tới `mcp.linear.app/authorize` với client ID do Linear cấp qua DCR. Muốn đăng nhập trọn vẹn thì cần tài khoản Linear (§9).
+
+**CN1–CN4 đã làm.** Backend đã commit (`7e2f087` sửa phép đếm, `76ec86a`). Giao diện chưa commit, chờ bạn duyệt: https://claude.ai/artifact/2vxVXiim6UtqqsEfXcy2LL
+
+**Chi tiết:**
+- **Backend:**
+  - `directory.yaml` có thêm category, icon, client, note, cùng 5 app mới (Intercom, HubSpot, Slack, GitHub, Asana);
+  - cột `mcp_servers.app_key` (migration `cn1a2p3p4s5k`);
+  - `GET /apps`, `POST /apps/{key}/connect`, `POST /mcp-servers/{id}/tools/apply` (bật hàng loạt theo hash đã xem);
+  - `MCP_OAUTH_CLIENTS` cho client đăng ký trước (`oauth.preregistered_client`);
+  - `/tools` trả `mcp_app_key`; tool của app đọc theo tên app và chỉ hiện nhãn rủi ro khi app có khai báo;
+  - Gallery có `requirements.apps`: bước cài thêm tool đang bật của app đã kết nối. Lead Researcher đọc HubSpot khi đã kết nối.
+- **Sửa thêm một lỗi có sẵn (MC4):** số "Used by N agents" của mọi MCP server đếm cả agent dùng tool của server *khác*, vì câu truy vấn con không được correlate.
+- **Frontend:**
+  - trang `/apps` (U1): danh mục, lọc theo nhóm, kết nối cho bản thân hoặc tổ chức, các mục "Sắp có";
+  - trang `/apps/[key]`: trạng thái, ai kết nối, số agent dùng; danh sách hành động với gợi ý mặc định (đọc thì bật, phần còn lại hỏi trước, xoá và tool có cảnh báo thì tắt); ngắt kết nối;
+  - đăng nhập OAuth xong quay về `/apps/[key]?setup=1`;
+  - ToolPicker (U2): nhóm "Apps · <tên>", nút "Add all", đường dẫn "Connect it in Apps" có đường quay lại;
+  - màn hình cài mẫu Gallery hiện app mà mẫu dùng;
+  - sidebar: mục Apps; MCP Servers và Custom Tools chuyển vào Apps › Advanced (vẫn tìm được qua ô Search).
+- **Kiểm thử:**
+  - pytest: `test_apps_pg` (6), `test_apps_catalogue` (4), test MCP usage cho phép đếm (có mutation test);
+  - E2E trên tài khoản demo: 16/16; toàn bộ test backend qua (1903);
+  - axe sạch ở thẻ và trang; còn lỗi accordion của sidebar và toast có từ trước.
+
+## 9. Bạn cần làm: key và tài khoản
+
+Không có những thứ này thì các app tương ứng hiện "Not set up yet" (HubSpot, Slack, GitHub, Asana), hoặc không đăng nhập thử trọn vẹn được.
+
+**A. Client OAuth cho 4 app cần đăng ký trước.** Kết quả đưa vào `.env` của server, mình không sửa `.env`:
+
+```
+MCP_OAUTH_CLIENTS={"hubspot":{"client_id":"…","client_secret":"…"},"slack":{"client_id":"…","client_secret":"…"},"github":{"client_id":"…","client_secret":"…"},"asana":{"client_id":"…","client_secret":"…"}}
+```
+
+URL chuyển hướng (redirect / callback) cho mọi app: `<FRONTEND_URL>/mcp-servers/oauth/callback`. Dev: `http://localhost:3000/mcp-servers/oauth/callback`; production: domain thật.
+
+| App | Tạo ở đâu | Ghi chú |
+|---|---|---|
+| HubSpot | Tài khoản developer HubSpot → Development → MCP Auth Apps (có nguồn gọi là "MCP Connectors") → tạo app, thêm redirect URL, lấy client ID và secret | Kiểm lại tên menu trên dashboard HubSpot |
+| Slack | api.slack.com/apps → Create App → OAuth & Permissions → thêm redirect URL → Basic Information: client ID và secret | Slack chỉ cho app nội bộ hoặc đã lên Slack Marketplace dùng MCP; admin workspace có thể phải duyệt |
+| GitHub | GitHub → Settings → Developer settings → OAuth Apps → New → Authorization callback URL = redirect URL → client ID, tạo client secret | Hoặc GitHub App, nếu cần quyền theo repo |
+| Asana | developers.asana.com → My apps → tạo app, thêm redirect URL → client ID và secret | Bản v2 của MCP server cần app đăng ký trước |
+
+**B. Tài khoản thử để đăng nhập trọn vẹn (CN0).** Không cần đưa mình key: bạn bấm Connect trên trang Apps rồi tự đăng nhập. Các app có gói miễn phí: Linear, Notion, Atlassian (Jira), Sentry, Stripe (test mode), Intercom (workspace US). Đăng nhập xong, mình sẽ chạy E2E: liệt kê hành động, gọi một lệnh đọc, gọi một lệnh ghi có duyệt.
+
+**C. Production:** `PUBLIC_API_URL` phải là https thì các app dùng CIMD mới nhận Heedpilot. Trên dev, các app này chạy qua DCR.
