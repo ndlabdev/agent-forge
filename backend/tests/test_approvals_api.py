@@ -147,6 +147,27 @@ class TestApprovalDetail:
         assert r.json()["data"][0]["agent_name"] == "Mailer"  # the card says whose agent asks
 
 
+    async def test_a_runs_list_includes_the_approvals_of_runs_it_started(self, client, db):
+        # A step of a multi-step agent (or a helper agent) waits inline; the chat
+        # following the root run asks for it by the root's id.
+        ac, _ = client
+        root, _root_ap = await _paused_run(db)
+        child = Run(agent_id=root.agent_id, user_id=OWNER_ID, task="send", status=RunStatus.RUNNING,
+                    parent_run_id=root.id, root_run_id=root.id)
+        db.add(child)
+        await db.flush()
+        child_ap = ApprovalRequest(run_id=child.id, user_id=OWNER_ID, agent_id=root.agent_id, step=1,
+                                   tool_name="email_send", tool_input={"to": "a@b.c"}, timeout_seconds=3600)
+        db.add(child_ap)
+        _other, other_ap = await _paused_run(db)
+        await db.flush()
+        r = await ac.get("/api/v1/approvals", params={"run_id": root.id})
+        ids = {a["id"] for a in r.json()["data"]}
+        assert child_ap.id in ids and other_ap.id not in ids
+        r = await ac.get("/api/v1/approvals", params={"run_id": child.id})
+        assert [a["id"] for a in r.json()["data"]] == [child_ap.id]
+
+
 @pytest.mark.asyncio
 class TestDecide:
     async def test_paused_run_enqueues_resume_not_pubsub(self, client, db):

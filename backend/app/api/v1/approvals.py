@@ -91,7 +91,11 @@ async def list_approvals(
 ) -> dict:
     query = select(ApprovalRequest).where(_visible(current_user.id))
     if run_id:
-        query = query.where(ApprovalRequest.run_id == run_id)
+        # The run's own and those of the runs it started (a step of a
+        # multi-step agent, a helper agent): they wait inline, and the chat or
+        # page following the run is where someone is to answer them.
+        tree = select(Run.id).where(or_(Run.id == run_id, Run.root_run_id == run_id))
+        query = query.where(ApprovalRequest.run_id.in_(tree))
     if status_filter != "all":
         query = query.where(ApprovalRequest.status == status_filter)
     query = query.order_by(ApprovalRequest.created_at.desc()).limit(50)
