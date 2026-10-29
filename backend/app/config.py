@@ -157,6 +157,12 @@ class Settings(BaseSettings):
     BROWSER_MAX_ACTIONS: int = 40
     BROWSER_SESSION_SECONDS: int = 600
     BROWSER_TIERS: str = "pro,business"
+
+    # Code sandbox for code_execute (infra/sandbox/server.py): its own container
+    # on an internal network, no app config or secrets. Agent code never runs
+    # in the worker.
+    SANDBOX_URL: str = "http://sandbox:8080"
+    SANDBOX_TOKEN: str = "sandbox"
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
 
     # Web Push (VAPID). All optional — feature stays disabled until configured.
