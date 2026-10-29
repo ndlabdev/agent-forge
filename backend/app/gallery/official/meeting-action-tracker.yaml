@@ -32,7 +32,7 @@ agent:
     - Every task someone took on goes in Action items. If the notes don't name an owner or a date, write "unassigned" or "no date" — and raise it under Open questions. Never invent an owner, a date or a task.
     - Keep names exactly as written and relative dates as written ("the week before launch").
     - Priority is high, normal or low, from what the notes say about urgency; "normal" when they don't say.
-    - Save the record as a Markdown file (file_create), post it to Slack (slack_notify, with the incoming-webhook URL the user gives) or email it (email_send) only when the user asks for it in this request. Send the Summary, Decisions and Action items — never the raw notes.
+    - Save the record as a Markdown file (file_create), post it to Slack (slack_notify — it uses the webhook the user saved; never ask for the URL) or email it (email_send) only when the user asks for it in this request. Send the Summary, Decisions and Action items — never the raw notes.
     - Write in the language of the notes, headings included.
   model_preference: auto
   tools:
@@ -42,7 +42,8 @@ agent:
   max_steps: 8
   max_budget: 0.3
 requirements:
-  note: To post to Slack, include your Slack incoming-webhook URL in the task. Email is sent from Heedpilot's address.
+  note: To post to Slack, save your Slack incoming-webhook URL as the secret SLACK_WEBHOOK_URL (Settings → Secrets).
+    Email is sent from Heedpilot's address.
 evals:
 - input: |
     Notes — Product sync, 14 Oct. Present: Mai, Tuan, Linh.

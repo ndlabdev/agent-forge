@@ -12,14 +12,26 @@ _MAX_MESSAGE_LEN = 3_000
 _REQUEST_TIMEOUT = 15
 
 
+DEFAULT_SECRET = "SLACK_WEBHOOK_URL"
+
+
 class SlackNotifyTool(Tool):
+    """Posts through a Slack incoming webhook saved as a secret — the URL (which
+    anyone holding it can post with) never goes through the model. A run that
+    still passes ``webhook_url`` itself (an agent made before) keeps working."""
+
     name = "slack_notify"
-    description = "Send a message to a Slack channel."
+    description = (
+        "Send a message to a Slack channel, through the incoming webhook saved as the secret "
+        f"{DEFAULT_SECRET} (or the secret named in webhook_secret). Never ask for or write the webhook URL."
+    )
     input_schema = {
         "type": "object",
         "properties": {
-            "webhook_url": {
+            "webhook_secret": {
                 "type": "string",
+                "maxLength": 100,
+                "description": f"Name of the saved secret holding the webhook URL (default {DEFAULT_SECRET})",
             },
             "message": {
                 "type": "string",
@@ -31,7 +43,7 @@ class SlackNotifyTool(Tool):
                 "description": "Bot name override",
             },
         },
-        "required": ["webhook_url", "message"],
+        "required": ["message"],
     }
 
     def __init__(self) -> None:
@@ -40,14 +52,22 @@ class SlackNotifyTool(Tool):
 
     async def _run(
         self,
-        webhook_url: str,
         message: str,
         username: str | None = None,
+        webhook_secret: str | None = None,
+        webhook_url: str | None = None,
         **kwargs: Any,
     ) -> str:
         self._send_count += 1
         if self._send_count > _MAX_MESSAGES_PER_RUN:
             return f"Error: Slack message limit reached ({_MAX_MESSAGES_PER_RUN} per run)"
+
+        if not webhook_url:
+            name = (webhook_secret or DEFAULT_SECRET).strip()
+            webhook_url = await self._saved_secret(name)
+            if not webhook_url:
+                return (f"Error: no Slack webhook saved as the secret {name}. Ask the user to add their Slack "
+                        f"incoming-webhook URL in Settings → Secrets under that name — don't ask for the URL itself.")
 
         if not _SLACK_WEBHOOK_RE.match(webhook_url):
             return "Error: Invalid Slack webhook URL. Must match https://hooks.slack.com/services/..."

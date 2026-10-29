@@ -27,9 +27,16 @@ def _seg(value: str | int | None) -> str:
     return quote(str(value or ""), safe="")
 
 
+DEFAULT_SECRET = "GITHUB_TOKEN"
+
+
 class GitHubTool(Tool):
     name = "github"
-    description = "Interact with GitHub: browse repos, manage issues/PRs, read files, and search code."
+    description = (
+        "Interact with GitHub: browse repos, manage issues/PRs, read files, and search code. Uses the token "
+        "saved as the secret GITHUB_TOKEN when there is one (needed for private repos and for writing); "
+        "never ask for or write a token."
+    )
     input_schema = {
         "type": "object",
         "properties": {
@@ -49,9 +56,6 @@ class GitHubTool(Tool):
                 "type": "string",
             },
             "repo": {
-                "type": "string",
-            },
-            "token": {
                 "type": "string",
             },
             "title": {
@@ -103,6 +107,8 @@ class GitHubTool(Tool):
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         }
+        # The saved token; a token in the call is honoured for agents made before.
+        token = token or await self._saved_secret(DEFAULT_SECRET)
         if token:
             headers["Authorization"] = f"Bearer {token}"
 

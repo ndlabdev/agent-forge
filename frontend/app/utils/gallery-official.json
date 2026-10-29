@@ -206,7 +206,7 @@
   "needs_plan": null,
   "steps": null,
   "requirements": {
-   "note": "Works with public repositories (GitHub limits requests without a token). It asks you before each GitHub call, since the github tool can also write; it only reads — untick github in setup if you're happy with that."
+   "note": "Works with public repositories (GitHub limits requests without a token — save one as the secret GITHUB_TOKEN). It asks you before each GitHub call, since the github tool can also write; it only reads — untick github in setup if you're happy with that."
   },
   "tests": 4,
   "tested": null,
@@ -252,7 +252,7 @@
   "needs_plan": null,
   "steps": null,
   "requirements": {
-   "note": "To post to Slack, include your Slack incoming-webhook URL in the task. Email is sent from Heedpilot's address."
+   "note": "To post to Slack, save your Slack incoming-webhook URL as the secret SLACK_WEBHOOK_URL (Settings → Secrets). Email is sent from Heedpilot's address."
   },
   "tests": 5,
   "tested": null,

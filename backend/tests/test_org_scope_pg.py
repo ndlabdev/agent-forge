@@ -114,6 +114,24 @@ async def test_the_browser_types_only_secrets_of_its_runs_scope(w):
     assert set(await browser._load_secrets(None, values=False)) == {"SITE_PASSWORD"}
 
 
+async def test_built_in_tools_read_saved_credentials_of_their_runs_scope_only(w):
+    # Slack / GitHub / Sheets take their credential from Secrets, not from the
+    # model (docs/CORE_CAPABILITIES_ANALYSIS.md C2) — the run's scope, as above.
+    from app.tools.slack_notify import SlackNotifyTool
+    org = await w.org(0, [1])
+    await _secret(w, 0, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/ORG", org)
+    await _secret(w, 1, "SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/MINE", None)
+    tool = SlackNotifyTool()
+    tool.set_run_context("r", w.users[1].id, None)
+    assert await tool._saved_secret("SLACK_WEBHOOK_URL") == "https://hooks.slack.com/services/MINE"
+    tool.set_run_context("r", w.users[1].id, org)
+    assert await tool._saved_secret("SLACK_WEBHOOK_URL") == "https://hooks.slack.com/services/ORG"
+    tool.set_run_context("r", w.users[2].id, None)
+    assert await tool._saved_secret("SLACK_WEBHOOK_URL") is None
+    tool.set_run_context("r", w.users[0].id, None)  # who added the org's secret, on a personal agent
+    assert await tool._saved_secret("SLACK_WEBHOOK_URL") is None
+
+
 async def test_the_tools_of_a_run_are_its_agents_whatever_is_selected_in_the_app(w):
     from app.core.org_scope import Scope
     from app.models.user import User

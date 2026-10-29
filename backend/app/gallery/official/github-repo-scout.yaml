@@ -45,7 +45,7 @@ agent:
   max_steps: 10
   max_budget: 0.5
 requirements:
-  note: Works with public repositories (GitHub limits requests without a token). It asks you before each GitHub call, since
+  note: Works with public repositories (GitHub limits requests without a token — save one as the secret GITHUB_TOKEN). It asks you before each GitHub call, since
     the github tool can also write; it only reads — untick github in setup if you're happy with that.
 evals:
 - input: Should we use https://github.com/encode/httpx in production?

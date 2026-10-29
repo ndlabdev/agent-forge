@@ -19,9 +19,15 @@ _REQUEST_TIMEOUT = 20
 _MAX_OPERATIONS_PER_RUN = 10
 
 
+DEFAULT_SECRET = "GOOGLE_SERVICE_ACCOUNT_KEY"
+
+
 class GoogleSheetsTool(Tool):
     name = "google_sheets"
-    description = "Read from or write to a Google Spreadsheet."
+    description = (
+        "Read from or write to a Google Spreadsheet, with the service-account key saved as the secret "
+        "GOOGLE_SERVICE_ACCOUNT_KEY (or the secret named in key_secret). Never ask for or write the key."
+    )
     input_schema = {
         "type": "object",
         "properties": {
@@ -36,9 +42,11 @@ class GoogleSheetsTool(Tool):
                 "type": "string",
                 "description": "A1 notation",
             },
-            "service_account_key": {
+            "key_secret": {
                 "type": "string",
-                "description": "JSON key string",
+                "maxLength": 100,
+                "description": "Name of the saved secret holding the service-account JSON key "
+                               "(default GOOGLE_SERVICE_ACCOUNT_KEY)",
             },
             "values": {
                 "type": "array",
@@ -46,7 +54,7 @@ class GoogleSheetsTool(Tool):
                 "items": {"type": "array", "items": {}},
             },
         },
-        "required": ["operation", "spreadsheet_id", "range", "service_account_key"],
+        "required": ["operation", "spreadsheet_id", "range"],
     }
 
     def __init__(self) -> None:
@@ -58,8 +66,9 @@ class GoogleSheetsTool(Tool):
         operation: str,
         spreadsheet_id: str,
         range: str,
-        service_account_key: str,
         values: list[list] | None = None,
+        key_secret: str | None = None,
+        service_account_key: str | None = None,
         **kwargs: Any,
     ) -> str:
         self._op_count += 1
@@ -69,6 +78,13 @@ class GoogleSheetsTool(Tool):
         if operation not in ("read", "write"):
             return "Error: operation must be 'read' or 'write'"
 
+        # The saved key; a key in the call is honoured for agents made before.
+        if not service_account_key:
+            name = (key_secret or DEFAULT_SECRET).strip()
+            service_account_key = await self._saved_secret(name)
+            if not service_account_key:
+                return (f"Error: no service-account key saved as the secret {name}. Ask the user to add it in "
+                        "Settings → Secrets under that name — don't ask for the key itself.")
         try:
             key_data = json.loads(service_account_key)
         except (json.JSONDecodeError, TypeError):
