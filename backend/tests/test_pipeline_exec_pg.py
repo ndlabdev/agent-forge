@@ -84,6 +84,9 @@ class FakeRedis:
     async def delete(self, name: str) -> None:
         self.keys.discard(name)
 
+    async def mget(self, names: list[str]) -> list[str | None]:
+        return ["1" if n in self.keys else None for n in names]
+
     async def incr(self, name: str) -> int:
         self.counters[name] = self.counters.get(name, 0) + 1
         return self.counters[name]

@@ -20,12 +20,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 
 from app.config import get_settings
 from app.core import guardrails, run_cancel, run_events, run_timing
-from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS
+from app.core.engine import AgentEngine, EngineResult, TIMEOUT_SECONDS, has_image_attachments
 from app.core.run_state import EngineSuspended
 from app.core.chunking import chunk_document
 from app.core.contextualize import contextualize
 from app.core.embeddings import EmbeddingError
-from app.core.providers.errors import classify_llm_error, sanitize_error
+from app.core.providers.errors import classify_llm_error, quota_exhausted, sanitize_error
 from app.models.agent import Agent
 from app.models.approval_request import ApprovalRequest, ApprovalStatus
 from app.models.credit_transaction import CreditTransaction
@@ -445,6 +445,7 @@ async def _execute_inner(
                     agent=agent,
                     run=run,
                     user_tier=effective_tier,
+                    model=model,
                     db=db,
                     emit=emit,
                     user_api_key=user_api_key,
@@ -540,6 +541,14 @@ async def _execute_inner(
         except Exception as exc:
             logger.error("run_failed run=%s error_type=%s", run.id, type(exc).__name__, exc_info=True)
             user_message = sanitize_error(exc, is_byok=bool(user_api_key))
+            if not user_api_key and quota_exhausted(exc):
+                # The platform's quota with this provider is gone: route the next runs elsewhere.
+                from app.core import provider_health
+                from app.core.llm_router import get_provider
+                try:
+                    await provider_health.mark_out(redis_conn, get_provider(model))
+                except ValueError:
+                    pass
             run.status = RunStatus.ERROR
             run.resume_state = None
             run.error_message = user_message
@@ -901,8 +910,17 @@ async def _prepare_new_run(
     credits and mark the run RUNNING. Returns None if the run was failed."""
     # Load AI models from DB into cache
     from app.core.llm_router import select_model, get_credit_cost, get_provider, get_models
+    from app.core import provider_health
     db_models = await get_models(db)
-    model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models)
+    # A provider whose platform quota is used up is skipped — unless this user
+    # brings their own key for it (docs/CORE_CAPABILITIES_ANALYSIS.md C3).
+    unavailable = await provider_health.out_providers(await _get_redis())
+    if unavailable:
+        own = set((await db.execute(select(UserApiKey.provider).where(
+            UserApiKey.user_id == user.id, UserApiKey.is_active.is_(True)))).scalars())
+        unavailable = unavailable - own
+    model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models,
+                         has_images=has_image_attachments(run.attachments), unavailable=unavailable)
     credit_cost = get_credit_cost(model, db_models=db_models)
     if run.mode == "research":
         # Enforced here — not only at the API — because research runs are also

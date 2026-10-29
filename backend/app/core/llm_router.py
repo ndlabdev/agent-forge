@@ -266,15 +266,24 @@ def select_model(
     tier: str, agent_model_preference: str, task: str,
     db_models: dict[str, _ModelInfo] | None = None,
     has_images: bool = False,
+    unavailable: frozenset[str] = frozenset(),
 ) -> str:
     """Select LLM model based on user tier + agent config + task complexity.
 
     When *has_images* is True, only vision-capable models are eligible.
     Fail-closed: unknown models are treated as non-vision when has_images is True.
+    *unavailable*: providers whose platform quota is used up (core/provider_health)
+    — routing picks among the others while any is left; a model the agent is
+    pinned to is kept.
     """
     if _fake_enabled(agent_model_preference) and not has_images:
         return agent_model_preference  # load tests (FAKE_LLM_ENABLED only)
     models = db_models or _cache.models
+    if unavailable:
+        pinned = agent_model_preference not in ("auto", "") and agent_model_preference in models
+        reachable = {k: m for k, m in models.items() if m.provider not in unavailable}
+        if reachable and not pinned:
+            models = reachable
 
     def _vision_ok(model_id: str) -> bool:
         if not has_images:

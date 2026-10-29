@@ -507,6 +507,7 @@ class AgentEngine:
         dry_run_tools: bool = False,
         tool_allowlist: frozenset[str] | None = None,
         instructions: str | None = None,
+        model: str | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -539,7 +540,10 @@ class AgentEngine:
             ):
                 raise RuntimeError("Cannot resume run: approval has no decision yet")
             model = resume_state["model"]
-        else:
+        elif model is None:
+            # (A model chosen by the caller — the worker, which reserved its
+            # credits for it and routed around a provider out of quota — is
+            # used as is.)
             has_images = has_image_attachments(run.attachments)
             model = llm_router.select_model(
                 user_tier, agent.model_preference, run.task, has_images=has_images,
@@ -1371,13 +1375,24 @@ class AgentEngine:
                         notification_id=notification.id,
                     )
 
-            await emit_fn("approval_needed", {
+            event = {
                 "approval_id": approval_id,
                 "step": step,
                 "tool": tool_name,
                 "input": _sanitize_tool_input(tool_input),
                 "timeout_seconds": timeout,
-            })
+            }
+            await emit_fn("approval_needed", event)
+            if run.root_run_id and run.root_run_id != run.id:
+                # A step's or a helper agent's run waits here: said on the run it
+                # serves too — the chat or page someone is following
+                # (GET /approvals?run_id= lists it there).
+                from app.workers.tasks import _get_redis, _publish
+                try:
+                    await _publish(await _get_redis(), f"run:{run.root_run_id}", "approval_needed",
+                                   {**event, "run_id": run.id})
+                except Exception:
+                    logger.warning("approval_root_notice_failed run=%s", run.id, exc_info=True)
             logger.info("approval_requested run=%s tool=%s approval=%s", run.id, tool_name, approval_id)
 
             # Wait for decision via Redis pub/sub with enforced timeout
