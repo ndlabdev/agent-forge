@@ -8,7 +8,7 @@ from app.api.v1 import (
     two_factor, mcp_servers, alert_rules, developer_docs,
     secrets, trace_exports, widgets, batch_runs, approvals, chat, dashboard,
     prompt_templates, eval_harness, optimizations, interop,
-    artifacts, gallery, activity,
+    artifacts, gallery, activity, apps,
 )
 
 router = APIRouter()
@@ -46,6 +46,7 @@ router.include_router(org_activities.router, prefix="/org-activities", tags=["or
 router.include_router(activity.router, prefix="/activity", tags=["activity"])
 router.include_router(platform_keys.router, prefix="/platform-keys", tags=["platform-keys"])
 router.include_router(mcp_servers.router, prefix="/mcp-servers", tags=["mcp-servers"])
+router.include_router(apps.router, prefix="/apps", tags=["apps"])
 router.include_router(alert_rules.router, prefix="/alerts", tags=["alerts"])
 router.include_router(eval_harness.router, prefix="/agents", tags=["eval-harness"])
 router.include_router(optimizations.router, prefix="/agents", tags=["auto-optimize"])

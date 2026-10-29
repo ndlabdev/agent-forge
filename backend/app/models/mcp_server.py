@@ -33,6 +33,9 @@ class McpServer(Base):
         Index("idx_mcp_servers_org_active", "org_id", "created_at",
               postgresql_where="is_active = true AND org_id IS NOT NULL"),
         Index("idx_mcp_servers_checked", "last_checked_at", postgresql_where="is_active = true"),
+        # The Apps page: a space's connection to an app (docs/CONNECTIONS_PLAN.md).
+        Index("idx_mcp_servers_app", "app_key", "user_id", "org_id",
+              postgresql_where="is_active = true AND app_key IS NOT NULL"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -40,6 +43,9 @@ class McpServer(Base):
     org_id: Mapped[str | None] = mapped_column(String, ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     url: Mapped[str] = mapped_column(Text, nullable=False)
+    # Connected from the Apps page: its key in tools/mcp/directory.yaml (one
+    # connection per app and space); None for a server added by its URL.
+    app_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
     # Six characters, given once and never changed: part of its tools' names
     # (tools/mcp/naming.py), so renaming the server breaks no agent.
     handle: Mapped[str] = mapped_column(String(8), nullable=False, default=lambda: _new_handle())

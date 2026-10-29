@@ -200,9 +200,33 @@ def _decrypt(blob: str | None) -> dict[str, Any]:
     return json.loads(decrypt_api_key(blob)) if blob else {}
 
 
-async def _client(plan: Plan, saved: dict[str, Any]) -> dict[str, Any]:
-    """The client to sign in as: the one registered before with this issuer
-    (and this redirect), else a new one."""
+def preregistered_client(app_key: str | None) -> dict[str, Any] | None:
+    """Heedpilot's own OAuth app for a directory app that takes only clients
+    set up by hand (MCP_OAUTH_CLIENTS), or None."""
+    raw = get_settings().MCP_OAUTH_CLIENTS
+    if not app_key or not raw:
+        return None
+    try:
+        found = json.loads(raw).get(app_key)
+    except (ValueError, AttributeError):
+        logger.warning("mcp_oauth_clients_unreadable")
+        return None
+    if not isinstance(found, dict) or not found.get("client_id"):
+        return None
+    secret = found.get("client_secret") or None
+    method = found.get("auth_method") or ("client_secret_post" if secret else "none")
+    if method not in ("none", "client_secret_post", "client_secret_basic"):
+        return None
+    return {"client_id": str(found["client_id"]), "client_secret": secret, "auth_method": method}
+
+
+async def _client(plan: Plan, saved: dict[str, Any], app_key: str | None = None) -> dict[str, Any]:
+    """The client to sign in as: Heedpilot's own for the app when it has
+    one set up, else the one registered before with this issuer (and this
+    redirect), else a new one."""
+    own = preregistered_client(app_key)
+    if own:
+        return {**own, "kind": "preregistered", "issuer": plan.issuer, "redirect_uri": redirect_uri()}
     if saved.get("issuer") and issuers_match(saved["issuer"], plan.issuer) and saved.get("redirect_uri") == redirect_uri():
         return saved
     document = client_document_url()
@@ -210,6 +234,9 @@ async def _client(plan: Plan, saved: dict[str, Any]) -> dict[str, Any]:
         return {"client_id": document, "auth_method": "none", "kind": "cimd", "issuer": plan.issuer,
                 "redirect_uri": redirect_uri()}
     if not plan.registration_endpoint:
+        if app_key:
+            raise OAuthError("not_set_up", "Heedpilot isn't set up to sign in to this app yet — an administrator "
+                                           "adds its OAuth app first")
         raise OAuthError("no_registration", "This server's sign-in needs a client set up by hand, which isn't supported yet")
     metadata = OAuthClientMetadata(redirect_uris=[AnyUrl(redirect_uri())], client_name="Heedpilot", grant_types=GRANTS,
                                    response_types=["code"], token_endpoint_auth_method="none", scope=plan.scope)
@@ -241,7 +268,7 @@ async def start(db: Any, server: Any, user_id: str) -> str:
     if plan is None:
         raise OAuthError("not_oauth", "This server doesn't sign in with OAuth — give it a token or key instead")
     saved = await asyncio.to_thread(_decrypt, server.oauth_client_encrypted) if server.oauth_client_encrypted else {}
-    client = await _client(plan, saved)
+    client = await _client(plan, saved, getattr(server, "app_key", None))
     pkce = PKCEParameters.generate()
     state = pysecrets.token_urlsafe(32)
     pending = {"server_id": server.id, "user_id": user_id, "verifier": pkce.code_verifier, "plan": asdict(plan)}

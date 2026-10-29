@@ -197,6 +197,8 @@ class McpServerOut(BaseModel):
     org_id: str | None = None
     name: str
     url: str
+    # Connected from the Apps page: its key in tools/mcp/directory.yaml.
+    app_key: str | None = None
     handle: str = ""
     transport: str
     protocol_version: str | None = None
@@ -261,12 +263,28 @@ class McpServerToolOut(BaseModel):
     flags: list[dict[str, str]] = Field(default_factory=list)
     ask_before: bool = True
     is_enabled: bool
+    # Its definition now, hashed: turning it on approves this one (POST …/tools/apply).
+    current_hash: str | None = None
     # A changed tool: the definition that was approved (trust.row_definition),
     # to review against — None when it wasn't kept.
     approved_definition: dict[str, Any] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class McpToolChoice(BaseModel):
+    """One tool as the person chose it on a list they were shown (the Apps
+    page after signing in): on (approving the definition they saw, by its
+    hash) or off, and whether it asks first."""
+    id: str = Field(min_length=1, max_length=64)
+    hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    on: bool
+    ask_before: bool = True
+
+
+class McpToolChoices(BaseModel):
+    tools: list[McpToolChoice] = Field(min_length=1, max_length=300)
 
 
 class McpToolToggle(BaseModel):

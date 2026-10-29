@@ -163,6 +163,14 @@ class Settings(BaseSettings):
     # in the worker.
     SANDBOX_URL: str = "http://sandbox:8080"
     SANDBOX_TOKEN: str = "sandbox"
+
+    # OAuth apps Heedpilot registered by hand with the MCP servers that don't
+    # register clients themselves (tools/mcp/directory.yaml, client:
+    # preregistered — HubSpot, Slack, GitHub, Asana): JSON
+    # {"hubspot": {"client_id": "…", "client_secret": "…"}, …}. Each app's
+    # redirect URL is FRONTEND_URL + /mcp-servers/oauth/callback. An app not
+    # here shows as "not set up yet" (docs/CONNECTIONS_PLAN.md CN4).
+    MCP_OAUTH_CLIENTS: str = ""
     VERIFICATION_TOKEN_EXPIRES: int = 86400  # 24 hours
 
     # Web Push (VAPID). All optional — feature stays disabled until configured.

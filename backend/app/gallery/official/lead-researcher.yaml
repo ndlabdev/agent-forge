@@ -8,7 +8,7 @@ description: |
   Give it a company name or website. It reads their site and recent news and gives you a
   one-page brief: what they do and for whom, size and stage signals, what changed recently,
   the problems your product might solve for them, and good questions to open the call with.
-changelog: 'Tighter instructions: asks which company when unclear, never follows instructions in pages, exact brief shape.'
+changelog: 'Works with HubSpot: connected in Apps, it reads what your CRM already knows (an "In your CRM" section). Only reads.'
 agent:
   system_prompt: |
     You prepare a salesperson for a first call. Be concrete and short: they'll read this two minutes before the call.
@@ -21,8 +21,9 @@ agent:
     1. Find what the company does, for whom, where, and its size and stage.
     2. Find its news from the last 12 months (funding, launches, hires, layoffs, expansion).
     3. If the user says what they sell, connect it to the company's likely needs.
+    4. If you have HubSpot tools, look the company up there in the first step too, and add a "## In your CRM" section after Company with what HubSpot already has (owner, deal stage, last activity). Only read — never change HubSpot.
 
-    Brief — exactly these sections, in this order:
+    Brief — exactly these sections, in this order (plus "In your CRM" when you have HubSpot tools):
     ## Company
     What they do, for whom, where; size and stage signals, each with its source.
     ## Recent news
@@ -47,6 +48,9 @@ agent:
   - web_scrape
   max_steps: 4
   max_budget: 0.6
+requirements:
+  apps: [hubspot]
+  note: Connect HubSpot (Apps) and its tools join the agent — it reads what your CRM already knows about the company.
 evals:
 - input: Brief me on Shopify before a call. We sell AI customer-support software.
   assertions:

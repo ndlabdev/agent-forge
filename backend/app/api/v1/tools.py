@@ -86,7 +86,7 @@ async def list_active_tools(
     mcp_result = await db.execute(
         select(McpServer.name, McpServerTool.name, McpServerTool.description, McpServerTool.input_schema,
                McpServer.org_id, McpServerTool.call_name, McpServerTool.annotations, McpServerTool.ask_before,
-               McpServer.id, McpServer.last_error)
+               McpServer.id, McpServer.last_error, McpServer.app_key)
         .join(McpServerTool, McpServerTool.server_id == McpServer.id)
         .where(McpServer.is_active.is_(True), org_scope.visible(McpServer, current_user.id, org_id),
                McpServerTool.is_enabled.is_(True), McpServerTool.state == "approved")
@@ -96,12 +96,17 @@ async def list_active_tools(
 
     for row in mcp_result.all():
         (server_name, tool_name, tool_desc, tool_schema, server_org, tool_call_name, annotations, ask_before,
-         server_id, server_error) = row
+         server_id, server_error, app_key) = row
+        # An app connected from the Apps page reads as the app; its risk shows
+        # only when the app declares it (unsaid, the MCP default "may delete" alarms).
+        declared = bool(annotations) and ("readOnlyHint" in annotations or "destructiveHint" in annotations)
+        risk = mcp_trust.risk(annotations) if declared or not app_key else None
         data.append(ToolOut(
             name=tool_call_name,
-            display_name=f"{tool_name} · {server_name} (MCP)",
+            display_name=f"{tool_name} · {server_name}" + ("" if app_key else " (MCP)"),
             mcp_tool_name=tool_name,
             mcp_server_id=server_id,
+            mcp_app_key=app_key,
             # Its last check failed: runs may not reach these tools.
             mcp_server_error=bool(server_error),
             description=tool_desc or f"MCP tool from {server_name}",
@@ -112,8 +117,8 @@ async def list_active_tools(
             mcp_server_name=server_name,
             # Every MCP tool acts outside; its risk is the server's word (display only).
             acts_outside=True,
-            mcp_risk=mcp_trust.risk(annotations),
-            risk=mcp_trust.risk(annotations),
+            mcp_risk=risk,
+            risk=risk,
             asks_before=ask_before,
             scope="org" if server_org else "personal",
         ))

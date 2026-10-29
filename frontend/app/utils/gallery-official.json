@@ -227,7 +227,12 @@
   "asks_before": [],
   "needs_plan": null,
   "steps": null,
-  "requirements": {},
+  "requirements": {
+   "note": "Connect HubSpot (Apps) and its tools join the agent — it reads what your CRM already knows about the company.",
+   "apps": [
+    "hubspot"
+   ]
+  },
   "tests": 4,
   "tested": null,
   "example": null

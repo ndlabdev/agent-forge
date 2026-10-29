@@ -60,12 +60,19 @@ class Requirements(BaseModel):
     # What knowledge base it expects, in words ("Your help-center articles").
     knowledge: str | None = Field(default=None, max_length=300)
     note: str | None = Field(default=None, max_length=500)
+    # Apps it works with (tools/mcp/directory.yaml keys): connected in the
+    # space, their tools that are on join the installed agent (docs/CONNECTIONS_PLAN.md CN3).
+    apps: list[str] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def secret_names(self):
         bad = [s for s in self.secrets if not re.match(SECRET_NAME_PATTERN, s)]
         if bad:
             raise ValueError(f"secret names are UPPER_SNAKE_CASE: {bad}")
+        from app.tools.mcp.directory import entry
+        unknown = [a for a in self.apps if entry(a) is None]
+        if unknown:
+            raise ValueError(f"apps not in tools/mcp/directory.yaml: {unknown}")
         return self
 
 

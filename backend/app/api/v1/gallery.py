@@ -323,6 +323,31 @@ def _tool_status(tools: list[str], available: set[str], plan: str) -> list[dict]
     return out
 
 
+async def _app_tools(db: AsyncSession, user_id: str, org_id: str | None, keys: list[str]) -> list[dict]:
+    """The apps a listing works with (requirements.apps): whether the new
+    agent's space has each connected (signed in), and its tools that are on —
+    those join the agent as it's installed (docs/CONNECTIONS_PLAN.md CN3)."""
+    from app.models.mcp_server import McpServer, McpServerTool
+    from app.tools.mcp.directory import entry
+    if not keys:
+        return []
+    space = (McpServer.org_id == org_id) if org_id else and_(McpServer.user_id == user_id, McpServer.org_id.is_(None))
+    rows = (await db.execute(
+        select(McpServer.app_key, McpServerTool.call_name)
+        .outerjoin(McpServerTool, and_(McpServerTool.server_id == McpServer.id, McpServerTool.state == "approved",
+                                       McpServerTool.is_enabled.is_(True)))
+        .where(McpServer.is_active.is_(True), McpServer.app_key.in_(keys), McpServer.needs_sign_in.is_(False), space)
+    )).all()
+    connected: set[str] = set()
+    tools: dict[str, set[str]] = {k: set() for k in keys}
+    for key, call_name in rows:
+        connected.add(key)
+        if call_name:
+            tools[key].add(call_name)
+    return [{"key": k, "name": e["name"], "icon": e["icon"], "connected": k in connected, "tools": sorted(tools[k])}
+            for k in keys if (e := entry(k)) is not None]
+
+
 @router.get("/{slug}/check", summary="What installing this needs from your account")
 async def check_install(
     slug: str,
@@ -359,6 +384,8 @@ async def check_install(
         "asks_before": _default_asks(listing, version, tools),
         "secrets": [{"name": s, "have": s in have} for s in wanted],
         "knowledge": (version.requirements or {}).get("knowledge"),
+        "apps": [{**a, "tools": len(a["tools"])} for a in await _app_tools(
+            db, current_user.id, org_id, (version.requirements or {}).get("apps") or [])],
         "tests": tests,
         "tests_available": tests > 0 and plan != "free",
         "installs": [{"agent_id": a, "prompt_template_id": p, "version": v, "created_at": c, "name": n}
@@ -388,6 +415,7 @@ async def install_listing(
 
     org_id, member = await new_agent_org(db, current_user, body.org_agent)
     plan = await _plan_for(db, current_user, org_id)
+    apps = await _app_tools(db, current_user.id, org_id, (version.requirements or {}).get("apps") or [])
     spec = AgentExport.model_validate({"name": listing.name, **{
         k: v for k, v in version.snapshot.items() if k != "ask_before"}})
     all_tools = _tools_of(listing, version)
@@ -423,6 +451,9 @@ async def install_listing(
         fields.update(name=body.name or listing.name, description=fields.get("description") or listing.summary,
                       pipeline=null())
         agent = make(fields)
+        # The tools of the apps it works with that this space has connected (each asks first as set there).
+        for app in apps:
+            agent.tools = [*(agent.tools or []), *(t for t in app["tools"] if t not in (agent.tools or []))]
     db.add(agent)
     await db.flush()
     made.append(agent)
@@ -465,6 +496,9 @@ async def install_listing(
         "asks_before": [t for t in all_tools if t in asked and t in usable],
         "tests": tests,
         "tests_skipped": tests_skipped,
+        # Apps it works with: added (their tools that are on), or not connected here yet.
+        "apps": [{"key": a["key"], "name": a["name"], "connected": a["connected"],
+                  "added": len(a["tools"]) if not spec.pipeline else 0} for a in apps],
     }
     return response
 

@@ -27,6 +27,7 @@ from app.schemas.mcp_server import (
     McpServerOut,
     McpServerToolOut,
     McpServerUpdate,
+    McpToolChoices,
     McpToolToggle,
 )
 from app.tools._ssrf import check_ssrf
@@ -292,8 +293,10 @@ async def probe_mcp_server(
 @router.get("/directory", summary="MCP servers we checked ourselves, to add in a click")
 async def mcp_directory(current_user: User = Depends(get_current_user)) -> dict:
     """tools/mcp/directory.yaml: each connected to by us, its URL as its maker documents it."""
+    from app.api.v1.apps import available
     from app.tools.mcp.directory import entries
-    return {"status": "success", "data": entries()}
+    # An app whose server takes only hand-made clients is listed as not set up until Heedpilot has its own.
+    return {"status": "success", "data": [{**e, "available": available(e)} for e in entries()]}
 
 
 @router.get("/oauth/client.json", include_in_schema=False)
@@ -765,6 +768,52 @@ async def toggle_mcp_tool(
     await db.commit()
     await db.refresh(tool)
     return {"status": "success", "data": _tool_out(tool)}
+
+
+@router.post("/{server_id}/tools/apply", summary="Turn several MCP tools on or off at once, as chosen on a list")
+async def apply_mcp_tools(
+    server_id: str,
+    body: McpToolChoices,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The tools of a server just connected, as the person left them on the
+    list they were shown (docs/CONNECTIONS_PLAN.md: reads on, writes asking
+    first, deletes off — their choice to change). A tool turned on is
+    approved only as the definition they saw (its hash); one that changed
+    since stays as it was and is listed under ``kept``."""
+    await check_rate_limit(f"rl:mcp_apply_tools:{current_user.id}", limit=10, window_seconds=60)
+    server = await _managed_server(server_id, current_user, db)
+    wanted = {c.id: c for c in body.tools}
+    rows = (await db.execute(select(McpServerTool).where(
+        McpServerTool.server_id == server.id, McpServerTool.id.in_(list(wanted))).with_for_update())).scalars().all()
+    kept: list[str] = []
+    unattended: list[str] = []
+    for tool in rows:
+        choice = wanted[tool.id]
+        if choice.on:
+            if tool.state == "gone" or tool.current_hash != choice.hash:
+                kept.append(tool.name)
+                continue
+            if tool.state != "approved" or tool.approved_hash != tool.current_hash:
+                await _approve(db, current_user, request, server, tool)
+            tool.is_enabled = True
+            if not choice.ask_before and tool.ask_before is not False:
+                unattended.append(tool.name)
+            tool.ask_before = choice.ask_before
+        elif tool.is_enabled:
+            tool.is_enabled = False
+    if unattended:
+        await record_audit(db, current_user.id, "mcp_tool.runs_without_asking", request=request,
+                           details=f"server={server.id} tools={unattended[:20]!r}")
+        await _note(db, server, current_user.id, "mcp.tool_unattended",
+                    f"let {len(unattended)} tools on {server.name} run without asking", tools=unattended[:20])
+    await db.commit()
+    tools = (await db.execute(select(McpServerTool).where(McpServerTool.server_id == server.id)
+                              .order_by(McpServerTool.name))).scalars().all()
+    return {"status": "success", "data": {"tools": [_tool_out(t) for t in tools if t.state != "gone"],
+                                          "kept": kept[:300]}}
 
 
 async def _approve(db: AsyncSession, user: User, request: Request, server: McpServer, tool: McpServerTool) -> None:

@@ -259,7 +259,7 @@ async def test_install_makes_a_safe_agent_with_its_tests(w, tidy):
     assert agent["tools"] == ["web_search", "email_send", "file_create"]
     assert agent["approval_config"] == {"enabled": True, "tools": ["email_send", "file_create"], "timeout_seconds": 3600}
     assert meta == {"left_out": [], "needs_plan": [], "asks_before": ["email_send", "file_create"],
-                    "tests": 1, "tests_skipped": None}
+                    "tests": 1, "tests_skipped": None, "apps": []}
     async with w.factory() as db:
         suite = (await db.execute(select(EvalSuite).where(EvalSuite.agent_id == agent["id"]))).scalar_one()
         install = (await db.execute(select(ListingInstall).where(ListingInstall.agent_id == agent["id"]))).scalar_one()

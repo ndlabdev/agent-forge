@@ -8,6 +8,14 @@
 #                   registration (CIMD or DCR) were found; signing in itself
 #                   needs an account there.
 # Re-check before adding or changing an entry (tools/mcp/directory.py has how).
+#
+# The Apps page (docs/CONNECTIONS_PLAN.md) shows these too:
+#   category — where it's listed; icon — an Iconify name;
+#   client   — auto: Heedpilot registers itself (CIMD / DCR) when someone
+#              signs in; preregistered: the server takes only clients set up
+#              by hand — Heedpilot's own, from MCP_OAUTH_CLIENTS (config.py),
+#              and until it's there the app shows as "not set up yet";
+#   note     — what someone should know before connecting.
 
 - key: deepwiki
   name: DeepWiki
@@ -18,6 +26,8 @@
   checked: connected
   checked_on: "2026-10-24"
   suggested_tools: [ask_wiki_question, read_wiki_structure, read_wiki_contents]
+  category: dev
+  icon: i-lucide-book-open
 
 - key: cloudflare-docs
   name: Cloudflare Docs
@@ -28,6 +38,8 @@
   checked: connected
   checked_on: "2026-10-24"
   suggested_tools: [search_cloudflare_documentation]
+  category: dev
+  icon: i-simple-icons-cloudflare
 
 - key: context7
   name: Context7
@@ -38,6 +50,8 @@
   checked: connected
   checked_on: "2026-10-24"
   suggested_tools: [resolve-library-id, query-docs]
+  category: dev
+  icon: i-lucide-library
 
 - key: hugging-face
   name: Hugging Face
@@ -48,6 +62,8 @@
   checked: connected
   checked_on: "2026-10-24"
   suggested_tools: [hub_repo_search, hub_repo_details]
+  category: dev
+  icon: i-simple-icons-huggingface
 
 - key: linear
   name: Linear
@@ -57,6 +73,8 @@
   docs: https://linear.app/docs/mcp
   checked: sign_in_found
   checked_on: "2026-10-24"
+  category: projects
+  icon: i-simple-icons-linear
 
 - key: notion
   name: Notion
@@ -66,6 +84,8 @@
   docs: https://developers.notion.com/docs/get-started-with-mcp
   checked: sign_in_found
   checked_on: "2026-10-24"
+  category: docs
+  icon: i-simple-icons-notion
 
 - key: sentry
   name: Sentry
@@ -75,15 +95,19 @@
   docs: https://mcp.sentry.dev/
   checked: sign_in_found
   checked_on: "2026-10-24"
+  category: dev
+  icon: i-simple-icons-sentry
 
 - key: atlassian
-  name: Atlassian (Jira, Confluence)
+  name: Jira & Confluence
   url: https://mcp.atlassian.com/v2/mcp
   auth: oauth
   description: Work with Jira issues and Confluence pages.
   docs: https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/
   checked: sign_in_found
   checked_on: "2026-10-24"
+  category: projects
+  icon: i-simple-icons-atlassian
 
 - key: stripe
   name: Stripe
@@ -93,3 +117,68 @@
   docs: https://docs.stripe.com/mcp
   checked: sign_in_found
   checked_on: "2026-10-24"
+  category: payments
+  icon: i-simple-icons-stripe
+
+# ── Checked 2026-10-29 (docs/CONNECTIONS_PLAN.md CN0): sign-in metadata found ──
+
+- key: intercom
+  name: Intercom
+  url: https://mcp.intercom.com/mcp
+  auth: oauth
+  description: Search and read Intercom conversations, contacts and companies.
+  docs: https://developers.intercom.com/docs/guides/mcp
+  checked: sign_in_found
+  checked_on: "2026-10-29"
+  category: helpdesk
+  icon: i-simple-icons-intercom
+  note: Intercom supports it for workspaces hosted in the US only.
+
+- key: hubspot
+  name: HubSpot
+  url: https://mcp.hubspot.com
+  auth: oauth
+  description: Search, read and update HubSpot contacts, companies, deals and more.
+  docs: https://developers.hubspot.com/docs/apps/developer-platform/build-apps/integrate-with-the-remote-hubspot-mcp-server
+  checked: sign_in_found
+  checked_on: "2026-10-29"
+  category: crm
+  icon: i-simple-icons-hubspot
+  client: preregistered
+
+- key: slack
+  name: Slack
+  url: https://mcp.slack.com/mcp
+  auth: oauth
+  description: Search and read channels and threads, and send messages as you.
+  docs: https://docs.slack.dev/ai/slack-mcp-server
+  checked: sign_in_found
+  checked_on: "2026-10-29"
+  category: chat
+  icon: i-simple-icons-slack
+  client: preregistered
+  note: A Slack workspace admin may have to approve Heedpilot first.
+
+- key: github
+  name: GitHub
+  url: https://api.githubcopilot.com/mcp/
+  auth: oauth
+  description: Work with repositories, issues, pull requests and code.
+  docs: https://github.com/github/github-mcp-server
+  checked: sign_in_found
+  checked_on: "2026-10-29"
+  category: dev
+  icon: i-simple-icons-github
+  client: preregistered
+
+- key: asana
+  name: Asana
+  url: https://mcp.asana.com/v2/mcp
+  auth: oauth
+  description: Find, create and update Asana tasks and projects.
+  docs: https://developers.asana.com/docs/using-asanas-mcp-server
+  checked: sign_in_found
+  checked_on: "2026-10-29"
+  category: projects
+  icon: i-simple-icons-asana
+  client: preregistered

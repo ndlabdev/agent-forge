@@ -16,6 +16,8 @@ class ToolOut(BaseModel):
     is_mcp: bool = False
     mcp_server_name: str | None = None
     mcp_server_id: str | None = None
+    # Its server was connected from the Apps page: the app (tools/mcp/directory.yaml key).
+    mcp_app_key: str | None = None
     # An MCP tool: its name on the server, and whether the server's last check failed.
     mcp_tool_name: str | None = None
     mcp_server_error: bool = False

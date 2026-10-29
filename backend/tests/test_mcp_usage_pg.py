@@ -90,6 +90,17 @@ async def test_usage_names_the_agents_and_counts_calls_errors_and_time(w, remote
     assert (await w.client.get(f"/api/v1/mcp-servers/{sid}")).json()["data"]["used_by"] == 2
 
 
+async def test_a_server_counts_only_the_agents_that_have_its_own_tools(w, remote):
+    # Another server's tools in an agent don't make this one "used" (the count
+    # once read every server's tools).
+    sid, tools = await _server(w, remote)
+    other, _ = await _server(w, remote, name="Other desk")
+    await _agent(w, 0, [tools["add"]["call_name"]], name="Uses the first")
+    w.as_user(0)
+    cards = {c["id"]: c for c in (await w.client.get("/api/v1/mcp-servers")).json()["data"]}
+    assert (cards[sid]["used_by"], cards[other]["used_by"]) == (1, 0)
+
+
 async def test_a_member_sees_only_the_organizations_agents_they_may_use(w, remote):
     org = await w.org(0, [1])
     sid, tools = await _server(w, remote, 0, org_server=True)
@@ -174,7 +185,9 @@ async def test_plans_and_limits_are_the_spaces(w, remote, monkeypatch):
 async def test_the_directory_lists_checked_servers_only(w):
     from app.tools.mcp.directory import entries
     r = (await w.client.get("/api/v1/mcp-servers/directory")).json()["data"]
-    assert r == entries() and len(r) >= 5
+    assert [{k: v for k, v in e.items() if k != "available"} for e in r] == entries() and len(r) >= 5
+    # One whose server takes only hand-made clients is listed as not set up until Heedpilot has its own.
+    assert {e["key"]: e["available"] for e in r}["hubspot"] is False
     assert all(e["url"].startswith("https://") and e["docs"].startswith("https://") for e in r)
     assert all(e["checked"] in ("connected", "sign_in_found") and e["checked_on"] for e in r)
     assert all(e["auth"] == "oauth" for e in r if e["checked"] == "sign_in_found")
