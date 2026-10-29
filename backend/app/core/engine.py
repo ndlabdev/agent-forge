@@ -95,20 +95,29 @@ _SENSITIVE_KEYS = {
     "password", "passwd", "credentials",
     "cookie", "session_token", "session_key", "x-api-key",
     "connection_string", "database_url", "db_url",
+    "auth_token", "x-auth-token",
+    # Built-in tools that take a credential as an argument: a Slack incoming
+    # webhook posts for whoever has it, a service account key holds a private
+    # key, a presigned URL writes to the bucket until it expires.
+    "webhook_url", "service_account_key", "presigned_url",
 }
 
 
+def _sanitize_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return _sanitize_tool_input(value)
+    if isinstance(value, list):
+        return [_sanitize_value(v) for v in value]
+    return value
+
+
 def _sanitize_tool_input(input_data: dict) -> dict:
-    """Redact sensitive values from tool inputs before storage."""
-    sanitized = {}
-    for key, value in input_data.items():
-        if key.lower() in _SENSITIVE_KEYS:
-            sanitized[key] = "***REDACTED***"
-        elif isinstance(value, dict):
-            sanitized[key] = _sanitize_tool_input(value)
-        else:
-            sanitized[key] = value
-    return sanitized
+    """Redact sensitive values from tool inputs before storage (in nested
+    objects and lists too)."""
+    return {
+        key: "***REDACTED***" if key.lower() in _SENSITIVE_KEYS else _sanitize_value(value)
+        for key, value in input_data.items()
+    }
 
 
 def _estimate_tokens(text: str) -> int:
@@ -1317,6 +1326,8 @@ class AgentEngine:
             # Use separate session to avoid committing unrelated ORM state from engine
             async with AsyncSessionFactory() as approval_db:
                 from app.core.agent_access import approval_for_managers
+                from app.core.tool_label import tool_label
+                label = await tool_label(approval_db, tool_name)
                 approval = ApprovalRequest(
                     run_id=run.id,
                     user_id=run.user_id,
@@ -1332,8 +1343,8 @@ class AgentEngine:
                 if approval.for_managers:
                     notification = Notification(
                         user_id=run.user_id, agent_id=agent.id, run_id=run.id, event="approval_waiting",
-                        title=f"Waiting for approval: {tool_name}",
-                        body=f"'{agent.name}' wants to call '{tool_name}'. Its managers decide; the run goes on once they do.",
+                        title=f"Waiting for approval: {label}"[:200],
+                        body=f"'{agent.name}' wants to use {label}. Its managers decide; the run goes on once they do."[:500],
                     )
                 else:
                     notification = Notification(
@@ -1341,8 +1352,8 @@ class AgentEngine:
                         agent_id=agent.id,
                         run_id=run.id,
                         event="approval_needed",
-                        title=f"Approval needed: {tool_name}",
-                        body=f"Agent '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.",
+                        title=f"Approval needed: {label}"[:200],
+                        body=f"Agent '{agent.name}' wants to use {label}. Review and approve or reject."[:500],
                     )
                 approval_db.add(notification)
                 await approval_db.commit()
@@ -1352,11 +1363,11 @@ class AgentEngine:
                 # Bell + Web Push (lazy import: workers.tasks imports this module).
                 from app.workers.tasks import _notify_approval_needed, _notify_managers
                 if approval.for_managers:
-                    await _notify_managers(approval_db, run, agent, approval_id=approval_id, tool_name=tool_name)
+                    await _notify_managers(approval_db, run, agent, approval_id=approval_id, tool_name=label)
                 else:
                     await _notify_approval_needed(
                         approval_db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
-                        approval_id=approval_id, tool_name=tool_name,
+                        approval_id=approval_id, tool_name=label,
                         notification_id=notification.id,
                     )
 

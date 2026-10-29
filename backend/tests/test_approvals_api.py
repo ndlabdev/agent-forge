@@ -64,7 +64,8 @@ async def db() -> AsyncGenerator[AsyncSession, None]:
         await trans.rollback()
 
 
-async def _paused_run(db: AsyncSession, *, run_status: str = RunStatus.WAITING_APPROVAL) -> tuple[Run, ApprovalRequest]:
+async def _paused_run(db: AsyncSession, *, run_status: str = RunStatus.WAITING_APPROVAL,
+                      asked_ago: timedelta | None = None) -> tuple[Run, ApprovalRequest]:
     agent = Agent(user_id=OWNER_ID, name="Mailer", system_prompt="s")
     db.add(agent)
     await db.flush()
@@ -73,6 +74,8 @@ async def _paused_run(db: AsyncSession, *, run_status: str = RunStatus.WAITING_A
     await db.flush()
     ap = ApprovalRequest(run_id=run.id, user_id=OWNER_ID, agent_id=agent.id, step=2,
                          tool_name="email_send", tool_input={"to": "a@b.c"}, timeout_seconds=7200)
+    if asked_ago is not None:
+        ap.created_at = datetime.now(timezone.utc) - asked_ago
     db.add(ap)
     await db.flush()
     return run, ap
@@ -141,6 +144,7 @@ class TestApprovalDetail:
         await _paused_run(db)  # another run's approval
         r = await ac.get("/api/v1/approvals", params={"run_id": run.id})
         assert [a["id"] for a in r.json()["data"]] == [ap.id]
+        assert r.json()["data"][0]["agent_name"] == "Mailer"  # the card says whose agent asks
 
 
 @pytest.mark.asyncio
@@ -160,6 +164,26 @@ class TestDecide:
         assert r.status_code == 200
         assert ctx["calls"]["enqueued"] == []
         assert ctx["calls"]["published"] == [(f"approval:{run.id}:{ap.id}", "rejected")]
+
+    async def test_past_its_deadline_it_is_expired_not_approved(self, client, db):
+        ac, ctx = client
+        run, ap = await _paused_run(db, asked_ago=timedelta(hours=3))  # a two-hour wait
+        r = await ac.post(f"/api/v1/approvals/{ap.id}/decide", json={"action": "approve"})
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "APPROVAL_EXPIRED"
+        await db.refresh(ap)
+        assert ap.status == "expired" and ap.decided_by is None
+        assert ctx["calls"]["enqueued"] == [run.id]  # the paused run goes on without the tool
+        assert ctx["calls"]["published"] == []
+
+    async def test_a_run_that_has_ended_no_longer_waits(self, client, db):
+        # An inline wait whose worker died: the run ended, its approval stayed pending.
+        ac, ctx = client
+        _, ap = await _paused_run(db, run_status=RunStatus.TIMEOUT)
+        r = await ac.post(f"/api/v1/approvals/{ap.id}/decide", json={"action": "approve"})
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "APPROVAL_EXPIRED"
+        await db.refresh(ap)
+        assert ap.status == "expired"
+        assert ctx["calls"] == {"enqueued": [], "published": []}
 
     async def test_second_decision_rejected(self, client, db):
         ac, _ = client
@@ -246,3 +270,20 @@ class TestPushPayloads:
             _SubsDB([]), user_id="u1", agent_name="A", run_id="r", approval_id="a",
             tool_name="t", notification_id="n",
         )
+
+
+# ── What a stored tool call may show (core/engine._sanitize_tool_input) ──
+
+
+def test_credentials_in_tool_input_are_hidden_also_in_lists():
+    from app.core.engine import _sanitize_tool_input
+    out = _sanitize_tool_input({
+        "webhook_url": "https://hooks.slack.com/services/T0/B0/x", "message": "hi",
+        "service_account_key": "{\"private_key\": \"-----BEGIN\"}", "presigned_url": "https://s3/x?X-Amz-Signature=s",
+        "headers": {"Authorization": "Bearer t", "Accept": "json"},
+        "items": [{"token": "t1", "id": 1}, "plain", [{"password": "p"}]],
+    })
+    assert out["webhook_url"] == out["service_account_key"] == out["presigned_url"] == "***REDACTED***"
+    assert out["message"] == "hi"
+    assert out["headers"] == {"Authorization": "***REDACTED***", "Accept": "json"}
+    assert out["items"] == [{"token": "***REDACTED***", "id": 1}, "plain", [{"password": "***REDACTED***"}]]

@@ -15,7 +15,7 @@ from html import escape as html_escape
 import redis.asyncio as aioredis
 
 logger = logging.getLogger(__name__)
-from sqlalchemy import case, func, or_, select, text, update, delete
+from sqlalchemy import and_, case, func, or_, select, text, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
 
 from app.config import get_settings
@@ -499,8 +499,10 @@ async def _execute_inner(
             suspended = exc
             from app.core.agent_access import approval_for_managers
             for_managers = await approval_for_managers(db, run.user_id, agent)
+            from app.core.tool_label import tool_label
+            label = await tool_label(db, exc.approval["tool_name"])
             approval_notification = _suspend_run(
-                db, run, agent, exc, byok=bool(user_api_key), for_managers=for_managers)
+                db, run, agent, exc, byok=bool(user_api_key), for_managers=for_managers, label=label)
 
         except run_cancel.RunCancelled as exc:
             # Stopped by a person between two steps. Once it has called the
@@ -574,11 +576,11 @@ async def _execute_inner(
                 "run_suspended run=%s approval=%s tool=%s", run.id, ap["id"], ap["tool_name"],
             )
             if for_managers:
-                await _notify_managers(db, run, agent, approval_id=ap["id"], tool_name=ap["tool_name"])
+                await _notify_managers(db, run, agent, approval_id=ap["id"], tool_name=label)
             else:
                 await _notify_approval_needed(
                     db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
-                    approval_id=ap["id"], tool_name=ap["tool_name"],
+                    approval_id=ap["id"], tool_name=label,
                     notification_id=approval_notification.id,
                 )
             return
@@ -838,7 +840,7 @@ async def _prepare_resumed_run(
 
 def _suspend_run(
     db: AsyncSession, run: Run, agent: Agent, exc: EngineSuspended, *, byok: bool,
-    for_managers: bool = False,
+    for_managers: bool = False, label: str | None = None,
 ) -> Notification:
     """Stage the pause: snapshot, partial progress and the approval request.
     *for_managers*: the run is of someone who only uses the agent — its
@@ -866,11 +868,12 @@ def _suspend_run(
         timeout_seconds=ap["timeout_seconds"],
         for_managers=for_managers,
     ))
+    label = label or ap["tool_name"]  # the tool as people read it (core/tool_label)
     if for_managers:
         notification = Notification(
             user_id=run.user_id, agent_id=agent.id, run_id=run.id, event="approval_waiting",
-            title=f"Waiting for approval: {ap['tool_name']}",
-            body=f"'{agent.name}' wants to call '{ap['tool_name']}'. Its managers decide; the run goes on once they do.")
+            title=f"Waiting for approval: {label}"[:200],
+            body=f"'{agent.name}' wants to use {label}. Its managers decide; the run goes on once they do."[:500])
     else:
         notification = Notification(
             user_id=run.user_id,
@@ -878,8 +881,8 @@ def _suspend_run(
             run_id=run.id,
             event="approval_needed",
             link=f"/approvals/{ap['id']}",
-            title=f"Approval needed: {ap['tool_name']}",
-            body=f"Agent '{agent.name}' wants to call '{ap['tool_name']}'. Review and approve or reject.",
+            title=f"Approval needed: {label}"[:200],
+            body=f"Agent '{agent.name}' wants to use {label}. Review and approve or reject."[:500],
         )
     db.add(notification)
     return notification
@@ -1429,8 +1432,9 @@ async def _notify_managers(
     """A request waits for the agent's managers (docs/ORG_PLAN.md F7): each is
     told — bell and Web Push — the run's owner is not asked. Best-effort."""
     from app.core.agent_access import managers_of
+    # tool_name: as people read it (core/tool_label).
     title = (title or f"Approval needed: {tool_name}")[:200]
-    body = (body or f"A run of '{agent.name}' wants to call '{tool_name}'. Review and approve or reject.")[:500]
+    body = (body or f"A run of '{agent.name}' wants to use {tool_name}. Review and approve or reject.")[:500]
     try:
         told = []
         for manager_id in await managers_of(db, agent):
@@ -1469,8 +1473,8 @@ async def _notify_approval_needed(
     blocks the run until this user acts. Best-effort — never raises.
     """
     # (title / body given: the request isn't a tool call — an approval step.)
-    title = title or f"Approval needed: {tool_name}"
-    body = body or f"Agent '{agent_name}' wants to call '{tool_name}'. Review and approve or reject."
+    title = (title or f"Approval needed: {tool_name}")[:200]
+    body = (body or f"Agent '{agent_name}' wants to use {tool_name}. Review and approve or reject.")[:500]
     # (The bell heard of it when its Notification was committed: core/notify.py.)
     try:
         await _send_web_push(
@@ -1652,6 +1656,9 @@ _STUCK_RUN_REAP_AFTER_SECONDS = 3900  # 65 min
 # Grace after a pending approval's own timeout for the worker to resume and
 # finalize the run before the reaper treats it as orphaned.
 _APPROVAL_RESUME_GRACE_SECONDS = 900  # 15 min
+# Past an inline approval's deadline its engine has stopped listening; this
+# much later the sweep expires it if the engine (its worker gone) didn't.
+_INLINE_APPROVAL_GRACE_SECONDS = 60
 
 
 @celery_app.task(
@@ -1766,18 +1773,24 @@ async def _process_paused_runs() -> None:
 
     async with _get_session_factory()() as db:
         paused_run_ids = select(Run.id).where(Run.status == RunStatus.WAITING_APPROVAL)
+        ended_run_ids = select(Run.id).where(Run.status.in_(RunStatus.TERMINAL))
+        deadline = ApprovalRequest.created_at + func.make_interval(
+            0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds)
 
-        # 1. Expire overdue approvals — paused runs only. Inline (non-suspending)
-        #    waits expire their own approvals inside the engine.
+        # 1. Expire overdue approvals of paused runs. An inline (non-suspending)
+        #    wait expires its own approval inside the engine — unless its worker
+        #    died (a time limit, a restart): then nobody listens any more, so it
+        #    goes too, a minute past its deadline or once its run has ended.
         expired = (
             await db.execute(
                 update(ApprovalRequest)
                 .where(
                     ApprovalRequest.status == ApprovalStatus.PENDING,
-                    ApprovalRequest.run_id.in_(paused_run_ids),
-                    ApprovalRequest.created_at
-                    + func.make_interval(0, 0, 0, 0, 0, 0, ApprovalRequest.timeout_seconds)
-                    < func.now(),
+                    or_(
+                        and_(ApprovalRequest.run_id.in_(paused_run_ids), deadline < func.now()),
+                        deadline + timedelta(seconds=_INLINE_APPROVAL_GRACE_SECONDS) < func.now(),
+                        ApprovalRequest.run_id.in_(ended_run_ids),
+                    ),
                 )
                 .values(status=ApprovalStatus.EXPIRED)
                 .returning(ApprovalRequest.id)

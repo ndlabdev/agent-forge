@@ -67,12 +67,17 @@ async def _out(db: AsyncSession, user_id: str, approvals: list[ApprovalRequest])
     names: dict[str, str | None] = {}
     if others:
         names = dict((await db.execute(select(User.id, User.name).where(User.id.in_(others)))).all())
+    agent_ids = {a.agent_id for a in approvals}
+    agent_names: dict[str, str] = {}
+    if agent_ids:
+        agent_names = dict((await db.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))).all())
     out = []
     for a in approvals:
         data = ApprovalRequestOut.model_validate(a).model_dump()
         data["can_decide"] = (a.agent_id in managed) if a.for_managers else a.user_id == user_id
         data["is_yours"] = a.user_id == user_id
         data["requested_by"] = None if data["is_yours"] else (names.get(a.user_id) or "a member")
+        data["agent_name"] = agent_names.get(a.agent_id)
         out.append(data)
     return out
 
@@ -140,13 +145,23 @@ async def get_approval(
         )
     approval, agent_name, run_task, run_status = row
     detail = ApprovalDetailOut(
-        **(await _out(db, current_user.id, [approval]))[0],
-        agent_name=agent_name,
+        **{**(await _out(db, current_user.id, [approval]))[0], "agent_name": agent_name},
         run_task=(run_task or "")[:2000] or None,
         run_status=run_status,
         expires_at=approval.created_at + timedelta(seconds=approval.timeout_seconds or 0),
     )
     return {"status": "success", "data": detail.model_dump()}
+
+
+async def _enqueue_resume(run_id: str) -> None:
+    """The run is paused (no worker attached) — schedule its resumption. If
+    the broker is unreachable the paused-run sweeper picks it up within a
+    minute, so the decision itself is never lost."""
+    try:
+        from app.workers.tasks import resume_agent_run_task
+        await asyncio.to_thread(resume_agent_run_task.delay, run_id)
+    except Exception:
+        logger.warning("resume_enqueue_failed run=%s", run_id, exc_info=True)
 
 
 @router.post("/{approval_id}/decide", summary="Approve or reject", response_model=ApprovalRequestResponse)
@@ -181,6 +196,25 @@ async def decide_approval(
             detail={"code": "ALREADY_DECIDED", "message": "Request has already been decided"},
         )
 
+    run_status = (
+        await db.execute(select(Run.status).where(Run.id == approval.run_id))
+    ).scalar_one_or_none()
+    deadline = approval.created_at + timedelta(seconds=approval.timeout_seconds or 0)
+    if deadline.tzinfo is None:  # SQLite hands back naive timestamps
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    if run_status is None or run_status in RunStatus.TERMINAL or datetime.now(timezone.utc) >= deadline:
+        # Past its time, or its run is over: nothing waits for this answer any
+        # more (an inline wait has stopped listening). Say so — not "resuming".
+        await db.execute(update(ApprovalRequest).where(
+            ApprovalRequest.id == approval.id, ApprovalRequest.status == ApprovalStatus.PENDING,
+        ).values(status=ApprovalStatus.EXPIRED))
+        await db.commit()
+        if run_status == RunStatus.WAITING_APPROVAL:
+            await _enqueue_resume(approval.run_id)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {
+            "code": "APPROVAL_EXPIRED",
+            "message": "This request has expired — the run no longer waits for it"})
+
     new_status = ApprovalStatus.APPROVED if body.action == "approve" else ApprovalStatus.REJECTED
     # Conditional on still-pending: of two concurrent decisions (double click,
     # two tabs) or a decision racing the expiry sweep, exactly one wins.
@@ -205,21 +239,11 @@ async def decide_approval(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"code": "ALREADY_DECIDED", "message": "Request has already been decided"},
         )
-    run_status = (
-        await db.execute(select(Run.status).where(Run.id == approval.run_id))
-    ).scalar_one_or_none()
     await db.commit()
     await db.refresh(approval)
 
     if run_status == RunStatus.WAITING_APPROVAL:
-        # The run is paused (no worker attached) — schedule its resumption.
-        # If the broker is unreachable the paused-run sweeper picks it up
-        # within a minute, so the decision itself is never lost.
-        try:
-            from app.workers.tasks import resume_agent_run_task
-            await asyncio.to_thread(resume_agent_run_task.delay, approval.run_id)
-        except Exception:
-            logger.warning("resume_enqueue_failed run=%s", approval.run_id, exc_info=True)
+        await _enqueue_resume(approval.run_id)
     else:
         # A run waiting inline (nested run that can't suspend) listens here.
         redis = await get_redis()

@@ -53,6 +53,8 @@ class ApprovalRequestOut(BaseModel):
     # whose it is — by name (set by the API).
     is_yours: bool = True
     requested_by: str | None = None
+    # The agent whose run asks (set by the API).
+    agent_name: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -60,7 +62,6 @@ class ApprovalRequestOut(BaseModel):
 class ApprovalDetailOut(ApprovalRequestOut):
     """One approval with the context needed to decide it (mobile review page)."""
 
-    agent_name: str | None = None
     run_task: str | None = None
     run_status: str | None = None
     expires_at: datetime
