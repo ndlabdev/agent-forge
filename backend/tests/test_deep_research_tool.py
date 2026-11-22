@@ -182,12 +182,12 @@ async def test_engine_gives_the_tool_its_context_and_a_longer_deadline(harness, 
     tools["deep_research"] = research_tool
 
     timeouts: list[float] = []
-    real_wait_for = engine_mod.asyncio.wait_for
+    real_wait_for = engine_mod.llm_call.asyncio.wait_for
 
     async def spy_wait_for(coro, timeout):
         timeouts.append(timeout)
         return await real_wait_for(coro, timeout)
-    monkeypatch.setattr(engine_mod.asyncio, "wait_for", spy_wait_for)
+    monkeypatch.setattr(engine_mod.llm_call.asyncio, "wait_for", spy_wait_for)
 
     agent = _ra._agent(approval_tools=())
     agent.tools = ["safe", "deep_research"]
@@ -224,8 +224,8 @@ async def test_main_llm_call_retries_transient_errors_before_streaming(monkeypat
     async def no_sleep(s):
         sleeps.append(s)
     monkeypatch.setattr(llm_router, "call_llm", flaky)
-    monkeypatch.setattr(engine_mod.asyncio, "sleep", no_sleep)
-    out = await engine_mod._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
+    monkeypatch.setattr(engine_mod.llm_call.asyncio, "sleep", no_sleep)
+    out = await engine_mod.llm_call._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
                                                 api_key=None, emit=None, step_num=1)
     assert out == "ok" and calls["n"] == 3 and sleeps == [5, 15]
 
@@ -236,7 +236,7 @@ async def test_main_llm_call_retries_transient_errors_before_streaming(monkeypat
         raise Fatal()
     monkeypatch.setattr(llm_router, "call_llm", fatal)
     with pytest.raises(Fatal):
-        await engine_mod._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
+        await engine_mod.llm_call._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
                                               api_key=None, emit=None, step_num=1)
 
 
@@ -258,6 +258,6 @@ async def test_no_retry_once_text_was_streamed(monkeypatch):
     async def emit(e, d):
         pass
     with pytest.raises(RateLimited):
-        await engine_mod._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
+        await engine_mod.llm_call._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
                                               api_key=None, emit=emit, step_num=1)
     assert attempts["n"] == 1

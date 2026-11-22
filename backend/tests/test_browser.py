@@ -208,7 +208,7 @@ async def test_risky_browser_call_waits_inline_even_when_runs_can_suspend(harnes
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
     script.extend([_call("c1", "safe"), _call("c2", "risky"), _call("c3", "risky"), _final("done")])
     decisions = [ApprovalStatus.APPROVED, ApprovalStatus.REJECTED]
     waited = []
@@ -243,11 +243,11 @@ async def test_browser_session_closed_when_run_fails(harness, monkeypatch):
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
 
     async def boom(**kw):
         raise RuntimeError("provider down")
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", boom)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", boom)
     with pytest.raises(RuntimeError):
         await _InlineWaitEngine(lambda **kw: None).run(agent=_browser_agent(), run=_run(), user_tier="pro",
                                                        db=_FakeDB(), allow_suspend=True)
@@ -289,7 +289,7 @@ async def test_failed_run_keeps_finished_steps(harness, monkeypatch):
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
     calls = iter([_call("c1", "safe")])
 
     async def first_then_fail(**kw):
@@ -297,7 +297,7 @@ async def test_failed_run_keeps_finished_steps(harness, monkeypatch):
             return next(calls)
         except StopIteration:
             raise RuntimeError("Max steps reached")
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", first_then_fail)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", first_then_fail)
     with pytest.raises(RuntimeError) as ei:
         await _InlineWaitEngine(lambda **kw: None).run(agent=_browser_agent(), run=_run(), user_tier="pro",
                                                        db=_FakeDB(), allow_suspend=True)
@@ -314,7 +314,7 @@ async def test_last_step_asks_for_an_answer(harness, monkeypatch):
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
     agent = _browser_agent()
     agent.max_steps = 3
     script.extend([_call("c1", "safe"), _call("c2", "safe"), _final("answer from what I found")])
@@ -337,14 +337,14 @@ async def test_step_limit_ends_with_an_answer_even_if_the_note_is_ignored(harnes
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
-    scripted = engine_mod._call_with_streaming
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
+    scripted = engine_mod.llm_call._call_with_streaming
     tools_per_call = []
 
     async def record_tools(**kw):
         tools_per_call.append(kw.get("tools"))
         return await scripted(**kw)
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", record_tools)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", record_tools)
     agent = _browser_agent()
     agent.max_steps = 3
     script.extend([_call("c1", "safe"), _call("c2", "safe"), _call("c3", "safe"), _final("Marilyn Monroe")])
@@ -366,8 +366,8 @@ async def test_step_limit_without_findings_still_fails(harness, monkeypatch):
 
     async def get_tools(names, user_id=None):
         return [live]
-    monkeypatch.setattr(engine_mod, "get_tools_async", get_tools)
-    monkeypatch.setattr(engine_mod, "_findings_from_steps", lambda steps: "")
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", get_tools)
+    monkeypatch.setattr(engine_mod.loop, "_findings_from_steps", lambda steps: "")
     agent = _browser_agent()
     agent.max_steps = 2
     script.extend([_call("c1", "safe"), _call("c2", "safe")])
@@ -378,7 +378,7 @@ async def test_step_limit_without_findings_still_fails(harness, monkeypatch):
 
 
 def test_findings_keep_the_newest_when_cut():
-    from app.core.engine import _findings_from_steps
+    from app.core.engine.loop import _findings_from_steps
     steps = [{"step": i, "tool_calls": [{"name": "browser", "input": {"n": i}, "result": f"page {i} " + "x" * 900}]}
              for i in range(1, 30)]
     text = _findings_from_steps(steps, limit=3000)

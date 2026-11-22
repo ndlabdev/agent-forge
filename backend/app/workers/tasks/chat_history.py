@@ -98,12 +98,8 @@ async def _build_chat_history(db: AsyncSession, session_id: str, before_sequence
     turns are replayed (see engine `_CHAT_HISTORY_*` constants); older image
     turns degrade to a text note naming the omitted files to bound token cost.
     """
-    from app.core.engine import (
-        _CHAT_HISTORY_IMAGE_TURNS,
-        _CHAT_HISTORY_MAX_IMAGES,
-        build_history_image_blocks,
-        image_attachment_names,
-    )
+    from app.core.engine.context import _CHAT_HISTORY_IMAGE_TURNS, _CHAT_HISTORY_MAX_IMAGES
+    from app.core.engine import build_history_image_blocks, image_attachment_names
     from app.models.chat import ChatMessage, ChatMessageRole
 
     # Load only the most recent slice rather than the whole session — the engine

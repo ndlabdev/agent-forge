@@ -12,12 +12,12 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import engine, llm_router
-from app.core.engine import (
+from app.core.engine import truncate_chat_history
+from app.core.engine.context import (
     _CHAT_COMPRESS_CHUNK,
     _CHAT_RECENT_TURNS_FULL,
     _PAST_CONTEXT_POLICY,
     _prepend_past_context,
-    truncate_chat_history,
 )
 from app.core.llm_router import _ModelInfo, estimate_cost
 from app.core.providers import anthropic_adapter, google_adapter, openai_adapter
@@ -450,7 +450,7 @@ class TestTruncateChatHistoryChunked:
         out = truncate_chat_history(h)
         dropped = len(h) - len(out)
         assert dropped % _CHAT_COMPRESS_CHUNK == 0
-        assert engine._estimate_history_tokens(out) <= engine._CHAT_MAX_HISTORY_TOKENS
+        assert engine.context._estimate_history_tokens(out) <= engine.context._CHAT_MAX_HISTORY_TOKENS
         assert out[-1] == h[-1]
         # Even drops keep user/assistant parity: history still starts on a user turn.
         assert out[0]["role"] == "user"

@@ -12,15 +12,14 @@ import pytest
 
 from app.core import engine
 from app.core.engine import (
-    _IMAGE_INPUT_TOKENS_ESTIMATE,
-    _build_message_with_attachments,
-    _estimate_message_tokens,
     build_history_image_blocks,
     get_audio_limits,
     has_audio_attachments,
     image_attachment_names,
     truncate_chat_history,
 )
+from app.core.engine.attachments import _IMAGE_INPUT_TOKENS_ESTIMATE, _build_message_with_attachments
+from app.core.engine.context import _estimate_message_tokens
 
 _PNG = {"filename": "shot.png", "content_type": "image/png", "storage_path": "u/r/shot.png"}
 _JPG = {"filename": "photo.jpg", "content_type": "image/jpeg", "storage_path": "u/r/photo.jpg"}
@@ -154,9 +153,9 @@ class TestAudioLimits:
 class TestAudioInBuildMessage:
     def _patch(self, monkeypatch, *, enabled=True, tx=None):
         monkeypatch.setattr("app.utils.storage.get_storage", lambda: _FakeStorage())
-        monkeypatch.setattr(engine.transcription, "is_enabled", lambda: enabled)
+        monkeypatch.setattr(engine.attachments.transcription, "is_enabled", lambda: enabled)
         if tx is not None:
-            monkeypatch.setattr(engine.transcription, "transcribe", tx)
+            monkeypatch.setattr(engine.attachments.transcription, "transcribe", tx)
 
     async def test_transcribes_audio_into_text(self, monkeypatch):
         async def fake_tx(data, filename):

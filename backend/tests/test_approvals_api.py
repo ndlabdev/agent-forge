@@ -297,7 +297,7 @@ class TestPushPayloads:
 
 
 def test_credentials_in_tool_input_are_hidden_also_in_lists():
-    from app.core.engine import _sanitize_tool_input
+    from app.core.engine.redaction import _sanitize_tool_input
     out = _sanitize_tool_input({
         "webhook_url": "https://hooks.slack.com/services/T0/B0/x", "message": "hi",
         "service_account_key": "{\"private_key\": \"-----BEGIN\"}", "presigned_url": "https://s3/x?X-Amz-Signature=s",

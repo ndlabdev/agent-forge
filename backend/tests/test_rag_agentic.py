@@ -261,7 +261,7 @@ def kb_harness(harness, monkeypatch):
 
     monkeypatch.setattr(embeddings, "embed_query", fake_embed)
     monkeypatch.setattr(kb, "recall_kb", fake_recall)
-    monkeypatch.setattr(engine_mod.examples, "recall", no_examples)
+    monkeypatch.setattr(engine_mod.context.examples, "recall", no_examples)
     monkeypatch.setattr("app.core.database.AsyncSessionFactory", lambda: _Session())
     return harness
 
@@ -278,18 +278,18 @@ class TestEngineSources:
         from app.core import engine as engine_mod
         tools, script, sent = kb_harness
         systems: list[str] = []
-        inner = engine_mod._call_with_streaming
+        inner = engine_mod.llm_call._call_with_streaming
 
         async def capture(**kwargs):
             systems.append(kwargs["system_prompt"])
             return await inner(**kwargs)
 
-        monkeypatch.setattr(engine_mod, "_call_with_streaming", capture)
+        monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", capture)
         script.append(_final("Create it with npx [S1]."))
         result = await _run_kb(_agent(approval_tools=()))
-        assert engine_mod._KB_CITATION_POLICY in systems[0]
+        assert engine_mod.context._KB_CITATION_POLICY in systems[0]
         # …and the model is told what day it is, last (the line changes once a day).
-        assert systems[0].endswith(engine_mod._today_line())
+        assert systems[0].endswith(engine_mod.context._today_line())
         first_user = str(sent[0][0]["content"])
         assert '<source id="S1"' in first_user
         assert [s["id"] for s in result.sources] == ["S1"]

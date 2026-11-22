@@ -90,8 +90,8 @@ def harness(monkeypatch):
         sent.append(copy.deepcopy(kwargs["messages"]))
         return script.pop(0)
 
-    monkeypatch.setattr(engine_mod, "get_tools_async", fake_get_tools)
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", fake_call)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", fake_get_tools)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", fake_call)
     monkeypatch.setattr(llm_router, "select_model", lambda *a, **kw: "claude-sonnet-5-5")
     monkeypatch.setattr(llm_router, "get_provider", lambda *a, **kw: "anthropic")
     return tools, script, sent
@@ -173,7 +173,7 @@ class TestSuspend:
         def boom(_state):
             raise SnapshotError("too big")
 
-        monkeypatch.setattr(engine_mod, "check_size", boom)
+        monkeypatch.setattr(engine_mod.approval, "check_size", boom)
         waited = []
 
         async def fake_wait(**kw):
@@ -189,16 +189,14 @@ class TestSuspend:
 
 
 class _InlineWaitEngine(AgentEngine):
-    """AgentEngine whose inline approval wait (bound inside run()) is replaced
-    by *fake_wait* — the real one needs Postgres + Redis."""
+    """AgentEngine whose inline approval wait is replaced by *fake_wait* — the
+    real one needs Postgres + Redis."""
 
     def __init__(self, fake_wait) -> None:
-        object.__setattr__(self, "_fake_wait", fake_wait)
+        self._fake_wait = fake_wait
 
-    def __setattr__(self, name, value):
-        if name == "_wait_for_approval":
-            value = self._fake_wait
-        super().__setattr__(name, value)
+    async def _wait_for_approval(self, **kwargs):
+        return await self._fake_wait(**kwargs)
 
 
 # ── Resume ───────────────────────────────────────────────────
@@ -293,7 +291,7 @@ class TestResume:
             captured.update(kwargs)
             return _final("ok")
 
-        monkeypatch.setattr(engine_mod, "_call_with_streaming", capture)
+        monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", capture)
         await _start(edited, _run(), resume_state=state, approval_decision=ApprovalStatus.APPROVED)
         # The prompt frozen at the pause (with that day's date line), not the edit.
         assert captured["system_prompt"].startswith("You are helpful.\n\nToday's date: ")

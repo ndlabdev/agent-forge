@@ -85,7 +85,7 @@ class TestQuotaExhausted:
             raise DAILY
         monkeypatch.setattr(llm_router, "call_llm", exhausted)
         with pytest.raises(GoogleError):
-            await engine_mod._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
+            await engine_mod.llm_call._call_with_streaming(model="m", system_prompt="s", messages=[], tools=None,
                                                   api_key=None, emit=None, step_num=1)
         assert n["calls"] == 1
 
@@ -582,12 +582,12 @@ async def test_real_replay_uses_the_candidate_prompt_without_touching_the_agent(
     tools["web_search"] = _ra._CountingTool("web_search")  # read-only: runs for real
     seen_system = []
     from app.core import engine as engine_mod
-    real_call = engine_mod._call_with_streaming
+    real_call = engine_mod.llm_call._call_with_streaming
 
     async def spy(**kw):
         seen_system.append(kw["system_prompt"])
         return await real_call(**kw)
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", spy)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", spy)
 
     async def no_vector(*a, **k):
         return []

@@ -8,8 +8,7 @@ from sqlalchemy import select
 from app.core import run_timing
 from app.workers.celery_app import celery_app
 from app.workers.loop import run_async
-from app.workers.tasks import infra
-from app.workers.tasks.agent_run import _execute
+from app.workers.tasks import agent_run, infra
 from app.workers.tasks.chat_history import _build_chat_history
 
 logger = logging.getLogger(__name__)
@@ -55,7 +54,7 @@ def run_chat_message_task(self, message_id: str) -> None:
                 history_raw = await _build_chat_history(db, msg.session_id, msg.sequence - 1)
 
         history = truncate_chat_history(history_raw)
-        await _execute(msg.run_id, history=history, chat_message_id=message_id, allow_suspend=True)
+        await agent_run._execute(msg.run_id, history=history, chat_message_id=message_id, allow_suspend=True)
 
     with task_duration_seconds.labels("run_chat_message").time():
         run_async(_run())

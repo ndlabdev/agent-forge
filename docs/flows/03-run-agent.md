@@ -165,9 +165,9 @@ tool-generated files persist for download.
 - Upload run: `backend/app/api/v1/runs.py:169` (`create_run_with_files`)
 - Run WebSocket: `backend/app/api/v1/runs.py:1046` (`run_ws`)
 - WS shared subscribe/forward: `backend/app/api/v1/runs.py:1013`
-- Worker entry: `backend/app/workers/tasks.py:121` (`run_agent_task`)
-- Worker body: `backend/app/workers/tasks.py:136` (`_execute_inner`)
-- Engine: `backend/app/core/engine.py` (`AgentEngine.run`)
+- Worker entry: `backend/app/workers/tasks/agent_run.py` (`run_agent_task`)
+- Worker body: `backend/app/workers/tasks/agent_run.py` (`_execute_inner`); before / after the engine: `tasks/run_prepare.py`, `tasks/run_finish.py`
+- Engine: `backend/app/core/engine/core.py` (`AgentEngine.run`), its loop `backend/app/core/engine/loop.py`
 - KB recall: `backend/app/core/kb.py:137` (`recall_kb`)
 - Frontend create + WS: `frontend/app/queries/useRuns.ts:128`,
   `frontend/app/composables/useWebSocket.ts:44`

@@ -167,8 +167,8 @@ async def test_engine_skips_embedding_without_recall_sources(monkeypatch):
 
     async def nothing(*a, **k):
         return []
-    monkeypatch.setattr(engine_mod.query_embedding, "get", fake_get)
-    monkeypatch.setattr(engine_mod.examples, "recall", nothing)
+    monkeypatch.setattr(engine_mod.context.query_embedding, "get", fake_get)
+    monkeypatch.setattr(engine_mod.context.examples, "recall", nothing)
 
     class _DB:
         def begin_nested(self):
@@ -182,12 +182,12 @@ async def test_engine_skips_embedding_without_recall_sources(monkeypatch):
 
     agent = SimpleNamespace(id="a", system_prompt="s", prompt_template_id=None)
     run = SimpleNamespace(id="r", task="hello", attachments=None)
-    eng = engine_mod.AgentEngine()
     for has, expected in ((none, 0), (some, 1)):
         calls.clear()
-        monkeypatch.setattr(engine_mod.query_embedding, "has_recall_sources", has)
-        await eng._build_initial_context(agent=agent, run=run, db=_DB(), user_tier="pro", history=None,
-                                         model="m", tool_count=0, kb_ids=[], registry=engine_mod.SourceRegistry())
+        monkeypatch.setattr(engine_mod.context.query_embedding, "has_recall_sources", has)
+        await engine_mod.context.build_initial_context(
+            agent=agent, run=run, db=_DB(), user_tier="pro", history=None,
+            model="m", tool_count=0, kb_ids=[], registry=engine_mod.context.SourceRegistry())
         assert len(calls) == expected
 
 
@@ -202,10 +202,10 @@ def test_ttft_counts_tool_only_steps(monkeypatch):
     monkeypatch.setattr(run_timing.RunTimer, "first_token", lambda self, mode="stream": seen.append(mode))
     timer = run_timing.start(SimpleNamespace(id="r", created_at=None))
     t1 = _t.perf_counter() - 1.0              # step 1 (search_knowledge) took ~1 s
-    engine_mod._tool_step(t1)
-    engine_mod._tool_step(_t.perf_counter())  # a second tool step doesn't move the start
+    engine_mod.llm_call._tool_step(t1)
+    engine_mod.llm_call._tool_step(_t.perf_counter())  # a second tool step doesn't move the start
     t2 = _t.perf_counter() - 0.2
-    engine_mod._first_output(t2, "stream")
+    engine_mod.llm_call._first_output(t2, "stream")
     assert seen == ["stream_after_tools"]
     assert 0.75 < timer.phases["tool_steps"] < 0.9 and 0.15 < timer.phases["llm_first_token"] < 0.4
 

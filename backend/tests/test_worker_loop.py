@@ -99,7 +99,7 @@ class _Session:
 
 @pytest.mark.asyncio
 async def test_engine_releases_a_clean_read_transaction_only():
-    from app.core.engine import _release_read_transaction
+    from app.core.engine.core import _release_read_transaction
     clean, dirty, idle = _Session(), _Session(dirty={"run"}), _Session(in_tx=False)
     for s in (clean, dirty, idle):
         await _release_read_transaction(s)

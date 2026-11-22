@@ -254,8 +254,8 @@ Anyone touching these areas must respect the following. Each is load-bearing; vi
 ### Where to read next
 
 - Sync API surface: [backend/app/api/v1/](../../backend/app/api/v1/) — one router per resource
-- Engine internals: [backend/app/core/engine.py](../../backend/app/core/engine.py)
-- Worker tasks: [backend/app/workers/tasks.py](../../backend/app/workers/tasks.py), [backend/app/workers/celery_app.py](../../backend/app/workers/celery_app.py)
+- Engine internals: [backend/app/core/engine/](../../backend/app/core/engine/) — `core` (AgentEngine.run: setup, deadline, checked answer), `loop` (the step loop), `tool_setup` / `tool_executor` (a run's tools and running one step's calls), `approval` (pausing on an approval, waiting inline), `context` (system prompt, opening messages, history budget), `attachments`, `llm_call`, `state`; the package docstring lists them
+- Worker tasks: [backend/app/workers/tasks/](../../backend/app/workers/tasks/) — one module per domain (`agent_run`, `run_prepare`, `run_finish`, `chat`, `kb_ingest`, `recovery`, `retention`, …; shared connections and the clock in `infra`), [backend/app/workers/celery_app.py](../../backend/app/workers/celery_app.py)
 - LLM routing + adapters: [backend/app/core/llm_router.py](../../backend/app/core/llm_router.py), [backend/app/core/providers/](../../backend/app/core/providers/)
 - Production hardening notes: [docs/PRODUCTION_AUDIT.md](../PRODUCTION_AUDIT.md)
 - Deployment: [docs/DEPLOY.md](../DEPLOY.md)

@@ -251,8 +251,8 @@ def harness(monkeypatch):
     async def nothing(*_a, **_kw):
         return []
 
-    monkeypatch.setattr(engine_mod, "get_tools_async", fake_get_tools)
-    monkeypatch.setattr(engine_mod, "_call_with_streaming", fake_call)
+    monkeypatch.setattr(engine_mod.tool_setup, "get_tools_async", fake_get_tools)
+    monkeypatch.setattr(engine_mod.llm_call, "_call_with_streaming", fake_call)
     monkeypatch.setattr(llm_router, "select_model", lambda *a, **kw: "claude-sonnet-5-5")
     monkeypatch.setattr(llm_router, "get_provider", lambda *a, **kw: "anthropic")
     return tools, script, calls

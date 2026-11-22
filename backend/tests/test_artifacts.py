@@ -358,7 +358,7 @@ async def test_api_owner_only_latest_versions(world):
 
 def test_engine_evidence_excludes_model_text():
     from app.core.citations import SourceRegistry
-    from app.core.engine import _artifact_evidence
+    from app.core.engine.tool_setup import _artifact_evidence
     reg = SourceRegistry()
     reg.add_web("https://x.test", "X", "market size 4.2 bn")
     texts, calls = _artifact_evidence(
@@ -380,6 +380,6 @@ def test_engine_evidence_excludes_model_text():
 
 
 def test_engine_strips_copied_history_note():
-    from app.core.engine import _ARTIFACT_NOTE
+    from app.core.engine.core import _ARTIFACT_NOTE
     answer = "Done.\n\n[Already shown with this answer: chart 'X' (artifact_id: abc, version 1)]"
     assert _ARTIFACT_NOTE.sub("", answer) == "Done."
