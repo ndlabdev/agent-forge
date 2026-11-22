@@ -4,6 +4,8 @@ export interface McpServerOut {
   org_id: string | null
   name: string
   url: string
+  /** Connected from the Apps page: the app's key (tools/mcp/directory.yaml). */
+  app_key?: string | null
   /** Six characters, never changed: part of its tools' names. */
   handle?: string
   /** What it was found to speak: 'auto' (not yet known) | 'streamable_http' | 'sse'. */
@@ -157,6 +159,8 @@ export interface McpServerToolOut {
   flags?: McpFlag[]
   ask_before?: boolean
   is_enabled: boolean
+  /** Its definition now, hashed: turning it on approves this one. */
+  current_hash?: string | null
   /** A changed tool: what was approved, to review against (null: not kept). */
   approved_definition?: McpToolDefinition | null
   created_at: string
@@ -210,4 +214,39 @@ export interface McpDirectoryEntry {
   checked: 'connected' | 'sign_in_found'
   checked_on: string
   suggested_tools: string[]
+  /** The Apps page (docs/CONNECTIONS_PLAN.md). */
+  category: AppCategory
+  /** An Iconify name. */
+  icon: string
+  /** auto: Heedpilot registers itself when someone signs in · preregistered: only with Heedpilot's own OAuth app for it. */
+  client: 'auto' | 'preregistered'
+  note?: string | null
+  /** Someone can connect it now (a preregistered one needs Heedpilot's OAuth app set up). */
+  available?: boolean
+}
+
+export type AppCategory = 'crm' | 'helpdesk' | 'chat' | 'projects' | 'docs' | 'dev' | 'payments'
+
+/** A connection to an app: an MCP server added from its directory entry. */
+export interface AppConnection extends McpServerOut {
+  signed_in_by_name?: string | null
+}
+
+export interface AppEntry extends McpDirectoryEntry {
+  available: boolean
+  /** This space's connections to it: yours, and the organization's (the one selected). */
+  connections: AppConnection[]
+}
+
+export interface AppsResponse {
+  apps: AppEntry[]
+  /** Who may connect: you (a paid plan), the organization (its owner or an admin, a paid plan). */
+  can_connect: { personal: boolean, org: boolean, org_name: string | null }
+}
+
+export interface McpToolChoice {
+  id: string
+  hash: string
+  on: boolean
+  ask_before: boolean
 }

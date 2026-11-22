@@ -33,6 +33,12 @@ onMounted(async () => {
   try {
     const res = await finish.mutateAsync({ code, state, iss: one(q.iss) ?? null })
     const d = res.data
+    if (d.app_key) {
+      // Connected from the Apps page: its actions, to choose what agents may do.
+      toast.add({ title: `Signed in to ${d.name}`, color: 'success' })
+      await navigateTo(`/apps/${d.app_key}?setup=1`, { replace: true })
+      return
+    }
     const found = d.discover?.tools_found ?? 0
     toast.add({
       title: `Signed in to ${d.name}`,

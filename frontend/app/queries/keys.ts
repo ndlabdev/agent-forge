@@ -178,6 +178,9 @@ export const queryKeys = {
     filtered: (filter: object) => ['activity', 'page', filter] as const,
     recent: (limit: number) => ['activity', 'recent', limit] as const
   },
+  apps: {
+    all: ['apps'] as const
+  },
   mcpServers: {
     all: ['mcp-servers'] as const,
     filtered: (filters: object) => ['mcp-servers', filters] as const,

@@ -190,6 +190,38 @@ const title = computed(() => step.value === 'done'
             </ul>
           </section>
 
+          <section v-if="check.apps?.length">
+            <h3 class="mb-2 text-sm font-medium text-highlighted">
+              Apps
+            </h3>
+            <ul class="space-y-1.5">
+              <li
+                v-for="a in check.apps"
+                :key="a.key"
+                class="flex flex-wrap items-center gap-2 text-sm"
+                data-testid="install-app"
+              >
+                <UIcon
+                  :name="a.icon"
+                  class="size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span class="text-highlighted">{{ a.name }}</span>
+                <span
+                  v-if="a.connected"
+                  class="text-toned"
+                >— connected; {{ a.tools ? `its ${a.tools} action${a.tools === 1 ? '' : 's'} on join the agent` : 'turn on its actions in Apps to give them to the agent' }}</span>
+                <span
+                  v-else
+                  class="text-toned"
+                >— optional, not connected. <ULink
+                  :to="`/apps/${a.key}?return=${encodeURIComponent($route.fullPath)}`"
+                  class="text-primary underline"
+                >Connect it</ULink></span>
+              </li>
+            </ul>
+          </section>
+
           <section v-if="check.knowledge">
             <h3 class="mb-1 text-sm font-medium text-highlighted">
               Knowledge

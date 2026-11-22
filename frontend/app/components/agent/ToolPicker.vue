@@ -29,6 +29,8 @@ const chosen = computed(() => new Set(selected.value))
 const atLimit = computed(() => selected.value.length >= MAX_AGENT_TOOLS)
 
 function groupOf(tool: ToolOut): string {
+  // An app connected from the Apps page goes by the app (docs/CONNECTIONS_PLAN.md U2).
+  if (tool.is_mcp && tool.mcp_app_key) return `Apps · ${tool.mcp_server_name ?? tool.mcp_app_key}`
   if (tool.is_mcp) return tool.mcp_server_name ? `MCP · ${tool.mcp_server_name}` : 'MCP servers'
   if (tool.is_custom) return props.scope === 'org' ? `${props.orgName ?? 'Organization'}'s custom tools` : 'Your custom tools'
   return TOOL_CATEGORY_LABELS[tool.category] ?? tool.category
@@ -36,6 +38,7 @@ function groupOf(tool: ToolOut): string {
 
 // Built-in groups in the order of TOOL_CATEGORY_LABELS, then the owner's own tools.
 function rankOf(tool: ToolOut): number {
+  if (tool.is_mcp && tool.mcp_app_key) return 98
   if (tool.is_mcp) return 101
   if (tool.is_custom) return 100
   const index = Object.keys(TOOL_CATEGORY_LABELS).indexOf(tool.category)
@@ -47,10 +50,10 @@ const groups = computed(() => {
   const matching = query
     ? tools.value.filter(tool => `${tool.display_name} ${tool.name} ${tool.description}`.toLowerCase().includes(query))
     : tools.value
-  const found = new Map<string, { label: string, rank: number, tools: ToolOut[], serverError: boolean }>()
+  const found = new Map<string, { label: string, rank: number, tools: ToolOut[], serverError: boolean, app: boolean }>()
   for (const tool of matching) {
     const label = groupOf(tool)
-    const group = found.get(label) ?? { label, rank: rankOf(tool), tools: [], serverError: false }
+    const group = found.get(label) ?? { label, rank: rankOf(tool), tools: [], serverError: false, app: !!tool.mcp_app_key }
     group.tools.push(tool)
     group.serverError ||= !!tool.mcp_server_error
     found.set(label, group)
@@ -80,6 +83,17 @@ const chips = computed(() => selected.value.map((name) => {
 }))
 
 const riskOf = (tool: ToolOut) => (tool.risk ?? tool.mcp_risk ?? null) as keyof typeof MCP_RISK | null
+
+// An app's actions, all at once (as many as the limit leaves room for).
+function addAll(group: { tools: ToolOut[] }) {
+  const room = MAX_AGENT_TOOLS - selected.value.length
+  const adding = group.tools.map(t => t.name).filter(n => !chosen.value.has(n)).slice(0, Math.max(0, room))
+  selected.value = [...selected.value, ...adding]
+}
+
+// Connecting an app leaves this page: the Apps page offers the way back.
+const route = useRoute()
+const appsLink = computed(() => `/apps?return=${encodeURIComponent(route.fullPath)}`)
 
 function toggle(name: string) {
   if (chosen.value.has(name)) {
@@ -184,9 +198,20 @@ function toggle(name: string) {
           v-for="group in groups"
           :key="group.label"
         >
-          <p class="px-1 pb-1 text-xs font-semibold uppercase tracking-wide text-toned">
-            {{ group.label }}
-          </p>
+          <div class="flex items-center gap-2 px-1 pb-1">
+            <p class="flex-1 text-xs font-semibold uppercase tracking-wide text-toned">
+              {{ group.label }}
+            </p>
+            <UButton
+              v-if="group.app && group.tools.some(t => !chosen.has(t.name)) && !atLimit"
+              type="button"
+              size="xs"
+              color="neutral"
+              variant="link"
+              :label="`Add all ${group.tools.length}`"
+              @click="addAll(group)"
+            />
+          </div>
           <p
             v-if="group.serverError"
             class="px-1 pb-1 text-xs text-error-700 dark:text-error-300"
@@ -247,12 +272,19 @@ function toggle(name: string) {
               <span
                 v-if="(tool.is_mcp || tool.is_custom) && tool.asks_before && chosen.has(tool.name)"
                 class="block text-xs text-toned"
-              >Asks before running (set on the {{ tool.is_mcp ? 'server' : 'tool' }})</span>
+              >Asks before running (set {{ tool.mcp_app_key ? 'in Apps' : tool.is_mcp ? 'on the server' : 'on the tool' }})</span>
             </span>
           </label>
         </div>
       </div>
 
+      <p class="px-3 py-2 border-t border-default text-xs text-toned">
+        Work in another app — HubSpot, Linear, Notion…?
+        <ULink
+          :to="appsLink"
+          class="font-medium text-primary"
+        >Connect it in Apps</ULink>
+      </p>
       <p
         v-if="atLimit"
         class="px-3 py-2 border-t border-default text-xs text-warning"

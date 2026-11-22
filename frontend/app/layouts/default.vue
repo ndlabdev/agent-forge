@@ -32,9 +32,12 @@ function close() {
 // built from, and the reports, each sit behind one entry.
 const LIBRARY = [
   { label: 'Knowledge Bases', icon: 'i-lucide-database', to: '/knowledge-bases' },
-  { label: 'Custom Tools', icon: 'i-lucide-wrench', to: '/custom-tools' },
-  { label: 'MCP Servers', icon: 'i-lucide-server', to: '/mcp-servers' },
   { label: 'Prompt Library', icon: 'i-lucide-file-text', to: '/prompt-library' }
+]
+// Under Apps › Advanced; still found by search.
+const ADVANCED = [
+  { label: 'MCP Servers', icon: 'i-lucide-server', to: '/mcp-servers' },
+  { label: 'Custom Tools', icon: 'i-lucide-wrench', to: '/custom-tools' }
 ]
 const INSIGHTS = [
   { label: 'Analytics', icon: 'i-lucide-bar-chart-2', to: '/analytics' },
@@ -52,15 +55,21 @@ function group(label: string, icon: string, children: { label: string, icon: str
   }
 }
 
-const mainLinks: NavigationMenuItem[] = [
+const mainLinks = computed<NavigationMenuItem[]>(() => [
   { label: 'Dashboard', icon: 'i-lucide-house', to: '/dashboard', onSelect: close },
   { label: 'Agents', icon: 'i-lucide-bot', to: '/agents', onSelect: close },
   { label: 'Runs', icon: 'i-lucide-play-circle', to: '/runs', onSelect: close },
+  // The apps agents work in (docs/CONNECTIONS_PLAN.md); MCP servers and custom
+  // tools are under its "Advanced", and keep their own pages.
+  {
+    label: 'Apps', icon: 'i-lucide-blocks', to: '/apps', onSelect: close,
+    active: ['/apps', '/mcp-servers', '/custom-tools'].some(p => route.path.startsWith(p))
+  },
   group('Library', 'i-lucide-library', LIBRARY),
   { label: 'Gallery', icon: 'i-lucide-layout-grid', to: '/gallery', onSelect: close },
   group('Insights', 'i-lucide-chart-line', INSIGHTS),
   { label: 'Developers', icon: 'i-lucide-terminal', to: '/developers', onSelect: close }
-]
+])
 
 const unreadQ = useUnreadCountQuery()
 const unreadBadge = computed(() => {
@@ -101,7 +110,7 @@ const searchGroups = computed(() => [{
   id: 'links',
   label: 'Go to',
   // Every page, including the ones inside a group.
-  items: [...mainLinks.flatMap(link => link.children ?? [link]), ...bottomLinks.value] as { label: string, icon: string, to: string }[]
+  items: [...mainLinks.value.flatMap(link => link.children ?? [link]), ...ADVANCED, ...bottomLinks.value] as { label: string, icon: string, to: string }[]
 }])
 </script>
 

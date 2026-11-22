@@ -56,7 +56,7 @@ export interface GalleryListing extends GalleryCard {
     content: string
     variables: { name: string, required?: boolean, default?: string | null, description?: string | null }[]
   }
-  requirements: { secrets?: string[], knowledge?: string | null, note?: string | null }
+  requirements: { secrets?: string[], knowledge?: string | null, note?: string | null, apps?: string[] }
   example: { input: string, output: string, model: string, date: string, note?: string } | null
   evals: { input: string, checks: string[] }[]
   versions: { version: number, changelog: string | null, published_at: string }[]
@@ -70,6 +70,8 @@ export interface GalleryCheck {
   asks_before: string[]
   secrets: { name: string, have: boolean }[]
   knowledge: string | null
+  /** Apps it works with: connected in the new agent's space (their actions that are on join it), or not yet. */
+  apps?: { key: string, name: string, icon: string, connected: boolean, tools: number }[]
   tests: number
   tests_available: boolean
   installs: { agent_id: string | null, prompt_template_id: string | null, version: number, created_at: string, name: string | null }[]
@@ -88,6 +90,8 @@ export interface InstallMeta {
   asks_before: string[]
   tests: number
   tests_skipped: string | null
+  /** Apps it works with: how many of their actions it got, or not connected. */
+  apps?: { key: string, name: string, connected: boolean, added: number }[]
 }
 
 export interface GalleryUpdate {

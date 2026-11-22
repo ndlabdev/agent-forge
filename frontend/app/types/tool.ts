@@ -8,6 +8,8 @@ export interface ToolOut {
   is_mcp?: boolean
   mcp_server_name?: string | null
   mcp_server_id?: string | null
+  /** Its server was connected from the Apps page: the app's key. */
+  mcp_app_key?: string | null
   /** An MCP tool's name on its server. */
   mcp_tool_name?: string | null
   /** Its server's last check failed: runs may not reach it. */
