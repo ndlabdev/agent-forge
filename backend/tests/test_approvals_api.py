@@ -240,8 +240,8 @@ def push_capture(monkeypatch):
     stub.webpush = lambda **kw: sent.append(json.loads(kw["data"]))
     stub.WebPushException = type("WebPushException", (Exception,), {})
     monkeypatch.setitem(sys.modules, "pywebpush", stub)
-    monkeypatch.setattr(tasks.settings, "VAPID_PRIVATE_KEY", "priv")
-    monkeypatch.setattr(tasks.settings, "VAPID_PUBLIC_KEY", "pub")
+    monkeypatch.setattr(tasks.infra.settings, "VAPID_PRIVATE_KEY", "priv")
+    monkeypatch.setattr(tasks.infra.settings, "VAPID_PUBLIC_KEY", "pub")
     return sent
 
 
@@ -251,7 +251,7 @@ _SUB = SimpleNamespace(id="s1", endpoint="https://push.example/1", p256dh="k", a
 @pytest.mark.asyncio
 class TestPushPayloads:
     async def test_run_push_keeps_previous_shape(self, push_capture):
-        await tasks._send_web_push(_SubsDB([_SUB]), "u1", "Done", "body", "run-1")
+        await tasks.notifications._send_web_push(_SubsDB([_SUB]), "u1", "Done", "body", "run-1")
         assert push_capture == [{
             "title": "Done", "body": "body", "run_id": "run-1",
             "url": "/runs/run-1", "tag": "run-1", "require_interaction": False,
@@ -267,8 +267,8 @@ class TestPushPayloads:
         async def _get_redis():
             return _Conn()
 
-        monkeypatch.setattr(tasks, "_get_redis", _get_redis)
-        await tasks._notify_approval_needed(
+        monkeypatch.setattr(tasks.infra, "_get_redis", _get_redis)
+        await tasks.notifications._notify_approval_needed(
             _SubsDB([_SUB]), user_id="u1", agent_name="Mailer", run_id="run-1",
             approval_id="ap-1", tool_name="email_send", notification_id="n-1",
         )
@@ -285,9 +285,9 @@ class TestPushPayloads:
         async def boom(*_a, **_kw):
             raise RuntimeError("redis down")
 
-        monkeypatch.setattr(tasks, "_get_redis", boom)
-        monkeypatch.setattr(tasks, "_send_web_push", boom)
-        await tasks._notify_approval_needed(
+        monkeypatch.setattr(tasks.infra, "_get_redis", boom)
+        monkeypatch.setattr(tasks.notifications, "_send_web_push", boom)
+        await tasks.notifications._notify_approval_needed(
             _SubsDB([]), user_id="u1", agent_name="A", run_id="r", approval_id="a",
             tool_name="t", notification_id="n",
         )

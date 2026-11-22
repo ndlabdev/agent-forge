@@ -75,7 +75,7 @@ class Agent(Base):
     review_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     total_runs: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    # When a run of it last finished: the list's "Recently used" (workers/tasks._update_agent_stats).
+    # When a run of it last finished: the list's "Recently used" (workers/tasks.run_finish._update_agent_stats).
     last_run_at: Mapped[TIMESTAMP | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     # The trash (docs/AGENTS_UI_PLAN.md §7): deleted when / by whom — restorable
     # for 30 days; purged_at: its memory was removed, it can't be restored. The

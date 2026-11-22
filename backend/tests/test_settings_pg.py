@@ -208,7 +208,7 @@ def test_a_time_zone_is_an_iana_name():
 
 
 def test_nine_oclock_is_where_the_person_is():
-    from app.workers.tasks import _local_now
+    from app.workers.tasks.reports import _local_now
     now = datetime(2026, 10, 26, 2, 15, tzinfo=timezone.utc)     # Monday 02:15 UTC
     assert _local_now(now, "Asia/Ho_Chi_Minh").hour == 9           # 09:15 in Saigon
     assert _local_now(now, None).hour == 2
@@ -237,8 +237,8 @@ async def test_digests_and_reports_go_out_at_nine_in_each_persons_time_zone(w, m
         return Lock()
     import app.utils.email as email_mod
     monkeypatch.setattr(email_mod, "send_email", send_email)
-    monkeypatch.setattr(tasks, "send_email", send_email, raising=False)
-    monkeypatch.setattr(tasks, "_get_redis", lock)
+    monkeypatch.setattr(tasks.reports, "send_email", send_email, raising=False)
+    monkeypatch.setattr(tasks.infra, "_get_redis", lock)
 
     saigon, utc_user = w.users[0], w.users[1]
     async with w.factory() as db:
@@ -257,21 +257,21 @@ async def test_digests_and_reports_go_out_at_nine_in_each_persons_time_zone(w, m
         @classmethod
         def now(cls, tz: Any = None) -> datetime:
             return cls.current
-    monkeypatch.setattr(tasks, "datetime", Clock)
+    monkeypatch.setattr(tasks.reports, "datetime", Clock)
     async with w.factory() as db:  # the runs finished "just now"
         await db.execute(update(Run).values(completed_at=Clock.current, created_at=Clock.current))
         await db.commit()
 
-    await tasks._send_email_digests()
-    await tasks._send_reports()
+    await tasks.reports._send_email_digests()
+    await tasks.reports._send_reports()
     assert sent == [saigon.email, saigon.email]
     sent.clear()
     Clock.current = datetime(2026, 10, 26, 9, 30, tzinfo=timezone.utc)
     async with w.factory() as db:
         await db.execute(update(Run).values(completed_at=Clock.current, created_at=Clock.current))
         await db.commit()
-    await tasks._send_email_digests()
-    await tasks._send_reports()
+    await tasks.reports._send_email_digests()
+    await tasks.reports._send_reports()
     assert sent == [utc_user.email, utc_user.email]
 
 

@@ -195,7 +195,7 @@ async def settle(db: AsyncSession, opt: AgentOptimization) -> None:
             )
         ).scalar_one()
     # Fully returned: kept as the reserved amount with type "refund", like a
-    # failed run's reservation (see workers.tasks._release_credits).
+    # failed run's reservation (see workers.tasks.credits._release_credits).
     await db.execute(
         update(CreditTransaction).where(CreditTransaction.id == txn.id)
         .values(amount=-used if used else txn.amount, balance_after=balance)

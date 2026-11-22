@@ -259,7 +259,7 @@ def test_payload(agent_id: str) -> dict[str, Any]:
 
 def _session() -> Any:
     from app.workers import tasks
-    return tasks._get_session_factory()()
+    return tasks.infra._get_session_factory()()
 
 
 async def queue_for_run(db: AsyncSession, run: Run, chat_message_id: str | None = None) -> str | None:

@@ -314,11 +314,11 @@ async def w(migrated, monkeypatch):
     monkeypatch.setattr(settings, "FAKE_LLM_ENABLED", True)
     monkeypatch.setattr(settings, "FAKE_LLM_LATENCY_MS", 0)
     monkeypatch.setattr(settings, "OTEL_EXPORTER_OTLP_ENDPOINT", "")
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
 
     async def publish(*_a: Any) -> None:
         return None
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda *_a: None)
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda *_a: None)
     original_call = FakeAdapter.call
@@ -353,7 +353,7 @@ async def w(migrated, monkeypatch):
 async def _execute(w: World, run_id: str) -> Any:
     from app.models.run import Run
     from app.workers import tasks
-    await tasks._execute_inner(run_id, object())
+    await tasks.agent_run._execute_inner(run_id, object())
     async with w.factory() as db:
         return await db.get(Run, run_id)
 
@@ -803,12 +803,12 @@ async def test_a_reaped_run_sends_done(w, monkeypatch):
 
     async def publish(_c: Any, channel: str, event: str, data: dict) -> None:
         sent.append((channel, event, data))
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
 
     async def redis() -> FakeRedis:
         return w.redis
-    monkeypatch.setattr(tasks, "_get_redis", redis)
-    await tasks._reap_stuck_runs()
+    monkeypatch.setattr(tasks.infra, "_get_redis", redis)
+    await tasks.recovery._reap_stuck_runs()
     assert (f"run:{run}", "done") in [(c, e) for c, e, _ in sent]
     async with w.factory() as db:
         assert (await db.get(Run, run)).status == "timeout"
@@ -825,8 +825,8 @@ async def _answer(w: World, assistant_message_id: str) -> None:
     from app.workers import tasks
     async with w.factory() as db:
         msg = await db.get(ChatMessage, assistant_message_id)
-        history = await tasks._build_chat_history(db, msg.session_id, msg.sequence - 1)
-    await tasks._execute_inner(msg.run_id, object(), history=truncate_chat_history(history), chat_message_id=msg.id)
+        history = await tasks.chat_history._build_chat_history(db, msg.session_id, msg.sequence - 1)
+    await tasks.agent_run._execute_inner(msg.run_id, object(), history=truncate_chat_history(history), chat_message_id=msg.id)
 
 
 async def test_the_second_message_is_answered_knowing_the_first(w):

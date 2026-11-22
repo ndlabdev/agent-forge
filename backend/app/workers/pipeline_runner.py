@@ -7,7 +7,7 @@ makes a child run — an ordinary run of a single-step agent, `parent_run_id`
 this run — which pays for itself; this run costs nothing of its own and keeps
 the total in `Run.pipeline`.
 
-`execute` is entered from `tasks._execute_inner` for every way a run can start
+`execute` is entered from `tasks.agent_run._execute_inner` for every way a run can start
 or continue (a new run, a redelivered task, a resume after an approval, the
 stale-run sweep) and works out where the run is:
 
@@ -125,7 +125,7 @@ async def _keep_lease(lease: Any, owner: asyncio.Task) -> None:
 
 
 def _session() -> Any:
-    return tasks._get_session_factory()()
+    return tasks.infra._get_session_factory()()
 
 
 # ── A step's child run ───────────────────────────────────────
@@ -147,7 +147,7 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
             # Left unfinished by a worker that died (this task holds the run's
             # lease, so nothing else is executing it). It can't be continued:
             # give back what it reserved and start over under the next id.
-            await tasks._refund_run_reservation(db, current)
+            await tasks.credits._refund_run_reservation(db, current)
             current.status = RunStatus.TIMEOUT
             current.resume_state = None
             current.error_message = "Run orphaned (worker ended); the step was retried"
@@ -183,7 +183,7 @@ async def _run_child(run: Run, redis_conn: aioredis.Redis, spec: ChildSpec) -> C
         raise run_cancel.RunCancelled()
     child_id, pending = await _child_to_run(run, spec)
     if pending:
-        await tasks._execute_inner(child_id, redis_conn)
+        await tasks.agent_run._execute_inner(child_id, redis_conn)
     async with _session() as db:
         row = (await db.execute(
             select(Run.status, Run.result, Run.error_message, Run.credits_used, Run.total_cost, Run.output)
@@ -211,7 +211,7 @@ async def execute(
 ) -> None:
     """Take the run of a multi-step agent as far as it goes: to its end, or to
     a step that waits for approval. Safe to call again at any point."""
-    emit = tasks._make_emit(redis_conn, run_id)
+    emit = tasks.infra._make_emit(redis_conn, run_id)
 
     lease = redis_conn.lock(lease_key(run_id), timeout=LEASE_SECONDS, blocking=False)
     waited = 0.0
@@ -304,7 +304,7 @@ async def _advance(
         run_child=lambda spec: _run_child(run, redis_conn, spec),
         emit=progress,
         set_current_step=set_current_step,
-        now_ms=lambda: tasks._now_ms(),
+        now_ms=lambda: tasks.infra._now_ms(),
         agent_names=await _agent_names(steps),
     )
     graph = pipeline_graph.build(steps, deps).compile(checkpointer=await checkpointer.get_saver())
@@ -416,7 +416,7 @@ async def _end(
             chat_message_id = (await db.execute(
                 select(ChatMessage.id).where(ChatMessage.run_id == run.id).limit(1))).scalar_one_or_none()
         done = {"status": str(status), "result": result if status == RunStatus.SUCCESS else (error or "")}
-        await tasks._finish_run(
+        await tasks.run_finish._finish_run(
             db, current, agent, user, redis_conn, emit,
             done_event=done, chat_message_id=chat_message_id,
             agent_stats_success=status == RunStatus.SUCCESS, user_upload_paths=[],
@@ -480,7 +480,7 @@ async def _pause(
         await db.execute(
             update(Run).where(Run.id == run.id, Run.status.not_in(RunStatus.TERMINAL)).values(
                 status=RunStatus.WAITING_APPROVAL,
-                # What tasks._claim_paused_run reads to resume the run.
+                # What tasks.run_prepare._claim_paused_run reads to resume the run.
                 resume_state={"pipeline": True, "pending": {"approval_id": request_id}},
                 pipeline=_progress(run, state),
             )
@@ -499,10 +499,10 @@ async def _pause(
             "input": {}, "timeout_seconds": request["timeout_seconds"],
         })
         if for_managers:
-            await tasks._notify_managers(db, run, agent, approval_id=request_id, tool_name=APPROVAL_TOOL,
+            await tasks.notifications._notify_managers(db, run, agent, approval_id=request_id, tool_name=APPROVAL_TOOL,
                                          title=f"Approval needed: {agent.name}", body=message[:200])
         else:
-            await tasks._notify_approval_needed(
+            await tasks.notifications._notify_approval_needed(
                 db, user_id=run.user_id, agent_name=agent.name, run_id=run.id,
                 approval_id=request_id, tool_name=APPROVAL_TOOL, notification_id=notification.id,
                 title=notification.title, body=message[:200],
@@ -565,7 +565,7 @@ async def _give_up(run_id: str, redis_conn: aioredis.Redis) -> None:
         return
     run, agent, user = row
     logger.error("pipeline_resume_gave_up run=%s", run_id)
-    await _end(run, agent, user, redis_conn, tasks._make_emit(redis_conn, run_id), None,
+    await _end(run, agent, user, redis_conn, tasks.infra._make_emit(redis_conn, run_id), None,
                status=RunStatus.ERROR, error="The run could not be continued after its worker stopped",
                state={"credits": (run.pipeline or {}).get("credits", 0), "cost": (run.pipeline or {}).get("cost", 0.0)})
 

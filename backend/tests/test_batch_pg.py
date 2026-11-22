@@ -140,7 +140,7 @@ async def w(migrated, monkeypatch):
     async def quiet(*_a: Any, **_kw: Any) -> None:
         return None
 
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
     monkeypatch.setattr(tasks.run_agent_task, "delay", world.enqueue_run)
     monkeypatch.setattr(tasks.advance_batch_task, "delay", world.advances.append)
     monkeypatch.setattr(batch_runner, "_announce", quiet)  # the live bell needs Redis
@@ -316,18 +316,18 @@ async def test_a_run_tells_its_batch_when_it_ends(w, monkeypatch):
     async def the_run(rid: str, *_a: Any, **_kw: Any) -> None:
         await w.end(rid, tell=False)
 
-    monkeypatch.setattr(tasks, "_get_redis", get_redis)
-    monkeypatch.setattr(tasks, "_execute_inner", the_run)
-    await tasks._execute(run_id)  # what the run_agent task does
+    monkeypatch.setattr(tasks.infra, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks.agent_run, "_execute_inner", the_run)
+    await tasks.agent_run._execute(run_id)  # what the run_agent task does
     assert await w.statuses(batch_id) == ["success"] and w.advances == [batch_id]
 
     # A run that crashes still tells its batch what became of it (here: nothing yet).
     async def crash(rid: str, *_a: Any, **_kw: Any) -> None:
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(tasks, "_execute_inner", crash)
+    monkeypatch.setattr(tasks.agent_run, "_execute_inner", crash)
     with pytest.raises(RuntimeError):
-        await tasks._execute(run_id)
+        await tasks.agent_run._execute(run_id)
 
 
 # ── The API ──────────────────────────────────────────────────

@@ -148,15 +148,15 @@ async def test_a_secret_is_named_never_its_value(w):
 async def test_a_knowledge_base_and_a_document_that_failed(w, monkeypatch):
     from app.workers import tasks
     from tests.test_kb_ui_pg import _doc, _kb
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: w.factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: w.factory)
 
     async def extract(_doc):
         raise TimeoutError("read timed out")
-    monkeypatch.setattr(tasks, "_extract_kb_text", extract)
+    monkeypatch.setattr(tasks.kb_ingest, "_extract_kb_text", extract)
     kb = await _kb(w, 2, name="Help")
     assert (await w.client.put(f"/api/v1/knowledge-bases/{kb}", json={"name": "Help center"})).status_code == 200
     doc = await _doc(w, kb, 2, status="pending", name="broken.pdf")
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     got = await _lines(w, actor_id=w.users[2].id)
     assert [a.event_type for a in got] == ["kb.created", "kb.updated", "kb.document_failed"]
     assert got[1].metadata_ == {"changed": ["name"], "from": "Help"}
@@ -206,12 +206,12 @@ async def test_a_year_of_lines_is_kept(w, monkeypatch):
     class Redis:
         async def set(self, *_a, **_kw):
             return True
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: w.factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: w.factory)
 
     async def redis():
         return Redis()
-    monkeypatch.setattr(tasks, "_get_redis", redis)
-    assert await tasks._prune_activities() >= 1
+    monkeypatch.setattr(tasks.infra, "_get_redis", redis)
+    assert await tasks.retention._prune_activities() >= 1
     assert [a.summary for a in await _lines(w, actor_id=w.users[0].id)] == ["recent"]
 
 

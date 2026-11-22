@@ -152,7 +152,7 @@ class World:
         """The run ends (its callback is queued), then the queued deliveries are worked."""
         from app.workers import tasks
         async with self.factory() as db:
-            await tasks._send_webhook_callback(db, await db.merge(run), agent, chat_message_id)
+            await tasks.webhooks._send_webhook_callback(db, await db.merge(run), agent, chat_message_id)
         if drain:
             await self.drain()
 
@@ -201,7 +201,7 @@ async def w(migrated, monkeypatch):
     async def no_limit(*_a: Any, **_kw: Any) -> None:  # the limiter needs Redis
         return None
     monkeypatch.setattr(webhooks_api, "check_rate_limit", no_limit)
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
 
     app = create_app()
     app.dependency_overrides[get_db] = _get_db

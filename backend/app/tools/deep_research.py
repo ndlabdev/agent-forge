@@ -121,7 +121,7 @@ class DeepResearchTool(Tool):
         await self._notify("child_run_start", {"child_run_id": child_id, "agent_name": "Deep research",
                                                "depth": self._depth + 1, "task": question[:200]})
         # Inline, with its own session, credits and plan checks (see delegate).
-        from app.workers.tasks import _execute
+        from app.workers.tasks.agent_run import _execute
         try:
             await _execute(child_id)
         except Exception as exc:  # a failed child must not crash the caller

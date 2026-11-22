@@ -1365,7 +1365,7 @@ class AgentEngine:
                 approval_id = approval.id
 
                 # Bell + Web Push (lazy import: workers.tasks imports this module).
-                from app.workers.tasks import _notify_approval_needed, _notify_managers
+                from app.workers.tasks.notifications import _notify_approval_needed, _notify_managers
                 if approval.for_managers:
                     await _notify_managers(approval_db, run, agent, approval_id=approval_id, tool_name=label)
                 else:
@@ -1387,7 +1387,7 @@ class AgentEngine:
                 # A step's or a helper agent's run waits here: said on the run it
                 # serves too — the chat or page someone is following
                 # (GET /approvals?run_id= lists it there).
-                from app.workers.tasks import _get_redis, _publish
+                from app.workers.tasks.infra import _get_redis, _publish
                 try:
                     await _publish(await _get_redis(), f"run:{run.root_run_id}", "approval_needed",
                                    {**event, "run_id": run.id})

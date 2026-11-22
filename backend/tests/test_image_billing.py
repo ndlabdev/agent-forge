@@ -246,7 +246,7 @@ class TestToolIntegration:
 
 
 def test_run_credits_include_image_credits():
-    from app.workers.tasks import _tool_credits
+    from app.workers.tasks.credits import _tool_credits
     steps = [
         {"tool_calls": [{"name": "image_generate", "image_generation": {"credits": 6}}, {"name": "calculator"}]},
         {"tool_calls": [{"name": "image_generate", "image_generation": {"credits": 3, "billing": "credits"}}]},

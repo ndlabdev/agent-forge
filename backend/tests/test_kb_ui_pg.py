@@ -383,16 +383,16 @@ async def test_a_document_that_fails_processing_has_no_passages(w, monkeypatch, 
     from app.models.kb_chunk import KBChunk
     from app.models.kb_document import KBDocument
     from app.workers import tasks
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: w.factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: w.factory)
 
     async def extract(_doc):
         if how == "raises":
             raise TimeoutError("read timed out")
         return "   ", "text"
-    monkeypatch.setattr(tasks, "_extract_kb_text", extract)
+    monkeypatch.setattr(tasks.kb_ingest, "_extract_kb_text", extract)
     kb = await _kb(w)
     doc = await _doc(w, kb, status="pending", chunks=[("old passage", 0)])
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     async with w.factory() as db:
         row = await db.get(KBDocument, doc)
         assert row.status == "error" and row.error_message
@@ -405,7 +405,7 @@ def _fake_processing(monkeypatch, w: World, during=None, text: str = "Refunds ta
     from app.core import kb as kb_core
     from app.models.kb_chunk import KBChunk
     from app.workers import tasks
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: w.factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: w.factory)
 
     async def extract(_doc):
         return text, "text/plain"
@@ -423,8 +423,8 @@ def _fake_processing(monkeypatch, w: World, during=None, text: str = "Refunds ta
         if during:
             await during(doc_id)
         return len(texts)
-    monkeypatch.setattr(tasks, "_extract_kb_text", extract)
-    monkeypatch.setattr(tasks, "contextualize", no_context)
+    monkeypatch.setattr(tasks.kb_ingest, "_extract_kb_text", extract)
+    monkeypatch.setattr(tasks.kb_ingest, "contextualize", no_context)
     monkeypatch.setattr(kb_core, "store_chunks", store)
 
 
@@ -434,8 +434,8 @@ async def test_a_processed_document_is_counted_once_even_if_its_task_comes_twice
     _fake_processing(monkeypatch, w)
     kb = await _kb(w)
     doc = await _doc(w, kb, status="pending", size=7)
-    await tasks._process_kb_document(doc)
-    await tasks._process_kb_document(doc)  # delivered again
+    await tasks.kb_ingest._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)  # delivered again
     row = await _kb_row(w, kb)
     assert (row.total_documents, row.total_size_bytes) == (1, 7)
     async with w.factory() as db:
@@ -457,7 +457,7 @@ async def test_a_run_that_lost_its_document_to_another_doesnt_count_it_or_keep_i
     _fake_processing(monkeypatch, w, during=other_run_finished)
     kb = await _kb(w)
     doc = await _doc(w, kb, status="pending")
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     assert (await _kb_row(w, kb)).total_documents == 0
     async with w.factory() as db:
         assert (await db.execute(select(KBChunk).where(KBChunk.doc_id == doc))).all() == []
@@ -695,7 +695,7 @@ async def test_a_document_that_doesnt_fit_today_isnt_processed_and_costs_nothing
     await _tier(w, 0, "free")
     meter["used"][w.users[0].id] = 2_000  # nothing left
     doc = await _doc(w, kb, status="pending", chunks=[("old passage", 0)])
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     assert meter["reserved"] == [(w.users[0].id, 1, 2_000)]
     assert meter["used"][w.users[0].id] == 2_000
     async with w.factory() as db:
@@ -709,7 +709,7 @@ async def test_a_document_that_doesnt_fit_today_isnt_processed_and_costs_nothing
     # with room left, it goes through and is counted
     meter["used"][w.users[0].id] = 0
     await _set_status(w, doc, "pending")
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     assert meter["used"][w.users[0].id] == 1
     async with w.factory() as db:
         assert (await db.get(KBDocument, doc)).status == "ready"
@@ -725,5 +725,5 @@ async def test_a_document_reserves_as_many_passages_as_it_has(w, meter, monkeypa
     kb = await _kb(w)
     await _tier(w, 0, "pro")
     doc = await _doc(w, kb, status="pending")
-    await tasks._process_kb_document(doc)
+    await tasks.kb_ingest._process_kb_document(doc)
     assert meter["reserved"] == [(w.users[0].id, expected, 20_000)]

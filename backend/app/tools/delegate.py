@@ -80,7 +80,7 @@ class DelegateToAgentTool(Tool):
         """Publish a child-run event onto the caller's stream channel. Best-effort:
         streaming must never fail the delegation."""
         try:
-            from app.workers.tasks import _get_redis, _publish
+            from app.workers.tasks.infra import _get_redis, _publish
             conn = await _get_redis()
             await _publish(conn, f"run:{self._caller_run_id}", event, data)
         except Exception as exc:
@@ -205,7 +205,7 @@ class DelegateToAgentTool(Tool):
         # 6. Execute the child inline. _execute opens its own session and handles
         #    credit reservation/finalisation + idempotency. Imported lazily to
         #    avoid a tasks → engine → tools → tasks import cycle.
-        from app.workers.tasks import _execute
+        from app.workers.tasks.agent_run import _execute
 
         logger.info(
             "delegate_start caller=%s child=%s agent=%s depth=%d",

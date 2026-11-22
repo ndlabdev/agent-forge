@@ -73,7 +73,7 @@ def max_concurrency(tier: str) -> int:
 
 
 def _session() -> Any:
-    return tasks._get_session_factory()()
+    return tasks.infra._get_session_factory()()
 
 
 def _enqueue_advance(batch_id: str) -> None:
@@ -238,8 +238,8 @@ async def _announce(user_id: str, notification_id: str) -> None:
                 select(Notification).where(Notification.id == notification_id))).scalar_one_or_none()
             if note is None:
                 return
-            redis_conn = await tasks._get_redis()
-            await tasks._publish(redis_conn, f"user:{user_id}", "notification", {
+            redis_conn = await tasks.infra._get_redis()
+            await tasks.infra._publish(redis_conn, f"user:{user_id}", "notification", {
                 "id": note.id, "title": note.title, "body": note.body, "event": note.event,
                 "run_id": None, "agent_id": note.agent_id, "is_read": False,
                 "created_at": note.created_at.isoformat() if note.created_at else None,

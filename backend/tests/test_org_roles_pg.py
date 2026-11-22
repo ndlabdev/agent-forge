@@ -401,14 +401,14 @@ async def test_managers_are_told_of_an_approval_they_decide(w, team, monkeypatch
 
     async def push(_db: Any, *, user_id: str, **_kw: Any) -> None:
         pushed.append(user_id)
-    monkeypatch.setattr(tasks, "_notify_approval_needed", push)
+    monkeypatch.setattr(tasks.notifications, "_notify_approval_needed", push)
     _, agent_id = team
     async with w.factory() as db:
         agent = await db.get(Agent, agent_id)
         run = Run(agent_id=agent_id, user_id=w.users[USER].id, task="t", status="waiting_approval")
         db.add(run)
         await db.commit()
-        await tasks._notify_managers(db, run, agent, approval_id="a1", tool_name="email_send")
+        await tasks.notifications._notify_managers(db, run, agent, approval_id="a1", tool_name="email_send")
         told = set((await db.execute(select(Notification.user_id).where(
             Notification.run_id == run.id, Notification.event == "approval_needed"))).scalars())
     managers = {w.users[who].id for who in (OWNER, ADMIN, MANAGER)}

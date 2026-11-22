@@ -60,7 +60,7 @@ TICK_BUDGET_SECONDS = 90
 
 
 def _session() -> Any:
-    return tasks._get_session_factory()()
+    return tasks.infra._get_session_factory()()
 
 
 # ── The task a run gets ──────────────────────────────────────
@@ -204,7 +204,7 @@ async def _still_running(db: AsyncSession, schedule_id: str) -> bool:
 
 async def process_due() -> int:
     """Hand out the schedules that are due, in batches. Returns how many runs were made."""
-    redis_conn = await tasks._get_redis()
+    redis_conn = await tasks.infra._get_redis()
     if not await redis_conn.set("lock:process_due_schedules", "1", nx=True, ex=120):
         logger.debug("process_due_schedules lock held by another worker, skipping")
         return 0
@@ -371,7 +371,7 @@ async def deliver_result(run_id: str) -> bool:
             or not getattr(user, "email_notifications", True)):
         return False
     # At most EMAILS_PER_DAY a day per person.
-    redis_conn = await tasks._get_redis()
+    redis_conn = await tasks.infra._get_redis()
     key = f"schedule_email:{user.id}:{datetime.now(timezone.utc):%Y%m%d}"
     sent = await redis_conn.incr(key)
     if sent == 1:

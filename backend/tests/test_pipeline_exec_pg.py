@@ -1,6 +1,6 @@
 """A run of a multi-step agent, on real Postgres.
 
-The run enters through `tasks._execute_inner` like any run and goes through
+The run enters through `tasks.agent_run._execute_inner` like any run and goes through
 the agent's steps (workers/pipeline_runner.py). Only the steps' own agent runs
 are faked — the child run finishes the way the test scripts it; one test runs
 them for real with the load-test model. Skipped unless TEST_PG_URL is set.
@@ -240,7 +240,7 @@ async def p(migrated, monkeypatch):
         db.add(user)
         await db.commit()
     h = Harness(factory, user)
-    h.real_execute_inner = tasks._execute_inner
+    h.real_execute_inner = tasks.agent_run._execute_inner
 
     async def publish(_conn: Any, channel: str, event: str, data: dict) -> None:
         if channel.startswith("run:"):
@@ -252,10 +252,10 @@ async def p(migrated, monkeypatch):
         return h.redis
 
     monkeypatch.setattr(get_settings(), "OTEL_EXPORTER_OTLP_ENDPOINT", "")
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
-    monkeypatch.setattr(tasks, "_get_redis", get_redis)
-    monkeypatch.setattr(tasks, "_execute_inner", h.execute_inner)
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks.agent_run, "_execute_inner", h.execute_inner)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
 
     async def deliver(channel: str, event: str, data: dict) -> None:  # a notification, on commit
         await publish(None, channel, event, data)
@@ -570,7 +570,7 @@ async def test_failed_branch_stops_the_run(p):
 async def test_run_past_its_time_budget_times_out_between_steps(p, monkeypatch):
     from app.workers import tasks
     clock = {"ms": 0}
-    monkeypatch.setattr(tasks, "_now_ms", lambda: clock["ms"])
+    monkeypatch.setattr(tasks.infra, "_now_ms", lambda: clock["ms"])
 
     def slow(task: str, n: int) -> dict:
         clock["ms"] += 36 * 60 * 1000
@@ -1118,10 +1118,10 @@ async def test_an_approval_left_unanswered_is_reminded_of_once(p):
                 Notification.user_id == p.user.id, Notification.title.like("Still waiting%")))).scalars())
 
     async with p.factory() as db:
-        assert await tasks._remind_of_waiting_steps(db, p.redis) == 1
+        assert await tasks.recovery._remind_of_waiting_steps(db, p.redis) == 1
     assert await reminders() == [long_wait]  # past half of two hours; a ten-minute wait gets no reminder
     async with p.factory() as db:
-        assert await tasks._remind_of_waiting_steps(db, p.redis) == 0
+        assert await tasks.recovery._remind_of_waiting_steps(db, p.redis) == 0
     assert await reminders() == [long_wait]
 
 
@@ -1175,7 +1175,7 @@ class EvalDriver:
             elif self.runs and run:
                 batch, self.runs[:] = list(self.runs), []
                 for run_id in batch:
-                    await tasks._execute(run_id)
+                    await tasks.agent_run._execute(run_id)
             elif self.scores:
                 batch, self.scores[:] = list(self.scores), []
                 for run_id in batch:
@@ -1266,7 +1266,7 @@ async def test_handing_out_twice_makes_no_second_run(p, monkeypatch):
 
 async def tasks_execute(run_id: str) -> None:
     from app.workers import tasks
-    await tasks._execute(run_id)
+    await tasks.agent_run._execute(run_id)
 
 
 async def test_an_eval_case_runs_the_agents_tools_as_dry_runs(p, monkeypatch):
@@ -1359,7 +1359,7 @@ async def test_an_eval_that_did_not_run_every_case_says_so(p):
         db.add(EvalCaseResult(eval_run_id=eval_run.id, case_index=0, input="q", passed=True, score=1.0, status="success"))
         db.add(EvalCaseResult(eval_run_id=eval_run.id, case_index=1, input="q", passed=False, status="cancelled"))
         await db.commit()
-        await tasks._finalize_eval_run(db, eval_run, 3)
+        await tasks.evals._finalize_eval_run(db, eval_run, 3)
         assert eval_run.status == "partial" and "1 of 3 case runs" in eval_run.error_message and eval_run.completed_cases == 1
 
 
@@ -1677,8 +1677,8 @@ async def test_the_end_of_an_eval_of_unsaved_settings_says_nothing_was_saved(p):
         agent_id = await p.agent("helper")
         ended = SimpleNamespace(status="completed", passed=2, failed=1, flaky=0, user_id=p.user.id,
                                 draft={"system_prompt": "x"})
-        tasks._notify_eval_ended(db, ended, "Suite", agent_id, regressed=1)
-        tasks._notify_eval_ended(db, SimpleNamespace(**{**vars(ended), "draft": None}), "Suite", agent_id)
+        tasks.evals._notify_eval_ended(db, ended, "Suite", agent_id, regressed=1)
+        tasks.evals._notify_eval_ended(db, SimpleNamespace(**{**vars(ended), "draft": None}), "Suite", agent_id)
         await db.commit()
         notes = (await db.execute(select(Notification.title, Notification.body).where(
             Notification.agent_id == agent_id).order_by(Notification.created_at))).all()

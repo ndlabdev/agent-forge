@@ -59,7 +59,7 @@ def llm(w, monkeypatch):
 
     async def publish(*_a: Any) -> None:
         return None
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda *_a: None)
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda *_a: None)
     return systems
@@ -116,7 +116,7 @@ async def _run(w: World, aid: str, owner: int) -> Any:
         run = Run(agent_id=aid, user_id=w.users[owner].id, task="go")
         db.add(run)
         await db.commit()
-    await tasks._execute_inner(run.id, object())
+    await tasks.agent_run._execute_inner(run.id, object())
     async with w.factory() as db:
         return (await db.execute(select(Run).where(Run.id == run.id))).scalar_one()
 
@@ -685,5 +685,5 @@ async def test_an_eval_of_a_draft_uses_it_instead_of_the_linked_prompt(w, llm):
         await db.flush()
         db.add(EvalCaseResult(eval_run_id=er.id, case_index=0, run_id=run.id, input="q0", status="running"))
         await db.commit()
-    await tasks._execute_inner(run.id, object())
+    await tasks.agent_run._execute_inner(run.id, object())
     assert "DRAFT TEXT about cats." in llm[-1] and "Be brief" not in llm[-1]

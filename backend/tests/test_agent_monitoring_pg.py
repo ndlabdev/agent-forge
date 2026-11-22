@@ -136,7 +136,7 @@ async def _notify(w: World, aid: str, status: str) -> int:
     from app.models.notification import Notification
     from app.models.run import Run
     from app.models.user import User
-    from app.workers.tasks import _send_run_notification
+    from app.workers.tasks.notifications import _send_run_notification
     (rid,) = await _runs(w, aid, {"status": status})
     async with w.factory() as db:
         run, agent, user = await db.get(Run, rid), await db.get(Agent, aid), await db.get(User, w.users[0].id)

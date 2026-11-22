@@ -367,9 +367,9 @@ async def test_cleanup_removes_only_orphans(settings, monkeypatch):
     async def fake_redis():
         return _Redis()
 
-    monkeypatch.setattr(tasks, "_get_redis", fake_redis)
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
-    await tasks._cleanup_orphan_uploads()
+    monkeypatch.setattr(tasks.infra, "_get_redis", fake_redis)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
+    await tasks.retention._cleanup_orphan_uploads()
 
     left = sorted(os.listdir(os.path.join(root, "user-x")))
     # A/B tests were removed: their old attachment folders are always orphans.

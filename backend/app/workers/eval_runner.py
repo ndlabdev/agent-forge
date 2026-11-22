@@ -70,7 +70,7 @@ def max_concurrency(tier: str) -> int:
 
 
 def _session() -> Any:
-    return tasks._get_session_factory()()
+    return tasks.infra._get_session_factory()()
 
 
 def _enqueue(task: Any, arg: str) -> None:
@@ -306,14 +306,14 @@ KEEP_EVALS_PER_SUITE = 50
 
 async def _end(db: AsyncSession, eval_run: EvalRun) -> tuple[str, str, str]:
     judged = await _bill_judge(db, eval_run)
-    await tasks._finalize_eval_run(db, eval_run, eval_run.total_cases, interrupted=eval_run.error_message)
+    await tasks.evals._finalize_eval_run(db, eval_run, eval_run.total_cases, interrupted=eval_run.error_message)
     if judged:
         eval_run.total_credits_used = (eval_run.total_credits_used or 0) + judged
     results = list((await db.execute(select(EvalCaseResult).where(EvalCaseResult.eval_run_id == eval_run.id))).scalars())
     regressions, _, _ = await compare(db, eval_run, results)
     suite_name = (await db.execute(select(EvalSuite.name).where(EvalSuite.id == eval_run.suite_id))).scalar_one_or_none()
     regressed = sum(1 for v in regressions.values() if v == "regressed")
-    tasks._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id, regressed=regressed)
+    tasks.evals._notify_eval_ended(db, eval_run, suite_name or "eval", eval_run.agent_id, regressed=regressed)
     if not eval_run.draft:  # a test of unsaved changes changed nothing
         agent = (await db.execute(select(Agent.org_id, Agent.name).where(Agent.id == eval_run.agent_id))).one_or_none()
         if agent is not None:
@@ -344,8 +344,8 @@ async def _end(db: AsyncSession, eval_run: EvalRun) -> tuple[str, str, str]:
 async def _tell_ended(eval_run_id: str, user_id: str, status: str) -> None:
     """The eval's channel and the owner's bell (best effort)."""
     try:
-        redis_conn = await tasks._get_redis()
-        await tasks._publish(redis_conn, f"user:{user_id}", "eval_done", {"eval_run_id": eval_run_id, "status": status})
+        redis_conn = await tasks.infra._get_redis()
+        await tasks.infra._publish(redis_conn, f"user:{user_id}", "eval_done", {"eval_run_id": eval_run_id, "status": status})
     except Exception:
         logger.debug("eval_announce_failed eval=%s", eval_run_id, exc_info=True)
 

@@ -176,8 +176,8 @@ async def w(migrated, monkeypatch):
 
     async def get_redis() -> FakeRedis:
         return redis
-    monkeypatch.setattr(tasks, "_get_redis", get_redis)
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
 
     app = create_app()
     app.dependency_overrides[get_db] = _get_db

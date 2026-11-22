@@ -208,10 +208,10 @@ async def test_an_organizations_agent_running_unattended_has_its_tools(w, monkey
 
     async def publish(*_a: Any) -> None:
         return None
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda *_a: None)
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda *_a: None)
-    await tasks._execute_inner(run.id, object())
+    await tasks.agent_run._execute_inner(run.id, object())
     assert seen == [["org_lookup"]]
     assert scopes == {org}  # and it resolves the organization's secrets
 

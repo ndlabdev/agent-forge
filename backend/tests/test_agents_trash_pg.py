@@ -340,7 +340,7 @@ async def test_a_card_says_when_it_last_ran_and_how_many_runs_failed_this_week(w
 
 
 async def test_a_finished_run_marks_when_the_agent_last_ran(w):
-    from app.workers.tasks import _update_agent_stats
+    from app.workers.tasks.run_finish import _update_agent_stats
     aid = await w.agent(0)
     async with w.factory() as db:
         await _update_agent_stats(db, aid, True)

@@ -320,7 +320,7 @@ async def test_per_run_limit(world, monkeypatch):
 @pytest.mark.asyncio
 async def test_history_names_artifacts(world):
     from app.tools.artifacts import CreateArtifactTool
-    from app.workers.tasks import _artifact_notes
+    from app.workers.tasks.chat_history import _artifact_notes
     r = await tool(CreateArtifactTool, world, world["prior"]).execute(type="diagram", title="Flow", code="graph TD;A-->B")
     async with Session() as db:
         notes = await _artifact_notes(db, [world["prior"].id])

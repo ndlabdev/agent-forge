@@ -237,10 +237,10 @@ async def test_a_run_says_which_of_its_tools_it_couldnt_use(w, remote, monkeypat
 
     async def publish(*_a: Any) -> None:
         return None
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda *_a: None)
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda *_a: None)
-    await tasks._execute_inner(run.id, object())
+    await tasks.agent_run._execute_inner(run.id, object())
     assert seen and seen[0] == [add]
     async with w.factory() as db:
         done = await db.get(Run, run.id)

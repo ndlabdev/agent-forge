@@ -809,7 +809,7 @@ async def cancel_run(
     await db.refresh(run)
     if waiting:
         # Its reservation goes back; the approval it waited for is no longer asked.
-        await tasks._refund_run_reservation(db, run)
+        await tasks.credits._refund_run_reservation(db, run)
         await db.execute(update(ApprovalRequest).where(
             ApprovalRequest.run_id == run.id, ApprovalRequest.status == ApprovalStatus.PENDING,
         ).values(status=ApprovalStatus.EXPIRED))
@@ -817,20 +817,20 @@ async def cancel_run(
     message_id = (await db.execute(
         select(ChatMessage.id).where(ChatMessage.run_id == run.id).limit(1))).scalar_one_or_none()
     if message_id:
-        await tasks._finalize_chat_message(db, message_id, run)
+        await tasks.chat_history._finalize_chat_message(db, message_id, run)
     await db.commit()
     logger.info("run_cancelled run=%s user=%s was=%s", run.id, current_user.id,
                 "waiting_approval" if waiting else "pending")
     try:
         from app.core.redis_client import get_redis
-        await tasks._make_emit(await get_redis(), run.id)("done", {"status": RunStatus.CANCELLED, "result": "Stopped"})
+        await tasks.infra._make_emit(await get_redis(), run.id)("done", {"status": RunStatus.CANCELLED, "result": "Stopped"})
     except Exception:
         logger.warning("run_cancel_emit_failed run=%s", run.id, exc_info=True)
-    await tasks._after_run(run.id)  # its batch, eval or schedule hears it ended
+    await tasks.agent_run._after_run(run.id)  # its batch, eval or schedule hears it ended
     if run.origin != tasks.EVAL_ORIGIN:  # a webhook that asked for "cancelled" hears it too
         agent = await db.get(Agent, run.agent_id)
         if agent is not None:
-            await tasks._send_webhook_callback(db, run, agent, message_id)
+            await tasks.webhooks._send_webhook_callback(db, run, agent, message_id)
     return {"status": "success", "data": {"id": run.id, "status": RunStatus.CANCELLED}}
 
 

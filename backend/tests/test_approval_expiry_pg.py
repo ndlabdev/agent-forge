@@ -60,8 +60,8 @@ async def env(migrated, monkeypatch):
     async def get_redis() -> FakeRedis:
         return FakeRedis()
 
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
-    monkeypatch.setattr(tasks, "_get_redis", get_redis)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_redis", get_redis)
     monkeypatch.setattr(tasks.resume_agent_run_task, "delay", lambda run_id: resumed.append(run_id))
     try:
         yield {"factory": factory, "user": user, "agent": agent, "resumed": resumed}
@@ -106,7 +106,7 @@ async def test_sweep_expires_what_nobody_waits_for_and_keeps_the_rest(env):
     paused_run, paused_late = await _approval(env, RunStatus.WAITING_APPROVAL, asked_ago=310)
     _, paused_fresh = await _approval(env, RunStatus.WAITING_APPROVAL, asked_ago=10)
 
-    await tasks._process_paused_runs()
+    await tasks.recovery._process_paused_runs()
 
     assert await _status(env, run_ended) == "expired"
     assert await _status(env, inline_late) == "expired"

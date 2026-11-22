@@ -82,7 +82,7 @@ async def ctx(monkeypatch) -> AsyncGenerator[SimpleNamespace, None]:
             child.credits_used = outcome["credits"]
             await db.commit()
 
-    monkeypatch.setattr(tasks, "_execute", fake_execute)
+    monkeypatch.setattr(tasks.agent_run, "_execute", fake_execute)
 
     from app.tools.deep_research import DeepResearchTool
     registry = SourceRegistry()

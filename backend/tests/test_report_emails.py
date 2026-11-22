@@ -33,10 +33,10 @@ def _local_names(code: types.CodeType) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("func", [tasks._send_reports, tasks._send_email_digests])
+@pytest.mark.parametrize("func", [tasks.reports._send_reports, tasks.reports._send_email_digests])
 def test_html_helpers_resolve(func):
     code = func.__code__
-    module_names = set(vars(tasks)) | set(dir(builtins))
+    module_names = set(func.__globals__) | set(dir(builtins))  # the function's own module
     local = _local_names(code)
     # Only escape helpers are checked: co_names also holds attribute names
     # (e.g. `.email`), which are not global lookups.

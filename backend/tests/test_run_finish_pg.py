@@ -59,7 +59,7 @@ class Ctx:
 
     async def execute(self, run_id: str, **kw: Any) -> None:
         from app.workers import tasks
-        await tasks._execute_inner(run_id, object(), **kw)  # events go through the patched _publish
+        await tasks.agent_run._execute_inner(run_id, object(), **kw)  # events go through the patched _publish
 
     def run_events(self, run_id: str) -> list[str]:
         return [event for channel, event, _ in self.events if channel == f"run:{run_id}"]
@@ -92,7 +92,7 @@ async def ctx(migrated, monkeypatch):
     monkeypatch.setattr(settings, "FAKE_LLM_ENABLED", True)
     monkeypatch.setattr(settings, "FAKE_LLM_LATENCY_MS", 0)
     monkeypatch.setattr(settings, "OTEL_EXPORTER_OTLP_ENDPOINT", "")
-    monkeypatch.setattr(tasks, "_get_session_factory", lambda: factory)
+    monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
 
     async def publish(_conn: Any, channel: str, event: str, data: dict) -> None:
         c.events.append((channel, event, data))
@@ -101,7 +101,7 @@ async def ctx(migrated, monkeypatch):
                 c.run_status_at_done = (await db.execute(
                     select(Run.status).where(Run.id == channel[4:]))).scalar_one()
 
-    monkeypatch.setattr(tasks, "_publish", publish)
+    monkeypatch.setattr(tasks.infra, "_publish", publish)
 
     async def deliver(channel: str, event: str, data: dict) -> None:  # a notification, on commit
         await publish(None, channel, event, data)
@@ -109,7 +109,7 @@ async def ctx(migrated, monkeypatch):
     monkeypatch.setattr(notify, "_deliver", deliver)
     monkeypatch.setattr(tasks.store_run_memory_task, "delay", lambda run_id: c.calls.append(("memory", run_id)))
     monkeypatch.setattr(tasks.export_run_trace_task, "delay", lambda run_id: c.calls.append(("trace", run_id)))
-    monkeypatch.setattr(tasks, "_cleanup_specific_files", lambda paths: c.calls.append(("cleanup", list(paths))))
+    monkeypatch.setattr(tasks.run_finish, "_cleanup_specific_files", lambda paths: c.calls.append(("cleanup", list(paths))))
     try:
         yield c
     finally:
@@ -120,16 +120,16 @@ async def ctx(migrated, monkeypatch):
 
 
 def _wrap(ctx: Ctx, monkeypatch, *names: str) -> None:
-    """Record when each follow-up runs, still running it."""
-    from app.workers import tasks
+    """Record when each follow-up runs, still running it (where _finish_run looks them up)."""
+    from app.workers.tasks import run_finish
     for name in names:
-        real = getattr(tasks, name)
+        real = getattr(run_finish, name)
 
         async def recorder(*a: Any, _real: Any = real, _name: str = name, **kw: Any) -> Any:
             ctx.calls.append((_name, None))
             return await _real(*a, **kw)
 
-        monkeypatch.setattr(tasks, name, recorder)
+        monkeypatch.setattr(run_finish, name, recorder)
 
 
 async def test_successful_run_is_committed_charged_and_followed_up(ctx, monkeypatch):
