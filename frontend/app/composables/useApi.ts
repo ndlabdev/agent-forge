@@ -1,4 +1,13 @@
-const AUTH_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password']
+// Called before there is a session (no access token, maybe no refresh cookie):
+// sent as they are, never through a token refresh — which would fail with
+// MISSING_TOKEN and log the person out ("Session expired") mid-sign-in.
+// Includes finishing a sign-in with a 2FA code or backup code
+// (/auth/2fa/verify, /auth/2fa/verify-backup) and a verification link
+// opened while signed out.
+const AUTH_ROUTES = [
+  '/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password',
+  '/auth/2fa/verify', '/auth/verify-email'
+]
 const FETCH_TIMEOUT_MS = 30_000
 const REFRESH_TIMEOUT_MS = 10_000
 let refreshPromise: Promise<string> | null = null
