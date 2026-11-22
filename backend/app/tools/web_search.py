@@ -8,6 +8,7 @@ MAX_RESULTS = 10
 
 class WebSearchTool(Tool):
     name = "web_search"
+    parallel_safe = True  # reads only
     description = "Search the web. Returns titles, URLs, and snippets."
     input_schema = {
         "type": "object",

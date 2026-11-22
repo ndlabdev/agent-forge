@@ -150,6 +150,9 @@ class Settings(BaseSettings):
     # Knowledge base PDFs without a text layer (scans): read by OCR in the
     # worker (Tesseract, core/kb_ocr.py) when on. Off: such a page has no text
     # and a scanned document fails saying it's a scan.
+    # Tool calls of one model turn run at the same time, at most this many
+    # (engine/tool_executor.py; tools marked parallel_safe). 1: one at a time.
+    TOOL_CALL_CONCURRENCY: int = 4
     KB_OCR_ENABLED: bool = False
     KB_OCR_LANGUAGES: str = "eng+vie"      # Tesseract language packs, installed in the worker image
     KB_OCR_MAX_PAGES: int = 20             # pages recognised per document

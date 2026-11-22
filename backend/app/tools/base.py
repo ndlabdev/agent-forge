@@ -24,6 +24,12 @@ class Tool(ABC):
     # heavier operation (e.g. delegating to a full agent run) overrides this.
     timeout_seconds: int = TOOL_TIMEOUT_SECONDS
 
+    # May run at the same time as the other calls of the model's turn
+    # (engine/tool_executor.py). Only for a tool that just reads — or that, like
+    # delegation, guards its own shared limits — and keeps no per-call state
+    # on the instance. Off by default: a new tool runs alone, in order.
+    parallel_safe: bool = False
+
     # Run context — set by engine before execution. _org_id: the organization
     # whose resources (secrets…) the run may use — its agent's, or None for a
     # personal agent (core/org_scope).

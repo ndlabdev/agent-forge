@@ -41,6 +41,7 @@ class _KnowledgeTool(Tool):
 
 class SearchKnowledgeTool(_KnowledgeTool):
     name = "search_knowledge"
+    parallel_safe = True  # reads only; its own DB session per call
     description = (
         "Search this agent's knowledge base for passages relevant to a query. Passages already "
         "found for the user's message are in <past_context>: if they answer the question, answer "
@@ -100,6 +101,7 @@ class SearchKnowledgeTool(_KnowledgeTool):
 
 class ReadDocumentTool(_KnowledgeTool):
     name = "read_document"
+    parallel_safe = True  # reads only; its own DB session per call
     description = (
         "Read the passages around a source returned by search_knowledge (the text just before "
         "and after it in the same document), when the passage alone is not enough."

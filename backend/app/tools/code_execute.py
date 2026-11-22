@@ -24,6 +24,8 @@ class CodeExecuteTool(Tool):
     run."""
 
     name = "code_execute"
+
+    parallel_safe = True  # reads only
     description = (
         "Run Python or JavaScript code in a sandbox (standard library only, no network access). "
         "Use for calculations or data processing; print what you need."

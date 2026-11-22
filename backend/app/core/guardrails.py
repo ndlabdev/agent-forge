@@ -431,6 +431,13 @@ class RunGuard:
         """What the tool really receives: labels back to values."""
         return self.pseudo.restore_obj(tool_input) if self.pseudo else tool_input
 
+    def may_lock(self, tool_name: str) -> bool:
+        """Whether this tool could be held for approval later in the run (an
+        injection seen first). Such a tool doesn't run alongside other calls:
+        the result of a call before it, in order, may lock it."""
+        return bool(self.config["injection"]["lock_actions"]) and self.config["injection"]["mode"] != "off" \
+            and tool_name not in LOCK_EXEMPT_TOOLS
+
     def lock_reason(self, tool_name: str, step: int | None = None) -> str | None:
         """Approval reason for an acting tool after an injection was seen
         (recorded as an 'approval' event)."""

@@ -14,6 +14,7 @@ _REQUEST_TIMEOUT = 30
 
 class PdfReadTool(Tool):
     name = "pdf_read"
+    parallel_safe = True  # reads only
     description = "Extract text content from a PDF at a given URL."
     input_schema = {
         "type": "object",

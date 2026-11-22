@@ -19,6 +19,7 @@ _FLAG_MAP = {
 
 class RegexTool(Tool):
     name = "regex_tool"
+    parallel_safe = True  # reads only
     description = "Apply a regex pattern to text. Supports findall, search, match, and substitution."
     input_schema = {
         "type": "object",

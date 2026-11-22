@@ -6,6 +6,7 @@ from app.tools.base import Tool
 
 class WebScrapeTool(Tool):
     name = "web_scrape"
+    parallel_safe = True  # reads only
     description = "Extract readable text from a web page or PDF. Does not run JavaScript."
     input_schema = {
         "type": "object",
