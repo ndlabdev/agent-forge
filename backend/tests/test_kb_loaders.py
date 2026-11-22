@@ -100,3 +100,88 @@ class TestHtml:
 
     def test_page_without_headings_is_kept_as_text(self):
         assert to_markdown(b"<p>Just a note.</p>", HTML_TYPE, max_chars=1000) == "Just a note."
+
+
+class TestHtmlTables:
+    def test_a_table_becomes_a_markdown_table_in_its_section(self):
+        page = b"""<h1>Plans</h1><p>Prices per month.</p>
+        <table><thead><tr><th>Plan</th><th>Price</th></tr></thead>
+        <tbody><tr><td>Pro <b>new</b></td><td>$29</td></tr><tr><td>Team</td><td>$99</td></tr></tbody></table>
+        <p>Taxes excluded.</p>"""
+        md = to_markdown(page, HTML_TYPE, max_chars=10_000)
+        assert "Prices per month.\n\n| Plan | Price |\n| --- | --- |\n| Pro new | $29 |\n| Team | $99 |\n\nTaxes excluded." in md
+        (chunk,) = chunk_document(md, "text/markdown")
+        assert chunk.section == "Plans"
+
+    def test_spanned_cells_short_rows_and_pipes_keep_the_columns(self):
+        page = b"""<table><tr><th>Item</th><th>Q1</th><th>Q2</th></tr>
+        <tr><td colspan="2">A | B</td><td>3</td></tr><tr><td>C</td></tr></table>"""
+        md = to_markdown(page, HTML_TYPE, max_chars=10_000)
+        assert md == "| Item | Q1 | Q2 |\n| --- | --- | --- |\n| A \\| B |  | 3 |\n| C |  |  |"
+
+    def test_a_table_inside_a_cell_stays_that_cells_text(self):
+        page = b"<table><tr><th>K</th><th>V</th></tr><tr><td>x</td><td><table><tr><td>in</td><td>ner</td></tr></table></td></tr></table>"
+        assert to_markdown(page, HTML_TYPE, max_chars=10_000) == "| K | V |\n| --- | --- |\n| x | in ner |"
+
+    def test_a_one_cell_layout_table_is_just_its_text(self):
+        assert to_markdown(b"<table><tr><td>Just a note.</td></tr></table>", HTML_TYPE, max_chars=1000) == "Just a note."
+
+
+class TestPdf:
+    @staticmethod
+    def _report() -> bytes:
+        from tests.kb_eval import pdf
+        page = pdf.Page()
+        y = page.paragraph(50, 60, "Sales by region. Figures in thousands.")
+        y = page.table(50, y + 6, [["Region", "Q3 2026"], ["UK and Ireland", "2,369"], ["Benelux", "1,534"]], [150, 80])
+        page.paragraph(50, y, "Prepared by Finance.")
+        return pdf.build([page])
+
+    def test_text_and_a_ruled_table_in_reading_order(self):
+        md = kb_loaders.pdf_to_markdown(self._report(), max_chars=10_000, max_pages=50)
+        assert md == ("--- Page 1 ---\n\nSales by region. Figures in thousands.\n\n"
+                      "| Region | Q3 2026 |\n| --- | --- |\n| UK and Ireland | 2,369 |\n| Benelux | 1,534 |\n\n"
+                      "Prepared by Finance.")
+
+    def test_a_scan_with_ocr_off_is_refused_as_a_scan(self):
+        from tests.kb_eval import pdf
+        with pytest.raises(kb_loaders.ScannedDocumentError, match="(?i)no text content"):
+            kb_loaders.pdf_to_markdown(pdf.scanned(["Warranty: 24 months"]), max_chars=10_000, max_pages=50)
+
+    def test_a_scan_is_read_by_the_ocr_given(self):
+        from tests.kb_eval import pdf
+        seen = []
+
+        def ocr(page):
+            seen.append(page.page_number)
+            return "Warranty: 24 months"
+        md = kb_loaders.pdf_to_markdown(pdf.scanned(["Warranty: 24 months"]), max_chars=10_000, max_pages=50, ocr=ocr)
+        assert md == "--- Page 1 (text recognised) ---\n\nWarranty: 24 months" and seen == [1]
+
+    def test_text_pages_of_a_partly_scanned_pdf_are_kept_without_ocr(self):
+        from pypdf import PdfReader, PdfWriter
+
+        from tests.kb_eval import pdf
+        writer = PdfWriter()
+        for data in (self._report(), pdf.scanned(["a scanned annex"])):
+            for page in PdfReader(io.BytesIO(data)).pages:
+                writer.add_page(page)
+        out = io.BytesIO()
+        writer.write(out)
+        md = kb_loaders.pdf_to_markdown(out.getvalue(), max_chars=10_000, max_pages=50)
+        assert "| Benelux | 1,534 |" in md and "Page 2" not in md
+
+    def test_only_the_first_pages_are_read(self):
+        from tests.kb_eval import pdf
+        pages = []
+        for i in range(3):
+            page = pdf.Page()
+            page.paragraph(50, 60, f"Page body number {i + 1} with enough words.")
+            pages.append(page)
+        md = kb_loaders.pdf_to_markdown(pdf.build(pages), max_chars=10_000, max_pages=2)
+        assert "number 2" in md and "number 3" not in md
+
+    @pytest.mark.parametrize("data", [b"", b"not a pdf", b"%PDF-1.4\ngarbage"])
+    def test_what_is_not_a_pdf_is_refused(self, data):
+        with pytest.raises(DocumentError):
+            kb_loaders.pdf_to_markdown(data, max_chars=1000, max_pages=5)

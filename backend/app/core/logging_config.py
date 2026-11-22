@@ -65,7 +65,8 @@ def setup_logging() -> None:
     root.handlers = [handler]
 
     # Quiet noisy third-party loggers
-    for name in ("httpx", "httpcore", "httpx2", "httpcore2", "uvicorn.access", "celery"):
+    # (pdfminer, under pdfplumber, logs every token of a PDF at DEBUG: megabytes per document.)
+    for name in ("httpx", "httpcore", "httpx2", "httpcore2", "uvicorn.access", "celery", "pdfminer", "PIL"):
         logging.getLogger(name).setLevel(logging.WARNING)
     # …but what beat sends, and when, stays visible ("Sending due task …"):
     # the only trace that periodic jobs (schedules, sweeps) are being fired.

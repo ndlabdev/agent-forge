@@ -147,6 +147,14 @@ class Settings(BaseSettings):
     # Contextual retrieval at ingest: a short situating context per chunk.
     RAG_CONTEXTUAL_RETRIEVAL: bool = True
     RAG_CONTEXT_MAX_CHUNKS_PER_DOC: int = 200
+    # Knowledge base PDFs without a text layer (scans): read by OCR in the
+    # worker (Tesseract, core/kb_ocr.py) when on. Off: such a page has no text
+    # and a scanned document fails saying it's a scan.
+    KB_OCR_ENABLED: bool = False
+    KB_OCR_LANGUAGES: str = "eng+vie"      # Tesseract language packs, installed in the worker image
+    KB_OCR_MAX_PAGES: int = 20             # pages recognised per document
+    KB_OCR_PAGE_TIMEOUT_SECONDS: int = 30  # one page; a page past it is skipped
+    KB_OCR_TESSERACT_CMD: str = ""         # the binary; empty: `tesseract` on PATH
     FRONTEND_URL: str = "http://localhost:3000"
 
     # Browser Agent (docs/features/browser-agent.md): Playwright server on the

@@ -30,6 +30,9 @@ _KB_SAFE_ERRORS: dict[type, str] = {
 
 def _kb_error_message(exc: Exception) -> str:
     """Return a user-safe error message for KB document processing failures."""
+    from app.core.kb_loaders import ScannedDocumentError  # loaded by then: the reading raised it
+    if isinstance(exc, ScannedDocumentError):
+        return f"{exc}."  # what the file is and why it can't be read (no_text)
     for exc_type, msg in _KB_SAFE_ERRORS.items():
         if isinstance(exc, exc_type):
             return msg
@@ -53,11 +56,16 @@ def process_kb_document_task(self, doc_id: str) -> None:
 
 async def _extract_kb_text(doc) -> tuple[str, str]:
     """Text of a KB document from storage, and the content type to chunk it as
-    (Word and HTML become Markdown — core/kb_loaders.py)."""
+    (Word and HTML become Markdown; a PDF's tables become Markdown tables, and
+    its scanned pages are read by OCR when it's on — core/kb_loaders.py)."""
     if doc.content_type == "application/pdf":
-        from app.utils.storage import read_pdf_file
-        text = await asyncio.to_thread(read_pdf_file, doc.storage_path, max_pages=50, max_chars=200_000)
-        return text, doc.content_type
+        from app.core import kb_loaders, kb_ocr
+        from app.utils.storage import read_file_bytes
+
+        def _load_pdf() -> str:
+            data = read_file_bytes(doc.storage_path)
+            return kb_loaders.pdf_to_markdown(data, max_chars=200_000, max_pages=50, ocr=kb_ocr.engine())
+        return await asyncio.to_thread(_load_pdf), "text/plain"
     from app.schemas.knowledge_base import LOADED_DOCUMENT_TYPES
     if doc.content_type in LOADED_DOCUMENT_TYPES:
         from app.core import kb_loaders
@@ -180,7 +188,12 @@ async def _process_kb_document(doc_id: str) -> None:
             )
 
         except Exception as exc:
-            logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
+            from app.core.kb_loaders import DocumentError
+            if isinstance(exc, DocumentError):
+                # The file itself (a scan, a broken document): expected, not a fault of ours.
+                logger.warning("kb_doc_unreadable doc=%s reason=%s", doc_id, exc)
+            else:
+                logger.error("kb_doc_processing_failed doc=%s: %s", doc_id, exc, exc_info=True)
             await db.rollback()
             # Its passages go too: a document in error isn't searched (one
             # being replaced kept its old passages until now).

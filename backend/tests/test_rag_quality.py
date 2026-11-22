@@ -55,6 +55,40 @@ class TestChunking:
         assert chunk_document("   \n\n ", "text/plain") == []
 
 
+class TestTableChunking:
+    HEAD = "| Country | Office | Parental leave (weeks) |\n| --- | --- | --- |"
+
+    def _table(self, n: int) -> str:
+        return "\n".join([self.HEAD, *(f"| Country {i} | Office in city {i} | {i % 15} |" for i in range(n))])
+
+    @pytest.mark.parametrize("content_type", ["text/markdown", "text/plain"])
+    def test_a_long_table_is_split_by_rows_each_piece_repeating_the_header(self, content_type):
+        chunks = chunk_document(f"Leave by country.\n\n{self._table(120)}", content_type)
+        pieces = [c.text[c.text.index(self.HEAD):] for c in chunks if self.HEAD in c.text]
+        assert len(pieces) > 2 and len(pieces) == sum("| Country " in c.text for c in chunks)
+        assert all(len(c.text) <= MAX_CHARS for c in chunks)
+        rows = [line for p in pieces for line in p.splitlines()[2:]]
+        assert rows == [f"| Country {i} | Office in city {i} | {i % 15} |" for i in range(120)]  # none cut, none lost
+
+    def test_a_table_without_blank_lines_around_it_is_still_one_table(self):
+        text = f"# Leave\nThe table:\n{self._table(120)}\nAsk HR for exceptions."
+        chunks = chunk_document(text, "text/markdown")
+        assert len(chunks) > 2 and all(c.section == "Leave" for c in chunks)
+        with_rows = [c for c in chunks if "| Country " in c.text]
+        assert all(self.HEAD in c.text for c in with_rows)  # every piece of the table has its header
+        assert "The table:" in chunks[0].text and chunks[-1].text.endswith("Ask HR for exceptions.")
+        assert not any("The table:\n|" in c.text or "|\nAsk HR" in c.text for c in chunks)  # text and table apart
+
+    def test_a_short_table_stays_whole_with_its_text(self):
+        (chunk,) = chunk_document(f"Leave by country.\n\n{self._table(3)}", "text/plain")
+        assert chunk.text == f"Leave by country.\n\n{self._table(3)}"
+
+    def test_lines_that_only_start_with_a_pipe_are_not_a_table(self):
+        text = "|" + " not a table, a long paragraph." * 80
+        chunks = chunk_document(text, "text/plain")
+        assert all(len(c.text) <= MAX_CHARS for c in chunks)
+
+
 class TestTsQuery:
     def test_or_of_meaningful_terms_without_syntax(self):
         assert kb._tsquery("What is the refund policy for AF-2291?") == "refund | policy | af | 2291"

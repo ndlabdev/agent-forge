@@ -36,15 +36,25 @@ The worker ([`workers/tasks.py`](../../backend/app/workers/tasks.py)
 - **Claims the document** under a row lock. A delivery for a document that is
   already `ready` or `error` is dropped, so a duplicate task cannot count it
   twice.
-- **Reads it:** PDF text (first 50 pages); DOCX and HTML converted to
-  Markdown ([`core/kb_loaders.py`](../../backend/app/core/kb_loaders.py));
-  at most 200,000 characters. Scanned images have no text and fail with
-  `no_text`.
+- **Reads it** ([`core/kb_loaders.py`](../../backend/app/core/kb_loaders.py)),
+  at most 200,000 characters:
+  - PDF (first 50 pages, pdfplumber): text in reading order, and each ruled
+    table (≥ 2 rows and 2 columns) as a Markdown table where it stands. A
+    page without a text layer (a scan) is read by OCR when `KB_OCR_ENABLED`
+    is on ([`core/kb_ocr.py`](../../backend/app/core/kb_ocr.py): Tesseract in
+    the worker, `KB_OCR_LANGUAGES` — English and Vietnamese installed — at
+    most `KB_OCR_MAX_PAGES` pages, a timeout per page); its passages say
+    "text recognised". With OCR off, a PDF that is only scans fails with
+    `no_text` ("it is a scan"); the text pages of a partly scanned one are
+    kept.
+  - DOCX and HTML converted to Markdown: headings, lists and tables (an HTML
+    `<table>` too, with its spanned cells).
 - **Chunks it by structure**
   ([`core/chunking.py`](../../backend/app/core/chunking.py)): Markdown by
   heading (each chunk keeps its heading path, code blocks are never split),
-  CSV by rows (each chunk repeats the header), other text by paragraph then
-  sentence. About 1,500 characters per chunk, with a short overlap.
+  CSV by rows (each chunk repeats the header), a table longer than a chunk by
+  rows (each piece repeats the header row — whatever format it came from),
+  other text by paragraph then sentence. About 1,500 characters per chunk, with a short overlap.
 - **Writes a context for each chunk** (contextual retrieval,
   [`core/contextualize.py`](../../backend/app/core/contextualize.py)): one or
   two sentences placing it in its document, from the document's opening and
@@ -181,6 +191,33 @@ A KB follows [`core/org_scope`](../../backend/app/core/org_scope.py):
 - **Admin `/admin/knowledge-bases`**: every KB with ready, processing and
   failed counts.
 
+### Ingestion eval
+
+[`tests/test_kb_ingest_eval_pg.py`](../../backend/tests/test_kb_ingest_eval_pg.py)
+checks, per format, that what is read still retrieves well. One document per
+format ([`tests/kb_eval/corpus.py`](../../backend/tests/kb_eval/corpus.py)):
+a Word handbook with a long table, a web pricing page, an exported PDF report
+with a ruled table, a scanned page, and text, CSV and Markdown files. Each
+goes through the upload API, the real worker and the real hybrid retrieval
+on Postgres, with deterministic embeddings (hashed words) and no reranker.
+
+A question passes when a passage of the top 5 holds the answer. For a table,
+the same passage must also hold the answer's row and the header row, with
+the cells told apart.
+
+| Format | Before (2026-11-22) | After |
+|---|---|---|
+| DOCX, long table | found · row unreadable (header in another passage) | found · row + header |
+| HTML, 2 tables | found · rows unreadable (one cell per line) | found · rows + headers |
+| PDF, ruled table | found · row unreadable (cells joined by spaces) | found · row + header |
+| Markdown, long table | found · row unreadable | found · row + header |
+| CSV, TXT | found | found |
+| PDF, scan | `ready` with an empty passage | OCR off: `no_text` "it is a scan" · on: found |
+
+The scan is read by the real Tesseract where it is installed (the worker
+image), and by a stand-in engine everywhere else, so the worker's path is
+always checked.
+
 ## 8. API
 
 | Method | Path | |
@@ -218,7 +255,11 @@ page.
 
 - A KB is all-or-nothing for the agents that read it; there are no
   per-document permissions.
-- Scanned PDFs and images are not read (no OCR).
+- Scanned PDFs are read only with OCR on (`KB_OCR_ENABLED`), the first 20
+  pages by default; Tesseract reads printed text well, handwriting and poor
+  scans badly. Images uploaded on their own are not taken.
+- PDF tables are found by their ruling lines: a table laid out with spaces
+  only (no lines) is read as text, row by row.
 - The full-text leg uses the `simple` dictionary (no stemming): "refunds"
   does not match "refunded" by words — the vector leg usually finds it.
 - The reranker is a language model: its judgment is strict and can vary a
