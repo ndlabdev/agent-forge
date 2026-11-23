@@ -1,6 +1,6 @@
 # Pricing & Credits
 
-> Last revised: 2026-10-20. The numbers the pricing pages show (billing page,
+> Last revised: 2026-11-23 (model lineup ml1n2u3p4n5; runs charged for their model use). The numbers the pricing pages show (billing page,
 > landing page, `/pricing`) live in
 > [frontend/app/utils/plan-limits.json](../frontend/app/utils/plan-limits.json);
 > `backend/tests/test_pricing_sync.py` fails when they drift from the backend
@@ -18,11 +18,26 @@
 
 ## Credit cost per model (DB-driven, `ai_models.credit_cost`)
 
-| Model | Credits / run | Tier required |
-|---|---|---|
-| Gemini 3.5 Flash-Lite, GPT-5.4 Nano, Claude Haiku 4.5 | 1 | Free |
-| Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-5.4 Mini | 3 | Pro+ |
-| GPT-5.1, Claude Opus 5.5 | 5 | Pro+ |
+The least a run costs (a long run costs more — next section).
+
+| Model | $ in / out per 1M | Credits / run | Plan |
+|---|---|---|---|
+| Gemini 3.5 Flash-Lite | 0.30 / 2.50 | 1 | Free |
+| Claude Haiku 5.5 | 0.10 / 0.50 (0.50 / 2.50 over 100K input) | 1 | Free |
+| GPT-6 Luna | 0.10 / 0.50 (2x / 1.5x over 272K) | 1 | Free |
+| Claude Sonnet 5.5 | 2 / 10 | 3 | Pro+ |
+| Gemini 4 Hydrogen | 1.50 / 7.50 | 3 | Pro+ |
+| GPT-6.1 Terra | 1 / 5 (2x / 1.5x over 272K) | 3 | Pro+ |
+| Claude Opus 5.5 | 4 / 20 | 5 | Pro+ |
+| Gemini 4 Carbon | 4 / 20 (its price from 2026-12-01) | 5 | Pro+ |
+| Claude Fable 5.2 | 8 / 40 | 12 | Business (`ai_models.min_tier`) |
+
+Auto routing never picks a model above 5 credits (`llm_router.AUTO_MAX_CREDITS`):
+Fable runs only for an agent set to it.
+
+Not in the lineup: GPT-6.2 Sol and Astra take tools only through OpenAI's
+Responses API (the adapter uses chat completions; GPT-6 Luna / Terra run there
+with tools at `reasoning_effort: none`).
 
 ## A run is charged for its model use (2026-11-23)
 
@@ -55,21 +70,17 @@ So every credit spent on a model pays for its model use, on any plan.
 | Pro (1,200 / mo) | 40 | 13 | 8 |
 | Business (4,000 / mo) | 133 | 44 | 26 |
 
-## Margin model
+## Margin model (2026-11-23)
 
-Average Sonnet run consumes ~2K input + 500 output tokens. Raw provider cost
-at Anthropic list price ($3 in / $15 out per 1M tokens):
+A credit buys at most $0.01 of model use (above), and sells for $0.020 on Pro,
+$0.0148 on Business and $0.037–0.05 in packs. So the model cost of a plan used
+to the last credit is at most 50% of Pro's price and 68% of Business's —
+whatever the models and however long the runs. Short runs on their model's
+credits cost far less: a typical run (15K in / 1.5K out, no cache) is $0.002 on
+Haiku 5.5, $0.045 on Sonnet 5.5, $0.09 on Opus 5.5.
 
-```
-cost = (2000 × 3 + 500 × 15) / 1_000_000 ≈ $0.014 / run
-```
-
-| Plan | Revenue | LLM raw cost @ full Sonnet usage | Gross margin |
-|---|---|---|---|
-| Pro $24 | $24 | 400 × $0.014 ≈ $5.6 | **77%** |
-| Business $59 | $59 | 1,333 × $0.014 ≈ $18.7 | **68%** |
-
-Opus-heavy usage drops margin meaningfully; current ratio keeps cushion.
+Not counted: Free credits (150 once, at most $1.50 of model use), payment fees,
+hosting, failed runs (refunded), and embeddings / guard-model calls.
 
 ## Why these numbers (2026-05 revision)
 

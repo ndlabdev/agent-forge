@@ -14,7 +14,8 @@ interface RowVM {
 
 // Badge label is derived from credit_cost so the order/copy stays in sync
 // with whatever pricing the catalog currently holds — no per-model maintenance.
-function badgeFor(cost: number): { label: string, color: RowVM['color'] } {
+function badgeFor(cost: number, minTier?: string | null): { label: string, color: RowVM['color'] } {
+  if (minTier === 'business') return { label: 'Most capable · Business', color: 'neutral' }
   if (cost <= 1) return { label: 'Fastest', color: 'success' }
   if (cost <= 3) return { label: 'Balanced', color: 'info' }
   return { label: 'Smartest', color: 'primary' }
@@ -27,7 +28,7 @@ const rows = computed<RowVM[]>(() => {
   return [...models]
     .sort((a, b) => a.credit_cost - b.credit_cost || a.display_name.localeCompare(b.display_name))
     .map((m) => {
-      const b = badgeFor(m.credit_cost)
+      const b = badgeFor(m.credit_cost, m.min_tier)
       return {
         key: m.model_id,
         name: m.display_name,
@@ -47,7 +48,7 @@ const rows = computed<RowVM[]>(() => {
         What a run costs
       </h3>
       <p class="text-xs text-toned mt-0.5">
-        Credits a run of each model spends
+        The least a run of each model spends — a long run, 1 credit per $0.01 of model use
       </p>
     </div>
 

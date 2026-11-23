@@ -67,7 +67,7 @@ export const PLANS: Plan[] = [
     creditsHint: `≈ ${formatPlanNumber(free.credits)} runs on a fast model`,
     highlights: [
       'No credit card needed',
-      'Fast models: Gemini Flash-Lite, Claude Haiku, GPT Nano',
+      'Fast models: Gemini Flash-Lite, Claude Haiku, GPT Luna',
       'Approvals, knowledge bases and schedules',
       'Teams with roles and a shared credit pool'
     ],
@@ -76,7 +76,7 @@ export const PLANS: Plan[] = [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'Gemini 3.5 Flash-Lite, Claude Haiku 4.5, GPT-5.4 Nano', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-layers', label: `${free.concurrentRuns} concurrent runs`, iconClass: 'text-blue-500' },
           { icon: 'i-lucide-gauge', label: `${free.runsPerMinute} runs / minute`, iconClass: 'text-blue-500' }
         ]
@@ -135,7 +135,7 @@ export const PLANS: Plan[] = [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'Claude Sonnet 5.5 & Opus 5.5, GPT-5.4 Mini & GPT-5.1, Gemini 3.8 Flash', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'Claude Sonnet 5.5 & Opus 5.5, GPT-6.1 Terra, Gemini 4 Hydrogen & Carbon', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' },
           { icon: 'i-lucide-layers', label: `${pro.concurrentRuns} concurrent runs`, iconClass: 'text-blue-500' }
         ]
@@ -185,7 +185,8 @@ export const PLANS: Plan[] = [
     creditsNote: '/month',
     creditsHint: `~${Math.floor(business.credits / 30)} fast or ~${Math.floor(business.credits / 90)} Sonnet runs a day`,
     highlights: [
-      'Auto routing sends hard tasks to the top model',
+      'Claude Fable 5.2, the most capable model',
+      'Auto routing sends hard tasks to Opus-class models',
       `${business.concurrentRuns} runs at the same time`,
       'Deep Research at full depth',
       `${business.knowledgeBases} knowledge bases · ${storage(business.knowledgeStorageMb)}`
@@ -195,7 +196,8 @@ export const PLANS: Plan[] = [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-route', label: 'Auto routing sends complex tasks to the top model', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-crown', label: 'Claude Fable 5.2 — the most capable model (12 credits a run)', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-route', label: 'Auto routing sends complex tasks to Opus-class models (5 credits)', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-infinity', label: `${business.concurrentRuns} concurrent runs`, iconClass: 'text-blue-500' }
         ]
       },
@@ -217,12 +219,17 @@ export const PLANS: Plan[] = [
   }
 ]
 
-/** What a run costs — the model catalog's credit_cost, as of 2026-10-19. */
+/** What a run costs — the model catalog's credit_cost, as of 2026-11-23
+ * (migration ml1n2u3p4n5). A long run costs more: see CREDIT_OVERAGE. */
 export const CREDIT_COSTS: { credits: number, models: string, plans: string }[] = [
-  { credits: 1, models: 'Gemini 3.5 Flash-Lite, Claude Haiku 4.5, GPT-5.4 Nano', plans: 'All plans' },
-  { credits: 3, models: 'Claude Sonnet 5.5, Gemini 3.8 Flash, GPT-5.4 Mini', plans: 'Pro and Business' },
-  { credits: 5, models: 'Claude Opus 5.5, GPT-5.1 Reasoning', plans: 'Pro and Business' }
+  { credits: 1, models: 'Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna', plans: 'All plans' },
+  { credits: 3, models: 'Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra', plans: 'Pro and Business' },
+  { credits: 5, models: 'Claude Opus 5.5, Gemini 4 Carbon', plans: 'Pro and Business' },
+  { credits: 12, models: 'Claude Fable 5.2', plans: 'Business' }
 ]
+
+/** How a long run is charged (backend core/run_billing.py, CREDIT_VALUE_USD). */
+export const CREDIT_OVERAGE = 'That’s the least a run costs: a long one is charged 1 credit for every $0.01 of model use, and never more than its cost limit or the credits you have left.'
 
 export const CREDIT_PACKS = LIMITS.creditPacks.map(pack => ({
   credits: formatPlanNumber(pack.credits),
@@ -264,10 +271,11 @@ export const COMPARE: CompareCategory[] = [
   {
     title: 'AI Models',
     rows: [
-      all('Gemini 3.5 Flash-Lite, Claude Haiku 4.5, GPT-5.4 Nano'),
-      paid('Claude Sonnet 5.5, Gemini 3.8 Flash, GPT-5.4 Mini'),
-      paid('Claude Opus 5.5, GPT-5.1 Reasoning'),
-      { label: 'Auto model routing', free: 'Fast models', pro: 'Up to Sonnet', business: 'Up to the top model' },
+      all('Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna'),
+      paid('Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra'),
+      paid('Claude Opus 5.5, Gemini 4 Carbon'),
+      { label: 'Claude Fable 5.2', free: NO, pro: NO, business: YES },
+      { label: 'Auto model routing', free: 'Fast models', pro: 'Up to Sonnet', business: 'Up to Opus' },
       all('BYOK (bring your own API key)')
     ]
   },

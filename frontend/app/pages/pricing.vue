@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { BRAND } from '~/utils/brand'
 import { FAQ } from '~/utils/landing'
-import { COMPARE, CREDIT_COSTS, CREDIT_PACKS, PLANS } from '~/utils/plans'
+import { COMPARE, CREDIT_COSTS, CREDIT_OVERAGE, CREDIT_PACKS, PLANS } from '~/utils/plans'
 
 // /pricing — the plans in full, what a credit buys, and every difference
 // between plans (docs/LANDING_PLAN.md §2.1, L3). Prerendered; the numbers
@@ -132,7 +132,7 @@ const TIERS = ['free', 'pro', 'business'] as const
             </table>
           </div>
           <p class="mt-3 text-xs text-muted">
-            Generated images and deeper research cost more.
+            {{ CREDIT_OVERAGE }} Generated images and deeper research cost more.
           </p>
         </div>
         <div>

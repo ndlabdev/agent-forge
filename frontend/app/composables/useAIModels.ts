@@ -35,7 +35,7 @@ export function useAIModelMaps() {
   const modelOptions = computed(() => [
     { label: 'Auto (smart router)', value: 'auto' },
     ...models.value.map(m => ({
-      label: `${m.display_name} (${m.credit_cost} credit${m.credit_cost > 1 ? 's' : ''})`,
+      label: `${m.display_name} (${m.credit_cost} credit${m.credit_cost > 1 ? 's' : ''}${m.min_tier === 'business' ? ' · Business' : ''})`,
       value: m.model_id
     }))
   ])

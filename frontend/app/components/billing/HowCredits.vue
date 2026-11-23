@@ -25,8 +25,12 @@ const FAQ = [
     content: 'In Manage billing: your invoices and receipts, and the card Stripe charges.'
   },
   {
+    label: 'Why did a run cost more than its model\'s credits?',
+    content: 'A long run is charged for its model use: 1 credit for every $0.01, past its model\'s credits. It never spends more than the agent\'s cost limit or the credits you have left; Credit activity shows the extra as "Run went past its … credits".'
+  },
+  {
     label: 'Is a failed run charged?',
-    content: 'A run holds its credits when it starts. If it fails, they are given back; Credit activity shows them as "failed and given back".'
+    content: 'A run holds its credits when it starts. If it fails, they are given back; Credit activity shows them as "failed and given back". A run stopped at its cost limit is charged for the work it did.'
   }
 ]
 </script>
@@ -35,7 +39,7 @@ const FAQ = [
   <UModal
     v-model:open="open"
     title="How credits work"
-    description="A run costs the credits of its model. Deep research and generated images cost more; evals and optimizations cost the runs they make."
+    description="A run costs the credits of its model — a long one more: 1 credit for every $0.01 of model use. Deep research and generated images cost more; evals and optimizations cost the runs they make."
     :ui="{ content: 'sm:max-w-3xl' }"
   >
     <template #body>

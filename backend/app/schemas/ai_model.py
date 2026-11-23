@@ -14,6 +14,8 @@ class AIModelOut(BaseModel):
     output_price: float
     credit_cost: int
     is_free_tier: bool
+    # The least plan that may pick it (None: Free if is_free_tier, else Pro).
+    min_tier: str | None = None
     context_window: int
     max_output_tokens: int
     supports_tools: bool
