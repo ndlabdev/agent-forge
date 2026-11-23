@@ -360,7 +360,7 @@ async function onSave() {
       </p>
       <UFormField
         label="Harmful content"
-        help="A small model reads each answer for hate, harassment, sexual content, self-harm or instructions for serious harm before it's shown. Counted as platform cost; answers then appear when complete."
+        help="A small model reads each answer for hate, harassment, sexual content, self-harm or instructions for serious harm before it's shown. Counted as platform cost. With “Withhold”, answers appear when complete instead of word by word."
       >
         <USelect
           v-model="config.output.moderation"
