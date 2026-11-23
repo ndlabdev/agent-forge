@@ -25,88 +25,11 @@ export const WORKS_WITH: { icon: string, label: string }[] = [
  * the outcome first and then what in the app does it. Every mechanism listed
  * is in the app today; no numbers it can't back.
  */
-export const VALUES: { id: string, eyebrow: string, title: string, text: string, how: string, icon: string }[] = [
-  {
-    id: 'time',
-    icon: 'i-lucide-calendar-clock',
-    eyebrow: 'Time back',
-    title: 'The recurring work runs without you',
-    text: 'Replies drafted, leads researched, reports written, the week’s news summed up — on a schedule, from your systems, or 500 tasks at a time.',
-    how: 'Tools, your documents and memory · schedules, webhooks, batches, a chat widget, an API'
-  },
-  {
-    id: 'safe',
-    icon: 'i-lucide-shield-check',
-    eyebrow: 'Fewer mistakes',
-    title: 'Nothing risky happens without a yes',
-    text: 'The agent stops before the actions you choose — an email, a payment, a deletion — and waits for you, on your laptop or your phone. Personal data can be kept from the model.',
-    how: 'Approval steps · guardrails · a step and cost limit on every run'
-  },
-  {
-    id: 'cost',
-    icon: 'i-lucide-wallet',
-    eyebrow: 'Predictable cost',
-    title: 'You know what each run costs',
-    text: 'Credits per model, a cost limit per run, an alert when credits run low — or your own model keys, and no credits for those runs.',
-    how: 'Per-run limit · usage alerts · spending by agent and person · your own keys'
-  },
-  {
-    id: 'better',
-    icon: 'i-lucide-flask-conical',
-    eyebrow: 'Better over time',
-    title: 'Change a prompt and know it helped',
-    text: 'Your own test cases score a change before you save it, and the agent learns from the answers you liked.',
-    how: 'Evals · version history · learned examples · Auto-Optimize'
-  },
-  {
-    id: 'calm',
-    icon: 'i-lucide-siren',
-    eyebrow: 'Calm in production',
-    title: 'Hear about a problem before your customers do',
-    text: 'An agent that starts failing, stops running, slows down or spends more in a day than you set opens an alert and tells you. Every step is traced.',
-    how: 'Alerts and incidents · notifications and push · step traces · analytics'
-  }
-]
-
 /**
  * Who it's for: the work a team repeats, each with official Gallery templates
  * (utils/gallery-official.json — what each says it does, its tools and what it
  * asks before) and where the agent asks you. Checked against the listings.
  */
-/** A run, end to end — the Weekly News Digest template (asks before its email). */
-export const RUN_STEPS: (LandingItem & { example: string })[] = [
-  {
-    icon: 'i-lucide-play',
-    title: 'Something starts it',
-    text: 'A schedule in your time zone, a webhook from your systems, a chat on your site, the API — or you.',
-    example: 'Every Monday, 8:00'
-  },
-  {
-    icon: 'i-lucide-cog',
-    title: 'It does the work',
-    text: 'It uses its tools, your documents and what it remembers, step by step, within its step and cost limit.',
-    example: 'web_search · the week’s news on your topic'
-  },
-  {
-    icon: 'i-lucide-hand',
-    title: 'It asks you',
-    text: 'Before the actions you chose, it waits — on your laptop or your phone. Rejected, it doesn’t happen.',
-    example: '“Email the digest to the team?” · Approve'
-  },
-  {
-    icon: 'i-lucide-send',
-    title: 'It delivers',
-    text: 'By email, back to your system with a signed callback, in the chat, or as a live document.',
-    example: 'email_send · the digest goes out'
-  },
-  {
-    icon: 'i-lucide-activity',
-    title: 'You see how it went',
-    text: 'Every step traced, with tokens, cost and time. An alert if it starts failing; evals before you change it.',
-    example: 'Steps, tokens, cost and time — per run'
-  }
-]
-
 /** Compared with a chat assistant and with building it yourself — by kind, no product names (Q3). */
 export const COMPARE: { row: string, chat: string, diy: string, us: string }[] = [
   { row: 'Works without you', chat: 'Only when you ask, one chat at a time', diy: 'You build the scheduler, the queue and the retries', us: 'Schedules, signed webhooks, batches of 500' },

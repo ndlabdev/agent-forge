@@ -173,3 +173,13 @@ Chọn từ bản phác thảo (canvas "Landing v3 — sketch"): hướng **A** 
 - Chụp lại ảnh: `scratchpad/landing/shots/take2.py` (account chính, không gian Personal; ảnh Approvals là một
   run thật của "Refund Assistant" trên GPT-5.4 Mini đang chờ duyệt). Không dùng Dashboard/Knowledge base của
   account chính (có run lỗi và tên file cá nhân).
+
+**Vòng 2 (2026-11-23):** chọn V2 + R1 trên canvas.
+- **What you get** (`Value.vue`, giữ `#features`): "Four things you can count on" — 4 thẻ, mỗi thẻ một hình
+  động CSS (đồng hồ quét → "Mon 8:00 · digest sent"; `email_send` tới cổng "Waiting → Approved"; thanh chi
+  phí dừng ở giới hạn; nhịp tim → "Incident opened"). Chạy khi section trên màn hình; "giảm chuyển động" →
+  hiện trạng thái cuối. Bỏ `VALUES`.
+- **How a run works** (`RunLoop.vue`, giữ `#how-it-works`): sơ đồ luồng 1 nguồn khởi chạy → 2 agent → 3 cổng
+  hỏi bạn (vòng sáng) → 4 đầu ra, chấm chạy dọc các đường nối (ngang trên màn rộng, dọc trên điện thoại),
+  dải 5 "You see how it went" bên dưới. Bỏ `RUN_STEPS` và ảnh email digest (`public/landing/approval.webp`).
+- Dải template: thẻ nhích lên khi rê chuột không còn bị cắt viền trên.
