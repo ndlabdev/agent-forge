@@ -1,10 +1,10 @@
 <script setup lang="ts">
-// What you get (v3, direction V2): four promises, each with a small moving
-// picture of it — a schedule that fires, a risky action waiting at a gate, a
-// cost that stops at its limit, a heartbeat that opens an incident. Plain CSS
-// loops: they run only while the section is on screen and not at all under
-// reduced motion (each picture then shows its end state). Keeps the #features
-// anchor the header links to.
+// What you get (v3): four promises, each pictured by a small piece of the app
+// (direction A of round 3) — a schedule whose newest run turns from running
+// to sent, an approval on a phone that gets approved, a run's cost well under
+// its limit, an incident that opens after three failures. One 6-second CSS
+// loop; it runs only while the section is on screen, and under reduced motion
+// each picture shows how it ends. Keeps the #features anchor the header links to.
 const root = useTemplateRef<HTMLElement>('root')
 const onScreen = ref(false)
 let observer: IntersectionObserver | undefined
@@ -13,6 +13,11 @@ onMounted(() => {
   if (root.value) observer.observe(root.value)
 })
 onBeforeUnmount(() => observer?.disconnect())
+
+const PAST_RUNS = [{ when: '18 Nov 08:04', cr: 4 }, { when: '11 Nov 08:03', cr: 3 }]
+const COSTS = [{ step: 'web_search', cost: '$0.02' }, { step: 'read 5 pages', cost: '$0.09' }, { step: 'write the digest', cost: '$0.20' }]
+const BARS = [70, 55, 80, 65, 75]
+const FAILED = [60, 85, 70]
 </script>
 
 <template>
@@ -20,8 +25,8 @@ onBeforeUnmount(() => observer?.disconnect())
     id="features"
     ref="root"
     aria-labelledby="features-title"
-    class="promises scroll-mt-20 border-y border-default bg-default py-20 sm:py-28"
-    :class="!onScreen && 'promises--still'"
+    class="scroll-mt-20 border-y border-default bg-default py-20 sm:py-28"
+    :class="!onScreen && 'mini--still'"
   >
     <div class="mx-auto max-w-6xl px-4 sm:px-6">
       <LandingSectionHeading
@@ -35,17 +40,32 @@ onBeforeUnmount(() => observer?.disconnect())
         class="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
         role="list"
       >
-        <!-- Runs while you're away -->
+        <!-- Runs while you're away: a schedule -->
         <li class="flex flex-col overflow-hidden rounded-2xl border border-default bg-default">
           <div
-            class="relative flex h-40 items-center justify-center bg-blue-50 dark:bg-blue-500/10"
+            class="h-56 bg-blue-50 p-4 dark:bg-blue-500/10"
             aria-hidden="true"
           >
-            <div class="relative size-22 rounded-full border-3 border-blue-300 bg-default dark:border-blue-400/50">
-              <span class="pr-hand absolute left-[calc(50%-1.5px)] top-2.5 h-9 w-[3px] rounded-full bg-blue-600 dark:bg-blue-400" />
-              <span class="absolute left-[calc(50%-4px)] top-[calc(50%-4px)] size-2 rounded-full bg-blue-600 dark:bg-blue-400" />
+            <div class="mini-card space-y-2 p-3 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="text-[13px] font-semibold">Weekly News Digest</span>
+                <span class="text-muted">Mon 8:00</span>
+              </div>
+              <div class="mini-new relative h-7 rounded-lg bg-elevated/70">
+                <span class="mini-run absolute inset-y-0 left-2 flex items-center text-blue-700 dark:text-blue-300">● Running · today 08:00</span>
+                <span class="mini-sent absolute inset-y-0 left-2 flex items-center text-emerald-700 dark:text-emerald-400">✓ Sent · today 08:03 · 4 cr</span>
+              </div>
+              <div
+                v-for="r in PAST_RUNS"
+                :key="r.when"
+                class="flex h-7 items-center rounded-lg bg-elevated/70 px-2 text-emerald-700 dark:text-emerald-400"
+              >
+                ✓ Sent · {{ r.when }} · {{ r.cr }} cr
+              </div>
+              <p class="text-muted">
+                Next: Mon 2 Dec, 8:00
+              </p>
             </div>
-            <span class="pr-pop absolute right-3 bottom-3 rounded-full border border-blue-200 bg-default px-2.5 py-1 text-xs text-blue-900 dark:border-blue-500/30 dark:text-blue-200">Mon 8:00 · digest sent</span>
           </div>
           <div class="space-y-1.5 p-5">
             <h3 class="font-semibold">
@@ -57,17 +77,38 @@ onBeforeUnmount(() => observer?.disconnect())
           </div>
         </li>
 
-        <!-- Asks before anything risky -->
+        <!-- Asks before anything risky: an approval on a phone -->
         <li class="flex flex-col overflow-hidden rounded-2xl border border-default bg-default">
           <div
-            class="flex h-40 items-center justify-center gap-2.5 bg-amber-50 dark:bg-amber-500/10"
+            class="relative h-56 bg-amber-50 p-4 dark:bg-amber-500/10"
             aria-hidden="true"
           >
-            <span class="pr-slide rounded-lg border border-default bg-default px-2.5 py-1.5 font-mono text-xs">email_send</span>
-            <span class="pr-gate relative inline-flex h-10 w-28 items-center justify-center rounded-lg text-[13px] font-semibold">
-              <span class="pr-g1 absolute">Waiting for you</span>
-              <span class="pr-g2 absolute">Approved ✓</span>
-            </span>
+            <div class="mini-card mini-ask absolute inset-x-4 top-4 space-y-1.5 p-3 text-xs">
+              <p class="text-[11px] tracking-wide text-muted">
+                HEEDPILOT · NOW
+              </p>
+              <p class="text-[13px] font-semibold">
+                Approval needed
+              </p>
+              <p class="text-toned">
+                Refund Assistant wants to email anna@… — “Your refund for order #4821…”
+              </p>
+              <div class="flex gap-1.5 pt-1">
+                <span class="mini-press flex-1 rounded-lg bg-(--ui-color-primary-600) py-1.5 text-center font-semibold text-white">Approve</span>
+                <span class="flex-1 rounded-lg border border-default py-1.5 text-center">Reject</span>
+              </div>
+            </div>
+            <div class="mini-card mini-done absolute inset-x-4 top-4 space-y-1.5 p-3 text-xs">
+              <p class="text-[11px] tracking-wide text-muted">
+                HEEDPILOT · NOW
+              </p>
+              <p class="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
+                Approved ✓ — email sent
+              </p>
+              <p class="text-toned">
+                Refund Assistant · run #1294 carried on from there.
+              </p>
+            </div>
           </div>
           <div class="space-y-1.5 p-5">
             <h3 class="font-semibold">
@@ -79,17 +120,32 @@ onBeforeUnmount(() => observer?.disconnect())
           </div>
         </li>
 
-        <!-- Never over budget -->
+        <!-- Never over budget: a run's cost -->
         <li class="flex flex-col overflow-hidden rounded-2xl border border-default bg-default">
           <div
-            class="flex h-40 flex-col justify-center gap-3 bg-emerald-50 px-6 dark:bg-emerald-500/10"
+            class="h-56 bg-emerald-50 p-4 dark:bg-emerald-500/10"
             aria-hidden="true"
           >
-            <div class="relative h-3.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20">
-              <div class="pr-fill h-full w-[78%] rounded-full bg-emerald-600 dark:bg-emerald-400" />
-              <span class="absolute -top-2 -bottom-2 left-[78%] border-l-2 border-dashed border-emerald-800 dark:border-emerald-300" />
+            <div class="mini-card space-y-1.5 p-3 text-xs">
+              <div class="flex justify-between">
+                <span class="text-[13px] font-semibold">Run cost</span>
+                <span class="text-muted">limit $0.50</span>
+              </div>
+              <div
+                v-for="c in COSTS"
+                :key="c.step"
+                class="flex justify-between text-toned"
+              >
+                <span>{{ c.step }}</span><span class="tabular-nums">{{ c.cost }}</span>
+              </div>
+              <div class="h-2 rounded-full bg-emerald-100 dark:bg-emerald-500/20">
+                <div class="mini-grow h-full w-[62%] rounded-full bg-emerald-600 dark:bg-emerald-400" />
+              </div>
+              <div class="flex justify-between">
+                <span class="font-semibold tabular-nums">$0.31</span>
+                <span class="text-emerald-700 dark:text-emerald-400">well under the limit</span>
+              </div>
             </div>
-            <span class="pr-cap text-xs text-emerald-900 dark:text-emerald-200">Stopped at the $0.50 limit for this run</span>
           </div>
           <div class="space-y-1.5 p-5">
             <h3 class="font-semibold">
@@ -101,29 +157,38 @@ onBeforeUnmount(() => observer?.disconnect())
           </div>
         </li>
 
-        <!-- Tells you when it breaks -->
+        <!-- Tells you when it breaks: an incident -->
         <li class="flex flex-col overflow-hidden rounded-2xl border border-default bg-default">
           <div
-            class="relative flex h-40 items-center justify-center bg-rose-50 dark:bg-rose-500/10"
+            class="relative h-56 bg-rose-50 p-4 dark:bg-rose-500/10"
             aria-hidden="true"
           >
-            <svg
-              width="210"
-              height="70"
-              viewBox="0 0 210 70"
-              class="max-w-[80%]"
-            >
-              <path
-                class="pr-beat"
-                d="M0 40 H50 L60 30 L70 46 L80 40 H120 L130 8 L140 62 L150 40 H210"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2.5"
-                stroke-linejoin="round"
-                style="color: rgb(225 29 72)"
-              />
-            </svg>
-            <span class="pr-bell absolute top-3 right-3 rounded-full bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white">Incident opened</span>
+            <div class="mini-card space-y-2 p-3 text-xs">
+              <p class="text-[11px] font-bold tracking-wide text-rose-700 dark:text-rose-400">
+                OPEN · 3 RUNS IN A ROW FAILED
+              </p>
+              <p class="text-[13px] font-semibold">
+                Support Reply Drafter
+              </p>
+              <div class="flex h-11 items-end gap-1">
+                <span
+                  v-for="(h, i) in BARS"
+                  :key="`ok-${i}`"
+                  class="flex-1 rounded-sm bg-emerald-600 dark:bg-emerald-400"
+                  :style="{ height: `${h}%` }"
+                />
+                <span
+                  v-for="(h, i) in FAILED"
+                  :key="`fail-${i}`"
+                  class="mini-fail flex-1 rounded-sm bg-rose-600"
+                  :style="{ '--h': `${h}%`, 'height': `${h}%`, 'animationDelay': `${i * 0.15}s` }"
+                />
+              </div>
+              <p class="text-muted">
+                Most often: the help-center API timed out
+              </p>
+            </div>
+            <span class="mini-badge absolute top-3 right-3 rounded-full bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white">Emailed you · 09:12</span>
           </div>
           <div class="space-y-1.5 p-5">
             <h3 class="font-semibold">
@@ -140,39 +205,36 @@ onBeforeUnmount(() => observer?.disconnect())
 </template>
 
 <style scoped>
-/* One 4-second loop for all four pictures. */
-.pr-hand { transform-origin: 50% 100%; animation: pr-sweep 4s linear infinite; }
-.pr-pop { animation: pr-pop 4s ease infinite; }
-.pr-slide { animation: pr-slide 4s cubic-bezier(0.2, 0.7, 0.2, 1) infinite; }
-.pr-gate { animation: pr-gate 4s step-end infinite; }
-.pr-g1 { animation: pr-g1 4s step-end infinite; }
-.pr-g2 { animation: pr-g2 4s step-end infinite; }
-.pr-fill { animation: pr-fill 4s cubic-bezier(0.3, 0.6, 0.2, 1) infinite; }
-.pr-cap { animation: pr-cap 4s ease infinite; }
-.pr-beat { stroke-dasharray: 420; animation: pr-beat 4s linear infinite; }
-.pr-bell { animation: pr-bell 4s cubic-bezier(0.2, 1.4, 0.4, 1) infinite; }
-
-.promises--still * { animation-play-state: paused !important; }
-
-@keyframes pr-sweep { to { transform: rotate(360deg); } }
-@keyframes pr-pop { 0%, 55% { opacity: 0; transform: translateY(6px); } 65%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
-@keyframes pr-slide { 0% { opacity: 0; transform: translateX(-56px); } 25%, 100% { opacity: 1; transform: none; } }
-@keyframes pr-gate {
-  0% { background: rgb(254 243 199); color: rgb(146 64 14); }
-  50% { background: rgb(220 252 231); color: rgb(22 101 52); }
+.mini-card {
+  border-radius: 0.75rem;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+  box-shadow: 0 12px 30px -14px rgb(15 23 42 / 0.25);
 }
-@keyframes pr-g1 { 0% { opacity: 1; } 50% { opacity: 0; } }
-@keyframes pr-g2 { 0% { opacity: 0; } 50% { opacity: 1; } }
-@keyframes pr-fill { 0% { width: 0; } 70%, 100% { width: 78%; } }
-@keyframes pr-cap { 0%, 68% { opacity: 0; } 75%, 100% { opacity: 1; } }
-@keyframes pr-beat { from { stroke-dashoffset: 420; } to { stroke-dashoffset: 0; } }
-@keyframes pr-bell { 0%, 60% { opacity: 0; transform: scale(0); } 70%, 100% { opacity: 1; transform: none; } }
+
+/* One 6-second loop for the four pictures. */
+.mini-new { animation: mini-new 6s ease infinite; }
+.mini-run { animation: mini-first 6s step-end infinite; }
+.mini-sent { animation: mini-second 6s step-end infinite; }
+.mini-ask { animation: mini-first 6s step-end infinite; }
+.mini-done { animation: mini-second 6s step-end infinite; }
+.mini-press { animation: mini-press 6s ease infinite; }
+.mini-grow { animation: mini-grow 6s cubic-bezier(0.3, 0.6, 0.2, 1) infinite; }
+.mini-fail { animation: mini-fail 6s ease infinite; }
+.mini-badge { animation: mini-badge 6s cubic-bezier(0.2, 1.4, 0.4, 1) infinite; }
+.mini--still * { animation-play-state: paused !important; }
+
+@keyframes mini-new { 0%, 8% { opacity: 0; transform: translateY(-6px); } 16%, 100% { opacity: 1; transform: none; } }
+@keyframes mini-first { 0% { opacity: 1; visibility: visible; } 50% { opacity: 0; visibility: hidden; } }
+@keyframes mini-second { 0% { opacity: 0; visibility: hidden; } 50% { opacity: 1; visibility: visible; } }
+@keyframes mini-press { 0%, 40% { transform: none; } 45% { transform: scale(0.92); } 50%, 100% { transform: none; } }
+@keyframes mini-grow { 0% { width: 0; } 60%, 100% { width: 62%; } }
+@keyframes mini-fail { 0%, 55% { background: var(--ui-border-accented); height: 20%; } 62%, 100% { height: var(--h); } }
+@keyframes mini-badge { 0%, 70% { opacity: 0; transform: scale(0.6); } 78%, 100% { opacity: 1; transform: none; } }
 
 /* Reduced motion: each picture shows how it ends. */
 @media (prefers-reduced-motion: reduce) {
-  .pr-hand, .pr-pop, .pr-slide, .pr-gate, .pr-g1, .pr-g2, .pr-fill, .pr-cap, .pr-beat, .pr-bell { animation: none; }
-  .pr-gate { background: rgb(220 252 231); color: rgb(22 101 52); }
-  .pr-g1 { opacity: 0; }
-  .pr-beat { stroke-dasharray: none; }
+  .mini-new, .mini-run, .mini-sent, .mini-ask, .mini-done, .mini-press, .mini-grow, .mini-fail, .mini-badge { animation: none; }
+  .mini-run, .mini-ask { visibility: hidden; }
 }
 </style>
