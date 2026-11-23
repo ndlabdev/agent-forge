@@ -73,37 +73,6 @@ export const VALUES: { id: string, eyebrow: string, title: string, text: string,
  * (utils/gallery-official.json — what each says it does, its tools and what it
  * asks before) and where the agent asks you. Checked against the listings.
  */
-export const AUDIENCES: { id: string, label: string, title: string, slugs: string[], asks: string }[] = [
-  {
-    id: 'support',
-    label: 'Support',
-    title: 'Answer customers faster, from your own help docs',
-    slugs: ['support-reply-drafter', 'support-ticket-triage'],
-    asks: 'The drafter writes and you send — or give it email and have every reply wait for your yes.'
-  },
-  {
-    id: 'sales',
-    label: 'Sales & marketing',
-    title: 'Research before the call, write after it',
-    slugs: ['lead-researcher', 'sales-email-writer', 'seo-blog-writer'],
-    asks: 'Sales Email Writer asks you before each email it sends.'
-  },
-  {
-    id: 'ops',
-    label: 'Research & operations',
-    title: 'The weekly digest, the meeting follow-up, the market scan',
-    slugs: ['weekly-news-digest', 'meeting-action-tracker', 'competitor-analysis'],
-    asks: 'The digest and the meeting tracker ask before anything goes out by email or Slack.'
-  },
-  {
-    id: 'eng',
-    label: 'Product & engineering',
-    title: 'Review code, size up a dependency, wire up an API',
-    slugs: ['code-reviewer', 'github-repo-scout', 'api-integration-builder'],
-    asks: 'Calls to GitHub and to an outside API wait for you — and your own code can call any agent over the API or MCP.'
-  }
-]
-
 /** A run, end to end — the Weekly News Digest template (asks before its email). */
 export const RUN_STEPS: (LandingItem & { example: string })[] = [
   {
@@ -150,38 +119,44 @@ export const COMPARE: { row: string, chat: string, diy: string, us: string }[] =
   { row: 'Full control of code and hosting', chat: '—', diy: 'Yes — it’s all yours to run', us: 'Hosted for you; your own model keys, traces to your own tools' }
 ]
 
-/** S7 — deeper looks; each has its own picture (components/landing/visual/*). */
-export const DEEP_DIVES: { id: string, eyebrow: string, title: string, points: string[], wide?: boolean }[] = [
+/** The product tour (v3): one real screen per part, light and dark
+ * (public/landing/tour/<id>-<theme>.webp, taken from the app at 2x). */
+export const TOUR: { id: string, title: string, text: string, where: string, alt: string, icon: string, w: number, h: number, center?: boolean }[] = [
   {
-    id: 'production',
-    wide: true,
-    eyebrow: 'Production',
-    title: 'Know it’s working — and hear the moment it isn’t',
-    points: [
-      'Alert rules on any agent: failures in a row, an error rate, no runs for a day, slow runs, or spending above what you set.',
-      'An alert opens an incident that says why, reminds you while it lasts, and closes when the agent recovers.',
-      'You hear in the app, by email or by push — what needs you comes first. Analytics and every run’s trace show where time and credits go.'
-    ]
+    id: 'teams', title: 'Agent teams', icon: 'i-lucide-network', w: 1800, h: 1530,
+    where: 'Run · SEA market coordinator',
+    text: 'A coordinator splits the task; three analysts run side by side, each leaves a note, and their answers come back in the order asked.',
+    alt: 'A run drawn as a diagram: the coordinator, three sub-agents that ran side by side with the notes they left, and the answer.'
   },
   {
-    id: 'quality',
-    eyebrow: 'Quality',
-    title: 'Know when it gets better — or worse',
-    points: [
-      'Evals run your test cases against every version and show what changed; test a change before you save it.',
-      'Auto-Optimize learns from thumbs-down answers and failing cases, and tests its prompt before you apply it.',
-      'Every run is traced step by step — and can go to Langfuse or any OpenTelemetry backend.'
-    ]
+    id: 'approval', title: 'Approvals', icon: 'i-lucide-shield-check', w: 1800, h: 898, center: true,
+    where: 'Run · Refund Assistant',
+    text: 'Before an email, a payment or a delete, the run stops and shows exactly what it wants to do — approve it from your laptop or your phone.',
+    alt: 'An email to a customer about a refund, waiting with Approve and Reject buttons.'
   },
   {
-    id: 'team',
-    eyebrow: 'Teams',
-    title: 'One workspace for the whole team',
-    points: [
-      'Owner, Admin, Member and Viewer roles; share each agent to use, to automate, or to manage.',
-      'One pool of credits and its own plan, with spending by person and by agent.',
-      'Approvals go to whoever manages the agent; every change is in the activity log.'
-    ]
+    id: 'evals', title: 'Evals', icon: 'i-lucide-clipboard-check', w: 1468, h: 2168,
+    where: 'Agent · Evals',
+    text: 'Your test cases run on every version. Each check says what it expected and what it found, beside the answer.',
+    alt: 'An eval result: 2 of 3 right, one didn’t finish, and a case with its checks in words next to the answer.'
+  },
+  {
+    id: 'quality', title: 'Quality', icon: 'i-lucide-chart-column', w: 1800, h: 1585,
+    where: 'Agent · Overview',
+    text: 'Runs, failures and ratings month by month, with each saved version marked — and the answers people rated down.',
+    alt: 'The Quality block: tests, finished runs, ratings, runs by month and answers rated down.'
+  },
+  {
+    id: 'guardrails', title: 'Guardrails', icon: 'i-lucide-shield-alert', w: 1800, h: 816, center: true,
+    where: 'Agent · Configuration',
+    text: 'The rule of two: once it has read a web page or an e-mail, an action that could leak your data waits for you. E-mail and HTTP go only where you allow.',
+    alt: 'Guardrails › Actions: what the agent can do, the rule of two switch, and the allowed e-mail and HTTP destinations.'
+  },
+  {
+    id: 'alerts', title: 'Alerts', icon: 'i-lucide-bell-ring', w: 1800, h: 405, center: true,
+    where: 'Alerts',
+    text: 'An agent that stops running or keeps failing opens an incident that says why — in the app, by e-mail or push — until it recovers.',
+    alt: 'An open incident: Support Reply Drafter has had no runs in the last day.'
   }
 ]
 

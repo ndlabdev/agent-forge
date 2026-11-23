@@ -154,3 +154,22 @@ Mục tiêu độ dài: khoảng 7.500 px trên desktop.
 - deep dive Teams;
 - Security gom còn 4 mục;
 - khối Pricing thay bằng một dòng dẫn sang /pricing.
+
+## 9. v3 (2026-11-23) — product tour, live hero, template strip
+
+Chọn từ bản phác thảo (canvas "Landing v3 — sketch"): hướng **A** + Hero chạy trực tiếp + dải template.
+
+- **Product tour** (`components/landing/ProductTour.vue`, thay "Deep dives" và 4 hình vẽ `visual/*`): 6 tab —
+  Agent teams, Approvals, Evals, Quality, Guardrails, Alerts — mỗi tab một ảnh thật của app
+  (`public/landing/tour/<id>-light|dark.webp`, chụp 2x, chỉ phần cần thấy, lề 48 px bằng màu nền của trang).
+  Ảnh chuyển chéo, tab tự chuyển sau 6,5 s (thanh tiến trình); dừng khi rê chuột / focus / khuất màn hình /
+  tab nền / "giảm chuyển động". Khung ảnh theo tỉ lệ ảnh; "View full size" mở ảnh đầy đủ. Dữ liệu tour:
+  `TOUR` trong `utils/landing.ts`.
+- **Hero** (`HeroDemo.vue`): thêm vòng sáng ở thẻ chờ duyệt, chấm trạng thái nhấp nháy, dừng khi rê chuột /
+  khuất màn hình; điện thoại báo duyệt nằm ngoài thẻ (xl trở lên) để không che chữ.
+- **Who it's for** → `TemplateMarquee.vue`: hai dải template chính thức chạy ngược chiều, dừng khi rê
+  chuột / focus; "giảm chuyển động" → cuộn ngang, không chạy. Mỗi template là một link thật (bản lặp để nối
+  vòng ẩn khỏi trình đọc màn hình và phím Tab).
+- Chụp lại ảnh: `scratchpad/landing/shots/take2.py` (account chính, không gian Personal; ảnh Approvals là một
+  run thật của "Refund Assistant" trên GPT-5.4 Mini đang chờ duyệt). Không dùng Dashboard/Knowledge base của
+  account chính (có run lỗi và tên file cá nhân).

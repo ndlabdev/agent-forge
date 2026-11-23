@@ -19,11 +19,21 @@ const steps: Step[] = [
 // 0..2: steps shown · 3: waiting for approval · 4: approved · 5: done
 const stage = ref(steps.length + 3)
 const reduced = ref(true)
+// It holds still while someone looks closely (hover / focus) and while it's
+// off screen or in a background tab, and picks up where it was.
+const held = ref(false)
+const visible = ref(true)
+const root = useTemplateRef<HTMLElement>('root')
 let timer: ReturnType<typeof setTimeout> | undefined
+let observer: IntersectionObserver | undefined
 
-const DURATIONS = [700, 900, 900, 2200, 1100, 3200]
+const DURATIONS = [700, 900, 900, 2600, 1100, 3200]
 
 function next() {
+  if (held.value || !visible.value || document.visibilityState !== 'visible') {
+    timer = setTimeout(next, 400)
+    return
+  }
   stage.value = stage.value >= DURATIONS.length - 1 ? 0 : stage.value + 1
   timer = setTimeout(next, DURATIONS[stage.value])
 }
@@ -31,10 +41,17 @@ function next() {
 onMounted(() => {
   reduced.value = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (reduced.value) return
+  observer = new IntersectionObserver(([entry]) => {
+    visible.value = !!entry?.isIntersecting
+  }, { threshold: 0.2 })
+  if (root.value) observer.observe(root.value)
   stage.value = 0
   timer = setTimeout(next, DURATIONS[0])
 })
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => {
+  clearTimeout(timer)
+  observer?.disconnect()
+})
 
 const shownSteps = computed(() => steps.slice(0, Math.min(stage.value, steps.length)))
 const waiting = computed(() => stage.value === steps.length + 1)
@@ -44,8 +61,11 @@ const done = computed(() => stage.value >= steps.length + 3)
 
 <template>
   <figure
+    ref="root"
     class="relative mx-auto w-full max-w-xl text-left"
     aria-label="A Heedpilot run: the agent works through its steps, waits for a person to approve sending an email, then finishes."
+    @mouseenter="held = true"
+    @mouseleave="held = false"
   >
     <div class="rounded-2xl border border-default bg-default/90 shadow-2xl shadow-primary/10 backdrop-blur">
       <!-- Window bar -->
@@ -63,7 +83,11 @@ const done = computed(() => stage.value >= steps.length + 3)
               ? 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300'
               : 'bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300'"
         >
-          {{ done ? 'Completed' : waiting ? 'Awaiting approval' : 'Running' }}
+          <span
+            v-if="!done"
+            class="hero-dot mr-1.5 size-1.5 rounded-full bg-current"
+            aria-hidden="true"
+          />{{ done ? 'Completed' : waiting ? 'Awaiting approval' : 'Running' }}
         </span>
       </div>
 
@@ -103,7 +127,7 @@ const done = computed(() => stage.value >= steps.length + 3)
           <div
             v-if="stage > steps.length"
             class="rounded-xl border p-3 text-sm transition-colors"
-            :class="approved ? 'border-emerald-500/40 bg-emerald-500/5' : 'border-amber-500/50 bg-amber-500/10'"
+            :class="approved ? 'border-emerald-500/40 bg-emerald-500/5' : 'hero-ring border-amber-500/50 bg-amber-500/10'"
           >
             <div class="flex items-center gap-2">
               <UIcon
@@ -148,7 +172,7 @@ const done = computed(() => stage.value >= steps.length + 3)
       <div
         v-if="waiting"
         aria-hidden="true"
-        class="absolute -right-10 -bottom-16 hidden w-44 rounded-[1.75rem] border-4 border-neutral-800 bg-default p-3 shadow-2xl lg:block dark:border-neutral-600"
+        class="absolute -right-36 bottom-2 hidden w-44 rounded-[1.75rem] border-4 border-neutral-800 bg-default p-3 shadow-2xl xl:block dark:border-neutral-600"
       >
         <div class="mx-auto mb-2 h-1 w-10 rounded-full bg-neutral-300 dark:bg-neutral-700" />
         <p class="text-[10px] font-semibold uppercase tracking-wide text-muted">
@@ -190,7 +214,17 @@ const done = computed(() => stage.value >= steps.length + 3)
 .pop-leave-to {
   opacity: 0;
 }
+/* The card waiting for a person rings; the status dot blinks while it runs. */
+@keyframes hero-ring {
+  0% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0.45); }
+  70% { box-shadow: 0 0 0 12px rgb(245 158 11 / 0); }
+  100% { box-shadow: 0 0 0 0 rgb(245 158 11 / 0); }
+}
+@keyframes hero-blink { 50% { opacity: 0.25; } }
+.hero-ring { animation: hero-ring 1.6s ease-out infinite; }
+.hero-dot { display: inline-block; animation: hero-blink 1s step-end infinite; }
 @media (prefers-reduced-motion: reduce) {
   .step-enter-active, .pop-enter-active, .step-leave-active, .pop-leave-active { transition: none; }
+  .hero-ring, .hero-dot { animation: none; }
 }
 </style>

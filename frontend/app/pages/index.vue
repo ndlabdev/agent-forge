@@ -144,9 +144,9 @@ useHead({
 
     <LandingWorksWith />
     <LandingValue />
-    <LandingWhoFor />
+    <LandingTemplateMarquee />
     <LandingRunLoop />
-    <LandingDeepDives />
+    <LandingProductTour />
     <LandingCompare />
 
     <LandingSecurity />

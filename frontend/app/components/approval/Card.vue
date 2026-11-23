@@ -49,7 +49,10 @@ function onReject() {
 </script>
 
 <template>
-  <div class="rounded-xl border border-default bg-default p-4 space-y-3">
+  <div
+    class="rounded-xl border border-default bg-default p-4 space-y-3"
+    data-testid="approval-card"
+  >
     <div class="flex items-start gap-3">
       <div class="flex items-center justify-center size-9 shrink-0 rounded-xl bg-orange-100 dark:bg-orange-900/30">
         <UIcon
