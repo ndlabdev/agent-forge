@@ -99,37 +99,34 @@ const chains = computed(() => {
               The coordinator decides at run time whom to call — side by side, at most 3 sub-agent runs per task.
             </p>
           </div>
-          <div class="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+          <div class="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr))]">
             <div
               v-for="d in map.delegates"
               :key="d.id"
-              class="flex flex-col items-center"
+              class="rounded-xl border border-violet-100 bg-default/70 p-4 dark:border-violet-900/50"
+              data-testid="team-map-tree"
             >
               <NuxtLink
                 :to="`/agents/${d.id}`"
-                class="w-full max-w-xs rounded-xl border-2 border-violet-500 bg-default px-3 py-2 text-center text-sm font-semibold hover:bg-elevated"
+                class="mx-auto block w-full max-w-xs rounded-xl border-2 border-violet-500 bg-default px-3 py-2 text-center text-sm font-semibold hover:bg-elevated"
               >
                 {{ d.name }}
                 <span class="block text-xs font-normal text-toned">may call {{ d.collaborators.length }}</span>
               </NuxtLink>
-              <div
-                class="map-stem map-stem--dashed"
-                aria-hidden="true"
-              />
               <ul
-                class="map-row map-row--dashed w-full"
+                class="tree-kids"
+                :style="{ '--n': d.collaborators.length }"
                 role="list"
                 :aria-label="`${d.name} may call`"
               >
                 <li
                   v-for="c in d.collaborators"
                   :key="c.id"
-                  class="map-branch"
-                  :class="{ 'map-branch--only': d.collaborators.length === 1 }"
+                  class="tree-kid"
                 >
                   <NuxtLink
                     :to="`/agents/${c.id}`"
-                    class="block rounded-xl border border-default bg-default px-2 py-2 text-center text-xs font-semibold leading-4 hover:bg-elevated"
+                    class="flex h-full min-h-11 items-center justify-center rounded-xl border border-default bg-default px-3 py-2 text-center text-sm font-semibold leading-5 hover:bg-elevated"
                   >{{ c.name }}</NuxtLink>
                 </li>
               </ul>
@@ -228,12 +225,40 @@ const chains = computed(() => {
 </template>
 
 <style scoped>
-.map-stem { height: 1rem; border-left: 2px dashed rgb(124 58 237); }
-.map-row { display: flex; justify-content: center; gap: 0.75rem; margin: 0; padding: 1rem 0 0; list-style: none; }
-.map-branch { position: relative; flex: 1 1 0; min-width: 0; max-width: 11rem; }
-.map-branch::before { content: ""; position: absolute; top: -1rem; left: 50%; height: 1rem; border-left: 2px dashed rgb(124 58 237); }
-.map-branch::after { content: ""; position: absolute; top: -1rem; left: -0.375rem; right: -0.375rem; border-top: 2px dashed rgb(124 58 237); }
-.map-branch:first-child::after { left: 50%; }
-.map-branch:last-child::after { right: 50%; }
-.map-branch--only::after { display: none; }
+/* "May call": one dashed tree per coordinator. Each line is one element (no
+   pieces overlapping at the joins): the stem, one bar across the children's
+   centres, one stub down to each child. On a phone: a trunk down the left. */
+.tree-kids {
+  --c: rgb(124 58 237);
+  --gap: 0.75rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: var(--gap);
+  max-width: calc(var(--n) * 12rem + (var(--n) - 1) * var(--gap));
+  margin: 0 auto;
+  padding: 2rem 0 0;
+  list-style: none;
+}
+.tree-kids::before, .tree-kids::after, .tree-kid::before, .tree-kid::after { content: ""; position: absolute; }
+.tree-kids::before, .tree-kid::before { width: 2px; background: repeating-linear-gradient(to bottom, var(--c) 0 6px, transparent 6px 10px); }
+.tree-kids::after, .tree-kid::after { height: 2px; background: repeating-linear-gradient(to right, var(--c) 0 6px, transparent 6px 10px); }
+/* the stem from the coordinator, the bar from the first child's centre to the last's */
+.tree-kids::before { top: 0; left: calc(50% - 1px); height: 1rem; }
+.tree-kids::after { top: 1rem; left: calc((100% - (var(--n) - 1) * var(--gap)) / var(--n) / 2); right: calc((100% - (var(--n) - 1) * var(--gap)) / var(--n) / 2); }
+.tree-kid { position: relative; min-width: 0; }
+.tree-kid::before { top: -1rem; left: calc(50% - 1px); height: 1rem; }
+.tree-kid::after { display: none; }
+
+@media (max-width: 639px) {
+  .tree-kids { grid-template-columns: 1fr; max-width: none; padding: 0.75rem 0 0 1.75rem; }
+  .tree-kids::before, .tree-kids::after { display: none; }
+  /* the trunk, child by child — each piece from the gap above it to the next
+     (the last to its own middle) — and a branch to each */
+  .tree-kid::before { top: calc(-1 * var(--gap)); left: calc(-1rem - 1px); height: calc(100% + var(--gap)); }
+  .tree-kid:first-child::before { top: -0.75rem; height: calc(100% + 0.75rem); }
+  .tree-kid:last-child::before { height: calc(50% + var(--gap)); }
+  .tree-kid:first-child:last-child::before { height: calc(50% + 0.75rem); }
+  .tree-kid::after { display: block; top: calc(50% - 1px); left: -1rem; width: 1rem; }
+}
 </style>
