@@ -458,3 +458,12 @@ class TestTruncateChatHistoryChunked:
     def test_single_oversized_message_dropped_entirely(self):
         h = [{"role": "user", "content": "x" * 200_000}]
         assert truncate_chat_history(h) == []
+
+
+def test_openai_gpt5_models_get_max_completion_tokens():
+    """GPT-5.x reject max_tokens with a 400 (seen live 2026-11-23); older chat models keep it."""
+    from app.core.providers.openai_adapter import _token_param
+    assert _token_param("gpt-5.4-mini") == "max_completion_tokens"
+    assert _token_param("gpt-5.1") == "max_completion_tokens"
+    assert _token_param("o4-mini") == "max_completion_tokens"
+    assert _token_param("gpt-4.1-mini") == "max_tokens"

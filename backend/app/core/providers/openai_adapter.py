@@ -104,6 +104,15 @@ def _normalize_messages_for_openai(messages: list[dict]) -> list[dict]:
     return normalized
 
 
+
+def _token_param(model: str) -> str:
+    """The output cap's parameter name. GPT-5 and the o-series reject
+    max_tokens (400 "Use 'max_completion_tokens' instead"); older chat
+    models still take max_tokens."""
+    if model.startswith(("o", "gpt-5")):
+        return "max_completion_tokens"
+    return "max_tokens"
+
 class OpenAIAdapter(ProviderAdapter):
     async def call(
         self,
@@ -121,8 +130,7 @@ class OpenAIAdapter(ProviderAdapter):
         oai_messages = [{"role": system_role, "content": system_prompt}]
         oai_messages.extend(_normalize_messages_for_openai(messages))
 
-        # o-series models use max_completion_tokens instead of max_tokens
-        token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
+        token_param = _token_param(model)
         kwargs: dict = {
             "model": model,
             token_param: max_tokens,
@@ -201,7 +209,7 @@ class OpenAIAdapter(ProviderAdapter):
         oai_messages = [{"role": system_role, "content": system_prompt}]
         oai_messages.extend(_normalize_messages_for_openai(messages))
 
-        token_param = "max_completion_tokens" if model.startswith("o") else "max_tokens"
+        token_param = _token_param(model)
         kwargs: dict = {
             "model": model,
             token_param: max_tokens,
