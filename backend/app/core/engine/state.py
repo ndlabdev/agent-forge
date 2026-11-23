@@ -95,6 +95,8 @@ class RunContext:
     memories: list = field(default_factory=list)
     examples_used: list = field(default_factory=list)
     retrieval: list[dict] = field(default_factory=list)
+    # max_budget is what the payer's credits cover, not the agent's own limit.
+    budget_by_credits: bool = False
 
     def stream(self) -> Emit | None:
         """Where the answer's tokens stream to: nowhere when guardrails rewrite

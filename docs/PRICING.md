@@ -24,6 +24,29 @@
 | Gemini 3.8 Flash, Claude Sonnet 5.5, GPT-5.4 Mini | 3 | Pro+ |
 | GPT-5.1, Claude Opus 5.5 | 5 | Pro+ |
 
+## A run is charged for its model use (2026-11-23)
+
+Credits per run alone lost money on long runs: a run was charged 1–5 credits
+however many tokens it used, and an agent's cost limit (`max_budget`) can be
+up to $10. Now ([backend/app/core/run_billing.py](../backend/app/core/run_billing.py)):
+
+- **Charged** = max(the model's credits, ceil(model cost ÷ `CREDIT_VALUE_USD`)),
+  `CREDIT_VALUE_USD = $0.01` — below what a credit sells for on every plan
+  and pack (Business $0.0148, the least; `tests/test_run_billing.py` checks
+  this against plan-limits.json). Generated images are left out: each is
+  charged its own credits by the tool.
+- The extra is taken when the run ends, as a second `deduction`
+  (`reference_id = <run id>:over`), never below a zero balance.
+- **A run may spend only what its payer can pay**: its cost limit is the
+  agent's or what the credits left (plus the ones reserved) cover, whichever
+  is less. Out of credits it stops with "Not enough credits to go on".
+- **A run stopped at its cost limit is charged** for the work it did (it was
+  refunded before — so the most expensive runs were free). Stopped by a person
+  after it worked: charged the same way.
+- With your own key: nothing, as before.
+
+So every credit spent on a model pays for its model use, on any plan.
+
 ## Daily usage envelope (approx.)
 
 | Plan | Flash runs / day | Sonnet runs / day | Opus runs / day |
@@ -116,7 +139,8 @@ are billed separately, by the tool itself (`backend/app/core/image_billing.py`):
 
 - Engine refunds reserved credits on **timeout** or **error** status —
   see `_release_credits` in
-  [backend/app/workers/tasks.py](../backend/app/workers/tasks.py).
+  [backend/app/workers/tasks/credits.py](../backend/app/workers/tasks/credits.py) —
+  except a run stopped at its cost limit, which is charged (above).
 - A **successful** run with an unsatisfying answer keeps the deduction;
   re-running via `POST /runs/{id}/rerun` is treated as a brand-new run and
   costs credits again. Consider this when documenting customer support

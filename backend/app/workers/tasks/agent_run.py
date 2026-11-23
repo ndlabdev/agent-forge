@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import redis.asyncio as aioredis
 from sqlalchemy import func, select
 
-from app.core import guardrails, run_cancel, run_timing
+from app.core import guardrails, run_billing, run_cancel, run_timing
 from app.core.engine import AgentEngine
 from app.core.providers.errors import quota_exhausted, sanitize_error
 from app.core.run_state import EngineSuspended
@@ -359,6 +359,11 @@ async def _execute_inner(
                         guardrail_events=research_guard.events,
                     )
             else:
+                # The run may not spend more than its payer's credits cover.
+                credit_budget = (
+                    run_billing.affordable_usd(await run_billing.balance(db, credit_txn), credit_cost)
+                    if credit_txn else None
+                )
                 engine = AgentEngine()
                 engine_result = await engine.run(
                     agent=agent,
@@ -380,11 +385,16 @@ async def _execute_inner(
                     tool_allowlist=tool_allowlist,
                     instructions=instructions,
                     deadline_at=deadline_at,
+                    credit_budget=credit_budget,
                 )
 
-            # Model credits for the run (none with BYOK) + credits charged per
+            # Model credits for the run (none with BYOK) — more when its model
+            # use cost more (core/run_billing.py) — + credits charged per
             # generated image (charged by the tool itself, see image_billing).
-            credits_used = (0 if user_api_key else credit_cost) + _tool_credits(engine_result.steps)
+            credits_used = await _model_credits(
+                db, run, credit_txn, 0 if user_api_key else credit_cost,
+                engine_result.total_cost, engine_result.steps,
+            ) + _tool_credits(engine_result.steps)
 
             # Merge tool-generated file attachments with user-uploaded ones
             if engine_result.attachments:
@@ -436,7 +446,12 @@ async def _execute_inner(
             run.completed_at = datetime.now(timezone.utc)
             agent_stats_success = None
             if exc.worked:
-                run.credits_used = 0 if user_api_key else credit_cost
+                run.total_cost = getattr(exc, "total_cost", run.total_cost)
+                run.total_tokens = getattr(exc, "total_tokens", run.total_tokens)
+                run.credits_used = await _model_credits(
+                    db, run, credit_txn, 0 if user_api_key else credit_cost,
+                    float(run.total_cost or 0), getattr(exc, "steps", None),
+                )
                 if credit_txn:
                     credit_txn.type = "deduction"
                     credit_txn.description = f"Agent run (stopped): {agent.name} ({model})"
@@ -484,7 +499,19 @@ async def _execute_inner(
             run.duration_ms = infra._now_ms() - start_ms
             run.completed_at = datetime.now(timezone.utc)
             agent_stats_success = False
-            await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
+            if isinstance(exc, run_billing.BudgetExceeded):
+                # It worked up to its cost limit: charged for that, not refunded.
+                run.total_cost = getattr(exc, "total_cost", run.total_cost)
+                run.total_tokens = getattr(exc, "total_tokens", run.total_tokens)
+                run.credits_used = await _model_credits(
+                    db, run, credit_txn, 0 if user_api_key else credit_cost,
+                    float(run.total_cost or 0), run.steps,
+                ) + _tool_credits(run.steps)
+                if credit_txn:
+                    credit_txn.type = "deduction"
+                    credit_txn.description = f"Agent run (cost limit): {agent.name} ({model})"
+            else:
+                await _release_credits(db, credit_txn, user, org, credit_cost, run.id)
             done_event = {"status": "error", "result": user_message}
 
         if suspended is not None:
@@ -519,3 +546,17 @@ async def _execute_inner(
             done_event=done_event, chat_message_id=chat_message_id,
             agent_stats_success=agent_stats_success, user_upload_paths=user_upload_paths,
         )
+
+
+async def _model_credits(db, run: Run, credit_txn, base: int, total_cost: float, steps: list[dict] | None) -> int:
+    """The run's model credits: *base* (its model's, reserved), or more when
+    its model use cost more — the difference taken now, as far as the credits
+    left go (core/run_billing.py). 0 with your own key."""
+    if credit_txn is None:
+        return base  # 0: your own key
+    cost = run_billing.model_cost(total_cost, steps)
+    owed = run_billing.credits_for(base, cost)
+    if owed <= base:
+        return base
+    taken = await run_billing.charge_over(db, credit_txn, owed - base, run_id=run.id, cost=cost, base=base)
+    return base + taken

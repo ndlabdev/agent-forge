@@ -55,6 +55,7 @@ class AgentEngine:
         instructions: str | None = None,
         model: str | None = None,
         deadline_at: float | None = None,
+        credit_budget: float | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -79,6 +80,9 @@ class AgentEngine:
         deadline_at: when the run must be done by (seconds since the epoch) —
             a sub-agent's run, from its caller's deadline (core/collaboration.py).
             The run ends at the earlier of this and its own time budget.
+        credit_budget: the model use the payer's credits can pay for
+            (core/run_billing.py); the run's cost limit is the lower of this
+            and the agent's. None: the agent's (your own key, tests).
         Raises: TimeoutError, RuntimeError, EngineSuspended
         """
         resuming = resume_state is not None
@@ -199,7 +203,8 @@ class AgentEngine:
             emit=_safe_emit(emit), followed=bool(emit), user_api_key=user_api_key,
             dry_run_tools=dry_run_tools,
             max_steps=min(agent.max_steps, MAX_STEPS),
-            max_budget=float(agent.max_budget),
+            max_budget=min(float(agent.max_budget), credit_budget) if credit_budget is not None else float(agent.max_budget),
+            budget_by_credits=credit_budget is not None and credit_budget < float(agent.max_budget),
             output_schema=output_schema, native_schema=native_schema,
             guard_config=guard_config, guard=guard,
             memories=memories, examples_used=examples_used, retrieval=retrieval,
@@ -223,6 +228,7 @@ class AgentEngine:
             raise
         except BaseException as exc:
             _keep_on_failure(exc, state.steps, guard)
+            _keep_usage(exc, state)
             raise
         finally:
             # Release sessions tools keep open (the browser) — on success, failure or timeout.
@@ -404,6 +410,16 @@ def _keep_on_failure(exc: BaseException, steps: list[dict], guard: guardrails.Ru
             exc.steps = list(steps)
         except Exception:
             pass
+
+
+def _keep_usage(exc: BaseException, state: RunState) -> None:
+    """What a stopped run spent, for the worker to charge it (stopped by a
+    person, or at its cost limit)."""
+    try:
+        exc.total_cost = state.total_cost
+        exc.total_tokens = state.total_tokens
+    except Exception:
+        pass
 
 
 def _checked_result(result_text: str, ctx: RunContext, state: RunState) -> EngineResult:

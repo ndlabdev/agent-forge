@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     IMAGE_GEN_OPENAI_COST_PER_IMAGE: float = 0.04
     IMAGE_GEN_GOOGLE_COST_PER_IMAGE: float = 0.04
     IMAGE_GEN_MAX_PER_RUN: int = 5
+    # The model use one credit pays for. A run is charged its model's credits,
+    # or more when its model use cost more: ceil(cost / this). Below the least
+    # a credit sells for (Business: $59 / 4,000 ≈ $0.0148), so no run costs
+    # more than it brings in (app/core/run_billing.py).
+    CREDIT_VALUE_USD: float = 0.01
     # Platform-key images are billed in credits (1 credit ≈ $0.015–0.02), with a
     # daily cap per plan (0 = not included). BYOK images: neither.
     IMAGE_GEN_CREDITS_LOW: int = 2

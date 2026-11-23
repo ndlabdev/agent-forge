@@ -20,6 +20,7 @@ from app.core.engine.state import RunContext, RunState
 from app.core.engine.tool_executor import ToolExecutor, ToolStep
 from app.core.providers import LLMResponse
 from app.core.providers.base import ToolCall
+from app.core.run_billing import BudgetExceeded
 from app.core.run_state import load_messages
 
 logger = logging.getLogger(__name__)
@@ -109,7 +110,7 @@ class StepLoop:
             state.total_cost += step_cost
 
             if state.total_cost > ctx.max_budget:
-                raise RuntimeError("Budget limit exceeded for this run")
+                raise BudgetExceeded(ctx.max_budget, ctx.budget_by_credits)
 
             if response.text:
                 state.last_text = response.text
@@ -261,7 +262,7 @@ class StepLoop:
             "final_without_tools": True,
         })
         if state.total_cost > ctx.max_budget:
-            raise RuntimeError("Budget limit exceeded for this run")
+            raise BudgetExceeded(ctx.max_budget, ctx.budget_by_credits)
         if response.stop_reason == "refusal" or not (response.text or "").strip():
             return ""
         state.last_text = response.text

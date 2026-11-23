@@ -233,6 +233,7 @@ _KEYWORD_FALLBACKS: list[tuple[str, str]] = [
 
 _SAFE_ERROR_PREFIXES = [
     "Budget limit exceeded for this run",
+    "Not enough credits to go on",
     "Max steps",
     "Exceeded MAX_TOOL_CALLS",
     "Gemini returned no candidates",
