@@ -29,6 +29,12 @@ class _ModelInfo:
     # provider's default multiplier (see _DEFAULT_CACHE_MULTIPLIERS).
     cache_read_price: float | None = None
     cache_write_price: float | None = None
+    # Above this many input tokens a call is priced at the long prices.
+    long_context_threshold: int | None = None
+    long_input_price: float | None = None
+    long_output_price: float | None = None
+    # The least plan that may pick it (None: Free if is_free_tier, else Pro).
+    min_tier: str | None = None
 
 
 @dataclass
@@ -60,6 +66,10 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             AIModel.supports_vision,
             AIModel.cache_read_price,
             AIModel.cache_write_price,
+            AIModel.long_context_threshold,
+            AIModel.long_input_price,
+            AIModel.long_output_price,
+            AIModel.min_tier,
         ).where(AIModel.is_active.is_(True))
     )
     rows = result.all()
@@ -77,6 +87,10 @@ async def _load_models(db: AsyncSession) -> dict[str, _ModelInfo]:
             supports_vision=bool(row.supports_vision),
             cache_read_price=float(row.cache_read_price) if row.cache_read_price is not None else None,
             cache_write_price=float(row.cache_write_price) if row.cache_write_price is not None else None,
+            long_context_threshold=row.long_context_threshold,
+            long_input_price=float(row.long_input_price) if row.long_input_price is not None else None,
+            long_output_price=float(row.long_output_price) if row.long_output_price is not None else None,
+            min_tier=row.min_tier,
         )
 
     _cache.models = models
@@ -123,14 +137,20 @@ _register_handler()
 # them won't blow up with "Unknown model" before the runtime remap kicks in.
 _FALLBACK_PROVIDER: dict[str, str] = {
     "gemini-3.5-flash-lite": "google",
-    "gemini-3.8-flash": "google",
-    "claude-haiku-4-5-20251001": "anthropic",
+    "gemini-4-hydrogen": "google",
+    "gemini-4-carbon": "google",
+    "claude-haiku-5-5": "anthropic",
     "claude-sonnet-5-5": "anthropic",
     "claude-opus-5-5": "anthropic",
+    "claude-fable-5-2": "anthropic",
+    "gpt-6-luna": "openai",
+    "gpt-6.1-terra": "openai",
+    # Deprecated — left in for graceful fallback only.
+    "gemini-3.8-flash": "google",
+    "claude-haiku-4-5-20251001": "anthropic",
     "gpt-5.4-nano": "openai",
     "gpt-5.4-mini": "openai",
     "gpt-5.1": "openai",
-    # Deprecated — left in for graceful fallback only.
     "gemini-2.5-flash": "google",
     "gemini-2.5-pro": "google",
     "claude-sonnet-4-6": "anthropic",
@@ -232,6 +252,12 @@ def estimate_cost(
         read_mult, write_mult = _DEFAULT_CACHE_MULTIPLIERS.get(info.provider, _NO_CACHE_DISCOUNT)
         read_price = info.cache_read_price if info.cache_read_price is not None else in_price * read_mult
         write_price = info.cache_write_price if info.cache_write_price is not None else in_price * write_mult
+        if (info.long_context_threshold and input_tokens > info.long_context_threshold
+                and info.long_input_price is not None and in_price > 0):
+            # A long prompt: the whole call at the long prices, cache rates scaled with input.
+            scale = info.long_input_price / in_price
+            in_price, read_price, write_price = info.long_input_price, read_price * scale, write_price * scale
+            out_price = info.long_output_price if info.long_output_price is not None else out_price
     else:
         # Unknown model: no cache discount, so cost is never under-estimated.
         in_price, out_price = 3.00, 15.00
@@ -260,6 +286,20 @@ def supports_vision(model: str, db_models: dict[str, _ModelInfo] | None = None) 
     """Fail-closed: if model is unknown, assume no vision support."""
     info = (db_models or _cache.models).get(model)
     return bool(info.supports_vision) if info else False
+
+
+_TIER_RANK = {"free": 0, "pro": 1, "business": 2}
+
+# Auto routing never picks a model above this many credits: the premium
+# models (Claude Fable 5.2, 12 credits) run only when an agent is set to one.
+AUTO_MAX_CREDITS = 5
+
+
+def allowed_on(model: _ModelInfo, tier: str) -> bool:
+    """Whether a plan may run *model*: its min_tier, else Free for a free-tier
+    model and Pro for the rest."""
+    least = model.min_tier or ("free" if model.is_free_tier else "pro")
+    return _TIER_RANK.get(tier, 0) >= _TIER_RANK.get(least, 1)
 
 
 def select_model(
@@ -291,13 +331,8 @@ def select_model(
         m = models.get(model_id)
         return bool(m.supports_vision) if m else False  # fail-closed
 
-    # Build candidate sets (filtered by vision when needed)
-    free_models = {
-        m_id for m_id, m in models.items()
-        if m.is_free_tier and (not has_images or m.supports_vision)
-    }
-
-    eligible = [m for m in models.values() if _vision_ok(m.model_id)]
+    # What this plan may run (and see images, when it must).
+    eligible = [m for m in models.values() if _vision_ok(m.model_id) and allowed_on(m, tier)]
 
     # Find cheapest model (lowest credit_cost) among eligible
     cheapest = _DEFAULT_FREE_MODEL
@@ -315,7 +350,7 @@ def select_model(
         # If user picked a non-vision model but sent images, fall back to cheapest vision-capable
         if has_images and not _vision_ok(agent_model_preference):
             return cheapest
-        if tier == "free" and agent_model_preference not in free_models:
+        if not allowed_on(models[agent_model_preference], tier):
             return cheapest
         return agent_model_preference
 
@@ -326,7 +361,8 @@ def select_model(
     task_lower = task.lower()
     is_complex = len(task) > _COMPLEX_TASK_LEN or any(kw in task_lower for kw in _COMPLEX_KEYWORDS)
 
-    sorted_models = sorted(eligible, key=lambda m: m.credit_cost, reverse=True)
+    sorted_models = sorted(
+        (m for m in eligible if m.credit_cost <= AUTO_MAX_CREDITS), key=lambda m: m.credit_cost, reverse=True)
     premium = sorted_models[0].model_id if sorted_models else cheapest
     balanced = next(
         (m.model_id for m in sorted_models if m.credit_cost == 3 and m.provider == "anthropic"),

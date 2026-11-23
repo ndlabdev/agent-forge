@@ -105,13 +105,26 @@ def _normalize_messages_for_openai(messages: list[dict]) -> list[dict]:
 
 
 
+# Chat models that still take max_tokens. Every model since (GPT-5, GPT-6,
+# the o-series) rejects it with a 400 "Use 'max_completion_tokens' instead" —
+# seen live for GPT-5.x and GPT-6.x — so a new model gets the new name.
+_LEGACY_TOKEN_PARAM = ("gpt-3.5", "gpt-4")
+
+
 def _token_param(model: str) -> str:
-    """The output cap's parameter name. GPT-5 and the o-series reject
-    max_tokens (400 "Use 'max_completion_tokens' instead"); older chat
-    models still take max_tokens."""
-    if model.startswith(("o", "gpt-5")):
-        return "max_completion_tokens"
-    return "max_tokens"
+    """The output cap's parameter name."""
+    return "max_tokens" if model.startswith(_LEGACY_TOKEN_PARAM) else "max_completion_tokens"
+
+# GPT-6 models take function tools on /v1/chat/completions only without
+# reasoning (400 "Function tools with reasoning_effort are not supported …
+# set reasoning_effort to 'none'", seen live 2026-11-23); with tools they would
+# need /v1/responses. Without tools they reason as usual.
+_NO_REASONING_WITH_TOOLS = ("gpt-6",)
+
+
+def _tools_need_no_reasoning(model: str) -> bool:
+    return model.startswith(_NO_REASONING_WITH_TOOLS)
+
 
 class OpenAIAdapter(ProviderAdapter):
     async def call(
@@ -140,6 +153,8 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
+            if _tools_need_no_reasoning(model):
+                kwargs["reasoning_effort"] = "none"
         if output_schema and output_schema.get("openai"):
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),
@@ -220,6 +235,8 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
+            if _tools_need_no_reasoning(model):
+                kwargs["reasoning_effort"] = "none"
         if output_schema and output_schema.get("openai"):
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),

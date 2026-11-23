@@ -1240,7 +1240,7 @@ async def test_unsaved_settings_are_compared_with_the_saved_agent_never_with_eac
 
 async def test_the_estimate_of_unsaved_settings_goes_by_their_model(api, monkeypatch):
     from app.api.v1 import eval_harness
-    from app.core.llm_router import get_models
+    from app.core.llm_router import allowed_on, get_models
     _known_tools(monkeypatch)
     limited: list[tuple[str, int]] = []
 
@@ -1249,7 +1249,9 @@ async def test_the_estimate_of_unsaved_settings_goes_by_their_model(api, monkeyp
     monkeypatch.setattr(eval_harness, "check_rate_limit", counting_limit)
     async with api.factory() as db:
         catalog = await get_models(db)
-    by_cost = sorted(catalog.values(), key=lambda m: (m.credit_cost, m.model_id))
+    # The models this user's plan may run (Business-only ones fall back).
+    by_cost = sorted((m for m in catalog.values() if allowed_on(m, api.users[0].tier)),
+                     key=lambda m: (m.credit_cost, m.model_id))
     cheap, dear = by_cost[0], by_cost[-1]
     if cheap.credit_cost == dear.credit_cost:
         pytest.skip("the model catalog has one price")

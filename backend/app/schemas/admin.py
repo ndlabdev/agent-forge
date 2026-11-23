@@ -341,6 +341,10 @@ class AdminAIModelOut(BaseModel):
     output_price: float
     cache_read_price: float | None = None
     cache_write_price: float | None = None
+    long_context_threshold: int | None = None
+    long_input_price: float | None = None
+    long_output_price: float | None = None
+    min_tier: str | None = None
     credit_cost: int
     is_free_tier: bool
     context_window: int
@@ -369,6 +373,10 @@ class AdminAIModelCreate(BaseModel):
     # Prompt-cache prices; omit to derive from input_price (provider default).
     cache_read_price: float | None = Field(default=None, ge=0)
     cache_write_price: float | None = Field(default=None, ge=0)
+    long_context_threshold: int | None = Field(default=None, ge=1000)
+    long_input_price: float | None = Field(default=None, ge=0)
+    long_output_price: float | None = Field(default=None, ge=0)
+    min_tier: Literal["pro", "business"] | None = None
     credit_cost: int = Field(ge=1, le=100)
     is_free_tier: bool = False
     context_window: int = Field(default=200000, ge=1000)
@@ -389,6 +397,10 @@ class AdminAIModelUpdate(BaseModel):
     output_price: float | None = Field(default=None, ge=0)
     cache_read_price: float | None = Field(default=None, ge=0)
     cache_write_price: float | None = Field(default=None, ge=0)
+    long_context_threshold: int | None = Field(default=None, ge=1000)
+    long_input_price: float | None = Field(default=None, ge=0)
+    long_output_price: float | None = Field(default=None, ge=0)
+    min_tier: Literal["pro", "business"] | None = None
     credit_cost: int | None = Field(default=None, ge=1, le=100)
     is_free_tier: bool | None = None
     context_window: int | None = Field(default=None, ge=1000)

@@ -35,10 +35,19 @@ class AIModel(Base):
     # using the provider's default multiplier (llm_router._DEFAULT_CACHE_MULTIPLIERS).
     cache_read_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
     cache_write_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
+    # Long prompts cost more on some models (Claude Haiku 5.5 over 100K input
+    # tokens, GPT-6 over 272K): above long_context_threshold input tokens, the
+    # call is priced at these (cache reads scale with input). NULL → one price.
+    long_context_threshold: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    long_input_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
+    long_output_price: Mapped[float | None] = mapped_column(DECIMAL(10, 4), nullable=True)
 
     # Credits
     credit_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_free_tier: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The least plan that may pick it: NULL → Free if is_free_tier, else Pro.
+    # "business" for the premium models (Claude Fable 5.2).
+    min_tier: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     # Capabilities
     context_window: Mapped[int] = mapped_column(Integer, default=200000)

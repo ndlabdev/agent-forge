@@ -239,7 +239,8 @@ async def _preflight_and_create_run(
         # The run itself costs nothing; each step's run reserves its own
         # credits when it starts. Ask up front for at least one of the
         # cheapest per agent step, so a run doesn't begin already doomed.
-        credit_cost = get_credit_cost("claude-haiku-4-5-20251001", db_models=db_models) * sum(
+        cheapest = min((m.credit_cost for m in db_models.values()), default=1)
+        credit_cost = cheapest * sum(
             1 if step.get("step_type", "agent") == "agent" else len(step.get("branches") or [])
             for step in agent.pipeline
         )

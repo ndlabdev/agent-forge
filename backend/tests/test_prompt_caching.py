@@ -467,3 +467,13 @@ def test_openai_gpt5_models_get_max_completion_tokens():
     assert _token_param("gpt-5.1") == "max_completion_tokens"
     assert _token_param("o4-mini") == "max_completion_tokens"
     assert _token_param("gpt-4.1-mini") == "max_tokens"
+    assert _token_param("gpt-4o") == "max_tokens"
+    assert _token_param("gpt-3.5-turbo") == "max_tokens"
+
+
+def test_openai_models_after_gpt5_get_max_completion_tokens_too():
+    """GPT-6.x reject max_tokens as GPT-5 does (seen live 2026-11-23): a model
+    not known to be old gets the new name."""
+    from app.core.providers.openai_adapter import _token_param
+    for model in ("gpt-6.2-sol", "gpt-6-luna", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-7"):
+        assert _token_param(model) == "max_completion_tokens", model
