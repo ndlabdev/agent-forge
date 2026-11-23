@@ -154,6 +154,8 @@ class RunListOut(BaseModel):
     # Where it came from (api/v1/runs.RUN_SOURCES); a chat turn's conversation.
     source: str | None = None
     session_id: str | None = None
+    # Sub-agent runs it made (delegation; its tree is on the run's page).
+    sub_agent_runs: int = 0
     created_at: datetime
 
     model_config = {"from_attributes": True}

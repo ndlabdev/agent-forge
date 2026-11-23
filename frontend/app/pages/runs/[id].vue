@@ -64,7 +64,8 @@ const errorHelp = computed(() => run.value ? errorNext(run.value) : null)
 
 // Tabs (docs/RUNS_UI_PLAN.md Q3): the answer first; the rest a click away.
 const stepCount = computed(() => run.value?.pipeline_view?.total_steps ?? run.value?.steps?.length ?? 0)
-const hasSteps = computed(() => !!run.value && (stepCount.value > 0 || !!run.value.is_tree_node
+// (A run's team — its sub-agents — is shown above the tabs: RunTeamView.)
+const hasSteps = computed(() => !!run.value && (stepCount.value > 0
   || !!run.value.guardrail_events?.length || !!run.value.missing_tools?.length))
 const hasTrace = computed(() => !isLive.value && !!run.value?.steps?.length)
 const sourceCount = computed(() => run.value?.sources?.length ?? 0)
@@ -276,6 +277,13 @@ const exportItems = computed(() => [
             data-testid="run-by-someone-else"
           />
 
+          <!-- A run with sub-agents: its team first (docs/features/multi-agent.md §5). -->
+          <RunTeamView
+            v-if="run.is_tree_node && !run.pipeline_view"
+            :run-id="runId"
+            :live="isActiveRun"
+          />
+
           <UTabs
             v-model="activeTab"
             :items="tabs"
@@ -425,12 +433,6 @@ const exportItems = computed(() => [
               v-if="!isLive && browserSteps.length"
               :run-id="runId"
               :steps="browserSteps"
-            />
-            <!-- (A multi-step agent's run shows its runs under its steps, above.) -->
-            <RunDelegationTree
-              v-if="run.is_tree_node && !run.pipeline_view"
-              :run-id="runId"
-              :live="isActiveRun"
             />
           </div>
 

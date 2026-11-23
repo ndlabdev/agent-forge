@@ -141,15 +141,35 @@ reserved) until the stuck-run reaper, 65 min later. Tested
 (`test_fan_out_pg.py`): a 30 s second step stops at ~6 s, nothing is left
 running (the test fails if the steps don't get the deadline).
 
-## 5. On the run page
+## 5. On the run page, the Runs list and the Agents page
 
-The run tree (Steps tab of any run in the tree) shows each run under its
-parent; runs of one parent that ran at the same time — a fan-out, a parallel
-step — are grouped: "Ran side by side · 3 runs · 3.1 s (7.7 s one after
-another)", from their start and end times (`GET /runs/{id}/tree`:
-`parallel_groups`, `node.parallel_group`). Below it, the shared notes: key,
-text (long ones folded), version, which agent wrote it, when. Both refresh
-while the run is live.
+Chosen from the sketches (Design canvas, 2026-11-23: A + B + C).
+
+- **Run page — Agent team** (any run in a tree of sub-agents, above the tabs;
+  `components/run/TeamView.vue`), three views, the choice kept per browser:
+  - *Diagram* (A, default): the coordinator, the sub-agents it called under it —
+    in a "Ran side by side · 3 runs · 3.1 s (7.7 s one after another)" band
+    when their times overlapped — each with the task it got, status, time and
+    cost; each shared note pinned under the agent that wrote it; the answer at
+    the bottom (fan-in), linked to the Result tab; the tree's deadline as a chip.
+    On a phone it is one column.
+  - *Timeline* (B): every run as a bar on one time axis; the coordinator's bar
+    split into working / waiting for its sub-agents / answering; notes as
+    markers where they were written; under it the run against its deadline
+    (570 s, sub-agents by 510 s, 60 s kept to answer).
+  - *List*: the indented tree, as before (and the plainest for screen readers).
+- **Runs list**: a run that called sub-agents says so ("3 sub-agents"); the
+  sub-agents' runs themselves stay off the list (they always did) and are on
+  its page.
+- **Agents page — Team map** (`?view=map`, `components/agent/TeamMap.vue`,
+  `GET /agents/team-map`): delegates and whom they may call (dashed — decided
+  at run time), agents with fixed steps (solid; agents with the same steps
+  shown once), filters by kind with counts.
+
+API: `GET /runs/{id}/tree` adds per run `task`, `result` (first 300
+characters), times, `parallel_group`; for the tree `parallel_groups`,
+`shared_notes`, `deadline_seconds` and `fan_in_reserve_seconds` (a tree with
+sub-agent runs). `GET /runs` adds `sub_agent_runs` per run.
 
 ## 6. Debate — not built, on purpose
 

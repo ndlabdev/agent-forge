@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentOverview, AgentUpdate, DeletedAgent, MultiStepAgentCreate } from '~/types/agent'
+import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentOverview, AgentUpdate, DeletedAgent, MultiStepAgentCreate, TeamMap } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -180,5 +180,15 @@ export function useAgentOverviewQuery(id: MaybeRefOrGetter<string>, enabled?: Ma
     queryKey: computed(() => queryKeys.agents.overview(toValue(id))),
     queryFn: () => api<ApiResponse<AgentOverview>>(`/agents/${toValue(id)}/overview`),
     enabled: enabled != null ? computed(() => !!toValue(id) && toValue(enabled)) : computed(() => !!toValue(id))
+  })
+}
+
+/** The Agents page's Team map: who may delegate to whom, and agents with fixed steps (grouped). */
+export function useTeamMapQuery(enabled: MaybeRef<boolean> = true) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: queryKeys.agents.teamMap,
+    queryFn: () => api<ApiResponse<TeamMap>>('/agents/team-map'),
+    enabled: computed(() => toValue(enabled))
   })
 }

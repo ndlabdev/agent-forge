@@ -194,6 +194,8 @@ export interface RunOut {
   origin?: 'mcp' | 'a2a' | 'eval' | 'webhook' | 'widget' | null
   /** A run made by another run (a step, a delegation): that run. */
   parent_run_id?: string | null
+  /** Sub-agent runs it made (delegation); its team is on its page. */
+  sub_agent_runs?: number
   /** Where it came from (backend api/v1/runs.RUN_SOURCES). */
   source?: RunSource | null
   /** A chat turn's conversation. */
@@ -277,6 +279,9 @@ export interface RunTreeNode {
   pipeline_step?: number | null
   /** Ran at the same time as its siblings in this group (RunTree.parallel_groups). */
   parallel_group?: string | null
+  /** The task it was given, and how its answer starts (first 300 characters). */
+  task?: string | null
+  result?: string | null
 }
 
 /** Runs of one parent that ran at the same time: a fan-out, a parallel step. */
@@ -311,6 +316,9 @@ export interface RunTree {
   nodes: RunTreeNode[]
   parallel_groups?: RunTreeParallelGroup[]
   shared_notes?: RunSharedNote[]
+  /** A delegation tree's clock: the root's deadline, and the time kept for it to answer after its sub-agents. */
+  deadline_seconds?: number | null
+  fan_in_reserve_seconds?: number | null
 }
 
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'pipeline_progress' | 'artifact' | 'browser' | 'done'

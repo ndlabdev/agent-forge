@@ -9,7 +9,8 @@ export const queryKeys = {
     filtered: (filters: object) => ['agents', filters] as const,
     detail: (id: string) => ['agents', id] as const,
     deleted: ['agents', 'deleted'] as const,
-    overview: (id: string) => ['agents', id, 'overview'] as const
+    overview: (id: string) => ['agents', id, 'overview'] as const,
+    teamMap: ['agents', 'team-map'] as const
   },
   runs: {
     all: ['runs'] as const,

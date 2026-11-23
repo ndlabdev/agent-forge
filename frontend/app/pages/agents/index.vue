@@ -30,7 +30,7 @@ function toQuery(f: AgentFilters) {
   if (f.tool) q.tool = f.tool
   if (f.space) q.space = f.space
   if (f.sort && f.sort !== 'recent') q.sort = f.sort
-  if (route.query.view === 'deleted') q.view = 'deleted'
+  if (route.query.view === 'deleted' || route.query.view === 'map') q.view = route.query.view
   return q
 }
 const filters = ref<AgentFilters>(fromQuery())
@@ -45,6 +45,12 @@ watch(() => route.query, () => {
 
 // Recently deleted (docs/AGENTS_UI_PLAN.md §7): ?view=deleted.
 const showTrash = computed(() => route.query.view === 'deleted')
+// List or Team map (docs/features/multi-agent.md §5), in the URL like the trash.
+const showMap = computed(() => route.query.view === 'map')
+function setMap(on: boolean) {
+  const { view: _, ...rest } = route.query
+  router.replace({ query: on ? { ...rest, view: 'map' } : rest })
+}
 function setTrash(on: boolean) {
   const { view: _, ...rest } = route.query
   router.replace({ query: on ? { ...rest, view: 'deleted' } : rest })
@@ -185,6 +191,32 @@ async function handleImport(data: AgentExport) {
           />
 
           <template v-else>
+            <UFieldGroup size="sm">
+              <UButton
+                icon="i-lucide-layout-grid"
+                label="List"
+                :color="showMap ? 'neutral' : 'primary'"
+                :variant="showMap ? 'outline' : 'solid'"
+                :aria-pressed="!showMap"
+                @click="setMap(false)"
+              />
+              <UButton
+                icon="i-lucide-network"
+                label="Team map"
+                :color="showMap ? 'primary' : 'neutral'"
+                :variant="showMap ? 'solid' : 'outline'"
+                :aria-pressed="showMap"
+                data-testid="agents-team-map"
+                @click="setMap(true)"
+              />
+            </UFieldGroup>
+            <AgentTeamMap
+              v-if="showMap"
+              @list="setMap(false)"
+            />
+          </template>
+
+          <template v-if="!showTrash && !isLoading && !isError && !(total === 0 && !hasFilters) && !showMap">
             <AgentFilterBar
               v-model="filters"
               :total="total"

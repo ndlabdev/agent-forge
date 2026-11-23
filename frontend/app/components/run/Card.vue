@@ -101,6 +101,17 @@ const checkId = useId()
           {{ source.label }}
         </span>
         <span
+          v-if="run.sub_agent_runs"
+          class="inline-flex items-center gap-1 text-violet-700 dark:text-violet-300"
+          data-testid="run-sub-agents"
+        >
+          <UIcon
+            name="i-lucide-users"
+            class="size-3"
+          />
+          {{ run.sub_agent_runs }} sub-agent{{ run.sub_agent_runs === 1 ? '' : 's' }}
+        </span>
+        <span
           v-if="run.mode === 'research'"
           class="inline-flex items-center gap-1 text-teal-700 dark:text-teal-300"
         >

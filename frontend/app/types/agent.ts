@@ -221,3 +221,33 @@ export interface AgentVersionDiff {
   old: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | Record<string, unknown> | null
   new: string | number | boolean | string[] | import('~/types/pipeline').PipelineStepDef[] | Record<string, unknown> | null
 }
+
+/** GET /agents/team-map: how the agents in view fit together. */
+export interface TeamMapAgentRef {
+  id: string
+  name: string
+}
+
+export interface TeamMapDelegate extends TeamMapAgentRef {
+  /** The agents it may call (decided at run time), in view. */
+  collaborators: TeamMapAgentRef[]
+}
+
+export interface TeamMapStep {
+  step_number: number
+  type: 'agent' | 'parallel' | 'approval'
+  /** Its agent, or a parallel step's branches; none for an approval. */
+  agents: TeamMapAgentRef[]
+}
+
+/** Agents that run the same steps, once. */
+export interface TeamMapChain {
+  steps: TeamMapStep[]
+  agents: TeamMapAgentRef[]
+}
+
+export interface TeamMap {
+  counts: { total: number, delegates: number, multi_step: number, single: number }
+  delegates: TeamMapDelegate[]
+  multi_step: TeamMapChain[]
+}

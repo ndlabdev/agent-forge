@@ -4,7 +4,8 @@ import type { RunSharedNote, RunStatus, RunTreeNode, RunTreeParallelGroup } from
 import type { BadgeColor } from '~/types/ui'
 import { formatDuration, formatTimeAgo } from '~/utils/formatters'
 
-const props = defineProps<{ runId: string, live?: boolean }>()
+// embedded: inside the Agent team card (its List view) — no card or title of its own.
+const props = defineProps<{ runId: string, live?: boolean, embedded?: boolean }>()
 
 const { data } = useRunTreeQuery(() => props.runId, () => props.live ?? false)
 
@@ -78,10 +79,13 @@ function toggle(key: string) {
 <template>
   <div
     v-if="show"
-    class="rounded-xl border border-default bg-default p-5 sm:p-6 space-y-4"
+    :class="embedded ? 'space-y-4' : 'rounded-xl border border-default bg-default p-5 sm:p-6 space-y-4'"
     data-testid="run-tree"
   >
-    <div class="flex items-center justify-between gap-3">
+    <div
+      v-if="!embedded"
+      class="flex items-center justify-between gap-3"
+    >
       <div class="flex items-center gap-2">
         <UIcon
           name="i-lucide-network"

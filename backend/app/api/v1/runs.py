@@ -20,6 +20,7 @@ from app.core.agent_access import Access
 from app.core.rate_limit import check_rate_limit, run_rate_limit, run_rating_rate_limit
 from app.core import memory
 from app.core.database import AsyncSessionFactory, get_db
+from app.core.collaboration import COLLAB_TREE_BUDGET_SECONDS, FAN_IN_RESERVE_SECONDS
 from app.core.engine import (
     TIMEOUT_SECONDS,
     AUDIO_CONTENT_TYPES,
@@ -724,6 +725,7 @@ async def get_run_tree(
                 Run.id, Run.agent_id, Run.parent_run_id, Run.depth, Run.status,
                 Run.total_cost, Run.credits_used, Run.total_tokens, Run.created_at,
                 Run.started_at, Run.completed_at, Run.duration_ms, Run.pipeline_step,
+                func.substr(Run.task, 1, 300).label("task"), func.substr(Run.result, 1, 300).label("result"),
                 Agent.name.label("agent_name"),
             )
             .outerjoin(Agent, Run.agent_id == Agent.id)
@@ -754,6 +756,9 @@ async def get_run_tree(
             "duration_ms": r.duration_ms,
             "pipeline_step": r.pipeline_step,
             "parallel_group": None,
+            # The task it was given and how its answer starts (the diagram's cards).
+            "task": r.task,
+            "result": r.result,
         }
         for r in rows
     ]
@@ -773,6 +778,10 @@ async def get_run_tree(
             "total_cost": round(sum(n["total_cost"] for n in nodes), 6),
             "nodes": nodes,
             "parallel_groups": groups,
+            # A delegation tree's clock (core/collaboration.py): the root's
+            # deadline and the time kept for it to answer after its sub-agents.
+            "deadline_seconds": _tree_deadline(nodes),
+            "fan_in_reserve_seconds": FAN_IN_RESERVE_SECONDS if _tree_deadline(nodes) else None,
             "shared_notes": [
                 {"key": n.key, "value": n.value[:_NOTE_PREVIEW_CHARS], "truncated": len(n.value) > _NOTE_PREVIEW_CHARS,
                  "version": n.version, "written_by_agent": n.written_by_agent,
@@ -785,6 +794,14 @@ async def get_run_tree(
 
 
 _NOTE_PREVIEW_CHARS = 2_000
+
+
+def _tree_deadline(nodes: list[dict]) -> int | None:
+    """The root's deadline when the tree has sub-agent runs (a multi-step
+    agent's steps run on its own budget)."""
+    if any(n["parent_run_id"] and n["pipeline_step"] is None for n in nodes):
+        return TIMEOUT_SECONDS + COLLAB_TREE_BUDGET_SECONDS
+    return None
 
 
 def _side_by_side(rows: list[Any], nodes: list[dict]) -> list[dict]:
@@ -1132,12 +1149,20 @@ async def list_runs(
     next_cursor = encode_cursor(items[-1][0].created_at, items[-1][0].id) if has_more and items else None
 
     names = await _names_of_others(db, {row[0].user_id for row in items}, current_user.id)
+    # Runs of these that called sub-agents (delegation, not a multi-step agent's
+    # steps): how many, so the list can show the team under its run.
+    sub_agents = dict((await db.execute(
+        select(Run.parent_run_id, func.count())
+        .where(Run.parent_run_id.in_([row[0].id for row in items]), Run.pipeline_step.is_(None))
+        .group_by(Run.parent_run_id)
+    )).all()) if items else {}
     data = []
     for run, agent_name, run_source, session_id in items:
         d = RunListOut.model_validate(run).model_dump()
         d["agent_name"] = agent_name
         d["run_by"] = names.get(run.user_id)
         d["source"], d["session_id"] = run_source, session_id
+        d["sub_agent_runs"] = sub_agents.get(run.id, 0)
         data.append(d)
 
     return {

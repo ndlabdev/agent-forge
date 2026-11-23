@@ -668,6 +668,61 @@ async def estimate_steps(
     return {"status": "success", "data": {"credits": credits}}
 
 
+@router.get("/team-map", summary="How the agents in view fit together")
+async def team_map(
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The Agents page's Team map: the agents in view (yours and the selected
+    organization's you may use, as in the list) — which may delegate to which
+    (decided at run time) and which run fixed steps; agents with the same
+    steps grouped. Collaborators and steps out of view aren't shown."""
+    org_data = await get_active_org(current_user, db)
+    in_view = or_(Agent.org_id.is_(None), Agent.org_id == org_data[1].id) if org_data else Agent.org_id.is_(None)
+    rows = (await db.execute(
+        select(Agent.id, Agent.name, Agent.collaboration_config, Agent.pipeline)
+        .where(Agent.is_active.is_(True), accessible_agents(current_user.id, Access.USE), in_view)
+        .order_by(Agent.name)
+    )).all()
+    names = {r.id: r.name for r in rows}
+
+    def ref(agent_id: str | None) -> dict | None:
+        return {"id": agent_id, "name": names[agent_id]} if agent_id in names else None
+
+    delegates, chains, multi_ids = [], {}, set()
+    for r in rows:
+        cc = r.collaboration_config or {}
+        if cc.get("enabled"):
+            collaborators = [c for c in (ref(i) for i in cc.get("allowed_agent_ids") or []) if c]
+            if collaborators:
+                delegates.append({"id": r.id, "name": r.name, "collaborators": collaborators})
+        if r.pipeline:
+            multi_ids.add(r.id)
+            steps = []
+            for step in r.pipeline:
+                kind = step.get("step_type", "agent")
+                agents = ([ref(step.get("agent_id"))] if kind == "agent"
+                          else [ref(b.get("agent_id")) for b in step.get("branches") or []] if kind == "parallel" else [])
+                steps.append({"step_number": step.get("step_number"), "type": kind,
+                              "agents": [a for a in agents if a]})
+            key = repr([(s["type"], [a["id"] for a in s["agents"]]) for s in steps])
+            chains.setdefault(key, {"steps": steps, "agents": []})["agents"].append({"id": r.id, "name": r.name})
+    delegate_ids = {d["id"] for d in delegates}
+    return {
+        "status": "success",
+        "data": {
+            "counts": {
+                "total": len(rows),
+                "delegates": len(delegates),
+                "multi_step": len(multi_ids),
+                "single": len([r for r in rows if r.id not in delegate_ids and r.id not in multi_ids]),
+            },
+            "delegates": delegates,
+            "multi_step": sorted(chains.values(), key=lambda c: (-len(c["agents"]), c["agents"][0]["name"])),
+        },
+    }
+
+
 @router.get("/{agent_id}", summary="Get agent by ID", response_model=AgentResponse)
 async def get_agent(
     agent_id: str,
