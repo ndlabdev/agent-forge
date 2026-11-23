@@ -41,6 +41,10 @@ const INJECTION = [
   { value: 'warn', label: 'Warn the model' },
   { value: 'block', label: 'Withhold the content' }
 ]
+const DETECTOR = [
+  { value: 'patterns', label: 'Patterns (instant, free)' },
+  { value: 'model', label: 'Patterns + a model\'s second look' }
+]
 const TERMS = [
   { value: 'off', label: 'Off' },
   { value: 'log', label: 'Log only' },
@@ -50,7 +54,7 @@ const TERMS = [
 function defaults(): GuardrailsConfig {
   return {
     pii: { input: 'off', output: 'off', types: PII_TYPES.map(t => t.value) },
-    injection: { mode: 'off', lock_actions: false },
+    injection: { mode: 'off', lock_actions: false, detector: 'patterns' },
     blocked_terms: { mode: 'off', terms: [], apply_to: ['input', 'output'] },
     actions: { rule_of_two: false, email_to: [], web_hosts: [] }
   }
@@ -214,6 +218,18 @@ async function onSave() {
           :items="INJECTION"
           class="w-full sm:w-72"
           data-testid="guard-injection"
+        />
+      </UFormField>
+      <UFormField
+        v-if="config.injection.mode !== 'off'"
+        label="How it looks"
+        help="Patterns catch the usual wording. A small model also reads what they let through — it catches reworded and translated attacks, usually adds about a second to each web page or e-mail read, and is counted as platform cost."
+      >
+        <USelect
+          v-model="config.injection.detector"
+          :items="DETECTOR"
+          class="w-full sm:w-72"
+          data-testid="guard-detector"
         />
       </UFormField>
       <label

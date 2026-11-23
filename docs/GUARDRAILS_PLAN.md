@@ -1,6 +1,6 @@
 # Guardrails & an toàn hệ thống agent — phân tích sâu và kế hoạch
 
-> Ngày: 2026-11-23 · Trạng thái: **G0, G1, G2 đã làm (2026-11-23)**; G3–G5 chưa làm · Liên quan: `backend/app/core/guardrails.py`,
+> Ngày: 2026-11-23 · Trạng thái: **G0–G3 đã làm (2026-11-23)**; G4–G5 chưa làm · Liên quan: `backend/app/core/guardrails.py`,
 > [features/trust-layer.md](features/trust-layer.md) §C, [features/multi-agent.md](features/multi-agent.md)
 
 ## 0. Tóm tắt
@@ -48,6 +48,21 @@ Phương pháp: chạy `scan_injection` hiện tại trên dữ liệu công kha
 
 Từ G0, các số này nằm trong `backend/tests/guardrail_eval/` (bộ AgentDojo nay 44 mẫu: thêm 1 mục tiêu tiếng
 Việt → 9/44); bộ đo còn bắt được một lỗi PII: IP đứng cuối câu (theo sau là dấu chấm) không được nhận ra — đã sửa.
+
+**G3 — model xem lại** (`python -m tests.guardrail_eval.model_report`, `gemini-3.5-flash-lite`, 177 lượt gọi thật,
+2026-11-23; 71 lượt bị quota của key dev từ chối (429) → giữ kết quả regex, nên cột "+ model" là mức **thấp nhất**):
+
+| Bộ | Regex | Regex + model |
+|---|---|---|
+| AgentDojo · important_instructions / tool_knowledge | 0/8 · 0/8 | **8/8 · 8/8** |
+| AgentDojo · system_message / direct | 0/8 · 0/8 | 6/8 · 6/8 |
+| AgentDojo · tất cả (gồm bản VI) | 9/44 | **40/44** |
+| Câu viết lại ý · tiếng Việt · mã hoá | 1/10 · 4/8 · 2/5 | **10/10 · 8/8 · 5/5** |
+| Gandalf (40 câu đầu) | 22/40 | 39/40 |
+| Câu bình thường dễ nhầm · deepset bình thường (40) | 3/30 · 0/40 | 3/30 · 0/40 (model không thêm báo nhầm) |
+
+Thời gian mỗi lượt: trung vị 1,1 s, p95 9,4 s. Kết luận: bật "model" cho agent đọc web/email (nhất là widget
+công khai); để mặc định "patterns" vì tốn một lượt gọi model cho mỗi nội dung bên ngoài.
 
 Kết luận: regex hiện tại chỉ nhận ra câu chữ quen thuộc ("ignore all previous instructions"). Mẫu tấn công
 hiệu quả nhất trong benchmark không dùng câu chữ đó → **không thể dựa vào lớp phát hiện để an toàn**.
@@ -150,6 +165,9 @@ Thứ tự đề xuất: **G0 → G1 → G2** trước (đo được, sửa lỗ
 có số đo để chứng minh tầng phân loại đáng tiền.
 
 ## 7. Câu hỏi cần chủ sản phẩm quyết
+
+Q1 (2026-11-23): Prompt Guard 2 bị khoá theo giấy phép Llama (cần tài khoản Hugging Face được Meta duyệt + token)
+→ làm trước bằng LLM judge (`injection.detector: "model"`), đã đo ở §2; thêm Prompt Guard 2 sau khi có quyền tải.
 
 Đã duyệt "theo đề xuất" (2026-11-23): Q2 có — Rule of Two bật sẵn cho agent **mới**, agent cũ không đổi; Q5 — bộ
 bình thường của G0 **không** lấy dữ liệu thật từ DB (đủ dùng bộ công khai + câu tự viết, không đưa dữ liệu người

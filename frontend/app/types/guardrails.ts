@@ -8,7 +8,7 @@ export type TermsMode = 'off' | 'log' | 'block'
 
 export interface GuardrailsConfig {
   pii: { input: PiiInputMode, output: PiiOutputMode, types: PiiType[] }
-  injection: { mode: InjectionMode, lock_actions: boolean }
+  injection: { mode: InjectionMode, lock_actions: boolean, detector: 'patterns' | 'model' }
   blocked_terms: { mode: TermsMode, terms: string[], apply_to: ('input' | 'output')[] }
   /** What it may do (docs/GUARDRAILS_PLAN.md G2). Empty lists: anywhere. */
   actions: { rule_of_two: boolean, email_to: string[], web_hosts: string[] }

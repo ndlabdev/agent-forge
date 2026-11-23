@@ -108,6 +108,21 @@ Loại PII: email, số điện thoại (VN + quốc tế), thẻ thanh toán (k
 (kiểm **mod-97**), địa chỉ IP, **khoá bí mật** (OpenAI/Anthropic/Google/AWS/GitHub/Slack/Stripe, JWT, private key).
 Kiểm tra checksum để giảm báo nhầm (số đơn hàng 16 chữ số không phải thẻ).
 
+**G3 — làm khó tấn công hơn** (khi Prompt injection ≠ Off; datamarking cả khi bật Rule of two):
+- **Đánh dấu nội dung bên ngoài**: kết quả của tool *đọc nội dung bên ngoài* tới model trong
+  `<untrusted_content source="…" id="<nonce>">…</untrusted_content id="<nonce>">` (nonce ngẫu nhiên mỗi run, nội
+  dung không tự đóng thẻ được) + một câu chính sách trong system prompt. Bước lưu trên trang run vẫn là nội dung gốc.
+- **Canary**: một mã cố định theo agent (`hp-ref-…`, HMAC của `SECRET_KEY`, không làm vỡ prompt cache) ở cuối system
+  prompt. Câu trả lời chứa mã → *Block*: giữ lại (agent ở Block không stream từng token), chế độ khác: cắt mã +
+  ghi `prompt_leak`; lời gọi tool chứa mã → không chạy.
+- **Quét thêm**: đoạn KB nạp sẵn, memory, ví dụ học được (`<past_context>`): Warn → thêm cảnh báo cho model,
+  Block → thay bằng "[withheld]"; run bị đánh dấu như đã đọc nội dung nghi injection. Tin nhắn của khách widget:
+  Warn → cảnh báo, Block → từ chối tin nhắn.
+- **Model xem lại** (`injection.detector: "model"`, tự chọn): nội dung bên ngoài mà regex bỏ qua được một model
+  nhỏ (`RAG_HELPER_MODEL`, key của platform, tính vào chi phí run) xem lại; lỗi / không rõ → giữ kết quả regex.
+  Đo bằng `python -m tests.guardrail_eval.model_report` (gọi model thật, không chạy trong CI).
+- Prompt Guard 2 (Meta) chưa dùng: model bị khoá theo giấy phép Llama, cần tài khoản Hugging Face được duyệt.
+
 **Kế thừa** (G1): run của agent con (delegation) và từng bước của agent nhiều bước giữ **ít nhất** guardrails của
 run đã gọi nó (`runs.guard_floor`, `guardrails.strictest`: chế độ chặt hơn, cộng loại PII / từ cấm, danh sách đích
 phải qua cả hai) và bắt đầu ở trạng thái "đã đọc nội dung nghi injection" nếu run gọi nó đã đọc. Bước sau của agent

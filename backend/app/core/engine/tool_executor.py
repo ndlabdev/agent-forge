@@ -118,13 +118,16 @@ class ToolExecutor:
             return result, started, took
 
         done = await asyncio.gather(*(one(tc, i) for tc, i in zip(calls, inputs)))
+        verdicts = await asyncio.gather(*(
+            _second_look(ctx.guard, tc.name, result.content, result.is_error) if ctx.guard is not None
+            else _no_look() for tc, (result, _s, _t) in zip(calls, done)))
         group_id = f"{step.num}.{start}"
-        for tc, (result, started, took) in zip(calls, done):
+        for tc, (result, started, took), verdict in zip(calls, done, verdicts):
             tool = ctx.toolset.tool_map[tc.name]
             await self._take_outputs(result.metadata, result.is_error)
             content, guard_action = result.content, None
             if ctx.guard is not None:
-                content, guard_action = ctx.guard.tool_result(tc.name, content, step.num, result.is_error)
+                content, guard_action = ctx.guard.tool_result(tc.name, content, step.num, result.is_error, verdict)
             record = await self._record(tc, tool, result, content, result.is_error, guard_action, started, took)
             record["parallel_group"] = group_id
             step.record["tool_calls"].append(record)
@@ -148,7 +151,8 @@ class ToolExecutor:
         real_input = guard.tool_input(tc.input) if guard is not None else tc.input
         # Where it sends to must be on the agent's allowed lists — checked
         # before anyone is asked: a person can't approve what isn't allowed.
-        refused = guard.check_destination(tc.name, real_input) if guard is not None and tool is not None else None
+        refused = (guard.check_destination(tc.name, real_input) or guard.check_tool_leak(tc.name, real_input)) \
+            if guard is not None and tool is not None else None
         # A tool may ask for approval of one particular call (the browser:
         # buying, deleting, submitting a password…), whatever the agent's settings.
         live_reason: str | None = None
@@ -180,7 +184,8 @@ class ToolExecutor:
 
         guard_action = None
         if guard is not None and run_it:
-            result_content, guard_action = guard.tool_result(tc.name, result_content, step.num, is_error)
+            verdict = await _second_look(guard, tc.name, result_content, is_error)
+            result_content, guard_action = guard.tool_result(tc.name, result_content, step.num, is_error, verdict)
         await ctx.emit("tool_result", {"step": step.num, "tool": tc.name, "ok": not is_error})
 
         step.record["tool_calls"].append(await self._record(
@@ -285,21 +290,35 @@ class ToolExecutor:
         self, tc: ToolCall, result: Any, result_content: str, is_error: bool, guard_action: str | None,
     ) -> dict[str, Any]:
         """The call's result as given back to the model."""
+        guard = self._ctx.guard
         result_entry: dict[str, Any] = {
             "id": tc.id,
-            "result": result_content,
+            # Outside content goes to the model marked as data (stored as it came).
+            "result": guard.mark(tc.name, result_content) if guard is not None and not is_error else result_content,
             "is_error": is_error,
         }
         # Retrieved passages travel with the result so adapters that
         # support it (Claude search_result blocks) get native citations.
         search_results = result.metadata.get("search_results") if result is not None and not is_error else None
-        guard = self._ctx.guard
         if search_results and guard is not None:
             # A blocked result is withheld entirely; hidden PII stays hidden in passages too.
             search_results = None if guard_action == "blocked" else guard.search_results(search_results)
         if search_results:
             result_entry["search_results"] = search_results
         return result_entry
+
+
+async def _second_look(guard: Any, tool_name: str, content: str, is_error: bool) -> bool | None:
+    """A small model's verdict on outside content the patterns didn't flag
+    (guardrails detector "model"), else None."""
+    from app.core import guardrails
+    if not guard.wants_model_scan(tool_name, is_error) or guardrails.scan_injection(content):
+        return None
+    return await guardrails.model_scan(content)
+
+
+async def _no_look() -> None:
+    return None
 
 
 def _approval_outcome(decision: str, tool_name: str, live_reason: str | None) -> tuple[bool, str, bool]:

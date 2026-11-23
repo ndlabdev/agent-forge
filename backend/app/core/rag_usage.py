@@ -68,6 +68,10 @@ def record_llm(purpose: str, model: str, input_tokens: int, output_tokens: int) 
     rag_helper_tokens_total.labels(purpose=purpose, kind="input").inc(input_tokens)
     rag_helper_tokens_total.labels(purpose=purpose, kind="output").inc(output_tokens)
     usage = _current.get()
+    if usage is not None and purpose == "guard":
+        # Guardrails' second look at outside content: platform cost of the run.
+        usage.cost += llm_router.estimate_cost(model, input_tokens, output_tokens)
+        return
     if usage is None or purpose != "rerank":
         return
     usage.rerank_calls += 1

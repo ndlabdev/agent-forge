@@ -24,6 +24,8 @@ class InjectionConfig(BaseModel):
     mode: Literal["off", "log", "warn", "block"] = "off"
     # Acting tools need a human approval once suspicious content was read.
     lock_actions: bool = False
+    # "model": a small model also reads outside content the patterns didn't flag.
+    detector: Literal["patterns", "model"] = "patterns"
 
 
 class BlockedTermsConfig(BaseModel):

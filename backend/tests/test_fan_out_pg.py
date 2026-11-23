@@ -289,5 +289,5 @@ async def test_sub_agents_keep_the_coordinators_guardrails(tree):
     assert root.status == "success" and len(children) == 2
     for c in children:
         assert c.guard_floor["config"]["pii"]["input"] == "hide"
-        assert c.guard_floor["config"]["injection"] == {"mode": "warn", "lock_actions": True}
+        assert c.guard_floor["config"]["injection"] == {"mode": "warn", "lock_actions": True, "detector": "patterns"}
         assert c.guard_floor["tainted_by"] is None  # the coordinator read nothing suspicious
