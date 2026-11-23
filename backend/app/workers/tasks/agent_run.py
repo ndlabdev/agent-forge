@@ -258,6 +258,7 @@ async def _execute_inner(
                 # An eval, or a website visitor, runs unattended: an approval
                 # step ends its run instead of waiting.
                 allow_suspend=allow_suspend and run.origin not in (EVAL_ORIGIN, WIDGET_ORIGIN),
+                deadline_at=deadline_at,
             )
             return
 

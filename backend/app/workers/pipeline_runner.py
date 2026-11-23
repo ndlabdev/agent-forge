@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -57,6 +58,8 @@ APPROVAL_TOOL = "pipeline_approval"
 LEASE_SECONDS = 90
 # Attempts at one child run of a step when the worker keeps dying inside it.
 MAX_CHILD_ATTEMPTS = 3
+# A step isn't started with less time than this before its caller's deadline.
+MIN_STEP_SECONDS = 10
 # A run left without an executor is re-enqueued at most this often (its task
 # may simply be waiting in the queue), and this many times before it is failed.
 RESUME_SPACING_SECONDS = 600
@@ -177,13 +180,19 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
         return child.id, True
 
 
-async def _run_child(run: Run, redis_conn: aioredis.Redis, spec: ChildSpec) -> ChildResult:
+async def _run_child(run: Run, redis_conn: aioredis.Redis, spec: ChildSpec,
+                     deadline_at: float | None = None) -> ChildResult:
     # Stopped: no further step starts (core/run_cancel).
     if await run_cancel.requested(run.id):
         raise run_cancel.RunCancelled()
+    # Called as a sub-agent: the steps share its caller's deadline
+    # (core/collaboration.py). Too little left: the step doesn't start.
+    if deadline_at is not None and deadline_at - time.time() < MIN_STEP_SECONDS:
+        return ChildResult(status=str(RunStatus.TIMEOUT), result=None, credits=0, cost=0.0, output=None,
+                           error_message="Out of time: the agent that called this one needs its answer now")
     child_id, pending = await _child_to_run(run, spec)
     if pending:
-        await tasks.agent_run._execute_inner(child_id, redis_conn)
+        await tasks.agent_run._execute_inner(child_id, redis_conn, deadline_at=deadline_at)
     async with _session() as db:
         row = (await db.execute(
             select(Run.status, Run.result, Run.error_message, Run.credits_used, Run.total_cost, Run.output)
@@ -207,10 +216,15 @@ def _progress(run: Run, state: dict) -> dict:
 
 async def execute(
     run_id: str, redis_conn: aioredis.Redis, *,
-    chat_message_id: str | None = None, allow_suspend: bool = False,
+    chat_message_id: str | None = None, allow_suspend: bool = False, deadline_at: float | None = None,
 ) -> None:
     """Take the run of a multi-step agent as far as it goes: to its end, or to
-    a step that waits for approval. Safe to call again at any point."""
+    a step that waits for approval. Safe to call again at any point.
+
+    deadline_at: called as a sub-agent, when its caller needs the answer by
+    (core/collaboration.py): every step's run ends by then, and a step that
+    can't start in time fails as timed out — instead of the whole run being
+    cancelled by its caller and left running."""
     emit = tasks.infra._make_emit(redis_conn, run_id)
 
     lease = redis_conn.lock(lease_key(run_id), timeout=LEASE_SECONDS, blocking=False)
@@ -236,7 +250,7 @@ async def execute(
         if run.status in RunStatus.TERMINAL or run.status == RunStatus.WAITING_APPROVAL:
             return  # ended, or paused, while this task waited for the lease
         try:
-            await _advance(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend)
+            await _advance(run, agent, user, redis_conn, emit, chat_message_id, allow_suspend, deadline_at)
         except run_cancel.RunCancelled:
             await _end(run, agent, user, redis_conn, emit, chat_message_id,
                        status=RunStatus.CANCELLED, error="Stopped", state={})
@@ -260,7 +274,7 @@ async def execute(
 
 async def _advance(
     run: Run, agent: Agent, user: User, redis_conn: aioredis.Redis, emit: Any,
-    chat_message_id: str | None, allow_suspend: bool,
+    chat_message_id: str | None, allow_suspend: bool, deadline_at: float | None = None,
 ) -> None:
     # The run follows the steps it started with, whatever is done to the agent later.
     if not run.pipeline:
@@ -301,7 +315,7 @@ async def _advance(
             await db.commit()
 
     deps = pipeline_graph.Deps(
-        run_child=lambda spec: _run_child(run, redis_conn, spec),
+        run_child=lambda spec: _run_child(run, redis_conn, spec, deadline_at),
         emit=progress,
         set_current_step=set_current_step,
         now_ms=lambda: tasks.infra._now_ms(),

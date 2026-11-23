@@ -129,10 +129,52 @@ the lock all six "succeed", a lost update); creation races; the key limit;
 trees isolated; children running in parallel leave notes the coordinator
 reads at fan-in.
 
-## 4. Not done
+## 4. A multi-step agent as a sub-agent
 
-- Debate pattern (agents answering each other in rounds).
-- A multi-step agent called as a sub-agent doesn't get its caller's deadline
-  yet (the delegate tool's wait still bounds it).
-- The delegation tree on the run page shows children as they start; nothing
-  marks which ran side by side, nor the shared notes.
+Its steps get the caller's deadline too (`pipeline_runner.execute(deadline_at=…)`
+→ every step's run, parallel branches included). A step with less than
+`MIN_STEP_SECONDS` (10 s) left doesn't start: it fails as out of time, the
+multi-step run ends, the coordinator answers from the rest. Before, the steps
+had only their own budgets; past the caller's deadline the delegate tool gave
+up on the whole run and cancelled it mid-step, leaving it `running` (credits
+reserved) until the stuck-run reaper, 65 min later. Tested
+(`test_fan_out_pg.py`): a 30 s second step stops at ~6 s, nothing is left
+running (the test fails if the steps don't get the deadline).
+
+## 5. On the run page
+
+The run tree (Steps tab of any run in the tree) shows each run under its
+parent; runs of one parent that ran at the same time — a fan-out, a parallel
+step — are grouped: "Ran side by side · 3 runs · 3.1 s (7.7 s one after
+another)", from their start and end times (`GET /runs/{id}/tree`:
+`parallel_groups`, `node.parallel_group`). Below it, the shared notes: key,
+text (long ones folded), version, which agent wrote it, when. Both refresh
+while the run is live.
+
+## 6. Debate — not built, on purpose
+
+A debate is N agents answering, then reading each other's answers and
+revising for R rounds, then a judge. Why it isn't a pattern here:
+
+- **It doesn't fit the limits that were to be kept.** Every turn of every
+  debater is a child run: 2 agents × 2 rounds = 4 runs > `MAX_CHILD_RUNS` (3);
+  cost grows with N × R. Rounds are sequential by nature, so the time saved
+  by fan-out comes back: R × a child's time (p90 57 s) before the judge.
+- **The gain is uncertain for the cost.** Multi-agent debate improved
+  reasoning and factuality benchmarks (Du et al., 2023), but comparisons
+  across strategies found it not reliably better than cheaper ones such as
+  self-consistency, and sensitive to its settings (Smit et al., 2023).
+- **What is worth having already works:** a coordinator can send the same
+  question to 2–3 agents at once and judge between their answers, and
+  sub-agents can leave critiques in shared notes — one round, within the
+  limits.
+
+What would justify building it: an eval suite (Evals) where a single agent,
+the fan-out-and-judge above, and a 2-round debate are scored on the same
+cases, with cost per case — run when the model quota allows. If debate wins
+by more than its cost, it would come as its own pattern with its own budget
+(a debate counts its turns, not the delegation tree's three children).
+
+## 7. Not done
+
+- Debate (§6).

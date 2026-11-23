@@ -102,10 +102,11 @@ async def tree(migrated, monkeypatch):
     monkeypatch.setattr(tasks.infra, "_get_session_factory", lambda: factory)
     monkeypatch.setattr(database, "AsyncSessionFactory", factory)  # what the delegate tool opens
 
-    class _Redis:
-        async def get(self, *_a, **_kw):
-            return None
-    monkeypatch.setattr(tasks.infra, "_get_redis", lambda: asyncio.sleep(0, _Redis()))
+    from app.core import checkpointer
+    from tests.test_pipeline_exec_pg import FakeRedis  # leases for multi-step collaborators
+    redis = FakeRedis()
+    monkeypatch.setattr(tasks.infra, "_get_redis", lambda: asyncio.sleep(0, redis))
+    monkeypatch.setattr(checkpointer, "dsn", lambda: PG_URL.replace("+asyncpg", ""))
 
     async def publish(*_a: Any, **_kw: Any) -> None:
         return None
@@ -230,3 +231,45 @@ async def test_children_running_side_by_side_share_notes_the_coordinator_reads(t
     assert {n.written_by_run_id for n in notes} == {c.id for c in children}
     read = [c for s in root.steps for c in s["tool_calls"] if c["name"] == "read_shared_state"]
     assert all(f"worker{i} found X" in read[0]["result"] for i in range(3))
+
+
+async def test_a_multi_step_collaborator_runs_its_steps_within_the_callers_deadline(tree, monkeypatch):
+    """A multi-step agent called as a sub-agent: its steps get the caller's
+    deadline too. Its slow second step stops at ~6 s (root 10 s − reserve 4 s)
+    — before, the steps had only their own budgets, the delegate tool gave up
+    on the whole multi-step run and left it running."""
+    from app.core import collaboration
+    from app.core.engine import core as engine_core
+    from app.models.agent import Agent
+    from app.models.run import Run
+    from app.tools import delegate
+    monkeypatch.setattr(engine_core, "TIMEOUT_SECONDS", 10)
+    monkeypatch.setattr(collaboration, "COLLAB_TREE_BUDGET_SECONDS", 0)
+    monkeypatch.setattr(collaboration, "FAN_IN_RESERVE_SECONDS", 4)
+    monkeypatch.setattr(delegate, "FAN_IN_RESERVE_SECONDS", 4)
+    monkeypatch.setattr(delegate, "CHILD_STOP_GRACE_SECONDS", 2)
+    monkeypatch.setattr(delegate, "MIN_CHILD_SECONDS", 1)
+    from app.workers import pipeline_runner
+    monkeypatch.setattr(pipeline_runner, "MIN_STEP_SECONDS", 1)
+    fast, slow = await tree.agent("child:0.5 stepA"), await tree.agent("child:30 stepB")
+    steps = [{"step_number": 1, "step_type": "agent", "agent_id": fast, "task_template": "{{input}}"},
+             {"step_number": 2, "step_type": "agent", "agent_id": slow, "task_template": "{{step_1.result}}"}]
+    async with tree.factory() as db:
+        multi = Agent(user_id=tree.user.id, name="Two steps", system_prompt="multi", model_preference="loadtest-fake",
+                      pipeline=steps)
+        db.add(multi)
+        await db.commit()
+    helper = await tree.agent("child:0.5 helper")
+    tree.fan_out = [multi.id, helper]
+    coordinator = await tree.agent("coordinator", allowed=tree.fan_out)
+    root_id, took = await tree.run(coordinator)
+    async with tree.factory() as db:
+        runs = (await db.execute(select(Run).where(Run.root_run_id == root_id))).scalars().all()
+        root = await db.get(Run, root_id)
+    by_agent = {r.agent_id: r for r in runs}
+    assert root.status == "success" and took < 9
+    assert all(r.status not in ("running", "pending") for r in runs)  # nothing left behind
+    assert by_agent[helper].status == "success" and by_agent[multi.id].status in ("error", "timeout")
+    step2 = by_agent[slow]
+    assert step2.status == "timeout" and 4.5 <= step2.duration_ms / 1000 <= 7.5
+    assert "answer after 0.5s" in root.result

@@ -270,6 +270,37 @@ export interface RunTreeNode {
   credits_used: number
   total_tokens: number
   created_at: string | null
+  started_at?: string | null
+  completed_at?: string | null
+  duration_ms?: number | null
+  /** A multi-step agent's step that made this run. */
+  pipeline_step?: number | null
+  /** Ran at the same time as its siblings in this group (RunTree.parallel_groups). */
+  parallel_group?: string | null
+}
+
+/** Runs of one parent that ran at the same time: a fan-out, a parallel step. */
+export interface RunTreeParallelGroup {
+  id: string
+  parent_run_id: string
+  run_ids: string[]
+  /** First start to last end. */
+  wall_ms: number
+  /** Their times added up: what they'd have taken one after another. */
+  sum_ms: number
+  running: boolean
+}
+
+/** A note the agents of the tree shared (read_shared_state / write_shared_state). */
+export interface RunSharedNote {
+  key: string
+  /** Cut at 2,000 characters when `truncated`. */
+  value: string
+  truncated: boolean
+  version: number
+  written_by_agent: string | null
+  written_by_run_id: string | null
+  updated_at: string | null
 }
 
 export interface RunTree {
@@ -278,6 +309,8 @@ export interface RunTree {
   total_credits: number
   total_cost: number
   nodes: RunTreeNode[]
+  parallel_groups?: RunTreeParallelGroup[]
+  shared_notes?: RunSharedNote[]
 }
 
 export type RunEventType = 'status_change' | 'step_start' | 'tool_call' | 'tool_result' | 'text_delta' | 'approval_needed' | 'research_progress' | 'pipeline_progress' | 'artifact' | 'browser' | 'done'

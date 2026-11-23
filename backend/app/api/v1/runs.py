@@ -2,11 +2,11 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from secrets import token_hex
 
 from collections.abc import Callable
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import Response
@@ -723,6 +723,7 @@ async def get_run_tree(
             select(
                 Run.id, Run.agent_id, Run.parent_run_id, Run.depth, Run.status,
                 Run.total_cost, Run.credits_used, Run.total_tokens, Run.created_at,
+                Run.started_at, Run.completed_at, Run.duration_ms, Run.pipeline_step,
                 Agent.name.label("agent_name"),
             )
             .outerjoin(Agent, Run.agent_id == Agent.id)
@@ -748,9 +749,21 @@ async def get_run_tree(
             "credits_used": r.credits_used or 0,
             "total_tokens": r.total_tokens or 0,
             "created_at": r.created_at.isoformat() if r.created_at else None,
+            "started_at": r.started_at.isoformat() if r.started_at else None,
+            "completed_at": r.completed_at.isoformat() if r.completed_at else None,
+            "duration_ms": r.duration_ms,
+            "pipeline_step": r.pipeline_step,
+            "parallel_group": None,
         }
         for r in rows
     ]
+    groups = _side_by_side(rows, nodes)
+
+    # The notes the tree's agents shared (tools/shared_state.py), long ones cut.
+    from app.models.run_shared_state import RunSharedState
+    notes = (await db.execute(
+        select(RunSharedState).where(RunSharedState.root_run_id == root_id).order_by(RunSharedState.key)
+    )).scalars().all() if any(n["id"] == root_id for n in nodes) else []
     return {
         "status": "success",
         "data": {
@@ -759,8 +772,65 @@ async def get_run_tree(
             "total_credits": sum(n["credits_used"] for n in nodes),
             "total_cost": round(sum(n["total_cost"] for n in nodes), 6),
             "nodes": nodes,
+            "parallel_groups": groups,
+            "shared_notes": [
+                {"key": n.key, "value": n.value[:_NOTE_PREVIEW_CHARS], "truncated": len(n.value) > _NOTE_PREVIEW_CHARS,
+                 "version": n.version, "written_by_agent": n.written_by_agent,
+                 "written_by_run_id": n.written_by_run_id,
+                 "updated_at": n.updated_at.isoformat() if n.updated_at else None}
+                for n in notes
+            ],
         },
     }
+
+
+_NOTE_PREVIEW_CHARS = 2_000
+
+
+def _side_by_side(rows: list[Any], nodes: list[dict]) -> list[dict]:
+    """Runs of one parent whose running times overlapped: they ran at the same
+    time (a coordinator's fan-out, a multi-step agent's parallel step). Each
+    group: its runs, the time they took together (first start → last end)
+    and what they would have taken one after another (the sum). Marks
+    node["parallel_group"]."""
+    now = datetime.now(timezone.utc)
+    by_parent: dict[str, list[tuple[datetime, datetime, Any]]] = {}
+    for r in rows:
+        start = r.started_at or r.created_at
+        if r.parent_run_id is None or start is None:
+            continue
+        end = r.completed_at or now
+        by_parent.setdefault(r.parent_run_id, []).append((start, max(end, start), r))
+    node_by_id = {n["id"]: n for n in nodes}
+    groups: list[dict] = []
+    for parent, spans in by_parent.items():
+        spans.sort(key=lambda span: span[0])
+        cluster: list[tuple[datetime, datetime, Any]] = []
+        cluster_end: datetime | None = None
+
+        def close() -> None:
+            if len(cluster) < 2:
+                return
+            group_id = f"{parent}:{len(groups)}"
+            for _s, _e, r in cluster:
+                node_by_id[r.id]["parallel_group"] = group_id
+            wall = max(e for _s, e, _r in cluster) - min(s for s, _e, _r in cluster)
+            groups.append({
+                "id": group_id, "parent_run_id": parent, "run_ids": [r.id for _s, _e, r in cluster],
+                "wall_ms": round(wall.total_seconds() * 1000),
+                "sum_ms": round(sum((e - s).total_seconds() for s, e, _r in cluster) * 1000),
+                "running": any(r.completed_at is None for _s, _e, r in cluster),
+            })
+
+        for span in spans:
+            if cluster and cluster_end is not None and span[0] < cluster_end:
+                cluster.append(span)
+                cluster_end = max(cluster_end, span[1])
+            else:
+                close()
+                cluster, cluster_end = [span], span[1]
+        close()
+    return groups
 
 
 @runs_router.post("/{run_id}/cancel", summary="Stop a run")

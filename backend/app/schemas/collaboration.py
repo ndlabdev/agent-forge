@@ -20,6 +20,10 @@ class CollaborationConfigUpdate(BaseModel):
 
     enabled: bool = False
     allowed_agent_ids: list[AgentIdStr] = Field(default_factory=list, max_length=MAX_ALLOWED_AGENTS)
+    # The delegation-tool pattern (the coordinator decides whom to call). The
+    # stored name predates parallel calls: calls of one turn now run side by
+    # side (docs/features/multi-agent.md). Kept for saved configs; a "debate"
+    # pattern is deliberately not offered (same doc, §4).
     pattern: Literal["sequential"] = "sequential"
 
     @field_validator("allowed_agent_ids")
