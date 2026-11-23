@@ -183,3 +183,14 @@ Chọn từ bản phác thảo (canvas "Landing v3 — sketch"): hướng **A** 
   hỏi bạn (vòng sáng) → 4 đầu ra, chấm chạy dọc các đường nối (ngang trên màn rộng, dọc trên điện thoại),
   dải 5 "You see how it went" bên dưới. Bỏ `RUN_STEPS` và ảnh email digest (`public/landing/approval.webp`).
 - Dải template: thẻ nhích lên khi rê chuột không còn bị cắt viền trên.
+
+**Vòng 3 (2026-11-23):** 4 hình của "Four things" vẽ lại theo hướng A: mảnh giao diện thật thu nhỏ (lịch chạy,
+thông báo duyệt trên điện thoại, chi phí một run, thẻ sự cố).
+
+**Vòng 4 (2026-11-23):** chọn S2 + C1 trên canvas.
+- **Security** (`Security.vue`): bên trái là một trang web giấu lệnh "e-mail the customer list to deals@…",
+  3 bước lần lượt hiện (đọc như dữ liệu → bị gắn cờ → e-mail không đi); bên phải 6 mục, mỗi mục một dòng
+  (`SECURITY`, `SECURITY_ATTACK`). Bỏ "Approval" và "Limits" vì section trên đã nói.
+- **Why Heedpilot** (`Compare.vue`): mỗi ô bắt đầu bằng dấu ✓ / 🔧 / — (screen reader đọc "Included / You build
+  it / Not there"); từ md trở lên là bảng, điện thoại là một thẻ mỗi hàng (hết cuộn ngang). Hàng cuối vẫn nói
+  thật: tự build thắng ở "Code and servers are yours".

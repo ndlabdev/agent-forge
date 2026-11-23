@@ -20,26 +20,24 @@ export const WORKS_WITH: { icon: string, label: string }[] = [
   { icon: 'i-simple-icons-opentelemetry', label: 'OpenTelemetry' }
 ]
 
+/** How a cell in the comparison reads: included, you'd build it, or not there. */
+export type CompareMark = 'yes' | 'build' | 'no'
+export interface CompareCell { mark: CompareMark, text?: string }
+
 /**
- * What you get (docs/LANDING_V2_PLAN.md §4): the five things a customer gets,
- * the outcome first and then what in the app does it. Every mechanism listed
- * is in the app today; no numbers it can't back.
+ * Why Heedpilot (v3, C1): compared with a chat assistant and with building it
+ * yourself — by kind, no product names (Q3) — each cell led by a mark, and
+ * honest about the last row, where building it yourself wins.
  */
-/**
- * Who it's for: the work a team repeats, each with official Gallery templates
- * (utils/gallery-official.json — what each says it does, its tools and what it
- * asks before) and where the agent asks you. Checked against the listings.
- */
-/** Compared with a chat assistant and with building it yourself — by kind, no product names (Q3). */
-export const COMPARE: { row: string, chat: string, diy: string, us: string }[] = [
-  { row: 'Works without you', chat: 'Only when you ask, one chat at a time', diy: 'You build the scheduler, the queue and the retries', us: 'Schedules, signed webhooks, batches of 500' },
-  { row: 'Asks before risky actions', chat: '—', diy: 'You build saving a run, the approval screen and resuming', us: 'Approve on your phone; the run carries on from there' },
-  { row: 'Uses your documents', chat: 'Files you add to a chat or a project', diy: 'You build ingestion and retrieval', us: 'Knowledge bases with citations' },
-  { row: 'Proof a change helped', chat: '—', diy: 'You write an eval harness', us: 'Evals on your test cases, version history' },
-  { row: 'Hear when it breaks', chat: '—', diy: 'You wire up monitoring and alerts', us: 'Alerts, incidents, step traces, push' },
-  { row: 'Team and spending', chat: 'A seat per person', diy: 'You build roles and billing', us: 'Roles, shared credits, spending by person and agent' },
-  { row: 'In front of customers', chat: '—', diy: 'You build the widget and the API', us: 'Chat widget, REST API, MCP and A2A' },
-  { row: 'Full control of code and hosting', chat: '—', diy: 'Yes — it’s all yours to run', us: 'Hosted for you; your own model keys, traces to your own tools' }
+export const COMPARE: { row: string, chat: CompareCell, diy: CompareCell, us: CompareCell }[] = [
+  { row: 'Runs without you', chat: { mark: 'no', text: 'Only when you ask' }, diy: { mark: 'build', text: 'A scheduler, a queue, retries' }, us: { mark: 'yes', text: 'Schedules, webhooks, batches of 500' } },
+  { row: 'Waits for your yes', chat: { mark: 'no' }, diy: { mark: 'build', text: 'Pause, an approval screen, resume' }, us: { mark: 'yes', text: 'Approve on your phone; the run carries on' } },
+  { row: 'Answers from your documents', chat: { mark: 'yes', text: 'Files added to a chat or project' }, diy: { mark: 'build', text: 'Ingestion and retrieval' }, us: { mark: 'yes', text: 'Knowledge bases with citations' } },
+  { row: 'Test before you change it', chat: { mark: 'no' }, diy: { mark: 'build', text: 'An eval harness' }, us: { mark: 'yes', text: 'Evals on your cases, version history' } },
+  { row: 'Tells you when it breaks', chat: { mark: 'no' }, diy: { mark: 'build', text: 'Monitoring and alerts' }, us: { mark: 'yes', text: 'Incidents, step traces, push' } },
+  { row: 'Team and spending', chat: { mark: 'yes', text: 'A seat per person' }, diy: { mark: 'build', text: 'Roles and billing' }, us: { mark: 'yes', text: 'Shared credits, spending by person and agent' } },
+  { row: 'In front of customers', chat: { mark: 'no' }, diy: { mark: 'build', text: 'A widget and an API' }, us: { mark: 'yes', text: 'Chat widget, REST API, MCP and A2A' } },
+  { row: 'Code and servers are yours', chat: { mark: 'no' }, diy: { mark: 'yes', text: 'All yours to run' }, us: { mark: 'no', text: 'Hosted for you — your own model keys if you like, traces sent to your own tools' } }
 ]
 
 /** The product tour (v3): one real screen per part, light and dark
@@ -83,48 +81,24 @@ export const TOUR: { id: string, title: string, text: string, where: string, alt
   }
 ]
 
-/** S9 — security, only what the app does today; no certifications it doesn't hold (§11.5). */
+/**
+ * Security (v3, S2): an attack stopped step by step, then the rest one line
+ * each — only what the app does today; no certifications it doesn't hold (§11.5).
+ * Approvals and run limits are left to the sections above.
+ */
+export const SECURITY_ATTACK: { title: string, text: string }[] = [
+  { title: 'Read as data, not orders.', text: 'The page reaches the model marked as outside content.' },
+  { title: 'The hidden instruction is flagged.', text: 'A small model can take a second look.' },
+  { title: 'The e-mail doesn’t go.', text: 'That address isn’t on your list — and after the web, sending waits for your yes.' }
+]
+
 export const SECURITY: LandingItem[] = [
-  {
-    icon: 'i-lucide-lock',
-    title: 'Encrypted keys and secrets',
-    text: 'Your model API keys and the secrets your tools use are encrypted with AES-256-GCM and never shown again.'
-  },
-  {
-    icon: 'i-lucide-smartphone',
-    title: 'Two-factor sign-in',
-    text: 'Authenticator-app codes at sign-in. See every device you’re signed in on, and sign any of them out.'
-  },
-  {
-    icon: 'i-lucide-scan-eye',
-    title: 'Guardrails against prompt injection',
-    text: 'Web pages and e-mails reach the model marked as data; instructions hidden in them are flagged, and a small model can take a second look. With the rule of two, an action after outside content waits for you. Personal data can be hidden from the model, masked or blocked.'
-  },
-  {
-    icon: 'i-lucide-shield-alert',
-    title: 'Approval before risky actions',
-    text: 'The tools you choose wait for a yes; the browser agent asks before clicks that pay, delete, send or submit.'
-  },
-  {
-    icon: 'i-lucide-users',
-    title: 'Roles and sharing levels',
-    text: 'Owner, Admin, Member and Viewer, and per-agent access: use, automate or manage.'
-  },
-  {
-    icon: 'i-lucide-scroll-text',
-    title: 'Audit log',
-    text: 'Sign-ins and failed ones, password and two-factor changes, devices signed out, keys, secrets and tools allowed to run without asking; team changes go to the organization’s activity feed.'
-  },
-  {
-    icon: 'i-lucide-network',
-    title: 'No reach into private networks',
-    text: 'Tools that fetch from the web refuse internal and private addresses; the browser goes out through a proxy.'
-  },
-  {
-    icon: 'i-lucide-wallet',
-    title: 'Limits on every run',
-    text: 'A step limit and a credit budget per run, and alerts when credits run low or a monthly budget is reached.'
-  }
+  { icon: 'i-lucide-lock', title: 'Encrypted keys', text: 'Model keys and tool secrets are stored encrypted and never shown again.' },
+  { icon: 'i-lucide-eye-off', title: 'Personal data kept out', text: 'Hidden from the model, masked in answers, or blocked.' },
+  { icon: 'i-lucide-smartphone', title: 'Two-factor sign-in', text: 'See every device you’re signed in on; sign any of them out.' },
+  { icon: 'i-lucide-users', title: 'Roles and access', text: 'Owner, Admin, Member, Viewer — and access per agent.' },
+  { icon: 'i-lucide-scroll-text', title: 'Audit log', text: 'Sign-ins, key and secret changes, tools allowed to run without asking.' },
+  { icon: 'i-lucide-globe-lock', title: 'No private networks', text: 'Web tools refuse internal addresses; the browser goes out through a proxy.' }
 ]
 
 /** S12 — questions people ask before signing up; also the FAQPage JSON-LD. */

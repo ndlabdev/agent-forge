@@ -48,6 +48,8 @@ const CHANGE: Record<string, { label: string, cls: string }> = {
   flaky: { label: 'Flaky', cls: 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200' }
 }
 
+const changeBadge = computed(() => (props.change ? CHANGE[props.change] : undefined))
+
 /** Why it has no answer: the run's own words (stored as the judge's reason). */
 const unfinishedWhy = computed(() => {
   const msg = props.result.judge_reasoning ?? ''
@@ -94,10 +96,10 @@ const summaryLine = computed(() => {
           <span v-if="result.duration_ms">· {{ formatDuration(result.duration_ms) }}</span>
           <span v-if="result.total_cost">· {{ formatCost(result.total_cost) }}</span>
           <span
-            v-if="change && CHANGE[change]"
+            v-if="changeBadge"
             class="rounded-full px-1.5 py-0.5 font-semibold"
-            :class="CHANGE[change].cls"
-          >{{ CHANGE[change].label }}</span>
+            :class="changeBadge.cls"
+          >{{ changeBadge.label }}</span>
         </span>
         <span
           class="mt-0.5 block text-sm font-medium wrap-anywhere"
