@@ -27,6 +27,20 @@ export function useCreateEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
   })
 }
 
+/** A new suite from the answers people rated up (the agent's Overview › Quality). */
+export function useSuiteFromRatedMutation(agentId: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      api<ApiResponse<EvalSuiteOut>>(`/agents/${toValue(agentId)}/eval-suites/from-rated`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['evals', 'suites', toValue(agentId)] })
+      qc.invalidateQueries({ queryKey: ['agents', toValue(agentId), 'quality'] })
+    }
+  })
+}
+
 export function useUpdateEvalSuiteMutation(agentId: MaybeRefOrGetter<string>) {
   const { api } = useApi()
   const qc = useQueryClient()

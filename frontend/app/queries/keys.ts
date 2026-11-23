@@ -11,6 +11,7 @@ export const queryKeys = {
     deleted: ['agents', 'deleted'] as const,
     overview: (id: string) => ['agents', id, 'overview'] as const,
     riskProfile: (id: string) => ['agents', id, 'risk-profile'] as const,
+    quality: (id: string) => ['agents', id, 'quality'] as const,
     teamMap: ['agents', 'team-map'] as const
   },
   runs: {

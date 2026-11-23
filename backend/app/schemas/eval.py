@@ -239,6 +239,9 @@ class EvalCaseResultOut(BaseModel):
 
     attempt: int = 0
     case_id: str | None = None
+    # The case as it was run: what each check expected (its assertions, in
+    # the order of `assertions` above).
+    case_def: dict[str, Any] | None = None
     model_config = {"from_attributes": True}
 
 

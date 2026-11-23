@@ -78,6 +78,23 @@ export interface DeletedAgent {
 }
 
 /** GET /agents/{id}/overview — for its managers. */
+/** GET /agents/{id}/quality — its tests by version, and real use by month. */
+export interface AgentQuality {
+  version: number
+  months: { month: string, runs: number, finished: number, failed: number, rated_up: number, rated_down: number }[]
+  versions_saved: { version: number, at: string }[]
+  totals: { runs: number, finished: number, failed: number, rated_up: number, rated_down: number }
+  good_answers: number
+  rated_down: { run_id: string, task: string, at: string }[]
+  tests: {
+    suite_id: string
+    name: string
+    versions: { version: number | null, passed: number, total: number, flaky: number, eval_run_id: string, at: string }[]
+  }[]
+  /** Suites with no result yet (made, not run). */
+  suites_not_run: string[]
+}
+
 export interface AgentOverview {
   instructions: { from_library: { id: string, name: string | null, missing: boolean } | null }
   model_preference: string

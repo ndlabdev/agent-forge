@@ -514,6 +514,87 @@ async def agent_overview(
     }}
 
 
+# The Quality block's window and how much of each list it shows.
+QUALITY_MONTHS = 12
+QUALITY_VERSIONS = 6
+QUALITY_DOWN_RATED = 5
+
+
+@router.get("/{agent_id}/quality", summary="How good its answers are: its tests by version, and real use by month")
+async def agent_quality(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The agent's Overview › Quality (docs/features/evals.md §8): its own
+    runs (not evals, not steps of another agent) by month — finished,
+    failed, rated up and down — when each version was saved, the latest
+    result of each suite on each recent version, and the answers rated down."""
+    from datetime import datetime, timedelta, timezone
+
+    from app.models.agent_version import AgentVersion
+    from app.models.eval import EvalRun, EvalStatus, EvalSuite
+    from app.models.run import Run, RunStatus
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE)
+    since = (datetime.now(timezone.utc) - timedelta(days=31 * QUALITY_MONTHS)).replace(
+        day=1, hour=0, minute=0, second=0, microsecond=0)
+    mine = and_(Run.agent_id == agent_id, Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval"))
+    month = func.date_trunc("month", Run.created_at)
+    failed = Run.status.in_([RunStatus.ERROR, RunStatus.TIMEOUT])
+    by_month = (await db.execute(
+        select(month.label("m"), func.count(),
+               func.count().filter(Run.status == RunStatus.SUCCESS), func.count().filter(failed),
+               func.count().filter(Run.rating > 0), func.count().filter(Run.rating < 0))
+        .where(mine, Run.created_at >= since).group_by(month).order_by(month))).all()
+    totals = (await db.execute(select(
+        func.count(), func.count().filter(Run.status == RunStatus.SUCCESS), func.count().filter(failed),
+        func.count().filter(Run.rating > 0), func.count().filter(Run.rating < 0),
+        func.count().filter(Run.rating > 0, Run.status == RunStatus.SUCCESS, Run.user_id == current_user.id),
+    ).where(mine))).one()
+    # A version row keeps the settings a save replaced: version N+1 began then.
+    saved = (await db.execute(select(AgentVersion.version, AgentVersion.created_at).where(
+        AgentVersion.agent_id == agent_id, AgentVersion.created_at >= since)
+        .order_by(AgentVersion.created_at))).all()
+    down = (await db.execute(select(Run.id, Run.task, Run.created_at).where(mine, Run.rating < 0)
+                             .order_by(Run.created_at.desc()).limit(QUALITY_DOWN_RATED))).all()
+    evals = (await db.execute(
+        select(EvalRun.id, EvalRun.suite_id, EvalSuite.name, EvalRun.agent_version, EvalRun.passed,
+               EvalRun.total_cases, EvalRun.repeats, EvalRun.flaky, EvalRun.status, EvalRun.created_at)
+        .join(EvalSuite, EvalSuite.id == EvalRun.suite_id)
+        .where(EvalRun.agent_id == agent_id, EvalRun.draft.is_(None),
+               EvalRun.status.in_([EvalStatus.COMPLETED, EvalStatus.PARTIAL]))
+        .order_by(EvalRun.created_at.desc()).limit(200))).all()
+    # The latest result of each suite on each version, newest versions first.
+    suites: dict[str, dict] = {}
+    for e in evals:
+        suite = suites.setdefault(e.suite_id, {"suite_id": e.suite_id, "name": e.name, "versions": {}})
+        version = e.agent_version
+        if version in suite["versions"] or len(suite["versions"]) >= QUALITY_VERSIONS:
+            continue
+        cases = round((e.total_cases or 0) / (e.repeats or 1))
+        suite["versions"][version] = {"version": version, "passed": e.passed or 0, "total": cases,
+                                      "flaky": e.flaky or 0, "eval_run_id": e.id, "at": e.created_at}
+    tests = [{**v, "versions": sorted(v["versions"].values(), key=lambda x: (x["version"] is None, x["version"] or 0))}
+             for v in suites.values()]
+    # Suites it has that haven't a result yet (made, not run).
+    not_run = (await db.execute(select(EvalSuite.name).where(
+        EvalSuite.agent_id == agent_id, EvalSuite.id.not_in(list(suites) or [""]))
+        .order_by(EvalSuite.created_at.desc()).limit(5))).scalars().all()
+    return {"status": "success", "data": {
+        "version": agent.version,
+        "months": [{"month": m.m.date().isoformat()[:7], "runs": m[1], "finished": m[2], "failed": m[3],
+                    "rated_up": m[4], "rated_down": m[5]} for m in by_month],
+        "versions_saved": [{"version": v.version + 1, "at": v.created_at} for v in saved],
+        "totals": {"runs": totals[0], "finished": totals[1], "failed": totals[2],
+                   "rated_up": totals[3], "rated_down": totals[4]},
+        # Answers you rated up that "Make tests from its good answers" would use.
+        "good_answers": totals[5],
+        "rated_down": [{"run_id": r.id, "task": (r.task or "")[:160], "at": r.created_at} for r in down],
+        "tests": tests,
+        "suites_not_run": list(not_run),
+    }}
+
+
 @router.get("/{agent_id}/risk-profile", summary="Which of the rule of two's three an agent has, and through what")
 async def agent_risk_profile(
     agent_id: str,

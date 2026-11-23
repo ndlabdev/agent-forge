@@ -443,6 +443,7 @@ const agentStats = computed(() =>
                   :overview="overview"
                   :loading="overviewQ.isLoading.value"
                   :error="overviewQ.error.value"
+                  :evals-on="navItems.some(i => i.value === 'evals')"
                   @open-tab="activeTab = $event"
                 />
 

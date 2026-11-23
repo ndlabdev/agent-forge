@@ -8,9 +8,9 @@ import {
   useCancelEvalRunMutation,
   useEvalEstimateQuery
 } from '~/queries/useEvals'
-import type { EvalStatus, EvalSuiteOut } from '~/types/eval'
+import type { EvalCaseResultOut, EvalStatus, EvalSuiteOut } from '~/types/eval'
+import { caseOutcome, type CaseOutcome } from '~/utils/evalChecks'
 import { downloadSuite } from '~/utils/evalCases'
-import { lineDiff } from '~/utils/lineDiff'
 import type { BadgeColor } from '~/types/ui'
 import { getErrorMessage } from '~/utils/error'
 
@@ -116,23 +116,6 @@ const ragMetrics = computed(() => {
   ].filter(m => m.value[1] > 0)
 })
 
-// A case: pending → running → scoring → success / error / timeout, or cancelled.
-const SCORED_CASE = new Set(['success', 'error', 'timeout'])
-const isScored = (status: string | null | undefined) => !status || SCORED_CASE.has(status)
-const CASE_STATUS_WORDS: Record<string, string> = {
-  pending: 'waiting', running: 'running', scoring: 'scoring', cancelled: 'not run', error: 'error', timeout: 'timed out'
-}
-function caseIcon(cr: { status: string | null, passed: boolean }) {
-  if (cr.status === 'pending') return 'i-lucide-circle-dashed'
-  if (cr.status === 'running' || cr.status === 'scoring') return 'i-lucide-loader-2'
-  if (cr.status === 'cancelled') return 'i-lucide-circle-slash'
-  return cr.passed ? 'i-lucide-check-circle' : 'i-lucide-x-circle'
-}
-function caseIconClass(cr: { status: string | null, passed: boolean }) {
-  if (!isScored(cr.status)) return 'text-muted'
-  return cr.passed ? 'text-success' : 'text-error'
-}
-
 const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
   draft: 'neutral', running: 'info', completed: 'success', failed: 'error', cancelled: 'warning', partial: 'warning'
 }
@@ -140,27 +123,48 @@ const STATUS_COLOR: Record<EvalStatus, BadgeColor> = {
 // The suite being edited in the modal (none: a new suite).
 const editingSuite = ref<EvalSuiteOut | null>(null)
 
-// Which cases of a result to show, and which are open next to the baseline's answer.
-type CaseFilter = 'all' | 'failed' | 'regressed' | 'flaky'
-const caseFilter = ref<CaseFilter>('all')
-const comparing = ref(new Set<number>())
-function toggleCompare(idx: number) {
-  const next = new Set(comparing.value)
-  if (next.has(idx)) next.delete(idx)
-  else next.add(idx)
-  comparing.value = next
-}
-const shownCases = computed(() => (runDetail.value?.case_results ?? []).filter((cr) => {
-  const r = runDetail.value?.regressions?.[cr.case_index]
-  if (caseFilter.value === 'failed') return isScored(cr.status) && !cr.passed
-  if (caseFilter.value === 'regressed') return r === 'regressed'
-  if (caseFilter.value === 'flaky') return r === 'flaky'
-  return true
-}))
-const FILTERS: { label: string, value: CaseFilter }[] = [
-  { label: 'All', value: 'all' }, { label: 'Failed', value: 'failed' },
-  { label: 'Regressed', value: 'regressed' }, { label: 'Flaky', value: 'flaky' }
-]
+// The result's cases, one group per case (several tries when it ran 3 times):
+// the try shown is the first that isn't right, so a problem is in view.
+type Group = { index: number, outcome: CaseOutcome, shown: EvalCaseResultOut }
+const RANK: Record<CaseOutcome, number> = { wrong: 0, unfinished: 1, running: 2, waiting: 3, not_run: 4, right: 5 }
+const groups = computed<Group[]>(() => {
+  const byCase = new Map<number, EvalCaseResultOut[]>()
+  for (const cr of runDetail.value?.case_results ?? []) byCase.set(cr.case_index, [...(byCase.get(cr.case_index) ?? []), cr])
+  return [...byCase.entries()].sort((x, y) => x[0] - y[0]).map(([index, tries]) => {
+    const shown = [...tries].sort((x, y) => RANK[caseOutcome(x)] - RANK[caseOutcome(y)])[0]!
+    return { index, outcome: caseOutcome(shown), shown }
+  })
+})
+const tally = computed(() => {
+  const t = { total: groups.value.length, right: 0, wrong: 0, unfinished: 0, pending: 0 }
+  for (const g of groups.value) {
+    if (g.outcome === 'right') t.right++
+    else if (g.outcome === 'wrong') t.wrong++
+    else if (g.outcome === 'unfinished') t.unfinished++
+    else if (g.outcome !== 'not_run') t.pending++
+  }
+  return t
+})
+const changes = computed(() => {
+  const r = Object.values(runDetail.value?.regressions ?? {})
+  return { regressed: r.filter(x => x === 'regressed').length, fixed: r.filter(x => x === 'fixed').length }
+})
+
+type CaseFilter = 'look' | 'right' | 'all'
+const needsLook = (g: Group) => g.outcome === 'wrong' || g.outcome === 'unfinished'
+  || ['regressed', 'flaky'].includes(runDetail.value?.regressions?.[g.index] ?? '')
+const caseFilter = ref<CaseFilter>('look')
+const filters = computed(() => [
+  { value: 'look' as const, label: 'Needs a look', count: groups.value.filter(needsLook).length },
+  { value: 'right' as const, label: 'Right', count: groups.value.filter(g => g.outcome === 'right').length },
+  { value: 'all' as const, label: 'All', count: groups.value.length }
+])
+// A new result opens on what needs a look — or on everything when nothing does.
+watch(() => runDetail.value?.id, () => {
+  caseFilter.value = groups.value.some(needsLook) || !groups.value.length ? 'look' : 'all'
+})
+const shownGroups = computed(() => groups.value.filter(g =>
+  caseFilter.value === 'all' || (caseFilter.value === 'right' ? g.outcome === 'right' && !needsLook(g) : needsLook(g))))
 
 // Run every case three times: a case whose runs disagree is shown as flaky, not as a regression.
 const repeatThrice = ref(false)
@@ -187,14 +191,6 @@ async function onDeleteSuite(id: string) {
   } catch (err: unknown) {
     toast.add({ title: 'Failed to delete', description: getErrorMessage(err), color: 'error' })
   }
-}
-
-function regressionBadge(idx: number): { label: string, color: BadgeColor } | null {
-  const r = runDetail.value?.regressions?.[idx]
-  if (r === 'regressed') return { label: 'Regression', color: 'error' }
-  if (r === 'fixed') return { label: 'Fixed', color: 'success' }
-  if (r === 'flaky') return { label: 'Flaky', color: 'warning' }
-  return null
 }
 </script>
 
@@ -404,7 +400,172 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
           </div>
         </div>
 
-        <!-- Runs of this suite, newest first — right under the suite -->
+        <!-- The run picked (docs/features/evals.md §4, sketch A) -->
+        <div
+          v-if="!runDetail"
+          class="rounded-xl border border-dashed border-default p-8 text-center text-muted text-sm"
+        >
+          {{ runs.length ? 'Loading the run…' : 'No runs yet — press Run eval.' }}
+        </div>
+        <div
+          v-else
+          class="space-y-3"
+        >
+          <p
+            v-if="(runDetail.status === 'partial' || runDetail.status === 'failed') && runDetail.error_message"
+            class="text-sm text-amber-700 dark:text-amber-300"
+            data-testid="eval-run-note"
+          >
+            {{ runDetail.error_message }}
+          </p>
+          <AgentEvalDraftBanner
+            v-if="runDetail.draft"
+            :agent-id="agentId"
+            :eval-run="runDetail"
+          />
+          <section
+            class="space-y-3 rounded-xl border border-default bg-elevated/30 p-4"
+            aria-label="Result"
+            data-testid="eval-summary"
+          >
+            <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <p class="text-2xl font-bold tabular-nums">
+                {{ tally.right }} of {{ tally.total }} right
+              </p>
+              <p
+                v-if="tally.unfinished"
+                class="text-sm font-semibold text-amber-800 dark:text-amber-300"
+              >
+                {{ tally.unfinished }} didn't finish
+              </p>
+              <p
+                class="text-sm"
+                :class="tally.wrong ? 'font-semibold text-red-700 dark:text-red-300' : 'text-toned'"
+              >
+                {{ tally.wrong }} wrong answer{{ tally.wrong === 1 ? '' : 's' }}
+              </p>
+              <p
+                v-if="tally.pending"
+                class="text-sm text-toned"
+              >
+                {{ tally.pending }} still running
+              </p>
+              <UButton
+                v-if="runDetail.status === 'running'"
+                size="xs"
+                color="warning"
+                variant="soft"
+                class="ml-auto"
+                @click="cancelRun.mutateAsync(runDetail.id)"
+              >
+                Cancel
+              </UButton>
+            </div>
+            <div
+              v-if="tally.total"
+              class="flex h-2.5 gap-0.5 overflow-hidden rounded-full bg-elevated"
+              role="img"
+              :aria-label="`${tally.right} right, ${tally.wrong} wrong, ${tally.unfinished} didn't finish, ${tally.pending} still running`"
+            >
+              <div
+                v-if="tally.right"
+                class="bg-green-700"
+                :style="{ flex: tally.right }"
+              />
+              <div
+                v-if="tally.wrong"
+                class="bg-red-700"
+                :style="{ flex: tally.wrong }"
+              />
+              <div
+                v-if="tally.unfinished"
+                class="bg-amber-500"
+                :style="{ flex: tally.unfinished }"
+              />
+              <div
+                v-if="tally.pending"
+                class="bg-elevated"
+                :style="{ flex: tally.pending }"
+              />
+            </div>
+            <p class="text-xs text-toned">
+              <template v-if="runDetail.draft">
+                Unsaved changes to
+              </template><template v-else>
+                Agent
+              </template> v{{ runDetail.agent_version ?? '?' }} · {{ formatTimeAgo(runDetail.created_at) }} · {{ runDetail.total_credits_used }} credits
+              <template v-if="runDetail.flaky">
+                · {{ runDetail.flaky }} flaky (its runs disagreed)
+              </template>
+              <template
+                v-for="m in ragMetrics"
+                :key="m.label"
+              >
+                · {{ m.label }} {{ m.value[0] }}/{{ m.value[1] }}
+              </template>
+            </p>
+            <p
+              class="text-sm"
+              data-testid="eval-versions"
+            >
+              <template v-if="runDetail.baseline">
+                Compared with v{{ runDetail.baseline.agent_version ?? '?' }}<template v-if="runDetail.draft">
+                  as saved
+                </template> ({{ formatTimeAgo(runDetail.baseline.created_at) }}):
+                <b
+                  v-if="changes.regressed"
+                  class="text-red-700 dark:text-red-300"
+                >{{ changes.regressed }} got worse</b><template v-if="changes.regressed && changes.fixed">
+                  ·
+                </template><b
+                  v-if="changes.fixed"
+                  class="text-green-700 dark:text-green-300"
+                >{{ changes.fixed }} fixed</b><template v-if="!changes.regressed && !changes.fixed">
+                  no case changed.
+                </template>
+              </template>
+              <span
+                v-else
+                class="text-toned"
+              >Nothing earlier to compare with — run it again after your next change and what got better or worse shows here.</span>
+            </p>
+          </section>
+
+          <div
+            class="flex flex-wrap gap-2"
+            role="group"
+            aria-label="Show"
+            data-testid="eval-filter"
+          >
+            <UButton
+              v-for="f in filters"
+              :key="f.value"
+              size="sm"
+              :label="`${f.label} · ${f.count}`"
+              color="neutral"
+              :variant="caseFilter === f.value ? 'solid' : 'outline'"
+              :aria-pressed="caseFilter === f.value"
+              class="rounded-full"
+              @click="caseFilter = f.value"
+            />
+          </div>
+          <p
+            v-if="!shownGroups.length"
+            class="text-sm text-muted"
+          >
+            {{ caseFilter === 'look' ? 'Nothing needs a look: every case was right.' : 'No case here.' }}
+          </p>
+          <AgentEvalCaseCard
+            v-for="(g, i) in shownGroups"
+            :key="`${runDetail.id}-${g.shown.id}`"
+            :result="g.shown"
+            :change="runDetail.regressions?.[g.index] ?? null"
+            :baseline-output="runDetail.baseline_outputs?.[g.index] ?? null"
+            :open="i === 0 && caseFilter !== 'all'"
+          />
+        </div>
+
+        <!-- Runs of this suite, newest first: pick one to see it -->
         <div
           v-if="runs.length"
           class="rounded-lg border border-default overflow-hidden"
@@ -471,178 +632,6 @@ function regressionBadge(idx: number): { label: string, color: BadgeColor } | nu
               <template v-if="r.agent_version">v{{ r.agent_version }} · </template>{{ formatTimeAgo(r.created_at) }}
             </span>
           </button>
-        </div>
-
-        <!-- The run picked -->
-        <div
-          v-if="!runDetail"
-          class="rounded-xl border border-dashed border-default p-8 text-center text-muted text-sm"
-        >
-          {{ runs.length ? 'Loading the run…' : 'No runs yet — press Run eval.' }}
-        </div>
-        <div
-          v-else
-          class="space-y-3"
-        >
-          <p
-            v-if="(runDetail.status === 'partial' || runDetail.status === 'failed') && runDetail.error_message"
-            class="text-sm text-amber-700 dark:text-amber-300"
-            data-testid="eval-run-note"
-          >
-            {{ runDetail.error_message }}
-          </p>
-          <AgentEvalDraftBanner
-            v-if="runDetail.draft"
-            :agent-id="agentId"
-            :eval-run="runDetail"
-          />
-          <div class="flex flex-wrap items-center gap-3 rounded-lg border border-default p-3">
-            <UBadge
-              :color="STATUS_COLOR[runDetail.status]"
-              variant="subtle"
-            >
-              {{ runDetail.status }}
-            </UBadge>
-            <span class="text-sm">
-              <strong>{{ runDetail.passed }}</strong> passed ·
-              <strong>{{ runDetail.failed }}</strong> failed
-              <template v-if="runDetail.flaky"> · <strong>{{ runDetail.flaky }}</strong> flaky</template>
-            </span>
-            <span
-              v-if="runDetail.agent_version"
-              class="text-xs text-muted"
-              data-testid="eval-versions"
-            ><template v-if="runDetail.draft">unsaved changes to </template>agent v{{ runDetail.agent_version }}<template v-if="runDetail.baseline"> · compared with v{{ runDetail.baseline.agent_version ?? '?' }}<template v-if="runDetail.draft"> as saved</template> ({{ formatTimeAgo(runDetail.baseline.created_at) }})</template></span>
-            <span
-              v-if="runDetail.avg_score != null"
-              class="text-sm text-muted"
-            >avg score {{ runDetail.avg_score }}</span>
-            <span
-              v-for="m in ragMetrics"
-              :key="m.label"
-              class="text-sm text-muted"
-            >{{ m.label }} <strong class="text-default">{{ m.value[0] }}/{{ m.value[1] }}</strong></span>
-            <span class="text-xs text-muted tabular-nums ml-auto">
-              {{ runDetail.completed_cases }}/{{ runDetail.total_cases }} done · {{ runDetail.total_credits_used }} cr
-            </span>
-            <UButton
-              v-if="runDetail.status === 'running'"
-              size="xs"
-              color="warning"
-              variant="soft"
-              @click="cancelRun.mutateAsync(runDetail.id)"
-            >
-              Cancel
-            </UButton>
-          </div>
-
-          <div
-            class="flex flex-wrap gap-1"
-            data-testid="eval-filter"
-          >
-            <UButton
-              v-for="f in FILTERS"
-              :key="f.value"
-              size="xs"
-              :variant="caseFilter === f.value ? 'solid' : 'ghost'"
-              color="neutral"
-              @click="caseFilter = f.value"
-            >
-              {{ f.label }}
-            </UButton>
-          </div>
-          <p
-            v-if="!shownCases.length"
-            class="text-sm text-muted"
-          >
-            No case here.
-          </p>
-          <div
-            v-for="cr in shownCases"
-            :key="cr.id"
-            class="rounded-lg border p-3 space-y-1"
-            :class="!isScored(cr.status) || cr.passed ? 'border-default' : 'border-red-200 dark:border-red-900/50'"
-            data-testid="eval-case"
-          >
-            <div class="flex items-center gap-2">
-              <UIcon
-                :name="caseIcon(cr)"
-                :class="[caseIconClass(cr), cr.status === 'running' || cr.status === 'scoring' ? 'animate-spin' : '']"
-                class="size-4 shrink-0"
-              />
-              <span class="text-sm font-medium">Case {{ cr.case_index + 1 }}</span>
-              <span
-                v-if="cr.score != null"
-                class="text-xs text-muted"
-              >score {{ cr.score }}</span>
-              <UBadge
-                v-if="regressionBadge(cr.case_index)"
-                :color="regressionBadge(cr.case_index)!.color"
-                variant="subtle"
-                size="xs"
-              >
-                {{ regressionBadge(cr.case_index)!.label }}
-              </UBadge>
-              <span
-                v-if="cr.status && cr.status !== 'success'"
-                class="text-xs ml-auto"
-                :class="isScored(cr.status) ? 'text-error' : 'text-muted'"
-              >{{ CASE_STATUS_WORDS[cr.status] ?? cr.status }}</span>
-            </div>
-            <p class="text-xs text-muted truncate">
-              {{ cr.input }}
-            </p>
-            <div
-              v-if="cr.assertions?.length"
-              class="flex flex-wrap gap-1.5"
-            >
-              <UBadge
-                v-for="(a, ai) in cr.assertions"
-                :key="ai"
-                :color="a.passed ? 'success' : 'error'"
-                variant="subtle"
-                size="xs"
-                :title="a.detail || undefined"
-              >
-                {{ a.type }}{{ a.passed ? ' ✓' : ' ✗' }}
-              </UBadge>
-            </div>
-            <p
-              v-if="cr.judge_reasoning"
-              class="text-xs text-muted italic"
-            >
-              Judge: {{ cr.judge_reasoning }}
-            </p>
-            <UButton
-              v-if="runDetail.baseline_outputs?.[cr.case_index] !== undefined && cr.output != null"
-              size="xs"
-              variant="link"
-              color="neutral"
-              class="px-0"
-              @click="toggleCompare(cr.case_index)"
-            >
-              {{ comparing.has(cr.case_index) ? 'Hide comparison' : 'Compare with the baseline\'s answer' }}
-            </UButton>
-            <div
-              v-if="comparing.has(cr.case_index)"
-              class="rounded-md border border-default text-xs font-mono max-h-72 overflow-y-auto"
-              data-testid="eval-compare"
-            >
-              <div
-                v-for="(line, li) in lineDiff(runDetail.baseline_outputs?.[cr.case_index] ?? '', cr.output ?? '')"
-                :key="li"
-                class="px-2 py-0.5 whitespace-pre-wrap break-words"
-                :class="{
-                  'bg-red-50 dark:bg-red-950/20 text-red-700 dark:text-red-300': line.kind === 'removed',
-                  'bg-green-50 dark:bg-green-950/20 text-green-700 dark:text-green-300': line.kind === 'added',
-                  'text-muted': line.kind === 'same',
-                  'text-dimmed italic text-center': line.kind === 'fold'
-                }"
-              >
-                {{ line.kind === 'removed' ? '− ' : line.kind === 'added' ? '+ ' : '' }}{{ line.kind === 'fold' ? `… ${line.text} …` : line.text }}
-              </div>
-            </div>
-          </div>
         </div>
       </section>
     </div>

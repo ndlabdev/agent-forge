@@ -99,6 +99,9 @@ export interface EvalCaseResultOut {
   total_cost: number | null
   duration_ms: number | null
   created_at: string
+  attempt?: number
+  /** The case as it was run: what each check expected (same order as `assertions`). */
+  case_def?: { input?: string, assertions?: { type: string, value?: string, criteria?: string }[] } | null
 }
 
 export interface EvalRunDetailOut extends EvalRunOut {

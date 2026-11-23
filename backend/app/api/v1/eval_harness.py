@@ -135,6 +135,60 @@ _FROM_RUN_CRITERIA = (
 )
 
 
+def _case_from(run: Run) -> dict:
+    """A test case from a run that answered well: its task, and a judge
+    comparing later answers with its answer."""
+    case = EvalCaseDef(input=run.task[:10_000], assertions=[{
+        "type": "judge", "criteria": _FROM_RUN_CRITERIA.format(reference=(run.result or "")[:_REFERENCE_CHARS])[:2000],
+    }]).model_dump()
+    case["id"] = secrets.token_hex(4)
+    return case
+
+
+# Answers rated up that one call turns into a suite (newest first).
+MAX_FROM_RATED = 20
+
+
+@router.post("/{agent_id}/eval-suites/from-rated", status_code=status.HTTP_201_CREATED,
+             summary="A new suite from the answers people rated up")
+async def suite_from_rated(
+    agent_id: str,
+    current_user: User = Depends(require_scope("evals:run")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The agent's Overview › Quality: "Make tests from its good answers" —
+    its runs you started and rated up (the newest 20, one per task), each a
+    case judged against the answer you liked."""
+    await check_rate_limit(f"rl:eval_from_rated:{current_user.id}", limit=10, window_seconds=60)
+    agent = await get_owned_agent(agent_id, current_user.id, db)
+    await _require_paid(db, agent, current_user)
+    rows = (await db.execute(select(Run).where(
+        Run.agent_id == agent.id, Run.user_id == current_user.id, Run.rating > 0,
+        Run.status == RunStatus.SUCCESS, Run.parent_run_id.is_(None), Run.origin.is_distinct_from("eval"),
+        Run.mode.is_distinct_from("research"),
+    ).order_by(Run.created_at.desc()).limit(MAX_FROM_RATED * 3))).scalars().all()
+    cases, seen = [], set()
+    for run in rows:
+        key = " ".join((run.task or "").split()).lower()
+        if not key or not (run.result or "").strip() or key in seen:
+            continue
+        seen.add(key)
+        cases.append(_case_from(run))
+        if len(cases) == MAX_FROM_RATED:
+            break
+    if not cases:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "NO_RATED_ANSWERS",
+                            "message": "None of its answers you rated up can become a test case yet"})
+    _check_cases_fit(agent, cases)
+    suite = EvalSuite(agent_id=agent.id, user_id=current_user.id, name="Answers rated up",
+                      description="Made from answers people rated up: each case checks a new answer is as good.",
+                      cases=cases)
+    db.add(suite)
+    await db.commit()
+    await db.refresh(suite)
+    return {"status": "success", "data": EvalSuiteOut.model_validate(suite).model_dump()}
+
+
 @router.post("/{agent_id}/eval-suites/from-run", status_code=status.HTTP_201_CREATED,
              summary="Add a run as a test case (to a suite, or a new one)")
 async def case_from_run(
@@ -158,10 +212,7 @@ async def case_from_run(
     if run.parent_run_id or run.origin == "eval" or run.mode == "research":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, {"code": "RUN_NOT_A_CASE",
                             "message": "Only a run started directly (not a step, an eval or Deep Research) can become a test case"})
-    case = EvalCaseDef(input=run.task[:10_000], assertions=[{
-        "type": "judge", "criteria": _FROM_RUN_CRITERIA.format(reference=(run.result or "")[:_REFERENCE_CHARS])[:2000],
-    }]).model_dump()
-    case["id"] = secrets.token_hex(4)
+    case = _case_from(run)
 
     if body.suite_name:
         suite = EvalSuite(agent_id=agent.id, user_id=current_user.id, name=body.suite_name.strip(), cases=[case])

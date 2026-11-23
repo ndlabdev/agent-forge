@@ -85,6 +85,17 @@ regressed / fixed / same / flaky against it, by case id, and its baseline
 answer is returned for a line-by-line comparison. The newest 50 evals of a
 suite are kept.
 
+**In the app (Evals tab, 2026-11-23):**
+- the result opens on one line — "2 of 3 right · 1 didn't finish · 0 wrong answers", a bar, the version and
+  what changed against the baseline ("1 got worse · 2 fixed", or that there's nothing to compare with);
+- a case is **Right** (answered, every check passed), **Wrong** (answered, a check failed) or **Didn't finish**
+  (it errored or ran out of time: no answer, its checks not run) — a time-out is no longer shown as a wrong answer;
+- filters: **Needs a look** (wrong, didn't finish, got worse, flaky — the default, the first one open), Right, All;
+- each case says every check in words with what it expected — from `case_results[].case_def`, the case as it
+  was run (`utils/evalChecks.ts`) — e.g. *Has "## TL;DR" — found*, *A model judges: "…" — yes* and the judge's
+  reasons; the answer is beside them with the expected text marked, and "Compare with the earlier answer";
+- the suite's runs are listed below the result.
+
 ## 5. Automatic runs
 
 A suite with `auto_run` runs a minute after every new version of its agent
@@ -129,3 +140,22 @@ see the change. (It replaced the A/B test tab, removed 2026-10-14:
 
 Running suites on a schedule (auto-run after changes and CI cover it); adding
 a case from a chat message (the run page has it; chat messages link there).
+
+## 8. Quality on the agent's Overview
+
+`GET /agents/{id}/quality` (managers): its own runs (not evals, not steps of another agent) by month for the
+last 12 — runs, finished, failed, rated up, rated down — when each version was saved (`versions_saved`: an
+`agent_versions` row keeps the settings a save replaced, so version N+1 began at its time), all-time totals,
+the 5 latest answers rated down, the latest result of each suite on each of the 6 newest versions (not tests of
+unsaved changes), suites not run yet, and how many answers *you* rated up could become cases.
+
+The Overview's **Quality** block (`components/agent/QualityPanel.vue`) shows: Tests (latest result per suite,
+or "None yet" with **Make tests from its N good answers**, or "Not run yet"), Finished, Rated by people, runs by
+month with the version saves marked, the answers rated down (→ Optimize) and each suite version by version.
+
+`POST /agents/{id}/eval-suites/from-rated` (10/min): a suite "Answers rated up" from your newest 20 runs of the
+agent you rated up (one per task; started directly, answered) — each case judged against the answer you liked,
+like "Add to test suite" on a run. `400 NO_RATED_ANSWERS` when there are none.
+
+Not done: runs don't record the agent's version, so real use is shown by month with version saves marked, not
+split by version.

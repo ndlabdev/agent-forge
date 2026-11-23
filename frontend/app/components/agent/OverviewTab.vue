@@ -9,6 +9,8 @@ const props = defineProps<{
   overview: AgentOverview | null
   loading?: boolean
   error?: unknown
+  /** Its plan has Evals (the Quality block offers to make tests). */
+  evalsOn?: boolean
 }>()
 const emit = defineEmits<{ openTab: [tab: string] }>()
 
@@ -68,7 +70,7 @@ const has = computed<Row[]>(() => {
     />
     <template v-else-if="o">
       <!-- How it's doing -->
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div class="rounded-xl border border-default p-3">
           <p class="text-xs text-toned">
             Runs, last 7 days
@@ -95,32 +97,13 @@ const has = computed<Row[]>(() => {
             class="text-xs underline underline-offset-2"
           >All its runs</NuxtLink>
         </div>
-        <div class="rounded-xl border border-default p-3">
-          <p class="text-xs text-toned">
-            Latest eval
-          </p>
-          <template v-if="o.last_eval">
-            <p class="text-lg font-semibold tabular-nums">
-              {{ o.last_eval.passed }}/{{ o.last_eval.total }} passed
-            </p>
-            <p class="text-xs text-toned truncate">
-              {{ o.last_eval.suite }} · {{ formatTimeAgo(o.last_eval.at) }}
-            </p>
-          </template>
-          <template v-else>
-            <p class="text-lg font-semibold">
-              None yet
-            </p>
-            <UButton
-              variant="link"
-              size="xs"
-              class="p-0"
-              label="Add test cases"
-              @click="emit('openTab', 'evals')"
-            />
-          </template>
-        </div>
       </div>
+
+      <AgentQualityPanel
+        :agent-id="agent.id"
+        :evals-on="!!evalsOn"
+        @open-tab="emit('openTab', $event)"
+      />
 
       <!-- Recent errors -->
       <section
