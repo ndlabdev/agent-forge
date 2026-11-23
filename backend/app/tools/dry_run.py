@@ -18,6 +18,8 @@ READ_ONLY_TOOLS = frozenset({
     "web_search", "web_scrape", "calculator", "json_transform", "regex_tool", "pdf_read",
     "code_execute",  # sandboxed, no side effects outside the sandbox
     "search_knowledge", "read_document",
+    # Notes shared inside the run's own delegation tree: nothing leaves it.
+    "read_shared_state", "write_shared_state",
 })
 
 

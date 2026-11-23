@@ -43,7 +43,9 @@ _INTERNAL_RESULT_TOOLS = frozenset({"calculator", "json_transform", "regex_tool"
                                     "update_artifact", "image_generate", "text_to_speech", "file_create"})
 # Tools that can't act or send data anywhere: still allowed after an injection was seen.
 LOCK_EXEMPT_TOOLS = frozenset({"calculator", "json_transform", "regex_tool", "search_knowledge", "read_document",
-                               "create_artifact", "update_artifact", "code_execute"})
+                               "create_artifact", "update_artifact", "code_execute",
+                               # notes inside the run's own agent tree — nothing leaves it
+                               "read_shared_state", "write_shared_state"})
 
 
 def normalize(config: dict | None) -> dict:

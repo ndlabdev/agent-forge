@@ -88,12 +88,13 @@ async def _execute(
     *,
     allow_suspend: bool = False,
     resume: bool = False,
+    deadline_at: float | None = None,
 ) -> None:
     redis_conn = await infra._get_redis()
     try:
         await _execute_inner(
             run_id, redis_conn, history=history, chat_message_id=chat_message_id,
-            allow_suspend=allow_suspend, resume=resume,
+            allow_suspend=allow_suspend, resume=resume, deadline_at=deadline_at,
         )
     finally:
         await _after_run(run_id)
@@ -128,6 +129,7 @@ async def _execute_inner(
     *,
     allow_suspend: bool = False,
     resume: bool = False,
+    deadline_at: float | None = None,
 ) -> None:
     """Execute (or resume) one run end to end.
 
@@ -137,6 +139,8 @@ async def _execute_inner(
         (the steps of a multi-step agent, delegation children) await the result inline.
     resume: continue a WAITING_APPROVAL run whose approval has been decided
         or has expired. Credits stay reserved across the pause.
+    deadline_at: when the run must be done by — a sub-agent's run, from its
+        caller (core/collaboration.py); None: its own time budget only.
     """
     # FIXME(DB-2): this function holds a single AsyncSession for the entire
     # 30s–10min run (LLM calls, tool HTTP, ChromaDB). Mitigated by the
@@ -374,6 +378,7 @@ async def _execute_inner(
                     dry_run_tools=run.origin == EVAL_ORIGIN,
                     tool_allowlist=tool_allowlist,
                     instructions=instructions,
+                    deadline_at=deadline_at,
                 )
 
             # Model credits for the run (none with BYOK) + credits charged per

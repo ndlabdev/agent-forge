@@ -61,8 +61,9 @@
   - [x] API: `GET /runs/{id}/tree`; `is_tree_node` flag on run detail
   - [x] Frontend: delegation tree visualization (live) + collaboration config UI on agent detail
   - [x] Reliability: orphan-child reaper (beat task) refunds credits + closes stuck child runs
-  - [ ] Engine: shared context between agents — deferred to L3
-  - [ ] Engine: parallel + debate patterns — deferred to L3 (needs separate-task orchestrator)
+  - [x] Engine: shared context between agents — notes per delegation tree, versioned (`read_shared_state` / `write_shared_state`) — docs/features/multi-agent.md
+  - [x] Engine: parallel fan-out / fan-in — delegate calls of one turn run side by side, in the root's task (asyncio, no separate orchestrator: the children wait on I/O); limits enforced under a lock per tree, deadlines propagated (2026-11-23)
+  - [ ] Engine: debate pattern — deferred
   - [ ] Org-shared sub-agents — deferred (L1 is personal-only)
 
 ---

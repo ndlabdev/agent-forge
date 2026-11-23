@@ -1,5 +1,7 @@
 # Agent-to-Agent Collaboration — Design & Plan (#2, P1 "moat")
 
+> 2026-11-23: calls of one turn now run in parallel (fan-out / fan-in), with shared state and a recomputed time budget — see [features/multi-agent.md](features/multi-agent.md).
+
 > Created: 2026-06-07
 > Trạng thái: **IMPLEMENTED (L1–L2)** — migration đã chạy, 68 test pass, 4 DB smoke pass.
 > L3 (parallel/debate/shared-context) và org-collaboration: deferred (xem §7–8).

@@ -53,6 +53,7 @@ class AgentEngine:
         tool_allowlist: frozenset[str] | None = None,
         instructions: str | None = None,
         model: str | None = None,
+        deadline_at: float | None = None,
     ) -> EngineResult:
         """
         Execute agent core loop: Plan → Execute → Observe → Evaluate → Repeat.
@@ -74,6 +75,9 @@ class AgentEngine:
             None: the agent's tools as configured.
         instructions: the agent's instructions from its Prompt Library prompt,
             already rendered (services/prompt_resolver); None: its own system_prompt.
+        deadline_at: when the run must be done by (seconds since the epoch) —
+            a sub-agent's run, from its caller's deadline (core/collaboration.py).
+            The run ends at the earlier of this and its own time budget.
         Raises: TimeoutError, RuntimeError, EngineSuspended
         """
         resuming = resume_state is not None
@@ -175,7 +179,13 @@ class AgentEngine:
             memories=memories, examples_used=examples_used, retrieval=retrieval,
         )
         loop = StepLoop(ctx, state, ToolExecutor(ctx, state, self._wait_for_approval))
-        deadline = TIMEOUT_SECONDS + _extra_timeout(agent, toolset, dry_run_tools)
+        deadline = float(TIMEOUT_SECONDS + _extra_timeout(agent, toolset, dry_run_tools))
+        if deadline_at is not None:
+            deadline = min(deadline, deadline_at - time.time())
+        # Sub-agents it calls get their deadline from this one (fan-out keeps time to fan in).
+        delegate = toolset.tool_map.get("delegate_to_agent")
+        if delegate is not None and hasattr(delegate, "set_deadline"):
+            delegate.set_deadline(time.time() + deadline)
 
         try:
             result_text = await asyncio.wait_for(loop.run(resume_state, approval_decision), timeout=deadline)

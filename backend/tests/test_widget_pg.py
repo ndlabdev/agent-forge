@@ -401,7 +401,8 @@ async def test_a_visitors_run_cannot_delegate_to_the_owners_other_agents(w):
                           collaboration_config={"enabled": True, "allowed_agent_ids": [helper]})
     await w.widget(agent)
     await _execute(w, await w.new_run(agent))
-    assert w.tools_seen == [["calculator", "delegate_to_agent"]]  # the owner's run can
+    # The owner's run can (with the notes its sub-agents share).
+    assert w.tools_seen == [["calculator", "delegate_to_agent", "read_shared_state", "write_shared_state"]]
     w.tools_seen.clear()
     await _execute(w, await w.new_run(agent, origin="widget"))
     assert w.tools_seen == [["calculator"]]

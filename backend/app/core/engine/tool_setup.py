@@ -69,6 +69,18 @@ async def build_toolset(
         delegate.description = delegate_info["description"]
         tools.append(delegate)
 
+    # Notes the agents of a delegation tree share (tools/shared_state.py): for
+    # a coordinator and for the sub-agents it calls (not a multi-step agent's steps).
+    in_tree = delegate_info is not None or (
+        (getattr(run, "depth", 0) or 0) > 0 and getattr(run, "root_run_id", None)
+        and getattr(run, "pipeline_step", None) is None)
+    if in_tree:
+        from app.tools.shared_state import ReadSharedStateTool, WriteSharedStateTool
+        for shared in (ReadSharedStateTool(), WriteSharedStateTool()):
+            shared.set_run_context(run.id, run.user_id, agent.org_id)
+            shared.set_tree_context(root_run_id=run.root_run_id or run.id, agent_name=agent.name)
+            tools.append(shared)
+
     # Remembering the person this run talks to (core/memory.py): only for
     # an agent that does, and only when the run knows who that is for
     # certain. Never in a test run that replays tasks.
