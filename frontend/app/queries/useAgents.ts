@@ -1,6 +1,7 @@
 import { keepPreviousData } from '@tanstack/vue-query'
 import type { AgentOut, AgentCreate, AgentExport, AgentFilters, AgentOverview, AgentUpdate, DeletedAgent, MultiStepAgentCreate, TeamMap } from '~/types/agent'
 import type { ApiResponse } from '~/types/api'
+import type { AgentRiskProfile } from '~/types/guardrails'
 import { queryKeys } from '~/queries/keys'
 
 export function useAgentsQuery(filters: MaybeRef<AgentFilters> = {}) {
@@ -180,6 +181,16 @@ export function useAgentOverviewQuery(id: MaybeRefOrGetter<string>, enabled?: Ma
     queryKey: computed(() => queryKeys.agents.overview(toValue(id))),
     queryFn: () => api<ApiResponse<AgentOverview>>(`/agents/${toValue(id)}/overview`),
     enabled: enabled != null ? computed(() => !!toValue(id) && toValue(enabled)) : computed(() => !!toValue(id))
+  })
+}
+
+/** Which of the rule of two's three the agent has (docs/GUARDRAILS_PLAN.md G2). */
+export function useAgentRiskProfileQuery(id: MaybeRefOrGetter<string>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.agents.riskProfile(toValue(id))),
+    queryFn: () => api<ApiResponse<AgentRiskProfile>>(`/agents/${toValue(id)}/risk-profile`),
+    enabled: computed(() => !!toValue(id))
   })
 }
 

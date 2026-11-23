@@ -36,6 +36,11 @@ DEFAULTS: dict[str, Any] = {
     "pii": {"input": "off", "output": "off", "types": list(PII_TYPES)},
     "injection": {"mode": "off", "lock_actions": False},
     "blocked_terms": {"mode": "off", "terms": [], "apply_to": ["input", "output"]},
+    # What the agent may do (docs/GUARDRAILS_PLAN.md G2): the rule of two, and
+    # where it may send e-mail (addresses, "@domain") and HTTP requests (hosts,
+    # "*.domain") — empty: anywhere. `inherited`: the lists of the runs that
+    # started this one (set by strictest, not by the agent's owner).
+    "actions": {"rule_of_two": False, "email_to": [], "web_hosts": [], "inherited": []},
 }
 
 # Tools whose results are computed here, not read from outside: not scanned for injection.
@@ -55,8 +60,130 @@ def normalize(config: dict | None) -> dict:
 
 def is_active(config: dict | None) -> bool:
     c = normalize(config)
+    a = c["actions"]
     return (c["pii"]["input"] != "off" or c["pii"]["output"] != "off" or c["injection"]["mode"] != "off"
-            or (c["blocked_terms"]["mode"] != "off" and bool(c["blocked_terms"]["terms"])))
+            or (c["blocked_terms"]["mode"] != "off" and bool(c["blocked_terms"]["terms"]))
+            or bool(a["rule_of_two"] or a["email_to"] or a["web_hosts"] or a["inherited"]))
+
+
+# Each setting's modes, least strict first.
+_ORDER: dict[tuple[str, str], tuple[str, ...]] = {
+    ("pii", "input"): ("off", "log", "hide", "block"),
+    ("pii", "output"): ("off", "log", "mask", "block"),
+    ("injection", "mode"): ("off", "log", "warn", "block"),
+    ("blocked_terms", "mode"): ("off", "log", "block"),
+}
+
+
+def _rank(order: tuple[str, ...], mode: Any) -> int:
+    return order.index(mode) if mode in order else 0
+
+
+def strictest(config: dict | None, floor: dict | None) -> dict:
+    """*config*, made at least as strict as *floor* in every setting: the
+    stricter mode of each, PII types, blocked terms and where they apply
+    added together, action locking on if either has it. A sub-agent's run
+    gets its caller's guardrails this way (it can add checks, never drop one)."""
+    if not floor:
+        return normalize(config)
+    a, b = normalize(config), normalize(floor)
+    out = {k: dict(v) for k, v in a.items()}
+    for (section, key), order in _ORDER.items():
+        out[section][key] = order[max(_rank(order, a[section][key]), _rank(order, b[section][key]))]
+    types = set(a["pii"]["types"]) | set(b["pii"]["types"])
+    out["pii"]["types"] = [t for t in PII_TYPES if t in types]
+    out["injection"]["lock_actions"] = bool(a["injection"]["lock_actions"] or b["injection"]["lock_actions"])
+    terms = [*a["blocked_terms"]["terms"], *b["blocked_terms"]["terms"]]
+    out["blocked_terms"]["terms"] = list(dict.fromkeys(t for t in terms if t))
+    out["blocked_terms"]["apply_to"] = sorted(set(a["blocked_terms"]["apply_to"]) | set(b["blocked_terms"]["apply_to"]))
+    # Allowed destinations: a destination must pass every list, so the
+    # caller's lists travel along beside this agent's own.
+    acts_a, acts_b = a["actions"], b["actions"]
+    out["actions"]["rule_of_two"] = bool(acts_a["rule_of_two"] or acts_b["rule_of_two"])
+    inherited = [*acts_a["inherited"], *acts_b["inherited"]]
+    if acts_b["email_to"] or acts_b["web_hosts"]:
+        inherited.append({"email_to": list(acts_b["email_to"]), "web_hosts": list(acts_b["web_hosts"])})
+    out["actions"]["inherited"] = inherited
+    return out
+
+
+# ── What a tool can do (the rule of two) ─────────────────────────────────
+# Meta's "Agents Rule of Two": a run should have at most two of (A) reading
+# content someone else wrote, (B) access to private data, (C) acting or
+# sending data out. All three: a person approves each action.
+
+READS_OUTSIDE, PRIVATE_DATA, ACTS = "reads_outside", "private_data", "acts"
+_CAPABILITIES: dict[str, frozenset[str]] = {
+    "web_search": frozenset({READS_OUTSIDE}),
+    "web_scrape": frozenset({READS_OUTSIDE}),
+    "pdf_read": frozenset({READS_OUTSIDE}),
+    "deep_research": frozenset({READS_OUTSIDE}),
+    "http_request": frozenset({READS_OUTSIDE, ACTS}),
+    "browser": frozenset({READS_OUTSIDE, ACTS}),
+    "github": frozenset({READS_OUTSIDE, PRIVATE_DATA, ACTS}),
+    "google_sheets": frozenset({PRIVATE_DATA, ACTS}),
+    "database_query": frozenset({PRIVATE_DATA}),
+    "search_knowledge": frozenset({PRIVATE_DATA}),
+    "read_document": frozenset({PRIVATE_DATA}),
+    "email_send": frozenset({ACTS}),
+    "slack_notify": frozenset({ACTS}),
+    "s3_upload": frozenset({ACTS}),
+    # Another agent's answer, or notes the agents of a tree left each other,
+    # may carry what they read outside.
+    "delegate_to_agent": frozenset({READS_OUTSIDE}),
+    "read_shared_state": frozenset({READS_OUTSIDE}),
+}
+# Computed here, or kept inside the run: none of the three.
+_INERT = frozenset({"calculator", "json_transform", "regex_tool", "code_execute", "create_artifact", "update_artifact",
+                    "file_create", "image_generate", "text_to_speech", "write_shared_state", "remember", "forget"})
+
+
+def capabilities(tool_name: str) -> frozenset[str]:
+    """What a tool can do. A tool not known here (an MCP server's, a custom
+    API's) counts as reading outside content and acting — the strict side."""
+    if tool_name in _INERT:
+        return frozenset()
+    return _CAPABILITIES.get(tool_name, frozenset({READS_OUTSIDE, ACTS}))
+
+
+def risk_profile(tool_names: list[str], private_sources: list[str] | None = None) -> dict[str, list[str]]:
+    """Which of the three an agent has, and through what (shown on its page)."""
+    out: dict[str, list[str]] = {READS_OUTSIDE: [], PRIVATE_DATA: list(private_sources or []), ACTS: []}
+    for name in tool_names:
+        for cap in capabilities(name):
+            out[cap].append(name)
+    return out
+
+
+def _email_ok(address: str, allowed: list[str]) -> bool:
+    a = address.strip().lower()
+    for entry in allowed:
+        e = entry.strip().lower()
+        if e.startswith("@") and a.endswith(e):
+            return True
+        if a == e:
+            return True
+    return False
+
+
+def _host_ok(host: str, allowed: list[str]) -> bool:
+    h = host.strip().lower().rstrip(".")
+    for entry in allowed:
+        e = entry.strip().lower().rstrip(".")
+        if e.startswith("*."):
+            if h == e[2:] or h.endswith(e[1:]):
+                return True
+        elif h == e:
+            return True
+    return False
+
+
+def child_floor(guard: "RunGuard | None") -> dict | None:
+    """What a run hands down to the runs it starts (runs.guard_floor): its
+    guardrails as they apply, and whether it has read suspicious content."""
+    if guard is None:
+        return None
+    return {"config": guard.config, "tainted_by": guard.tainted_by}
 
 
 # ── PII detection ────────────────────────────────────────────────────────
@@ -125,7 +252,7 @@ _PII_PATTERNS: list[tuple[str, re.Pattern, Any]] = [
         r"|(?<![\w+])\+[1-9]\d{0,2}(?:[ .-]?\(?\d{1,4}\)?){2,5}(?!\d)"
         r"|(?<![\w(])\(\d{3}\) ?\d{3}-\d{4}(?!\d)|(?<![\w-])\d{3}-\d{3}-\d{4}(?![\w-])"), _phone_ok),
     ("ip_address", re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}"
-                              r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?![\d.])"), None),
+                              r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?!\d|\.\d)"), None),  # a full stop may end the sentence
 ]
 
 
@@ -342,23 +469,49 @@ class RunGuard:
     events: list[dict] = field(default_factory=list)
     tainted_by: str | None = None
     pseudo: Pseudonymizer | None = None
+    # The rule of two: the first outside content the run read (A), and the
+    # first private data it can reach (B).
+    untrusted_by: str | None = None
+    private_from: str | None = None
 
     @classmethod
-    def create(cls, config: dict | None, state: dict | None = None) -> "RunGuard | None":
-        if not is_active(config):
+    def create(cls, config: dict | None, state: dict | None = None, floor: dict | None = None) -> "RunGuard | None":
+        """*floor*: what the run that started this one handed down
+        (child_floor) — this run keeps at least those checks, and starts
+        out tainted when its caller was."""
+        cfg = strictest(config, (floor or {}).get("config"))
+        if not is_active(cfg):
             return None
-        cfg = normalize(config)
         g = cls(cfg)
+        inherited = (floor or {}).get("tainted_by")
+        if inherited:
+            g.tainted_by = inherited if str(inherited).startswith("the agent that called it") \
+                else f"the agent that called it ({inherited})"
         if state:
             g.events = list(state.get("events") or [])
-            g.tainted_by = state.get("tainted_by")
+            g.tainted_by = state.get("tainted_by") or g.tainted_by
+            g.untrusted_by = state.get("untrusted_by")
+            g.private_from = state.get("private_from")
         if cfg["pii"]["input"] == "hide":
             g.pseudo = Pseudonymizer(cfg["pii"]["types"], (state or {}).get("pseudo"))
         return g
 
     def to_state(self) -> dict:
         return {"events": self.events, "tainted_by": self.tainted_by,
+                "untrusted_by": self.untrusted_by, "private_from": self.private_from,
                 "pseudo": self.pseudo.to_state() if self.pseudo else None}
+
+    def start(self, tool_names: list[str], private_sources: list[str], visitor: bool, message: str) -> None:
+        """What the run has from the start: private data its tools, knowledge
+        or memory reach (or the message holds), and outside content when a
+        website visitor wrote the message."""
+        if visitor:
+            self.untrusted_by = self.untrusted_by or "a website visitor's message"
+        if self.private_from is None:
+            reach = [*private_sources, *(n for n in tool_names if PRIVATE_DATA in capabilities(n))]
+            if not reach and find_pii(message[:20_000]):
+                reach = ["personal data in the message"]
+            self.private_from = reach[0] if reach else None
 
     @property
     def pii(self) -> dict:
@@ -376,25 +529,29 @@ class RunGuard:
 
     # Input (before the first model call) ─────────────────────────────
 
-    def check_input(self, texts: list[str]) -> None:
-        """Blocked terms and PII in what the user sent. Raises GuardrailBlocked."""
+    def check_input(self, texts: list[str], direction: str = "input") -> None:
+        """Blocked terms and PII in what the user sent — the message
+        (direction "input") or the text read from the files sent with it
+        ("attachment"). Raises GuardrailBlocked."""
         joined = "\n".join(t for t in texts if t)
+        what = "the attached file" if direction == "attachment" else "the message"
         t = self.config["blocked_terms"]
         if t["mode"] != "off" and "input" in t["apply_to"]:
             n = find_terms(joined, term_pattern(t["terms"]))
             if n:
                 blocked = t["mode"] == "block"
-                self._event(check="blocked_terms", direction="input", action="blocked" if blocked else "logged",
+                self._event(check="blocked_terms", direction=direction, action="blocked" if blocked else "logged",
                             count=n)
                 if blocked:
-                    raise GuardrailBlocked("the message contains a blocked term.", self.events)
+                    raise GuardrailBlocked(f"{what} contains a blocked term.", self.events)
         mode = self.pii["input"]
         if mode in ("log", "block"):
             c = counts(find_pii(joined, self.pii["types"]))
             if c:
-                self._event(check="pii", direction="input", action="blocked" if mode == "block" else "logged", types=c)
+                self._event(check="pii", direction=direction, action="blocked" if mode == "block" else "logged",
+                            types=c)
                 if mode == "block":
-                    raise GuardrailBlocked(f"the message contains personal data ({_kinds(c)}). Remove it and try again.",
+                    raise GuardrailBlocked(f"{what} contains personal data ({_kinds(c)}). Remove it and try again.",
                                            self.events)
 
     def hide_text(self, text: str, direction: str = "input", tool: str | None = None) -> str:
@@ -437,6 +594,8 @@ class RunGuard:
         """Whether this tool could be held for approval later in the run (an
         injection seen first). Such a tool doesn't run alongside other calls:
         the result of a call before it, in order, may lock it."""
+        if self.config["actions"]["rule_of_two"] and ACTS in capabilities(tool_name):
+            return True
         return bool(self.config["injection"]["lock_actions"]) and self.config["injection"]["mode"] != "off" \
             and tool_name not in LOCK_EXEMPT_TOOLS
 
@@ -447,11 +606,45 @@ class RunGuard:
             self._event(check="injection", direction="tool_call", action="approval", tool=tool_name, step=step)
             return (f"Guardrails: this run read content that looks like a prompt injection (from {self.tainted_by}). "
                     "Confirm this action is what you asked for.")
+        outside = self.tainted_by or self.untrusted_by
+        if (self.config["actions"]["rule_of_two"] and ACTS in capabilities(tool_name) and outside
+                and self.private_from):
+            self._event(check="rule_of_two", direction="tool_call", action="approval", tool=tool_name, step=step)
+            return (f"Guardrails (rule of two): this run read outside content (from {outside}) and can reach private "
+                    f"data ({self.private_from}). Confirm this action is what you asked for.")
+        return None
+
+    def check_destination(self, tool_name: str, tool_input: dict) -> str | None:
+        """Where this call sends to, against the allowed lists: the message
+        for the model when it may not (the call isn't made), else None."""
+        acts = self.config["actions"]
+        lists = [{"email_to": acts["email_to"], "web_hosts": acts["web_hosts"]}, *acts["inherited"]]
+        if tool_name == "email_send":
+            to = str(tool_input.get("to") or "")
+            addresses = [a for a in re.split(r"[,;\s]+", to) if a] or [to]
+            for allowed in (lst["email_to"] for lst in lists if lst.get("email_to")):
+                if not all(_email_ok(a, allowed) for a in addresses):
+                    self._event(check="destination", direction="tool_call", action="blocked", tool=tool_name)
+                    return ("Guardrails: this agent may not send e-mail to that address (it isn't on the agent's "
+                            "allowed list). It was not sent. Tell the user.")
+        elif tool_name == "http_request":
+            from urllib.parse import urlsplit
+            try:
+                host = urlsplit(str(tool_input.get("url") or "")).hostname or ""
+            except ValueError:
+                host = ""
+            for allowed in (lst["web_hosts"] for lst in lists if lst.get("web_hosts")):
+                if not host or not _host_ok(host, allowed):
+                    self._event(check="destination", direction="tool_call", action="blocked", tool=tool_name)
+                    return ("Guardrails: this agent may not send requests to that host (it isn't on the agent's "
+                            "allowed list). The request was not made. Tell the user.")
         return None
 
     def tool_result(self, tool_name: str, content: str, step: int, is_error: bool = False) -> tuple[str, str | None]:
         """(content for the model, guardrail action or None)."""
         action = None
+        if not is_error and READS_OUTSIDE in capabilities(tool_name):
+            self.untrusted_by = self.untrusted_by or tool_name
         mode = self.config["injection"]["mode"]
         if mode != "off" and not is_error and tool_name not in _INTERNAL_RESULT_TOOLS:
             signals = scan_injection(content)
@@ -521,10 +714,25 @@ class RunGuard:
         return obj
 
     def scrub_steps(self, steps: list[dict]) -> None:
-        """Stored step texts follow the output policy too (they're shown on the run page and in traces)."""
+        """What is stored of the steps follows the output policy too — the
+        model's texts, and each tool call's input and result (shown on the
+        run page and in traces and their exports)."""
         mode = self.pii["output"]
         if mode not in ("mask", "block"):
             return
-        for s in steps:
-            if isinstance(s.get("output"), str) and s["output"]:
-                s["output"] = mask(s["output"], self.pii["types"])[0]
+        types = self.pii["types"]
+        for i, s in enumerate(steps):
+            steps[i] = _mask_tree(s, types)
+
+
+def _mask_tree(obj: Any, types: Any) -> Any:
+    """Every string in a stored step, masked — tool inputs at any depth too
+    (a field called "name" can hold an e-mail). Tool names, ids and times
+    don't look like personal data, so they come out as they were."""
+    if isinstance(obj, str):
+        return mask(obj, types)[0] if obj else obj
+    if isinstance(obj, list):
+        return [_mask_tree(v, types) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _mask_tree(v, types) for k, v in obj.items()}
+    return obj

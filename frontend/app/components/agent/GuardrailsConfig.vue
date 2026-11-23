@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { GuardrailsConfig, PiiType } from '~/types/guardrails'
-import { useAgentQuery, useUpdateAgentMutation } from '~/queries/useAgents'
+import { useAgentQuery, useAgentRiskProfileQuery, useUpdateAgentMutation } from '~/queries/useAgents'
 import { getErrorMessage } from '~/utils/error'
 
 const props = defineProps<{ agentId: string }>()
@@ -9,6 +9,8 @@ const toast = useToast()
 const { data: agentData } = useAgentQuery(() => props.agentId)
 const updateAgent = useUpdateAgentMutation(() => props.agentId)
 const agent = computed(() => agentData.value?.data)
+const { data: profileData } = useAgentRiskProfileQuery(() => props.agentId)
+const profile = computed(() => profileData.value?.data)
 
 const PII_TYPES: { value: PiiType, label: string }[] = [
   { value: 'email', label: 'E-mail addresses' },
@@ -49,7 +51,8 @@ function defaults(): GuardrailsConfig {
   return {
     pii: { input: 'off', output: 'off', types: PII_TYPES.map(t => t.value) },
     injection: { mode: 'off', lock_actions: false },
-    blocked_terms: { mode: 'off', terms: [], apply_to: ['input', 'output'] }
+    blocked_terms: { mode: 'off', terms: [], apply_to: ['input', 'output'] },
+    actions: { rule_of_two: false, email_to: [], web_hosts: [] }
   }
 }
 
@@ -61,11 +64,33 @@ watch(() => agent.value?.guardrails, (gr) => {
   config.pii = { ...d.pii, ...(gr?.pii ?? {}), types: [...(gr?.pii?.types ?? d.pii.types)] }
   config.injection = { ...d.injection, ...(gr?.injection ?? {}) }
   config.blocked_terms = { ...d.blocked_terms, ...(gr?.blocked_terms ?? {}), terms: [...(gr?.blocked_terms?.terms ?? [])], apply_to: [...(gr?.blocked_terms?.apply_to ?? d.blocked_terms.apply_to)] }
+  config.actions = { ...d.actions, ...(gr?.actions ?? {}), email_to: [...(gr?.actions?.email_to ?? [])], web_hosts: [...(gr?.actions?.web_hosts ?? [])] }
 }, { immediate: true })
+
+// The rule of two's three, in the words the page uses.
+const THREE = [
+  { key: 'reads_outside', label: 'Reads outside content', none: 'Reads nothing someone else wrote' },
+  { key: 'private_data', label: 'Reaches private data', none: 'Reaches no private data' },
+  { key: 'acts', label: 'Acts or sends data out', none: 'Doesn\'t act or send anything out' }
+] as const
+function via(names: string[]): string {
+  const shown = names.slice(0, 3).map(n => n.replace(/_/g, ' ')).join(', ')
+  return names.length > 3 ? `${shown} +${names.length - 3}` : shown
+}
+
+// Allowed destinations: one per line in a text box.
+const emailText = ref('')
+const hostText = ref('')
+watch(() => [config.actions.email_to, config.actions.web_hosts], () => {
+  emailText.value = config.actions.email_to.join('\n')
+  hostText.value = config.actions.web_hosts.join('\n')
+}, { immediate: true })
+const lines = (t: string) => [...new Set(t.split(/[\n,]+/).map(x => x.trim().toLowerCase()).filter(Boolean))]
 
 const activeCount = computed(() =>
   [config.pii.input !== 'off', config.pii.output !== 'off', config.injection.mode !== 'off',
-    config.blocked_terms.mode !== 'off' && config.blocked_terms.terms.length > 0].filter(Boolean).length)
+    config.blocked_terms.mode !== 'off' && config.blocked_terms.terms.length > 0, config.actions.rule_of_two,
+    config.actions.email_to.length > 0 || config.actions.web_hosts.length > 0].filter(Boolean).length)
 
 function addTerm() {
   const t = newTerm.value.trim().replace(/\s+/g, ' ')
@@ -87,6 +112,8 @@ const changesAnswer = computed(() => config.pii.input === 'hide' || ['mask', 'bl
 const piiTypesEmpty = computed(() => (config.pii.input !== 'off' || config.pii.output !== 'off') && !config.pii.types.length)
 
 async function onSave() {
+  config.actions.email_to = lines(emailText.value)
+  config.actions.web_hosts = lines(hostText.value)
   try {
     await updateAgent.mutateAsync({ guardrails: JSON.parse(JSON.stringify(config)) })
     toast.add({ title: 'Guardrails saved', color: 'success' })
@@ -204,6 +231,88 @@ async function onSave() {
             browser actions and other tools that act or send data need your approval first.</span>
         </span>
       </label>
+    </section>
+
+    <!-- What it may do: the rule of two, allowed destinations -->
+    <section
+      class="space-y-3"
+      data-testid="guard-actions"
+    >
+      <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+        Actions
+      </p>
+      <ul
+        v-if="profile"
+        class="grid gap-2 sm:grid-cols-3"
+        aria-label="What this agent can do"
+      >
+        <li
+          v-for="t in THREE"
+          :key="t.key"
+          class="rounded-lg border p-3 text-xs"
+          :class="profile[t.key].length ? 'border-amber-300 bg-amber-50 dark:border-amber-700/60 dark:bg-amber-950/30' : 'border-default'"
+        >
+          <span class="flex items-center gap-1.5 font-semibold">
+            <UIcon
+              :name="profile[t.key].length ? 'i-lucide-circle-dot' : 'i-lucide-circle'"
+              class="size-3.5 shrink-0"
+              aria-hidden="true"
+            />
+            {{ profile[t.key].length ? t.label : t.none }}
+          </span>
+          <span
+            v-if="profile[t.key].length"
+            class="mt-1 block text-muted wrap-anywhere"
+          >{{ via(profile[t.key]) }}</span>
+        </li>
+      </ul>
+      <p
+        v-if="profile?.all_three"
+        class="text-xs text-amber-800 dark:text-amber-300"
+      >
+        It has all three — a web page or e-mail it reads could try to make it send your data out.
+      </p>
+      <label class="flex items-start gap-3 rounded-lg bg-muted/40 p-3">
+        <USwitch
+          v-model="config.actions.rule_of_two"
+          aria-label="Rule of two"
+          data-testid="guard-rule-of-two"
+        />
+        <span class="text-xs">
+          <span class="font-semibold block">Rule of two: ask before acting on outside content</span>
+          <span class="text-muted">Once a run has read something someone else wrote (a web page, an e-mail, a website
+            visitor's message) and it can reach private data, every action that sends or changes something needs
+            your approval. With only two of the three, it acts on its own.</span>
+        </span>
+      </label>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <UFormField
+          label="E-mail only to"
+          help="One per line: name@company.com, or @company.com for anyone there. Empty: anyone."
+        >
+          <UTextarea
+            v-model="emailText"
+            :rows="3"
+            autoresize
+            placeholder="@acme.com"
+            class="w-full"
+            data-testid="guard-email-to"
+          />
+        </UFormField>
+        <UFormField
+          label="HTTP requests only to"
+          help="One per line: api.company.com, or *.company.com for all of it. Empty: any host."
+        >
+          <UTextarea
+            v-model="hostText"
+            :rows="3"
+            autoresize
+            placeholder="api.acme.com"
+            class="w-full"
+            data-testid="guard-web-hosts"
+          />
+        </UFormField>
+      </div>
     </section>
 
     <!-- Blocked terms -->

@@ -117,6 +117,9 @@ class Run(Base):
     output: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # What the agent's guardrails found: [{check, direction, action, types, step}] — never the matched text.
     guardrail_events: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    # The guardrails its caller passed down (a sub-agent's run, a multi-step
+    # agent's step): {"config", "tainted_by"} — it keeps at least these.
+    guard_floor: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # Tools its agent has that this run couldn't use (an MCP server deleted, a
     # tool dropped, turned off or held back): the run went on without them.
     missing_tools: Mapped[list | None] = mapped_column(JSONB, nullable=True)

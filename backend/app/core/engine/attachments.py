@@ -10,6 +10,9 @@ from app.core import transcription
 logger = logging.getLogger(__name__)
 
 
+# Where the files' text starts in the message (guardrails check it: engine/core.py).
+ATTACHED_MARK = "\n\n---\nAttached files:\n"
+
 _TEXT_CONTENT_TYPES = {"text/plain", "text/csv", "text/markdown"}
 _PDF_CONTENT_TYPE = "application/pdf"
 # Keep in sync with storage._ALLOWED_EXTENSIONS, config.UPLOAD_ALLOWED_TYPES and
@@ -109,7 +112,7 @@ async def _build_message_with_attachments(
     max_images = limits["max_images"]
     max_audio = get_audio_limits(tier)["max_audio"]
 
-    text_parts = [task, "\n\n---\nAttached files:\n"]
+    text_parts = [task, ATTACHED_MARK]
     image_blocks: list[dict] = []
     total_chars = 0
     image_count = 0

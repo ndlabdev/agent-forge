@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -79,6 +80,13 @@ class DelegateToAgentTool(Tool):
 
     def set_deadline(self, deadline_at: float) -> None:
         self._deadline_at = deadline_at
+
+    # The caller's guardrails as they stand when the call is made
+    # (guardrails.child_floor): the child keeps at least those.
+    _guard_floor: Callable[[], dict | None] | None = None
+
+    def set_guard_floor(self, floor: Callable[[], dict | None]) -> None:
+        self._guard_floor = floor
 
     @property
     def timeout_seconds(self) -> float:  # type: ignore[override]
@@ -238,6 +246,7 @@ class DelegateToAgentTool(Tool):
                 parent_run_id=self._caller_run_id,
                 root_run_id=effective_root,
                 depth=self._caller_depth + 1,
+                guard_floor=self._guard_floor() if self._guard_floor is not None else None,
             )
             db.add(child)
             await db.commit()  # ends the lock: the next call counts this child

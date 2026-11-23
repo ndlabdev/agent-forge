@@ -101,15 +101,30 @@ xem báo nhầm, rồi mới chặn.
 | **Prompt injection** | Kết quả tool lấy nội dung bên ngoài (web, scrape, browser, email, PDF, file, KB, MCP, custom tool) | Off · Log · **Warn** · Block | Heuristic nhiều ngôn ngữ (EN + VI): "ignore previous instructions", giả thẻ hệ thống, yêu cầu gửi dữ liệu ra ngoài… *Warn*: bọc kết quả với cảnh báo cho model; *Block*: thay kết quả bằng thông báo bị chặn |
 | **Khoá hành động sau injection** | Tool có side-effect (gửi mail, HTTP ghi, Slack, browser…) | bật/tắt | Khi run đã chứa nội dung nghi injection, mọi tool có side-effect sau đó **phải được người duyệt** — chặn kịch bản "trang web ra lệnh agent gửi dữ liệu đi" |
 | **Từ / chủ đề cấm** | Đầu vào và/hoặc đầu ra | Off · Log · Block | Danh sách cụm từ (không phải regex — tránh ReDoS), không phân biệt hoa thường, khớp ranh giới từ |
+| **Rule of two** (G2) | Tool hành động / gửi đi | bật/tắt — **bật sẵn cho agent mới** | Mỗi tool có loại: *đọc nội dung bên ngoài* (A), *chạm dữ liệu riêng* (B), *hành động/gửi đi* (C) — `guardrails.capabilities`; tool không biết (MCP, custom) = A + C. Khi run đã đọc nội dung bên ngoài (hoặc tin nhắn của khách widget) **và** chạm được dữ liệu riêng (tool B, KB, memory, PII trong tin nhắn), mọi tool C phải **được người duyệt**. Chỉ 2/3 → chạy bình thường. Trang agent hiện hồ sơ A/B/C (`GET /agents/{id}/risk-profile`) |
+| **Đích được phép** (G2) | `email_send`, `http_request` | danh sách | Email chỉ tới địa chỉ / `@domain` trong danh sách; HTTP chỉ tới host / `*.domain`. Rỗng = không giới hạn. Ngoài danh sách → **không gửi**, model nhận lỗi; không ai duyệt được thứ không được phép |
 
 Loại PII: email, số điện thoại (VN + quốc tế), thẻ thanh toán (kiểm **Luhn**), CCCD/CMND VN, SSN (US), IBAN
 (kiểm **mod-97**), địa chỉ IP, **khoá bí mật** (OpenAI/Anthropic/Google/AWS/GitHub/Slack/Stripe, JWT, private key).
 Kiểm tra checksum để giảm báo nhầm (số đơn hàng 16 chữ số không phải thẻ).
 
+**Kế thừa** (G1): run của agent con (delegation) và từng bước của agent nhiều bước giữ **ít nhất** guardrails của
+run đã gọi nó (`runs.guard_floor`, `guardrails.strictest`: chế độ chặt hơn, cộng loại PII / từ cấm, danh sách đích
+phải qua cả hai) và bắt đầu ở trạng thái "đã đọc nội dung nghi injection" nếu run gọi nó đã đọc. Bước sau của agent
+nhiều bước cũng vậy khi bước trước đọc phải nội dung nghi injection.
+
+**File đính kèm** (G1): chữ trích từ file được kiểm như tin nhắn (PII / từ cấm, Log / Block, `direction: attachment`).
+
+**Bộ đo** (G0): `backend/tests/guardrail_eval/` — Gandalf, deepset, mẫu AgentDojo, câu tiếng Việt, câu viết lại ý,
+mã hoá, câu bình thường dễ nhầm, PII; `tests/test_guardrail_eval.py` giữ mọi số ≥ mức nền (CI fail khi tụt).
+`python -m tests.guardrail_eval.report` in bảng. Số hiện tại: docs/GUARDRAILS_PLAN.md §2.
+
 ### Hành vi khi vi phạm
 
 - **Block đầu vào** → run ERROR `Blocked by guardrails: …` **trước khi gọi model** (không tốn token), hoàn credit.
 - **Block đầu ra** → run ERROR; câu trả lời bị chặn **không được lưu** (cả `result` lẫn `output` của các bước).
+- **Mask / Block đầu ra** cũng che **mọi chuỗi** được lưu của các bước — đầu vào và kết quả tool, trace truy xuất —
+  nên trang run và trace export không còn PII (trước 2026-11-23 chỉ che chữ của model).
 - Mọi sự kiện → `runs.guardrail_events` `[{check, direction, action, types/counts, step}]` — **không bao giờ lưu
   giá trị khớp**; block ghi thêm audit log; hiện trên trang run, trong trace (D), đếm trên tab Monitoring.
 - Khi có chế độ thay đổi câu trả lời (Hide / Mask / Block đầu ra), **tắt stream từng token** của câu trả lời —
@@ -124,6 +139,12 @@ Kiểm tra checksum để giảm báo nhầm (số đơn hàng 16 chữ số kh�
 - Phát hiện injection bằng heuristic **không đầy đủ** (kẻ tấn công có thể diễn đạt khác) → là lớp bổ sung, không
   thay thế approvals / egress proxy / Secrets theo site. Bộ phân loại bằng model là bước sau.
 - Ảnh và file nhị phân không được quét (chỉ văn bản trích xuất).
+- Rule of two coi `web_search` / `web_scrape` là *đọc* (A), không phải *gửi đi* (C): một URL do kẻ tấn công dựng
+  vẫn có thể mang dữ liệu trong query string. Agent cần chặt hơn thì bỏ tool đọc web, hoặc chỉ dùng `http_request`
+  với danh sách host.
+- `delegate_to_agent` và `read_shared_state` tính là *đọc nội dung bên ngoài* (câu trả lời / ghi chú của agent khác
+  có thể mang nội dung nó đã đọc) — coordinator có B + C sẽ hỏi duyệt sau khi giao việc.
+- Deep Research tạo run con nhưng chưa truyền `guard_floor` (pipeline riêng, kiểm đầu vào/ra như cũ).
 - Deep Research: áp kiểm tra đầu vào & đầu ra; nội dung web bên trong pipeline đã được bọc "untrusted".
 
 ---

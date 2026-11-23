@@ -17,6 +17,7 @@ from app.schemas.pipeline import has_approval_step
 from app.core import agent_bundle
 from app.core.rate_limit import check_rate_limit
 from app.schemas.agent import PIPELINE_PROMPT, AgentCreate, AgentExport, AgentOut, AgentUpdate
+from app.schemas.guardrails import ActionsConfig, GuardrailsConfig
 from app.schemas.responses import AgentExportResponse, AgentListResponse, AgentResponse
 from app.utils.pagination import encode_cursor, decode_cursor
 from app.tools.registry import get_active_tool_names
@@ -24,6 +25,10 @@ from app.utils.activity import record_activity
 from app.utils.query_helpers import escape_like
 
 from app.core.org_scope import Scope
+
+
+# What a new agent's guardrails are when its creator didn't set any.
+_NEW_AGENT_GUARDRAILS = GuardrailsConfig(actions=ActionsConfig(rule_of_two=True))
 
 router = APIRouter()
 
@@ -509,6 +514,43 @@ async def agent_overview(
     }}
 
 
+@router.get("/{agent_id}/risk-profile", summary="Which of the rule of two's three an agent has, and through what")
+async def agent_risk_profile(
+    agent_id: str,
+    current_user: User = Depends(require_scope("agents:read")),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """docs/GUARDRAILS_PLAN.md G2: whether the agent reads content someone
+    else wrote, reaches private data, and acts or sends data out — by its
+    tools, knowledge, memory, widget and sub-agents. All three: with the
+    rule of two on, each action after outside content needs a person."""
+    from app.core import guardrails
+    from app.models.agent_knowledge_base import AgentKnowledgeBase
+    from app.models.agent_widget import AgentWidget
+    from app.models.knowledge_base import KnowledgeBase
+    agent = await get_owned_agent(agent_id, current_user.id, db, need=Access.MANAGE)
+    kbs = (await db.execute(select(func.count()).select_from(AgentKnowledgeBase)
+                            .join(KnowledgeBase, KnowledgeBase.id == AgentKnowledgeBase.kb_id)
+                            .where(AgentKnowledgeBase.agent_id == agent_id, KnowledgeBase.is_active.is_(True)))
+           ).scalar_one()
+    widget_on = (await db.execute(select(func.count()).select_from(AgentWidget).where(
+        AgentWidget.agent_id == agent_id, AgentWidget.is_active.is_(True)))).scalar_one() > 0
+    names = list(agent.tools or [])
+    if (agent.collaboration_config or {}).get("enabled"):
+        names.append("delegate_to_agent")
+    private = [*(["knowledge base"] if kbs else []),
+               *(["memory"] if agent.memory_notes or agent.memory_people else [])]
+    profile = guardrails.risk_profile(names, private)
+    if widget_on:
+        profile[guardrails.READS_OUTSIDE].insert(0, "website visitors")
+    config = guardrails.normalize(agent.guardrails)
+    return {"status": "success", "data": {
+        **profile,
+        "all_three": all(profile[k] for k in (guardrails.READS_OUTSIDE, guardrails.PRIVATE_DATA, guardrails.ACTS)),
+        "rule_of_two": bool(config["actions"]["rule_of_two"]),
+    }}
+
+
 @router.post("/{agent_id}/purge", status_code=status.HTTP_204_NO_CONTENT, summary="Delete a deleted agent for good")
 async def purge_agent(
     agent_id: str,
@@ -578,7 +620,8 @@ async def create_agent(
         # Publishing is closed until community listings (docs/MARKETPLACE_PLAN.md MK4): always private.
         is_public=False,
         output_schema=body.output_schema,
-        guardrails=body.guardrails.model_dump() if body.guardrails else None,
+        # A new agent starts with the rule of two on (docs/GUARDRAILS_PLAN.md Q2).
+        guardrails=(body.guardrails or _NEW_AGENT_GUARDRAILS).model_dump(),
     )
     # Its MCP tools, and custom tools that change things, ask before running.
     asking = await _tools_asking(db, body.tools or [], current_user.id, org_id)
@@ -910,7 +953,10 @@ async def update_agent(
         from app.utils.audit import record_audit
         g = updates["guardrails"] or {}
         summary = (f"pii_in={g.get('pii', {}).get('input')} pii_out={g.get('pii', {}).get('output')} "
-                   f"injection={g.get('injection', {}).get('mode')} terms={g.get('blocked_terms', {}).get('mode')}"
+                   f"injection={g.get('injection', {}).get('mode')} terms={g.get('blocked_terms', {}).get('mode')} "
+                   f"rule_of_two={(g.get('actions') or {}).get('rule_of_two')} "
+                   f"email_to={len((g.get('actions') or {}).get('email_to') or [])} "
+                   f"web_hosts={len((g.get('actions') or {}).get('web_hosts') or [])}"
                    if g else "off")
         await record_audit(db, current_user.id, "agent_guardrails_updated", details=f"agent={agent.id} {summary}")
 

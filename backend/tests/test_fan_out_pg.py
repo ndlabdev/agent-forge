@@ -273,3 +273,21 @@ async def test_a_multi_step_collaborator_runs_its_steps_within_the_callers_deadl
     step2 = by_agent[slow]
     assert step2.status == "timeout" and 4.5 <= step2.duration_ms / 1000 <= 7.5
     assert "answer after 0.5s" in root.result
+
+
+async def test_sub_agents_keep_the_coordinators_guardrails(tree):
+    """docs/GUARDRAILS_PLAN.md G1: a sub-agent's own agent has no guardrails;
+    its run still gets the coordinator's (runs.guard_floor)."""
+    from app.models.agent import Agent
+    coordinator = await _team(tree, 0.1, 0.1)
+    async with tree.factory() as db:
+        a = await db.get(Agent, coordinator)
+        a.guardrails = {"pii": {"input": "hide"}, "injection": {"mode": "warn", "lock_actions": True}}
+        await db.commit()
+    root_id, _ = await tree.run(coordinator)
+    root, children = await tree.runs(root_id)
+    assert root.status == "success" and len(children) == 2
+    for c in children:
+        assert c.guard_floor["config"]["pii"]["input"] == "hide"
+        assert c.guard_floor["config"]["injection"] == {"mode": "warn", "lock_actions": True}
+        assert c.guard_floor["tainted_by"] is None  # the coordinator read nothing suspicious

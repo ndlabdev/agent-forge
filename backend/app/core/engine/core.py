@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core import guardrails, llm_router, run_timing, structured
 from app.core.citations import public_view
 from app.core.engine import approval
-from app.core.engine.attachments import has_image_attachments
+from app.core.engine.attachments import ATTACHED_MARK, has_image_attachments
 from app.core.engine.context import _RunView, build_initial_context
 from app.core.engine.limits import (
     MAX_EXTRA_TIMEOUT_SECONDS,
@@ -124,8 +124,13 @@ class AgentEngine:
         )
 
         # Guardrails: the config the run started with (like the output schema).
+        # A sub-agent's run or a step keeps at least its caller's guardrails
+        # (runs.guard_floor): the merged config is what's saved on a pause.
+        floor = None if resuming else getattr(run, "guard_floor", None)
         guard_config = resume_state.get("guardrails_config") if resuming else getattr(agent, "guardrails", None)
-        guard = guardrails.RunGuard.create(guard_config, resume_state.get("guard") if resuming else None)
+        if floor:
+            guard_config = guardrails.strictest(guard_config, floor.get("config"))
+        guard = guardrails.RunGuard.create(guard_config, resume_state.get("guard") if resuming else None, floor)
         if guard is not None and not resuming:
             guard.check_input([run.task])  # raises GuardrailBlocked before any model call
 
@@ -156,6 +161,16 @@ class AgentEngine:
             )
             if output_schema:
                 state.effective_system += structured.instruction(output_schema)
+            if guard is not None:
+                # The rule of two: what this run can reach and who wrote its message.
+                private = [*(["its knowledge base"] if toolset.kb_ids else []),
+                           *(["its memory"] if memories or toolset.person_memory is not None else [])]
+                guard.start([t.name for t in tools], private, visitor=getattr(run, "origin", None) == "widget",
+                            message=run.task or "")
+            if guard is not None and run.attachments:
+                # The text read from the files sent with it: the same input
+                # checks as the message (raises GuardrailBlocked).
+                guard.check_input([_attachment_text(state.messages)], "attachment")
             if guard is not None and guard.pseudo is not None:
                 # System prompt first: its labels are the same on every run (prompt cache stays warm).
                 state.effective_system = guard.hide_text(state.effective_system, "context")
@@ -186,6 +201,10 @@ class AgentEngine:
         delegate = toolset.tool_map.get("delegate_to_agent")
         if delegate is not None and hasattr(delegate, "set_deadline"):
             delegate.set_deadline(time.time() + deadline)
+        # …and at least its guardrails, read when the call is made (what this
+        # run has read by then counts).
+        if delegate is not None and hasattr(delegate, "set_guard_floor"):
+            delegate.set_guard_floor(lambda: guardrails.child_floor(guard))
 
         try:
             result_text = await asyncio.wait_for(loop.run(resume_state, approval_decision), timeout=deadline)
@@ -260,6 +279,21 @@ def _extra_timeout(agent: Agent, toolset: ToolSet, dry_run_tools: bool) -> int:
     # too-long approval then fails cleanly here (caught → refund) instead of
     # the worker being killed and the task re-queued.
     return min(extra_timeout, MAX_EXTRA_TIMEOUT_SECONDS)
+
+
+def _attachment_text(messages: list[dict]) -> str:
+    """The text read from the files sent with the message (the part of the
+    last user message after the attached-files mark)."""
+    for m in reversed(messages):
+        if m.get("role") != "user":
+            continue
+        content = m.get("content")
+        if isinstance(content, list):
+            content = "\n".join(b.get("text") or "" for b in content if isinstance(b, dict) and b.get("type") == "text")
+        content = content if isinstance(content, str) else ""
+        _, _, files = content.partition(ATTACHED_MARK)
+        return files
+    return ""
 
 
 def _keep_on_failure(exc: BaseException, steps: list[dict], guard: guardrails.RunGuard | None) -> None:

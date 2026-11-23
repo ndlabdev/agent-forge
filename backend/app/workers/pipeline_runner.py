@@ -134,6 +134,30 @@ def _session() -> Any:
 # ── A step's child run ───────────────────────────────────────
 
 
+async def _step_floor(db: Any, run: Run) -> dict | None:
+    """The guardrails a step keeps at least (runs.guard_floor): the
+    multi-step agent's own, plus what was handed to it; tainted when it was,
+    or when an earlier step read content that looked like a prompt injection
+    (its answer goes on into the next steps' tasks)."""
+    from app.core import guardrails
+    inherited = run.guard_floor or {}
+    own = (await db.execute(select(Agent.guardrails).where(Agent.id == run.agent_id))).scalar_one_or_none()
+    config = guardrails.strictest(own, inherited.get("config"))
+    tainted_by = inherited.get("tainted_by")
+    if not tainted_by:
+        events = (await db.execute(select(Run.guardrail_events).where(
+            Run.parent_run_id == run.id, Run.pipeline_step.is_not(None)))).scalars()
+        for evs in events:
+            hit = next((e for e in evs or [] if e.get("check") == "injection"
+                        and e.get("direction") == "tool_result"), None)
+            if hit:
+                tainted_by = f"an earlier step ({hit.get('tool') or 'a tool'})"
+                break
+    if not guardrails.is_active(config) and not tainted_by:
+        return None
+    return {"config": config, "tainted_by": tainted_by}
+
+
 async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
     """The child run to use for *spec* and whether it still has to execute."""
     ids = [child_run_id(run.id, spec, attempt) for attempt in range(MAX_CHILD_ATTEMPTS)]
@@ -161,6 +185,7 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
                 return current.id, False
 
         research = spec.research
+        floor = await _step_floor(db, run)
         child = Run(
             id=ids[attempt + 1],
             agent_id=spec.agent_id,
@@ -174,6 +199,7 @@ async def _child_to_run(run: Run, spec: ChildSpec) -> tuple[str, bool]:
             origin=tasks.inherit_origin(run.origin),
             mode="research" if research else "standard",
             research={"depth": research.get("depth", "quick"), "include_kb": True} if research else None,
+            guard_floor=floor,
         )
         db.add(child)
         await db.commit()

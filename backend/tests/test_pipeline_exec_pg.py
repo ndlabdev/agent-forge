@@ -1721,3 +1721,37 @@ async def test_a_multi_step_run_sends_one_callback_when_it_ends_after_an_approva
         rows = (await db.execute(select(WebhookDelivery).where(WebhookDelivery.run_id == run_id))).scalars().all()
     assert [(r.state, r.event, r.source) for r in rows] == [("pending", "run.success", "api")]
     assert queued == [rows[0].id]
+
+
+async def test_steps_keep_the_multi_step_agents_guardrails_and_an_earlier_steps_taint(p):
+    """docs/GUARDRAILS_PLAN.md G1: a step's run gets the multi-step agent's
+    guardrails; once a step read a likely prompt injection, the later steps
+    start out tainted (its answer goes into their tasks)."""
+    from app.models.agent import Agent
+    from app.models.run import Run
+    from app.workers import pipeline_runner
+    await p.agent("a")
+    await p.agent("b")
+    run = await p.run([p.step(1, "a"), p.step(2, "b")], task="X")
+    async with p.factory() as db:
+        agent = await db.get(Agent, run.agent_id)
+        agent.guardrails = {"pii": {"input": "hide"}}
+        await db.commit()
+        row = await db.get(Run, run.id)
+        floor = await pipeline_runner._step_floor(db, row)
+        assert floor == {"config": floor["config"], "tainted_by": None}
+        assert floor["config"]["pii"]["input"] == "hide"
+
+        first = (await p.children(run.id))[0]
+        step1 = await db.get(Run, first.id)
+        step1.guardrail_events = [{"check": "injection", "direction": "tool_result", "action": "warned",
+                                   "tool": "web_scrape"}]
+        await db.commit()
+        floor = await pipeline_runner._step_floor(db, row)
+        assert floor["tainted_by"] == "an earlier step (web_scrape)"
+
+        agent.guardrails = None
+        row.guard_floor = None
+        step1.guardrail_events = None
+        await db.commit()
+        assert await pipeline_runner._step_floor(db, row) is None  # nothing to hand down

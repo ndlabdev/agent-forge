@@ -146,10 +146,14 @@ class ToolExecutor:
             ctx.toolset.person_memory.saw(tc.name)  # outside content from here on: nothing more is remembered
         guard = ctx.guard
         real_input = guard.tool_input(tc.input) if guard is not None else tc.input
+        # Where it sends to must be on the agent's allowed lists — checked
+        # before anyone is asked: a person can't approve what isn't allowed.
+        refused = guard.check_destination(tc.name, real_input) if guard is not None and tool is not None else None
         # A tool may ask for approval of one particular call (the browser:
         # buying, deleting, submitting a password…), whatever the agent's settings.
         live_reason: str | None = None
-        if tool is not None and decision is None and not ctx.dry_run_tools and tc.name not in approval_tools:
+        if (tool is not None and refused is None and decision is None and not ctx.dry_run_tools
+                and tc.name not in approval_tools):
             live_reason = await self._live_reason(tool, tc.name, real_input, step.num)
 
         result = None
@@ -157,6 +161,8 @@ class ToolExecutor:
         is_error = False
         if tool is None:
             run_it, result_content, is_error = False, f"Unknown tool: {tc.name}", True
+        elif refused is not None:
+            run_it, result_content, is_error = False, refused, True
         elif decision is not None or tc.name in approval_tools or live_reason:
             # ── Human-in-the-Loop ──
             if decision is None:

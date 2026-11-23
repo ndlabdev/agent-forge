@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -45,7 +46,41 @@ class BlockedTermsConfig(BaseModel):
         return out
 
 
+MAX_DESTINATIONS = 50
+_EMAIL_ENTRY = re.compile(r"^(?:[A-Za-z0-9._%+-]{1,64})?@[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}\.){1,8}[A-Za-z]{2,24}$")
+_HOST_ENTRY = re.compile(r"^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,62}\.){1,8}[A-Za-z]{2,24}$")
+
+
+class ActionsConfig(BaseModel):
+    """What the agent may do (core/guardrails.py, the rule of two)."""
+    # Acting after reading outside content, with private data in reach, needs a person.
+    rule_of_two: bool = False
+    # Where e-mail may go: "name@domain.com" or "@domain.com". Empty: anywhere.
+    email_to: list[str] = Field(default_factory=list, max_length=MAX_DESTINATIONS)
+    # Hosts HTTP requests may go to: "api.domain.com" or "*.domain.com". Empty: anywhere.
+    web_hosts: list[str] = Field(default_factory=list, max_length=MAX_DESTINATIONS)
+
+    @field_validator("email_to")
+    @classmethod
+    def clean_emails(cls, v: list[str]) -> list[str]:
+        out = list(dict.fromkeys(e.strip().lower() for e in v if e and e.strip()))
+        bad = [e for e in out if not _EMAIL_ENTRY.match(e)]
+        if bad:
+            raise ValueError(f"Not an e-mail address or @domain: {bad[0][:80]}")
+        return out
+
+    @field_validator("web_hosts")
+    @classmethod
+    def clean_hosts(cls, v: list[str]) -> list[str]:
+        out = list(dict.fromkeys(h.strip().lower().rstrip(".") for h in v if h and h.strip()))
+        bad = [h for h in out if not _HOST_ENTRY.match(h)]
+        if bad:
+            raise ValueError(f"Not a host name (like api.example.com or *.example.com): {bad[0][:80]}")
+        return out
+
+
 class GuardrailsConfig(BaseModel):
     pii: PiiConfig = Field(default_factory=PiiConfig)
     injection: InjectionConfig = Field(default_factory=InjectionConfig)
     blocked_terms: BlockedTermsConfig = Field(default_factory=BlockedTermsConfig)
+    actions: ActionsConfig = Field(default_factory=ActionsConfig)

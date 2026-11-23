@@ -6,10 +6,13 @@ const props = defineProps<{ events: GuardrailEvent[] }>()
 const CHECK: Record<GuardrailEvent['check'], string> = {
   pii: 'Personal data',
   injection: 'Prompt injection',
-  blocked_terms: 'Blocked term'
+  blocked_terms: 'Blocked term',
+  rule_of_two: 'Rule of two',
+  destination: 'Not an allowed destination'
 }
 const WHERE: Record<GuardrailEvent['direction'], string> = {
   input: 'in the message',
+  attachment: 'in an attached file',
   context: 'in the instructions and retrieved context',
   output: 'in the answer',
   tool_result: 'in a tool result',

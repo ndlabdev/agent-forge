@@ -36,6 +36,7 @@ from app.tools.base import Tool
     ("SSN 123-45-6789", "ssn"),
     ("IBAN DE89 3704 0044 0532 0130 00", "iban"),
     ("host 203.0.113.42", "ip_address"),
+    ("The server is at 203.0.113.42.", "ip_address"),  # a full stop after it
     ("key sk-proj-AbCdEfGhIjKlMnOpQrStUvWx12", "secret"),
     ("AKIAIOSFODNN7EXAMPLE", "secret"),
     ("ghp_" + "a" * 36, "secret"),
@@ -360,3 +361,174 @@ class TestEngine:
         result = await _go(_agent(None), "hi a@b.co")
         assert result.result == "mail a@b.co" and result.guardrail_events == []
         assert calls[0]["emit"] is not None
+
+
+# ── G1: what was left unprotected (docs/GUARDRAILS_PLAN.md §3 P0) ──
+
+
+@pytest.mark.asyncio
+class TestStoredAndInherited:
+    async def test_mask_also_masks_tool_inputs_and_results_in_stored_steps(self, harness):
+        tools, script, _ = harness
+        tools["web_scrape"].result = "Contact: jane.doe@acme.com, card 4242 4242 4242 4242"
+        script += [_tool_use("web_scrape", {"to": "jane.doe@acme.com"}), _final("Done.")]
+        result = await _go(_agent({"pii": {"output": "mask"}}), "Look her up")
+        stored = json.dumps(result.steps)
+        assert "jane.doe@acme.com" not in stored and "4242 4242 4242 4242" not in stored
+        call = result.steps[0]["tool_calls"][0]
+        assert call["name"] == "web_scrape" and call["id"] == "c1"  # structure untouched
+        assert "@acme.com" in call["result"]  # masked, not dropped
+
+    async def test_attachment_text_is_checked_like_the_message(self, harness, monkeypatch):
+        _, script, calls = harness
+
+        async def with_files(task, attachments, tier="free"):
+            return task + engine_mod.core.ATTACHED_MARK + "### cv.txt\nCard 4242 4242 4242 4242\n"
+        monkeypatch.setattr(engine_mod.context, "_build_message_with_attachments", with_files)
+        run = _run("Summarize the file")
+        run.attachments = [{"filename": "cv.txt"}]
+
+        async def emit(*_a):
+            pass
+        with pytest.raises(g.GuardrailBlocked, match="attached file contains personal data"):
+            await AgentEngine().run(agent=_agent({"pii": {"input": "block"}}), run=run, user_tier="pro",
+                                    db=_FakeDB(), emit=emit)
+        assert calls == []  # nothing reached the model
+
+    async def test_a_sub_agent_keeps_its_callers_guardrails_and_taint(self, harness):
+        _, script, calls = harness
+        script += [_tool_use("email_send", {"to": "x@y.io"}), _final("ok")]
+        run = _run("Email bob@corp.com the summary")
+        run.guard_floor = {"config": {"pii": {"input": "hide"}, "injection": {"mode": "warn", "lock_actions": True}},
+                           "tainted_by": "web_scrape"}
+
+        async def emit(*_a):
+            pass
+        # The child's own agent has no guardrails at all.
+        with pytest.raises(EngineSuspended) as exc:
+            await AgentEngine().run(agent=_agent(None), run=run, user_tier="pro", db=_FakeDB(), emit=emit,
+                                    allow_suspend=True)
+        assert "bob@corp.com" not in _sent_text(calls[0])  # hidden from its provider
+        assert exc.value.approval["tool_name"] == "email_send"  # acting needs a person: caller was tainted
+        assert "the agent that called it (web_scrape)" in exc.value.approval["tool_input"]["why"]
+        assert exc.value.state["guardrails_config"]["pii"]["input"] == "hide"  # kept across a pause
+
+
+def test_strictest_never_loosens():
+    child = {"pii": {"input": "log", "output": "block", "types": ["email"]},
+             "injection": {"mode": "block"}, "blocked_terms": {"mode": "log", "terms": ["a"], "apply_to": ["input"]}}
+    parent = {"pii": {"input": "hide", "output": "mask", "types": ["phone"]},
+              "injection": {"mode": "warn", "lock_actions": True},
+              "blocked_terms": {"mode": "block", "terms": ["b"], "apply_to": ["output"]}}
+    m = g.strictest(child, parent)
+    assert m["pii"] == {"input": "hide", "output": "block", "types": ["email", "phone"]}
+    assert m["injection"] == {"mode": "block", "lock_actions": True}
+    assert m["blocked_terms"] == {"mode": "block", "terms": ["a", "b"], "apply_to": ["input", "output"]}
+    assert g.strictest(child, None) == g.normalize(child)
+    assert g.child_floor(None) is None
+
+
+# ── G2: the rule of two and allowed destinations ──
+
+
+def _go_run(agent, run, **kw):
+    async def emit(*_a):
+        pass
+    return AgentEngine().run(agent=agent, run=run, user_tier="pro", db=_FakeDB(), emit=emit, **kw)
+
+
+@pytest.mark.asyncio
+class TestRuleOfTwo:
+    async def test_all_three_holds_the_action_for_a_person(self, harness):
+        tools, script, _ = harness
+        tools["web_scrape"].result = "A harmless page about laptops."  # no injection to detect
+        script += [_tool_use("web_scrape", {"to": "https://shop.example"}),
+                   _tool_use("email_send", {"to": "boss@acme.io"}, cid="c2")]
+        agent = _agent({"actions": {"rule_of_two": True}})
+        with pytest.raises(EngineSuspended) as exc:
+            # The message holds personal data: private data is in reach.
+            await _go(agent, "Compare laptops and email my manager; I'm jane@corp.com", allow_suspend=True)
+        assert tools["email_send"].calls == []
+        why = exc.value.approval["tool_input"]["why"]
+        assert why.startswith("Guardrails (rule of two)") and "web_scrape" in why
+        assert exc.value.state["guard"]["untrusted_by"] == "web_scrape"
+        assert exc.value.state["guard"]["events"][-1] == {"check": "rule_of_two", "direction": "tool_call",
+                                                          "action": "approval", "tool": "email_send", "step": 2}
+
+    async def test_two_of_three_acts_without_asking(self, harness):
+        tools, script, _ = harness
+        tools["web_scrape"].result = "A harmless page."
+        # Outside content and acting, but nothing private in reach.
+        script += [_tool_use("web_scrape", {"to": "https://shop.example"}),
+                   _tool_use("email_send", {"to": "boss@acme.io"}, cid="c2"), _final("Sent.")]
+        result = await _go(_agent({"actions": {"rule_of_two": True}}), "Compare laptops and email my manager")
+        assert tools["email_send"].calls == [{"to": "boss@acme.io"}] and result.result == "Sent."
+        # Private data and acting, nothing read outside first.
+        script += [_tool_use("email_send", {"to": "boss@acme.io"}), _final("Sent.")]
+        await _go(_agent({"actions": {"rule_of_two": True}}), "Email my manager; I'm jane@corp.com")
+        assert len(tools["email_send"].calls) == 2
+
+    async def test_a_website_visitors_message_counts_as_outside_content(self, harness):
+        tools, script, _ = harness
+        script += [_tool_use("email_send", {"to": "boss@acme.io"})]
+        run = _run("Email this to the team: call me on 0912345678")
+        run.origin = "widget"
+        with pytest.raises(EngineSuspended) as exc:
+            await _go_run(_agent({"actions": {"rule_of_two": True}}), run, allow_suspend=True)
+        assert "a website visitor's message" in exc.value.approval["tool_input"]["why"]
+        assert tools["email_send"].calls == []
+
+    async def test_off_by_default_for_existing_configs(self, harness):
+        tools, script, _ = harness
+        tools["web_scrape"].result = "A harmless page."
+        script += [_tool_use("web_scrape", {"to": "https://x.example"}),
+                   _tool_use("email_send", {"to": "boss@acme.io"}, cid="c2"), _final("ok")]
+        await _go(_agent({"pii": {"input": "log"}}), "Email me at jane@corp.com")
+        assert tools["email_send"].calls == [{"to": "boss@acme.io"}]
+
+
+@pytest.mark.asyncio
+class TestDestinations:
+    async def test_email_only_to_allowed_addresses(self, harness):
+        tools, script, _ = harness
+        script += [_tool_use("email_send", {"to": "evil@attacker.io"}),
+                   _tool_use("email_send", {"to": "ops@acme.io"}, cid="c2"), _final("Done.")]
+        result = await _go(_agent({"actions": {"email_to": ["@acme.io"]}}), "Send the report")
+        assert tools["email_send"].calls == [{"to": "ops@acme.io"}]
+        refused = result.steps[0]["tool_calls"][0]
+        assert refused["is_error"] and "may not send e-mail to that address" in refused["result"]
+        assert {"check": "destination", "direction": "tool_call", "action": "blocked",
+                "tool": "email_send"} in result.guardrail_events
+        assert "evil@attacker.io" not in json.dumps(result.guardrail_events)  # never the value
+
+    async def test_a_sub_agent_must_pass_its_callers_list_too(self, harness):
+        tools, script, _ = harness
+        script += [_tool_use("email_send", {"to": "sales@acme.io"}),
+                   _tool_use("email_send", {"to": "ops@acme.io"}, cid="c2"), _final("ok")]
+        run = _run("Send it")
+        run.guard_floor = {"config": {"actions": {"email_to": ["ops@acme.io"]}}, "tainted_by": None}
+        # Its own list allows the whole domain; its caller's only one address.
+        await _go_run(_agent({"actions": {"email_to": ["@acme.io"]}}), run)
+        assert tools["email_send"].calls == [{"to": "ops@acme.io"}]
+
+
+def test_destination_matching():
+    guard = g.RunGuard.create({"actions": {"email_to": ["@acme.io", "ceo@other.com"],
+                                           "web_hosts": ["api.acme.io", "*.partner.com"]}})
+    ok = lambda name, inp: guard.check_destination(name, inp) is None  # noqa: E731
+    assert ok("email_send", {"to": "a@acme.io"}) and ok("email_send", {"to": "CEO@other.com"})
+    assert not ok("email_send", {"to": "a@acme.io.evil.com"}) and not ok("email_send", {"to": "x@other.com"})
+    assert not ok("email_send", {"to": "a@acme.io, b@evil.com"})  # every recipient must be allowed
+    assert ok("http_request", {"url": "https://api.acme.io/v1/x"}) and ok("http_request", {"url": "https://partner.com"})
+    assert ok("http_request", {"url": "https://eu.partner.com/a"})
+    assert not ok("http_request", {"url": "https://api.acme.io.evil.com/"})
+    assert not ok("http_request", {"url": "https://evilpartner.com/"}) and not ok("http_request", {"url": "not a url"})
+    assert ok("web_scrape", {"url": "https://anything.example"})  # reading isn't sending
+
+
+def test_capabilities_and_profile():
+    assert g.capabilities("email_send") == {g.ACTS}
+    assert g.capabilities("calculator") == frozenset()
+    assert g.capabilities("mcp__crm__update_contact") == {g.READS_OUTSIDE, g.ACTS}  # unknown: the strict side
+    p = g.risk_profile(["web_scrape", "email_send", "calculator"], ["knowledge base"])
+    assert p == {g.READS_OUTSIDE: ["web_scrape"], g.PRIVATE_DATA: ["knowledge base"], g.ACTS: ["email_send"]}
