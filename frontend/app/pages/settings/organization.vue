@@ -137,6 +137,8 @@ const isLoading = computed(() => orgLoading.value || myOrgsLoading.value)
             />
 
             <OrgRolesCard />
+
+            <OrgGuardrails :org-id="org!.id" />
           </div>
 
           <!-- Right: Invitations + Actions -->

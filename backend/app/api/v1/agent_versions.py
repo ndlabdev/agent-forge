@@ -148,6 +148,10 @@ async def restore_version(
     # A multi-step agent stays one. A version saved before steps were kept has
     # none: restoring it brings back the rest and leaves the steps as they are.
     restored = agent_history.of_version(old_version)
+    # Guardrails stay as they are: going back to an older prompt must not
+    # quietly turn a protection off (they're in the version for the record).
+    for field in agent_history.HISTORY_ONLY_FIELDS:
+        restored.pop(field, None)
     left_out: list[str] = []
     if agent.pipeline:
         if not restored["pipeline"]:

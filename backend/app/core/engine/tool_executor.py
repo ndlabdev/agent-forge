@@ -82,7 +82,7 @@ class ToolExecutor:
             and tc.name not in approval_tools
             and not getattr(tool, "live_session", False)
             and getattr(tool, "approval_reason", None) is None
-            and (ctx.guard is None or not ctx.guard.may_lock(tc.name))
+            and (ctx.guard is None or not (ctx.guard.may_lock(tc.name) or ctx.guard.off_topic))
         )
 
     def _group(self, calls: list[ToolCall], idx: int, approval_tools: set[str]) -> int:
@@ -151,8 +151,8 @@ class ToolExecutor:
         real_input = guard.tool_input(tc.input) if guard is not None else tc.input
         # Where it sends to must be on the agent's allowed lists — checked
         # before anyone is asked: a person can't approve what isn't allowed.
-        refused = (guard.check_destination(tc.name, real_input) or guard.check_tool_leak(tc.name, real_input)) \
-            if guard is not None and tool is not None else None
+        refused = (guard.check_off_topic(tc.name) or guard.check_destination(tc.name, real_input)
+                   or guard.check_tool_leak(tc.name, real_input)) if guard is not None and tool is not None else None
         # A tool may ask for approval of one particular call (the browser:
         # buying, deleting, submitting a password…), whatever the agent's settings.
         live_reason: str | None = None

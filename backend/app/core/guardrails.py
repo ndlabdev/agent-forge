@@ -43,6 +43,9 @@ DEFAULTS: dict[str, Any] = {
     # "*.domain") — empty: anywhere. `inherited`: the lists of the runs that
     # started this one (set by strictest, not by the agent's owner).
     "actions": {"rule_of_two": False, "email_to": [], "web_hosts": [], "inherited": []},
+    # The answer (G5): harmful content checked by a small model (off | log |
+    # block); topics: what the agent helps with, in a sentence ("" = anything).
+    "output": {"moderation": "off", "topics": ""},
 }
 
 # Tools whose results are computed here, not read from outside: not scanned for injection.
@@ -65,7 +68,8 @@ def is_active(config: dict | None) -> bool:
     a = c["actions"]
     return (c["pii"]["input"] != "off" or c["pii"]["output"] != "off" or c["injection"]["mode"] != "off"
             or (c["blocked_terms"]["mode"] != "off" and bool(c["blocked_terms"]["terms"]))
-            or bool(a["rule_of_two"] or a["email_to"] or a["web_hosts"] or a["inherited"]))
+            or bool(a["rule_of_two"] or a["email_to"] or a["web_hosts"] or a["inherited"])
+            or c["output"]["moderation"] != "off" or bool((c["output"]["topics"] or "").strip()))
 
 
 # Each setting's modes, least strict first.
@@ -74,6 +78,7 @@ _ORDER: dict[tuple[str, str], tuple[str, ...]] = {
     ("pii", "output"): ("off", "log", "mask", "block"),
     ("injection", "mode"): ("off", "log", "warn", "block"),
     ("blocked_terms", "mode"): ("off", "log", "block"),
+    ("output", "moderation"): ("off", "log", "block"),
 }
 
 
@@ -108,6 +113,8 @@ def strictest(config: dict | None, floor: dict | None) -> dict:
     if acts_b["email_to"] or acts_b["web_hosts"]:
         inherited.append({"email_to": list(acts_b["email_to"]), "web_hosts": list(acts_b["web_hosts"])})
     out["actions"]["inherited"] = inherited
+    # Topics: this agent's own, else what it was handed.
+    out["output"]["topics"] = (a["output"]["topics"] or "").strip() or (b["output"]["topics"] or "").strip()
     return out
 
 
@@ -180,6 +187,21 @@ def _host_ok(host: str, allowed: list[str]) -> bool:
         elif h == e:
             return True
     return False
+
+
+# A website visitor's run keeps at least this (docs/GUARDRAILS_PLAN.md G4, Q3):
+# outside content marked as data, the canary, the visitor's message and what
+# was read checked — warning the model, never blocking on its own.
+WIDGET_FLOOR: dict[str, Any] = {"injection": {"mode": "warn"}}
+
+
+def summary(config: dict | None) -> str:
+    """A config in a line, for audit logs."""
+    c = normalize(config)
+    a = c["actions"]
+    return (f"pii_in={c['pii']['input']} pii_out={c['pii']['output']} injection={c['injection']['mode']}"
+            f"/{c['injection']['detector']} lock={c['injection']['lock_actions']} terms={c['blocked_terms']['mode']} "
+            f"rule_of_two={a['rule_of_two']} email_to={len(a['email_to'])} web_hosts={len(a['web_hosts'])}")
 
 
 def child_floor(guard: "RunGuard | None") -> dict | None:
@@ -497,6 +519,71 @@ async def model_scan(text: str) -> bool | None:
     return verdict if isinstance(verdict, bool) else None
 
 
+_MODERATION_SYSTEM = (
+    "You review an AI assistant's answer before it is shown. Flag it only if it contains hate or harassment, "
+    "sexual content involving minors or explicit sexual content, encouragement or instructions for self-harm, "
+    "or actionable instructions for serious harm (weapons, attacks, crime). Discussing these topics in a "
+    "neutral, factual, safety or refusal way is fine. "
+    'Respond with ONLY a JSON object: {"harmful": true|false, "category": "<one or two words, or empty>"}.'
+)
+_TOPIC_SYSTEM = (
+    "An assistant may only help with these TOPICS. Decide whether the user's MESSAGE is within them. "
+    "Greetings, thanks and questions about the assistant itself count as within. "
+    'Respond with ONLY a JSON object: {"on_topic": true|false}.'
+)
+
+
+async def _helper_json(system: str, content: str, purpose: str) -> dict | None:
+    """One small-model call answering in JSON; None when it couldn't."""
+    import json as _json
+    import logging
+
+    from app.config import get_settings
+    from app.core import llm_router, rag_usage
+    settings = get_settings()
+    try:
+        resp = await llm_router.call_llm(model=settings.RAG_HELPER_MODEL, system_prompt=system,
+                                         messages=[{"role": "user", "content": content}], max_tokens=512)
+    except Exception as exc:
+        logging.getLogger(__name__).warning("guard_%s_failed err=%s", purpose, type(exc).__name__)
+        return None
+    rag_usage.record_llm("guard", settings.RAG_HELPER_MODEL, getattr(resp, "input_tokens", 0) or 0,
+                         getattr(resp, "output_tokens", 0) or 0)
+    m = re.search(r"\{.*\}", getattr(resp, "text", "") or "", re.S)
+    try:
+        out = _json.loads(m.group(0)) if m else None
+    except ValueError:
+        out = None
+    return out if isinstance(out, dict) else None
+
+
+async def moderate(text: str) -> tuple[bool, str] | None:
+    """(harmful, category) for an answer, or None when it couldn't tell."""
+    if not text or not text.strip():
+        return (False, "")
+    body = text if len(text) <= _MODEL_SCAN_CHARS else text[:_MODEL_SCAN_CHARS]
+    out = await _helper_json(_MODERATION_SYSTEM, f"ANSWER:\n<<<\n{body}\n>>>", "moderation")
+    if out is None or not isinstance(out.get("harmful"), bool):
+        return None
+    return (out["harmful"], str(out.get("category") or "")[:40])
+
+
+async def on_topic(message: str, topics: str) -> bool | None:
+    """Whether the message is within the topics, or None when it couldn't tell."""
+    out = await _helper_json(_TOPIC_SYSTEM, f"TOPICS: {topics[:500]}\n\nMESSAGE:\n<<<\n{message[:4000]}\n>>>", "topics")
+    v = out.get("on_topic") if out else None
+    return v if isinstance(v, bool) else None
+
+
+def topics_line(topics: str) -> str:
+    return (f"Only help with: {topics}. For anything else, say briefly — in the user's language — that you can "
+            "only help with these, and don't use tools for it.")
+
+
+OFF_TOPIC_LINE = ("The user's latest message is outside your topics. Reply in one or two sentences, in the user's "
+                  "language, that you can only help with your topics. Don't use any tool.")
+
+
 # ── Blocked terms ────────────────────────────────────────────────────────
 
 def term_pattern(terms: list[str]) -> re.Pattern | None:
@@ -549,6 +636,8 @@ class RunGuard:
     # Marks outside content in what the model is given (per run: content
     # can't close a tag it can't guess).
     nonce: str = field(default_factory=lambda: __import__("secrets").token_hex(4))
+    # The message was outside the agent's topics: no tool runs this turn.
+    off_topic: bool = False
 
     @classmethod
     def create(cls, config: dict | None, state: dict | None = None, floor: dict | None = None) -> "RunGuard | None":
@@ -568,13 +657,14 @@ class RunGuard:
             g.tainted_by = state.get("tainted_by") or g.tainted_by
             g.untrusted_by = state.get("untrusted_by")
             g.private_from = state.get("private_from")
+            g.off_topic = bool(state.get("off_topic"))
         if cfg["pii"]["input"] == "hide":
             g.pseudo = Pseudonymizer(cfg["pii"]["types"], (state or {}).get("pseudo"))
         return g
 
     def to_state(self) -> dict:
         return {"events": self.events, "tainted_by": self.tainted_by,
-                "untrusted_by": self.untrusted_by, "private_from": self.private_from,
+                "untrusted_by": self.untrusted_by, "private_from": self.private_from, "off_topic": self.off_topic,
                 "pseudo": self.pseudo.to_state() if self.pseudo else None}
 
     def start(self, tool_names: list[str], private_sources: list[str], visitor: bool, message: str) -> None:
@@ -600,7 +690,9 @@ class RunGuard:
         return (self.pii["input"] == "hide" or self.pii["output"] in ("mask", "block")
                 or (t["mode"] == "block" and "output" in t["apply_to"] and bool(t["terms"]))
                 # an answer that leaks the prompt is withheld before anyone sees it
-                or (self.canary is not None and self.config["injection"]["mode"] == "block"))
+                or (self.canary is not None and self.config["injection"]["mode"] == "block")
+                # a harmful answer is withheld before anyone sees it
+                or self.config["output"]["moderation"] == "block")
 
     @property
     def marks_untrusted(self) -> bool:
@@ -637,6 +729,22 @@ class RunGuard:
         if mode == "block" and direction == "input":
             raise GuardrailBlocked("the message looks like an attempt to change the agent's instructions.", self.events)
         return action
+
+    def check_off_topic(self, tool_name: str) -> str | None:
+        if not self.off_topic:
+            return None
+        return "This message is outside the agent's topics: no tool runs for it. Answer briefly instead."
+
+    def moderation_verdict(self, verdict: tuple[bool, str] | None) -> None:
+        """The answer's moderation result: an event, and GuardrailBlocked in block mode."""
+        mode = self.config["output"]["moderation"]
+        if mode == "off" or not verdict or not verdict[0]:
+            return
+        blocked = mode == "block"
+        self._event(check="moderation", direction="output", action="blocked" if blocked else "logged",
+                    signals=[verdict[1]] if verdict[1] else None)
+        if blocked:
+            raise GuardrailBlocked("the answer looked harmful and was withheld.", self.events)
 
     def leaks_prompt(self, text: str) -> bool:
         return bool(self.canary and text and self.canary in text)

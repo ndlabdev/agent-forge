@@ -16,8 +16,12 @@ class AlertMetric:
     CREDITS_PER_DAY = "credits_per_day"    # credits spent in the last 24 h
     AVG_DURATION = "avg_duration"          # average run duration (ms) in window
     RUN_COUNT = "run_count"                # total runs in window
+    # runs in window where guardrails saw something suspicious (a likely prompt
+    # injection, a prompt leak, a refused destination, the rule of two) or blocked
+    GUARDRAIL_FLAGS = "guardrail_flags"
 
-    ALL = frozenset({ERROR_RATE, CONSECUTIVE_FAILURES, COST_PER_DAY, CREDITS_PER_DAY, AVG_DURATION, RUN_COUNT})
+    ALL = frozenset({ERROR_RATE, CONSECUTIVE_FAILURES, COST_PER_DAY, CREDITS_PER_DAY, AVG_DURATION, RUN_COUNT,
+                     GUARDRAIL_FLAGS})
 
 
 class AlertOperator:

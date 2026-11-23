@@ -2,6 +2,7 @@
 import type { GuardrailsConfig, PiiType } from '~/types/guardrails'
 import { useAgentQuery, useAgentRiskProfileQuery, useUpdateAgentMutation } from '~/queries/useAgents'
 import { getErrorMessage } from '~/utils/error'
+import { guardrailsSentence } from '~/utils/guardrails'
 
 const props = defineProps<{ agentId: string }>()
 
@@ -56,7 +57,8 @@ function defaults(): GuardrailsConfig {
     pii: { input: 'off', output: 'off', types: PII_TYPES.map(t => t.value) },
     injection: { mode: 'off', lock_actions: false, detector: 'patterns' },
     blocked_terms: { mode: 'off', terms: [], apply_to: ['input', 'output'] },
-    actions: { rule_of_two: false, email_to: [], web_hosts: [] }
+    actions: { rule_of_two: false, email_to: [], web_hosts: [] },
+    output: { moderation: 'off', topics: '' }
   }
 }
 
@@ -69,6 +71,7 @@ watch(() => agent.value?.guardrails, (gr) => {
   config.injection = { ...d.injection, ...(gr?.injection ?? {}) }
   config.blocked_terms = { ...d.blocked_terms, ...(gr?.blocked_terms ?? {}), terms: [...(gr?.blocked_terms?.terms ?? [])], apply_to: [...(gr?.blocked_terms?.apply_to ?? d.blocked_terms.apply_to)] }
   config.actions = { ...d.actions, ...(gr?.actions ?? {}), email_to: [...(gr?.actions?.email_to ?? [])], web_hosts: [...(gr?.actions?.web_hosts ?? [])] }
+  config.output = { ...d.output, ...(gr?.output ?? {}) }
 }, { immediate: true })
 
 // The rule of two's three, in the words the page uses.
@@ -94,7 +97,13 @@ const lines = (t: string) => [...new Set(t.split(/[\n,]+/).map(x => x.trim().toL
 const activeCount = computed(() =>
   [config.pii.input !== 'off', config.pii.output !== 'off', config.injection.mode !== 'off',
     config.blocked_terms.mode !== 'off' && config.blocked_terms.terms.length > 0, config.actions.rule_of_two,
-    config.actions.email_to.length > 0 || config.actions.web_hosts.length > 0].filter(Boolean).length)
+    config.actions.email_to.length > 0 || config.actions.web_hosts.length > 0,
+    config.output.moderation !== 'off', !!config.output.topics.trim()].filter(Boolean).length)
+const MODERATION = [
+  { value: 'off', label: 'Off' },
+  { value: 'log', label: 'Log only' },
+  { value: 'block', label: 'Withhold the answer' }
+]
 
 function addTerm() {
   const t = newTerm.value.trim().replace(/\s+/g, ' ')
@@ -157,6 +166,16 @@ async function onSave() {
         </p>
       </div>
     </div>
+
+    <UAlert
+      v-if="profile?.org_floor"
+      color="info"
+      variant="subtle"
+      icon="i-lucide-building-2"
+      title="Your organization requires at least"
+      :description="`${guardrailsSentence(profile.org_floor)}. Runs keep these whatever is set below.`"
+      data-testid="guard-org-floor"
+    />
 
     <!-- PII -->
     <section class="space-y-3">
@@ -329,6 +348,41 @@ async function onSave() {
           />
         </UFormField>
       </div>
+    </section>
+
+    <!-- Answers (G5) -->
+    <section
+      class="space-y-3"
+      data-testid="guard-answers"
+    >
+      <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+        Answers
+      </p>
+      <UFormField
+        label="Harmful content"
+        help="A small model reads each answer for hate, harassment, sexual content, self-harm or instructions for serious harm before it's shown. Counted as platform cost; answers then appear when complete."
+      >
+        <USelect
+          v-model="config.output.moderation"
+          :items="MODERATION"
+          class="w-full sm:w-72"
+          data-testid="guard-moderation"
+        />
+      </UFormField>
+      <UFormField
+        label="Keep it to these topics"
+        help="What it should help with, in a sentence (for example “our products, orders and returns”). Questions about anything else get a short, polite no — checked by a small model before the agent runs. Empty: any topic."
+      >
+        <UTextarea
+          v-model="config.output.topics"
+          :rows="2"
+          autoresize
+          maxlength="500"
+          placeholder="Our products, orders, shipping and returns"
+          class="w-full"
+          data-testid="guard-topics"
+        />
+      </UFormField>
     </section>
 
     <!-- Blocked terms -->

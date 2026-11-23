@@ -224,6 +224,23 @@ function onSubmit() {
             <span>in a day</span>
           </template>
 
+          <template v-else-if="form.metric === 'guardrail_flags'">
+            <span>: guardrails flag at least</span>
+            <UInputNumber
+              v-model="form.threshold"
+              :min="1"
+              aria-label="Flagged runs"
+              class="w-28"
+            />
+            <span>runs within</span>
+            <USelect
+              v-model="form.window_minutes"
+              :items="WINDOW_OPTIONS"
+              aria-label="Within"
+              class="w-36"
+            />
+          </template>
+
           <template v-else-if="form.kind === 'quiet'">
             <span>doesn't run for</span>
             <USelect

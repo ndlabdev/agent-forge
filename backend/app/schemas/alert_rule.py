@@ -3,7 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-MetricType = Literal["error_rate", "consecutive_failures", "credits_per_day", "cost_per_day", "avg_duration", "run_count"]
+MetricType = Literal["error_rate", "consecutive_failures", "credits_per_day", "cost_per_day", "avg_duration", "run_count",
+                     "guardrail_flags"]
 OperatorType = Literal["gt", "gte", "lt", "lte"]
 # While an incident lasts, tell again every hour, 6 hours, day — or never (0).
 RemindMinutes = Literal[0, 60, 360, 1440]

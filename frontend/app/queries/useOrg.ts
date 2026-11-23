@@ -1,3 +1,4 @@
+import type { GuardrailsConfig, OrgGuardrails } from '~/types/guardrails'
 import type { AgentShareLevel, OrgRole, RolesData } from '~/types/role'
 import type { ApiResponse, MessageResponse } from '~/types/api'
 import type { OrgOut, OrgMemberOut, OrgInvitationOut, OrgWithRoleOut, AgentAssignmentsResponse, InvitationSent, InvitationForYou, DeletePreview, OrgUsage } from '~/types/org'
@@ -308,5 +309,29 @@ export function useOrgRolesQuery() {
     queryKey: ['org', 'roles'] as const,
     queryFn: () => api<ApiResponse<RolesData>>('/orgs/roles'),
     staleTime: 60 * 60_000
+  })
+}
+
+/** The active organization's minimum guardrails (docs/GUARDRAILS_PLAN.md G4). */
+export function useOrgGuardrailsQuery(orgId: MaybeRefOrGetter<string | undefined>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => queryKeys.org.guardrails(toValue(orgId) ?? '')),
+    queryFn: () => api<ApiResponse<OrgGuardrails>>('/orgs/guardrails'),
+    enabled: computed(() => !!toValue(orgId))
+  })
+}
+
+export function useSetOrgGuardrailsMutation(orgId: MaybeRefOrGetter<string | undefined>) {
+  const { api } = useApi()
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (floor: GuardrailsConfig | null) =>
+      api<ApiResponse<OrgGuardrails>>('/orgs/guardrails', { method: 'PUT', body: { floor } }),
+    onSuccess: (res) => {
+      qc.setQueryData(queryKeys.org.guardrails(toValue(orgId) ?? ''), res)
+      // Its agents' settings show the minimum.
+      qc.invalidateQueries({ queryKey: ['agents'] })
+    }
   })
 }

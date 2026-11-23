@@ -123,6 +123,27 @@ Kiểm tra checksum để giảm báo nhầm (số đơn hàng 16 chữ số kh�
   Đo bằng `python -m tests.guardrail_eval.model_report` (gọi model thật, không chạy trong CI).
 - Prompt Guard 2 (Meta) chưa dùng: model bị khoá theo giấy phép Llama, cần tài khoản Hugging Face được duyệt.
 
+**G4 — chính sách:**
+- **Mức tối thiểu của org** (`organizations.guardrails_floor`; `GET/PUT /orgs/guardrails` — mọi thành viên xem,
+  owner/admin sửa, ghi audit + activity): mọi run của agent thuộc org giữ ít nhất mức này. Agent cá nhân không bị
+  ảnh hưởng. Trang Settings › Organization có khối "Minimum guardrails"; cài đặt agent của org hiện "Your
+  organization requires at least …" (`risk-profile.org_floor`).
+- **Mức sàn cho widget** (`WIDGET_FLOOR`): run của khách widget luôn có ít nhất Prompt injection = Warn (đánh dấu
+  nội dung bên ngoài, canary, quét tin nhắn khách). Không tự che PII (có thể che cả email hỗ trợ của chính doanh
+  nghiệp) — chủ agent bật nếu cần.
+- **Lịch sử version**: guardrails được ghi vào version (đổi guardrails tạo version, diff hiện "Guardrails"),
+  nhưng khôi phục version cũ **không** đổi guardrails hiện tại (`HISTORY_ONLY_FIELDS`).
+- **Alert** loại mới `guardrail_flags`: số run trong khoảng thời gian mà guardrails thấy dấu hiệu tấn công
+  (injection, lộ prompt, đích không được phép, rule of two) hoặc đã chặn — "Guardrails flag runs" trong Alerts.
+
+**G5 — câu trả lời:**
+- **Kiểm duyệt nội dung** (`output.moderation`: off / log / block): một model nhỏ đọc câu trả lời (thù ghét, quấy
+  rối, nội dung tình dục, tự hại, hướng dẫn gây hại nghiêm trọng). Block → giữ câu trả lời lại (không stream).
+  Không áp cho câu trả lời có cấu trúc (output schema).
+- **Giới hạn chủ đề** (`output.topics`, một câu): thêm một dòng vào system prompt; trước khi chạy, model nhỏ xem tin
+  nhắn mới nhất có thuộc chủ đề không — ngoài chủ đề → model chỉ trả lời ngắn rằng chỉ giúp được các chủ đề đó,
+  **không tool nào chạy** (sự kiện `topics · refused`). Không rõ → chạy bình thường.
+
 **Kế thừa** (G1): run của agent con (delegation) và từng bước của agent nhiều bước giữ **ít nhất** guardrails của
 run đã gọi nó (`runs.guard_floor`, `guardrails.strictest`: chế độ chặt hơn, cộng loại PII / từ cấm, danh sách đích
 phải qua cả hai) và bắt đầu ở trạng thái "đã đọc nội dung nghi injection" nếu run gọi nó đã đọc. Bước sau của agent

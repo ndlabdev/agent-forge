@@ -106,7 +106,8 @@ export const queryKeys = {
     invitationByLink: (token: string) => ['invitations', 'link', token] as const,
     assignments: (agentId: string) => ['org', 'assignments', agentId] as const,
     deletePreview: ['org', 'delete-preview'] as const,
-    usage: (days: number) => ['org', 'usage', days] as const
+    usage: (days: number) => ['org', 'usage', days] as const,
+    guardrails: (orgId: string) => ['org', 'guardrails', orgId] as const
   },
   auditLogs: {
     all: ['audit-logs'] as const,

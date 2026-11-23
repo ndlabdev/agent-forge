@@ -72,6 +72,7 @@ KINDS: dict[str, Kind] = {
     "agent_memory_cleared": _k("agents", "Memory cleared", "i-lucide-brain", "warning"),
     "agent_memory_person_forgotten": _k("agents", "A person forgotten", "i-lucide-user-x", "warning"),
     "agent_guardrails_updated": _k("agents", "Guardrails changed", "i-lucide-shield"),
+    "org_guardrails_updated": _k("org", "Organization's minimum guardrails changed", "i-lucide-shield"),
     "guardrail_blocked": _k("agents", "A guardrail blocked a run", "i-lucide-shield-x", "warning"),
     # Prompts
     "prompt.released": _k("prompts", "Prompt version released", "i-lucide-file-text", "info"),

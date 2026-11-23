@@ -21,7 +21,8 @@ export const ALERT_KINDS: AlertKind[] = [
   { id: 'slow', title: 'Runs get slow', hint: 'Runs take longer than you expect on average', metric: 'avg_duration', operator: 'gt', threshold: 30_000, window: 120, icon: 'i-lucide-timer' },
   { id: 'spend', title: 'Spends too many credits', hint: 'More credits in a day than you set', metric: 'credits_per_day', operator: 'gt', threshold: 500, window: 1440, icon: 'i-lucide-coins' },
   { id: 'quiet', title: 'Stops running', hint: 'No run at all for some hours', metric: 'run_count', operator: 'lt', threshold: 1, window: 1440, icon: 'i-lucide-moon' },
-  { id: 'busy', title: 'Runs too often', hint: 'More runs within a while than you expect', metric: 'run_count', operator: 'gt', threshold: 50, window: 60, icon: 'i-lucide-activity' }
+  { id: 'busy', title: 'Runs too often', hint: 'More runs within a while than you expect', metric: 'run_count', operator: 'gt', threshold: 50, window: 60, icon: 'i-lucide-activity' },
+  { id: 'guard', title: 'Guardrails flag runs', hint: 'A likely prompt injection, a prompt leak, a refused destination — or anything blocked', metric: 'guardrail_flags', operator: 'gte', threshold: 1, window: 60, icon: 'i-lucide-shield-alert' }
 ]
 
 export function kindOf(rule: Pick<AlertRuleOut, 'metric' | 'operator' | 'threshold'>): AlertKind {
@@ -76,6 +77,8 @@ export function ruleSentence(rule: Pick<AlertRuleOut, 'metric' | 'operator' | 't
     case 'run_count':
       if ((rule.operator === 'lt' && t === 1) || (rule.operator === 'lte' && t === 0)) return `${who} doesn't run for ${win}`
       return `${who}: ${op} ${t} runs within ${win}`
+    case 'guardrail_flags':
+      return `${who}: guardrails flag ${op} ${t} run${t === 1 ? '' : 's'} within ${win}`
   }
 }
 
@@ -98,6 +101,7 @@ export function nowText(rule: Pick<AlertRuleOut, 'metric' | 'operator' | 'agent_
     case 'credits_per_day': return `${most}${v} credits today`
     case 'cost_per_day': return `${most}${v} today`
     case 'run_count': return `${v} run${value === 1 ? '' : 's'} in its window`
+    case 'guardrail_flags': return `${most}${v} flagged in its window`
   }
 }
 

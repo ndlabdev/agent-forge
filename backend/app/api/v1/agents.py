@@ -625,8 +625,15 @@ async def agent_risk_profile(
     if widget_on:
         profile[guardrails.READS_OUTSIDE].insert(0, "website visitors")
     config = guardrails.normalize(agent.guardrails)
+    org_floor = None
+    if agent.org_id:
+        from app.models.organization import Organization
+        org_floor = (await db.execute(select(Organization.guardrails_floor).where(
+            Organization.id == agent.org_id))).scalar_one_or_none()
     return {"status": "success", "data": {
         **profile,
+        # Its organization's minimum: runs keep at least this, whatever is set here.
+        "org_floor": guardrails.normalize(org_floor) if org_floor else None,
         "all_three": all(profile[k] for k in (guardrails.READS_OUTSIDE, guardrails.PRIVATE_DATA, guardrails.ACTS)),
         "rule_of_two": bool(config["actions"]["rule_of_two"]),
     }}

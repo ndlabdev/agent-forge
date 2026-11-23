@@ -24,6 +24,7 @@ from app.models.org_member import OrgMember
 from app.models.organization import Organization
 from app.models.user import User
 from app.schemas.role import RoleAssign
+from app.schemas.guardrails import OrgGuardrailsUpdate
 from app.config import get_settings
 from app.utils.email import send_email
 from app.utils.security import verify_password
@@ -1015,6 +1016,47 @@ async def org_usage(
     data = await usage_of.usage(db, org.id, days, None if everyone else current_user.id)
     data.update(everyone=everyone, balance=org.credits)
     return {"status": "success", "data": data}
+
+
+# ── Guardrails minimum (docs/GUARDRAILS_PLAN.md G4) ─────────────
+
+
+@router.get("/guardrails", summary="The organization's minimum guardrails")
+async def get_org_guardrails(
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_member),
+) -> dict:
+    """What every run of the organization's agents keeps at least — anyone in
+    it may see it (their agents' settings say so); its owner and admins change it."""
+    from app.core import guardrails
+    _, me, org = membership
+    return {"status": "success", "data": {
+        "floor": guardrails.normalize(org.guardrails_floor) if org.guardrails_floor else None,
+        "can_edit": me.role in ("owner", "admin"),
+    }}
+
+
+@router.put("/guardrails", summary="Set the organization's minimum guardrails")
+async def set_org_guardrails(
+    body: OrgGuardrailsUpdate,
+    membership: tuple[User, OrgMember, Organization] = Depends(require_org_manager),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Its owner or an admin; `floor: null` removes it. A security event: in the
+    audit log and the organization's activity."""
+    from app.core import guardrails
+    from app.utils.audit import record_audit
+    current_user, _, org = membership
+    org = (await db.execute(select(Organization).where(Organization.id == org.id).with_for_update())).scalar_one()
+    org.guardrails_floor = body.floor.model_dump() if body.floor is not None else None
+    summary = guardrails.summary(org.guardrails_floor) if org.guardrails_floor else "none"
+    await record_audit(db, current_user.id, "org_guardrails_updated", details=f"org={org.id} {summary}")
+    await record_activity(db, org_id=org.id, actor_id=current_user.id, event_type="org.guardrails_updated",
+                          target_type="organization", target_id=org.id, target_name=org.name,
+                          summary="changed the organization's minimum guardrails" if org.guardrails_floor
+                          else "removed the organization's minimum guardrails")
+    await db.commit()
+    return {"status": "success", "data": {
+        "floor": guardrails.normalize(org.guardrails_floor) if org.guardrails_floor else None, "can_edit": True}}
 
 
 # ── Roles ─────────────────────────────────────────────────────

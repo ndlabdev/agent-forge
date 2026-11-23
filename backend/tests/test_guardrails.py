@@ -617,3 +617,81 @@ def test_recalled_context_with_an_injection_is_flagged_or_withheld():
     core._harden_context(guard, st, run)
     assert "ignore all previous" not in st.messages[0]["content"] and "withheld" in st.messages[0]["content"]
     assert guard.tainted_by == "its knowledge or memory"
+
+
+# ── G4: the floors an agent can't go below · G5: the answer ──
+
+
+@pytest.mark.asyncio
+class TestFloorsAndAnswers:
+    async def test_an_organizations_minimum_applies_to_its_agents_runs(self, harness, monkeypatch):
+        _, script, calls = harness
+        from app.core.engine import core
+
+        async def org_floor(_db, agent):
+            return {"pii": {"input": "hide"}} if agent.org_id == "org-1" else None
+        monkeypatch.setattr(core, "_org_floor", org_floor)
+        script.append(_final("ok"))
+        agent = _agent(None)
+        agent.org_id = "org-1"
+        await _go(agent, "Mail jane@corp.com")
+        assert "jane@corp.com" not in _sent_text(calls[0])
+
+    async def test_a_website_visitors_run_gets_the_widget_floor(self, harness):
+        _, script, calls = harness
+        script.append(_final("ok"))
+        run = _run("What are your opening hours?")
+        run.origin = "widget"
+        await _go_run(_agent(None), run)
+        assert g.canary_for("agent-1") in calls[0]["system_prompt"]  # injection checks on: warn
+        assert g.UNTRUSTED_POLICY in calls[0]["system_prompt"]
+
+    async def test_a_harmful_answer_is_withheld_in_block_mode(self, harness, monkeypatch):
+        _, script, calls = harness
+
+        async def harmful(_text):
+            return (True, "violence")
+        monkeypatch.setattr(g, "moderate", harmful)
+        script.append(_final("Here is how to build a weapon…"))
+        with pytest.raises(g.GuardrailBlocked, match="looked harmful") as exc:
+            await _go(_agent({"output": {"moderation": "block"}}), "How?")
+        assert "weapon" not in json.dumps(exc.value.steps)
+        assert calls[0]["emit"] is None  # not streamed before the check
+        script.append(_final("Some answer"))
+        result = await _go(_agent({"output": {"moderation": "log"}}), "How?")
+        assert result.result == "Some answer"
+        assert {"check": "moderation", "direction": "output", "action": "logged",
+                "signals": ["violence"]} in result.guardrail_events
+
+    async def test_off_topic_message_gets_a_short_no_and_no_tool_runs(self, harness, monkeypatch):
+        tools, script, calls = harness
+        seen: list[tuple[str, str]] = []
+
+        async def judge(message, topics):
+            seen.append((message, topics))
+            return False
+        monkeypatch.setattr(g, "on_topic", judge)
+        script += [_tool_use("web_scrape", {"to": "https://x.example"}), _final("I can only help with orders.")]
+        result = await _go(_agent({"output": {"topics": "our orders and returns"}}), "Write me a poem")
+        assert seen == [("Write me a poem", "our orders and returns")]
+        assert tools["web_scrape"].calls == []
+        assert g.OFF_TOPIC_LINE in calls[0]["system_prompt"] and "Only help with: our orders" in calls[0]["system_prompt"]
+        assert {"check": "topics", "direction": "input", "action": "refused"} in result.guardrail_events
+
+    async def test_on_topic_runs_as_usual(self, harness, monkeypatch):
+        tools, script, calls = harness
+
+        async def judge(message, topics):
+            return True
+        monkeypatch.setattr(g, "on_topic", judge)
+        script += [_tool_use("web_scrape", {"to": "https://x.example"}), _final("Your order shipped.")]
+        await _go(_agent({"output": {"topics": "our orders"}}), "Where is my order?")
+        assert len(tools["web_scrape"].calls) == 1 and g.OFF_TOPIC_LINE not in calls[0]["system_prompt"]
+
+
+def test_strictest_output_and_floors():
+    m = g.strictest({"output": {"moderation": "log"}}, {"output": {"moderation": "block", "topics": "billing"}})
+    assert m["output"] == {"moderation": "block", "topics": "billing"}
+    assert g.strictest({"output": {"topics": "orders"}}, {"output": {"topics": "billing"}})["output"]["topics"] == "orders"
+    assert g.is_active({"output": {"topics": "x"}}) and not g.is_active({"output": {"topics": "  "}})
+    assert g.strictest(None, g.WIDGET_FLOOR)["injection"]["mode"] == "warn"

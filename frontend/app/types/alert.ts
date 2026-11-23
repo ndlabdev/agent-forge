@@ -1,4 +1,4 @@
-export type AlertMetric = 'error_rate' | 'consecutive_failures' | 'credits_per_day' | 'cost_per_day' | 'avg_duration' | 'run_count'
+export type AlertMetric = 'error_rate' | 'consecutive_failures' | 'credits_per_day' | 'cost_per_day' | 'avg_duration' | 'run_count' | 'guardrail_flags'
 export type AlertOperator = 'gt' | 'gte' | 'lt' | 'lte'
 /** Where a rule stands as of its last check. */
 export type AlertState = 'ok' | 'firing' | 'quiet'

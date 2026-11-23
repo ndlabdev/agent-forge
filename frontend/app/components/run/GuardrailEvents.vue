@@ -8,7 +8,10 @@ const CHECK: Record<GuardrailEvent['check'], string> = {
   injection: 'Prompt injection',
   blocked_terms: 'Blocked term',
   rule_of_two: 'Rule of two',
-  destination: 'Not an allowed destination'
+  destination: 'Not an allowed destination',
+  prompt_leak: 'Hidden instructions leaked',
+  moderation: 'Harmful content',
+  topics: 'Off its topics'
 }
 const WHERE: Record<GuardrailEvent['direction'], string> = {
   input: 'in the message',
@@ -24,7 +27,8 @@ const ACTION: Record<GuardrailEvent['action'], { label: string, color: 'error' |
   warned: { label: 'Model warned', color: 'warning' },
   masked: { label: 'Masked', color: 'info' },
   hidden: { label: 'Hidden from model', color: 'info' },
-  logged: { label: 'Logged', color: 'neutral' }
+  logged: { label: 'Logged', color: 'neutral' },
+  refused: { label: 'Refused', color: 'warning' }
 }
 const TYPE: Record<string, string> = {
   email: 'e-mail', phone: 'phone', credit_card: 'card', national_id: 'ID number', ssn: 'SSN',

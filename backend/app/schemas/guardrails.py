@@ -81,8 +81,27 @@ class ActionsConfig(BaseModel):
         return out
 
 
+class OutputConfig(BaseModel):
+    """The answer (core/guardrails.py, G5)."""
+    # A small model reads each answer for harmful content.
+    moderation: Literal["off", "log", "block"] = "off"
+    # What the agent helps with, in a sentence; "" = anything.
+    topics: str = Field(default="", max_length=500)
+
+    @field_validator("topics")
+    @classmethod
+    def clean_topics(cls, v: str) -> str:
+        return " ".join((v or "").split())
+
+
 class GuardrailsConfig(BaseModel):
     pii: PiiConfig = Field(default_factory=PiiConfig)
     injection: InjectionConfig = Field(default_factory=InjectionConfig)
     blocked_terms: BlockedTermsConfig = Field(default_factory=BlockedTermsConfig)
     actions: ActionsConfig = Field(default_factory=ActionsConfig)
+    output: OutputConfig = Field(default_factory=OutputConfig)
+
+
+class OrgGuardrailsUpdate(BaseModel):
+    """PUT /orgs/guardrails: the organization's minimum, or null for none."""
+    floor: GuardrailsConfig | None = None

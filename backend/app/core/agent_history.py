@@ -44,13 +44,16 @@ SETTINGS_FIELDS: list[str] = [
     "output_schema", "collaboration_config",
     "prompt_template_id", "prompt_version_pinned", "prompt_template_values",
 ]
+# Kept in `settings` for the record — a change makes a version and shows in its
+# diff — but never brought back by a restore (docs/GUARDRAILS_PLAN.md G4).
+HISTORY_ONLY_FIELDS: list[str] = ["guardrails"]
 # How many versions of one agent are kept; older ones are dropped as new ones are saved.
 KEEP_VERSIONS = 50
 
 
 def of_agent(agent: Agent) -> dict[str, Any]:
     """Everything a version keeps, as the agent has it now."""
-    return {f: getattr(agent, f) for f in (*VERSIONED_FIELDS, *SETTINGS_FIELDS)}
+    return {f: getattr(agent, f) for f in (*VERSIONED_FIELDS, *SETTINGS_FIELDS, *HISTORY_ONLY_FIELDS)}
 
 
 def of_version(version: AgentVersion) -> dict[str, Any]:
@@ -58,6 +61,8 @@ def of_version(version: AgentVersion) -> dict[str, Any]:
     kept = {f: getattr(version, f) for f in VERSIONED_FIELDS}
     if version.settings is not None:
         kept.update({f: version.settings.get(f) for f in SETTINGS_FIELDS})
+        # Versions saved before guardrails were kept say nothing about them.
+        kept.update({f: version.settings[f] for f in HISTORY_ONLY_FIELDS if f in version.settings})
     return kept
 
 
@@ -65,7 +70,7 @@ def differences(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
     """The fields both sides know about that differ. A multi-step agent's steps
     are compared only when both have them (early versions didn't keep them)."""
     out = []
-    for field in (*VERSIONED_FIELDS, *SETTINGS_FIELDS):
+    for field in (*VERSIONED_FIELDS, *SETTINGS_FIELDS, *HISTORY_ONLY_FIELDS):
         if field not in old or field not in new:
             continue
         if field == "pipeline" and (old[field] is None or new[field] is None):
@@ -77,7 +82,7 @@ def differences(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 
 def changed(agent: Agent, values: dict[str, Any]) -> dict[str, Any]:
     """The kept fields among *values* that differ from what the agent has."""
-    kept = (*VERSIONED_FIELDS, *SETTINGS_FIELDS)
+    kept = (*VERSIONED_FIELDS, *SETTINGS_FIELDS, *HISTORY_ONLY_FIELDS)
     return {k: v for k, v in values.items() if k in kept and not same(getattr(agent, k), v)}
 
 
@@ -86,7 +91,7 @@ async def keep_current(db: AsyncSession, agent: Agent) -> None:
     Call with the row locked (see lock)."""
     db.add(AgentVersion(agent_id=agent.id, version=agent.version,
                         **{f: getattr(agent, f) for f in VERSIONED_FIELDS},
-                        settings={f: getattr(agent, f) for f in SETTINGS_FIELDS}))
+                        settings={f: getattr(agent, f) for f in (*SETTINGS_FIELDS, *HISTORY_ONLY_FIELDS)}))
     agent.version += 1
     await db.execute(delete(AgentVersion).where(
         AgentVersion.agent_id == agent.id, AgentVersion.version < agent.version - KEEP_VERSIONS))

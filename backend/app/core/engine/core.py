@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import guardrails, llm_router, run_timing, structured
@@ -126,10 +127,15 @@ class AgentEngine:
         # Guardrails: the config the run started with (like the output schema).
         # A sub-agent's run or a step keeps at least its caller's guardrails
         # (runs.guard_floor): the merged config is what's saved on a pause.
+        # So does every run of an organization's agents (its minimum, G4), and
+        # a website visitor's run (G4, WIDGET_FLOOR).
         floor = None if resuming else getattr(run, "guard_floor", None)
         guard_config = resume_state.get("guardrails_config") if resuming else getattr(agent, "guardrails", None)
-        if floor:
-            guard_config = guardrails.strictest(guard_config, floor.get("config"))
+        if not resuming:
+            for least in (floor.get("config") if floor else None, await _org_floor(db, agent),
+                          guardrails.WIDGET_FLOOR if getattr(run, "origin", None) == "widget" else None):
+                if least:
+                    guard_config = guardrails.strictest(guard_config, least)
         guard = guardrails.RunGuard.create(guard_config, resume_state.get("guard") if resuming else None, floor)
         if guard is not None and guard.config["injection"]["mode"] != "off":
             guard.canary = guardrails.canary_for(agent.id)
@@ -171,6 +177,7 @@ class AgentEngine:
                             message=run.task or "")
             if guard is not None:
                 _harden_context(guard, state, run)
+                await _keep_to_topics(guard, state, run)
             if guard is not None and run.attachments:
                 # The text read from the files sent with it: the same input
                 # checks as the message (raises GuardrailBlocked).
@@ -226,6 +233,15 @@ class AgentEngine:
                         await closer()
                     except Exception:
                         logger.warning("tool_close_failed run=%s tool=%s", run.id, tool.name, exc_info=True)
+        if guard is not None and guard.config["output"]["moderation"] != "off" and state.structured_value is None:
+            # G5: a small model reads the answer for harmful content before it's delivered.
+            verdict = await guardrails.moderate(guard.restore(_ARTIFACT_NOTE.sub("", result_text or "")))
+            try:
+                guard.moderation_verdict(verdict)
+            except guardrails.GuardrailBlocked as exc:
+                _withhold(state.steps)
+                exc.steps = state.steps
+                raise
         return _checked_result(result_text, ctx, state)
 
     async def _wait_for_approval(
@@ -283,6 +299,31 @@ def _extra_timeout(agent: Agent, toolset: ToolSet, dry_run_tools: bool) -> int:
     # too-long approval then fails cleanly here (caught → refund) instead of
     # the worker being killed and the task re-queued.
     return min(extra_timeout, MAX_EXTRA_TIMEOUT_SECONDS)
+
+
+async def _keep_to_topics(guard: guardrails.RunGuard, state: Any, run: Any) -> None:
+    """G5: an agent kept to its topics says so in its prompt; a message outside
+    them (a small model's verdict) gets a short no, and no tool runs for it."""
+    topics = (guard.config["output"]["topics"] or "").strip()
+    if not topics:
+        return
+    state.effective_system += "\n\n" + guardrails.topics_line(topics)
+    message = run.task or ""
+    if guard.pseudo is not None:  # the helper model doesn't see hidden values either
+        message = guard.pseudo.hide(message)[0]
+    if await guardrails.on_topic(message, topics) is False:
+        guard.off_topic = True
+        guard._event(check="topics", direction="input", action="refused")
+        state.effective_system += "\n\n" + guardrails.OFF_TOPIC_LINE
+
+
+async def _org_floor(db: AsyncSession, agent: Any) -> dict | None:
+    """The minimum guardrails of the agent's organization, if it set one."""
+    org_id = getattr(agent, "org_id", None)
+    if not org_id:
+        return None
+    from app.models.organization import Organization
+    return (await db.execute(select(Organization.guardrails_floor).where(Organization.id == org_id))).scalar_one_or_none()
 
 
 _CONTEXT_WARNING = (

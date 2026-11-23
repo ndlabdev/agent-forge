@@ -22,7 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Iterable
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, cast, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent_access import Access, accessible_agents
@@ -97,6 +98,8 @@ def headline(rule: AlertRule, agent: str, value: float) -> str:
         return f"{agent}: {v} credits spent in the last 24 hours"
     if m == AlertMetric.COST_PER_DAY:
         return f"{agent}: {v} provider cost in the last 24 hours"
+    if m == AlertMetric.GUARDRAIL_FLAGS:
+        return f"{agent}: guardrails flagged {v} run{'' if value == 1 else 's'} in the last {w}"
     if rule.operator in ("lt", "lte"):
         return f"{agent}: {'no' if value == 0 else 'only ' + v} runs in the last {w}"
     return f"{agent}: {v} runs in the last {w}"
@@ -141,6 +144,21 @@ def counted(rule: AlertRule, *, spending: bool = False) -> list:
     return where
 
 
+# What guardrails "saw something" means for an alert: not routine hiding or
+# masking of personal data, but a likely attack or anything blocked.
+_FLAG_PATH = ('$[*] ? (@.check == "injection" || @.check == "prompt_leak" || @.check == "destination" '
+              '|| @.check == "rule_of_two" || @.action == "blocked")')
+
+
+def flagged_sql() -> Any:
+    return func.coalesce(func.jsonb_path_exists(Run.guardrail_events, cast(_FLAG_PATH, JSONPATH)), False)
+
+
+def flagged(events: list | None) -> bool:
+    return any(e.get("check") in ("injection", "prompt_leak", "destination", "rule_of_two")
+               or e.get("action") == "blocked" for e in events or [])
+
+
 def _when():  # when a run ended — or began, for one with no end time
     return func.coalesce(Run.completed_at, Run.created_at)
 
@@ -180,6 +198,13 @@ async def measure(db: AsyncSession, rule: AlertRule, now: datetime) -> dict[str,
     elif m == AlertMetric.RUN_COUNT:
         rows = (await db.execute(
             select(Run.agent_id, func.count()).where(*counted(rule), Run.created_at >= since)
+            .group_by(Run.agent_id))).all()
+        out = {a: float(n) for a, n in rows}
+        if rule.agent_id:
+            out.setdefault(rule.agent_id, 0.0)
+    elif m == AlertMetric.GUARDRAIL_FLAGS:
+        rows = (await db.execute(
+            select(Run.agent_id, func.count()).where(*counted(rule), Run.created_at >= since, flagged_sql())
             .group_by(Run.agent_id))).all()
         out = {a: float(n) for a, n in rows}
         if rule.agent_id:
@@ -420,6 +445,7 @@ class _Run:
     duration_ms: int | None
     credits: float
     cost: float
+    flagged: bool = False
 
 
 def simulate(runs: Iterable[_Run], *, metric: str, operator: str, threshold: float, window_minutes: int,
@@ -469,21 +495,23 @@ def simulate(runs: Iterable[_Run], *, metric: str, operator: str, threshold: flo
 
 def _prefix(rs: list[_Run]) -> list[tuple]:
     """Running totals, so any span of runs sums in O(1): runs, finished,
-    failed, duration total and count, credits, cost."""
-    out = [(0, 0, 0, 0, 0, 0.0, 0.0)]
+    failed, duration total and count, credits, cost, flagged by guardrails."""
+    out = [(0, 0, 0, 0, 0, 0.0, 0.0, 0)]
     for r in rs:
-        n, done, failed, dur, dur_n, credits, cost = out[-1]
+        n, done, failed, dur, dur_n, credits, cost, flags = out[-1]
         fin = r.status in FINISHED
         has_d = fin and r.duration_ms is not None
         out.append((n + 1, done + fin, failed + (r.status in FAILED), dur + (r.duration_ms if has_d else 0),
-                    dur_n + has_d, credits + r.credits, cost + r.cost))
+                    dur_n + has_d, credits + r.credits, cost + r.cost, flags + r.flagged))
     return out
 
 
 def _value(metric: str, span: list, min_runs: int) -> float | None:
-    n, done, failed, dur, dur_n, credits, cost = span
+    n, done, failed, dur, dur_n, credits, cost, flags = span
     if metric == AlertMetric.RUN_COUNT:
         return float(n)
+    if metric == AlertMetric.GUARDRAIL_FLAGS:
+        return float(flags)
     if metric == AlertMetric.CREDITS_PER_DAY:
         return float(credits)
     if metric == AlertMetric.COST_PER_DAY:
@@ -503,10 +531,11 @@ async def preview(db: AsyncSession, rule: AlertRule, now: datetime) -> dict:
     window = DAY if rule.metric in SPENDING else timedelta(minutes=rule.window_minutes)
     rows = (await db.execute(
         select(Run.agent_id, Run.status, Run.created_at, Run.completed_at, Run.duration_ms,
-               Run.credits_used, Run.total_cost)
+               Run.credits_used, Run.total_cost,
+               flagged_sql() if rule.metric == AlertMetric.GUARDRAIL_FLAGS else literal(False))
         .where(*counted(rule, spending=rule.metric in SPENDING), Run.created_at >= start - window)
         .order_by(Run.created_at).limit(PREVIEW_MAX_RUNS))).all()
-    runs = [_Run(a, s, c, e or c, d, float(cr or 0), float(co or 0)) for a, s, c, e, d, cr, co in rows]
+    runs = [_Run(a, s, c, e or c, d, float(cr or 0), float(co or 0), bool(fl)) for a, s, c, e, d, cr, co, fl in rows]
     found = simulate(runs, metric=rule.metric, operator=rule.operator, threshold=rule.threshold,
                      window_minutes=rule.window_minutes, min_runs=rule.min_runs, start=start, end=now,
                      agent_ids=[rule.agent_id] if rule.agent_id else ())

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { GuardrailsConfig } from '~/types/guardrails'
+import { guardrailsSentence } from '~/utils/guardrails'
 import { useAgentVersionsQuery, useAgentVersionDiffQuery, useRestoreVersionMutation } from '~/queries/useAgentVersions'
 import type { PipelineStepDef } from '~/types/pipeline'
 import { toDisplay, whenWords } from '~/utils/pipelineRefs'
@@ -66,7 +68,8 @@ const FIELD_LABELS: Record<string, string> = {
   collaboration_config: 'Collaboration',
   prompt_template_id: 'Prompt Library template',
   prompt_version_pinned: 'Template version',
-  prompt_template_values: 'Template values'
+  prompt_template_values: 'Template values',
+  guardrails: 'Guardrails (for the record — a restore keeps the current ones)'
 }
 const labelOf = (field: string) => FIELD_LABELS[field] ?? field.replace(/_/g, ' ')
 const changedWords = (fields: string[] | null | undefined) => (fields ?? []).map(labelOf).join(', ')
@@ -106,6 +109,7 @@ function valueWords(val: unknown, field: string): string {
     const n = config.allowed_agent_ids?.length ?? 0
     return config.enabled ? `On — can hand work to ${n} agent${n === 1 ? '' : 's'}` : 'Off'
   }
+  if (field === 'guardrails' && typeof val === 'object') return guardrailsSentence(val as Partial<GuardrailsConfig>)
   if (typeof val === 'boolean') return val ? 'Yes' : 'No'
   if (typeof val === 'object') return JSON.stringify(val, null, 2)
   return String(val)

@@ -1,6 +1,6 @@
 # Guardrails & an toàn hệ thống agent — phân tích sâu và kế hoạch
 
-> Ngày: 2026-11-23 · Trạng thái: **G0–G3 đã làm (2026-11-23)**; G4–G5 chưa làm · Liên quan: `backend/app/core/guardrails.py`,
+> Ngày: 2026-11-23 · Trạng thái: **G0–G5 đã làm (2026-11-23)**; còn: Prompt Guard 2 (chờ quyền tải), kiểm tra bám nguồn · Liên quan: `backend/app/core/guardrails.py`,
 > [features/trust-layer.md](features/trust-layer.md) §C, [features/multi-agent.md](features/multi-agent.md)
 
 ## 0. Tóm tắt
@@ -171,7 +171,7 @@ Q1 (2026-11-23): Prompt Guard 2 bị khoá theo giấy phép Llama (cần tài k
 
 Đã duyệt "theo đề xuất" (2026-11-23): Q2 có — Rule of Two bật sẵn cho agent **mới**, agent cũ không đổi; Q5 — bộ
 bình thường của G0 **không** lấy dữ liệu thật từ DB (đủ dùng bộ công khai + câu tự viết, không đưa dữ liệu người
-dùng vào repo). Q1, Q3, Q4 thuộc G3/G4, chưa làm.
+dùng vào repo). Q3: mọi widget có mức sàn Warn cho injection (kể cả widget đang chạy), không tự che PII. Q4: chỉ owner/admin đặt mức tối thiểu; agent cá nhân không bị ảnh hưởng.
 
 
 - **Q1** Tầng phân loại ở G3: chạy model cục bộ trong worker (Prompt Guard 2 86M ≈ vài trăm MB, CPU ~90 ms;
