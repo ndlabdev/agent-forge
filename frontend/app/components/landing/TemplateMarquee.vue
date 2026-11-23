@@ -39,7 +39,7 @@ const rows = [listings.slice(0, half), listings.slice(half)]
       />
     </div>
 
-    <div class="mt-10 space-y-4">
+    <div class="mt-8 space-y-2">
       <div
         v-for="(row, r) in rows"
         :key="r"
@@ -87,6 +87,8 @@ const rows = [listings.slice(0, half), listings.slice(half)]
 <style scoped>
 .marquee {
   overflow: hidden;
+  /* room for a card that lifts on hover — overflow would clip its top border */
+  padding-block: 0.5rem;
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
   mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
 }
