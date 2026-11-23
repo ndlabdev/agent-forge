@@ -98,9 +98,14 @@ export const PLANS: Plan[] = [
           { icon: 'i-lucide-graduation-cap', label: 'Learned examples from your best runs', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-clock', label: 'Schedules & multi-step agents', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-shield-check', label: 'Approval gating (human-in-loop)', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-shield-alert', label: 'Guardrails: personal data, prompt injection, the rule of two, allowed destinations', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-network', label: 'Agent teams: agents that call agents, side by side', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-brain', label: 'Agent memory: notes and what it learns about each person', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-library', label: 'Prompt Library with versions', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-activity', label: 'Monitoring and analytics per agent', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-key-round', label: 'Encrypted secrets vault', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-bug', label: 'Debug mode trace', iconClass: 'text-cyan-500' },
-          { icon: 'i-lucide-store', label: 'Marketplace access', iconClass: 'text-cyan-500' },
+          { icon: 'i-lucide-store', label: 'Gallery of ready-made agents', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-users', label: 'Organizations with roles (Owner/Admin/Member/Viewer)', iconClass: 'text-cyan-500' },
           { icon: 'i-lucide-scroll-text', label: 'Audit log', iconClass: 'text-cyan-500' }
         ]
@@ -147,11 +152,12 @@ export const PLANS: Plan[] = [
         items: [
           { icon: 'i-lucide-mouse-pointer-click', label: 'Browser agent: acts on real websites', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-clipboard-check', label: 'Evals: test cases, AI judge, test before saving', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-wand-sparkles', label: 'Auto-Optimize: better instructions from failing tests and answers rated down', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-globe', label: 'Embeddable agent widget', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-bell', label: 'Monitoring & alert rules', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-bell', label: 'Alert rules and incidents', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-telescope', label: 'Deep Research (standard)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-book-open', label: `${pro.knowledgeBases} knowledge bases · ${storage(pro.knowledgeStorageMb)}`, iconClass: 'text-orange-500' }
         ]
@@ -160,7 +166,7 @@ export const PLANS: Plan[] = [
         title: 'Developer',
         items: [
           { icon: 'i-lucide-code', label: 'REST API with scoped platform keys', iconClass: 'text-emerald-500' },
-          { icon: 'i-lucide-terminal', label: 'MCP server for Claude Code, Cursor and VS Code', iconClass: 'text-emerald-500' },
+          { icon: 'i-lucide-terminal', label: 'MCP server for Claude Code, Cursor and VS Code — and A2A for other agents', iconClass: 'text-emerald-500' },
           { icon: 'i-lucide-webhook', label: 'Webhooks & callbacks', iconClass: 'text-emerald-500' }
         ]
       }
@@ -302,12 +308,18 @@ export const COMPARE: CompareCategory[] = [
       all('Schedules (cron)'),
       all('Multi-step agents'),
       all('Approval gating (human-in-loop)'),
-      all('Guardrails for personal data'),
+      all('Guardrails: personal data, prompt injection, rule of two, allowed destinations'),
+      all('Answer moderation and topic limits (a small model checks)'),
+      all('Agent teams (sub-agents side by side, shared notes)'),
+      all('Agent memory (notes and people)'),
+      all('Prompt Library with versions'),
+      all('Monitoring & analytics'),
       all('Encrypted secrets vault'),
       all('Debug mode trace'),
       all('Re-run failed runs'),
-      all('Marketplace access'),
+      all('Gallery of ready-made agents'),
       all('Org roles (Owner/Admin/Member/Viewer)'),
+      all('Organization minimum guardrails'),
       all('Audit log')
     ]
   },
@@ -316,18 +328,19 @@ export const COMPARE: CompareCategory[] = [
     rows: [
       perTier('Browser agent', t => t.browserAgent ? YES : NO),
       perTier('Evals (golden tests + AI judge)', t => t.evals ? YES : NO),
+      paid('Auto-Optimize (prompts improved from failures, tested first)'),
       paid('Custom HTTP tools'),
       paid('MCP server integrations'),
       paid('Batch runs (up to 500 tasks)'),
       paid('Embeddable agent widget'),
-      paid('Monitoring & alert rules')
+      paid('Alert rules & incidents')
     ]
   },
   {
     title: 'Developer',
     rows: [
       paid('REST API with scoped keys'),
-      paid('MCP server for Claude Code, Cursor and VS Code'),
+      paid('MCP server for Claude Code, Cursor and VS Code; A2A'),
       paid('Webhooks & callbacks')
     ]
   }

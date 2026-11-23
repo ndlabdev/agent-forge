@@ -199,8 +199,8 @@ export const SECURITY: LandingItem[] = [
   },
   {
     icon: 'i-lucide-scan-eye',
-    title: 'Personal data guardrails',
-    text: 'Emails, phone and card numbers, IDs and secrets are found, then hidden from the model, masked or blocked. Turn on injection checks to flag instructions hidden in what tools bring back.'
+    title: 'Guardrails against prompt injection',
+    text: 'Web pages and e-mails reach the model marked as data; instructions hidden in them are flagged, and a small model can take a second look. With the rule of two, an action after outside content waits for you. Personal data can be hidden from the model, masked or blocked.'
   },
   {
     icon: 'i-lucide-shield-alert',
@@ -269,7 +269,7 @@ export const FAQ: { q: string, a: string }[] = [
   },
   {
     q: 'What happens when an agent wants to do something risky?',
-    a: 'You choose which tools need approval. The run pauses, you get a notification, and you approve or reject — on your laptop or your phone. Nothing is sent until you do.'
+    a: 'You choose which tools need approval. The run pauses, you get a notification, and you approve or reject — on your laptop or your phone. Nothing is sent until you do. With the rule of two on (the default for new agents), any action after the agent read a web page, an e-mail or a visitor’s message — while it can reach your private data — waits for you too, and e-mail and HTTP requests can be limited to the addresses and sites you list.'
   }
 ]
 
