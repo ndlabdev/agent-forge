@@ -2,7 +2,7 @@
 import {
   PAGE_SIZE_OPTIONS,
   ADMIN_AI_MODEL_PROVIDER_OPTIONS,
-  ADMIN_ACTIVE_STATUS_OPTIONS,
+  ADMIN_AI_MODEL_STATUS_OPTIONS,
   ADMIN_AI_MODEL_COLUMNS
 } from '~/utils/constants'
 import {
@@ -188,7 +188,7 @@ function severityColor(sev: string): 'success' | 'warning' | 'error' | 'neutral'
 
           <USelect
             v-model="filters.isActive"
-            :items="ADMIN_ACTIVE_STATUS_OPTIONS"
+            :items="ADMIN_AI_MODEL_STATUS_OPTIONS"
             value-key="value"
             class="w-36"
             size="sm"

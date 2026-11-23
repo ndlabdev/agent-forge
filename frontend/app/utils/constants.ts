@@ -527,6 +527,13 @@ export const ADMIN_ACTIVE_STATUS_OPTIONS = [
 
 // ── Admin: AI Models ────────────────────────────────────────
 
+export const ADMIN_AI_MODEL_STATUS_OPTIONS = [
+  { label: 'In use', value: 'in_use' },
+  { label: 'Needs pricing', value: 'needs_pricing' },
+  { label: 'Off', value: 'off' },
+  { label: 'All models', value: undefined }
+]
+
 export const ADMIN_AI_MODEL_PROVIDER_OPTIONS = [
   { label: 'All Providers', value: undefined },
   { label: 'Anthropic', value: 'anthropic' },

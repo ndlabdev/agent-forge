@@ -4,10 +4,19 @@ interface Filters {
   isActive: string | undefined
 }
 
+// Opens on the models in use: the catalog poll adds every new provider model
+// unpriced and off, dozens of them, kept under "Needs pricing".
 const INITIAL_FILTERS: Filters = {
   search: '',
   provider: undefined,
-  isActive: undefined
+  isActive: 'in_use'
+}
+
+/** What each status shows (the API's is_active / needs_pricing). */
+const STATUS_PARAMS: Record<string, Record<string, boolean>> = {
+  in_use: { is_active: true, needs_pricing: false },
+  needs_pricing: { needs_pricing: true },
+  off: { is_active: false, needs_pricing: false }
 }
 
 export function useAdminAIModelList() {
@@ -19,7 +28,7 @@ export function useAdminAIModelList() {
   const hasActiveFilters = computed(() =>
     !!searchDebounced.value
     || filters.provider !== undefined
-    || filters.isActive !== undefined
+    || filters.isActive !== INITIAL_FILTERS.isActive
   )
 
   function clearFilters() {
@@ -66,7 +75,7 @@ export function useAdminAIModelList() {
 
     if (searchDebounced.value) p.search = searchDebounced.value
     if (filters.provider !== undefined) p.provider = filters.provider
-    if (filters.isActive !== undefined) p.is_active = filters.isActive === 'active'
+    if (filters.isActive !== undefined) Object.assign(p, STATUS_PARAMS[filters.isActive])
 
     return p
   })

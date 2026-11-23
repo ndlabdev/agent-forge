@@ -49,6 +49,9 @@ async def list_ai_models(
     search: str | None = Query(None, max_length=200),
     provider: str | None = Query(None, max_length=30),
     is_active: bool | None = Query(None),
+    # The weekly catalog poll adds every new provider model unpriced and off:
+    # the list leaves them out unless asked for.
+    needs_pricing: bool | None = Query(None),
     sort_by: AIModelSortField = Query(AIModelSortField.SORT_ORDER),
     sort_order: SortOrder = Query(SortOrder.ASC),
     page: int = Query(1, ge=1),
@@ -69,6 +72,9 @@ async def list_ai_models(
 
     if is_active is not None:
         filters.append(AIModel.is_active == is_active)
+
+    if needs_pricing is not None:
+        filters.append(AIModel.needs_pricing == needs_pricing)
 
     if filters:
         query = query.where(*filters)
