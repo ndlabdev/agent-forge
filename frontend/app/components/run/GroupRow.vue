@@ -65,25 +65,40 @@ const panelId = useId()
       :type="single ? undefined : 'button'"
       :aria-expanded="single ? undefined : open"
       :aria-controls="single ? undefined : panelId"
-      class="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3 text-left text-sm hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-primary sm:grid-cols-[6.5rem_minmax(0,1fr)_14rem_5.5rem_3.5rem]"
+      class="flex w-full flex-col gap-1 px-4 py-3 text-left text-sm hover:bg-elevated/50 focus-visible:outline-2 focus-visible:outline-primary sm:grid sm:grid-cols-[6.5rem_minmax(0,1fr)_14rem_5.5rem_4.5rem] sm:items-center sm:gap-x-3"
       @click="single ? undefined : (open = !open)"
     >
-      <span class="col-span-2 flex items-center gap-1.5 text-xs font-medium text-toned sm:col-span-1">
+      <!-- What kind; on a phone, its time on the same line -->
+      <span class="flex items-center gap-1.5 text-xs font-medium text-toned">
         <UIcon
           :name="KIND[g.kind].icon"
           class="size-3.5 shrink-0"
           aria-hidden="true"
         />{{ KIND[g.kind].label }}
+        <span class="ms-auto flex items-center gap-1 tabular-nums sm:hidden">
+          {{ clock }}
+          <UIcon
+            v-if="!single"
+            name="i-lucide-chevron-down"
+            class="size-4 transition-transform"
+            :class="open && 'rotate-180'"
+            aria-hidden="true"
+          />
+        </span>
       </span>
       <span class="min-w-0">
         <span class="block truncate font-semibold">{{ title }}</span>
         <span class="block truncate text-xs text-toned">{{ g.agent_name }}</span>
       </span>
       <span
-        class="col-start-1 text-xs sm:col-start-auto sm:text-sm"
+        class="min-w-0 text-xs sm:text-sm"
         :class="outcome.tone"
       >
         <span class="font-medium">{{ outcome.text }}</span>
+        <span
+          v-if="g.credits"
+          class="text-toned sm:hidden"
+        > · {{ formatCredits(g.credits) }}</span>
         <span
           v-if="g.error && g.failed"
           class="block truncate text-xs text-toned"
@@ -91,7 +106,7 @@ const panelId = useId()
         >{{ g.error }}</span>
       </span>
       <span class="hidden text-right text-xs text-toned tabular-nums sm:block">{{ g.credits ? formatCredits(g.credits) : '' }}</span>
-      <span class="row-start-2 flex items-center justify-end gap-1 text-xs text-toned tabular-nums sm:row-start-auto">
+      <span class="hidden items-center justify-end gap-1 text-xs text-toned tabular-nums sm:flex">
         {{ clock }}
         <UIcon
           v-if="!single"
@@ -106,7 +121,7 @@ const panelId = useId()
     <div
       v-if="open && !single"
       :id="panelId"
-      class="space-y-1.5 bg-elevated/30 px-4 pb-3 pt-1 sm:pl-[8.25rem]"
+      class="space-y-1.5 bg-elevated/30 px-3 pb-3 pt-1 sm:pl-[8.25rem]"
     >
       <USkeleton
         v-if="isLoading"
