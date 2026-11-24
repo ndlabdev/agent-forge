@@ -56,7 +56,7 @@ export function useCancelBatchRunMutation(agentId: () => string) {
 }
 
 /** The tasks of a batch, a page at a time, optionally only those in one state. */
-export function useBatchItemsQuery(batchId: () => string, status: () => BatchItemStatus | '') {
+export function useBatchItemsQuery(batchId: () => string, status: () => BatchItemStatus | 'empty' | '') {
   const { api } = useApi()
   return useInfiniteQuery({
     queryKey: computed(() => [...queryKeys.batchRuns.detail(batchId()), 'items', status()] as const),

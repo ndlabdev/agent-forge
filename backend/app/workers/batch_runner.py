@@ -256,18 +256,39 @@ def _stop_reason(error_message: str | None) -> str | None:
     return None
 
 
+def _blank(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, (list, dict)):
+        return not value
+    return False
+
+
+def nothing_found(result: str | None, output: Any) -> bool:
+    """A finished row whose answer is empty: a structured answer with every
+    field blank (the agent found none of it), or no text at all. Shown as
+    "Nothing found", not as done — a row the agent couldn't use looks
+    otherwise just like one it answered."""
+    if isinstance(output, dict) and output:
+        return all(_blank(v) for v in output.values())
+    return not (result or "").strip()
+
+
 async def on_run_ended(run_id: str) -> None:
     """Record the outcome of a batch item's run, once, and ask for the next
     item. A no-op for any other run, and for a run that hasn't ended."""
     async with _session() as db:
         run = (await db.execute(
-            select(Run.status, Run.error_message, Run.batch_id).where(Run.id == run_id)
+            select(Run.status, Run.error_message, Run.batch_id, Run.result, Run.output).where(Run.id == run_id)
         )).one_or_none()
         if run is None or run.batch_id is None or run.status not in RunStatus.TERMINAL:
             return
         batch_id = run.batch_id
         succeeded = run.status == RunStatus.SUCCESS
         stopped = run.status == RunStatus.CANCELLED  # someone stopped this task's run
+        empty = succeeded and nothing_found(run.result, run.output)
         if succeeded:
             item_status, error = BatchItemStatus.SUCCESS, None
         elif stopped:
@@ -280,7 +301,7 @@ async def on_run_ended(run_id: str) -> None:
         recorded = (await db.execute(
             update(BatchRunItem)
             .where(BatchRunItem.run_id == run_id, BatchRunItem.status == BatchItemStatus.RUNNING)
-            .values(status=item_status, error=error)
+            .values(status=item_status, error=error, empty=empty)
             .returning(BatchRunItem.id)
         )).first()
         if recorded is None:
@@ -288,7 +309,10 @@ async def on_run_ended(run_id: str) -> None:
             return
         batch_items_total.labels(item_status).inc()
         counter = BatchRun.completed_count if succeeded else BatchRun.cancelled_count if stopped else BatchRun.failed_count
-        await db.execute(update(BatchRun).where(BatchRun.id == batch_id).values({counter.key: counter + 1}))
+        counts = {counter.key: counter + 1}
+        if empty:
+            counts["empty_count"] = BatchRun.empty_count + 1
+        await db.execute(update(BatchRun).where(BatchRun.id == batch_id).values(counts))
 
         reason = None if succeeded or stopped else _stop_reason(run.error_message)
         if reason:

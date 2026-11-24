@@ -180,8 +180,9 @@ async def create_batch_run(
                 detail={"code": "INVALID_BATCH_TABLE", "message": str(exc)},
             )
         rows, tasks = [row for row, _ in made], [task for _, task in made]
+    to_run = sum(1 for task in tasks if task is not None)
 
-    ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=tasks[0])
+    ctx = await _get_preflight_context(agent_id, current_user, db, sample_task=next(t for t in tasks if t))
 
     _require_plan(ctx)
 
@@ -204,7 +205,7 @@ async def create_batch_run(
 
     await _require_room(db, current_user.id)
     total_tasks = len(tasks)
-    _require_credits(ctx, total_tasks)
+    _require_credits(ctx, to_run)
 
     # Create batch
     batch = BatchRun(
@@ -215,13 +216,15 @@ async def create_batch_run(
         concurrency=body.concurrency,
         task_template=body.template.strip() if body.template else None,
         columns=columns,
+        skipped_count=total_tasks - to_run,
     )
     db.add(batch)
     await db.flush()
 
     # Create items in bulk
     items = [
-        BatchRunItem(batch_id=batch.id, position=i, task=task, data=row, status=BatchItemStatus.PENDING)
+        BatchRunItem(batch_id=batch.id, position=i, task=task or "", data=row,
+                     status=BatchItemStatus.PENDING if task else BatchItemStatus.SKIPPED)
         for i, (task, row) in enumerate(zip(tasks, rows))
     ]
     db.add_all(items)
@@ -441,8 +444,8 @@ async def list_batch_items(
     batch_id: str,
     after: int = Query(default=-1, ge=-1, description="Position of the last item already fetched"),
     limit: int = Query(default=100, ge=1, le=200),
-    item_status: Literal["pending", "running", "success", "error", "timeout", "cancelled"] | None = Query(
-        default=None, alias="status"),
+    item_status: Literal["pending", "running", "success", "error", "timeout", "cancelled", "skipped", "empty"] | None = Query(
+        default=None, alias="status", description="'empty': the rows that finished with nothing in their answer"),
     current_user: User = Depends(require_scope("runs:read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -452,7 +455,9 @@ async def list_batch_items(
         .outerjoin(Run, Run.id == BatchRunItem.run_id)
         .where(BatchRunItem.batch_id == batch_id, BatchRunItem.position > after)
     )
-    if item_status:
+    if item_status == "empty":
+        query = query.where(BatchRunItem.status == BatchItemStatus.SUCCESS, BatchRunItem.empty.is_(True))
+    elif item_status:
         query = query.where(BatchRunItem.status == item_status)
     rows = (await db.execute(query.order_by(BatchRunItem.position).limit(limit + 1))).all()
     page = rows[:limit]
@@ -522,15 +527,16 @@ async def export_batch_run(
         yield batch_table.csv_line(head)
         async for item, result, output in _export_rows(batch.id):
             source = [(item.data or {}).get(name, "") for name in columns] if columns else [item.task]
+            shown = "nothing found" if item.status == BatchItemStatus.SUCCESS and item.empty else item.status
             yield batch_table.csv_line(
-                source + [item.status, result] + [(output or {}).get(name) for name in fields] + [item.error])
+                source + [shown, result] + [(output or {}).get(name) for name in fields] + [item.error])
 
     async def as_json() -> AsyncIterator[str]:
         yield json.dumps(summary, ensure_ascii=False)[:-1] + ', "items": ['
         first = True
         async for item, result, output in _export_rows(batch.id):
             row = {"position": item.position, "task": item.task, "data": item.data, "status": item.status,
-                   "result": result, "output": output, "error": item.error}
+                   "nothing_found": bool(item.empty), "result": result, "output": output, "error": item.error}
             yield ("" if first else ", ") + json.dumps(row, ensure_ascii=False)
             first = False
         yield "]}"

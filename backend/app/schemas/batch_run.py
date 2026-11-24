@@ -66,6 +66,10 @@ class BatchRunOut(BaseModel):
     completed_count: int
     failed_count: int
     cancelled_count: int
+    # Rows that finished with nothing in their answer ("Nothing found").
+    empty_count: int = 0
+    # Rows left out: empty in the columns the template uses (never run).
+    skipped_count: int = 0
     concurrency: int
     stop_reason: str | None = None
     # Table mode: the template its tasks were made from, and the table's columns.
@@ -88,6 +92,8 @@ class BatchRunItemOut(BaseModel):
     # Table mode: the row the task was made from.
     data: dict[str, str] | None = None
     error: str | None
+    # It finished, but its answer is empty: "Nothing found".
+    empty: bool = False
     result: str | None = None
     # An agent with an output schema: its answer's top-level fields (values cut short).
     output: dict[str, Any] | None = None

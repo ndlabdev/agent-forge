@@ -61,9 +61,25 @@ def fill(template: str, row: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda m: row.get(m.group(1).strip(), m.group(0)), template)
 
 
-def tasks_from_rows(template: str, columns: list[str], rows: list[list[Any]]) -> list[tuple[dict[str, str], str]]:
-    """(row as column → value, the task made from it) for every row; raises
-    TableError naming the first row that can't be used."""
+# Cell values that mean "nothing here" (frontend utils/listRows.ts: blankCell).
+_BLANK_CELLS = {"", "-", "–", "—", "n/a", "na", "none", "null", "nil", "?"}
+_ALNUM = re.compile(r"[^\W_]", re.UNICODE)
+
+
+def blank_cell(value: str) -> bool:
+    text = (value or "").strip()
+    if len(text) < 2 and not _ALNUM.search(text):
+        return True
+    return text.lower() in _BLANK_CELLS
+
+
+def tasks_from_rows(
+    template: str, columns: list[str], rows: list[list[Any]],
+) -> list[tuple[dict[str, str], str | None]]:
+    """(row as column → value, the task made from it) for every row — None for
+    a row whose every column the template uses is blank: it is skipped, kept in
+    the table so the one you get back lines up with yours. Raises TableError
+    naming the first row that can't be used."""
     template = template.strip()
     if not template or len(template) > MAX_TEMPLATE_CHARS:
         raise TableError(f"The template must be 1 to {MAX_TEMPLATE_CHARS} characters")
@@ -72,7 +88,8 @@ def tasks_from_rows(template: str, columns: list[str], rows: list[list[Any]]) ->
     if not 1 <= len(rows) <= MAX_ROWS:
         raise TableError(f"A batch takes 1 to {MAX_ROWS} rows")
 
-    made: list[tuple[dict[str, str], str]] = []
+    used = [m.group(1).strip() for m in _PLACEHOLDER.finditer(template)]
+    made: list[tuple[dict[str, str], str | None]] = []
     for number, cells in enumerate(rows, start=1):
         if len(cells) != len(columns):
             raise TableError(f"Row {number} has {len(cells)} values for {len(columns)} columns")
@@ -80,12 +97,15 @@ def tasks_from_rows(template: str, columns: list[str], rows: list[list[Any]]) ->
         for name, value in row.items():
             if len(value) > MAX_CELL_CHARS:
                 raise TableError(f"Row {number}, column “{name}” is longer than {MAX_CELL_CHARS} characters")
+        if all(blank_cell(row.get(name, "")) for name in used):
+            made.append((row, None))
+            continue
         task = fill(template, row).strip()
-        if not task:
-            raise TableError(f"Row {number} makes an empty task")
         if len(task) > MAX_TASK_CHARS:
             raise TableError(f"Row {number} makes a task longer than {MAX_TASK_CHARS} characters")
         made.append((row, task))
+    if all(task is None for _, task in made):
+        raise TableError("Every row is empty in the columns the template uses")
     return made
 
 

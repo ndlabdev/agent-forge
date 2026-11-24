@@ -8,6 +8,10 @@ export interface BatchRun {
   completed_count: number
   failed_count: number
   cancelled_count: number
+  /** Rows that finished with nothing in their answer. */
+  empty_count?: number
+  /** Rows left out: empty in the columns the task uses (kept, never run). */
+  skipped_count?: number
   concurrency: number
   /** Table mode: the template its tasks were made from, and the table's columns. */
   task_template?: string | null
@@ -16,7 +20,7 @@ export interface BatchRun {
   completed_at: string | null
 }
 
-export type BatchItemStatus = 'pending' | 'running' | 'success' | 'error' | 'timeout' | 'cancelled'
+export type BatchItemStatus = 'pending' | 'running' | 'success' | 'error' | 'timeout' | 'cancelled' | 'skipped'
 
 export interface BatchRunItem {
   id: string
@@ -31,6 +35,8 @@ export interface BatchRunItem {
   error: string | null
   /** The first few hundred characters; the whole result is on the run's page and in an export. */
   result: string | null
+  /** It finished, but its answer is empty: "Nothing found". */
+  empty?: boolean
   /** An agent with an output schema: its answer's top-level fields (values cut short). */
   output?: Record<string, string | number | boolean | null> | null
   created_at: string

@@ -86,13 +86,14 @@ class World:
     async def statuses(self, batch_id: str) -> list[str]:
         return [i.status for i in await self.items(batch_id)]
 
-    async def end(self, run_id: str, status: str = "success", error: str | None = None, *, tell: bool = True) -> None:
+    async def end(self, run_id: str, status: str = "success", error: str | None = None, *, tell: bool = True,
+                  result: str | None = "ok", output: Any = None) -> None:
         """The run ends; with tell=False its worker died before telling the batch."""
         from app.models.run import Run
         from app.workers import batch_runner
         async with self.factory() as db:
             await db.execute(update(Run).where(Run.id == run_id).values(
-                status=status, result="ok" if status == "success" else None, error_message=error))
+                status=status, result=result if status == "success" else None, error_message=error, output=output))
             await db.commit()
         if tell:
             await batch_runner.on_run_ended(run_id)
@@ -707,3 +708,73 @@ async def test_deleting_a_batch_removes_its_rows_and_keeps_its_runs(w, api):
         runs = (await db.execute(select(Run.batch_id).where(Run.id.in_(w.enqueued)))).scalars().all()
     assert items == 0 and runs == [None, None]  # the runs stay in the history, no longer tied to a batch
     assert (await api.get(f"/api/v1/batch-runs/{batch_id}")).status_code == 404
+
+
+async def test_rows_with_nothing_in_their_answer_are_kept_apart(w, api, monkeypatch):
+    # Seen live: rows that aren't a contact come back {"name": "", …null} — done,
+    # but nothing found. They're counted, filtered and marked in the CSV.
+    from app.api.v1 import batch_runs
+    from app.workers import batch_runner
+    monkeypatch.setattr(batch_runs, "_export_session", lambda: w.factory())
+    batch_id = await w.batch(tasks=4, concurrency=4)
+    await batch_runner.advance(batch_id)
+    found = {"name": "Mai Tran", "email": None}
+    blank = {"name": "", "email": None, "phone": None, "tags": []}
+    for run_id, (result, output) in zip(w.enqueued, [
+            ('{"name": "Mai Tran"}', found), ('{"name": ""}', blank), ("   ", None), ("Done.", None)]):
+        await w.end(run_id, "success", result=result, output=output)
+    batch = (await api.get(f"/api/v1/batch-runs/{batch_id}")).json()["data"]
+    assert (batch["completed_count"], batch["empty_count"]) == (4, 2)
+    items = (await api.get(f"/api/v1/batch-runs/{batch_id}/items")).json()["data"]
+    assert [i["empty"] for i in items] == [False, True, True, False]
+    empty = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?status=empty")).json()["data"]
+    assert [i["position"] for i in empty] == [1, 2]
+    csv_text = (await api.get(f"/api/v1/batch-runs/{batch_id}/export?format=csv")).text
+    assert [line.split(",")[1] for line in csv_text.strip().splitlines()[1:]] == [
+        "success", "nothing found", "nothing found", "success"]
+
+
+def test_what_counts_as_nothing_found():
+    from app.workers.batch_runner import nothing_found
+    assert nothing_found(None, {"name": "", "email": None, "list": [], "obj": {}})
+    assert nothing_found("  \n ", None) and nothing_found(None, None)
+    assert not nothing_found(None, {"name": "", "count": 0})  # 0 is an answer
+    assert not nothing_found(None, {"ok": False})
+    assert not nothing_found("Nothing to report.", None)  # words are an answer
+    assert not nothing_found("x", {})  # an empty object: judged by the text
+
+
+async def test_empty_rows_are_kept_as_skipped_and_never_run(w, api, priced, monkeypatch):
+    # The table you get back lines up with yours: an empty row stays, marked skipped.
+    from app.api.v1 import batch_runs
+    from app.workers import batch_runner
+    monkeypatch.setattr(batch_runs, "_export_session", lambda: w.factory())
+    agent_id = await w.agent()
+    r = await api.post(f"/api/v1/agents/{agent_id}/batch-runs", json={
+        "template": "Extract the contact from: {{signature}}", "columns": ["company", "signature"],
+        "rows": [["Lumen", "Mai Tran, mai@lumen.io"], ["Empty Co", ""], ["NA Corp", "n/a"], ["Saigon", "Linh Pham"]],
+        "concurrency": 3})
+    assert r.status_code == 201, r.text
+    batch = r.json()["data"]
+    assert (batch["total_count"], batch["skipped_count"]) == (4, 2)
+    await batch_runner.advance(batch["id"])
+    assert len(w.enqueued) == 2  # only the two rows with something in them
+    for run_id in w.enqueued:
+        await w.end(run_id, "success")
+    await batch_runner.advance(batch["id"])
+    batch = (await api.get(f"/api/v1/batch-runs/{batch['id']}")).json()["data"]
+    assert (batch["status"], batch["completed_count"]) == ("completed", 2)
+    items = (await api.get(f"/api/v1/batch-runs/{batch['id']}/items")).json()["data"]
+    assert [(i["position"], i["status"]) for i in items] == [(0, "success"), (1, "skipped"), (2, "skipped"), (3, "success")]
+    skipped = (await api.get(f"/api/v1/batch-runs/{batch['id']}/items?status=skipped")).json()["data"]
+    assert [i["data"]["company"] for i in skipped] == ["Empty Co", "NA Corp"]
+    import csv
+    import io
+    lines = list(csv.reader(io.StringIO((await api.get(f"/api/v1/batch-runs/{batch['id']}/export?format=csv")).text)))
+    assert [line[0] for line in lines[1:]] == ["Lumen", "Empty Co", "NA Corp", "Saigon"]
+    assert [line[2] for line in lines[1:]] == ["success", "skipped", "skipped", "success"]
+
+    # A table that is empty everywhere is refused, with the reason.
+    r = await api.post(f"/api/v1/agents/{agent_id}/batch-runs", json={
+        "template": "{{signature}}", "columns": ["signature"], "rows": [[""], ["-"]]})
+    assert r.status_code == 422 and "Every row is empty" in r.json()["detail"]["message"]

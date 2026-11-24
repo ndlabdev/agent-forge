@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import String, Integer, SmallInteger, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import Boolean, String, Integer, SmallInteger, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -28,6 +28,8 @@ class BatchItemStatus:
     ERROR = "error"
     TIMEOUT = "timeout"
     CANCELLED = "cancelled"
+    # A table row with nothing in the columns its template uses: never run.
+    SKIPPED = "skipped"
 
 
 class BatchRun(Base):
@@ -44,6 +46,10 @@ class BatchRun(Base):
     total_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     completed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Rows whose run finished with nothing in its answer (core: batch_runner.nothing_found).
+    empty_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Rows left out because they were empty (status skipped, never run).
+    skipped_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cancelled_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     concurrency: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
     # Why it stopped early: "insufficient_credits", "agent_unavailable", "account_inactive".
@@ -77,4 +83,6 @@ class BatchRunItem(Base):
     # Template mode: the row (column → value) its task was made from.
     data: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # It succeeded but its answer is empty — every field blank, or no text: "Nothing found".
+    empty: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     created_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), server_default=func.now())

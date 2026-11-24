@@ -37,7 +37,7 @@ def test_a_value_is_text_never_a_placeholder():
     ("{{a}}", ["a" * 65], [["x"]], "can't be used"),
     ("{{a}}", ["a"], [["x", "y"]], "Row 1 has 2 values for 1 columns"),
     ("{{a}}", ["a"], [["ok"], ["y" * 5001]], "Row 2, column “a” is longer"),
-    ("{{a}}", ["a"], [["ok"], ["  "]], "Row 2 makes an empty task"),
+    ("{{a}}", ["a"], [["  "], ["n/a"], ["-"]], "Every row is empty in the columns the template uses"),
     ("{{a}}{{a}}{{a}}", ["a"], [["z" * 4000]], "Row 1 makes a task longer"),
     ("{{a}}", ["a"], [], "1 to 500 rows"),
     ("{{a}}", ["a"], [["x"]] * 501, "1 to 500 rows"),
@@ -74,3 +74,21 @@ def test_csv_cells_keep_commas_quotes_and_line_breaks():
     line = bt.csv_line(['He said "hi", twice', "two\nlines", None, 3, {"a": 1}])
     assert list(csv.reader(io.StringIO(line))) == [['He said "hi", twice', "two\nlines", "", "3", '{"a": 1}']]
     assert bt.csv_line(["a"]).endswith("\r\n")
+
+
+def test_a_row_empty_in_the_templates_columns_is_skipped_not_refused():
+    # Kept as None (the batch keeps it as "skipped") so the table you get back lines up with yours.
+    made = bt.tasks_from_rows("Extract from: {{sig}} ({{co}})", ["co", "sig", "note"],
+                              [["Lumen", "Mai Tran, mai@x.io", ""], ["Empty Co", "", "x"], ["NA Corp", "n/a", ""],
+                               ["", "—", "something"], ["Saigon", "Linh Pham", ""]])
+    assert [task is None for _, task in made] == [False, False, False, True, False]
+    assert made[1][1] == "Extract from:  (Empty Co)"  # another used column has text: it runs
+    assert made[3][0] == {"co": "", "sig": "—", "note": "something"}
+
+
+@pytest.mark.parametrize("value, blank", [
+    ("", True), ("  ", True), ("-", True), ("—", True), ("N/A", True), ("none", True), ("?", True), (".", True),
+    ("A", False), ("7", False), ("ok", False), ("Mai", False), ("Đ", False),
+])
+def test_what_counts_as_a_blank_cell(value, blank):
+    assert bt.blank_cell(value) is blank

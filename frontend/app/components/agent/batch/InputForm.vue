@@ -7,6 +7,7 @@ import { useUserQuery } from '~/queries/useUser'
 import { useEstimateBatchMutation } from '~/queries/useBatchRuns'
 import { useStartRunMutation } from '~/queries/useRuns'
 import { getErrorMessage } from '~/utils/error'
+import { blankCell, nothingFound, rowsToTry } from '~/utils/listRows'
 
 // Run on a list (direction B1 + "try the first row"): ① your list — a
 // spreadsheet, or lines pasted in (a table of one column, "input") ② what to
@@ -147,70 +148,116 @@ function fill(row: string[]): string {
   }).trim()
 }
 
+const usedColumns = computed(() => [...new Set([...template.value.matchAll(PLACEHOLDER)].map(m => m[1]!.trim()))])
+
+// A row whose every column the task uses is empty (or "-", "n/a"…) gives the
+// agent nothing to work on: it is left out, and the form says which.
+const skipped = computed(() => {
+  const at = usedColumns.value.map(name => columns.value.indexOf(name))
+  if (!at.length || at.includes(-1)) return []
+  return rows.value.flatMap((row, i) => at.every(c => blankCell(row[c])) ? [i] : [])
+})
+// Where each row that runs sits in the file (rows left out are skipped).
+const runIndexes = computed(() => {
+  const out = new Set(skipped.value)
+  return rows.value.flatMap((_, i) => out.has(i) ? [] : [i])
+})
+const runRows = computed(() => skipped.value.length ? runIndexes.value.map(i => rows.value[i]!) : rows.value)
+const skippedNote = computed(() => {
+  const n = skipped.value.length
+  if (!n) return ''
+  const shown = skipped.value.slice(0, 8).map(i => i + 1).join(', ')
+  const which = usedColumns.value.map(tag).join(' / ')
+  return `${n} row${n === 1 ? '' : 's'} will be skipped — ${which} is empty: row${n === 1 ? '' : 's'} ${shown}${n > 8 ? ` and ${n - 8} more` : ''}. They stay in your table, marked “skipped”.`
+})
+
 const templateProblem = computed(() => {
   if (!rows.value.length) return ''
-  const used = [...template.value.matchAll(PLACEHOLDER)].map(m => m[1]!.trim())
-  if (!used.length) return 'The task uses no column — click a column to put it in.'
-  const unknown = used.find(name => !columns.value.includes(name))
+  if (!usedColumns.value.length) return 'The task uses no column — click a column to put it in.'
+  const unknown = usedColumns.value.find(name => !columns.value.includes(name))
   if (unknown) return `${tag(unknown)} is not a column of your list.`
-  const long = rows.value.findIndex(row => fill(row).length > BATCH_LIMITS.task)
-  if (long !== -1) return `Row ${long + 1} makes a task longer than ${BATCH_LIMITS.task} characters.`
-  const empty = rows.value.findIndex(row => !fill(row))
-  if (empty !== -1) return `Row ${empty + 1} makes an empty task.`
+  if (!runRows.value.length) return 'Every row is empty in the columns the task uses.'
+  const long = runRows.value.findIndex(row => fill(row).length > BATCH_LIMITS.task)
+  if (long !== -1) return `A row makes a task longer than ${BATCH_LIMITS.task} characters: “${fill(runRows.value[long]!).slice(0, 60)}…”`
   return ''
 })
 
 // ── ③ What you get back ──
 const resultColumns = computed(() => props.outputFields?.length ? props.outputFields : ['answer'])
-const previewRows = computed(() => rows.value.slice(0, 3))
-const firstTask = computed(() => rows.value.length && !templateProblem.value ? fill(rows.value[0]!) : '')
+const previewRows = computed(() => runRows.value.slice(0, 3))
+const firstTask = computed(() => runRows.value.length && !templateProblem.value ? fill(runRows.value[0]!) : '')
 
-// ── Try the first row: one ordinary run, its answer shown here ──
+// ── Try a few rows first: the first and two picked at random — ordinary
+// runs, their answers shown here (a row unlike the others is often mid-file).
 const { api } = useApi()
 const startRun = useStartRunMutation(() => props.agentId)
-const trial = ref<{ task: string, run: RunOut | null, error: string } | null>(null)
+interface Trial { row: number, task: string, run: RunOut | null, error: string }
+const trials = ref<Trial[]>([])
+const trialKey = ref('')
 let trialToken = 0
-const trying = computed(() => !!trial.value && !trial.value.error && (!trial.value.run
-  || ['pending', 'running'].includes(trial.value.run.status)))
+const ACTIVE = ['pending', 'running']
+const trying = computed(() => trials.value.some(t => !t.error && (!t.run || ACTIVE.includes(t.run.status))))
+const trialCount = computed(() => Math.min(3, runRows.value.length))
 
-async function tryFirstRow() {
-  const task = firstTask.value
-  if (!task) return
-  const token = ++trialToken
-  trial.value = { task, run: null, error: '' }
+async function tryOne(token: number, at: number): Promise<void> {
+  const update = (patch: Partial<Trial>) => {
+    if (token !== trialToken) return
+    trials.value = trials.value.map((t, i) => i === at ? { ...t, ...patch } : t)
+  }
   try {
-    const started = await startRun.mutateAsync({ task })
-    let run = started.data
+    let run = (await startRun.mutateAsync({ task: trials.value[at]!.task })).data
     // Bounded: a run ends within its own time limit (2 minutes) — look for 2.5.
-    for (let i = 0; i < 75 && ['pending', 'running'].includes(run.status); i++) {
-      if (token !== trialToken) return
-      trial.value = { task, run, error: '' }
+    for (let i = 0; i < 75 && ACTIVE.includes(run.status); i++) {
+      update({ run })
       await new Promise(resolve => setTimeout(resolve, 2000))
+      if (token !== trialToken) return
       run = (await api<{ data: RunOut }>(`/runs/${run.id}`)).data
     }
-    if (token === trialToken) trial.value = { task, run, error: '' }
+    update({ run })
   } catch (err) {
-    if (token === trialToken) trial.value = { task, run: null, error: getErrorMessage(err) }
+    update({ error: getErrorMessage(err) })
   }
 }
 
-// A changed list or task makes the try out of date.
-watch([template, rows], () => {
-  if (trial.value && trial.value.task !== firstTask.value) {
+async function tryRows() {
+  if (!firstTask.value) return
+  const token = ++trialToken
+  trialKey.value = `${template.value}|${runRows.value.length}`
+  // (row: its number in the file, as the table and the CSV count them)
+  trials.value = rowsToTry(runRows.value.length).map(i => ({ row: runIndexes.value[i]!, task: fill(runRows.value[i]!), run: null, error: '' }))
+  await Promise.all(trials.value.map((_, at) => tryOne(token, at)))
+}
+
+// A changed list or task makes the tries out of date.
+watch([template, runRows], () => {
+  if (trials.value.length && trialKey.value !== `${template.value}|${runRows.value.length}`) {
     trialToken++
-    trial.value = null
+    trials.value = []
   }
 })
 
-const trialFields = computed(() => {
-  const output = trial.value?.run?.output
+function fieldsOf(run: RunOut | null): [string, string][] | null {
+  const output = run?.output
   return output && typeof output === 'object' && !Array.isArray(output)
-    ? Object.entries(output as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v)] as const)
+    ? Object.entries(output as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined || v === '' ? '—' : typeof v === 'string' ? v : JSON.stringify(v)])
     : null
+}
+const trialLine = computed(() => {
+  const { done, empty, failed } = trialSummary.value
+  const n = trials.value.length
+  const parts = [`${done - empty} answered`]
+  if (empty) parts.push(`${empty} with nothing found`)
+  if (failed) parts.push(`${failed} didn't finish`)
+  return `Tried ${n} row${n === 1 ? '' : 's'}: ${parts.join(', ')}`
+})
+const trialSummary = computed(() => {
+  const done = trials.value.filter(t => t.run?.status === 'success')
+  const empty = done.filter(t => nothingFound(t.run!.result, t.run!.output)).length
+  return { done: done.length, empty, failed: trials.value.filter(t => t.error || (t.run && !ACTIVE.includes(t.run.status) && t.run.status !== 'success')).length }
 })
 
 // ── Running it ──
-const count = computed(() => rows.value.length)
+const count = computed(() => runRows.value.length)
 const problem = computed(() => {
   if (source.value === 'paste' && count.value > BATCH_LIMITS.rows) return `That is ${count.value} lines; the most is ${BATCH_LIMITS.rows}.`
   return templateProblem.value
@@ -233,6 +280,8 @@ const actsOutside = computed(() => (props.agentTools ?? []).some(tool => TOOLS_A
 const confirming = ref(false)
 
 function payload(): BatchRunCreate {
+  // Every row: the server leaves out the empty ones the same way (kept as
+  // "skipped", so the table you get back lines up with yours).
   return { template: template.value, columns: columns.value, rows: rows.value, concurrency: concurrency.value }
 }
 
@@ -376,6 +425,13 @@ function onConfirmed() {
             </UButton>
           </div>
           <p
+            v-if="skippedNote"
+            class="text-xs text-warning"
+            data-testid="batch-skipped"
+          >
+            {{ skippedNote }}
+          </p>
+          <p
             v-if="firstTask"
             class="text-xs text-muted break-words"
             data-testid="batch-first-task"
@@ -456,63 +512,91 @@ function onConfirmed() {
             >{{ name }}</span>— download it as CSV when it's done.
           </p>
 
-          <!-- The first row, tried -->
+          <!-- A few rows, tried -->
           <div
-            v-if="trial"
-            class="rounded-lg border p-3 text-xs space-y-2"
-            :class="trial.error || (trial.run && trial.run.status !== 'success' && !trying) ? 'border-error/40' : trying ? 'border-default' : 'border-success/40'"
+            v-if="trials.length"
+            class="space-y-2"
             data-testid="batch-trial"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="font-semibold">
-                <template v-if="trying">
-                  <UIcon
-                    name="i-lucide-loader-2"
-                    class="size-3.5 animate-spin align-[-2px]"
-                  /> Running row 1…
-                </template>
-                <template v-else-if="trial.run?.status === 'success'">Row 1 — what it answered</template>
-                <template v-else>Row 1 didn't finish</template>
-              </span>
-              <NuxtLink
-                v-if="trial.run"
-                :to="`/runs/${trial.run.id}`"
-                class="text-primary hover:underline"
-              >view run</NuxtLink>
-            </div>
-            <dl
-              v-if="trialFields && trial.run?.status === 'success'"
-              class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"
-            >
-              <template
-                v-for="[key, value] in trialFields"
-                :key="key"
-              >
-                <dt class="text-muted">
-                  {{ key }}
-                </dt>
-                <dd class="font-medium break-words">
-                  {{ value }}
-                </dd>
+            <p class="text-xs font-semibold">
+              <template v-if="trying">
+                <UIcon
+                  name="i-lucide-loader-2"
+                  class="size-3.5 animate-spin align-[-2px]"
+                /> Trying {{ trials.length }} row{{ trials.length === 1 ? '' : 's' }}…
               </template>
-            </dl>
-            <p
-              v-else-if="trial.run?.status === 'success'"
-              class="whitespace-pre-wrap break-words line-clamp-6"
-            >
-              {{ trial.run.result }}
+              <template v-else>
+                {{ trialLine }}
+              </template>
             </p>
+            <div class="grid gap-2 sm:grid-cols-3">
+              <div
+                v-for="t in trials"
+                :key="t.row"
+                class="rounded-lg border p-3 text-xs space-y-1.5 min-w-0"
+                :class="t.error || (t.run && !ACTIVE.includes(t.run.status) && t.run.status !== 'success') ? 'border-error/40'
+                  : t.run?.status === 'success' && nothingFound(t.run.result, t.run.output) ? 'border-warning/50 bg-warning/5'
+                    : t.run?.status === 'success' ? 'border-success/40' : 'border-default'"
+                :data-row="t.row + 1"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-semibold">Row {{ t.row + 1 }}</span>
+                  <NuxtLink
+                    v-if="t.run"
+                    :to="`/runs/${t.run.id}`"
+                    class="text-primary hover:underline"
+                  >view run</NuxtLink>
+                </div>
+                <p class="text-muted line-clamp-2 break-words">
+                  {{ t.task }}
+                </p>
+                <p
+                  v-if="!t.error && (!t.run || ACTIVE.includes(t.run.status))"
+                  class="text-muted"
+                >
+                  Running…
+                </p>
+                <p
+                  v-else-if="t.run?.status === 'success' && nothingFound(t.run.result, t.run.output)"
+                  class="font-semibold text-warning"
+                >
+                  Nothing found in this row
+                </p>
+                <dl
+                  v-else-if="t.run?.status === 'success' && fieldsOf(t.run)"
+                  class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5"
+                >
+                  <template
+                    v-for="[key, value] in fieldsOf(t.run)!"
+                    :key="key"
+                  >
+                    <dt class="text-muted">
+                      {{ key }}
+                    </dt>
+                    <dd class="font-medium wrap-anywhere">
+                      {{ value }}
+                    </dd>
+                  </template>
+                </dl>
+                <p
+                  v-else-if="t.run?.status === 'success'"
+                  class="whitespace-pre-wrap break-words line-clamp-5"
+                >
+                  {{ t.run.result }}
+                </p>
+                <p
+                  v-else
+                  class="text-error break-words"
+                >
+                  {{ t.error || t.run?.error_message || t.run?.status }}
+                </p>
+              </div>
+            </div>
             <p
-              v-else-if="!trying"
-              class="text-error break-words"
+              v-if="!trying"
+              class="text-xs text-muted"
             >
-              {{ trial.error || trial.run?.error_message || trial.run?.status }}
-            </p>
-            <p
-              v-if="!trying && trial.run?.status === 'success'"
-              class="text-muted"
-            >
-              Looks right? Run the whole list. Not quite? Change the task in step 2 and try again.
+              Look right? Run the whole list. Not quite? Change the task in step 2 and try again.
             </p>
           </div>
         </div>
@@ -565,9 +649,9 @@ function onConfirmed() {
         :disabled="!firstTask || trying"
         :loading="trying"
         data-testid="batch-try"
-        @click="tryFirstRow"
+        @click="tryRows"
       >
-        Try the first row
+        Try {{ trialCount || 3 }} row{{ trialCount === 1 ? '' : 's' }} first
       </UButton>
       <UButton
         block

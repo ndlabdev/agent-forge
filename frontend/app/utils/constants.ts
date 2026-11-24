@@ -777,7 +777,8 @@ export const BATCH_ITEM_STATUS_COLORS: Record<BatchItemStatus, BadgeColor> = {
   success: 'success',
   error: 'error',
   timeout: 'warning',
-  cancelled: 'neutral'
+  cancelled: 'neutral',
+  skipped: 'neutral'
 }
 
 // ── Approvals ──────────────────────────────────────────────

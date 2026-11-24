@@ -22,22 +22,25 @@ const emit = defineEmits<{
 const active = computed(() => props.batch.status === 'pending' || props.batch.status === 'running')
 // A cancelled batch stays open until its last running tasks end.
 const settling = computed(() => props.batch.status === 'cancelled' && !props.batch.completed_at)
-const done = computed(() => props.batch.completed_count + props.batch.failed_count + props.batch.cancelled_count)
+const done = computed(() => props.batch.completed_count + props.batch.failed_count + props.batch.cancelled_count
+  + (props.batch.skipped_count ?? 0))
 const progress = computed(() => props.batch.total_count ? Math.round(done.value / props.batch.total_count * 100) : 0)
 const canRetry = computed(() => props.batch.failed_count > 0
   && (props.batch.status === 'completed' || props.batch.status === 'stopped'))
 
 // ('all', not an empty value: the select reads an empty value as "cleared".)
-const filter = ref<BatchItemStatus | 'all'>('all')
-const filters = [
+const filter = ref<BatchItemStatus | 'empty' | 'all'>('all')
+const filters = computed(() => [
   { label: 'All rows', value: 'all' },
+  { label: `Needs a look${props.batch.empty_count ? ` (${props.batch.empty_count})` : ''}`, value: 'empty' },
   { label: 'Succeeded', value: 'success' },
   { label: 'Failed', value: 'error' },
   { label: 'Timed out', value: 'timeout' },
   { label: 'Running', value: 'running' },
   { label: 'Pending', value: 'pending' },
-  { label: 'Cancelled', value: 'cancelled' }
-]
+  { label: 'Cancelled', value: 'cancelled' },
+  { label: 'Skipped (empty)', value: 'skipped' }
+])
 
 const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage, refetch } = useBatchItemsQuery(
   () => props.batch.id, () => filter.value === 'all' ? '' : filter.value)
@@ -63,7 +66,8 @@ function answer(item: BatchRunItem, field: string): string {
   return value === null || value === undefined ? '' : String(value)
 }
 const STATUS_LABEL: Record<string, string> = {
-  pending: 'Waiting', running: 'Running', success: 'Done', error: 'Failed', timeout: 'Timed out', cancelled: 'Cancelled'
+  pending: 'Waiting', running: 'Running', success: 'Done', error: 'Failed', timeout: 'Timed out', cancelled: 'Cancelled',
+  skipped: 'Skipped'
 }
 
 // The tasks change as long as the batch does: whenever its counters move, look again.
@@ -125,7 +129,11 @@ const exportItems = [[
             class="text-xs text-muted mt-1 tabular-nums"
             data-testid="batch-counts"
           >
-            {{ batch.completed_count }} succeeded · {{ batch.failed_count }} failed
+            {{ batch.completed_count - (batch.empty_count ?? 0) }} answered<template v-if="batch.empty_count">
+              · <span class="text-warning font-medium">{{ batch.empty_count }} nothing found</span>
+            </template> · {{ batch.failed_count }} failed<template v-if="batch.skipped_count">
+              · {{ batch.skipped_count }} skipped (empty)
+            </template>
             <span v-if="batch.cancelled_count"> · {{ batch.cancelled_count }} cancelled</span>
             · {{ batch.concurrency }} at once
           </p>
@@ -288,8 +296,9 @@ const exportItems = [[
             <tr
               v-for="item in items"
               :key="item.id"
-              :data-status="item.status"
+              :data-status="item.empty ? 'empty' : item.status"
               class="border-t border-default align-top"
+              :class="item.empty && 'bg-warning/5'"
             >
               <td class="px-3 py-2 text-muted tabular-nums">
                 {{ item.position + 1 }}
@@ -320,11 +329,11 @@ const exportItems = [[
               </td>
               <td class="px-3 py-2 whitespace-nowrap text-right">
                 <UBadge
-                  :color="BATCH_ITEM_STATUS_COLORS[item.status]"
+                  :color="item.empty ? 'warning' : BATCH_ITEM_STATUS_COLORS[item.status]"
                   variant="subtle"
                   size="xs"
                 >
-                  {{ STATUS_LABEL[item.status] ?? item.status }}
+                  {{ item.empty ? 'Nothing found' : STATUS_LABEL[item.status] ?? item.status }}
                 </UBadge>
                 <NuxtLink
                   v-if="item.run_id"
