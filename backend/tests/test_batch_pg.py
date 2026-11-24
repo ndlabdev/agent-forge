@@ -499,8 +499,12 @@ async def test_the_estimate_of_an_agent_with_steps_is_what_its_steps_cost(w, api
         assert r.status_code == 200, r.text
         return r.json()["data"]
 
-    assert ((await estimate(plain))["credit_cost_per_task"], (await estimate(plain))["total_credits"]) == (2, 6)
+    # A single-step agent's rows: 0.1 + their model use ($0.0069 guessed at the
+    # unknown model's $3 / $15 → 0.69) — three come to 2.37: the next whole credit.
+    est = await estimate(plain)
+    assert (est["credits_per_row"], est["total_credits"], est["row_credits"]) == (pytest.approx(0.79), 3, 0.1)
     steps = await estimate(stepped)
+    assert steps["row_credits"] is None  # its steps are runs of their own, priced as ever
     assert (steps["credit_cost_per_task"], steps["total_credits"], steps["model"]) == (9, 27, "steps")
 
     # The check before a batch starts uses the same number.
@@ -527,11 +531,11 @@ async def test_a_stopped_batch_resumes_with_the_tasks_it_still_has(w, api, price
     api.as_user(1)
     assert (await api.post(f"/api/v1/batch-runs/{batch_id}/resume")).status_code == 404
     api.as_user(0)
-    await _set_credits(w, 7)  # four tasks pending at 2 credits each
+    await _set_credits(w, 3)  # four rows pending at about 0.79 credits each
     r = await api.post(f"/api/v1/batch-runs/{batch_id}/resume")
-    assert r.status_code == 402 and "8 credits for 4 tasks" in r.json()["detail"]["message"]
+    assert r.status_code == 402 and "about 4 credits for 4 rows" in r.json()["detail"]["message"]
     assert (await w.get(batch_id)).status == "stopped"
-    await _set_credits(w, 8)
+    await _set_credits(w, 4)
     r = await api.post(f"/api/v1/batch-runs/{batch_id}/resume")
     assert r.status_code == 200 and (r.json()["data"]["status"], r.json()["data"]["stop_reason"]) == ("running", None)
     assert w.advances[-1] == batch_id
@@ -556,9 +560,9 @@ async def test_retrying_runs_only_the_failed_tasks_as_new_runs(w, api, priced):
     await batch_runner.advance(batch_id)
     assert (await w.get(batch_id)).status == "completed"
 
-    await _set_credits(w, 3)  # two tasks at 2 credits
+    await _set_credits(w, 1)  # two rows at about 0.79 credits
     assert (await api.post(f"/api/v1/batch-runs/{batch_id}/retry")).status_code == 402
-    await _set_credits(w, 4)
+    await _set_credits(w, 2)
     r = await api.post(f"/api/v1/batch-runs/{batch_id}/retry")
     assert r.status_code == 200, r.text
     again = r.json()["data"]

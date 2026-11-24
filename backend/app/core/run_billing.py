@@ -5,6 +5,11 @@ the model is worth more than those credits: ceil(cost / CREDIT_VALUE_USD).
 Generated images are left out (each is charged its own credits by the tool).
 With your own key, nothing.
 
+A row of a list (a batch run's task) is charged by its model use alone:
+LIST_ROW_CREDITS + cost / CREDIT_VALUE_USD, fractions added up over the list
+and taken as whole credits as it goes — so a list comes to the next whole
+credit of what its rows used, at least 1.
+
 And a run can't spend more than its payer can pay: its cost limit is the
 agent's, or what the credits left (with the ones reserved) cover — whichever
 is less. So a run never costs the platform more than it brings in.
@@ -13,11 +18,13 @@ from __future__ import annotations
 
 import logging
 import math
+from decimal import Decimal
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.models.batch_run import BatchRun
 from app.models.credit_transaction import CreditTransaction
 from app.models.organization import Organization
 from app.models.user import User
@@ -109,4 +116,53 @@ async def charge_over(
         run_id=run_id, reference_id=f"{run_id}:over",
     ))
     logger.info("credits_over run=%s extra=%d taken=%d balance=%d", run_id, extra, taken, after)
+    return taken
+
+
+# ── Run on a list ────────────────────────────────────────────
+
+# What a row holds while it runs: a whole credit, so one can't start with none
+# left. What it comes to is settled when it ends.
+LIST_ROW_HOLD = 1
+
+
+def list_row_due(cost: float) -> Decimal:
+    """What one row comes to, in credits (a fraction)."""
+    due = float(get_settings().LIST_ROW_CREDITS) + cost / credit_value()
+    return Decimal(str(round(due, 4)))
+
+
+async def settle_list_row(
+    db: AsyncSession, txn: CreditTransaction, *, batch_id: str, hold: int, cost: float, run_id: str,
+) -> int:
+    """Charge a finished row of a list: the whole credits its list now comes to
+    beyond those already taken (often 0 or 1), instead of the *hold* reserved
+    when it started. Returns the credits taken. What couldn't be paid (nothing
+    left) stays due, and is taken with a later row."""
+    due = list_row_due(cost)
+    # The list's row first, then the payer's — the same order for every row of
+    # it. (NO KEY UPDATE: rows being added that point at the list aren't blocked.)
+    batch = (await db.execute(
+        select(BatchRun).where(BatchRun.id == batch_id)
+        .with_for_update(key_share=True).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if batch is None:  # deleted while this row ran: on its own
+        owed = max(1, math.ceil(due))
+    else:
+        batch.due_credits = Decimal(batch.due_credits or 0) + due
+        owed = max(0, math.ceil(batch.due_credits) - batch.charged_credits)
+
+    table, key = (Organization, txn.org_id) if txn.org_id else (User, txn.user_id)
+    left = (await db.execute(select(table.credits).where(table.id == key).with_for_update())).scalar()
+    taken = min(owed, hold + max(0, int(left or 0)))
+    after = (await db.execute(
+        update(table).where(table.id == key).values(credits=table.credits + (hold - taken)).returning(table.credits)
+    )).scalar_one()
+    txn.amount = -taken
+    txn.balance_after = int(after)
+    if batch is not None:
+        batch.charged_credits += taken
+    if taken < owed:
+        logger.warning("list_row_short run=%s batch=%s owed=%d taken=%d", run_id, batch_id, owed, taken)
+    logger.info("list_row_settled run=%s batch=%s due=%s taken=%d balance=%d", run_id, batch_id, due, taken, after)
     return taken

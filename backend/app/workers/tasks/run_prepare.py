@@ -153,7 +153,7 @@ async def _prepare_new_run(
     """Select the model, resolve BYOK, enforce the monthly budget, reserve
     credits and mark the run RUNNING. Returns None if the run was failed."""
     # Load AI models from DB into cache
-    from app.core import provider_health
+    from app.core import provider_health, run_billing
     from app.core.llm_router import (
         get_credit_cost,
         get_models,
@@ -189,6 +189,10 @@ async def _prepare_new_run(
             await emit("done", {"status": "error", "result": "RESEARCH_DEPTH_NOT_ALLOWED"})
             return None
         credit_cost = research.credit_cost(credit_cost, depth)
+    elif run.batch_id:
+        # A row of a list is charged by its model use when it ends
+        # (run_billing.settle_list_row); it holds one credit meanwhile.
+        credit_cost = run_billing.LIST_ROW_HOLD
     provider = get_provider(model)
 
     # Check for BYOK (Bring Your Own Key) matching the model's provider

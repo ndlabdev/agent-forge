@@ -83,3 +83,25 @@ async def estimate(
         db, agent.pipeline, owner_id=agent.user_id, org_id=agent.org_id, user_id=user_id, tier=tier,
         sample_task=sample_task, db_models=db_models)
     return RunCost(credits=total, model="steps", byok=total == 0)
+
+
+# A rough row: what an agent's model call usually adds to its own instructions.
+_TASK_TOKENS, _TOOL_TOKENS, _OUTPUT_TOKENS, _TOOL_STEPS = 300, 250, 400, 3
+
+
+def list_row_credits(agent: Agent, cost: RunCost, *, db_models: dict | None) -> float:
+    """What one row of a list is expected to come to, in credits (a fraction):
+    the row itself plus its model use, guessed from the agent's instructions and
+    tools — trying a few rows tells better. An agent with steps: its steps' own
+    credits, as ever (each is a run of its own)."""
+    if cost.byok:
+        return 0.0
+    if agent.pipeline:
+        return float(cost.credits)
+    from app.core.llm_router import estimate_cost
+    from app.core.run_billing import list_row_due
+    tools = len(agent.tools or [])
+    calls = _TOOL_STEPS if tools else 1
+    tokens_in = len(agent.system_prompt or "") // 4 + _TASK_TOKENS + tools * _TOOL_TOKENS
+    usd = estimate_cost(cost.model, tokens_in * calls, _OUTPUT_TOKENS * calls, db_models=db_models)
+    return float(list_row_due(usd))

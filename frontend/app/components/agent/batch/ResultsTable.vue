@@ -135,7 +135,9 @@ const exportItems = [[
               · {{ batch.skipped_count }} skipped (empty)
             </template>
             <span v-if="batch.cancelled_count"> · {{ batch.cancelled_count }} cancelled</span>
-            · {{ batch.concurrency }} at once
+            · {{ batch.concurrency }} at once<template v-if="batch.charged_credits">
+              · {{ batch.charged_credits }} credit{{ batch.charged_credits === 1 ? '' : 's' }}
+            </template>
           </p>
         </div>
 

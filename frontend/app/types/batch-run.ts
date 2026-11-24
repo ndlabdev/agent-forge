@@ -12,6 +12,8 @@ export interface BatchRun {
   empty_count?: number
   /** Rows left out: empty in the columns the task uses (kept, never run). */
   skipped_count?: number
+  /** Credits taken for its rows so far (0 for an agent with steps: see its runs). */
+  charged_credits?: number
   concurrency: number
   /** Table mode: the template its tasks were made from, and the table's columns. */
   task_template?: string | null
@@ -50,6 +52,12 @@ export type BatchRunCreate
 export interface BatchRunEstimate {
   total_tasks: number
   credit_cost_per_task: number
+  /** A row's expected credits, a fraction: a list comes to the next whole credit of their sum. */
+  credits_per_row: number
+  /** What a row costs on top of its model use; null: not priced by use (an agent with steps, your own key). */
+  row_credits: number | null
+  /** The model use one credit covers, in dollars. */
+  credit_value_usd: number
   total_credits: number
   model: string
   has_byok: boolean

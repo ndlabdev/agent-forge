@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
-from sqlalchemy import Boolean, String, Integer, SmallInteger, Text, ForeignKey, TIMESTAMP, Index
+from sqlalchemy import Boolean, Numeric, String, Integer, SmallInteger, Text, ForeignKey, TIMESTAMP, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -50,6 +51,10 @@ class BatchRun(Base):
     empty_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Rows left out because they were empty (status skipped, never run).
     skipped_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # What its rows come to so far in credits, fractions and all, and the whole
+    # credits taken for them (run_billing.settle_list_row).
+    due_credits: Mapped[Decimal] = mapped_column(Numeric(14, 4), default=0, server_default="0")
+    charged_credits: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     cancelled_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     concurrency: Mapped[int] = mapped_column(Integer, default=5, server_default="5")
     # Why it stopped early: "insufficient_credits", "agent_unavailable", "account_inactive".

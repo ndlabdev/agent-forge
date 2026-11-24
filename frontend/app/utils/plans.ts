@@ -228,6 +228,9 @@ export const CREDIT_COSTS: { credits: number, models: string, plans: string }[] 
   { credits: 12, models: 'Claude Fable 5.2, GPT-6.2 Astra', plans: 'Business' }
 ]
 
+/** How Run on a list is charged (backend core/run_billing.py, LIST_ROW_CREDITS). */
+export const LIST_PRICE = 'Run on a list is cheaper than as many runs: 0.1 credit a row plus 1 credit for every $0.01 of model use — 500 short rows on a fast model come to about 60 credits.'
+
 /** How a long run is charged (backend core/run_billing.py, CREDIT_VALUE_USD). */
 export const CREDIT_OVERAGE = 'That’s the least a run costs: a long one is charged 1 credit for every $0.01 of model use, and never more than its cost limit or the credits you have left.'
 

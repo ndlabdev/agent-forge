@@ -556,10 +556,14 @@ async def _execute_inner(
 async def _model_credits(db, run: Run, credit_txn, base: int, total_cost: float, steps: list[dict] | None) -> int:
     """The run's model credits: *base* (its model's, reserved), or more when
     its model use cost more — the difference taken now, as far as the credits
-    left go (core/run_billing.py). 0 with your own key."""
+    left go (core/run_billing.py). A row of a list: what its list comes to by
+    then. 0 with your own key."""
     if credit_txn is None:
         return base  # 0: your own key
     cost = run_billing.model_cost(total_cost, steps)
+    if run.batch_id and run.mode != "research":
+        return await run_billing.settle_list_row(
+            db, credit_txn, batch_id=run.batch_id, hold=base, cost=cost, run_id=run.id)
     owed = run_billing.credits_for(base, cost)
     if owed <= base:
         return base

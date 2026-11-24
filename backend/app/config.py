@@ -90,6 +90,10 @@ class Settings(BaseSettings):
     # a credit sells for (Business: $59 / 4,000 ≈ $0.0148), so no run costs
     # more than it brings in (app/core/run_billing.py).
     CREDIT_VALUE_USD: float = 0.01
+    # Run on a list: each row costs this (it is a run of its own: stored, queued)
+    # plus its model use — not its model's credits, which for small rows were
+    # many times what they cost (core/run_billing.py).
+    LIST_ROW_CREDITS: float = 0.1
     # Platform-key images are billed in credits (1 credit ≈ $0.015–0.02), with a
     # daily cap per plan (0 = not included). BYOK images: neither.
     IMAGE_GEN_CREDITS_LOW: int = 2

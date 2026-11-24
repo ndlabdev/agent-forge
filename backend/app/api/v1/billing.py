@@ -1062,7 +1062,9 @@ async def get_transactions(
         raise HTTPException(status.HTTP_403_FORBIDDEN, {
             "code": "PERSONAL_ONLY", "message": "These are your own credits: use a key of your own space"})
     # Your own credits: not your charges in an organization (its balance, not yours).
-    base = (CreditTransaction.user_id == current_user.id) & CreditTransaction.org_id.is_(None)
+    # (A row of a list that took no whole credit leaves a line of 0: not shown.)
+    base = (CreditTransaction.user_id == current_user.id) & CreditTransaction.org_id.is_(None) \
+        & (CreditTransaction.amount != 0)
 
     total = (await db.execute(
         select(sa_func.count()).select_from(CreditTransaction).where(base)

@@ -276,6 +276,15 @@ watchDebounced(count, async (n) => {
   } catch { /* no estimate; starting still checks the credits */ }
 }, { debounce: 400, immediate: true })
 
+// Once a few rows were tried, priced from what they really cost.
+const measured = computed(() => {
+  const e = estimate.value
+  const costs = trials.value.filter(t => t.run?.status === 'success').map(t => t.run!.total_cost ?? 0)
+  if (!e || e.has_byok || e.row_credits === null || !costs.length || trying.value) return null
+  const average = costs.reduce((a, b) => a + b, 0) / costs.length
+  return Math.max(1, Math.ceil(Number((count.value * (e.row_credits + average / e.credit_value_usd)).toFixed(4))))
+})
+
 const actsOutside = computed(() => (props.agentTools ?? []).some(tool => TOOLS_ACTING_OUTSIDE.has(tool)))
 const confirming = ref(false)
 
@@ -625,7 +634,7 @@ function onConfirmed() {
         <b
           v-if="estimate && count"
           class="tabular-nums text-right"
-        >{{ estimate.has_byok ? 'your own key' : `≈ ${estimate.total_credits}` }}</b>
+        >{{ estimate.has_byok ? 'your own key' : `≈ ${measured ?? estimate.total_credits}` }}</b>
         <b v-else>—</b>
       </div>
       <UFormField
@@ -664,7 +673,13 @@ function onConfirmed() {
         Run all {{ count || '' }} row{{ count === 1 ? '' : 's' }}
       </UButton>
       <p class="text-xs text-muted leading-5">
-        Each row is one run, charged like any other — a long one costs more. Download the table as CSV when it's done.
+        <template v-if="measured !== null">
+          Priced from the rows you tried.
+        </template>
+        <template v-if="estimate?.row_credits">
+          {{ estimate.row_credits }} credit a row, plus its model use: 1 credit for every ${{ estimate.credit_value_usd.toFixed(2) }}.
+        </template>
+        Rows that fail cost nothing. Download the table as CSV when it's done.
       </p>
     </aside>
 

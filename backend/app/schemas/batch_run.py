@@ -70,6 +70,8 @@ class BatchRunOut(BaseModel):
     empty_count: int = 0
     # Rows left out: empty in the columns the template uses (never run).
     skipped_count: int = 0
+    # Credits taken for its rows so far (an agent with steps: see its runs).
+    charged_credits: int = 0
     concurrency: int
     stop_reason: str | None = None
     # Table mode: the template its tasks were made from, and the table's columns.
@@ -109,6 +111,12 @@ class BatchRunDetailOut(BatchRunOut):
 class BatchRunEstimate(BaseModel):
     total_tasks: int
     credit_cost_per_task: int
+    # A row's expected credits, a fraction: the list is charged the next whole credit of their sum.
+    credits_per_row: float
+    # What each row costs on top of its model use (None: not priced by use — an
+    # agent with steps, or your own key), and the model use one credit covers.
+    row_credits: float | None = None
+    credit_value_usd: float = 0.01
     total_credits: int
     model: str
     has_byok: bool

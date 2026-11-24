@@ -69,6 +69,23 @@ up to $10. Now ([backend/app/core/run_billing.py](../backend/app/core/run_billin
 
 So every credit spent on a model pays for its model use, on any plan.
 
+## Run on a list (2026-11-24)
+
+A row of a list (a batch run's task, single-step agent) isn't charged its
+model's credits: it costs `LIST_ROW_CREDITS` (0.1) + model cost ÷
+`CREDIT_VALUE_USD`. The list keeps the sum with its fractions
+(`batch_runs.due_credits`) and takes the next whole credit of it as rows end
+(`charged_credits`) — so a list comes to ceil(sum), at least 1, and nothing is
+settled at its end (a list that is stopped or cancelled is paid up).
+A row holds 1 credit while it runs; a failed row costs nothing; what couldn't
+be paid stays due and is taken with a later row. An agent with steps: its
+steps' runs, priced as ever. Your own key: nothing.
+
+| 500 rows | One run each (before) | Now |
+|---|---|---|
+| ~$0.0002 a row (GPT-6 Luna) | 500 credits | ~60 |
+| ~$0.02 a row (Sonnet 5.5) | 1,500 credits | ~1,050 |
+
 ## Daily usage envelope (approx.)
 
 | Plan | Flash runs / day | Sonnet runs / day | Opus runs / day |

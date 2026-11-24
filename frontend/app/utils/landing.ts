@@ -105,7 +105,7 @@ export const SECURITY: LandingItem[] = [
 export const FAQ: { q: string, a: string }[] = [
   {
     q: 'What is a credit?',
-    a: 'Credits pay for the model a run uses: at least 1 credit on a fast model (Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna), 3 on Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra or GPT-6.2 Sol, 5 on Claude Opus 5.5 or Gemini 4 Carbon, and 12 on Claude Fable 5.2 or GPT-6.2 Astra (Business). A long run costs 1 credit for every $0.01 of model use, never more than its cost limit or the credits you have left. Generated images and deeper research cost more. If a run fails or times out, its credits come back; one stopped at its cost limit is charged for the work it did.'
+    a: 'Credits pay for the model a run uses: at least 1 credit on a fast model (Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna), 3 on Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra or GPT-6.2 Sol, 5 on Claude Opus 5.5 or Gemini 4 Carbon, and 12 on Claude Fable 5.2 or GPT-6.2 Astra (Business). A long run costs 1 credit for every $0.01 of model use, never more than its cost limit or the credits you have left. A list costs less: 0.1 credit a row plus its model use. Generated images and deeper research cost more. If a run fails or times out, its credits come back; one stopped at its cost limit is charged for the work it did.'
   },
   {
     q: 'Can I use my own API keys?',

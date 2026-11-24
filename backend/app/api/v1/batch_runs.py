@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import math
 from typing import Any, AsyncIterator, Literal
 from datetime import datetime, timezone
 
@@ -9,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import and_, select, func, true, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.api.deps import get_owned_agent, require_scope
 from app.core.agent_access import Access
 from app.core import batch_table, key_scope, run_cost
@@ -53,7 +55,8 @@ async def _get_preflight_context(agent_id: str, current_user: User, db: AsyncSes
     return {
         "agent": agent,
         "model": cost.model,
-        "credit_cost": cost.credits,
+        "row_credits": run_cost.list_row_credits(agent, cost, db_models=db_models),
+        "priced_by_use": not agent.pipeline,
         "has_byok": cost.byok,
         "available_credits": available_credits,
         "effective_tier": effective_tier,
@@ -70,14 +73,19 @@ def _require_plan(ctx: dict) -> None:
         )
 
 
+def _list_credits(ctx: dict, rows: int) -> int:
+    """What *rows* rows are expected to come to: the next whole credit."""
+    return math.ceil(round(ctx["row_credits"] * rows, 4))
+
+
 def _require_credits(ctx: dict, tasks: int) -> None:
-    total_cost = ctx["credit_cost"] * tasks
+    total_cost = _list_credits(ctx, tasks)
     if not ctx["has_byok"] and ctx["available_credits"] < total_cost:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
                 "code": "INSUFFICIENT_CREDITS",
-                "message": f"Need {total_cost} credits for {tasks} tasks ({ctx['credit_cost']}/task)",
+                "message": f"Need about {total_cost} credits for {tasks} rows",
             },
         )
 
@@ -137,13 +145,19 @@ async def estimate_batch(
 ) -> dict:
     ctx = await _get_preflight_context(agent_id, current_user, db)
     total_tasks = body.task_count
-    total_credits = ctx["credit_cost"] * total_tasks
+    total_credits = _list_credits(ctx, total_tasks)
+    settings = get_settings()
 
     return {
         "status": "success",
         "data": {
             "total_tasks": total_tasks,
-            "credit_cost_per_task": ctx["credit_cost"],
+            # Whole credits, at least 1 (kept for API callers); credits_per_row is the figure used.
+            "credit_cost_per_task": math.ceil(ctx["row_credits"]),
+            "credits_per_row": ctx["row_credits"],
+            # To price it from rows that were tried: row_credits + cost / credit_value each.
+            "row_credits": settings.LIST_ROW_CREDITS if ctx["priced_by_use"] and not ctx["has_byok"] else None,
+            "credit_value_usd": settings.CREDIT_VALUE_USD,
             "total_credits": total_credits,
             "model": ctx["model"],
             "has_byok": ctx["has_byok"],
