@@ -291,3 +291,21 @@ Hai đường "dừng vì hết credit" và "task lỗi thật" chưa xảy ra t
 - Biểu đồ, thống kê riêng cho batch.
 - Gộp Batch với Evals.
 - Batch qua API key (scope riêng) — làm khi có nhu cầu tích hợp.
+
+## Run on a list (2026-11-24) — the tab made understandable
+
+The user couldn't tell what Batch was for. Rebuilt on direction B1 + "try the
+first row" (canvas round 5); the tab is now **Run on a list**.
+
+- One flow in three numbered steps: ① your list — a spreadsheet (the default)
+  or lines pasted in, which become a table of one column `input` ② what to do
+  with each row — a template, started off with the column that has the most
+  text ③ what you get back — your columns plus the agent's answer in new green
+  columns (one per field of its output schema, else `answer`).
+- **Try the first row**: an ordinary run of row 1, its answer shown in place
+  (structured fields, or the text), before running the whole list.
+- The results are the same table, filled in: `GET /batch-runs/{id}/items` now
+  returns `output` (top-level fields, values cut to 300 characters like
+  `result`). The CSV export already had a column per field.
+- Notifications: "Your list is done / stopped"; pricing copy says "Run on a list".
+- The API (`/agents/{id}/batch-runs` with `tasks`, or `template`/`columns`/`rows`) is unchanged.

@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import type { BatchItemStatus, BatchRun } from '~/types/batch-run'
+import type { BatchItemStatus, BatchRun, BatchRunItem } from '~/types/batch-run'
 import { BATCH_STOP_REASONS, BATCH_STATUS_COLORS, BATCH_ITEM_STATUS_COLORS } from '~/utils/constants'
 import { useBatchItemsQuery } from '~/queries/useBatchRuns'
-import { NuxtLink } from '#components'
 
 // One batch: where it stands, what can be done with it, and its tasks a page
 // at a time (each links to its run, which has the whole result).
@@ -31,7 +30,7 @@ const canRetry = computed(() => props.batch.failed_count > 0
 // ('all', not an empty value: the select reads an empty value as "cleared".)
 const filter = ref<BatchItemStatus | 'all'>('all')
 const filters = [
-  { label: 'All tasks', value: 'all' },
+  { label: 'All rows', value: 'all' },
   { label: 'Succeeded', value: 'success' },
   { label: 'Failed', value: 'error' },
   { label: 'Timed out', value: 'timeout' },
@@ -43,6 +42,29 @@ const filters = [
 const { data, isLoading, hasNextPage, fetchNextPage, isFetchingNextPage, refetch } = useBatchItemsQuery(
   () => props.batch.id, () => filter.value === 'all' ? '' : filter.value)
 const items = computed(() => data.value?.pages.flatMap(page => page.data) ?? [])
+
+// The table you get back: your columns (or the task, for a plain list), then
+// the agent's answer — a column per field of a structured answer, else one.
+const sourceColumns = computed(() => props.batch.columns?.length ? props.batch.columns : ['task'])
+const answerFields = computed(() => {
+  const keys: string[] = []
+  for (const item of items.value) {
+    for (const key of Object.keys(item.output ?? {})) {
+      if (!keys.includes(key)) keys.push(key)
+    }
+  }
+  return keys
+})
+function cell(item: BatchRunItem, column: string): string {
+  return column === 'task' && !props.batch.columns?.length ? item.task : (item.data?.[column] ?? '')
+}
+function answer(item: BatchRunItem, field: string): string {
+  const value = item.output?.[field]
+  return value === null || value === undefined ? '' : String(value)
+}
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'Waiting', running: 'Running', success: 'Done', error: 'Failed', timeout: 'Timed out', cancelled: 'Cancelled'
+}
 
 // The tasks change as long as the batch does: whenever its counters move, look again.
 watch(() => [props.batch.completed_count, props.batch.failed_count, props.batch.cancelled_count, props.batch.status],
@@ -89,7 +111,7 @@ const exportItems = [[
       <div class="flex items-start justify-between gap-3 flex-wrap">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-sm font-semibold tabular-nums">{{ batch.total_count }} tasks</span>
+            <span class="text-sm font-semibold tabular-nums">{{ batch.total_count }} row{{ batch.total_count === 1 ? '' : 's' }}</span>
             <UBadge
               :color="BATCH_STATUS_COLORS[batch.status]"
               variant="subtle"
@@ -193,20 +215,20 @@ const exportItems = [[
         v-if="batch.task_template"
         class="mt-3 text-xs text-muted break-words"
       >
-        <span class="font-medium">Template:</span> {{ batch.task_template }}
+        <span class="font-medium">Each row:</span> {{ batch.task_template }}
       </p>
     </div>
 
     <div class="rounded-xl border border-default bg-default overflow-hidden">
       <div class="flex items-center justify-between gap-3 px-4 py-2 border-b border-default">
-        <span class="text-xs font-medium text-muted">Tasks</span>
+        <span class="text-xs font-medium text-muted">Your table, with the agent's answers</span>
         <USelect
           v-model="filter"
           :items="filters"
           value-key="value"
           size="xs"
           class="w-36"
-          aria-label="Show tasks"
+          aria-label="Show rows"
         />
       </div>
 
@@ -220,47 +242,100 @@ const exportItems = [[
         v-else-if="!items.length"
         class="text-sm text-muted text-center py-8"
       >
-        No tasks {{ filter === 'all' ? 'yet' : 'in this state' }}.
+        No rows {{ filter === 'all' ? 'yet' : 'in this state' }}.
       </p>
-      <ul
+      <div
         v-else
-        class="divide-y divide-default"
+        class="overflow-x-auto"
       >
-        <li
-          v-for="item in items"
-          :key="item.id"
-          :data-status="item.status"
+        <table
+          class="w-full min-w-[36rem] text-xs"
+          data-testid="batch-table"
         >
-          <component
-            :is="item.run_id ? NuxtLink : 'div'"
-            :to="item.run_id ? `/runs/${item.run_id}` : undefined"
-            class="flex items-start gap-3 px-4 py-2.5"
-            :class="item.run_id ? 'hover:bg-elevated/50 transition-colors' : ''"
-          >
-            <span class="text-xs text-muted tabular-nums w-8 shrink-0 pt-0.5">{{ item.position + 1 }}</span>
-            <div class="min-w-0 flex-1">
-              <p class="text-sm line-clamp-2 break-words">
-                {{ item.task }}
-              </p>
-              <p
-                v-if="item.result || item.error"
-                class="text-xs mt-1 line-clamp-2 break-words"
-                :class="item.error && !item.result ? 'text-error' : 'text-muted'"
+          <thead>
+            <tr class="text-left text-muted">
+              <th class="px-3 py-2 font-medium w-8">
+                #
+              </th>
+              <th
+                v-for="name in sourceColumns"
+                :key="`c-${name}`"
+                class="px-3 py-2 font-medium"
               >
-                {{ item.result || item.error }}
-              </p>
-            </div>
-            <UBadge
-              :color="BATCH_ITEM_STATUS_COLORS[item.status]"
-              variant="subtle"
-              size="xs"
-              class="shrink-0"
+                {{ name }}
+              </th>
+              <template v-if="answerFields.length">
+                <th
+                  v-for="name in answerFields"
+                  :key="`a-${name}`"
+                  class="px-3 py-2 font-medium bg-success/10 text-success"
+                >
+                  {{ name }}
+                </th>
+              </template>
+              <th
+                v-else
+                class="px-3 py-2 font-medium bg-success/10 text-success"
+              >
+                answer
+              </th>
+              <th class="px-3 py-2 font-medium">
+                <span class="sr-only">Status and run</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="item in items"
+              :key="item.id"
+              :data-status="item.status"
+              class="border-t border-default align-top"
             >
-              {{ item.status }}
-            </UBadge>
-          </component>
-        </li>
-      </ul>
+              <td class="px-3 py-2 text-muted tabular-nums">
+                {{ item.position + 1 }}
+              </td>
+              <td
+                v-for="name in sourceColumns"
+                :key="name"
+                class="px-3 py-2 max-w-64"
+              >
+                <span class="line-clamp-2 break-words">{{ cell(item, name) }}</span>
+              </td>
+              <template v-if="answerFields.length">
+                <td
+                  v-for="name in answerFields"
+                  :key="name"
+                  class="px-3 py-2 bg-success/5 max-w-56"
+                  :class="item.status === 'error' || item.status === 'timeout' ? 'text-error' : ''"
+                >
+                  <span class="line-clamp-3 break-words">{{ item.status === 'success' ? answer(item, name) : (name === answerFields[0] ? item.error : '') }}</span>
+                </td>
+              </template>
+              <td
+                v-else
+                class="px-3 py-2 bg-success/5 max-w-96"
+                :class="!item.result && item.error ? 'text-error' : ''"
+              >
+                <span class="line-clamp-3 break-words">{{ item.result || item.error }}</span>
+              </td>
+              <td class="px-3 py-2 whitespace-nowrap text-right">
+                <UBadge
+                  :color="BATCH_ITEM_STATUS_COLORS[item.status]"
+                  variant="subtle"
+                  size="xs"
+                >
+                  {{ STATUS_LABEL[item.status] ?? item.status }}
+                </UBadge>
+                <NuxtLink
+                  v-if="item.run_id"
+                  :to="`/runs/${item.run_id}`"
+                  class="ml-2 text-primary hover:underline"
+                >run</NuxtLink>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <div
         v-if="hasNextPage"

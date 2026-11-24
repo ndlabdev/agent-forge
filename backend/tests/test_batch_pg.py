@@ -619,15 +619,22 @@ async def test_items_come_a_page_at_a_time_with_a_preview_of_each_result(w, api)
         await w.end(run_id, "success" if n != 3 else "error", None if n != 3 else "boom")
     async with w.factory() as db:
         await db.execute(update(Run).where(Run.id == w.enqueued[0]).values(result="r" * 2000))
+        # A structured answer: its fields for the results table, each value cut like the result.
+        await db.execute(update(Run).where(Run.id == w.enqueued[1]).values(
+            output={"name": "Mai Tran", "notes": "n" * 900, "score": 4.5, "tags": ["a", "b"], "phone": None}))
+        await db.execute(update(Run).where(Run.id == w.enqueued[3]).values(output={"name": "not this attempt's"}))
         await db.commit()
 
     first = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?limit=2")).json()
     assert [i["position"] for i in first["data"]] == [0, 1] and first["meta"]["next_after"] == 1
-    assert len(first["data"][0]["result"]) == 300
+    assert len(first["data"][0]["result"]) == 300 and first["data"][0]["output"] is None
+    shown = first["data"][1]["output"]
+    assert shown["name"] == "Mai Tran" and len(shown["notes"]) == 300 and shown["score"] == 4.5
+    assert shown["tags"] == '["a", "b"]' and shown["phone"] is None
     rest = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?limit=10&after=1")).json()
     assert [i["position"] for i in rest["data"]] == [2, 3, 4] and rest["meta"]["next_after"] is None
     failed = (await api.get(f"/api/v1/batch-runs/{batch_id}/items?status=error")).json()["data"]
-    assert [(i["position"], i["error"], i["result"]) for i in failed] == [(3, "boom", None)]
+    assert [(i["position"], i["error"], i["result"], i["output"]) for i in failed] == [(3, "boom", None, None)]
     assert (await api.get(f"/api/v1/batch-runs/{batch_id}/items?status=nonsense")).status_code == 422
     api.as_user(1)
     assert (await api.get(f"/api/v1/batch-runs/{batch_id}/items")).status_code == 404

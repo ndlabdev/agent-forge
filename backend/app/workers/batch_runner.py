@@ -207,8 +207,9 @@ async def _complete(db: AsyncSession, batch: BatchRun) -> tuple[str, str]:
     agent_name = (await db.execute(select(Agent.name).where(Agent.id == batch.agent_id))).scalar_one_or_none()
     note = Notification(
         user_id=batch.user_id, agent_id=batch.agent_id, event="batch_complete",
-        title=f"Batch finished: {agent_name or 'agent'}"[:200],
-        body=f"{batch.completed_count} succeeded, {batch.failed_count} failed of {batch.total_count} tasks.",
+        title=f"Your list is done: {agent_name or 'agent'}"[:200],
+        body=(f"{batch.completed_count} of {batch.total_count} rows answered"
+              + (f", {batch.failed_count} failed" if batch.failed_count else "") + " — download the table from Run on a list."),
     )
     db.add(note)
     logger.info("batch_done batch=%s completed=%d failed=%d", batch.id, batch.completed_count, batch.failed_count)
@@ -224,8 +225,8 @@ async def _stop(db: AsyncSession, batch: BatchRun, reason: str) -> None:
     agent_name = (await db.execute(select(Agent.name).where(Agent.id == batch.agent_id))).scalar_one_or_none()
     db.add(Notification(
         user_id=batch.user_id, agent_id=batch.agent_id, event="batch_stopped",
-        title=f"Batch stopped: {agent_name or 'agent'}"[:200],
-        body=f"The batch stopped because {STOP_MESSAGES.get(reason, reason)}. Its remaining tasks were not run.",
+        title=f"Your list stopped: {agent_name or 'agent'}"[:200],
+        body=f"It stopped because {STOP_MESSAGES.get(reason, reason)}. The remaining rows were not run — resume it from Run on a list.",
     ))
     logger.warning("batch_stopped batch=%s reason=%s", batch.id, reason)
 

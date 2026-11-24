@@ -421,6 +421,21 @@ _RESULT_PREVIEW = 300
 _EXPORT_PAGE = 200
 
 
+def _output_preview(output: Any) -> dict[str, Any] | None:
+    """A structured answer's top-level fields for the results table — each
+    value cut like the result is; the whole of it is in an export."""
+    if not isinstance(output, dict):
+        return None
+    shown: dict[str, Any] = {}
+    for key, value in list(output.items())[:30]:
+        if value is None or isinstance(value, (bool, int, float)):
+            shown[str(key)] = value
+        else:
+            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            shown[str(key)] = text[:_RESULT_PREVIEW]
+    return shown
+
+
 @batch_router.get("/{batch_id}/items", summary="List the tasks of a batch, a page at a time")
 async def list_batch_items(
     batch_id: str,
@@ -433,7 +448,7 @@ async def list_batch_items(
 ) -> dict:
     await _owned_batch(db, batch_id, current_user.id)
     query = (
-        select(BatchRunItem, func.left(Run.result, _RESULT_PREVIEW).label("result"))
+        select(BatchRunItem, func.left(Run.result, _RESULT_PREVIEW).label("result"), Run.output)
         .outerjoin(Run, Run.id == BatchRunItem.run_id)
         .where(BatchRunItem.batch_id == batch_id, BatchRunItem.position > after)
     )
@@ -442,10 +457,12 @@ async def list_batch_items(
     rows = (await db.execute(query.order_by(BatchRunItem.position).limit(limit + 1))).all()
     page = rows[:limit]
     items = []
-    for item, result in page:
+    for item, result, output in page:
         data = BatchRunItemOut.model_validate(item).model_dump()
         # A task waiting to run again still points at its earlier run: that result is not this attempt's.
-        data["result"] = result if item.status == BatchItemStatus.SUCCESS else None
+        succeeded = item.status == BatchItemStatus.SUCCESS
+        data["result"] = result if succeeded else None
+        data["output"] = _output_preview(output) if succeeded else None
         items.append(data)
     return {
         "status": "success",

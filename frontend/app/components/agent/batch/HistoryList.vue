@@ -25,7 +25,7 @@ defineEmits<{
     >
       <div class="min-w-0">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold tabular-nums">{{ batch.total_count }} tasks</span>
+          <span class="text-xs font-semibold tabular-nums">{{ batch.total_count }} row{{ batch.total_count === 1 ? '' : 's' }}</span>
           <UBadge
             :color="BATCH_STATUS_COLORS[batch.status]"
             variant="subtle"

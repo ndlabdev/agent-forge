@@ -127,7 +127,7 @@ export const PLANS: Plan[] = [
     highlights: [
       'Every model, incl. Claude Opus and Sonnet',
       'Your own HTTP tools and MCP servers',
-      'A browser agent, batch runs, a chat widget',
+      'A browser agent, runs on a whole list, a chat widget',
       'REST API, webhooks and an MCP server'
     ],
     inheritsFrom: 'free',
@@ -155,7 +155,7 @@ export const PLANS: Plan[] = [
           { icon: 'i-lucide-wand-sparkles', label: 'Auto-Optimize: better instructions from failing tests and answers rated down', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-layers-2', label: 'Batch runs (up to 500 tasks)', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-layers-2', label: 'Run an agent on a list or spreadsheet (up to 500 rows)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-globe', label: 'Embeddable agent widget', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-bell', label: 'Alert rules and incidents', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-telescope', label: 'Deep Research (standard)', iconClass: 'text-orange-500' },
@@ -339,7 +339,7 @@ export const COMPARE: CompareCategory[] = [
       paid('Auto-Optimize (prompts improved from failures, tested first)'),
       paid('Custom HTTP tools'),
       paid('MCP server integrations'),
-      paid('Batch runs (up to 500 tasks)'),
+      paid('Run on a list or spreadsheet (up to 500 rows)'),
       paid('Embeddable agent widget'),
       paid('Alert rules & incidents')
     ]

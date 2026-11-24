@@ -752,9 +752,9 @@ export const BATCH_STATUS_COLORS: Record<BatchRun['status'], BadgeColor> = {
 
 /** Why a batch stopped before its end. */
 export const BATCH_STOP_REASONS: Record<string, string> = {
-  insufficient_credits: 'It ran out of credits. The remaining tasks were not run.',
-  agent_unavailable: 'Its agent is no longer available. The remaining tasks were not run.',
-  account_inactive: 'The account is inactive. The remaining tasks were not run.'
+  insufficient_credits: 'It ran out of credits. The remaining rows were not run.',
+  agent_unavailable: 'Its agent is no longer available. The remaining rows were not run.',
+  account_inactive: 'The account is inactive. The remaining rows were not run.'
 }
 
 /** What a batch takes (mirrors backend/app/core/batch_table.py; the server enforces them). */

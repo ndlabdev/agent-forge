@@ -1,58 +1,55 @@
 <script setup lang="ts">
 import Papa from 'papaparse'
 import type { BatchRunCreate, BatchRunEstimate } from '~/types/batch-run'
+import type { RunOut } from '~/types/run'
 import { BATCH_DEFAULT_CONCURRENCY, BATCH_LIMITS, BATCH_MAX_CONCURRENCY, TOOLS_ACTING_OUTSIDE } from '~/utils/constants'
 import { useUserQuery } from '~/queries/useUser'
 import { useEstimateBatchMutation } from '~/queries/useBatchRuns'
+import { useStartRunMutation } from '~/queries/useRuns'
+import { getErrorMessage } from '~/utils/error'
 
-// A batch is either a list (one task per line) or a table: a file with a
-// header row, and one template that every row fills in. The file is read
-// here, in the browser; the server only ever gets rows.
+// Run on a list (direction B1 + "try the first row"): ① your list — a
+// spreadsheet, or lines pasted in (a table of one column, "input") ② what to
+// do with each row — a template its columns fill in ③ what you get back — your
+// table with the agent's answer in new columns. The file is read here, in the
+// browser; the server only ever gets rows.
 const props = defineProps<{
   agentId: string
   loading: boolean
-  /** The agent's tools, to say so when it can act outside the app for every task. */
+  /** The agent's tools, to say so when it can act outside the app for every row. */
   agentTools?: string[]
+  /** Its output schema's top-level fields: each becomes a column of the result. */
+  outputFields?: string[]
 }>()
 
 const emit = defineEmits<{
   submit: [payload: BatchRunCreate, count: number]
 }>()
 
-const mode = ref<'list' | 'table'>('list')
-const modes = [
-  { label: 'List', value: 'list', icon: 'i-lucide-list' },
-  { label: 'Table + template', value: 'table', icon: 'i-lucide-table' }
-]
+const source = ref<'file' | 'paste'>('file')
+const PASTED = 'input'
 
 const concurrency = ref(BATCH_DEFAULT_CONCURRENCY)
 const { data: userData } = useUserQuery()
 // (The server decides; this mirrors it.)
 const maxConcurrency = computed(() => BATCH_MAX_CONCURRENCY[userData.value?.data?.tier ?? ''] ?? BATCH_DEFAULT_CONCURRENCY)
 
-// ── List ──
+// ── ① The list ──
 const listText = ref('')
 const debouncedList = refDebounced(listText, 300)
-const listTasks = computed(() => debouncedList.value.split('\n').map(l => l.trim()).filter(Boolean))
+const pastedRows = computed(() => debouncedList.value.split('\n').map(l => l.trim()).filter(Boolean).map(l => [l]))
 
-// ── Table ──
 const fileInput = ref<HTMLInputElement>()
 const fileName = ref('')
 const fileError = ref('')
-const columns = ref<string[]>([])
-const rows = shallowRef<string[][]>([])
-const template = ref('')
-const seeded = ref('')
-const templateBox = ref<{ textareaRef?: HTMLTextAreaElement }>()
+const fileColumns = ref<string[]>([])
+const fileRows = shallowRef<string[][]>([])
+
+const columns = computed(() => source.value === 'file' ? fileColumns.value : [PASTED])
+const rows = computed(() => source.value === 'file' ? fileRows.value : pastedRows.value)
 
 const COLUMN_NAME = /^[\p{L}\p{N}_ ]+$/u
 const PLACEHOLDER = /\{\{\s*([\p{L}\p{N}_ ]+?)\s*\}\}/gu
-
-function resetTable() {
-  fileName.value = ''
-  columns.value = []
-  rows.value = []
-}
 
 function onFile(event: Event) {
   const input = event.target as HTMLInputElement
@@ -60,7 +57,9 @@ function onFile(event: Event) {
   input.value = ''
   if (!file) return
   fileError.value = ''
-  resetTable()
+  fileName.value = ''
+  fileColumns.value = []
+  fileRows.value = []
   if (file.size > BATCH_LIMITS.fileBytes) {
     fileError.value = `That file is ${(file.size / 1024 / 1024).toFixed(1)} MB; the most is ${BATCH_LIMITS.fileBytes / 1024 / 1024} MB.`
     return
@@ -76,15 +75,9 @@ function onFile(event: Event) {
         return
       }
       fileName.value = file.name
-      columns.value = names
+      fileColumns.value = names
       // Short rows are padded: a trailing empty cell is often left out of a file.
-      rows.value = body.map(row => names.map((_, i) => String(row[i] ?? '')))
-      // Start the template off with the first column — also when what is there
-      // is only the start-off of the file chosen before, never the user's own text.
-      if (!template.value.trim() || template.value === seeded.value) {
-        seeded.value = tag(names[0]!)
-        template.value = seeded.value
-      }
+      fileRows.value = body.map(row => names.map((_, i) => String(row[i] ?? '')))
     },
     error: () => {
       fileError.value = 'That file could not be read as a table.'
@@ -106,9 +99,39 @@ function tableProblem(names: string[], body: string[][]): string {
   return ''
 }
 
+// ── ② What to do with each row ──
+const template = ref('')
+const seeded = ref('')
+const templateBox = ref<{ textareaRef?: HTMLTextAreaElement }>()
+
 function tag(name: string): string {
   return `{{${name}}}`
 }
+
+/** The column most likely to be what the agent reads: the one with the most text. */
+function richestColumn(): string {
+  const sample = rows.value.slice(0, 20)
+  let best = 0
+  let most = -1
+  columns.value.forEach((_, i) => {
+    const length = sample.reduce((sum, row) => sum + (row[i]?.length ?? 0), 0)
+    if (length > most) {
+      most = length
+      best = i
+    }
+  })
+  return columns.value[best] ?? PASTED
+}
+
+// Start the template off with that column — and again when the list changes,
+// as long as what is there is only that start-off, never the user's own text.
+watch([columns, () => rows.value.length > 0], () => {
+  if (!columns.value.length || !rows.value.length) return
+  if (!template.value.trim() || template.value === seeded.value) {
+    seeded.value = tag(richestColumn())
+    template.value = seeded.value
+  }
+})
 
 function insertColumn(name: string) {
   const box = templateBox.value?.textareaRef
@@ -125,25 +148,71 @@ function fill(row: string[]): string {
 }
 
 const templateProblem = computed(() => {
-  if (!columns.value.length) return ''
+  if (!rows.value.length) return ''
   const used = [...template.value.matchAll(PLACEHOLDER)].map(m => m[1]!.trim())
-  if (!used.length) return 'The template uses no column — click a column to put it in.'
+  if (!used.length) return 'The task uses no column — click a column to put it in.'
   const unknown = used.find(name => !columns.value.includes(name))
-  if (unknown) return `${tag(unknown)} is not a column of the file.`
+  if (unknown) return `${tag(unknown)} is not a column of your list.`
   const long = rows.value.findIndex(row => fill(row).length > BATCH_LIMITS.task)
   if (long !== -1) return `Row ${long + 1} makes a task longer than ${BATCH_LIMITS.task} characters.`
   const empty = rows.value.findIndex(row => !fill(row))
   if (empty !== -1) return `Row ${empty + 1} makes an empty task.`
   return ''
 })
-const preview = computed(() => templateProblem.value ? [] : rows.value.slice(0, 3).map(fill))
 
-// ── What is about to run ──
-const count = computed(() => mode.value === 'list' ? listTasks.value.length : rows.value.length)
-const problem = computed(() => {
-  if (mode.value === 'list') {
-    return count.value > BATCH_LIMITS.rows ? `That is ${count.value} tasks; the most is ${BATCH_LIMITS.rows}.` : ''
+// ── ③ What you get back ──
+const resultColumns = computed(() => props.outputFields?.length ? props.outputFields : ['answer'])
+const previewRows = computed(() => rows.value.slice(0, 3))
+const firstTask = computed(() => rows.value.length && !templateProblem.value ? fill(rows.value[0]!) : '')
+
+// ── Try the first row: one ordinary run, its answer shown here ──
+const { api } = useApi()
+const startRun = useStartRunMutation(() => props.agentId)
+const trial = ref<{ task: string, run: RunOut | null, error: string } | null>(null)
+let trialToken = 0
+const trying = computed(() => !!trial.value && !trial.value.error && (!trial.value.run
+  || ['pending', 'running'].includes(trial.value.run.status)))
+
+async function tryFirstRow() {
+  const task = firstTask.value
+  if (!task) return
+  const token = ++trialToken
+  trial.value = { task, run: null, error: '' }
+  try {
+    const started = await startRun.mutateAsync({ task })
+    let run = started.data
+    // Bounded: a run ends within its own time limit (2 minutes) — look for 2.5.
+    for (let i = 0; i < 75 && ['pending', 'running'].includes(run.status); i++) {
+      if (token !== trialToken) return
+      trial.value = { task, run, error: '' }
+      await new Promise(resolve => setTimeout(resolve, 2000))
+      run = (await api<{ data: RunOut }>(`/runs/${run.id}`)).data
+    }
+    if (token === trialToken) trial.value = { task, run, error: '' }
+  } catch (err) {
+    if (token === trialToken) trial.value = { task, run: null, error: getErrorMessage(err) }
   }
+}
+
+// A changed list or task makes the try out of date.
+watch([template, rows], () => {
+  if (trial.value && trial.value.task !== firstTask.value) {
+    trialToken++
+    trial.value = null
+  }
+})
+
+const trialFields = computed(() => {
+  const output = trial.value?.run?.output
+  return output && typeof output === 'object' && !Array.isArray(output)
+    ? Object.entries(output as Record<string, unknown>).map(([k, v]) => [k, v === null || v === undefined ? '—' : typeof v === 'string' ? v : JSON.stringify(v)] as const)
+    : null
+})
+
+// ── Running it ──
+const count = computed(() => rows.value.length)
+const problem = computed(() => {
+  if (source.value === 'paste' && count.value > BATCH_LIMITS.rows) return `That is ${count.value} lines; the most is ${BATCH_LIMITS.rows}.`
   return templateProblem.value
 })
 const ready = computed(() => count.value > 0 && !problem.value
@@ -157,16 +226,14 @@ watchDebounced(count, async (n) => {
   try {
     const res = await estimateMutation.mutateAsync(n)
     if (count.value === n) estimate.value = res.data
-  } catch { /* no estimate; starting the batch still checks the credits */ }
+  } catch { /* no estimate; starting still checks the credits */ }
 }, { debounce: 400, immediate: true })
 
 const actsOutside = computed(() => (props.agentTools ?? []).some(tool => TOOLS_ACTING_OUTSIDE.has(tool)))
 const confirming = ref(false)
 
 function payload(): BatchRunCreate {
-  return mode.value === 'list'
-    ? { tasks: listTasks.value, concurrency: concurrency.value }
-    : { template: template.value, columns: columns.value, rows: rows.value, concurrency: concurrency.value }
+  return { template: template.value, columns: columns.value, rows: rows.value, concurrency: concurrency.value }
 }
 
 function onStart() {
@@ -186,105 +253,115 @@ function onConfirmed() {
 
 <template>
   <div
-    class="rounded-xl border border-default bg-default p-5 sm:p-6 space-y-4"
+    class="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_17rem] lg:items-start"
     data-testid="batch-input"
   >
-    <div class="flex items-start justify-between gap-3 flex-wrap">
-      <div class="flex items-center gap-3">
-        <div class="flex items-center justify-center size-10 rounded-xl bg-amber-100 dark:bg-amber-900/30">
-          <UIcon
-            name="i-lucide-layers"
-            class="size-5 text-amber-600 dark:text-amber-400"
-          />
+    <div class="min-w-0 rounded-xl border border-default bg-default p-4 sm:p-6 space-y-6">
+      <!-- ① Your list -->
+      <section class="flex gap-3">
+        <span class="step-num">1</span>
+        <div class="min-w-0 flex-1 space-y-2">
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <h3 class="text-sm font-semibold">
+              Your list
+            </h3>
+            <UButton
+              size="xs"
+              variant="link"
+              data-testid="batch-source"
+              @click="source = source === 'file' ? 'paste' : 'file'"
+            >
+              {{ source === 'file' ? 'or paste it, one per line' : 'or upload a spreadsheet' }}
+            </UButton>
+          </div>
+
+          <template v-if="source === 'file'">
+            <div class="flex items-center gap-2 flex-wrap">
+              <UButton
+                type="button"
+                size="sm"
+                icon="i-lucide-upload"
+                :variant="fileName ? 'outline' : 'solid'"
+                :color="fileName ? 'neutral' : 'primary'"
+                @click="fileInput?.click()"
+              >
+                {{ fileName ? 'Choose another file' : 'Upload a spreadsheet (CSV)' }}
+              </UButton>
+              <span
+                v-if="fileName"
+                class="text-xs text-muted inline-flex items-center gap-1 flex-wrap"
+              >
+                <UIcon
+                  name="i-lucide-file-spreadsheet"
+                  class="size-3.5"
+                />
+                {{ fileName }} · {{ rows.length }} row{{ rows.length === 1 ? '' : 's' }} · columns
+                <span
+                  v-for="name in columns"
+                  :key="name"
+                  class="font-mono rounded bg-elevated px-1"
+                >{{ name }}</span>
+              </span>
+              <input
+                ref="fileInput"
+                type="file"
+                accept=".csv,.tsv,.txt"
+                class="hidden"
+                data-testid="batch-file"
+                @change="onFile"
+              >
+            </div>
+            <p
+              v-if="!fileName && !fileError"
+              class="text-xs text-muted"
+            >
+              One row per item; the first row names the columns. Export it from Excel or Google Sheets as CSV. It's read here in your browser — only its rows are sent.
+            </p>
+            <p
+              v-if="fileError"
+              class="text-xs text-error"
+            >
+              {{ fileError }}
+            </p>
+          </template>
+          <template v-else>
+            <UTextarea
+              v-model="listText"
+              :rows="6"
+              class="w-full text-sm"
+              placeholder="One item per line — each becomes one run of the agent"
+              aria-label="Your list, one item per line"
+              data-testid="batch-paste"
+            />
+          </template>
         </div>
-        <div>
-          <p class="text-sm font-semibold">
-            New batch
-          </p>
-          <p class="text-xs text-muted mt-0.5">
-            Run this agent once per task — up to {{ BATCH_LIMITS.rows }} at a time.
-          </p>
-        </div>
-      </div>
-      <UTabs
-        v-model="mode"
-        :items="modes"
-        :content="false"
-        size="xs"
-        aria-label="How the inputs are given"
-        :ui="{ trigger: 'data-[state=inactive]:text-toned' }"
-        data-testid="batch-mode"
-      />
-    </div>
+      </section>
 
-    <!-- List: one task per line -->
-    <div v-if="mode === 'list'">
-      <UTextarea
-        v-model="listText"
-        placeholder="Summarize this article about AI safety&#10;Write a product description for wireless headphones&#10;Translate this paragraph to Spanish"
-        :rows="8"
-        class="w-full font-mono text-xs"
-        aria-label="Tasks, one per line"
-      />
-      <p class="text-xs text-muted mt-1">
-        One task per line.
-      </p>
-    </div>
-
-    <!-- Table: a file with a header row, and one template for every row -->
-    <div
-      v-else
-      class="space-y-3"
-    >
-      <div class="flex items-center gap-2 flex-wrap">
-        <UButton
-          type="button"
-          size="xs"
-          icon="i-lucide-upload"
-          variant="outline"
-          color="neutral"
-          @click="fileInput?.click()"
-        >
-          {{ fileName ? 'Choose another file' : 'Choose a CSV file' }}
-        </UButton>
-        <span
-          v-if="fileName"
-          class="text-xs text-muted inline-flex items-center gap-1"
-        >
-          <UIcon
-            name="i-lucide-file-spreadsheet"
-            class="size-3.5"
+      <!-- ② What to do with each row -->
+      <section
+        class="flex gap-3"
+        :class="!rows.length && 'opacity-50'"
+      >
+        <span class="step-num">2</span>
+        <div class="min-w-0 flex-1 space-y-2">
+          <h3 class="text-sm font-semibold">
+            What to do with each row
+          </h3>
+          <UTextarea
+            id="batch-template"
+            ref="templateBox"
+            v-model="template"
+            :rows="2"
+            :disabled="!rows.length"
+            class="w-full text-sm"
+            placeholder="Extract the contact from: {{signature}}"
+            aria-label="What to do with each row"
           />
-          {{ fileName }} · {{ rows.length }} rows · {{ columns.length }} columns
-        </span>
-        <input
-          ref="fileInput"
-          type="file"
-          accept=".csv,.tsv,.txt"
-          class="hidden"
-          data-testid="batch-file"
-          @change="onFile"
-        >
-      </div>
-      <p
-        v-if="!fileName && !fileError"
-        class="text-xs text-muted"
-      >
-        The first row names the columns. The file is read here in your browser; only its rows are sent.
-      </p>
-      <p
-        v-if="fileError"
-        class="text-xs text-error"
-      >
-        {{ fileError }}
-      </p>
-
-      <template v-if="columns.length">
-        <div>
-          <p class="text-xs font-medium text-muted mb-1.5">
-            Columns — click one to put it in the template
-          </p>
-          <div class="flex flex-wrap gap-1.5">
+          <div
+            v-if="rows.length"
+            class="flex items-center gap-1.5 flex-wrap text-xs text-muted"
+          >
+            <span>Click a column to put it in:</span>
             <UButton
               v-for="name in columns"
               :key="name"
@@ -298,54 +375,178 @@ function onConfirmed() {
               {{ tag(name) }}
             </UButton>
           </div>
-        </div>
-
-        <div>
-          <label
-            class="text-xs font-medium text-muted mb-1.5 block"
-            for="batch-template"
-          >Task for every row</label>
-          <UTextarea
-            id="batch-template"
-            ref="templateBox"
-            v-model="template"
-            :rows="3"
-            class="w-full text-sm"
-            placeholder="Write a product description for {{name}}, priced at {{price}}."
-          />
-        </div>
-
-        <div
-          v-if="preview.length"
-          class="rounded-lg border border-default bg-elevated/40 p-3 space-y-2"
-          data-testid="batch-preview"
-        >
-          <p class="text-xs font-medium text-muted">
-            The first {{ preview.length }} of {{ rows.length }} tasks
-          </p>
           <p
-            v-for="(task, index) in preview"
-            :key="index"
-            class="text-xs whitespace-pre-wrap break-words line-clamp-3"
+            v-if="firstTask"
+            class="text-xs text-muted break-words"
+            data-testid="batch-first-task"
           >
-            <span class="text-muted tabular-nums">{{ index + 1 }}.</span> {{ task }}
+            Row 1 becomes: <span class="text-default">“{{ firstTask.length > 220 ? firstTask.slice(0, 220) + '…' : firstTask }}”</span>
           </p>
         </div>
-      </template>
+      </section>
+
+      <!-- ③ What you get back -->
+      <section
+        class="flex gap-3"
+        :class="!rows.length && 'opacity-50'"
+      >
+        <span class="step-num">3</span>
+        <div class="min-w-0 flex-1 space-y-2">
+          <h3 class="text-sm font-semibold">
+            What you get back
+            <span class="font-normal text-xs text-muted">— your table, with the agent's answer in new columns</span>
+          </h3>
+          <div
+            v-if="rows.length"
+            class="overflow-x-auto rounded-lg border border-default"
+            data-testid="batch-preview"
+          >
+            <table class="w-full min-w-[32rem] text-xs">
+              <thead>
+                <tr class="text-left text-muted">
+                  <th
+                    v-for="name in columns"
+                    :key="`c-${name}`"
+                    class="px-3 py-2 font-medium"
+                  >
+                    {{ name }}
+                  </th>
+                  <th
+                    v-for="name in resultColumns"
+                    :key="`r-${name}`"
+                    class="px-3 py-2 font-medium bg-success/10 text-success"
+                  >
+                    {{ name }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(row, r) in previewRows"
+                  :key="r"
+                  class="border-t border-default align-top"
+                >
+                  <td
+                    v-for="(cell, c) in row"
+                    :key="c"
+                    class="px-3 py-2 max-w-64"
+                  >
+                    <span class="line-clamp-2 break-words">{{ cell }}</span>
+                  </td>
+                  <td
+                    v-for="name in resultColumns"
+                    :key="name"
+                    class="px-3 py-2 bg-success/5 text-dimmed italic whitespace-nowrap"
+                  >
+                    {{ r === 0 ? 'filled in' : '…' }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p
+            v-else
+            class="text-xs text-muted"
+          >
+            Each row comes back with {{ resultColumns.length === 1 ? 'a new column' : 'new columns' }}:
+            <span
+              v-for="name in resultColumns"
+              :key="name"
+              class="font-mono rounded bg-success/10 text-success px-1 mr-1"
+            >{{ name }}</span>— download it as CSV when it's done.
+          </p>
+
+          <!-- The first row, tried -->
+          <div
+            v-if="trial"
+            class="rounded-lg border p-3 text-xs space-y-2"
+            :class="trial.error || (trial.run && trial.run.status !== 'success' && !trying) ? 'border-error/40' : trying ? 'border-default' : 'border-success/40'"
+            data-testid="batch-trial"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold">
+                <template v-if="trying">
+                  <UIcon
+                    name="i-lucide-loader-2"
+                    class="size-3.5 animate-spin align-[-2px]"
+                  /> Running row 1…
+                </template>
+                <template v-else-if="trial.run?.status === 'success'">Row 1 — what it answered</template>
+                <template v-else>Row 1 didn't finish</template>
+              </span>
+              <NuxtLink
+                v-if="trial.run"
+                :to="`/runs/${trial.run.id}`"
+                class="text-primary hover:underline"
+              >view run</NuxtLink>
+            </div>
+            <dl
+              v-if="trialFields && trial.run?.status === 'success'"
+              class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1"
+            >
+              <template
+                v-for="[key, value] in trialFields"
+                :key="key"
+              >
+                <dt class="text-muted">
+                  {{ key }}
+                </dt>
+                <dd class="font-medium break-words">
+                  {{ value }}
+                </dd>
+              </template>
+            </dl>
+            <p
+              v-else-if="trial.run?.status === 'success'"
+              class="whitespace-pre-wrap break-words line-clamp-6"
+            >
+              {{ trial.run.result }}
+            </p>
+            <p
+              v-else-if="!trying"
+              class="text-error break-words"
+            >
+              {{ trial.error || trial.run?.error_message || trial.run?.status }}
+            </p>
+            <p
+              v-if="!trying && trial.run?.status === 'success'"
+              class="text-muted"
+            >
+              Looks right? Run the whole list. Not quite? Change the task in step 2 and try again.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <p
+        v-if="problem"
+        class="text-xs text-error"
+        data-testid="batch-problem"
+      >
+        {{ problem }}
+      </p>
     </div>
 
-    <p
-      v-if="problem"
-      class="text-xs text-error"
-      data-testid="batch-problem"
-    >
-      {{ problem }}
-    </p>
-
-    <div class="flex items-end justify-between gap-4 flex-wrap">
+    <!-- The run: how big, what it costs, go -->
+    <aside class="rounded-xl border border-default bg-default p-5 space-y-3 text-sm lg:sticky lg:top-4">
+      <div class="flex justify-between">
+        <span class="text-muted">Rows</span>
+        <b class="tabular-nums">{{ count }}</b>
+      </div>
+      <div
+        class="flex justify-between gap-2"
+        data-testid="batch-estimate"
+      >
+        <span class="text-muted">Credits</span>
+        <b
+          v-if="estimate && count"
+          class="tabular-nums text-right"
+        >{{ estimate.has_byok ? 'your own key' : `≈ ${estimate.total_credits}` }}</b>
+        <b v-else>—</b>
+      </div>
       <UFormField
-        label="Tasks at once"
-        :help="`Up to ${maxConcurrency} on your plan`"
+        :label="`At once (up to ${maxConcurrency})`"
+        :ui="{ label: 'text-muted font-normal' }"
       >
         <UInput
           v-model.number="concurrency"
@@ -353,47 +554,59 @@ function onConfirmed() {
           :min="1"
           :max="maxConcurrency"
           class="w-20"
-          aria-label="Tasks at once"
+          aria-label="Rows at once"
         />
       </UFormField>
-
-      <div class="text-right">
-        <p
-          class="text-xs text-muted tabular-nums"
-          data-testid="batch-estimate"
-        >
-          {{ count }} task{{ count !== 1 ? 's' : '' }}
-          <template v-if="estimate && count">
-            ·
-            <template v-if="estimate.has_byok">
-              your own API key (no credits)
-            </template>
-            <template v-else>
-              ≈ {{ estimate.total_credits }} credits ({{ estimate.total_tasks }} × {{ estimate.credit_cost_per_task }})
-            </template>
-          </template>
-        </p>
-        <UButton
-          type="button"
-          class="mt-2"
-          icon="i-lucide-play"
-          size="sm"
-          :loading="loading"
-          :disabled="!ready"
-          @click="onStart"
-        >
-          Start Batch
-        </UButton>
-      </div>
-    </div>
+      <UButton
+        block
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-flask-conical"
+        :disabled="!firstTask || trying"
+        :loading="trying"
+        data-testid="batch-try"
+        @click="tryFirstRow"
+      >
+        Try the first row
+      </UButton>
+      <UButton
+        block
+        icon="i-lucide-play"
+        :loading="loading"
+        :disabled="!ready"
+        data-testid="batch-start"
+        @click="onStart"
+      >
+        Run all {{ count || '' }} row{{ count === 1 ? '' : 's' }}
+      </UButton>
+      <p class="text-xs text-muted leading-5">
+        Each row is one run, charged like any other — a long one costs more. Download the table as CSV when it's done.
+      </p>
+    </aside>
 
     <CommonConfirmModal
       :open="confirming"
       title="This agent can act outside the app"
-      :description="`It has tools that send or change things elsewhere (an email, a request, a file, a commit…), and it will run ${count} times — once per task, with nobody checking each one. Rows from a source you don't control can also carry instructions to the agent.`"
-      confirm-label="Start anyway"
+      :description="`It has tools that send or change things elsewhere (an email, a request, a file, a commit…), and it will run ${count} times — once per row, with nobody checking each one. Rows from a source you don't control can also carry instructions to the agent.`"
+      confirm-label="Run anyway"
       @close="confirming = false"
       @confirm="onConfirmed"
     />
   </div>
 </template>
+
+<style scoped>
+.step-num {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--ui-primary) 12%, transparent);
+  color: var(--ui-primary);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+</style>

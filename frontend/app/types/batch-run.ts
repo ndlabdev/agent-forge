@@ -31,6 +31,8 @@ export interface BatchRunItem {
   error: string | null
   /** The first few hundred characters; the whole result is on the run's page and in an export. */
   result: string | null
+  /** An agent with an output schema: its answer's top-level fields (values cut short). */
+  output?: Record<string, string | number | boolean | null> | null
   created_at: string
 }
 

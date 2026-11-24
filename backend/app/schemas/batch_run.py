@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -89,6 +89,8 @@ class BatchRunItemOut(BaseModel):
     data: dict[str, str] | None = None
     error: str | None
     result: str | None = None
+    # An agent with an output schema: its answer's top-level fields (values cut short).
+    output: dict[str, Any] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

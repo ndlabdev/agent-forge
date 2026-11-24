@@ -135,7 +135,7 @@ const allNavItems = [
   { label: 'Overview', value: 'overview', group: 'use', icon: 'i-lucide-layout-dashboard', title: 'Overview', description: 'What it has, how it has been doing, and a way into each part.' },
   { label: 'Run', value: 'run', minAccess: 'use', group: 'use', icon: 'i-lucide-play', title: 'Run', description: 'Give it a task. It works on its own and shows each step.' },
   { label: 'Chat', value: 'chat', minAccess: 'use', group: 'use', icon: 'i-lucide-message-square-text', title: 'Chat', description: 'A conversation: it remembers what was said earlier in it.' },
-  { label: 'Batch', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-layers', title: 'Batch', description: 'Many tasks at once — from a list or a table.', minTier: 'pro' },
+  { label: 'Run on a list', value: 'batch', minAccess: 'automate', group: 'use', icon: 'i-lucide-table', title: 'Run on a list', description: 'Give it a spreadsheet or a list: it runs once per row, and you get the table back with its answers in new columns.', minTier: 'pro' },
   { label: 'Steps', value: 'steps', group: 'build', icon: 'i-lucide-list-checks', title: 'Steps', description: 'The agents this agent runs, in order. Each step can use the results of the steps before it.' },
   { label: 'Configuration', value: 'config', group: 'build', icon: 'i-lucide-settings', title: 'Configuration', description: 'Its instructions, model, tools and limits — and what it checks and asks before acting.' },
   { label: 'Knowledge', value: 'knowledge', group: 'build', icon: 'i-lucide-database', title: 'Knowledge Bases', description: 'Documents it reads before answering, and cites.' },
@@ -648,6 +648,7 @@ const agentStats = computed(() =>
                     v-if="activeTab === 'batch'"
                     :agent-id="agentId"
                     :agent-tools="agent.tools"
+                    :output-fields="Object.keys((agent.output_schema?.properties ?? {}) as Record<string, unknown>)"
                   />
                 </KeepAlive>
               </div>

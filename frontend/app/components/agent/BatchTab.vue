@@ -3,7 +3,7 @@ import { useBatchActionMutation, useBatchRunsQuery, useBatchRunDetailQuery, useC
 import type { BatchRunCreate } from '~/types/batch-run'
 import { getErrorMessage } from '~/utils/error'
 
-const props = defineProps<{ agentId: string, agentTools?: string[] }>()
+const props = defineProps<{ agentId: string, agentTools?: string[], outputFields?: string[] }>()
 
 const toast = useToast()
 
@@ -48,7 +48,7 @@ async function handleCreate(payload: BatchRunCreate, count: number) {
   try {
     const result = await createMutation.mutateAsync(payload)
     selectedBatchId.value = result.data.id
-    toast.add({ title: 'Batch started', description: `${count} tasks queued.`, color: 'success' })
+    toast.add({ title: 'Running your list', description: `${count} row${count === 1 ? '' : 's'} queued.`, color: 'success' })
   } catch (err: unknown) {
     toast.add({ title: 'Failed to create batch', description: getErrorMessage(err), color: 'error' })
   }
@@ -106,7 +106,7 @@ async function handleExport(format: 'csv' | 'json') {
         Upgrade to Pro
       </p>
       <p class="text-xs text-muted mt-1">
-        Run your agent with multiple inputs at once.
+        Run this agent on a whole list or spreadsheet — one run per row, the answers back as a table.
       </p>
     </div>
     <UButton
@@ -133,16 +133,16 @@ async function handleExport(format: 'csv' | 'json') {
     <template v-else>
       <!-- Viewing batch detail -->
       <template v-if="selectedBatch">
-        <div class="flex items-center gap-2 mb-2">
-          <UButton
-            icon="i-lucide-arrow-left"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="selectedBatchId = null"
-          />
-          <span class="text-xs text-muted">Back to batch list</span>
-        </div>
+        <UButton
+          icon="i-lucide-arrow-left"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          class="mb-2"
+          @click="selectedBatchId = null"
+        >
+          Back
+        </UButton>
         <AgentBatchResultsTable
           :batch="selectedBatch"
           :busy="busy"
@@ -159,6 +159,7 @@ async function handleExport(format: 'csv' | 'json') {
         <AgentBatchInputForm
           :agent-id="agentId"
           :agent-tools="agentTools"
+          :output-fields="outputFields"
           :loading="createMutation.isPending.value"
           @submit="handleCreate"
         />
@@ -170,7 +171,7 @@ async function handleExport(format: 'csv' | 'json') {
         >
           <div class="flex items-center gap-2 px-1">
             <h3 class="text-sm font-semibold">
-              Previous Batches
+              Earlier lists
             </h3>
             <UBadge
               color="neutral"
