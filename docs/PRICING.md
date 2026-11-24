@@ -28,16 +28,23 @@ The least a run costs (a long run costs more — next section).
 | Claude Sonnet 5.5 | 2 / 10 | 3 | Pro+ |
 | Gemini 4 Hydrogen | 1.50 / 7.50 | 3 | Pro+ |
 | GPT-6.1 Terra | 1 / 5 (2x / 1.5x over 272K) | 3 | Pro+ |
+| GPT-6.2 Sol | 2 / 10 (4 / 15 over 272K) | 3 | Pro+ |
 | Claude Opus 5.5 | 4 / 20 | 5 | Pro+ |
 | Gemini 4 Carbon | 4 / 20 (its price from 2026-12-01) | 5 | Pro+ |
 | Claude Fable 5.2 | 8 / 40 | 12 | Business (`ai_models.min_tier`) |
+| GPT-6.2 Astra | 8 / 40 (16 / 60 over 272K) | 12 | Business |
 
 Auto routing never picks a model above 5 credits (`llm_router.AUTO_MAX_CREDITS`):
-Fable runs only for an agent set to it.
+Fable and Astra run only for an agent set to one.
 
-Not in the lineup: GPT-6.2 Sol and Astra take tools only through OpenAI's
-Responses API (the adapter uses chat completions; GPT-6 Luna / Terra run there
-with tools at `reasoning_effort: none`).
+GPT-6 goes through OpenAI's Responses API (`core/providers/openai_responses.py`,
+stateless, encrypted reasoning sent back each turn) — on chat completions it
+takes tools only without reasoning, and 6.2 Sol / Astra not at all.
+
+Google counts quota per model: a free-tier key has none for Gemini 4 Carbon
+("limit: 0") and Hydrogen answered 503 on it. The platform's Google key must be
+a paid one for Gemini 4. A quota error that names one model marks that model
+out (`provider_health.mark_model_out`), not all of Google.
 
 ## A run is charged for its model use (2026-11-23)
 

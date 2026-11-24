@@ -97,3 +97,30 @@ async def test_a_pinned_model_and_an_own_key_are_left_alone(p, engine):
     engine.fail_with = "Error code: 400 - Your credit balance is too low to access the API"
     await _run(p, auto_id)
     assert f"llm:provider_out:{provider}" not in p.redis.keys
+
+
+GOOGLE_MODEL_QUOTA = (
+    "429 RESOURCE_EXHAUSTED. {'error': {'code': 429, 'message': 'You exceeded your current quota, please check your "
+    "plan and billing details.\\n* Quota exceeded for metric: generativelanguage.googleapis.com/"
+    "generate_content_free_tier_requests, limit: 0, model: {model}, description: Generate content requests per day "
+    "limit exceeded on Free Tier.\\nPlease retry in 50m26.185990579s.', 'status': 'RESOURCE_EXHAUSTED'}}"
+)
+
+
+async def test_a_quota_of_one_model_takes_out_that_model_not_its_provider(p, engine):
+    # Seen live (2026-11-24): a free-tier Google key has "limit: 0" for Gemini 4
+    # Carbon — its other models still run, so Google mustn't be marked out.
+    agent_id = await p.agent("auto agent", model_preference="auto")
+    await _run(p, agent_id)
+    first = engine.models[-1]
+    provider = llm_router.get_provider(first)
+
+    engine.fail_with = GOOGLE_MODEL_QUOTA.replace("{model}", first)
+    run_id = await _run(p, agent_id)
+    assert (await p.get(run_id)).error_message.startswith("AI provider quota is used up")
+    assert f"llm:model_out:{first}" in p.redis.keys
+    assert f"llm:provider_out:{provider}" not in p.redis.keys
+
+    engine.fail_with = None
+    await _run(p, agent_id)
+    assert engine.models[-1] != first

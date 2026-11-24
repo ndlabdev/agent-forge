@@ -145,6 +145,8 @@ _FALLBACK_PROVIDER: dict[str, str] = {
     "claude-fable-5-2": "anthropic",
     "gpt-6-luna": "openai",
     "gpt-6.1-terra": "openai",
+    "gpt-6.2-sol": "openai",
+    "gpt-6.2-astra": "openai",
     # Deprecated — left in for graceful fallback only.
     "gemini-3.8-flash": "google",
     "claude-haiku-4-5-20251001": "anthropic",
@@ -307,6 +309,7 @@ def select_model(
     db_models: dict[str, _ModelInfo] | None = None,
     has_images: bool = False,
     unavailable: frozenset[str] = frozenset(),
+    unavailable_models: frozenset[str] = frozenset(),
 ) -> str:
     """Select LLM model based on user tier + agent config + task complexity.
 
@@ -314,14 +317,15 @@ def select_model(
     Fail-closed: unknown models are treated as non-vision when has_images is True.
     *unavailable*: providers whose platform quota is used up (core/provider_health)
     — routing picks among the others while any is left; a model the agent is
-    pinned to is kept.
+    pinned to is kept. *unavailable_models*: the same for single models.
     """
     if _fake_enabled(agent_model_preference) and not has_images:
         return agent_model_preference  # load tests (FAKE_LLM_ENABLED only)
     models = db_models or _cache.models
-    if unavailable:
+    if unavailable or unavailable_models:
         pinned = agent_model_preference not in ("auto", "") and agent_model_preference in models
-        reachable = {k: m for k, m in models.items() if m.provider not in unavailable}
+        reachable = {k: m for k, m in models.items()
+                     if m.provider not in unavailable and k not in unavailable_models}
         if reachable and not pinned:
             models = reachable
 

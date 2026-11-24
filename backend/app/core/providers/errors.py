@@ -62,6 +62,17 @@ def quota_exhausted(exc: Exception) -> str | None:
     return None
 
 
+_QUOTA_MODEL = re.compile(r"Quota exceeded for metric:[^\n]*?\bmodel:\s*([A-Za-z0-9._\-]+)")
+
+
+def quota_model(exc: Exception) -> str | None:
+    """The one model a used-up quota is about, when the provider says so.
+    Google's quotas are per model ("… limit: 0, model: gemini-4-carbon" — a
+    model the key's plan doesn't include): that model is out, not the provider."""
+    models = set(_QUOTA_MODEL.findall(str(exc)))
+    return models.pop() if len(models) == 1 else None
+
+
 def classify_llm_error(exc: Exception, *, is_byok: bool = False) -> str:
     """Convert a provider exception into a user-friendly error message.
 

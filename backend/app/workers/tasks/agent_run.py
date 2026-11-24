@@ -480,8 +480,13 @@ async def _execute_inner(
                 # The platform's quota with this provider is gone: route the next runs elsewhere.
                 from app.core import provider_health
                 from app.core.llm_router import get_provider
+                from app.core.providers.errors import quota_model
                 try:
-                    await provider_health.mark_out(redis_conn, get_provider(model))
+                    if quota_model(exc):
+                        # Only this model's quota (Google counts it per model).
+                        await provider_health.mark_model_out(redis_conn, model)
+                    else:
+                        await provider_health.mark_out(redis_conn, get_provider(model))
                 except ValueError:
                     pass
             run.status = RunStatus.ERROR

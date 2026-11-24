@@ -163,13 +163,18 @@ async def _prepare_new_run(
     db_models = await get_models(db)
     # A provider whose platform quota is used up is skipped — unless this user
     # brings their own key for it (docs/CORE_CAPABILITIES_ANALYSIS.md C3).
-    unavailable = await provider_health.out_providers(await infra._get_redis())
-    if unavailable:
+    redis = await infra._get_redis()
+    unavailable = await provider_health.out_providers(redis)
+    # …and a model whose own quota is (Google counts quota per model).
+    out_models = await provider_health.out_models(redis, list(db_models))
+    if unavailable or out_models:
         own = set((await db.execute(select(UserApiKey.provider).where(
             UserApiKey.user_id == user.id, UserApiKey.is_active.is_(True)))).scalars())
         unavailable = unavailable - own
+        out_models = frozenset(m for m in out_models if db_models[m].provider not in own)
     model = select_model(effective_tier, agent.model_preference, run.task, db_models=db_models,
-                         has_images=has_image_attachments(run.attachments), unavailable=unavailable)
+                         has_images=has_image_attachments(run.attachments), unavailable=unavailable,
+                         unavailable_models=out_models)
     credit_cost = get_credit_cost(model, db_models=db_models)
     if run.mode == "research":
         # Enforced here — not only at the API — because research runs are also

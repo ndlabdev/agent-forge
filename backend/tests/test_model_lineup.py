@@ -60,38 +60,7 @@ def test_one_price_when_the_model_has_no_long_price():
     assert estimate_cost("claude-sonnet-5-5", 500_000, 0, db_models={"claude-sonnet-5-5": sonnet}) == pytest.approx(1.0)
 
 
-class _Completions:
-    def __init__(self) -> None:
-        self.kwargs: dict = {}
-
-    async def create(self, **kwargs):
-        self.kwargs = kwargs
-        msg = SimpleNamespace(content="hi", tool_calls=None)
-        usage = SimpleNamespace(prompt_tokens=10, completion_tokens=2, prompt_tokens_details=None)
-        return SimpleNamespace(choices=[SimpleNamespace(message=msg, finish_reason="stop")], usage=usage)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("model", "with_tools", "effort"), [
-    ("gpt-6.1-terra", True, "none"),   # GPT-6 + tools on chat completions: reasoning off (live 400 otherwise)
-    ("gpt-6-luna", True, "none"),
-    ("gpt-6.1-terra", False, None),    # no tools: it reasons as usual
-    ("gpt-5.4-mini", True, None),
-])
-async def test_the_openai_request_for_gpt6(monkeypatch, model, with_tools, effort):
-    from app.core.providers import openai_adapter
-    completions = _Completions()
-    client = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-    monkeypatch.setattr(openai_adapter, "_get_client", lambda: client)
-    tool = SimpleNamespace(name="get_time", description="d", input_schema={"type": "object", "properties": {}})
-    await openai_adapter.OpenAIAdapter().call(
-        model=model, system_prompt="s", messages=[{"role": "user", "content": "hi"}],
-        tools=[tool] if with_tools else None, max_tokens=100)
-    assert completions.kwargs.get("reasoning_effort") == effort
-    assert completions.kwargs["max_completion_tokens"] == 100 and "max_tokens" not in completions.kwargs
-
-
 def test_the_fallback_map_knows_the_lineup():
-    for mid in ("claude-haiku-5-5", "claude-fable-5-2", "gpt-6-luna", "gpt-6.1-terra",
-                "gemini-4-hydrogen", "gemini-4-carbon"):
+    for mid in ("claude-haiku-5-5", "claude-fable-5-2", "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol",
+                "gpt-6.2-astra", "gemini-4-hydrogen", "gemini-4-carbon"):
         assert mid in llm_router._FALLBACK_PROVIDER

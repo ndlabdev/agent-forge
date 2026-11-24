@@ -135,7 +135,7 @@ export const PLANS: Plan[] = [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-sparkles', label: 'Claude Sonnet 5.5 & Opus 5.5, GPT-6.1 Terra, Gemini 4 Hydrogen & Carbon', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-sparkles', label: 'Claude Sonnet 5.5 & Opus 5.5, GPT-6.1 Terra & GPT-6.2 Sol, Gemini 4 Hydrogen & Carbon', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-route', label: 'Smart auto model routing', iconClass: 'text-amber-500' },
           { icon: 'i-lucide-layers', label: `${pro.concurrentRuns} concurrent runs`, iconClass: 'text-blue-500' }
         ]
@@ -185,7 +185,7 @@ export const PLANS: Plan[] = [
     creditsNote: '/month',
     creditsHint: `~${Math.floor(business.credits / 30)} fast or ~${Math.floor(business.credits / 90)} Sonnet runs a day`,
     highlights: [
-      'Claude Fable 5.2, the most capable model',
+      'Claude Fable 5.2 and GPT-6.2 Astra, the most capable models',
       'Auto routing sends hard tasks to Opus-class models',
       `${business.concurrentRuns} runs at the same time`,
       'Deep Research at full depth',
@@ -196,7 +196,7 @@ export const PLANS: Plan[] = [
       {
         title: 'Models & execution',
         items: [
-          { icon: 'i-lucide-crown', label: 'Claude Fable 5.2 — the most capable model (12 credits a run)', iconClass: 'text-violet-500' },
+          { icon: 'i-lucide-crown', label: 'Claude Fable 5.2 and GPT-6.2 Astra — the most capable models (12 credits a run)', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-route', label: 'Auto routing sends complex tasks to Opus-class models (5 credits)', iconClass: 'text-violet-500' },
           { icon: 'i-lucide-infinity', label: `${business.concurrentRuns} concurrent runs`, iconClass: 'text-blue-500' }
         ]
@@ -223,9 +223,9 @@ export const PLANS: Plan[] = [
  * (migration ml1n2u3p4n5). A long run costs more: see CREDIT_OVERAGE. */
 export const CREDIT_COSTS: { credits: number, models: string, plans: string }[] = [
   { credits: 1, models: 'Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna', plans: 'All plans' },
-  { credits: 3, models: 'Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra', plans: 'Pro and Business' },
+  { credits: 3, models: 'Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra, GPT-6.2 Sol', plans: 'Pro and Business' },
   { credits: 5, models: 'Claude Opus 5.5, Gemini 4 Carbon', plans: 'Pro and Business' },
-  { credits: 12, models: 'Claude Fable 5.2', plans: 'Business' }
+  { credits: 12, models: 'Claude Fable 5.2, GPT-6.2 Astra', plans: 'Business' }
 ]
 
 /** How a long run is charged (backend core/run_billing.py, CREDIT_VALUE_USD). */
@@ -272,9 +272,9 @@ export const COMPARE: CompareCategory[] = [
     title: 'AI Models',
     rows: [
       all('Gemini 3.5 Flash-Lite, Claude Haiku 5.5, GPT-6 Luna'),
-      paid('Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra'),
+      paid('Claude Sonnet 5.5, Gemini 4 Hydrogen, GPT-6.1 Terra, GPT-6.2 Sol'),
       paid('Claude Opus 5.5, Gemini 4 Carbon'),
-      { label: 'Claude Fable 5.2', free: NO, pro: NO, business: YES },
+      { label: 'Claude Fable 5.2, GPT-6.2 Astra', free: NO, pro: NO, business: YES },
       { label: 'Auto model routing', free: 'Fast models', pro: 'Up to Sonnet', business: 'Up to Opus' },
       all('BYOK (bring your own API key)')
     ]
