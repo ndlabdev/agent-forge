@@ -75,10 +75,11 @@ watch(() => agent.value?.guardrails, (gr) => {
 }, { immediate: true })
 
 // The rule of two's three, in the words the page uses.
+// Worked out from its tools (GET /agents/{id}/risk-profile) — shown, not chosen.
 const THREE = [
-  { key: 'reads_outside', label: 'Reads outside content', none: 'Reads nothing someone else wrote' },
-  { key: 'private_data', label: 'Reaches private data', none: 'Reaches no private data' },
-  { key: 'acts', label: 'Acts or sends data out', none: 'Doesn\'t act or send anything out' }
+  { key: 'reads_outside', icon: 'i-lucide-globe', label: 'Reads outside content', none: 'Reads nothing someone else wrote' },
+  { key: 'private_data', icon: 'i-lucide-database', label: 'Reaches private data', none: 'Reaches no private data' },
+  { key: 'acts', icon: 'i-lucide-send', label: 'Acts or sends data out', none: 'Doesn\'t act or send anything out' }
 ] as const
 function via(names: string[]): string {
   const shown = names.slice(0, 3).map(n => n.replace(/_/g, ' ')).join(', ')
@@ -273,24 +274,34 @@ async function onSave() {
       class="space-y-3"
       data-testid="guard-actions"
     >
-      <p class="text-xs font-semibold uppercase tracking-wide text-muted">
-        Actions
-      </p>
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-muted">
+          Actions
+        </p>
+        <p
+          v-if="profile"
+          class="mt-1 text-xs text-muted"
+        >
+          What its tools let it do — worked out from them, not a setting. Add or remove tools to change it.
+        </p>
+      </div>
       <ul
         v-if="profile"
         class="grid gap-2 sm:grid-cols-3"
-        aria-label="What this agent can do"
+        aria-label="What this agent's tools let it do"
+        data-testid="guard-profile"
       >
         <li
           v-for="t in THREE"
           :key="t.key"
-          class="rounded-lg border p-3 text-xs"
-          :class="profile[t.key].length ? 'border-amber-300 bg-amber-50 dark:border-amber-700/60 dark:bg-amber-950/30' : 'border-default'"
+          class="rounded-lg px-3 py-2.5 text-xs"
+          :class="profile[t.key].length ? 'bg-amber-50 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100' : 'bg-muted/40 text-muted'"
         >
           <span class="flex items-center gap-1.5 font-semibold">
             <UIcon
-              :name="profile[t.key].length ? 'i-lucide-circle-dot' : 'i-lucide-circle'"
+              :name="t.icon"
               class="size-3.5 shrink-0"
+              :class="profile[t.key].length ? 'text-amber-600 dark:text-amber-400' : 'text-dimmed'"
               aria-hidden="true"
             />
             {{ profile[t.key].length ? t.label : t.none }}
