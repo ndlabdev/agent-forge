@@ -647,6 +647,8 @@ const agentStats = computed(() =>
                   <AgentBatchTab
                     v-if="activeTab === 'batch'"
                     :agent-id="agentId"
+                    :agent-name="agent.name"
+                    :needs-approval="!!agent.approval_config?.enabled || !!agent.pipeline?.some(s => s.step_type === 'approval')"
                     :agent-tools="agent.tools"
                     :output-fields="Object.keys((agent.output_schema?.properties ?? {}) as Record<string, unknown>)"
                   />

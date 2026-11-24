@@ -286,7 +286,9 @@ const measured = computed(() => {
 })
 
 const actsOutside = computed(() => (props.agentTools ?? []).some(tool => TOOLS_ACTING_OUTSIDE.has(tool)))
-const confirming = ref(false)
+// Trying a few rows runs them for real too: an agent that acts outside asks first.
+const confirming = ref<'run' | 'try' | null>(null)
+const confirmCount = computed(() => confirming.value === 'try' ? trialCount.value : count.value)
 
 function payload(): BatchRunCreate {
   // Every row: the server leaves out the empty ones the same way (kept as
@@ -297,16 +299,35 @@ function payload(): BatchRunCreate {
 function onStart() {
   if (!ready.value) return
   if (actsOutside.value) {
-    confirming.value = true
+    confirming.value = 'run'
     return
   }
   emit('submit', payload(), count.value)
 }
 
-function onConfirmed() {
-  confirming.value = false
-  emit('submit', payload(), count.value)
+function onTry() {
+  if (actsOutside.value) confirming.value = 'try'
+  else tryRows()
 }
+
+function onConfirmed() {
+  const what = confirming.value
+  confirming.value = null
+  if (what === 'try') tryRows()
+  else emit('submit', payload(), count.value)
+}
+
+// For the picture shown before the first list (batch/Intro.vue).
+defineExpose({
+  chooseFile() {
+    source.value = 'file'
+    nextTick(() => fileInput.value?.click())
+  },
+  paste(lines: string[] = []) {
+    source.value = 'paste'
+    listText.value = lines.join('\n')
+  }
+})
 </script>
 
 <template>
@@ -658,7 +679,7 @@ function onConfirmed() {
         :disabled="!firstTask || trying"
         :loading="trying"
         data-testid="batch-try"
-        @click="tryRows"
+        @click="onTry"
       >
         Try {{ trialCount || 3 }} row{{ trialCount === 1 ? '' : 's' }} first
       </UButton>
@@ -684,11 +705,11 @@ function onConfirmed() {
     </aside>
 
     <CommonConfirmModal
-      :open="confirming"
+      :open="!!confirming"
       title="This agent can act outside the app"
-      :description="`It has tools that send or change things elsewhere (an email, a request, a file, a commit…), and it will run ${count} times — once per row, with nobody checking each one. Rows from a source you don't control can also carry instructions to the agent.`"
+      :description="`It has tools that send or change things elsewhere (an email, a request, a file, a commit…), and it will run ${confirmCount} time${confirmCount === 1 ? '' : 's'} — once per row, with nobody checking each one. Rows from a source you don't control can also carry instructions to the agent.`"
       confirm-label="Run anyway"
-      @close="confirming = false"
+      @close="confirming = null"
       @confirm="onConfirmed"
     />
   </div>

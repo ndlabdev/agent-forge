@@ -3,7 +3,14 @@ import { useBatchActionMutation, useBatchRunsQuery, useBatchRunDetailQuery, useC
 import type { BatchRunCreate } from '~/types/batch-run'
 import { getErrorMessage } from '~/utils/error'
 
-const props = defineProps<{ agentId: string, agentTools?: string[], outputFields?: string[] }>()
+const props = defineProps<{
+  agentId: string
+  agentName: string
+  agentTools?: string[]
+  outputFields?: string[]
+  /** It waits for a person's approval: a list runs unattended, so the server refuses one. */
+  needsApproval?: boolean
+}>()
 
 const toast = useToast()
 
@@ -19,6 +26,16 @@ const { exportBatch } = useExportBatch()
 const busy = computed(() => cancelMutation.isPending.value || actionMutation.isPending.value)
 
 const batches = computed(() => batchesData.value?.data ?? [])
+
+// Until it has run a list, a picture of what this is stands in for the form.
+const started = ref(false)
+const form = useTemplateRef<{ chooseFile: () => void, paste: (lines?: string[]) => void }>('form')
+async function begin(how: 'upload' | 'paste', rows?: string[]) {
+  started.value = true
+  await nextTick()
+  if (how === 'upload') form.value?.chooseFile()
+  else form.value?.paste(rows)
+}
 
 // Selected batch detail
 const selectedBatchId = ref<string | null>(null)
@@ -156,7 +173,26 @@ async function handleExport(format: 'csv' | 'json') {
 
       <!-- Input + history -->
       <template v-else>
+        <UAlert
+          v-if="needsApproval"
+          color="warning"
+          variant="subtle"
+          icon="i-lucide-hand"
+          title="This agent waits for your approval"
+          description="A list runs with nobody there to approve, so it can't run on one. Turn approval off in Configuration (or run its tasks one at a time)."
+          data-testid="batch-needs-approval"
+        />
+        <AgentBatchIntro
+          v-else-if="!batches.length && !started"
+          :agent-id="agentId"
+          :agent-name="agentName"
+          @upload="begin('upload')"
+          @paste="begin('paste')"
+          @example="begin('paste', $event)"
+        />
         <AgentBatchInputForm
+          v-else
+          ref="form"
           :agent-id="agentId"
           :agent-tools="agentTools"
           :output-fields="outputFields"
