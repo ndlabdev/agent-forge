@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import type { RunOut } from '~/types/run'
 import { useRunsQuery } from '~/queries/useRuns'
+import { useQuery } from '@tanstack/vue-query'
+import type { ApiResponse } from '~/types/api'
 import { nothingFound } from '~/utils/listRows'
 
 // What Run on a list is, in a picture (direction B3) — shown until the agent
@@ -33,18 +35,35 @@ function answerOf(run: RunOut): string {
   return (run.result ?? '').replace(/[#*_`>|]/g, '')
 }
 
-/** Up to three different tasks it was given here and answered. */
-const examples = computed(() => {
+// Different tasks it was given here. (The list has no answers: those are read
+// from the runs themselves, a few of them.)
+const candidates = computed(() => {
   const seen = new Set<string>()
-  const found: { task: string, answer: string }[] = []
+  const ids: string[] = []
   for (const run of data.value?.pages.flatMap(p => p.data) ?? []) {
     const task = oneLine(run.task)
     if (run.source !== 'manual' || !task || task.length > 300 || seen.has(task.toLowerCase())) continue
-    if (nothingFound(run.result, run.output)) continue
     seen.add(task.toLowerCase())
-    found.push({ task, answer: oneLine(answerOf(run)).slice(0, 160) })
-    if (found.length === 3) break
+    ids.push(run.id)
+    if (ids.length === 6) break
   }
+  return ids
+})
+const { api } = useApi()
+const { data: answered, isFetching } = useQuery({
+  queryKey: computed(() => ['batch-intro-examples', props.agentId, ...candidates.value]),
+  queryFn: () => Promise.all(candidates.value.map(id =>
+    api<ApiResponse<RunOut>>(`/runs/${id}`).then(r => r.data).catch(() => null))),
+  enabled: computed(() => candidates.value.length >= 2),
+  staleTime: 60_000
+})
+
+/** Up to three of them it answered. */
+const examples = computed(() => {
+  const found = (answered.value ?? [])
+    .filter((run): run is RunOut => !!run && !nothingFound(run.result, run.output))
+    .slice(0, 3)
+    .map(run => ({ task: oneLine(run.task), answer: oneLine(answerOf(run)).slice(0, 160) }))
   return found.length >= 2 ? found : []
 })
 
@@ -70,7 +89,7 @@ const shown = computed(() => examples.value.length
     </p>
 
     <USkeleton
-      v-if="isLoading"
+      v-if="isLoading || isFetching"
       class="mt-6 h-40 rounded-xl"
     />
     <div
