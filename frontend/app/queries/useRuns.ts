@@ -1,5 +1,5 @@
 import { keepPreviousData } from '@tanstack/vue-query'
-import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlanResponse, RunFeedback, RunOut, RunFilters, RunTree } from '~/types/run'
+import type { ResearchAnswer, ResearchDepth, ResearchOptions, ResearchPlanResponse, RunAttention, RunFeedback, RunGroupDay, RunOut, RunFilters, RunTree } from '~/types/run'
 import type { ApiResponse } from '~/types/api'
 import { queryKeys } from '~/queries/keys'
 
@@ -30,7 +30,7 @@ function dayRange(from: string, to: string, local: boolean) {
   }
 }
 
-export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
+export function useRunsQuery(filters: MaybeRef<RunFilters> = {}, enabled: MaybeRef<boolean> = true) {
   const { api } = useApi()
 
   return useInfiniteQuery({
@@ -43,6 +43,8 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
       if (f.agent) params.set('agent_id', f.agent)
       if (f.agent && f.everyone) params.set('everyone', 'true')
       if (f.schedule) params.set('schedule_id', f.schedule)
+      if (f.batch) params.set('batch_id', f.batch)
+      if (f.session) params.set('session_id', f.session)
       if (f.status) params.set('status', f.status)
       if (f.q?.trim()) params.set('q', f.q.trim())
       if (f.source) params.set('source', f.source)
@@ -55,6 +57,7 @@ export function useRunsQuery(filters: MaybeRef<RunFilters> = {}) {
     },
     initialPageParam: undefined as string | undefined,
     getNextPageParam: lastPage => lastPage.meta?.next_cursor ?? undefined,
+    enabled: computed(() => toValue(enabled)),
     placeholderData: keepPreviousData,
     // Runs still going on the page: keep them current (docs/RUNS_UI_PLAN.md R3).
     refetchInterval: query => query.state.data?.pages.some(p => p.data.some(r => ACTIVE_RUN.has(r.status))) ? 5000 : false
@@ -223,5 +226,53 @@ export function useRerunMutation() {
       queryClient.invalidateQueries({ queryKey: queryKeys.runs.all })
       queryClient.invalidateQueries({ queryKey: queryKeys.credits.balance })
     }
+  })
+}
+
+/** The runs page by piece of work: a few of the viewer's days a page (backend api/v1/run_groups.py). */
+export function useRunGroupsQuery(filters: MaybeRef<Pick<RunFilters, 'agent' | 'q'>>, enabled: MaybeRef<boolean> = true) {
+  const { api } = useApi()
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  return useInfiniteQuery({
+    queryKey: computed(() => ['runs', 'groups', tz, toValue(filters).agent ?? '', toValue(filters).q ?? ''] as const),
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+      const f = toValue(filters)
+      const params = new URLSearchParams({ tz })
+      if (f.agent) params.set('agent_id', f.agent)
+      if (f.q?.trim()) params.set('q', f.q.trim())
+      if (pageParam) params.set('before', pageParam)
+      return api<{ data: RunGroupDay[], meta: { next_before: string | null } }>(`/runs/groups?${params}`)
+    },
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: last => last.meta.next_before ?? undefined,
+    enabled: computed(() => toValue(enabled)),
+    placeholderData: keepPreviousData,
+    // While something on it is under way, look again now and then.
+    refetchInterval: query => query.state.data?.pages.some(p => p.data.some(d => d.groups.some(g => g.running || g.waiting))) ? 10_000 : false
+  })
+}
+
+/** What needs the viewer: approvals, failing schedules, what is running. */
+export function useRunAttentionQuery() {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: ['runs', 'attention'] as const,
+    queryFn: () => api<ApiResponse<RunAttention>>('/runs/attention').then(r => r.data),
+    refetchInterval: 30_000
+  })
+}
+
+/** The first few runs of one line of the runs page, when it is opened. */
+export function useRunGroupRunsQuery(group: MaybeRef<{ kind: string, ref: string, first_at: string, last_at: string } | null>) {
+  const { api } = useApi()
+  return useQuery({
+    queryKey: computed(() => ['runs', 'group', toValue(group)?.kind, toValue(group)?.ref, toValue(group)?.first_at] as const),
+    queryFn: () => {
+      const g = toValue(group)!
+      const key = g.kind === 'list' ? 'batch_id' : g.kind === 'chat' ? 'session_id' : 'schedule_id'
+      const params = new URLSearchParams({ limit: '5', [key]: g.ref, date_from: g.first_at, date_to: g.last_at })
+      return api<ApiResponse<RunOut[]> & { meta?: { total?: number } }>(`/runs?${params}`)
+    },
+    enabled: computed(() => !!toValue(group))
   })
 }

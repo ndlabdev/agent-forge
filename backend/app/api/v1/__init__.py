@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
-    audit_logs, auth, agents, runs, users, billing, api_keys, analytics,
+    audit_logs, auth, agents, runs, run_groups, users, billing, api_keys, analytics,
     memories, examples, schedules, notification_settings, notifications, push,
     agent_versions, webhooks,
     orgs, tools, files, ai_models, custom_tools, knowledge_bases, usage_alerts, org_activities, platform_keys,
@@ -20,6 +20,8 @@ router.include_router(users.router, prefix="/users", tags=["users"])
 router.include_router(tools.router, prefix="/tools", tags=["tools"])
 router.include_router(agents.router, prefix="/agents", tags=["agents"])
 router.include_router(runs.agents_router, prefix="/agents", tags=["runs"])
+# Before runs_router: /runs/groups and /runs/attention, not /runs/{run_id}.
+router.include_router(run_groups.router, prefix="/runs", tags=["runs"])
 router.include_router(runs.runs_router, prefix="/runs", tags=["runs"])
 router.include_router(chat.agents_chat_router, prefix="/agents", tags=["chat"])
 router.include_router(chat.chat_router, prefix="/chat", tags=["chat"])

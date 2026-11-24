@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { RunFilters } from '~/types/run'
 import type { RunReason } from '~/types/analytics'
-import { RUN_REASON, filtersFromQuery, filtersToQuery } from '~/utils/runs'
+import { RUN_REASON, filtersFromQuery, filtersToQuery, groupedView } from '~/utils/runs'
 import { useRunsQuery } from '~/queries/useRuns'
 import { useAgentQuery } from '~/queries/useAgents'
 
@@ -38,7 +38,23 @@ const everyone = computed({
   set: (on: boolean) => { filters.value = { ...filters.value, everyone: on || undefined } }
 })
 
-const { data: runsData, isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters)
+// One line per piece of work, unless a filter asks for runs one by one (utils/runs.groupedView).
+const grouped = computed(() => groupedView(filters.value))
+const view = computed({
+  get: () => grouped.value ? 'grouped' : 'all',
+  set: (v: string) => {
+    filters.value = v === 'all'
+      ? { ...filters.value, view: 'all' }
+      : { q: filters.value.q, agent: filters.value.agent }
+  }
+})
+const VIEWS = [
+  { label: 'By piece of work', value: 'grouped', icon: 'i-lucide-rows-3' },
+  { label: 'Every run', value: 'all', icon: 'i-lucide-list' }
+]
+const groupsEmpty = ref(false)
+
+const { data: runsData, isLoading, isError, error, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } = useRunsQuery(filters, computed(() => !grouped.value))
 const showRunModal = ref(false)
 const runs = computed(() => runsData.value?.pages.flatMap(p => p.data) ?? [])
 
@@ -67,7 +83,8 @@ function clearFilters() {
 }
 const filtered = computed(() => {
   const f = filters.value
-  return !!(f.q || f.source || f.agent || f.model || f.datePreset || f.status || f.schedule || f.from || f.reason)
+  return !!(f.q || f.source || f.agent || f.model || f.datePreset || f.status || f.schedule || f.from || f.reason
+    || f.batch || f.session)
 })
 
 // Run comparison selection
@@ -80,6 +97,11 @@ function toggleSelect(id: string) {
   if (s.has(id)) s.delete(id)
   else if (s.size < MAX_COMPARE) s.add(id)
   selectedIds.value = s
+}
+
+function startCompare() {
+  if (grouped.value) filters.value = { ...filters.value, view: 'all' }
+  compareMode.value = true
 }
 
 function exitCompareMode() {
@@ -106,7 +128,7 @@ const compareUrl = computed(() =>
             color="neutral"
             variant="outline"
             size="sm"
-            @click="compareMode = true"
+            @click="startCompare"
           >
             Compare
           </UButton>
@@ -145,7 +167,7 @@ const compareUrl = computed(() =>
       <div class="primary-aa space-y-5">
         <!-- Loading -->
         <div
-          v-if="isLoading"
+          v-if="isLoading && !grouped"
           class="space-y-3"
         >
           <div class="flex gap-2">
@@ -163,7 +185,7 @@ const compareUrl = computed(() =>
         </div>
 
         <UAlert
-          v-else-if="isError"
+          v-else-if="isError && !grouped"
           color="error"
           variant="subtle"
           icon="i-lucide-circle-x"
@@ -174,7 +196,7 @@ const compareUrl = computed(() =>
 
         <!-- Empty (no runs at all, no filters active) -->
         <UEmpty
-          v-else-if="counts.total === 0 && !filtered"
+          v-else-if="(grouped ? groupsEmpty : counts.total === 0) && !filtered"
           icon="i-lucide-play-circle"
           title="No runs yet"
           description="Every answer an agent gives — here, in a chat, on a schedule or on your website — shows up here, with its steps and what it cost."
@@ -263,9 +285,19 @@ const compareUrl = computed(() =>
               class="text-xs text-toned underline underline-offset-2"
             >{{ filters.days === 'local' ? 'Back to Activity' : 'Back to Analytics' }}</NuxtLink>
           </div>
+          <RunNeedsYou v-if="grouped" />
+          <UTabs
+            v-model="view"
+            :items="VIEWS"
+            :content="false"
+            size="sm"
+            aria-label="How the runs are listed"
+            class="w-fit"
+            data-testid="runs-view"
+          />
           <RunFilterBar
             v-model="filters"
-            :status-options="statusOptions"
+            :status-options="grouped ? statusOptions.map(o => ({ ...o, count: 0 })) : statusOptions"
           />
           <div
             v-if="managesSelected"
@@ -290,9 +322,14 @@ const compareUrl = computed(() =>
             Pick 2 to {{ MAX_COMPARE }} runs to compare — {{ selectedIds.size }} selected.
           </div>
 
+          <RunGroupList
+            v-if="grouped"
+            :filters="{ agent: filters.agent, q: filters.q }"
+            @empty="groupsEmpty = $event"
+          />
           <!-- Runs list -->
           <div
-            v-if="runs.length > 0"
+            v-else-if="runs.length > 0"
             class="space-y-2"
           >
             <RunCard
@@ -308,13 +345,13 @@ const compareUrl = computed(() =>
 
           <!-- No results for filter -->
           <RunEmptyFilter
-            v-if="runs.length === 0 && !isLoading"
+            v-if="grouped ? groupsEmpty && filtered : runs.length === 0 && !isLoading"
             @clear="clearFilters"
           />
 
           <!-- Load more -->
           <div
-            v-if="hasNextPage"
+            v-if="hasNextPage && !grouped"
             class="flex justify-center pt-2"
           >
             <UButton

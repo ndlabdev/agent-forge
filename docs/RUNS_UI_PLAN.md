@@ -260,3 +260,25 @@ Tất cả nằm chung trong "Run History", và thẻ run **không cho biết ru
   - 1 test Postgres (`waited_ms`); đột biến 4/4 bị bắt; toàn bộ backend **1696 qua**;
   - E2E: chọn hội thoại, Tab tới "..." và mở menu Rename / Delete bằng bàn phím; cột Compare; run chờ 3 giờ; chạy lại E2E R2 vẫn đạt;
   - axe sạch ở chat (sáng và tối) và Compare.
+
+## 8. By piece of work (2026-11-24)
+
+The list showed every run: a 100-row list was 100 near-identical cards, and a
+failing schedule thousands (main account: 3,782 top-level runs, 2,161 of them a
+schedule's failures). Chosen direction A (canvas "Runs — sketch"):
+
+- **One line per piece of work**, day by day in the viewer's time zone:
+  a list (batch), a conversation, a schedule's runs of the day; a run on its own
+  is its own line. Open a line: its first runs and the way to the rest (the
+  table, the conversation, every run of the schedule). Main account: today's
+  135 runs → 15 lines; all of it 3,782 → about 1,379.
+- **Needs you** above it: runs waiting for approval, active schedules with
+  3+ failures in a row (`consecutive_failures`), from `GET /runs/attention`.
+- `GET /runs/groups?tz=&before=&agent_id=&q=`: from the newest day with a run, 7
+  days a page (`meta.next_before`). Measured on dev: 57 ms the first page, 11 ms
+  the next; attention 8 ms.
+- **Every run** (`?view=all`) is the list as before. A filter on a run's own
+  details (status, source, model, time, schedule…) lists runs one by one; Compare
+  switches to it. `GET /runs` takes `batch_id` and `session_id` (a line opened).
+- The 3 rows tried before a list are separate runs today: they show as runs of
+  their own.

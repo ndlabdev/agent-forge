@@ -1029,6 +1029,8 @@ async def list_runs(
     date_to: str | None = Query(default=None, max_length=30),
     include_evals: bool = Query(default=False, description="Also list the runs eval suites made"),
     schedule_id: str | None = Query(default=None, max_length=50, description="Only the runs of this schedule"),
+    batch_id: str | None = Query(default=None, max_length=50, description="Only the runs of this list (batch)"),
+    session_id: str | None = Query(default=None, max_length=50, description="Only the turns of this conversation"),
     q: str | None = Query(default=None, max_length=200, description="Only runs whose task contains this text"),
     source: Literal["manual", "chat", "schedule", "batch", "step", "widget", "webhook", "api"] | None = Query(
         default=None, description="Only runs from there. Default: all but step runs (they show under the run that made them)"),
@@ -1057,6 +1059,10 @@ async def list_runs(
         shared_filters.append(Run.agent_id == agent_id)
     if schedule_id:
         shared_filters.append(Run.schedule_id == schedule_id)
+    if batch_id:
+        shared_filters.append(Run.batch_id == batch_id)
+    if session_id:
+        shared_filters.append(_session_of_run() == session_id)
     if q and q.strip():
         from app.utils.query_helpers import escape_like
         shared_filters.append(Run.task.ilike(f"%{escape_like(q.strip())}%"))

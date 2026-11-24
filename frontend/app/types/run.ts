@@ -259,6 +259,51 @@ export interface RunFilters {
   reason?: string
   /** With an agent you manage: everyone's runs on it, not only yours. */
   everyone?: boolean
+  /** 'all': every run, one by one; otherwise one line per piece of work (when the filters allow). */
+  view?: 'all'
+  /** Only the runs of one list (batch) or one conversation: a line opened. */
+  batch?: string
+  session?: string
+}
+
+/** The runs page by piece of work (backend api/v1/run_groups.py). */
+export type RunGroupKind = 'list' | 'chat' | 'schedule' | 'run'
+
+export interface RunGroup {
+  kind: RunGroupKind
+  /** The list (batch), conversation, schedule — or the run itself. */
+  ref: string
+  agent_id: string
+  agent_name: string
+  /** A conversation's or schedule's name, a run's task; null for a list. */
+  title: string | null
+  runs: number
+  done: number
+  failed: number
+  running: number
+  waiting: number
+  stopped: number
+  credits: number
+  error: string | null
+  first_at: string
+  last_at: string
+  run_id: string | null
+}
+
+export interface RunGroupDay {
+  /** YYYY-MM-DD, in the viewer's time zone. */
+  day: string
+  runs: number
+  credits: number
+  failed: number
+  groups: RunGroup[]
+}
+
+export interface RunAttention {
+  waiting: { run_id: string, agent_id: string, agent_name: string, task: string, since: string }[]
+  waiting_total: number
+  running: number
+  failing_schedules: { schedule_id: string, agent_id: string, agent_name: string, title: string, failures: number, error: string | null, next_run_at: string | null }[]
 }
 
 export interface RunTreeNode {

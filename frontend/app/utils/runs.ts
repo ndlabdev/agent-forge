@@ -4,7 +4,7 @@
  * (docs/RUNS_UI_PLAN.md §3).
  */
 import type { RunReason } from '~/types/analytics'
-import type { RunFilters, RunOut, RunSource } from '~/types/run'
+import type { RunFilters, RunGroup, RunOut, RunSource } from '~/types/run'
 
 export const RUN_SOURCE: Record<RunSource, { label: string, icon: string }> = {
   manual: { label: 'Started here', icon: 'i-lucide-play' },
@@ -96,7 +96,7 @@ export const RUN_REASON: Record<RunReason, { label: string, hint: string }> = {
 }
 
 // ── Filters in the URL ───────────────────────────────────────
-const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule', 'from', 'to', 'reason', 'days'] as const
+const KEYS = ['q', 'source', 'status', 'agent', 'model', 'schedule', 'from', 'to', 'reason', 'days', 'batch', 'session'] as const
 const TIME = 'time'
 
 type Query = Record<string, string | null | (string | null)[] | undefined>
@@ -115,6 +115,7 @@ export function filtersFromQuery(query: Query): RunFilters {
   const t = one(TIME)
   if (t) f.datePreset = t
   if (one('everyone') === '1') f.everyone = true
+  if (one('view') === 'all') f.view = 'all'
   if (f.source && !SOURCE_FILTERS.some(s => s.value === f.source)) delete f.source
   const day = /^\d{4}-\d{2}-\d{2}$/
   if (!(f.from && day.test(f.from) && f.to && day.test(f.to))) {
@@ -134,6 +135,7 @@ export function filtersToQuery(f: RunFilters): Record<string, string> {
   }
   if (f.datePreset) q[TIME] = f.datePreset
   if (f.everyone) q.everyone = '1'
+  if (f.view) q.view = f.view
   return q
 }
 
@@ -146,4 +148,21 @@ export function runTime(iso: string | null | undefined, now = new Date()): strin
     month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
     ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {})
   })
+}
+
+/** One line per piece of work suits a look at what happened; a filter on a
+ * run's own details (status, source, model, time, a schedule…) wants every run. */
+export function groupedView(f: RunFilters): boolean {
+  return f.view !== 'all' && !(f.status || f.source || f.model || f.datePreset || f.from || f.reason || f.schedule
+    || f.batch || f.session || f.everyone)
+}
+
+/** Where a line of the runs page leads. */
+export function groupLink(g: Pick<RunGroup, 'kind' | 'ref' | 'agent_id' | 'run_id'>): string {
+  switch (g.kind) {
+    case 'list': return `/agents/${g.agent_id}?batch=${g.ref}#batch`
+    case 'chat': return `/agents/${g.agent_id}?session=${g.ref}#chat`
+    case 'schedule': return `/runs?schedule=${g.ref}&view=all`
+    default: return `/runs/${g.run_id ?? g.ref}`
+  }
 }

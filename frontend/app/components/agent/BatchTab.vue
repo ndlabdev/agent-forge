@@ -37,8 +37,13 @@ async function begin(how: 'upload' | 'paste', rows?: string[]) {
   else form.value?.paste(rows)
 }
 
-// Selected batch detail
-const selectedBatchId = ref<string | null>(null)
+// Selected batch detail — ?batch=… opens one (the runs page links to a list so).
+const route = useRoute()
+const fromLink = () => typeof route.query.batch === 'string' ? route.query.batch.slice(0, 64) : null
+const selectedBatchId = ref<string | null>(fromLink())
+watch(() => route.query.batch, () => {
+  if (fromLink()) selectedBatchId.value = fromLink()
+})
 const batchIdGetter = () => selectedBatchId.value ?? ''
 const { data: detailData, refetch: refetchDetail } = useBatchRunDetailQuery(batchIdGetter)
 const selectedBatch = computed(() => selectedBatchId.value ? (detailData.value?.data ?? null) : null)
