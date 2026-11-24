@@ -72,7 +72,7 @@ const FAILED = [60, 85, 70]
               Runs while you’re away
             </h3>
             <p class="text-sm leading-6 text-toned">
-              On a schedule, from your systems or your site, or 500 tasks at a time — with your tools, documents and memory.
+              On a schedule, from your systems or your site, or 2,000 tasks at a time — with your tools, documents and memory.
             </p>
           </div>
         </li>

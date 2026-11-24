@@ -39,8 +39,9 @@ def test_a_value_is_text_never_a_placeholder():
     ("{{a}}", ["a"], [["ok"], ["y" * 5001]], "Row 2, column “a” is longer"),
     ("{{a}}", ["a"], [["  "], ["n/a"], ["-"]], "Every row is empty in the columns the template uses"),
     ("{{a}}{{a}}{{a}}", ["a"], [["z" * 4000]], "Row 1 makes a task longer"),
-    ("{{a}}", ["a"], [], "1 to 500 rows"),
-    ("{{a}}", ["a"], [["x"]] * 501, "1 to 500 rows"),
+    ("{{a}}", ["a"], [], "1 to 2000 rows"),
+    ("{{a}}", ["a"], [["x"]] * 2001, "1 to 2000 rows"),
+    ("{{a}}", ["a"], [["x" * 5000]] * 801, "too large"),
     ("{{a}}", [f"c{i}" for i in range(31)], [["x"] * 31], "1 to 30 columns"),
     ("x" * 10001 + "{{a}}", ["a"], [["x"]], "template must be"),
 ])

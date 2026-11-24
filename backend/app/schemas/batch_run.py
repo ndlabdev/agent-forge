@@ -10,10 +10,10 @@ TaskStr = Annotated[str, Field(min_length=1, max_length=10000)]
 class BatchRunCreate(BaseModel):
     """Either a list of tasks, or a table: a template and the rows it is filled
     in from (core/batch_table.py checks and fills it)."""
-    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=500)
+    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=2000)
     template: str | None = Field(default=None, min_length=1, max_length=10000)
     columns: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, min_length=1, max_length=30)
-    rows: list[list[Annotated[str, Field(max_length=5000)] | None]] | None = Field(default=None, min_length=1, max_length=500)
+    rows: list[list[Annotated[str, Field(max_length=5000)] | None]] | None = Field(default=None, min_length=1, max_length=2000)
     # How many of its tasks run at once; the plan sets the ceiling (workers/batch_runner.py).
     concurrency: int = Field(3, ge=1, le=10)
 
@@ -44,8 +44,8 @@ class BatchRunCreate(BaseModel):
 
 class BatchEstimateRequest(BaseModel):
     """How many tasks the batch would have (the tasks themselves aren't needed to price it)."""
-    count: int | None = Field(default=None, ge=1, le=500)
-    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=500)
+    count: int | None = Field(default=None, ge=1, le=2000)
+    tasks: list[TaskStr] | None = Field(default=None, min_length=1, max_length=2000)
 
     @model_validator(mode="after")
     def some_count(self):

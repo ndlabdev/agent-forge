@@ -759,7 +759,7 @@ export const BATCH_STOP_REASONS: Record<string, string> = {
 
 /** What a batch takes (mirrors backend/app/core/batch_table.py; the server enforces them). */
 export const BATCH_LIMITS = {
-  rows: 500,
+  rows: 2000,
   columns: 30,
   columnName: 64,
   cell: 5000,

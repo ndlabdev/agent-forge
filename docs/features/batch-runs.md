@@ -58,7 +58,7 @@ The browser reads the CSV (papaparse; 2 MB) and sends
 stays text — and refuses the whole request, naming the row, if one row can't
 be used.
 
-Limits: 500 rows · 30 columns · column names of letters, digits, spaces and
+Limits: 2,000 rows · 30 columns · column names of letters, digits, spaces and
 underscores (any script), up to 64 characters · 5,000 characters per cell ·
 10,000 per task.
 

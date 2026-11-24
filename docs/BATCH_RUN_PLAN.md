@@ -309,3 +309,13 @@ first row" (canvas round 5); the tab is now **Run on a list**.
   `result`). The CSV export already had a column per field.
 - Notifications: "Your list is done / stopped"; pricing copy says "Run on a list".
 - The API (`/agents/{id}/batch-runs` with `tasks`, or `template`/`columns`/`rows`) is unchanged.
+
+**Quality, price, limit (2026-11-24):**
+- Rows with nothing in their answer are "Nothing found" (`empty`, "Needs a
+  look" filter, CSV); rows empty in the template's columns are kept as
+  `skipped` and never run, so the table lines up with yours; "Try 3 rows first".
+- Priced by model use: 0.1 credit a row + 1 credit per $0.01 (docs/PRICING.md).
+- Up to 2,000 rows; the server caps the cells at 4M characters in all.
+- Measured 2026-11-24: 2,000 rows created in 0.3 s and orchestrated at 6 ms a
+  row on Postgres (test double runs); 100 real rows on GPT-6 Luna, 5 at once:
+  50 s, none failed, 11 credits (10.91 due; the ledger agrees).

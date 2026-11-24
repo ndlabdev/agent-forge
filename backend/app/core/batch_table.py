@@ -11,7 +11,9 @@ import json
 import re
 from typing import Any
 
-MAX_ROWS = 500
+MAX_ROWS = 2000
+# All the cells together (the form reads files up to 2 MB; an API caller has no such limit).
+MAX_TABLE_CHARS = 4_000_000
 MAX_COLUMNS = 30
 MAX_COLUMN_NAME = 64
 MAX_CELL_CHARS = 5_000
@@ -87,6 +89,8 @@ def tasks_from_rows(
     check_template(template, columns)
     if not 1 <= len(rows) <= MAX_ROWS:
         raise TableError(f"A batch takes 1 to {MAX_ROWS} rows")
+    if sum(len(str(cell)) for cells in rows for cell in cells if cell is not None) > MAX_TABLE_CHARS:
+        raise TableError(f"The table is too large: at most {MAX_TABLE_CHARS:,} characters in all")
 
     used = [m.group(1).strip() for m in _PLACEHOLDER.finditer(template)]
     made: list[tuple[dict[str, str], str | None]] = []

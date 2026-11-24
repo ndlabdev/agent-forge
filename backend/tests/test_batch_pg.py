@@ -377,7 +377,7 @@ async def test_batch_rules(w, api):
     r = await api.post(base, json={"tasks": ["a"], "concurrency": 6})  # Pro: up to 5 at a time
     assert r.status_code == 400 and r.json()["detail"]["code"] == "CONCURRENCY_TOO_HIGH"
     assert (await api.post(base, json={"tasks": ["a"], "concurrency": 11})).status_code == 422
-    assert (await api.post(base, json={"tasks": ["a"] * 501})).status_code == 422
+    assert (await api.post(base, json={"tasks": ["a"] * 2001})).status_code == 422
     assert (await api.post(base, json={"tasks": ["x" * 10001]})).status_code == 422
 
     # A batch runs unattended: not an agent that waits for a person.

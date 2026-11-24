@@ -30,7 +30,7 @@ export interface CompareCell { mark: CompareMark, text?: string }
  * honest about the last row, where building it yourself wins.
  */
 export const COMPARE: { row: string, chat: CompareCell, diy: CompareCell, us: CompareCell }[] = [
-  { row: 'Runs without you', chat: { mark: 'no', text: 'Only when you ask' }, diy: { mark: 'build', text: 'A scheduler, a queue, retries' }, us: { mark: 'yes', text: 'Schedules, webhooks, batches of 500' } },
+  { row: 'Runs without you', chat: { mark: 'no', text: 'Only when you ask' }, diy: { mark: 'build', text: 'A scheduler, a queue, retries' }, us: { mark: 'yes', text: 'Schedules, webhooks, lists of 2,000 rows' } },
   { row: 'Waits for your yes', chat: { mark: 'no' }, diy: { mark: 'build', text: 'Pause, an approval screen, resume' }, us: { mark: 'yes', text: 'Approve on your phone; the run carries on' } },
   { row: 'Answers from your documents', chat: { mark: 'yes', text: 'Files added to a chat or project' }, diy: { mark: 'build', text: 'Ingestion and retrieval' }, us: { mark: 'yes', text: 'Knowledge bases with citations' } },
   { row: 'Test before you change it', chat: { mark: 'no' }, diy: { mark: 'build', text: 'An eval harness' }, us: { mark: 'yes', text: 'Evals on your cases, version history' } },

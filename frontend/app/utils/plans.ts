@@ -155,7 +155,7 @@ export const PLANS: Plan[] = [
           { icon: 'i-lucide-wand-sparkles', label: 'Auto-Optimize: better instructions from failing tests and answers rated down', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-puzzle', label: 'Custom HTTP tools', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-plug', label: 'MCP server integrations', iconClass: 'text-orange-500' },
-          { icon: 'i-lucide-layers-2', label: 'Run an agent on a list or spreadsheet (up to 500 rows)', iconClass: 'text-orange-500' },
+          { icon: 'i-lucide-layers-2', label: 'Run an agent on a list or spreadsheet (up to 2,000 rows)', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-globe', label: 'Embeddable agent widget', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-bell', label: 'Alert rules and incidents', iconClass: 'text-orange-500' },
           { icon: 'i-lucide-telescope', label: 'Deep Research (standard)', iconClass: 'text-orange-500' },
@@ -342,7 +342,7 @@ export const COMPARE: CompareCategory[] = [
       paid('Auto-Optimize (prompts improved from failures, tested first)'),
       paid('Custom HTTP tools'),
       paid('MCP server integrations'),
-      paid('Run on a list or spreadsheet (up to 500 rows)'),
+      paid('Run on a list or spreadsheet (up to 2,000 rows)'),
       paid('Embeddable agent widget'),
       paid('Alert rules & incidents')
     ]
