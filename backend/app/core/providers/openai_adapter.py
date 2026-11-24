@@ -9,6 +9,7 @@ import openai
 
 from app.config import get_settings
 from app.core.circuit_breaker import circuit_breaker
+from app.core.providers import openai_responses as responses_api
 from app.core.providers.base import LLMResponse, ProviderAdapter, StreamEvent, ToolCall
 from app.tools.base import Tool
 
@@ -97,6 +98,8 @@ def _normalize_messages_for_openai(messages: list[dict]) -> list[dict]:
     """Return new message list with content blocks remapped to OpenAI shape."""
     normalized: list[dict] = []
     for msg in messages:
+        if responses_api.ITEMS_KEY in msg:  # Responses-only: not sent to chat completions
+            msg = {k: v for k, v in msg.items() if k != responses_api.ITEMS_KEY}
         if isinstance(msg.get("content"), list):
             normalized.append({**msg, "content": _convert_content_for_openai(msg["content"])})
         else:
@@ -115,15 +118,12 @@ def _token_param(model: str) -> str:
     """The output cap's parameter name."""
     return "max_tokens" if model.startswith(_LEGACY_TOKEN_PARAM) else "max_completion_tokens"
 
-# GPT-6 models take function tools on /v1/chat/completions only without
-# reasoning (400 "Function tools with reasoning_effort are not supported …
-# set reasoning_effort to 'none'", seen live 2026-11-23); with tools they would
-# need /v1/responses. Without tools they reason as usual.
-_NO_REASONING_WITH_TOOLS = ("gpt-6",)
-
-
-def _tools_need_no_reasoning(model: str) -> bool:
-    return model.startswith(_NO_REASONING_WITH_TOOLS)
+def _client_for(api_key: str | None) -> tuple[openai.AsyncOpenAI, str]:
+    """The client to call with, and its circuit-breaker key."""
+    if api_key:
+        key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16]
+        return _get_byok_client(key_hash, api_key), f"openai:{key_hash}"
+    return _get_client(), "openai"
 
 
 class OpenAIAdapter(ProviderAdapter):
@@ -137,6 +137,8 @@ class OpenAIAdapter(ProviderAdapter):
         api_key: str | None = None,
         output_schema: dict | None = None,
     ) -> LLMResponse:
+        if responses_api.uses_responses(model):
+            return await self._call_responses(model, system_prompt, messages, tools, max_tokens, api_key, output_schema)
         # Build OpenAI-format messages with system prompt first
         # o-series models use "developer" role instead of "system"
         system_role = "developer" if model.startswith("o") else "system"
@@ -153,8 +155,6 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
-            if _tools_need_no_reasoning(model):
-                kwargs["reasoning_effort"] = "none"
         if output_schema and output_schema.get("openai"):
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),
@@ -220,6 +220,12 @@ class OpenAIAdapter(ProviderAdapter):
         response_holder: list[LLMResponse] | None = None,
         output_schema: dict | None = None,
     ) -> AsyncIterator[StreamEvent]:
+        if responses_api.uses_responses(model):
+            async for event in self._stream_responses(
+                model, system_prompt, messages, tools, max_tokens, api_key, response_holder, output_schema,
+            ):
+                yield event
+            return
         system_role = "developer" if model.startswith("o") else "system"
         oai_messages = [{"role": system_role, "content": system_prompt}]
         oai_messages.extend(_normalize_messages_for_openai(messages))
@@ -235,8 +241,6 @@ class OpenAIAdapter(ProviderAdapter):
         if tools:
             kwargs["tools"] = [self._format_tool_schema(t) for t in tools]
             kwargs["tool_choice"] = "auto"
-            if _tools_need_no_reasoning(model):
-                kwargs["reasoning_effort"] = "none"
         if output_schema and output_schema.get("openai"):
             kwargs["response_format"] = {"type": "json_schema", "json_schema": {
                 "name": "agent_output", "schema": output_schema["openai"], "strict": bool(output_schema.get("strict")),
@@ -328,6 +332,64 @@ class OpenAIAdapter(ProviderAdapter):
         if response_holder is not None:
             response_holder.append(llm_response)
 
+    async def _call_responses(
+        self, model: str, system_prompt: str, messages: list[dict], tools: list[Tool] | None,
+        max_tokens: int, api_key: str | None, output_schema: dict | None,
+    ) -> LLMResponse:
+        kwargs = responses_api.request(model, system_prompt, messages, tools, max_tokens, output_schema)
+        client, cb_key = _client_for(api_key)
+        import time as _time
+        from app.core.metrics import llm_request_duration_seconds, llm_requests_total
+        started = _time.monotonic()
+        try:
+            async with circuit_breaker(cb_key):
+                response = await client.responses.create(**kwargs)
+            llm_requests_total.labels("openai", model, "success").inc()
+        except Exception:
+            llm_requests_total.labels("openai", model, "error").inc()
+            raise
+        finally:
+            llm_request_duration_seconds.labels("openai", model).observe(_time.monotonic() - started)
+        if getattr(response, "status", None) == "failed":
+            raise RuntimeError(f"OpenAI response failed: {getattr(response, 'error', None)}")
+        return responses_api.parse(response)
+
+    async def _stream_responses(
+        self, model: str, system_prompt: str, messages: list[dict], tools: list[Tool] | None,
+        max_tokens: int, api_key: str | None, response_holder: list[LLMResponse] | None,
+        output_schema: dict | None,
+    ) -> AsyncIterator[StreamEvent]:
+        kwargs = responses_api.request(model, system_prompt, messages, tools, max_tokens, output_schema)
+        client, cb_key = _client_for(api_key)
+        await circuit_breaker._before(cb_key)
+        try:
+            stream = await client.responses.create(**kwargs, stream=True)
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+        final = None
+        try:
+            async for event in stream:
+                kind = getattr(event, "type", "")
+                if kind == "response.output_text.delta":
+                    if event.delta:
+                        yield StreamEvent(type="text_delta", text=event.delta)
+                elif kind in ("response.completed", "response.incomplete"):
+                    final = event.response
+                elif kind == "response.failed":
+                    raise RuntimeError(f"OpenAI response failed: {getattr(event.response, 'error', None)}")
+                elif kind == "error":
+                    raise RuntimeError(f"OpenAI stream error: {getattr(event, 'message', '')}")
+        except Exception:
+            await circuit_breaker.record_failure(cb_key)
+            raise
+        if final is None:
+            await circuit_breaker.record_failure(cb_key)
+            raise RuntimeError("OpenAI stream ended without a final response")
+        await circuit_breaker.record_success(cb_key)
+        if response_holder is not None:
+            response_holder.append(responses_api.parse(final))
+
     def format_tool_results(self, tool_calls_with_results: list[dict]) -> list[dict]:
         # OpenAI expects tool results as separate messages with role "tool"
         return [
@@ -340,6 +402,8 @@ class OpenAIAdapter(ProviderAdapter):
         ]
 
     def format_assistant_message(self, response: LLMResponse) -> dict:
+        if responses_api.is_responses_result(response.raw_response):
+            return responses_api.assistant_message(response)
         msg: dict = {"role": "assistant"}
 
         # Streaming path: raw_response is None, build from LLMResponse fields
