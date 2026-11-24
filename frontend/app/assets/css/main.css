@@ -237,6 +237,11 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+  /* The gradient only paints inside the box: with a tight line-height the
+     last line's descenders (the "y" of "stay") hang below it and were cut.
+     Room for them, taken back from the space after. */
+  padding-bottom: 0.14em;
+  margin-bottom: -0.14em;
 }
 .dark .text-gradient-brand {
   background-image: linear-gradient(100deg, #f1f5f9 30%, #93c5fd 62%, #c4b5fd 95%);
